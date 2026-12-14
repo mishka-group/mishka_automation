@@ -259,6 +259,37 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       for kept <- [ctx.secret, token, ctx.key.key_hash], do: refute(said =~ kept)
     end
 
+    test "no part of a webhook's secret is in an answer or in the call log",
+         ctx do
+      {:ok, trigger} =
+        MishkaAutomation.add_trigger(
+          %{
+            type: "webhook",
+            settings: %{"verify" => "address"},
+            workflow_id: ctx.runnable.id
+          },
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      answer =
+        ctx.admin
+        |> hub(ctx.site)
+        |> call_tool("automation:trigger:of_workflow", %{
+          "input" => %{"workflow_id" => ctx.runnable.id}
+        })
+        |> assert_allowed()
+
+      assert trigger.id in record_ids(answer)
+      refute Enum.any?(answer["records"], &Map.has_key?(&1, "secret_hint"))
+
+      said = JSON.encode!(answer) <> inspect(calls(ctx.site), limit: :infinity)
+      refute said =~ trigger.secret_hint
+
+      # An outside server's key starts the same way: its first letters stay on the page.
+      assert "key_hint" in MishkaAutomation.Hub.Limits.secret_fields(MishkaAutomation.HubServer)
+    end
+
     test "a stranger reads none of the site's connections, an outsider does not find them; a master reads them by the site option",
          ctx do
       assert [] =

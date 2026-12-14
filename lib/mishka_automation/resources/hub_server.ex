@@ -458,8 +458,10 @@ defmodule MishkaAutomation.HubServer do
 
     attribute :key_hint, :string do
       public? true
+      sensitive? true
       constraints max_length: 16
-      description "The key's first letters, to tell keys apart."
+
+      description "The key's first letters, to tell keys apart on a page; a part of the key, so never in an agent's answer."
     end
 
     attribute :key_changed_at, :utc_datetime_usec, public?: true

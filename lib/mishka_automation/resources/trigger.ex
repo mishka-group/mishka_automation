@@ -624,7 +624,14 @@ defmodule MishkaAutomation.Trigger do
       description "A webhook's secret, sealed (`MishkaAutomation.Triggers.Secret`); never read by a page."
     end
 
-    attribute :secret_hint, :string, public?: true, constraints: [max_length: 16]
+    attribute :secret_hint, :string do
+      public? true
+      sensitive? true
+      constraints max_length: 16
+
+      description "The secret's first eight characters, the token of the webhook's address: the whole credential of a webhook that is not signed, so it is sensitive and never in an agent's answer."
+    end
+
     attribute :last_fired_at, :utc_datetime_usec, public?: true
     attribute :next_at, :utc_datetime_usec, public?: true
     attribute :removed_at, :utc_datetime_usec, public?: true
