@@ -100,16 +100,16 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
       (`Trigger :new_secret`).
     * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
-      template, a connection. The Library already gives every removal the risk Person, which a
-      site sees as Never until it sets the tool (the tool is hidden); the rule keeps it for a
-      person when the site sets it looser.
+      template, a connection. A removal with no undo is permanent in the Library (it asks first,
+      ADR 0030 point 1); the rule keeps it for a person, and the Library counts it as a
+      person's.
     * `:ask`: starting a workflow for real (`Run :start` when `sandbox` is false, as a call that
-      leaves it out runs; a sandbox run of stand-ins runs alone; `:start_from` always) and every change to what
-      runs on its own: a workflow paused, resumed, archived, brought back, moved or set to run
-      another way, its memory runs controlled, a try dropped; a trigger added, changed, switched,
-      removed or brought back; a run stopped; an alert muted; a site's or a server's memory runs
-      controlled; a step type turned off; an MCP or a server paused; the models of the jobs
-      and the cards' reminders.
+      leaves it out runs, so a sandbox run of stand-ins runs alone; `:start_from` always) and
+      every change to what runs on its own: a workflow paused, resumed, archived, brought back,
+      moved or set to run another way, its memory runs controlled, a try dropped; a trigger
+      added, changed, switched, removed or brought back; a run stopped; an alert muted; a site's
+      or a server's memory runs controlled; a step type turned off; an MCP or a server paused;
+      the models of the jobs and the cards' reminders.
 
   A try in the sandbox reaches nothing outside: `workflows.dry_run` runs it alone, and the derived
   `Trigger :send_test` and `Workflow :create_step_type_try` run as the site sets them. Everything

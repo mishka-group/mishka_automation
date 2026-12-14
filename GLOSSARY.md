@@ -540,10 +540,43 @@ _Avoid_: MCP tool (the hub's fixed tools are the MCP tools), endpoint
 **Derived tool**:
 A hub tool built from one map of the core's `"agent:actions"` (`MishkaCmsCore.Agent.Actions`,
 ADR 0026), one per action of an extension's Ash resources, with no tool written by hand: it needs
-no permission of its own (staff find it, the action's policies decide), carries its extension's
-`rule` as a default the site may only make stricter, and gives way to a hand-written tool of the
-same name.
+no permission of its own (the action's policies decide; staff whom they certainly refuse do not
+find it, ADR 0030), carries its extension's `rule` as a default the site may only make stricter,
+and gives way to a hand-written tool of the same name.
 _Avoid_: generated tool, auto tool
+
+**Rule about input** (`when`, an extension's `rule_when`):
+A rule that holds only for a call whose input has one of the named values
+(`{:ask, when: [status: ["published"]]}`): left out of a tool's verdict, added by the door when
+the call matches, an input the call leaves out read as the action's default (ADR 0030 point 3).
+_Avoid_: conditional policy, rule filter
+
+**The hub's defaults** (`MishkaAutomation.Hooks.HubDefaultRules`):
+The hub's own `"hub:rules"` plugin: what an agent is kept from on a fresh site that set no rule
+(Never: passwords, tokens, second factors, API keys; a person's: payments, publishing a workflow,
+removing a site or a user; Ask first: permissions, extensions, a tool's policy). Drawn on the hub
+page's Rules with "An extension" as their source, locked (ADR 0030 point 2).
+_Avoid_: built-in rules, system rules
+
+**Certainly refused** (`MishkaAutomation.Hub.Reach`):
+What the catalogue knows from an action's policies with no query: a policy that certainly
+applies certainly forbids the caller, and no bypass before it may pass. Such a derived tool is
+left out of what the caller finds; anything the plan cannot tell is left to the policy when the
+call runs (ADR 0030 point 4).
+_Avoid_: forbidden tool, permission filter
+
+**Error table**:
+The one shape of a call the door did not run, `{"class", "errors": [{"code", "fields",
+"message"}]}` (`MishkaAutomation.Hub.Error`, as `ash_lua` shapes an Ash error): the text and
+`structuredContent` of an MCP result with `isError: true`, and the second value of a script's
+`hub.call` (ADR 0029 point 3, ADR 0030 point 6).
+_Avoid_: error JSON, refusal text
+
+**A person's** (count):
+The tools only a person may run here, counted apart from Never and from off on the server rows,
+the client tabs and the Library ("A person's" filter): a tool whose class is a person's, or whose
+rules cap it at a person (ADR 0030 point 8).
+_Avoid_: locked count, blocked
 
 **Master twin**:
 The `master_` action beside a site action (`master_read`, `master_create`…), held to a master by

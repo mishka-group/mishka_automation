@@ -1,0 +1,91 @@
+# 30. Safe defaults, rules about input, one error shape, and what a caller finds
+
+2026-12-14. #197 stage 4 (#201). Stage 3 derived a tool from every Ash action (ADR 0026), and
+stage 8 added Automation's own (#203). A fresh site then gave an agent whatever each tool's
+class said. A rule an extension declared for some values only (`rule_when`) held for every call.
+A staff member found tools whose policies refuse them. A refusal answered plain text, and
+`describe_tool` said nothing of an action's limits.
+
+Read before deciding: the MCP spec's tool errors (2025-11-25, "Error Handling"),
+`Ash.Policy.Info.policies/1`, `AshArchival`, `AshAi.Tool.Errors` and `AshLua.Error` codes, and
+guarded_struct's `__derive_ops__`.
+
+## The decision
+
+1. **A removal's class follows its undo.** A destroy of a resource that archives
+   (`AshArchival`) and has an `unarchive` action is a change, with that undo, and runs alone. Any
+   other destroy is permanent and asks first. `permanent_destroy` is a person's
+   (`MishkaAutomation.Tools` `risk/3`). Before, every removal was a person's, so a site saw it
+   as Never and the tool was hidden.
+2. **The hub keeps its own defaults as a `"hub:rules"` plugin.** `Hooks.HubDefaultRules` names
+   what an agent is kept from on top of the classes, by tool name, with `*` for one word of a
+   name:
+   - **Never:** passwords, tokens, recovery codes, second factors, API keys and a provider's
+     secrets.
+   - **A person's:** payments, refunds, payouts, publishing a workflow, answering a decision
+     card, and removing a site or a user.
+   - **Ask first:** permissions, extensions turned on or off, and a tool's policy.
+
+   The rules are plain plugin rules (source `:plugin`), so the strictest still wins (ADR 0023)
+   and a site may add stricter ones, never looser. The hub page's Rules section lists each rule
+   with "An extension" as its source, locked. Automation's own keys and connections are not on
+   the Never list: an agent may list them, their secrets are sensitive fields (point 7), and
+   making or changing one is a person's by Automation's rules (#203).
+3. **A rule about input holds only when the call matches.** A rule with `when` (`Hub.Rule`,
+   `{:ask, when: [status: ["published"]]}`) is left out of the tool's verdict. The door adds it
+   when the call's input matches (`Rules.with_input/6`, step `matched` of `Hub.Call`), reading
+   the action's own default for an input the call left out. So `Run :start` with
+   `{:ask, when: [sandbox: [false]]}` asks first for a call that sends no `sandbox`, and a
+   sandbox run of stand-ins runs alone. A dry run says which rule matched (`"rule"`). With no
+   conditional rule there is nothing to read and no lookup.
+4. **The catalogue leaves out what a caller certainly cannot run, with no query.**
+   `Hub.Reach.plan/2` keeps each action's policies when the catalogue builds. `refused?/2` then
+   runs, per caller, only the checks it can answer without a record or a query:
+   - `AccessPermissions`, `actor_present`, static checks, and the action and its type;
+   - `actor_attribute_equals` for a site user;
+   - `accessing_from`, which is false for the door's own calls.
+
+   A tool is hidden only when a policy that certainly applies certainly forbids it, and no
+   bypass before it may pass. Anything unknown leaves the tool shown, and the policy still
+   decides each call. A call by name to a hidden tool answers `not_found`, as `find_tools` does.
+5. **A master's twin update or removal by id stays on the named site.** When the tool reads
+   through a twin, the resource has a tenant, and the call names an `id`, the door reads the
+   record once. A record of another site is refused as invalid input, saying the id is not on
+   that site. One read, only on that path.
+6. **One error table at the door.** Every call the door does not run answers
+   `{"class", "errors": [{"code", "fields", "message"}]}` (`Hub.Error`), the shape `ash_lua`
+   gives an Ash error, so `call_tool`, the MCP result and code mode agree:
+   - The MCP answer is a result with `isError: true`, the table as text and as
+     `structuredContent`.
+   - An Ask first card keeps its id, and an `ok` answer stays a status map.
+   - An action's own failure comes from Ash AI as text, one line per error. Each line maps to
+     `AshLua.Error`'s codes (`required`, `not_found`, `forbidden`, `no_such_input`, …), with
+     its field.
+   - The door's own input checked by guarded_struct (`Hub.Strict.errors/3`) gives
+     `unknown_key`, `required`, `too_long`, `too_short`, `out_of_range` or `invalid_value`, with
+     the keys.
+   - `Hub.Call.run/4` keeps its answers (Lua, the `tool_call` step and the tryout read them).
+     The table is built at the door and protocol.
+7. **`describe_tool` shows the limits, and no sensitive field reaches an agent.** `Hub.Limits`
+   adds to each schema what the action checks:
+   - from Ash: `one_of` as an enum, and `string_length` as `minLength` and `maxLength`;
+   - from a guarded_struct field's derives: `enum`, `max_len`, `min_len` and `not_empty`.
+
+   A `sensitive?` attribute or argument is left out of the schema, of `fields`, of a read's
+   select and of the call log. A secret an agent sends is dropped before the action.
+8. **A group is drawn as it is listed.** A `:full` group over its token budget is drawn as
+   searched, with no wire names (`Full.as_listed/2`), and a not-found refusal in it points to
+   `find_tools`. Tools only a person runs are counted as "a person's", apart from Never and off,
+   on the server rows, the client tabs and the Library.
+9. **A search reads each tool's words once.** The catalogue keeps each tool's split name and
+   summary (`Tool.words`) when it builds, so `find_tools` and `lua_docs` split nothing per
+   search.
+
+## Not done
+
+- `Reach` knows a few checks. A policy built on another check (a filter, or a custom check that
+  reads the record) leaves the tool shown, and the call is refused when it runs.
+- An action's own error codes are read from Ash AI's text, not from the Ash error. A message no
+  code matches is `invalid_attribute` with its field, or `failed` with no field (TODO line).
+- The door's own argument checks (an unknown argument, a `fields` name, the site check) answer
+  `invalid_input` with no `fields` (TODO line).

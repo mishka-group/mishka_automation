@@ -27,8 +27,8 @@ the action, its inputs, its type, whether it has a master twin, its policies.
    tenant, or with only a master's twin, is `open_to: :master`.
 4. **The map's rule is a default.** `rule` (`:ask`, `:person`, `:never`) joins the rules as one of
    the plugin's (`Hub.Rules`, source `:plugin`): the site may make it stricter, never looser
-   (ADR 0023). `rule_when` (the field values the rule is about) is carried on the tool and not
-   read yet (#201): until then the rule holds for every call.
+   (ADR 0023). `rule_when` (the field values the rule is about) holds only when the call's input
+   matches (ADR 0030 point 3).
 5. **Built once, kept until a plugin changes.** The catalogue builds every tool once and keeps
    them in `:persistent_term` with a stamp of the modules and plugins of the events it reads;
    each read compares the stamp, so a plugin started or stopped changes the hub at once, with no
@@ -41,8 +41,8 @@ the action, its inputs, its type, whether it has a master twin, its policies.
 ## What it costs
 
 - The `read` group grows with every derived read (131 for a master in the test suite, 102 for a site admin), far over a
-  small model's window, so it is searched, not listed. The hub page still draws it as listed in
-  full (TODO.md).
+  small model's window, so it is searched, not listed, and the hub page draws it so (ADR 0030 point 8).
 - A derived tool's summary is the action's description: an action with none reads as its name.
-- A staff member without the permission an action's policy wants finds the tool and is refused
-  when it runs. Hiding what a caller certainly cannot run is stage 4's.
+- A staff member without the permission an action's policy wants does not find the tool when
+  the policy certainly refuses them (ADR 0030 point 4); a policy the catalogue cannot read
+  without a query still decides only when the call runs.

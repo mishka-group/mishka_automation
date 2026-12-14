@@ -45,8 +45,9 @@ A live check against the local CMS found two shapes: a tool's own arguments refu
    execution errors, sent in a result with `isError: true` so a model can correct itself, and
    keeps JSON-RPC errors for a request that fails the `CallToolRequest` schema. So every refusal
    of a tool's input, fixed tool or not, signed in or open, is a result with `isError: true`
-   whose only text is the sentence (`Hub.Call`'s `{:refused, {:invalid, sentence}}`, answered as
-   `Hub.Strict.Refused`, which Ash AI says through `AshAi.ToToolError`). A refused message stays
+   whose text is the error table holding the sentence (`Hub.Call`'s
+   `{:refused, {:invalid, sentence}}`, answered as `Hub.Strict.Refused`, which Ash AI says through
+   `AshAi.ToToolError`; the table is ADR 0030 point 6). A refused message stays
    `-32600` or `-32602` with `400`, and a body too big `413`; its error always carries `"id"`,
    `null` when the hub could not read one, as JSON-RPC 2.0 asks (`Hub.Protocol.refused/4`).
 7. **A refused input is a refused row.** Each one writes one `refused` row (reason `invalid`)
