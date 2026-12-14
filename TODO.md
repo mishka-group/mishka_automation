@@ -15,6 +15,7 @@ grep -rn "# TODO" lib
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
 - [ ] **Builder activity Recent:** a Recent row opens the History sheet, not its own entry; the builder's History has no way to open on one entry yet. `mishka_cms_builder` `KindAssistant.activity/1` (#204)
+- [ ] **Builder activity Recent:** a change read from History names the key, not the app, and no MCP: `HistoryEvent` keeps only `backend` (the key's name). Changes seen live carry both. `mishka_cms_builder` `PageAgents.recent_row/2` (#204)
 - [ ] **Control room:** connection health, people count and step type count; project names on the map. Follow `Topics.connections`, `Topics.members`, `Topics.projects` and a step type switch topic. `live/admin/dashboard/control/index.ex` (#76)
 - [ ] **Overview, One run, One workflow:** project renames (`Topics.projects`); One run also a workflow rename (`Topics.workflows`); Workflows list `also Project` in `__fragments/workflow_admin.ex`. (#76)
 - [ ] **Workflows list:** "Create your first workflow" banner and the New form's projects are read once (`choices`). Follow workflows and projects, read them again. (#76)
