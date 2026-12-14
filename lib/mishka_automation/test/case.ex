@@ -213,6 +213,7 @@ defmodule MishkaAutomation.Test.Case do
       assert render(view) =~ words("Run started by Ada")
   """
   @spec words(String.t()) :: Regex.t()
+  # sobelow_skip ["DOS.Regex"]
   def words(text) when is_binary(text) do
     text
     |> String.graphemes()
