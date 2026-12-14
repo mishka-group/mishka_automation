@@ -84,6 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @channels Events.channels()
   @receipt_links Events.receipt_links()
   @hub_tools Events.hub_tools()
+  @hub_rules Events.hub_rules()
   @hub_groups Events.hub_groups()
   @hub_checks Events.hub_checks()
   @hub_sign_ins Events.hub_sign_ins()
@@ -1184,6 +1185,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@hub_tools), do: gettext("adds tools an agent calls through the MCP hub")
   defp other_event_text(@hub_groups), do: gettext("adds tool groups of the MCP hub")
+  defp other_event_text(@hub_rules), do: gettext("keeps agents from some tools of the MCP hub")
 
   defp other_event_text(@hub_checks),
     do: gettext("checks every call through the MCP hub, before and after it runs")
