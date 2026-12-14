@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.Hub.RuleCells do
     ~H"""
     <span
       :if={@alone}
-      class="mb-1 block text-xs font-bold text-[#17161a]"
+      class="me-2 text-xs font-bold text-[#17161a]"
       data-testid="hub-rules-alone"
     >
       {gettext("No rule of its own yet.")}

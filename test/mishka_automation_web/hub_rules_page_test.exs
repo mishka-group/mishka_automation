@@ -261,7 +261,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
 
     counts = MishkaAutomation.Hub.RuleRows.counts({:site, ctx.site.id}, ctx.site_admin, nil)
     assert counts["site"] == 1
-    assert counts[""] == counts["site"] + counts["extension"] + Map.get(counts, "all_sites", 0)
+    assert counts[""] == counts["site"] + counts["extension"] + counts["all_sites"]
 
     view |> form(@filter) |> render_change(%{"from" => "extension"})
     render_async(view)

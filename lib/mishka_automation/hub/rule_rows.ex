@@ -92,8 +92,9 @@ defmodule MishkaAutomation.Hub.RuleRows do
     rows = scope |> every(actor, match?({:site, _site}, scope)) |> searched(q)
     {gone, live} = Enum.split_with(rows, &(&1.from == :taken_away))
 
-    live
-    |> Enum.frequencies_by(&Atom.to_string(&1.from))
+    @order
+    |> Map.new(fn {from, _order} -> {Atom.to_string(from), 0} end)
+    |> Map.merge(Enum.frequencies_by(live, &Atom.to_string(&1.from)))
     |> Map.put("", length(live))
     |> Map.put("taken_away", length(gone))
   end
