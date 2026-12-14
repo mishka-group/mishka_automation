@@ -58,7 +58,11 @@ defmodule MishkaAutomation.Hub.Call do
        `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
        never removes: the door keeps the verdict's Ask first whatever `ask` comes back. (The plugins
        are one chain, so a later plugin could still clear what an earlier one set: both are
-       installed code, as with `"hub:rules"`.)
+       installed code, as with `"hub:rules"`.) A call that asks first is then put to its action's
+       own prechecks (`MishkaCmsCore.Agent.Prechecks`, `"agent:prechecks"`): one the action
+       certainly refuses, such as a settings save that sets a secret or a download from a
+       private address, is `{:refused, {:check, sentence}}` with the action's sentence, and no
+       card opens. A call that runs alone is left to the action.
     6. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
@@ -177,7 +181,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Agent.Redactor
+  alias MishkaCmsCore.Agent.{Prechecks, Redactor}
   alias MishkaCmsCore.Runtime.States.{RateLimitState, SiteState}
   alias MishkaCmsCore.Settings
   alias MishkaInstaller.Event.Hook
@@ -431,8 +435,31 @@ defmodule MishkaAutomation.Hub.Call do
     case Hook.call(Events.hub_checks(), data) do
       %{refused: sentence} when is_binary(sentence) -> {:refused, {:check, sentence}}
       %{ask: true} when caller.open -> {:refused, {:check, nobody_asks()}}
-      %{ask: true} -> {:ok, true}
-      _passed -> {:ok, ask?}
+      %{ask: true} -> prechecked(caller, tool, args)
+      _passed when ask? -> prechecked(caller, tool, args)
+      _passed -> {:ok, false}
+    end
+  end
+
+  # A call that asks first is put to the action's own prechecks (`"agent:prechecks"`) before its
+  # card opens: a call the action certainly refuses is refused now, with the action's sentence,
+  # and nobody is asked about it. A call that runs alone is left to the action itself. An outside
+  # MCP's tool has no action to ask.
+  defp prechecked(_caller, %Tool{server_id: server_id}, _args) when is_binary(server_id),
+    do: {:ok, true}
+
+  defp prechecked(caller, tool, args) do
+    %{
+      resource: tool.resource,
+      action: tool.action,
+      input: args["input"],
+      site_id: caller.site_id,
+      actor: caller.user
+    }
+    |> Prechecks.check()
+    |> case do
+      :ok -> {:ok, true}
+      {:refused, sentence} -> {:refused, {:check, sentence}}
     end
   end
 
