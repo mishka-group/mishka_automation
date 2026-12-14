@@ -126,7 +126,7 @@ defmodule MishkaAutomation.ToolChange do
 
       argument :cap, :atom do
         constraints one_of: [:ask, :read_only, :person, :never]
-        description "The form's: what the rules do."
+        description "The form's: what the rules do (for `:rule_changed`, what the rule does now)."
       end
 
       argument :line, :string do
@@ -136,10 +136,11 @@ defmodule MishkaAutomation.ToolChange do
 
       argument :rule_id, :string do
         constraints max_length: 40
-        description "The id of the kept rule to take away, for `:rule_removed`."
+
+        description "The id of the kept rule to take away, change or put back, for `:rule_removed`, `:rule_changed` and `:rule_restored`."
       end
 
-      validate one_of(:kind, [:rule_added, :rule_removed])
+      validate one_of(:kind, [:rule_added, :rule_changed, :rule_removed, :rule_restored])
       change relate_actor(:by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.HubRuleChanged
     end
@@ -240,7 +241,9 @@ defmodule MishkaAutomation.ToolChange do
                     :off,
                     :on,
                     :rule_added,
+                    :rule_changed,
                     :rule_removed,
+                    :rule_restored,
                     :mcp_opened,
                     :open_sites,
                     :open_limits,

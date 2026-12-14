@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   alias MishkaAutomation.Hub.{Call, Catalog, Numbers, RuleForm, Rules}
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubCall, HubClient, HubMcp, HubServer, Topics}
   alias MishkaAutomation.Settings.StandIns
@@ -129,7 +130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> assign(rule_form?: false, agent_source: "all", agent_shown: %{})
+      |> assign(rule_form?: false, rule_edit: nil, agent_source: "all", agent_shown: %{})
       |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
 
     # A plugin of "hub:rules" started or stopped changes the card too (the installer's own
@@ -296,7 +297,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       case McpWindow.manage?(socket.assigns.current_user) do
         true ->
           socket
-          |> assign(:rule_form?, true)
+          |> assign(rule_form?: true, rule_edit: nil)
           |> update(:form_round, &(&1 + 1))
           |> Windows.open(RuleWindow.id())
 
@@ -470,11 +471,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   def handle_info({:form_saved, :create, %RuleForm{}}, socket) do
+    said =
+      case socket.assigns.rule_edit do
+        nil -> gettext("The rule was added. Every agent reads it on its next call.")
+        _rule -> gettext("The rule was changed. Every agent reads it on its next call.")
+      end
+
     new_socket =
       socket
       |> Windows.close(RuleWindow.id())
-      |> assign(:rule_form?, false)
-      |> Toast.push(:ok, gettext("The rule was added. Every agent reads it on its next call."))
+      |> assign(rule_form?: false, rule_edit: nil)
+      |> Toast.push(:ok, said)
       |> read_facts()
 
     {:noreply, new_socket}
@@ -484,7 +491,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     new_socket =
       socket
       |> Windows.close(RuleWindow.id())
-      |> assign(:rule_form?, false)
+      |> assign(rule_form?: false, rule_edit: nil)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:row_action, "hub_rule_edit", %{"id" => id}}, socket) when is_binary(id) do
+    user = socket.assigns.current_user
+    source = if is_nil(user.site_id), do: :master, else: :site
+
+    new_socket =
+      case {McpWindow.manage?(user), Kept.find(user.site_id, id, source)} do
+        {true, {:ok, rule}} ->
+          socket
+          |> assign(rule_form?: true, rule_edit: rule)
+          |> update(:form_round, &(&1 + 1))
+          |> Windows.open(RuleWindow.id())
+
+        _not_here ->
+          Toast.push(socket, :error, gettext("This rule cannot be changed here."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:row_action, "hub_rule_ask_remove", %{"id" => id} = params}, socket)
+      when is_binary(id),
+      do: handle_event("hub_rule_ask_remove", params, socket)
+
+  def handle_info({:row_action, "hub_rule_restore", %{"id" => id}}, socket) when is_binary(id) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case Rules.restore(user, user.site_id, id) do
+        :ok ->
+          socket
+          |> Toast.push(:ok, gettext("The rule is back. Agents read it on their next call."))
+          |> read_facts()
+
+        {:error, _error} ->
+          Toast.push(socket, :error, gettext("It could not be put back."))
+      end
 
     {:noreply, new_socket}
   end
@@ -631,6 +678,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         round={@form_round}
         user={@current_user}
         site_id={@current_user.site_id}
+        target={@rule_edit && "rule:" <> @rule_edit.id}
+        rule={@rule_edit}
       />
 
       <McpWindow.window

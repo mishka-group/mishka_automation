@@ -588,6 +588,47 @@ defmodule MishkaAutomation.Hub.Rules do
     end
   end
 
+  @doc """
+  Changes what the kept rule `id` of `site_id`'s own list does (`cap`) and its `line`, as
+  `actor`; a change that loosens it needs `reason`: `:ok` or `{:error, error}`.
+  """
+  @spec change(map(), String.t() | nil, String.t(), map()) :: :ok | {:error, term()}
+  def change(actor, site_id, id, %{} = attrs) do
+    ToolChange
+    |> Ash.Changeset.for_create(
+      :rule,
+      %{
+        kind: :rule_changed,
+        rule_id: id,
+        cap: attrs[:cap],
+        line: attrs[:line],
+        reason: attrs[:reason]
+      },
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _line} -> :ok
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc "Puts the rule `id` taken away from `site_id`'s own list back, as `actor`: `:ok` or `{:error, error}`."
+  @spec restore(map(), String.t() | nil, String.t()) :: :ok | {:error, term()}
+  def restore(actor, site_id, id) do
+    ToolChange
+    |> Ash.Changeset.for_create(:rule, %{kind: :rule_restored, rule_id: id},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _line} -> :ok
+      {:error, error} -> {:error, error}
+    end
+  end
+
   ## Live
 
   @doc """

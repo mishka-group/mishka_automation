@@ -16,12 +16,11 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubRules, HubTools}
   alias MishkaCmsCore.Agent.Operation
-  alias MishkaCmsCore.Runtime.States.SettingsState
 
   @update "hub_test:project:update"
 
   setup do
-    on_exit(fn -> SettingsState.delete(nil, Kept.key()) end)
+    on_exit(fn -> Kept.forget(nil) end)
     :ok = plug_in(Operation.event(), HubOperations)
     :ok = plug_in("hub:tools", HubTools)
   end
@@ -32,6 +31,9 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
         view,
         "[data-testid=hub-workflows-#{box}] [data-testid=hub-workflow-tool][href$='#{URI.encode(name, &URI.char_unreserved?/1)}']"
       )
+
+  defp rule_row(id), do: "#hub-rules-table_hub_rules-#{id}"
+  defp act(id, event), do: rule_row(id) <> " [phx-value-event=#{event}]"
 
   defp add(view, params) do
     view |> element("[data-testid=hub-rule-add]") |> render_click()
@@ -72,20 +74,86 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     assert_receive {:hub_rules, _site, :site}
     render_async(view)
 
-    assert has_element?(view, "[data-testid=hub-rule][data-tool='#{@update}']")
     assert [%{tool: @update, cap: :never, id: id}] = Kept.own(ctx.site.id, :site)
+    assert has_element?(view, rule_row(id) <> " [data-testid=hub-rule-tool]", @update)
+    assert has_element?(view, rule_row(id) <> " [data-testid=hub-rule-source][data-source=site]")
+    refute has_element?(view, rule_row(id) <> " [data-testid=hub-rule-locked]")
+    assert has_element?(view, act(id, "hub_rule_edit"))
 
-    view
-    |> element("[data-testid=hub-rule][data-tool='#{@update}'] [data-testid=hub-rule-remove]")
-    |> render_click()
-
+    view |> element(act(id, "hub_rule_ask_remove")) |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "Agents may update again"})
     assert_receive {:hub_rules, _site, :site}
     render_async(view)
 
-    refute has_element?(view, "[data-testid=hub-rule][data-tool='#{@update}']")
+    refute has_element?(view, rule_row(id))
     assert Kept.own(ctx.site.id, :site) == []
-    refute Enum.any?(Kept.own(ctx.site.id, :site), &(&1.id == id))
+
+    assert [%{archived_at: %DateTime{}}] =
+             Ash.read!(MishkaAutomation.HubRule,
+               action: :archived,
+               tenant: ctx.site.id,
+               authorize?: false
+             )
+  end
+
+  test "Edit changes what a site rule does, a looser change says why, and Put back returns a rule taken away",
+       ctx do
+    {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    render_async(view)
+
+    view |> element(act(rule.id, "hub_rule_edit")) |> render_click()
+    render_async(view)
+    assert has_element?(view, "[id^=hub-rule-form] form")
+    assert render(view) =~ "Change a rule"
+
+    html =
+      view |> form("[id^=hub-rule-form] form") |> render_submit(%{"form" => %{"cap" => "ask"}})
+
+    assert html =~ "Say why"
+    assert [%{cap: :never}] = Kept.own(ctx.site.id, :site)
+
+    view
+    |> form("[id^=hub-rule-form] form")
+    |> render_submit(%{"form" => %{"cap" => "ask", "reason" => "Agents ask first now"}})
+
+    assert [%{id: id, cap: :ask}] = Kept.own(ctx.site.id, :site)
+    assert id == rule.id
+
+    :ok = Rules.remove(ctx.site_admin, ctx.site.id, id, "Not needed")
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    render_async(view)
+    refute has_element?(view, rule_row(id))
+
+    view
+    |> element("#hub-rules-table [phx-click=archive_filter][phx-value-status=archived]")
+    |> render_click()
+
+    render_async(view)
+    view |> element(act(id, "hub_rule_restore")) |> render_click()
+    assert render(view) =~ "The rule is back"
+    assert [%{id: ^id, cap: :ask}] = Kept.own(ctx.site.id, :site)
+  end
+
+  test "the rules table finds a rule by its tool", ctx do
+    {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
+
+    {:ok, _rule} =
+      Rules.add(ctx.site_admin, ctx.site.id, %{tool: "hub_test:project:read", cap: :ask})
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    render_async(view)
+
+    view |> form("#hub-rules-table_hub_rules-filter") |> render_change(%{"q" => "update"})
+    render_async(view)
+
+    assert has_element?(view, "#hub-rules-table [data-testid=hub-rule-tool]", @update)
+
+    refute has_element?(
+             view,
+             "#hub-rules-table [data-testid=hub-rule-tool]",
+             "hub_test:project:read"
+           )
   end
 
   test "a person's rule with no line on many tools is refused under the field", ctx do
@@ -113,17 +181,22 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     assert_receive {:hub_rules, nil, :master}
     render_async(site_view)
 
+    assert [%{source: :master, id: id}] = Kept.own(nil, :master)
+    {:ok, site_view, _html} = open_hub(ctx.site_admin_conn)
+    render_async(site_view)
+
     assert has_element?(
              site_view,
-             "[data-testid=hub-rule][data-tool='*'] [data-testid=hub-rule-locked]"
+             rule_row(id) <>
+               " [data-testid=hub-rule-source][data-source=master] [data-testid=hub-rule-locked]"
            )
 
-    refute has_element?(
-             site_view,
-             "[data-testid=hub-rule][data-tool='*'] [data-testid=hub-rule-remove]"
-           )
+    refute has_element?(site_view, act(id, "hub_rule_ask_remove"))
+    refute has_element?(site_view, act(id, "hub_rule_edit"))
 
-    assert [%{source: :master}] = Kept.own(nil, :master)
+    render_async(master_view)
+    assert has_element?(master_view, act(id, "hub_rule_edit"))
+    refute has_element?(master_view, rule_row(id) <> " [data-testid=hub-rule-locked]")
   end
 
   test "the extensions' rules, the hub's defaults among them, are listed with their source and locked",

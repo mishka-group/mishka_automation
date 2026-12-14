@@ -710,6 +710,13 @@ All sites, the site, an MCP, a key or an Ash action (`MishkaAutomation.Hub.Agent
 strictest of all of them holds (`MishkaAutomation.Hub.Rules.verdict/4`, ADR 0023).
 _Avoid_: permission (a person's), policy (the Library's choice is the base, not a rule), priority
 
+**Kept rule**:
+A hub rule a person keeps for one site or for All sites: one row of `MishkaAutomation.HubRule`,
+written only through `MishkaAutomation.ToolChange :rule` and read through
+`MishkaAutomation.Hub.Rules.Kept`'s memory. Taken away, it waits under Taken away and can be put
+back.
+_Avoid_: saved rule, stored rule, setting (it is no longer a setting)
+
 **Cap**:
 What a hub rule does: Asks first, Read only, Only a person or Never. There is no cap that allows;
 the loosest a tool can be is its base, the Library's choice for the site.

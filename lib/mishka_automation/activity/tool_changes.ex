@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
-  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_removed tool_mcp_opened tool_open_sites tool_open_limits tool_group_off tool_group_on)a
+  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_mcp_opened tool_open_sites tool_open_limits tool_group_off tool_group_on)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -49,6 +49,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_on", gettext("A tool was turned on")},
       {"tool_rule_added", gettext("A rule of the MCP hub was added")},
       {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")},
+      {"tool_rule_changed", gettext("A rule of the MCP hub was changed")},
+      {"tool_rule_restored", gettext("A rule of the MCP hub was put back")},
       {"tool_mcp_opened", gettext("An MCP was opened to anyone")},
       {"tool_open_sites", gettext("The sites with MCPs without sign-in were changed")},
       {"tool_open_limits", gettext("The limits of MCPs without sign-in were changed")},
@@ -105,8 +107,14 @@ defmodule MishkaAutomation.Activity.ToolChanges do
     }
   end
 
-  defp link(action, _tool) when action in [:tool_rule_added, :tool_rule_removed],
-    do: MishkaAutomationWeb.Routes.hub_path()
+  defp link(action, _tool)
+       when action in [
+              :tool_rule_added,
+              :tool_rule_changed,
+              :tool_rule_removed,
+              :tool_rule_restored
+            ],
+       do: MishkaAutomationWeb.Routes.hub_path()
 
   defp link(action, "mcp:" <> key)
        when action in [:tool_mcp_opened, :tool_group_off, :tool_group_on],
@@ -119,6 +127,10 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp looser?(:tool_on, _from, _to), do: true
   defp looser?(:tool_rule_removed, _from, _to), do: true
+
+  defp looser?(:tool_rule_changed, from, to) when is_binary(from) and is_binary(to),
+    do: strictness(to) < strictness(from)
+
   defp looser?(:tool_mcp_opened, _from, _to), do: true
   defp looser?(:tool_group_on, _from, _to), do: true
 
@@ -129,6 +141,11 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp looser?(_action, _from, _to), do: false
 
+  defp strictness("never"), do: 3
+  defp strictness("person"), do: 2
+  defp strictness("read_only"), do: 1
+  defp strictness(_ask), do: 0
+
   defp rank("alone"), do: 0
   defp rank("ask"), do: 1
   defp rank(_never), do: 2
@@ -138,6 +155,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_on), do: gettext("ON")
   defp badge(:tool_rule_added), do: gettext("RULE")
   defp badge(:tool_rule_removed), do: gettext("RULE")
+  defp badge(:tool_rule_changed), do: gettext("RULE")
+  defp badge(:tool_rule_restored), do: gettext("RULE")
   defp badge(:tool_mcp_opened), do: gettext("OPEN")
   defp badge(:tool_open_sites), do: gettext("OPEN")
   defp badge(:tool_open_limits), do: gettext("LIMITS")
@@ -183,6 +202,21 @@ defmodule MishkaAutomation.Activity.ToolChanges do
     gettext("A rule on {$tool} was taken away: {$cap}.",
       tool: payload["tool"],
       cap: cap(payload["from"])
+    )
+  end
+
+  defp what(:tool_rule_changed, payload) do
+    gettext("A rule on {$tool} was changed: {$from} to {$to}.",
+      tool: payload["tool"],
+      from: cap(payload["from"]),
+      to: cap(payload["to"])
+    )
+  end
+
+  defp what(:tool_rule_restored, payload) do
+    gettext("A rule on {$tool} was put back: {$cap}.",
+      tool: payload["tool"],
+      cap: cap(payload["to"])
     )
   end
 

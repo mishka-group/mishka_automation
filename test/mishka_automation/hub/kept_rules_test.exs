@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Hub.KeptRulesTest do
 
   setup do
     # All sites' rules live in the settings cache outside the test's transaction.
-    on_exit(fn -> MishkaCmsCore.Runtime.States.SettingsState.delete(nil, Kept.key()) end)
+    on_exit(fn -> Kept.forget(nil) end)
     :ok = plug_in(Operation.event(), HubOperations)
     site = create_site!()
     other = create_site!()
@@ -180,10 +180,12 @@ defmodule MishkaAutomation.Hub.KeptRulesTest do
     assert removed.message =~ "Why:"
   end
 
-  test "reading the kept rules makes no query", ctx do
+  test "the kept rules are read once a scope after a change, then from memory with no query",
+       ctx do
     {:ok, _rule} = Rules.add(ctx.admin, ctx.site.id, %{tool: @update, cap: :never})
     {:ok, _rule} = Rules.add(ctx.master, nil, %{tool: "hub_test:*", cap: :ask})
 
+    assert {_warm, [_all_sites, _site]} = queries(fn -> Rules.of(ctx.site.id) end)
     assert {%Rules{rules: rules}, []} = queries(fn -> Rules.of(ctx.site.id) end)
 
     assert for(%{source: source} <- rules, source != :plugin, do: source) |> Enum.sort() ==

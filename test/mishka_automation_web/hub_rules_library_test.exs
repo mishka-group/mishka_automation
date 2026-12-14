@@ -21,13 +21,12 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
-  alias MishkaCmsCore.Runtime.States.SettingsState
 
   @update "hub_test:project:update"
   @read "hub_test:project:read"
 
   setup do
-    on_exit(fn -> SettingsState.delete(nil, Kept.key()) end)
+    on_exit(fn -> Kept.forget(nil) end)
     :ok = plug_in(Operation.event(), HubOperations)
     :ok = plug_in("hub:tools", HubTools)
   end

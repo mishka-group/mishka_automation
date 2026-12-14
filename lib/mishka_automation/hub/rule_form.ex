@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
 
         field :every, :toggle do
           default false
+          visible &RuleWindow.adding?/1
 
           ui do
             span 2
@@ -103,6 +104,24 @@ defmodule MishkaAutomation.Hub.RuleForm do
             end
           end
         end
+
+        field :reason, :text do
+          max_length 500
+          visible &RuleWindow.editing?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Why") end
+            placeholder fn -> dgettext("mishka_gervaz", "Agents may start runs again") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Needed when the change gives agents more freedom; the activity log keeps it."
+              )
+            end
+          end
+        end
       end
 
       events MishkaAutomationWeb.Templates.ToolsPick
@@ -117,7 +136,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
     defaults [:read]
 
     create :add do
-      accept [:site_id, :target, :tools, :every, :cap, :line]
+      accept [:site_id, :target, :tools, :every, :cap, :line, :reason]
       manual MishkaAutomation.Hub.RuleForm.Save
     end
   end
@@ -128,7 +147,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
 
     attribute :target, :string,
       public?: true,
-      constraints: [max_length: 60, match: ~r/^(mcp|key):[0-9a-f-]{36}$/]
+      constraints: [max_length: 60, match: ~r/^(mcp|key|rule):[0-9a-f-]{36}$/]
 
     attribute :tools, {:array, :string}, public?: true, default: []
     attribute :every, :boolean, public?: true, default: false
@@ -138,6 +157,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
       constraints: [one_of: [:ask, :read_only, :person, :never]]
 
     attribute :line, :string, public?: true
+    attribute :reason, :string, public?: true, constraints: [max_length: 500]
   end
 end
 
@@ -160,6 +180,7 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
     case Changeset.get_attribute(changeset, :target) do
       "mcp:" <> id -> on_row(changeset, actor, {:mcp, id})
       "key:" <> id -> on_row(changeset, actor, {:key, id})
+      "rule:" <> id -> on_edit(changeset, actor, id)
       _site -> on_site(changeset, actor)
     end
   end
@@ -192,6 +213,35 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
         {:error, error}
     end
   end
+
+  # An Edit of a kept rule of the site (or of All sites): what it does and its line; its tool stays.
+  defp on_edit(changeset, actor, id) do
+    site_id = Changeset.get_attribute(changeset, :site_id)
+
+    attrs = %{
+      cap: Changeset.get_attribute(changeset, :cap),
+      line: Changeset.get_attribute(changeset, :line),
+      reason: Changeset.get_attribute(changeset, :reason)
+    }
+
+    case MishkaAutomation.Hub.Rules.change(actor, site_id, id, attrs) do
+      :ok ->
+        {:ok, struct(changeset.resource, %{id: id, site_id: site_id, cap: attrs.cap})}
+
+      {:error, %Ash.Error.Invalid{errors: [first | _rest]}} ->
+        {:error,
+         InvalidAttribute.exception(
+           field: edit_field(first),
+           message: Map.get(first, :message) || Exception.message(first)
+         )}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp edit_field(%{field: field}) when field in [:cap, :line, :reason], do: field
+  defp edit_field(_error), do: :cap
 
   defp on_site(changeset, actor) do
     site_id = Changeset.get_attribute(changeset, :site_id)

@@ -58,9 +58,18 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
       ]
     ]
 
-  @doc "Whether the form picks tools: \"Every tool\" is off."
+  @doc "Whether the form picks tools: it adds rules and \"Every tool\" is off."
   @spec picking?(map()) :: boolean()
-  def picking?(state), do: to_string(FormState.value(state, :every, false)) != "true"
+  def picking?(state),
+    do: adding?(state) and to_string(FormState.value(state, :every, false)) != "true"
+
+  @doc "Whether the form changes one kept rule (`target` `\"rule:<id>\"`): its tool stays."
+  @spec editing?(map()) :: boolean()
+  def editing?(state), do: match?("rule:" <> _id, to_string(FormState.value(state, :target, "")))
+
+  @doc "Whether the form adds rules."
+  @spec adding?(map()) :: boolean()
+  def adding?(state), do: not editing?(state)
 
   @doc "Whether the rule keeps the tools for a person, so it asks what a person does."
   @spec person?(map()) :: boolean()
@@ -72,8 +81,11 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
 
   attr(:target, :string,
     default: nil,
-    doc: ~s(a row's rules instead of the site's: "mcp:<id>" or "key:<id>")
+    doc:
+      ~s(a row's rules instead of the site's: "mcp:<id>" or "key:<id>"; or "rule:<id>", an Edit of that kept rule)
   )
+
+  attr(:rule, :map, default: nil, doc: "the kept rule an Edit changes, for its cap and line")
 
   @doc "The window, its form new for every `round`."
   def window(assigns) do
@@ -81,13 +93,14 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
       assigns
       |> assign(:form_id, "hub-rule-form-#{assigns.round}")
       |> assign(:resource, RuleForm)
-      |> assign(:defaults, defaults(assigns.site_id, assigns.target))
+      |> assign(:defaults, defaults(assigns.site_id, assigns.target, assigns.rule))
+      |> assign(:editing?, match?("rule:" <> _id, assigns.target || ""))
 
     ~H"""
     <UIAdapter.window
       id={id()}
       icon="sliders"
-      title={gettext("Add a rule")}
+      title={(@editing? && gettext("Change a rule")) || gettext("Add a rule")}
       sub={sub(@target, @site_id)}
       request_close={Windows.ask_close(id())}
       class="sm:w-[min(720px,calc(100vw-48px))]"
@@ -115,16 +128,28 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
           form={@form_id <> "-form"}
           data-testid="hub-rule-save"
         >
-          {gettext("Add the rule")}
+          {(@editing? && gettext("Save the change")) || gettext("Add the rule")}
         </Components.action_button>
       </:footer>
     </UIAdapter.window>
     """
   end
 
-  defp defaults(nil, nil), do: %{all_sites: true, cap: "ask"}
-  defp defaults(site_id, nil), do: %{site_id: site_id, cap: "ask"}
-  defp defaults(site_id, target), do: %{site_id: site_id, target: target, cap: "ask"}
+  defp defaults(site_id, "rule:" <> _id = target, %{} = rule),
+    do: %{
+      site_id: site_id,
+      all_sites: is_nil(site_id),
+      target: target,
+      cap: to_string(rule.cap),
+      line: rule.line
+    }
+
+  defp defaults(nil, nil, _rule), do: %{all_sites: true, cap: "ask"}
+  defp defaults(site_id, nil, _rule), do: %{site_id: site_id, cap: "ask"}
+  defp defaults(site_id, target, _rule), do: %{site_id: site_id, target: target, cap: "ask"}
+
+  defp sub("rule:" <> _id, _site_id),
+    do: gettext("Its tool stays. A change that gives agents more freedom says why.")
 
   defp sub("mcp:" <> _id, _site_id),
     do: gettext("For this MCP only, on top of the site's rules. The strictest rule wins.")

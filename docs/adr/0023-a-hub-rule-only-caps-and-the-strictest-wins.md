@@ -32,8 +32,13 @@ only here", and the card could say one thing while the door did another.
    stopping the plugin. Taking a rule away loosens, so it needs a reason, and it is one
    `MishkaAutomation.ToolChange` row in the write's own transaction.
 4. **Where they are kept.** A plugin's on `"hub:rules"` (plain maps, no dependency on Automation);
-   a master's and a site's in the setting `automation.hub.rules` (the core's settings memory, no
-   query; All sites' and the site's are added together, never merged key by key); an MCP's on
+   a master's and a site's as rows of `MishkaAutomation.HubRule` (one a rule, a site's or, with no
+   site, All sites'; on `AshArchival`, so a rule taken away can be put back), read through
+   `MishkaAutomation.Hub.Rules.Kept`, an ETS table per node that reads every scope at once the
+   first time and a changed scope alone after its change (no query on a call; All sites' and the
+   site's are added together, never merged key by key). They were kept in the setting
+   `automation.hub.rules` until 2026-12-14; the table gives the hub page a streamed, paged,
+   searched and live gervaz table with Edit, Take away and Put back. An MCP's on
    `HubMcp.rules`, a key's on `HubClient.rules`; an Ash action's in its resource, through the Spark
    extension `MishkaAutomation.Hub.AgentRules`. A key's `read_only`, an MCP's `reads_only` and a
    caller who is not staff become rules of the same shape when they are read.

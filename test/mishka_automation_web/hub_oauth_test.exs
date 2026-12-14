@@ -539,7 +539,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
   test "the consent page lists only the tools the hub's rules leave, as the agent then gets",
        ctx do
-    on_exit(fn -> MishkaCmsCore.Runtime.States.SettingsState.delete(nil, Kept.key()) end)
+    on_exit(fn -> Kept.forget(nil) end)
 
     before = Application.get_env(:mishka_automation, :hub_full_budget)
     Application.put_env(:mishka_automation, :hub_full_budget, 10_000_000)

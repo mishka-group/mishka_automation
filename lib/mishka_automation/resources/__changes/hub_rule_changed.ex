@@ -5,9 +5,9 @@
 defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   @moduledoc """
   The change of `MishkaAutomation.ToolChange :rule` (#193): adds a hub rule to the site's list
-  (or All sites' for a master, the master lock), or takes one away, in the setting
-  `automation.hub.rules` (`MishkaAutomation.Hub.Rules.Kept`), in the line's own transaction
-  (`MishkaAutomation.Settings.Store.write/4`), so both are kept or neither.
+  (or All sites' for a master, the master lock), changes what one does, takes one away or puts
+  one taken away back, as rows of `MishkaAutomation.HubRule`, in the line's own transaction, so
+  both are kept or neither.
 
     * A site's person changes only their own site's list; only a master writes All sites'.
     * A rule must build (`MishkaAutomation.Hub.Rule`; `:alone` is no rule) and cover at least one
@@ -15,26 +15,34 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
       is a block the door holds. A rule kept for a person with no sentence takes its one tool's
       summary.
     * Taking a rule away loosens, so it needs a reason, and names a rule this very list keeps: a
-      site's person cannot take away All sites' rule (it is not in the site's list).
+      site's person cannot take away All sites' rule (it is not in the site's list). Changing a
+      rule (`:rule_changed`, its cap and its line; its tool stays) names one the same way and
+      needs a reason when it loosens (from Never to anything, or to Asks first from Read only
+      or Only a person). Putting one back (`:rule_restored`) tightens, so it needs none.
 
   The line it keeps carries the rule in its metadata (`line.__metadata__.rule`). After the commit
-  it refreshes the settings' memory, tells the site's open pages
+  it forgets the scope's rules in memory (`MishkaAutomation.Hub.Rules.Kept.forget/1`), tells the
+  rows' table (`Ash.Notifier.PubSub` notifications of `MishkaAutomation.HubRule`), the site's open pages
   (`{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`) and the activity log.
 
   ## Telemetry
 
     * `[:mishka_cms, :automation_hub, :rule, :changed]` (`changed_event/0`) after a rule was
       added or taken away, with the metadata `:site_id`, `:scope` (`:all_sites` or `:site`),
-      `:kind` (`:rule_added`, `:rule_removed`), `:cap` and `:actor_id`.
+      `:kind` (`:rule_added`, `:rule_changed`, `:rule_removed`, `:rule_restored`), `:cap` and
+      `:actor_id`.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
+  require Ash.Query
+
   alias Ash.Changeset
   alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
   alias MishkaAutomation.Hub.Rules.Kept
-  alias MishkaAutomation.Settings.Store
+  alias MishkaAutomation.HubRule
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @changed [:mishka_cms, :automation_hub, :rule, :changed]
@@ -68,7 +76,6 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   defp changed(:rule_added, changeset, site_id, actor) do
     with {:ok, maps} <- asked(changeset),
          {:ok, rules} <- built(maps, site_id) do
-      own = Enum.reduce(rules, Kept.own_map(site_id), &Kept.put(&2, &1))
       [first | _rest] = rules
 
       changeset
@@ -76,7 +83,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
         tool: rules |> Enum.map_join(", ", & &1.tool) |> String.slice(0, 200),
         to: Atom.to_string(first.cap)
       })
-      |> Changeset.before_action(&save(&1, actor, site_id, own))
+      |> Changeset.before_action(&write(&1, fn -> keep(rules, site_id, actor) end))
       |> Changeset.after_transaction(&committed(&1, &2, actor, rules))
     else
       {:error, {field, message}} ->
@@ -97,30 +104,101 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     reason = changeset |> Changeset.get_attribute(:reason) |> blank()
     id = Changeset.get_argument(changeset, :rule_id)
 
-    case {reason, is_binary(id) && Kept.removed(site_id, id)} do
+    case {reason, is_binary(id) && Kept.find(site_id, id, source(site_id))} do
       {nil, _found} ->
         Changeset.add_error(changeset,
           field: :reason,
           message: gettext("Say why: taking a rule away gives agents more freedom.")
         )
 
-      {_reason, {:ok, own, rule}} ->
-        rule = %{rule | source: source(site_id)}
-
+      {_reason, {:ok, rule}} ->
         changeset
         |> Changeset.force_change_attributes(%{tool: rule.tool, from: Atom.to_string(rule.cap)})
-        |> Changeset.before_action(&save(&1, actor, site_id, own))
+        |> Changeset.before_action(&write(&1, fn -> take_away(site_id, id) end))
         |> Changeset.after_transaction(&committed(&1, &2, actor, rule))
 
       {_reason, _none} ->
-        Changeset.add_error(changeset,
-          field: :rule_id,
-          message: gettext("This list keeps no rule of that id.")
-        )
+        no_rule(changeset)
+    end
+  end
+
+  defp changed(:rule_changed, changeset, site_id, actor) do
+    id = Changeset.get_argument(changeset, :rule_id)
+    reason = changeset |> Changeset.get_attribute(:reason) |> blank()
+
+    with {:ok, rule} <- (is_binary(id) && Kept.find(site_id, id, source(site_id))) || :error,
+         {:ok, new} <- rewritten(rule, changeset, site_id),
+         :ok <- why_needed(rule.cap, new.cap, reason) do
+      changeset
+      |> Changeset.force_change_attributes(%{
+        tool: rule.tool,
+        from: Atom.to_string(rule.cap),
+        to: Atom.to_string(new.cap)
+      })
+      |> Changeset.before_action(&write(&1, fn -> rewrite(site_id, new) end))
+      |> Changeset.after_transaction(&committed(&1, &2, actor, new))
+    else
+      :error -> no_rule(changeset)
+      {:error, {field, message}} -> Changeset.add_error(changeset, field: field, message: message)
+      {:error, message} -> Changeset.add_error(changeset, field: :rule, message: message)
+    end
+  end
+
+  defp changed(:rule_restored, changeset, site_id, actor) do
+    id = Changeset.get_argument(changeset, :rule_id)
+
+    case is_binary(id) && taken_away(site_id, id) do
+      {:ok, row, rule} ->
+        changeset
+        |> Changeset.force_change_attributes(%{tool: rule.tool, to: Atom.to_string(rule.cap)})
+        |> Changeset.before_action(&write(&1, fn -> put_back(row) end))
+        |> Changeset.after_transaction(&committed(&1, &2, actor, rule))
+
+      _none ->
+        no_rule(changeset)
     end
   end
 
   defp changed(_kind, changeset, _site_id, _actor), do: changeset
+
+  defp no_rule(changeset),
+    do:
+      Changeset.add_error(changeset,
+        field: :rule_id,
+        message: gettext("This list keeps no rule of that id.")
+      )
+
+  # An edit keeps the rule's id, tool and scope; it changes what it does and its line, checked as
+  # a new rule is.
+  defp rewritten(rule, changeset, site_id) do
+    cap = Changeset.get_argument(changeset, :cap) || rule.cap
+    line = changeset |> Changeset.get_argument(:line) |> blank()
+
+    rule
+    |> Rule.kept()
+    |> Map.merge(%{"cap" => Atom.to_string(cap), "line" => line})
+    |> Rules.built(rule.source)
+    |> case do
+      {:ok, new} ->
+        covering(new, site_id)
+
+      {:error, _invalid_or_allows} ->
+        {:error, gettext("A rule names a tool, a prefix or every tool, and what it does.")}
+    end
+  end
+
+  @strictness %{never: 3, person: 2, read_only: 1, ask: 0}
+
+  # A change that loosens a rule gives agents more freedom, so it says why, as taking one away does.
+  defp why_needed(from, to, reason) do
+    case {Map.fetch!(@strictness, to) < Map.fetch!(@strictness, from), reason} do
+      {true, nil} ->
+        {:error, {:reason, gettext("Say why: this change gives agents more freedom.")}}
+
+      _tightens_or_said ->
+        :ok
+    end
+  end
 
   # The rule handed whole (`MishkaAutomation.Hub.Rules.add/3`), or the form's: the tools picked
   # (or every tool), what they do and the line, one rule a tool.
@@ -214,10 +292,13 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     end
   end
 
-  defp save(changeset, actor, site_id, own) do
-    case Store.write(actor, site_id, Kept.key(), own) do
-      {:ok, _own} ->
-        Changeset.put_context(changeset, :hub_rules, own)
+  # The rows are written in the line's transaction by the system: the person's right to change
+  # the rules was held by the line's own policy and by `own_site?/2`. Their notifications wait
+  # for the commit (`committed/4`).
+  defp write(changeset, fun) do
+    case fun.() do
+      {:ok, notifications} ->
+        Changeset.put_context(changeset, :hub_rule_notices, notifications)
 
       {:error, _error} ->
         Changeset.add_error(changeset,
@@ -227,10 +308,95 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     end
   end
 
+  @row [authorize?: false, return_notifications?: true]
+
+  defp keep(rules, site_id, actor) do
+    Enum.reduce_while(rules, {:ok, []}, fn rule, {:ok, notices} ->
+      input = %{
+        id: rule.id,
+        site_id: site_id,
+        rule: rule |> Rule.kept() |> Map.delete("id"),
+        tool: rule.tool,
+        cap: rule.cap,
+        line: rule.line,
+        made_by_id: actor && Map.get(actor, :id)
+      }
+
+      case HubRule |> Changeset.for_create(:keep, input, @row) |> Ash.create() |> noticed() do
+        {:ok, more} -> {:cont, {:ok, notices ++ more}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+  end
+
+  defp live_row(site_id, id) do
+    HubRule
+    |> Ash.Query.for_read(:kept, %{site_id: site_id}, authorize?: false)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one()
+  end
+
+  defp take_away(site_id, id) do
+    with {:ok, %HubRule{} = row} <- live_row(site_id, id),
+         {:ok, notices} <-
+           row |> Changeset.for_destroy(:take_away, %{}, @row) |> Ash.destroy() |> noticed() do
+      {:ok, notices}
+    else
+      _missing -> {:error, :missing}
+    end
+  end
+
+  # Inside the line's transaction Ash may keep the notifications itself and answer without them.
+  defp noticed({:ok, _row, notices}) when is_list(notices), do: {:ok, notices}
+  defp noticed({:ok, notices}) when is_list(notices), do: {:ok, notices}
+  defp noticed({:ok, _row}), do: {:ok, []}
+  defp noticed(:ok), do: {:ok, []}
+  defp noticed(error), do: error
+
+  defp rewrite(site_id, %Rule{} = rule) do
+    with {:ok, %HubRule{} = row} <- live_row(site_id, rule.id),
+         {:ok, notices} <-
+           row
+           |> Changeset.for_update(
+             :rewrite,
+             %{rule: rule |> Rule.kept() |> Map.delete("id"), cap: rule.cap, line: rule.line},
+             @row
+           )
+           |> Ash.update()
+           |> noticed() do
+      {:ok, notices}
+    else
+      _missing -> {:error, :missing}
+    end
+  end
+
+  defp taken_away(site_id, id) do
+    HubRule
+    |> Ash.Query.for_read(:archived, %{}, authorize?: false, tenant: site_id)
+    |> Ash.Query.filter(id == ^id and ^scoped(site_id))
+    |> Ash.read_one()
+    |> case do
+      {:ok, %HubRule{} = row} ->
+        with {:ok, rule} <- Rules.built(Map.put(row.rule, "id", row.id), source(site_id)),
+             do: {:ok, row, rule}
+
+      _none ->
+        :error
+    end
+  end
+
+  defp scoped(nil), do: Ash.Expr.expr(is_nil(site_id))
+  defp scoped(site_id), do: Ash.Expr.expr(site_id == ^site_id)
+
+  defp put_back(row) do
+    row |> Changeset.for_update(:put_back, %{}, @row) |> Ash.update() |> noticed()
+  end
+
   defp committed(changeset, {:ok, line}, actor, rules) do
     site_id = changeset.to_tenant
     rules = List.wrap(rules)
-    :ok = Store.written(actor, site_id, Kept.key(), {:ok, changeset.context.hub_rules})
+    :ok = Kept.forget(site_id)
+    changeset.context |> Map.get(:hub_rule_notices, []) |> Ash.Notifier.notify()
 
     for rule <- rules do
       :telemetry.execute(@changed, %{count: 1}, %{

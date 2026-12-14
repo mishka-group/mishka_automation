@@ -188,6 +188,7 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
   test "a request reads the row's rules with no query more", ctx do
     plain = key!(ctx)
     ruled = key!(ctx, [%{tool: "hub_test:project:create", cap: :never}, %{tool: "*", cap: :ask}])
+    _warm = Rules.of(ctx.site.id)
 
     {_answer, before} = queries(fn -> listed(token(plain)) end)
     {_answer, now} = queries(fn -> listed(token(ruled)) end)

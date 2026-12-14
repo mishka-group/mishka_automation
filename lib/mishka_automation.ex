@@ -355,6 +355,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubOAuthConsent
     resource MishkaAutomation.HubOAuthClient
     resource MishkaAutomation.HubMcp
+    resource MishkaAutomation.HubRule
     resource MishkaAutomation.HubMcpPerson
   end
 
