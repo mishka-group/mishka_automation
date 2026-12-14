@@ -325,7 +325,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         assert refused_text(conn) == said
       end
 
-      rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at)
+      rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at, DateTime)
 
       assert Enum.map(
                rows,
@@ -455,7 +455,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         assert text =~ said
       end
 
-      rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at)
+      rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at, DateTime)
       assert Enum.all?(rows, &(&1.outcome == :refused and &1.reason == "invalid"))
 
       assert Enum.map(rows, &HubCall.refusal_kind/1) ==
