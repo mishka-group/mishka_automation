@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
       <span data-testid="hub-mcp-person-keys" data-keys={@numbers.keys}>
         <span
           :if={@numbers.keys == 0}
-          class="inline-flex rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+          class="inline-flex rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#5c5a54]"
         >
           {gettext("no key yet")}
         </span>

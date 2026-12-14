@@ -365,7 +365,8 @@ defmodule MishkaAutomationWeb.HubRealTest do
       {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
       own = Enum.find(facts.server_rows, &(&1.name == "Mishka Automation"))
       assert own.health == :failing and own.numbers.failed == 1
-      assert ServerCells.inside_health_text(own) == "1 call failed, last 24 h"
+      assert ServerCells.inside_health_text(own) == "1 failed · 24 h"
+      assert ServerCells.inside_health_title(own) == "1 call failed in the last 24 hours"
 
       {:ok, _} =
         MishkaCmsCore.Settings.put("mishka_automation.active", false, site_id: ctx.site.id)

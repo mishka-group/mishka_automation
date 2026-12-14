@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomationWeb.Components
 
-  @grid "grid-cols-[minmax(0,1.8fr)_110px_130px_96px_minmax(0,1.2fr)_90px_150px]"
+  @grid "grid-cols-[minmax(0,1.8fr)_110px_130px_96px_minmax(0,1.2fr)_90px_170px]"
   @pills %{
     healthy: "bg-[#edf7f1] text-[#177a53]",
     slow: "bg-[#fdf3dc] text-[#8a5a00]",
@@ -71,17 +71,14 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   def health_text(_health), do: gettext("Unknown")
 
   @doc """
-  How an inside server stands on the site, in words (`MishkaAutomation.Hub.Page.Facts.servers/2`):
-  off there, how many of its calls failed in the last 24 hours, how many of its tools the site
-  turned off or set to Never, or healthy.
+  How an inside server stands on the site, in a badge's few words
+  (`MishkaAutomation.Hub.Page.Facts.servers/2`): off there, how many of its calls failed in the
+  last 24 hours ("56 failed · 24 h", the sentence in `inside_health_title/1`), how many of its
+  tools the site turned off or set to Never, or healthy.
   """
   @spec inside_health_text(map()) :: String.t()
   def inside_health_text(%{health: :failing, numbers: %{failed: failed}}),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 call failed, last 24 h}}\n* {{{$count} calls failed, last 24 h}}",
-        count: failed
-      )
+    do: gettext("{$count :number} failed · 24 h", count: failed)
 
   def inside_health_text(%{health: :some_off, off: off}),
     do:
@@ -91,6 +88,17 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
       )
 
   def inside_health_text(%{health: health}), do: health_text(health)
+
+  @doc "An inside server's health badge as a whole sentence, for its tooltip and screen readers."
+  @spec inside_health_title(map()) :: String.t()
+  def inside_health_title(%{health: :failing, numbers: %{failed: failed}}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call failed in the last 24 hours}}\n* {{{$count} calls failed in the last 24 hours}}",
+        count: failed
+      )
+
+  def inside_health_title(server), do: inside_health_text(server)
 
   @doc "Why a server row counts fewer tools than the server has: the site turned some off or set them to Never."
   @spec held_back_text(pos_integer()) :: String.t()
@@ -183,6 +191,12 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:numbers, :map, default: nil, doc: "`MishkaAutomation.Hub.Numbers.server_numbers/0`")
   attr(:health, :atom, default: :healthy)
   attr(:health_text, :string, required: true)
+
+  attr(:health_title, :string,
+    default: nil,
+    doc: "the badge as a sentence, when its words are short"
+  )
+
   attr(:site, :string, default: nil)
   attr(:retry, :string, default: nil, doc: "the id of the server a press on Try again checks")
   attr(:new?, :boolean, default: false)
@@ -242,7 +256,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
       </span>
       <span>
         <span
-          class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+          class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#5c5a54]"
           data-testid="hub-server-kind"
         >
           {@kind}
@@ -280,12 +294,14 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
       >
         {wait_text(@numbers, @health)}
       </span>
-      <span class="flex items-center gap-1.5">
+      <span class="flex min-w-0 items-center gap-1.5">
         <span
           class={[
-            "inline-flex items-center gap-1.5 rounded-full px-[9px] py-[3px] text-[11px] font-bold",
+            "inline-flex items-center gap-1.5 rounded-full px-[9px] py-[3px] text-[11px] font-bold whitespace-nowrap",
             pill(@health)
           ]}
+          title={@health_title}
+          aria-label={@health_title}
           data-testid="hub-server-health"
         >
           <span class={["h-1.5 w-1.5 rounded-full", dot(@health)]}></span>

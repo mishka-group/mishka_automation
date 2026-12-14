@@ -478,14 +478,14 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               </span>
               <span
                 :if={group.off?}
-                class="flex-none rounded-[7px] bg-[#ecebe6] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+                class="flex-none rounded-[7px] bg-[#ecebe6] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#5c5a54]"
                 data-testid="hub-group-off"
               >
                 {gettext("Off")}
               </span>
               <span
                 :if={!group.off?}
-                class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+                class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#5c5a54]"
                 data-testid="hub-group-tools"
                 data-count={group.tools}
               >
@@ -850,6 +850,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         numbers={server.numbers}
         health={server.health}
         health_text={ServerCells.inside_health_text(server)}
+        health_title={ServerCells.inside_health_title(server)}
       />
       <div :if={@read? and @view != "in"} data-testid="hub-servers-outside">
         <.live_component
@@ -1262,7 +1263,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {(row.rule.tool == "*" && gettext("Every tool")) || row.rule.tool}
         </span>
         <span>
-          <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold text-[#a23a52]">
+          <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#a23a52]">
             {Agent.cap_text(row.rule.cap)}
           </span>
         </span>

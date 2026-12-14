@@ -38,7 +38,9 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_44px_96px_78px_66px_76px_minmax(150px,auto)]"
+  @grid "grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_52px_minmax(104px,auto)_52px_92px_minmax(84px,auto)_112px]"
+  @square "mk-b2 inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54] no-underline max-[640px]:size-11"
+  @square_danger "mk-b2 inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] text-[#c0473d] max-[640px]:size-11"
 
   @impl true
   def name, do: :hub_mcp_rows
@@ -119,17 +121,21 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         </form>
       </div>
       <div class={[
-        "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden",
+        "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold whitespace-nowrap uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden",
         @grid
       ]}>
         <span>{gettext("MCP")}</span>
         <span>{gettext("Address")}</span>
         <span class="text-right">{gettext("Tools")}</span>
         <span>{gettext("Who may use it")}</span>
-        <span class="text-right">{gettext("Keys and sign-ins")}</span>
-        <span class="text-right">{gettext("Calls today (UTC)")}</span>
+        <span class="text-right" title={gettext("Live keys and agent sign-ins")}>
+          {gettext("Keys")}
+        </span>
+        <span class="text-right" title={gettext("Calls since midnight, UTC")}>
+          {gettext("Calls today")}
+        </span>
         <span>{gettext("State")}</span>
-        <span></span>
+        <span class="sr-only">{gettext("Actions")}</span>
       </div>
 
       <div
@@ -198,6 +204,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
     assigns =
       assigns
       |> assign(:grid, @grid)
+      |> assign(square: @square, square_danger: @square_danger)
       |> assign(:new?, TableTemplate.just_arrived?(mcp))
       |> assign(:site, MishkaAutomationWeb.Helpers.row_site(mcp, assigns.state))
       |> assign(:paused?, not is_nil(mcp.paused_at))
@@ -269,7 +276,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       <span>
         <span
           class={[
-            "inline-flex rounded-[7px] px-2 py-0.5 text-[11px] font-bold",
+            "inline-flex rounded-[7px] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap",
             access_class(@record.access)
           ]}
           data-testid="hub-mcp-access"
@@ -292,7 +299,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       <span>
         <span
           class={[
-            "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold",
+            "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap",
             (@paused? || @closed?) && "bg-[#f2f1ec] text-[#5c5a54]",
             !(@paused? || @closed?) && "bg-[#edf7f1] text-[#177a53]"
           ]}
@@ -314,41 +321,48 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       <span class="flex items-center justify-end gap-1.5 max-[980px]:col-span-2 max-[980px]:justify-start">
         <.link
           navigate={@page}
-          class="mk-b2 inline-flex h-8 items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f] no-underline"
+          class={@square}
+          title={gettext("Open")}
+          aria-label={gettext("Open \"{$name}\"", name: @record.name)}
           data-testid="hub-mcp-open"
         >
-          {gettext("Open")}
+          <Components.glyph name="ext" size={14} />
         </.link>
         <button
           :if={@manage? and !@paused? and !@closed?}
           type="button"
           phx-click="hub_mcp_pause"
           phx-value-id={@record.id}
-          class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
+          class={@square}
+          title={gettext("Pause")}
+          aria-label={gettext("Pause \"{$name}\"", name: @record.name)}
           data-testid="hub-mcp-pause"
         >
-          {gettext("Pause")}
+          <Components.glyph name="pause" size={14} />
         </button>
         <button
           :if={@manage? and @paused? and !@closed?}
           type="button"
           phx-click="hub_mcp_resume"
           phx-value-id={@record.id}
-          class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
+          class={@square}
+          title={gettext("Resume")}
+          aria-label={gettext("Resume \"{$name}\"", name: @record.name)}
           data-testid="hub-mcp-resume"
         >
-          {gettext("Resume")}
+          <Components.glyph name="play" size={14} />
         </button>
         <button
           :if={@manage?}
           type="button"
           phx-click="hub_mcp_ask_remove"
           phx-value-id={@record.id}
+          class={@square_danger}
+          title={gettext("Delete")}
           aria-label={gettext("Delete \"{$name}\"", name: @record.name)}
-          class="mk-b2 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[#f0d5dc] bg-white px-3 text-xs font-bold text-[#a23a52]"
           data-testid="hub-mcp-remove"
         >
-          <Components.glyph name="trash" size={13} />{gettext("Delete")}
+          <Components.glyph name="trash" size={14} />
         </button>
       </span>
     </div>

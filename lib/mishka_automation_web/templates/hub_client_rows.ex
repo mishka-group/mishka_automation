@@ -233,7 +233,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       </span>
       <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
       <span
-        class="inline-flex flex-none items-center gap-1 rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[640px]:hidden"
+        class="inline-flex flex-none items-center gap-1 rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#5c5a54] max-[640px]:hidden"
         title={gettext("The MCP this client calls")}
         data-testid="hub-client-group"
         data-mcp={@record.group}

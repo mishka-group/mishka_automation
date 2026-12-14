@@ -32,7 +32,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   Each row has an id of its tool (`<picker id>-row-<name, Base64>`) and the list is keyed by
   name, so a tick patches the row in place: the rows keep their order and their nodes, and the
-  next press lands on the row it was aimed at. The All chip counts the tools listed (on an open
+  next press lands on the row it was aimed at. The picks' hidden inputs sit in a box of their own
+  (`<picker id>-values`), so a tick that adds one never shifts the list's place among its
+  siblings: the list stays the same node, the window keeps its scroll and the pressed row its
+  focus. The source chips and each row's source carry the short names of the hub page's "What
+  an agent may do" (`MishkaAutomation.Hub.Page.Agent.labels/1`), read once with the tools. The All chip counts the tools listed (on an open
   form, only those open to anyone).
 
   ## Enter in the search box
@@ -47,7 +51,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   `tools-pick`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
   `tools-pick-row` (with `data-tool` and `aria-checked`), `tools-pick-back`, `tools-pick-next`,
   `tools-pick-page`, `tools-pick-count`, `tools-pick-picked` (each `tools-pick-drop`),
-  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`.
+  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`, `tools-pick-values`.
   """
 
   use Phoenix.LiveComponent
@@ -57,6 +61,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
   alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaAutomationWeb.Library.Page
@@ -129,7 +134,15 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   @impl Phoenix.LiveComponent
   def mount(socket) do
     new_socket =
-      assign(socket, q: "", source: nil, reads?: false, page: 1, offer: [], offer_site: :none)
+      assign(socket,
+        q: "",
+        source: nil,
+        reads?: false,
+        page: 1,
+        offer: [],
+        offer_site: :none,
+        names: %{}
+      )
 
     {:ok, new_socket}
   end
@@ -148,12 +161,24 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp offered(%{assigns: %{offer_site: site_id}} = socket, site_id), do: socket
 
   defp offered(socket, site_id) when is_binary(site_id),
-    do: assign(socket, offer: Catalog.site_library(site_id), offer_site: site_id, page: 1)
+    do: site_id |> Catalog.site_library() |> offer(socket, site_id)
 
-  defp offered(socket, :all_sites),
-    do: assign(socket, offer: Catalog.site_library(nil), offer_site: :all_sites, page: 1)
+  defp offered(socket, :all_sites), do: nil |> Catalog.site_library() |> offer(socket, :all_sites)
+  defp offered(socket, site_id), do: offer([], socket, site_id)
 
-  defp offered(socket, site_id), do: assign(socket, offer: [], offer_site: site_id, page: 1)
+  defp offer(tools, socket, site_id),
+    do: assign(socket, offer: tools, offer_site: site_id, page: 1, names: names(tools))
+
+  # Each source's short name, read once with the tools: the same names as the hub page's "What an
+  # agent may do" (`MishkaAutomation.Hub.Page.Agent.labels/1`).
+  defp names(tools) do
+    keys = tools |> Enum.uniq_by(& &1.source) |> Map.new(&{&1.source, Agent.source(&1)})
+    labels = keys |> Map.values() |> Agent.labels()
+
+    Map.new(keys, fn {source, key} ->
+      {source, Gettext.dgettext(MishkaCmsCore.Gettext, "default", Map.fetch!(labels, key))}
+    end)
+  end
 
   @impl Phoenix.LiveComponent
   def handle_event("tools_search", %{"tools_q" => text}, socket),
@@ -250,9 +275,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       class="overflow-hidden rounded-xl border border-[#ecebe6] bg-white"
       data-testid="tools-pick"
     >
-      <input :for={name <- @picked} type="hidden" name={@name <> "[]"} value={name} />
-      <input type="hidden" name={@name <> "[]"} value="" />
-      <input type="hidden" id={@searching_id} name="tools_searching" value="" />
+      <div id={@id <> "-values"} class="hidden" data-testid="tools-pick-values">
+        <input type="hidden" id={@searching_id} name="tools_searching" value="" />
+        <input type="hidden" name={@name <> "[]"} value="" />
+        <input :for={name <- @picked} type="hidden" name={@name <> "[]"} value={name} />
+      </div>
 
       <div
         :if={is_nil(@site_id)}
@@ -334,7 +361,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             data-testid="tools-pick-source"
             data-source={source}
           >
-            {source} <span class="text-[10.5px] opacity-70">{count}</span>
+            {Map.get(@names, source, source)}
+            <span class="text-[10.5px] opacity-70">{count}</span>
           </button>
         </div>
       </div>
@@ -375,12 +403,12 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
           </span>
           <span
             :if={tool.source}
-            class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[900px]:hidden"
+            class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#5c5a54] max-[900px]:hidden"
           >
-            {tool.source}
+            {Map.get(@names, tool.source, tool.source)}
           </span>
           <span class={[
-            "flex-none rounded-[7px] px-2 py-0.5 text-[11px] font-bold",
+            "flex-none rounded-[7px] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap",
             tool.risk |> Page.risk_pill() |> elem(1)
           ]}>
             {Tools.risk_name(tool.risk)}

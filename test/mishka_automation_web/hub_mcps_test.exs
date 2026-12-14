@@ -104,6 +104,42 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(view, "[data-testid=hub-mcp-segment-paused]", "0")
     end
 
+    test "a row's Open, Pause and Delete are icon buttons, each named for the MCP with a tooltip",
+         ctx do
+      mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      for {id, word} <- [
+            {"hub-mcp-open", "Open"},
+            {"hub-mcp-pause", "Pause"},
+            {"hub-mcp-remove", "Delete"}
+          ] do
+        button = row("shop") <> " [data-testid=#{id}]"
+
+        assert view
+               |> element(button)
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.attribute("aria-label")
+               |> Enum.map(&String.replace(&1, ["\u2068", "\u2069"], "")) == [
+                 ~s(#{word} "Shop helper")
+               ]
+
+        assert has_element?(view, button <> "[title=#{word}]")
+
+        assert view
+               |> element(button)
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.text()
+               |> String.trim() == ""
+      end
+
+      header = view |> element("[data-testid=hub-mcp-table]") |> render()
+      assert header =~ "Calls today"
+      refute header =~ "Calls today (UTC)"
+    end
+
     test "Pause stops it at once, its row says Resume, and Undo resumes it", ctx do
       mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
@@ -111,7 +147,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       view |> element(row("shop") <> " [data-testid=hub-mcp-pause]") |> render_click()
       assert Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at
       assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-state]", "Paused")
-      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-resume]", "Resume")
+      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-resume][title=Resume]")
 
       send(view.pid, {:toast_undo, {:hub_mcp_resume, mcp.id}})
       render(view)
@@ -246,6 +282,50 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       view |> element("[data-testid=tools-pick-drop]") |> render_click()
       assert has_element?(view, "[data-testid=tools-pick-count]", "0")
+    end
+
+    test "a tick keeps the list the same node: its id, its rows and its place among its siblings stay",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+
+      shape = fn ->
+        picker =
+          view |> element("[data-testid=tools-pick]") |> render() |> LazyHTML.from_fragment()
+
+        kids =
+          picker |> LazyHTML.query("[data-testid=tools-pick] > *") |> LazyHTML.attribute("id")
+
+        rows =
+          picker |> LazyHTML.query("[data-testid=tools-pick-row]") |> LazyHTML.attribute("id")
+
+        values = LazyHTML.query(picker, "[data-testid=tools-pick-values] input")
+        {kids, rows, Enum.count(values)}
+      end
+
+      {kids, rows, values} = shape.()
+      [first | _rest] = rows
+
+      view |> element("##{first}") |> render_click()
+
+      assert {^kids, ^rows, picked} = shape.()
+      assert picked == values + 1
+      assert has_element?(view, "##{first}[aria-checked=true]")
+      assert Enum.count(rows, &has_element?(view, "##{&1}[aria-checked=true]")) == 1
+    end
+
+    test "the source chips carry the short names of What an agent may do", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+
+      chip =
+        view
+        |> element("[data-testid=tools-pick-source][data-source='Mishka Automation']")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+
+      assert chip =~ ~r/^\s*Automation\s+\d+\s*$/
     end
 
     test "a search, Only reads and a page change read nothing from the database", ctx do
