@@ -539,24 +539,27 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert length(records) == most
     end
 
-    test "a site action with no words of its own is never told with its master twin's", ctx do
-      site_words = fn caller ->
-        caller
-        |> Catalog.for("dev")
-        |> Enum.find(&(&1.name == "automation:workflow:read"))
-        |> Map.fetch!(:summary)
-      end
+    test "a site's caller is never told a tool by its master twin's words, as describe_tool says",
+         ctx do
+      admin = hub(ctx.admin, ctx.site)
+      twins = admin |> Catalog.for("all") |> Enum.filter(&(&1.derived and &1.master_action))
 
-      said = site_words.(hub(ctx.admin, ctx.site))
-      refute said =~ ~r/every site|master|All sites/
-      assert said =~ "workflow"
+      assert twins != []
 
-      assert site_words.(hub(ctx.master, ctx.site)) =~ "every site"
+      for %{resource: resource, master_action: master} = tool <- twins,
+          do:
+            refute(
+              tool.summary == Ash.Resource.Info.action(resource, master).description,
+              tool.name
+            )
+
+      said = Enum.find(twins, &(&1.name == "automation:workflow:read")).summary
+      assert said =~ "this site's workflows"
 
       {:ok, %{"summary" => described}} =
         HubDoor
         |> Ash.ActionInput.for_action(:describe_tool, %{name: "automation:workflow:read"},
-          context: %{hub_caller: hub(ctx.admin, ctx.site)}
+          context: %{hub_caller: admin}
         )
         |> Ash.run_action()
 

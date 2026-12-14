@@ -219,7 +219,11 @@ defmodule MishkaAutomation.Workflow do
   end
 
   actions do
-    defaults [:read]
+    read :read do
+      description "Reads this site's workflows, a page at a time."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
 
     action :count_workflows do
       description "Puts every site's number of workflows beside the menu entry, once a node starts (`MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all/0`)."

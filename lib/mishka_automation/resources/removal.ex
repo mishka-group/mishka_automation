@@ -64,7 +64,11 @@ defmodule MishkaAutomation.Removal do
   end
 
   actions do
-    defaults [:read]
+    read :read do
+      description "Reads this site's removals: each person taken out of its Automation, the roles kept for them and why."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
 
     read :master_read do
       description "Reads the removals of every site: a master on All sites."

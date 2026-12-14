@@ -36,10 +36,6 @@ defmodule MishkaAutomation.Hub.Tool do
       field, which `describe_tool` leaves out; nil runs `action` for a master too, as the master
       acting in the call's site (`MishkaCmsCore.Accounts.AdminSite.acting/2`). `for_caller/2`
       sets `action` to the one the caller runs;
-    * `summary` and `site_summary`: what it does, in one sentence; for a derived tool whose site
-      action has no words of its own, `summary` is its master twin's and `site_summary` a sentence
-      made for the site, which `for_caller/2` shows anyone who is not a master, so nobody is told
-      a tool reads every site when it reads only theirs;
     * `group`: the key of the `MishkaAutomation.Hub.Group` it belongs to, besides the groups
       that hold every tool or every read;
     * `risk`: `:read`, `:change`, `:outside`, `:permanent` or `:person`, as the Library says
@@ -209,9 +205,6 @@ defmodule MishkaAutomation.Hub.Tool do
     field :action, atom(), derives: "validate(optional=[atom])"
     field :master_action, atom(), derives: "validate(optional=[atom])"
     field :summary, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=500])"
-
-    field :site_summary, String.t(),
-      derives: "sanitize(trim) validate(optional=[string, max_len=500])"
 
     field :group, String.t(),
       derives: "sanitize(trim, downcase) validate(optional=[string, max_len=60])"
@@ -404,27 +397,16 @@ defmodule MishkaAutomation.Hub.Tool do
   end
 
   @doc """
-  `tool` as `caller` sees and runs it: its `action` the one `action_for/2` picks, `as_master`
-  set for a master, so its schema, its arguments, its dry run and its call all follow that action,
-  and its `summary` the site's (`site_summary`) for anyone who is not a master. No query.
+  `tool` as `caller` sees and runs it: its `action` the one `action_for/2` picks, and `as_master`
+  set for a master, so its schema, its arguments, its dry run and its call all follow that action.
+  No query.
   """
   @spec for_caller(t(), Caller.t()) :: t()
   def for_caller(%__MODULE__{server_id: server_id} = tool, _caller) when is_binary(server_id),
     do: tool
 
-  def for_caller(%__MODULE__{} = tool, %Caller{} = caller) do
-    master? = Caller.master?(caller)
-
-    %{
-      tool
-      | action: action_for(tool, caller),
-        as_master: master?,
-        summary: told(tool, master?)
-    }
-  end
-
-  defp told(%{site_summary: site} = _tool, false) when is_binary(site), do: site
-  defp told(%{summary: summary}, _master?), do: summary
+  def for_caller(%__MODULE__{} = tool, %Caller{} = caller),
+    do: %{tool | action: action_for(tool, caller), as_master: Caller.master?(caller)}
 
   @doc """
   Whether `tool`, as a master sees it (`for_caller/2`), runs its master twin: the action runs with
