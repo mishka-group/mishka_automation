@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
-  alias MishkaAutomation.{HubCall, HubClient, HubServer}
+  alias MishkaAutomation.{HubCall, HubClient, HubRule, HubServer}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.{McpWindow, ServerCells}
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -992,9 +992,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             id="hub-agent-sources-plus"
             type="button"
             class={[
-              "mk-b2 inline-flex cursor-pointer items-center rounded-lg border border-dashed border-[#d9d7f3] bg-[#f7f6fd] px-2.5 py-1 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11",
-              Enum.any?(@more_sources, &(&1.key == @source)) && "hidden"
+              "mk-b2 inline-flex cursor-pointer items-center rounded-lg border border-dashed border-[#d9d7f3] bg-[#f7f6fd] px-2.5 py-1 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11"
             ]}
+            style={Enum.any?(@more_sources, &(&1.key == @source)) && "display: none"}
             aria-controls="hub-agent-sources-rest"
             aria-label={
               gettext(
@@ -1143,22 +1143,23 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   defp shown_rows(shown, box), do: Map.get(shown, box, @first_rows)
 
-  # The +N chip and Show less are one pair of class changes, each the mirror of the other.
-  # `JS.show`/`JS.hide` cannot do it: the rest is `display: contents`, which has no box, so
-  # `JS.hide` takes it for hidden already and does nothing. Classes set by `JS` survive a patch.
+  # The +N chip and Show less are one mirrored pair. The rest is `display: contents`, which has
+  # no box, so `JS.hide` takes it for hidden already and does nothing: it takes and gives back
+  # the `hidden` class instead. The +N chip has a box, and its own `inline-flex` would beat a
+  # `hidden` class, so it is hidden and shown. What `JS` sets survives a patch.
   @doc false
   def sources_more,
     do:
       "hidden"
       |> JS.remove_class(to: "#hub-agent-sources-rest")
-      |> JS.add_class("hidden", to: "#hub-agent-sources-plus")
+      |> JS.hide(to: "#hub-agent-sources-plus")
 
   @doc false
   def sources_less,
     do:
       "hidden"
       |> JS.add_class(to: "#hub-agent-sources-rest")
-      |> JS.remove_class("hidden", to: "#hub-agent-sources-plus")
+      |> JS.show(to: "#hub-agent-sources-plus", display: "inline-flex")
 
   attr(:key, :string, required: true)
   attr(:label, :string, required: true)
@@ -1239,6 +1240,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:site_id, assigns.context[:site_id])
       |> assign(:manage?, McpWindow.manage?(assigns.context[:actor]))
+      |> assign(:plugged, Enum.reject(assigns.agent.rules, &(&1.rule.source in [:site, :master])))
 
     ~H"""
     <div class="mt-3.5 border-t border-[#ecebe6] pt-3.5" data-testid="hub-rules">
@@ -1264,44 +1266,43 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("Add a rule")}
         </Components.action_button>
       </div>
-      <div
-        :for={row <- @agent.rules}
-        class="mk-row mt-1 grid grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.4fr)_120px_110px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs max-[760px]:grid-cols-2"
-        data-testid="hub-rule"
-        data-tool={row.rule.tool}
-      >
-        <span class={[Components.mono_font(), "font-semibold text-[#17161a]"]}>
-          {(row.rule.tool == "*" && gettext("Every tool")) || row.rule.tool}
-        </span>
-        <span>
-          <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#a23a52]">
-            {Agent.cap_text(row.rule.cap)}
-          </span>
-        </span>
-        <span class="text-[#3a382f]">{row.rule.line || "—"}</span>
-        <span class="inline-flex items-center gap-1 text-[#5c5a54]">
-          <span :if={row.locked?} class="inline-flex" data-testid="hub-rule-locked">
-            <Components.glyph name="lock" size={12} />
-          </span>
-          {Agent.source_text(row.rule.source)}
-        </span>
-        <span class="text-right">
-          <Components.action_button
-            :if={@manage? and not row.locked?}
-            phx-click="hub_rule_ask_remove"
-            phx-value-id={row.rule.id}
-            data-testid="hub-rule-remove"
-          >
-            {gettext("Take away")}
-          </Components.action_button>
-        </span>
+      <div class="mt-2" data-testid="hub-rules-kept">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="hub-rules-table"
+          resource={HubRule}
+          current_user={@context.actor}
+        />
       </div>
-      <div
-        :if={@agent.rules == []}
-        class="mt-2 rounded-lg border border-dashed border-[#e4e2dc] p-3 text-[11.5px] font-medium text-[#6f6d68]"
-        data-testid="hub-rules-empty"
-      >
-        {gettext("No rule here yet. Without one, each tool does what the Library says.")}
+      <div :if={@plugged != []} class="mt-3" data-testid="hub-rules-plugged">
+        <div class="text-[11.5px] font-bold text-[#5c5a54]">
+          {gettext("From extensions, locked")}
+        </div>
+        <div
+          :for={row <- @plugged}
+          class="mk-row mt-1 grid grid-cols-[minmax(0,1.4fr)_130px_minmax(0,1.4fr)_150px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs max-[760px]:grid-cols-2"
+          data-testid="hub-rule"
+          data-tool={row.rule.tool}
+        >
+          <span class={[
+            Components.mono_font(),
+            "font-semibold text-[#17161a] [overflow-wrap:anywhere]"
+          ]}>
+            {(row.rule.tool == "*" && gettext("Every tool")) || row.rule.tool}
+          </span>
+          <span>
+            <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#a23a52]">
+              {Agent.cap_text(row.rule.cap)}
+            </span>
+          </span>
+          <span class="text-[#3a382f]">{row.rule.line || "—"}</span>
+          <span class="inline-flex items-center gap-1 text-[#5c5a54]">
+            <span class="inline-flex" data-testid="hub-rule-locked">
+              <Components.glyph name="lock" size={12} />
+            </span>
+            {Agent.source_text(row.rule.source)}
+          </span>
+        </div>
       </div>
     </div>
     """
