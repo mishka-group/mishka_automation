@@ -423,6 +423,54 @@ defmodule MishkaAutomation.Hub.CallTest do
       assert {:done, :refused} = Call.status(caller(ctx), call_id)
     end
 
+    test "the same call while its card waits answers that card's call and opens no other; another input, another key or an answered card opens its own",
+         ctx do
+      cards = fn ->
+        MishkaAutomation.Wait |> Ash.read!(authorize?: false, tenant: ctx.site.id) |> length()
+      end
+
+      {call_id, card} = asked!(ctx, "Once")
+      args = %{"input" => %{"name" => "Once"}}
+
+      for _again <- 1..3 do
+        assert {:asked, %{call: ^call_id, card: card_id, status: "waiting"}} =
+                 Call.run(caller(ctx), "hub_test:project:create", args)
+
+        assert card_id == card.id
+      end
+
+      assert cards.() == 1
+      assert Enum.count(calls(ctx), &(&1.outcome == :asked)) == 4
+
+      {other_input, _card} = asked!(ctx, "Twice")
+
+      another =
+        HubClient
+        |> Ash.Changeset.for_create(:issue, %{name: "another", group: "dev"},
+          actor: ctx.staff,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      assert {:asked, %{call: theirs}} =
+               Call.run(%{caller(ctx) | client_id: another.id}, "hub_test:project:create", args)
+
+      assert cards.() == 3 and call_id not in [other_input, theirs]
+
+      {:ok, _answered} =
+        Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "rejected", "note" => "Not now"}},
+          ctx.staff
+        )
+
+      assert {:asked, %{call: anew}} = Call.run(caller(ctx), "hub_test:project:create", args)
+      assert anew != call_id and cards.() == 4
+      assert {:refused, :rejected} = Call.status(caller(ctx), call_id)
+      assert projects(ctx) == []
+    end
+
     test "another client cannot look at or run the call", ctx do
       {call_id, card} = asked!(ctx, "Theirs")
 

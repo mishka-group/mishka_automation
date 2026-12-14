@@ -66,6 +66,12 @@ defmodule MishkaAutomation.Hub.Call do
        `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
        Never and the checks are asked again as they stand then. Its clear arguments wait sealed
        in the row (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of them.
+       The same call again (the same key, person, tool and arguments) while that card is open
+       answers the first call's id and card and opens no other: its row is `asked` with the
+       reason `waiting` and nothing to run, so a key in a loop of 60 calls a minute leaves one
+       card, not 60. It costs one read of the caller's newest asked calls of the tool, and one of
+       the card when their arguments match; another input, another key or a card answered or
+       ended opens a new one.
     7. **The action** runs as the Ash AI tool `describe_tool` described
        (`MishkaAutomation.Hub.Tool.ash_tool/1`, `AshAi.Tools.execute/4`), so a call takes exactly
        the arguments its schema names: the inputs under `"input"`, a record to change by its
@@ -150,6 +156,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Hub.{
@@ -440,6 +447,51 @@ defmodule MishkaAutomation.Hub.Call do
   defp ask(caller, tool, args, verdict) do
     if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
 
+    case waiting(caller, tool.name, args) do
+      %HubCall{} = call -> asked_again(caller, tool, args, call)
+      nil -> asked_anew(caller, tool, args, verdict)
+    end
+  end
+
+  # The same call of the same key and person while its card still waits: that card's call, so an
+  # agent that asks again in a loop opens no other card. One read of the caller's newest asked
+  # calls of the tool that have not run, and one of the card when their arguments match.
+  defp waiting(caller, name, args) do
+    same = args |> JSON.encode!() |> JSON.decode!()
+
+    HubCall
+    |> Ash.Query.filter(
+      tool == ^name and outcome == :asked and is_nil(ran_at) and not is_nil(card_id) and
+        not is_nil(pending) and user_id == ^Caller.user_id(caller)
+    )
+    |> of_client(caller.client_id)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(@limit)
+    |> Ash.read!(authorize?: false, tenant: caller.site_id)
+    |> Enum.find(&(opened(&1.pending) == same))
+    |> open_card(caller)
+  end
+
+  defp of_client(query, nil), do: Ash.Query.filter(query, is_nil(client_id))
+  defp of_client(query, client_id), do: Ash.Query.filter(query, client_id == ^client_id)
+
+  defp open_card(nil, _caller), do: nil
+
+  defp open_card(call, caller) do
+    case Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
+      {:ok, %{state: :open}} -> call
+      _answered_or_gone -> nil
+    end
+  end
+
+  # Logged as asked, with no card of its own and no arguments to run, so only the first call's
+  # id ever runs.
+  defp asked_again(caller, tool, args, call) do
+    log(caller, tool.name, :asked, %{args: args, reason: "waiting"})
+    {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
+  end
+
+  defp asked_anew(caller, tool, args, verdict) do
     with {:ok, card} <- card(caller, tool, args),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
