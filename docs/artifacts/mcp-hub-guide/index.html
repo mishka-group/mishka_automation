@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>The MCP hub, a first day, step by step</title>
-<meta name="claude:search" content="An illustrated, step by step guide to the MCP hub of a Mishka CMS site, told as one admin's first day. It walks through every section of the hub page with screenshots: MCP cards, connecting an agent, keys, rules, decision cards, made MCPs, clients, servers, the Library and the builders' Assistant tab. A how-to manual with a sticky table of contents.">
+<meta name="claude:search" content="An illustrated, step by step guide to the MCP hub of a Mishka CMS site, told as one admin's first day. It walks through every section of the hub page with screenshots: MCP cards, connecting an agent, keys, rules, decision cards, made MCPs, clients, servers, the documents open to agents, the Library and the builders' Assistant tab. A how-to manual with a sticky table of contents.">
 <style>
   :root {
     --bg: #fbfaf7;
@@ -131,21 +131,22 @@ SPDX-License-Identifier: Apache-2.0
     </li>
     <li><a href="#clients">10. Clients</a></li>
     <li><a href="#servers">11. Servers behind the hub</a></li>
-    <li><a href="#calls">12. Calls, activity and live updates</a></li>
-    <li><a href="#library">13. The Library page</a></li>
-    <li><a href="#builders">14. The builders' Assistant tab</a></li>
-    <li><a href="#lua">15. Lua and code mode</a></li>
-    <li><a href="#master">16. A master and a site admin</a></li>
-    <li><a href="#phone">17. On a phone</a></li>
-    <li><a href="#faq">18. Questions</a></li>
-    <li><a href="#gaps">19. Known gaps</a></li>
+    <li><a href="#open-to-agents">12. Open to agents</a></li>
+    <li><a href="#calls">13. Calls, activity and live updates</a></li>
+    <li><a href="#library">14. The Library page</a></li>
+    <li><a href="#builders">15. The builders' Assistant tab</a></li>
+    <li><a href="#lua">16. Lua and code mode</a></li>
+    <li><a href="#master">17. A master and a site admin</a></li>
+    <li><a href="#phone">18. On a phone</a></li>
+    <li><a href="#faq">19. Questions</a></li>
+    <li><a href="#gaps">20. Known gaps</a></li>
   </ol>
 </nav>
 
 <main>
 <h1>The MCP hub, a first day, step by step</h1>
 <p class="lead">This guide follows one person through the MCP hub on her first day, then shows the other situations you will meet. Each step says what you want, where you click, what you see and what it means. Each screenshot comes from the running app, and each label and message comes from the app or from the source in <code>lib/</code>.</p>
-<p class="meta">Taken on 2026-12-14 from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window. The first-day story is the site admin of the site "local-store". The default lists in section 6 and the master's pictures in section 16 say which site they come from. The numbers in the pictures (tool counts, calls today) are the dev site's on that day and change as it is used. The people and names in the story (a support lead, the "Guide demo support desk" MCP) are made up for this guide, and every test item made for it was removed afterwards.</p>
+<p class="meta">Taken on 2026-12-14 from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window. The first-day story is the site admin of the site "local-store". The default lists in section 6 and the master's pictures in section 17 say which site they come from. The numbers in the pictures (tool counts, calls today) are the dev site's on that day and change as it is used. The people and names in the story (a support lead, the "Guide demo support desk" MCP) are made up for this guide, and every test item made for it was removed afterwards.</p>
 
 <div class="step-card">
 <h4>The story</h4>
@@ -196,17 +197,17 @@ SPDX-License-Identifier: Apache-2.0
 <p>From the top:</p>
 <ul>
   <li><strong>The title and the lead.</strong> "Claude Code and other agents connect to one address. Each sees only the tools its person may use, and every call is logged." That is the whole idea in two sentences.</li>
-  <li><strong>The buttons.</strong> <strong>Live</strong> shows the page updates as things happen (section 12). <strong>New access key</strong> makes a key (section 5). <strong>Add a server</strong> connects an outside MCP server (section 11). <strong>New MCP</strong> makes an MCP of your own (section 9).</li>
+  <li><strong>The buttons.</strong> <strong>Live</strong> shows the page updates as things happen (section 13). <strong>New access key</strong> makes a key (section 5). <strong>Add a server</strong> connects an outside MCP server (section 11). <strong>New MCP</strong> makes an MCP of your own (section 9).</li>
   <li><strong>The dark address card.</strong> Your hub address, here <code>http://localhost:4030/mcp/all</code>, a badge such as "7 of 7 servers answer", a <strong>Copy</strong> button, and the "Works with" chips for the agent you use. Section 4 goes through it.</li>
   <li><strong>Three steps under it.</strong> "Add the address", "Sign in once", "Ask it something". That is the whole setup.</li>
   <li><strong>Four numbers.</strong> <strong>Tools</strong> (how many tools this site offers and from how many sources), <strong>Calls today (UTC)</strong> with the share answered, <strong>Clients</strong> connected now, and <strong>Asked a person</strong>: how many calls today stopped for a person's decision before a tool ran.</li>
-  <li><strong>The Clients card</strong> on the right (section 10), then below it the MCP cards (section 3), the servers (section 11), the live call log (section 12), "What an agent may do" and the rules (sections 6 and 7).</li>
+  <li><strong>The Clients card</strong> on the right (section 10), then below it the MCP cards (section 3), the servers (section 11), the documents open to agents (section 12), the live call log (section 13), "What an agent may do" and the rules (sections 6 and 7).</li>
 </ul>
 <figure>
   <img src="images/02-address-card.webp" loading="lazy" alt="The address card: the hub address, the agent chips, and the two ways in.">
   <figcaption>The address card: the hub address, the agent chips, and the two ways in.</figcaption>
 </figure>
-<div class="note">An admin sees the hub of their own site only. A master, who runs many sites, picks a site first (section 16).</div>
+<div class="note">An admin sees the hub of their own site only. A master, who runs many sites, picks a site first (section 17).</div>
 
 <!-- 3 -->
 <h2 id="cards">3. The MCP cards</h2>
@@ -240,7 +241,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><code>describe_tool</code></td><td><code>{"name": "workflows.list"}</code></td><td>Says what a tool takes and what it gives.</td></tr>
   <tr><td><code>call_tool</code></td><td><code>{"name": "...", "arguments": {...}}</code></td><td>Calls one tool.</td></tr>
   <tr><td><code>decision_status</code></td><td><code>{"call": "..."}</code></td><td>Asks how a call that waited for a person ended (section 8).</td></tr>
-  <tr><td><code>lua_docs</code></td><td><code>{"name": "..."}</code> or <code>{"search": "..."}</code></td><td>Reads the Lua guide (section 15).</td></tr>
+  <tr><td><code>lua_docs</code></td><td><code>{"name": "..."}</code> or <code>{"search": "..."}</code></td><td>Reads the Lua guide (section 16).</td></tr>
   <tr><td><code>lua_eval</code></td><td><code>{"script": "..."}</code></td><td>Runs one Lua script that calls many tools.</td></tr>
 </table>
 <p>Every door tool takes its arguments under one key, <code>"input"</code>. A key beside it is refused, with the sentence "X was sent beside input. Put every argument inside input."</p>
@@ -251,7 +252,7 @@ SPDX-License-Identifier: Apache-2.0
 <p>A small MCP, one with up to 50 tools, is different: the card says "Up to 50 tools: an agent sees them all at once." Its agent sees each tool by name, plus the door tools.</p>
 
 <h3>Why a built-in MCP is turned off, never deleted</h3>
-<p>The footer of a built-in card reads "Built in, so it comes with the site: turned off, never deleted." Its <strong>Turn off</strong> button stops the address answering at once. Its keys and sign-ins wait, and turning it on again makes them work. Nothing is lost.</p>
+<p>The footer of a built-in card reads "Built in, so it comes with the site: turned off, never deleted." Its <strong>Turn off</strong> button stops the address answering at once. The question names the address the card shows, for example "/mcp/file-seller stops answering at once" for File seller. Its keys and sign-ins wait, and turning it on again makes them work. Nothing is lost.</p>
 <figure>
   <img src="images/184-turn-off-confirm.webp" loading="lazy" alt="The Turn off question for a built-in MCP: nothing is deleted.">
   <figcaption>The Turn off question for a built-in MCP: nothing is deleted.</figcaption>
@@ -261,7 +262,7 @@ SPDX-License-Identifier: Apache-2.0
   <img src="images/07-card-read-only.webp" loading="lazy" alt="Read only: no Turn off button.">
   <figcaption>Read only: no Turn off button.</figcaption>
 </figure>
-<p>The Automation card and the others work the same way. The Automation MCP is the one a builder's Assistant uses (section 14).</p>
+<p>The Automation card and the others work the same way. The Automation MCP is the one a builder's Assistant uses (section 15).</p>
 
 <!-- 4 -->
 <h2 id="connect">4. Connect your first agent</h2>
@@ -382,7 +383,7 @@ claude mcp login mishka-all</code></pre>
   <figcaption>See, after pressing Show more. Each tool shows the name an agent sees: "in your client: accounts__permission__get".</figcaption>
 </figure>
 <p>Under the lists a link reads "27 tools are Never here". It opens the Library. Those tools are not offered to any agent of this site.</p>
-<p>Each tool row names the tool, how it is written in your client, and what it does. Press a tool to open its page in the Library (section 13).</p>
+<p>Each tool row names the tool, how it is written in your client, and what it does. Press a tool to open its page in the Library (section 14).</p>
 <div class="note">The lists are named See, Change and run, and Only a person. "Runs alone" is the Library's wording for a tool with no pill, and "Asks first" is the pill. There is no list called "Runs alone" on this page.</div>
 
 <!-- 7 -->
@@ -458,7 +459,7 @@ claude mcp login mishka-all</code></pre>
 <p>A rule that would change nothing is refused too, with one sentence naming the stricter source: "&lt;where from&gt; already keeps &lt;tool&gt; at &lt;level&gt;. A rule here that is &lt;yours&gt; would change nothing: the strictest rule wins."</p>
 
 <h4>Take away</h4>
-<p>The bin asks "Take this rule away?" and wants a reason. The button is <strong>Take it away</strong>. The rule is not deleted. It moves to the <strong>Archived</strong> tab, and agents stop reading it at once.</p>
+<p>The bin asks "Take this rule away?" and wants a reason. It says "It waits under Archived, where it can be restored." The button is <strong>Take it away</strong>. The rule is not deleted. It moves to the <strong>Archived</strong> tab, and agents stop reading it at once.</p>
 <figure>
   <img src="images/27-take-away.webp" loading="lazy" alt="Take this rule away?">
   <figcaption>Take this rule away?</figcaption>
@@ -633,12 +634,11 @@ claude mcp login mishka-all</code></pre>
   <figcaption>The Paused segment shows only paused MCPs.</figcaption>
 </figure>
 <h4>Archive</h4>
-<p>The bin on a row asks for a reason. Its title reads Delete, and its text says what really happens: "Its address stops answering at once, and its 1 live key or sign-in is revoked. It waits under Archived, where it can be restored; its calls stay in the log." The MCP is archived, and the key is revoked.</p>
+<p>The bin on a row is <strong>Archive</strong>. It asks "Archive &ldquo;&lt;name&gt;&rdquo;?", wants a reason, and says what happens: "Its address stops answering at once, and its 1 live key or sign-in is revoked. It waits under Archived, where it can be restored; its calls stay in the log." Press <strong>Archive it</strong>. The MCP is archived, and the key is revoked. The only Delete is <strong>Delete permanently</strong>, on the Archived segment.</p>
 <figure>
-  <img src="images/96-archive-confirm.webp" loading="lazy" alt="The bin&#x27;s question. The title and the button say Delete; the text says it is archived.">
-  <figcaption>The bin's question. The title and the button say Delete; the text says it is archived.</figcaption>
+  <img src="images/96-archive-confirm.webp" loading="lazy" alt="The bin&#x27;s question: Archive it. It waits under Archived, where it can be restored.">
+  <figcaption>The bin's question: Archive it. It waits under Archived, where it can be restored.</figcaption>
 </figure>
-<div class="gap"><b>Gap.</b> The bin's dialog is titled Delete "&lt;name&gt;"? and its button reads <strong>Delete it</strong>, but it archives. The permanent delete is a separate button on the Archived segment. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/206">#206</a>.</div>
 <h4>The Archived segment, and Restore</h4>
 <figure>
   <img src="images/98-archived-tab.webp" loading="lazy" alt="Archived: Restore and Delete permanently.">
@@ -739,7 +739,49 @@ claude mcp login mishka-all</code></pre>
 <p>"What its tools may do at first" has three choices: <strong>Ask first, except reading</strong>, <strong>Always ask first</strong> and <strong>Off until I choose</strong>. A long answer is shortened at a number of tokens you set, from 500 to 50,000. Defaults on the Limits tab: 120 calls a minute, give up after 20 seconds, stop after 5 failures, try again after 60 seconds.</p>
 
 <!-- 12 -->
-<h2 id="calls">12. Calls, activity and live updates</h2>
+<h2 id="open-to-agents">12. Open to agents</h2>
+<p>An agent can work on a page, a layout, an error page, a component or a workflow only while that document is <em>open to agents</em>. Each document has its own switch, in its editor's Assistant tab (section 15). <strong>Open to agents</strong>, under the servers on the hub page, lists every switch that is on, so you can see them all in one place and turn one off without opening its editor.</p>
+<figure>
+  <img src="images/230-open-to-agents.webp" loading="lazy" alt="Open to agents: the documents an agent may read and change, with who turned each one on and when.">
+  <figcaption>Open to agents: the documents an agent may read and change, with who turned each one on and when.</figcaption>
+</figure>
+<dl class="facts">
+  <dt>Kind</dt><dd><span class="pill">Page</span>, <span class="pill">Layout</span>, <span class="pill">Error page</span>, <span class="pill">Component</span> or <span class="pill">Workflow</span>.</dd>
+  <dt>Name</dt><dd>The document's name. A document that was deleted or archived reads "Gone or archived"; its switch can still be turned off.</dd>
+  <dt>Site</dt><dd>Only for a master on All sites: the site the document belongs to.</dd>
+  <dt>Turned on</dt><dd>Who turned the switch on, and how long ago. The newest is first.</dd>
+</dl>
+<p>Above the table, <strong>Search by name</strong> finds a document, and <strong>Kind</strong> shows one kind (Every kind, Page, Layout, Error page, Component or Workflow). Each row has two buttons: <strong>Open in its editor</strong> opens the document where the agent works on it, and <strong>Turn off</strong> stops agents at once. A document an agent may not open any more (it was deleted or archived) has only Turn off.</p>
+<div class="step-card">
+<h4>You want</h4>
+<p>To let your agent work on the workflow "Answer comments for the team" without opening the builder first.</p>
+<h4>You do</h4>
+<p>Press <strong>Open to agents&hellip;</strong>. The form says "Pick a document, then save to let agents work on it." Pick the <strong>Kind</strong> first; the <strong>Document</strong> picker then lists that kind's documents. Type a few words to search it, pick one, and press <strong>Create</strong>.</p>
+</div>
+<figure>
+  <img src="images/231-open-to-agents-form.webp" loading="lazy" alt="The form: Kind first, then Document.">
+  <figcaption>The form: Kind first, then Document.</figcaption>
+</figure>
+<figure>
+  <img src="images/232-open-to-agents-picker.webp" loading="lazy" alt="The Document picker, searched for &quot;comments for the team&quot;. A long list loads more as you scroll.">
+  <figcaption>The Document picker, searched for "comments for the team". A long list loads more as you scroll.</figcaption>
+</figure>
+<p>The new row shows at once, at the top, with your name and "now". Every open editor of that workflow shows its switch on at the same moment. The other way round works too: turn a switch on in an editor and its row appears here, turn it off here and the open editor's switch goes off.</p>
+<figure>
+  <img src="images/233-open-to-agents-row.webp" loading="lazy" alt="The workflow is open to agents, at the top of the list.">
+  <figcaption>The workflow is open to agents, at the top of the list.</figcaption>
+</figure>
+<h3>Who sees what</h3>
+<table>
+  <tr><th>Who</th><th>What the list shows</th><th>What the picker offers</th></tr>
+  <tr><td>A site admin</td><td>The switches of their own site, and a master's switch on a shared component.</td><td>The documents of their own site they may open.</td></tr>
+  <tr><td>A master on All sites</td><td>Every site's switches, with a <strong>Site</strong> column.</td><td>Every site's documents, grouped by site, and the shared components.</td></tr>
+  <tr><td>A master with a site picked</td><td>That site's switches.</td><td>That site's documents. Shared components are only on All sites.</td></tr>
+</table>
+<p>A switch a master turned on reads <strong>Master</strong> to a site admin, in this list and in the editor, and has no Turn off for them: in the picture above, the shared component <code>chelekom-icon</code> is one. The switch refuses a document the person may not open, or one of another site, with a sentence that says so.</p>
+
+<!-- 13 -->
+<h2 id="calls">13. Calls, activity and live updates</h2>
 <p>Every call is logged, and the hub shows the log as it happens.</p>
 <figure>
   <img src="images/14-calls.webp" loading="lazy" alt="Every call, as it happens: the time, the key, the tool and how it ended.">
@@ -769,8 +811,8 @@ claude mcp login mishka-all</code></pre>
 <h3>Live updates, in two tabs</h3>
 <p>Open the hub in two browser tabs. Make an MCP in the first. It appears in the second at once, without a reload. A pause, a key and a call do the same. The footer of <strong>Made here</strong> says so, and the <strong>Live</strong> mark at the top of the page says the page listens.</p>
 
-<!-- 13 -->
-<h2 id="library">13. The Library page</h2>
+<!-- 14 -->
+<h2 id="library">14. The Library page</h2>
 <p>The hub decides what an agent may reach. The Library is where you set what a tool does <em>by default</em>, for workflows, bots and agents alike. Open <strong>Automation</strong>, then <strong>Library</strong> (or press a tool in any list of the hub). The page is <code>/admin/dashboard/automation/library</code>.</p>
 <figure>
   <img src="images/161-library-top.webp" loading="lazy" alt="The Library: &quot;Steps, tools and skills&quot;. Step types and skills are below the fold; the tools are what the hub uses.">
@@ -807,18 +849,18 @@ claude mcp login mishka-all</code></pre>
 </figure>
 <p>The Overview says what the tool takes and gives, which permission it needs, whether it can be undone, and a bar for each hour's calls. A part named "One thing, used three ways" has a <em>Sample</em> chip, because its AI-step and bot row is still sample data. A part named "On the MCP hub" lists the addresses the tool is on and how it is written in a client, with the day's answered, waited and refused counts.</p>
 <figure>
-  <img src="images/171-tool-used-by.webp" loading="lazy" alt="Used by: the workflows whose steps call it.">
-  <figcaption>Used by: the workflows whose steps call it.</figcaption>
+  <img src="images/171-tool-used-by.webp" loading="lazy" alt="Used by: the workflows whose steps call it, then the agents that called it through the hub in 30 days.">
+  <figcaption>Used by: the workflows whose steps call it, then the agents that called it through the hub in 30 days.</figcaption>
 </figure>
 <figure>
   <img src="images/172-tool-policy.webp" loading="lazy" alt="Policy: pick what it does by default. A rule holds this tool at &quot;Asks first&quot;, so a looser choice would change nothing.">
   <figcaption>Policy: pick what it does by default. A rule holds this tool at "Asks first", so a looser choice would change nothing.</figcaption>
 </figure>
 <p>The Policy tab lists the rules on the tool, what each autonomy level (1 to 4) does with it, and a panel "Kept safe by the hub": the permission a caller needs, a change that asks why when it is looser, a read-only key refused a change, the receipt check, and that every call is kept in the log.</p>
-<div class="gap"><b>Gap.</b> A tool's Library row counts the agents that called it ("8 agents"). The tool's own page leaves them out: its header says "Used by 0 workflows" and its Used by tab says "Nothing uses it yet". Issue <a href="https://github.com/mishka-group/mishka_automation/issues/207">#207</a>.</div>
+<p>The <strong>Used by</strong> number and tab agree with the tool's Library row. They count the workflows whose steps call the tool and the agents that called it through the hub in the last 30 days, for example "8 agents". The tab lists the workflows first, then the agents: each agent's name (a key or an agent's sign-in, which opens its page on the hub), its kind, its calls in 30 days and its last call. "Nothing uses it yet" shows only when there are neither.</p>
 
-<!-- 14 -->
-<h2 id="builders">14. The builders' Assistant tab</h2>
+<!-- 15 -->
+<h2 id="builders">15. The builders' Assistant tab</h2>
 <p>Two editors let an agent work on a draft together with you: the workflow builder and the page builder. Both have an <strong>Assistant</strong> tab in the right rail. This is the agent door of the hub inside a document.</p>
 <div class="step-card">
 <h4>You want</h4>
@@ -827,23 +869,35 @@ claude mcp login mishka-all</code></pre>
 <p>Open a workflow in the builder. In the right rail press <strong>Assistant</strong>.</p>
 </div>
 <figure>
-  <img src="images/130-assistant-off.webp" loading="lazy" alt="Workflow builder, Assistant tab, agents off: &quot;Off: no agent can read or change this.&quot;">
-  <figcaption>Workflow builder, Assistant tab, agents off: "Off: no agent can read or change this."</figcaption>
+  <img src="images/130-assistant-off.webp" loading="lazy" alt="Workflow builder, Assistant tab: the Agents banner at the top, Off.">
+  <figcaption>Workflow builder, Assistant tab: the Agents banner at the top, "Off: no agent can read or change this."</figcaption>
 </figure>
+<p>The tab starts with one slim <strong>Agents</strong> banner: the bot icon, the word Agents, a status line, a chevron and the switch, which is always in reach. The status line is one of three:</p>
+<table>
+  <tr><th>Status line</th><th>What it means</th></tr>
+  <tr><td>Off: no agent can read or change this.</td><td>The switch is off. An agent can never open this document.</td></tr>
+  <tr><td>On: agents may work on this</td><td>The switch is on, and no agent is working on it right now.</td></tr>
+  <tr><td>On, N agents here now</td><td>The switch is on, and N agents are working on this document now.</td></tr>
+</table>
 <ol>
-  <li><strong>Turn agents on for this document.</strong> The <strong>Agents</strong> switch is per document. It reads "Off: no agent can read or change this." When on, it says who turned it on and when. An agent can never open a document whose switch is off.</li>
-  <li><strong>Connect an agent.</strong> Press <strong>Connect an agent</strong>. The agent chips and Copy buttons appear, with this editor's MCP address: <code>/mcp/dev</code> for the workflow builder, <code>/mcp/content</code> for the page builder.</li>
-  <li><strong>Connected now.</strong> The list under "Connected now" shows each agent working on this document, with its key's name and the person it acts as. An avatar of the agent also appears in the top bar.</li>
+  <li><strong>Turn agents on for this document.</strong> Press the switch. The switch is per document, and it adds the document's row to the hub's Open to agents list (section 12) at once.</li>
+  <li><strong>Open the details.</strong> Press the banner's row (or its chevron). Below it you see what the switch means, who turned it on and when ("Turned on by &hellip;, 35s ago."), <strong>Connected now</strong>, and <strong>Connect an agent</strong>. Press the row again, or <strong>Close</strong>, to fold it.</li>
+  <li><strong>Connect an agent.</strong> Under Connect an agent, "Pick your agent and copy its setup.": the agent chips and Copy buttons, with this editor's MCP address: <code>/mcp/dev</code> for the workflow builder, <code>/mcp/content</code> for the page builder.</li>
+  <li><strong>Connected now.</strong> The list shows each agent working on this document, with its key's name and the person it acts as, or "No agent is working on this now." An avatar of the agent also appears in the top bar.</li>
 </ol>
 <figure>
-  <img src="images/131-assistant-on.webp" loading="lazy" alt="Agents on for this workflow.">
-  <figcaption>Agents on for this workflow.</figcaption>
+  <img src="images/131-assistant-on.webp" loading="lazy" alt="Agents on for this workflow: &quot;On: agents may work on this&quot;.">
+  <figcaption>Agents on for this workflow: "On: agents may work on this".</figcaption>
 </figure>
 <figure>
-  <img src="images/132-assistant-connect.webp" loading="lazy" alt="Connect an agent: the same chips and commands as the hub.">
-  <figcaption>Connect an agent: the same chips and commands as the hub.</figcaption>
+  <img src="images/132-assistant-connect.webp" loading="lazy" alt="The banner opened: what it means, who turned it on, Connected now and Connect an agent.">
+  <figcaption>The banner opened: what it means, who turned it on, Connected now and Connect an agent.</figcaption>
 </figure>
-<p>The text above the list says: "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History."</p>
+<figure>
+  <img src="images/241-banner-open.webp" loading="lazy" alt="The opened banner, close up.">
+  <figcaption>The opened banner, close up.</figcaption>
+</figure>
+<p>The details start with: "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History." A switch a master turned on reads <strong>Master</strong> to a site admin, and only a master turns it off.</p>
 <h3>What happens when the agent edits</h3>
 <p>The agent calls <code>workflows.apply</code> with a list of ops, for example <code>{"op": "add_group", "name": "Guide demo group"}</code>. A change asks first, so a decision card waits (section 8).</p>
 <figure>
@@ -865,20 +919,19 @@ claude mcp login mishka-all</code></pre>
   <figcaption>Undone.</figcaption>
 </figure>
 <h3>The page builder</h3>
-<p>The page builder has the same tab and the same switch. Its address is <code>/mcp/content</code>.</p>
+<p>The page builder, and the editors of layouts, error pages and components, have the same tab and the same banner. Their address is <code>/mcp/content</code>.</p>
 <figure>
-  <img src="images/135-page-builder-assistant-off.webp" loading="lazy" alt="Page builder, Assistant tab, agents off.">
-  <figcaption>Page builder, Assistant tab, agents off.</figcaption>
+  <img src="images/135-page-builder-assistant-off.webp" loading="lazy" alt="Page builder, Assistant tab: the Agents banner, Off.">
+  <figcaption>Page builder, Assistant tab: the Agents banner, Off.</figcaption>
 </figure>
 <figure>
-  <img src="images/136-page-builder-assistant-on.webp" loading="lazy" alt="Agents on: the agent chips and the command for mishka-content.">
-  <figcaption>Agents on: the agent chips and the command for <code>mishka-content</code>.</figcaption>
+  <img src="images/136-page-builder-assistant-on.webp" loading="lazy" alt="Agents on and the banner opened: the agent chips and the command for mishka-content.">
+  <figcaption>Agents on and the banner opened: the agent chips and the command for <code>mishka-content</code>.</figcaption>
 </figure>
-<div class="note">Below "Connected now" the tab may also show "No assistant is connected". That is the place of an AI assistant built into the editor, which does not exist yet (issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>). It is not about the agents of this section.</div>
-<!-- Room kept for the lane that adds "Open to agents" to the hub and a slim Assistant banner to the editors: a section after section 14 and a picture in each of the two builders. -->
+<div class="note">Below the banner the tab also shows "No assistant is connected". That is the place of an AI assistant built into the editor, which does not exist yet (issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>). It is not about the agents of this section.</div>
 
-<!-- 15 -->
-<h2 id="lua">15. Lua and code mode</h2>
+<!-- 16 -->
+<h2 id="lua">16. Lua and code mode</h2>
 <p>Calling twelve tools one by one is slow, and every answer costs the model tokens. Code mode lets an agent send <em>one small Lua script</em> that calls the tools itself and returns only the result. Two door tools do it:</p>
 <ul>
   <li><code>lua_docs</code> reads the guide. With no argument it returns the guide, the namespaces and the topics (filters, pagination, fields, errors, sites). With <code>{"name": "..."}</code> or <code>{"search": "..."}</code> it returns one part.</li>
@@ -898,8 +951,8 @@ return names</code></pre>
 <p>Each call returns two values, a result and an error, so a script can check the error before it goes on. The sandbox has no <code>os</code>, <code>io</code>, <code>load</code> or <code>require</code>, and a script has a time limit. Every call inside a script passes the same rules as an agent's own call, as the same person.</p>
 <p>A tool that asks first stops the script at that call, because a person has to answer. Such a tool has no <code>cms.</code> path; a script reaches it with <code>hub.call("blog:blog_post:read", { limit = 5 })</code>, which waits for the card like any other call. On "local-store", where the owner's rule makes every tool ask first, no tool runs alone, so the <code>cms.blog</code> namespace has nothing in it.</p>
 
-<!-- 16 -->
-<h2 id="master">16. A master and a site admin</h2>
+<!-- 17 -->
+<h2 id="master">17. A master and a site admin</h2>
 <p>A <em>master</em> runs the whole CMS and many sites. A site admin runs one. They see the same hub page, with different reach. Masters sign in at <code>/auth?master_user=true</code>.</p>
 <h3>The site picker</h3>
 <p>The top bar of a master has a site picker. It opens "All sites" first, then "43 sites, seen as master", and each site with its address. Pick one and the hub page shows that site, as its admin would see it.</p>
@@ -947,16 +1000,16 @@ return names</code></pre>
 </ul>
 <p>When a master acts on a site, the hub uses a master's twin of the same tools and names the site in each call, so an action always lands on one site.</p>
 
-<!-- 17 -->
-<h2 id="phone">17. On a phone</h2>
+<!-- 18 -->
+<h2 id="phone">18. On a phone</h2>
 <p>The hub page works at 375 pixels wide. Everything stacks in one column: the header buttons wrap, the address card is full width, the three steps run one under the other, and the Clients card and the MCP cards follow. Nothing scrolls sideways.</p>
 <figure class="phone">
   <img src="images/190-phone-hub.webp" loading="lazy" alt="The top of the hub page at 375 pixels wide.">
   <figcaption>The top of the hub page at 375 pixels wide.</figcaption>
 </figure>
 
-<!-- 18 -->
-<h2 id="faq">18. Questions</h2>
+<!-- 19 -->
+<h2 id="faq">19. Questions</h2>
 <h4>Is a key my password?</h4>
 <p>No. A key lets one agent or script act as you on one MCP, with at most your permissions. It can be read only, it ends on a date, it has a calls-a-minute limit, and you can revoke it at any time. Your password is never given to an agent.</p>
 <h4>I lost a key. What now?</h4>
@@ -974,18 +1027,15 @@ return names</code></pre>
 <h4>Which MCP should a new agent use?</h4>
 <p>Start on <strong>Read only</strong> with a read-only key. When it does what you want, make an MCP of your own with only the tools it needs.</p>
 
-<!-- 19 -->
-<h2 id="gaps">19. Known gaps</h2>
+<!-- 20 -->
+<h2 id="gaps">20. Known gaps</h2>
 <p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked against the app on 2026-12-14, and each has a line in <code>TODO.md</code> and a GitHub issue. When one is fixed, the same change removes its callout here.</p>
 <div class="gap"><b>1. A rule on an MCP or a key has no Edit and no Archived list.</b> It is a list on that row, with a bin only. A site's and All sites' rules have both. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/193">#193</a>.</div>
-<div class="gap"><b>2. Archiving a made MCP is titled Delete.</b> The question reads Delete "&lt;name&gt;"? and the button reads Delete it, but the MCP is archived and can be restored. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/206">#206</a>.</div>
-<div class="gap"><b>3. A tool's page says nothing uses it while its Library row counts agents.</b> The row shows "8 agents"; the page shows "Used by 0 workflows" and "Nothing uses it yet". Issue <a href="https://github.com/mishka-group/mishka_automation/issues/207">#207</a>.</div>
-<div class="gap"><b>4. Turning off File seller names the wrong address.</b> The dialog says <code>/mcp/file_seller</code>; the card and the real address are <code>/mcp/file-seller</code>. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/208">#208</a>.</div>
 <h3>Notes, not gaps</h3>
 <div class="note"><b>The names of the lists.</b> The page lists tools under See, Change and run, and Only a person. A tool that runs alone has no pill, and a tool that asks wears "Asks first". "Never" is a link under the lists, not a list.</div>
 <div class="note"><b>No outside server is shown working.</b> The hub reaches only <code>https</code> addresses outside your own network, and the dev site has none. Section 11 shows the form only. Outside servers have their own issue, <a href="https://github.com/mishka-group/mishka_automation/issues/183">#183</a>.</div>
 <div class="note"><b>The browser sign-in page is described from the source.</b> The consent page ("Allow ... to act as you?") needs a real agent to reach it, so section 4 describes it from <code>lib/</code> and shows no picture of it.</div>
-<div class="note"><b>The workflow builder guide's Assistant section is older.</b> <code>docs/artifacts/workflow-builder-guide/</code> still says the tab is only an empty state. Section 14 of this guide is the current description of the tab.</div>
+<div class="note"><b>The workflow builder guide's Assistant section is older.</b> <code>docs/artifacts/workflow-builder-guide/</code> still says the tab is only an empty state. Section 15 of this guide is the current description of the tab.</div>
 <div class="note"><b>On "local-store" every tool asks first.</b> That is the owner's own test rule, "Every tool: Asks first" for this site, and it is why several pictures show an "Asks first" pill on every tool. The pictures of section 6 on "scale-shop" show the hub's defaults.</div>
 </main>
 </div>
