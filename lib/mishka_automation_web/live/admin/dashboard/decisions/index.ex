@@ -556,9 +556,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   def handle_info({:settle, id}, socket) do
     case Map.fetch(socket.assigns.settling, id) do
-      {:ok, %{done: true}} -> {:noreply, socket}
-      {:ok, entry} -> {:noreply, move_on(socket, id, entry)}
-      :error -> {:noreply, socket}
+      {:ok, %{phase: :showing} = entry} -> {:noreply, move_on(socket, id, entry)}
+      _leaving_or_gone -> {:noreply, socket}
+    end
+  end
+
+  def handle_info({:folded, id}, socket) do
+    case Map.fetch(socket.assigns.settling, id) do
+      {:ok, %{phase: :leaving} = entry} -> {:noreply, fold_away(socket, id, entry)}
+      _other -> {:noreply, socket}
     end
   end
 
@@ -769,7 +775,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp start_settling(socket, card, at, answer) do
     Process.send_after(self(), {:settle, card.id}, settle_ms())
 
-    entry = Map.merge(answer, %{card: card, at: at})
+    entry = Map.merge(answer, %{card: card, at: at, phase: :showing})
 
     socket
     |> update(
@@ -808,24 +814,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp settle_ms, do: Application.get_env(:mishka_automation, :decision_settle_ms, @settle_ms)
 
-  # The card shown its answer long enough: it goes out of the list, and when it was the one open
-  # beside it the page opens the next waiting card, or says nothing waits. Its side keeps the
-  # answer (`done`) until the deck is read again with the next card, so the answered card never
-  # shows its buttons again in between.
+  # The card shown its answer long enough: it fades and folds out of the list in its place (its
+  # row's `leaving`), and when it was the one open beside it the page opens the next waiting card
+  # at once, or says nothing waits. Its side keeps the answer (`done`) until the deck is read again
+  # with the next card, so the answered card never shows its buttons again in between.
+  # `{:folded, id}` follows when the fold is over.
   defp move_on(socket, id, %{card: answered} = entry) do
     next = next_card(socket, answered, id)
     chosen? = id in [socket.assigns.held, chosen_id(socket)]
-    base = without_card(socket, id)
+    entry = if chosen?, do: Map.put(entry, :done, true), else: entry
 
-    case chosen? do
-      true ->
-        base
-        |> update(:settling, &Map.put(&1, id, Map.put(entry, :done, true)))
-        |> open_next(answered, next)
+    Process.send_after(self(), {:folded, id}, Parts.fold_ms() + 40)
 
-      false ->
-        update(base, :settling, &Map.delete(&1, id))
-    end
+    socket
+    |> update(:settling, &Map.put(&1, id, %{entry | phase: :leaving}))
+    |> then(&if(chosen?, do: open_next(&1, answered, next), else: &1))
+  end
+
+  # The fold is over: the card leaves the page's list for good. The side of the chosen one keeps
+  # its answer until the next card is read.
+  defp fold_away(socket, id, %{done: true} = entry) do
+    socket
+    |> update(:settling, &Map.put(&1, id, %{entry | phase: :gone}))
+    |> without_card(id)
+  end
+
+  defp fold_away(socket, id, _entry) do
+    socket
+    |> update(:settling, &Map.delete(&1, id))
+    |> without_card(id)
   end
 
   defp chosen_id(%{assigns: %{deck: %{ok?: true, result: %{chosen: %{id: id}}}}}), do: id
@@ -1414,7 +1431,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     settling
     |> Map.values()
-    |> Enum.reject(&(Map.has_key?(&1, :done) or is_nil(&1.at) or &1.card.id in listed))
+    |> Enum.reject(&(&1.phase == :gone or is_nil(&1.at) or &1.card.id in listed))
     |> Enum.sort_by(& &1.at)
     |> Enum.reduce(cards, fn %{card: card, at: at}, acc ->
       List.insert_at(acc, min(at, length(acc)), card)
@@ -1426,9 +1443,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     Enum.find([held, chosen && chosen.id], &(&1 && Map.has_key?(settling, &1)))
   end
 
+  defp leaving?(settling, id), do: match?(%{^id => %{phase: :leaving}}, settling)
+
   defp settled_kind(settling, id) do
     case settling do
-      %{^id => %{done: true}} -> nil
+      %{^id => %{phase: :gone}} -> nil
       %{^id => %{kind: kind}} -> kind
       _not_settling -> nil
     end

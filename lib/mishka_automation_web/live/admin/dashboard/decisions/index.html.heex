@@ -161,6 +161,7 @@ SPDX-License-Identifier: Apache-2.0
               :for={card <- list_cards(deck.cards, @settling)}
               card={card}
               settled={settled_kind(@settling, card.id)}
+              leaving={leaving?(@settling, card.id)}
               chosen={deck.chosen && deck.chosen.id == card.id}
               fresh={MapSet.member?(@fresh, card.id)}
               event={pick_event(card, @current_user.id)}

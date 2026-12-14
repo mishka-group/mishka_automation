@@ -205,9 +205,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   page's address with the card in it, `phone_open/1`), so every card opens on its own view.
 
   A card just answered (`settled`) stays in the list for a moment in the answer's colour, with a
-  check and the answer's word (green for Approved, rose for Rejected, as the tags are); when the
-  page drops it from the list it fades and folds away over `@fold_ms`, which `phx-remove` runs in
-  the browser. The motion is off under `prefers-reduced-motion`.
+  check and the answer's word (green for Approved, rose for Rejected, as the tags are). When
+  `leaving` is set it fades and folds away in its place over `fold_ms/0`: a hidden mark inside the
+  row runs `JS.hide` on the row as it appears (`phx-mounted`), so the cards under it follow
+  smoothly and nothing jumps. The motion is off under `prefers-reduced-motion`.
   """
   attr(:card, :map, required: true)
   attr(:chosen, :boolean, default: false)
@@ -218,6 +219,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   attr(:me, :string, default: nil)
   attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
   attr(:settled, :atom, default: nil, doc: "the answer just given, while the card still shows")
+  attr(:leaving, :boolean, default: false, doc: "the settled card fades and folds out now")
 
   def deck_card(assigns) do
     assigns = assign(assigns, :tone, settled_tone(assigns.settled))
@@ -227,8 +229,13 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       id={"row-" <> @card.id}
       class={["relative rounded-[13px]", @settled && "overflow-hidden"]}
       data-settled={@settled && to_string(@settled)}
-      phx-remove={@settled && fold()}
     >
+      <span
+        :if={@settled && @leaving}
+        id={"fold-" <> @card.id}
+        class="hidden"
+        phx-mounted={fold("#row-" <> @card.id)}
+      ></span>
       <button
         type="button"
         id={"card-#{@card.id}"}
@@ -327,10 +334,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec fold_ms() :: pos_integer()
   def fold_ms, do: @fold_ms
 
-  # The fade and fold of an answered card leaving the list, run by the browser when the card is
-  # taken out of the page (`phx-remove`): its height and its opacity go to nothing together.
-  defp fold do
+  # The fade and fold of an answered card leaving the list, run by the browser on the row `to`:
+  # its height and its opacity go to nothing together, and the row is hidden at the end.
+  defp fold(to) do
     JS.hide(
+      to: to,
       transition: {
         "transition-all duration-200 ease-in motion-reduce:transition-none",
         "max-h-40 opacity-100",

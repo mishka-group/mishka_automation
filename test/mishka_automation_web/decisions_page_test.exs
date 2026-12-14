@@ -621,6 +621,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert has_element?(view, "[data-settled=approved]", words("Approve the first post"))
     send(view.pid, {:settle, first.id})
+    send(view.pid, {:folded, first.id})
     _ = render(view)
 
     refute has_element?(view, "[data-testid=deck-card]", words("Approve the first post"))
@@ -1167,6 +1168,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   defp settle(view) do
     for id <- settling_ids(view), do: send(view.pid, {:settle, id})
+    for id <- settling_ids(view), do: send(view.pid, {:folded, id})
     render(view)
     render_async(view)
   end
@@ -1268,7 +1270,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                "Approved"
              )
 
-      assert has_element?(view, "#row-#{first_id}[phx-remove]")
+      refute has_element?(view, "#fold-#{first_id}")
       assert has_element?(view, "#card-#{first_id}.bg-\\[\\#edf7f1\\]")
       refute has_element?(view, "[data-testid=chosen-title]")
       refute has_element?(view, "#row-#{second_id}[data-settled]")
@@ -1277,6 +1279,12 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       send(view.pid, {:settle, first_id})
       assert_patch_kind(view, address("waiting", second_id), :replace)
       render_async(view)
+
+      assert has_element?(view, "#row-#{first_id}[data-settled=approved] #fold-#{first_id}")
+      assert deck_ids(view) == [first_id, second_id]
+
+      send(view.pid, {:folded, first_id})
+      _ = render(view)
 
       assert deck_ids(view) == [second_id]
       refute has_element?(view, "[data-testid=card-settled-pane]")
@@ -1348,6 +1356,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       answer_without_settling(view)
       send(view.pid, {:settle, here_id})
+      send(view.pid, {:folded, here_id})
       assert_patch_kind(view, address("waiting", again_id), :replace)
       render_async(view)
 
@@ -1357,6 +1366,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       answer_without_settling(view)
       send(view.pid, {:settle, again_id})
+      send(view.pid, {:folded, again_id})
       assert_patch_kind(view, address("waiting", there_id), :replace)
       render_async(view)
 
@@ -1373,6 +1383,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       answer_without_settling(view)
       send(view.pid, {:settle, only_id})
+      send(view.pid, {:folded, only_id})
       assert_patch_kind(view, @path <> "?tab=waiting", :replace)
       render_async(view)
 
@@ -1434,6 +1445,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       send(view.pid, {:settle, first_id})
       assert_patch_kind(view, address("waiting", second_id), :replace)
+      send(view.pid, {:folded, first_id})
       render_async(view)
 
       assert deck_ids(view) == [second_id]
@@ -1458,6 +1470,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       refute has_element?(view, "[data-testid=card-settled-pane]")
 
       send(view.pid, {:settle, second_id})
+      _ = render(view)
+      assert has_element?(view, "#row-#{second_id} #fold-#{second_id}")
+
+      send(view.pid, {:folded, second_id})
       _ = render(view)
 
       refute has_element?(view, "#row-#{second_id}")
