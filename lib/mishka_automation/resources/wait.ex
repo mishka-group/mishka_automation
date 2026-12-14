@@ -310,6 +310,11 @@ defmodule MishkaAutomation.Wait do
       authorize_if MishkaAutomation.Resources.Checks.OwnHubCard
     end
 
+    # An editor's own cards (`:document_cards`): the read keeps only what the actor may answer.
+    bypass action(:document_cards) do
+      authorize_if actor_present()
+    end
+
     # Track D: the Decisions page's deck and answers take the decision area or the workflow area;
     # the deck reads only what the actor may answer, and MayAnswer checks every answer.
     bypass action([

@@ -70,7 +70,10 @@ defmodule MishkaAutomation.Hub.Call do
     6. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
-       the card also asks the site's people who hold that area, and any of them decides. `status/2` (the
+       the card also asks the site's people who hold that area, and any of them decides. The card
+       names the agent (`agent`, its key's or sign-in's name) and the record the call names by its
+       id (`about`), so an editor open on that record shows it to be answered there
+       (`MishkaAutomation.Wait :document_cards`). `status/2` (the
        `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
        Never and the checks are asked again as they stand then. Its clear arguments wait sealed
        in the row (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of them.
@@ -585,6 +588,8 @@ defmodule MishkaAutomation.Hub.Call do
         ),
       "card_class" => "hub",
       "tool" => tool.name,
+      "about" => about(args),
+      "agent" => caller.client_name,
       "answered_by" => people,
       "expires_at" => until
     }
@@ -604,6 +609,12 @@ defmodule MishkaAutomation.Hub.Call do
     )
     |> Ash.create()
   end
+
+  # The record a card's call names by its id (`args.input.id`, or `args.id`), so an editor open on
+  # it finds its cards (`MishkaAutomation.Wait :document_cards`); nil for a call that names none.
+  defp about(%{"input" => %{"id" => id}}) when is_binary(id), do: %{"id" => id}
+  defp about(%{"id" => id}) when is_binary(id), do: %{"id" => id}
+  defp about(_args), do: nil
 
   defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _approved?) do
     cut = Open.arguments(tool, args)

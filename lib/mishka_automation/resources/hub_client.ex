@@ -461,6 +461,10 @@ defmodule MishkaAutomation.HubClient do
   @spec agent_ends_at() :: DateTime.t()
   def agent_ends_at, do: DateTime.add(DateTime.utc_now(), 90, :day)
 
+  @doc "The permission names that make keys (`:issue`, `:master_issue`), on both surfaces."
+  @spec keys() :: [String.t()]
+  def keys, do: @keys
+
   @doc "The permission names of the hub's manage area, on both surfaces."
   @spec manage() :: [String.t()]
   def manage, do: @manage

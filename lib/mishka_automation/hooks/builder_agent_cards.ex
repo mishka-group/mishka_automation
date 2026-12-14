@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hooks.BuilderAgentCards do
+  @moduledoc """
+  The decision cards an editor's Assistant tab answers in place (ADR 0031, amendment "The builder
+  connects an agent in a dialog"): on the builder's `"builder:agent:cards"` event, the waiting MCP
+  hub cards of agents' calls on the open document that the person on the page may answer, read
+  with `MishkaAutomation.Wait :document_cards` as that person (the Decisions deck's own rule,
+  `MishkaAutomation.Resources.Preparations.MayAnswer`), and the reasons a refusal may give.
+
+  The payload is `%{section:, resource_id:, site_id:, actor:, message:, cards: [], reasons: []}`.
+  `message` is nil on the first read, or the notification of a broadcast on the guide's `cards`
+  topics (`MishkaAutomation.Hooks.BuilderAgentConnect`): one that is not about an MCP hub card
+  answers `cards: :unchanged` with no query, so a site whose workflows wait on timers costs an
+  open editor nothing. Else one read.
+
+  A card is `%{id, title, agent, tool, body, asked_at, ends_at}`; a reason `%{key, label}`.
+  `MishkaAutomation.Hooks.BuilderAgentAnswer` answers them.
+  """
+  use MishkaInstaller.Event.Hook, event: "builder:agent:cards", initial: %{priority: 50}
+
+  alias MishkaAutomation.Wait
+  alias MishkaAutomationWeb.Decisions.Parts
+
+  require Ash.Query
+
+  @impl true
+  def call(%{cards: [], resource_id: id, site_id: site_id, actor: actor} = payload)
+      when is_binary(id) and is_binary(site_id) and is_map(actor) do
+    new_payload =
+      payload
+      |> Map.put(:cards, cards(payload[:message], id, site_id, actor))
+      |> Map.put(:reasons, reasons())
+
+    {:reply, new_payload}
+  end
+
+  def call(payload), do: {:reply, payload}
+
+  @doc """
+  The cards of the document `id` on `site_id` that `actor` may answer, or `:unchanged` when
+  `message` is a notification about anything but an MCP hub card.
+  """
+  @spec cards(term(), String.t(), String.t(), map()) :: [map()] | :unchanged
+  def cards(%{data: %Wait{purpose: :hub}}, id, site_id, actor), do: cards(nil, id, site_id, actor)
+  def cards(%{data: _other}, _id, _site_id, _actor), do: :unchanged
+
+  def cards(_first, id, site_id, actor) do
+    Wait
+    |> Ash.Query.for_read(:document_cards, %{document_id: id}, actor: actor, tenant: site_id)
+    |> Ash.read()
+    |> case do
+      {:ok, waits} -> Enum.map(waits, &shown/1)
+      {:error, _refused} -> []
+    end
+  end
+
+  @doc """
+  Reads one card `card_id` of the document `document_id` that `actor` may answer, as `cards/4`
+  does.
+  """
+  @spec card(String.t(), String.t(), String.t(), map()) :: {:ok, Wait.t()} | :error
+  def card(card_id, document_id, site_id, actor) do
+    Wait
+    |> Ash.Query.for_read(:document_cards, %{document_id: document_id},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.Query.filter(id == ^card_id)
+    |> Ash.read_one()
+    |> case do
+      {:ok, %Wait{} = wait} -> {:ok, wait}
+      _gone -> :error
+    end
+  end
+
+  @doc "The kinds of reason a refusal gives, as the Decisions page names them."
+  @spec reasons() :: [map()]
+  def reasons, do: for({key, label, _sentence} <- Parts.reasons(), do: %{key: key, label: label})
+
+  defp shown(%Wait{decision: decision} = wait) do
+    decision = decision || %{}
+
+    %{
+      id: wait.id,
+      title: wait.title || decision["title"],
+      agent: decision["agent"],
+      tool: decision["tool"],
+      body: decision["body"],
+      asked_at: wait.inserted_at,
+      ends_at: wait.until
+    }
+  end
+end

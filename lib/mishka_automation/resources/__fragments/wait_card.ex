@@ -22,6 +22,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       it is taken back (`:take_back`);
     * `remind_at` and `reminders_sent`: the next reminder and how many went.
 
+  ## One record's cards
+
+  `:document_cards` reads the waiting MCP hub cards of calls on one record (`document_id`, the
+  decision's `about`), only those the actor may answer, by the deck's own rule: the builder's
+  Assistant tab answers them in place (`MishkaAutomation.Hooks.BuilderAgentCards`). Anyone signed
+  in may run it; what they read is only what they may answer.
+
   ## Reminders and the menu count
 
   Every minute the `:remind` trigger reminds the people of the cards whose `remind_at` has come
@@ -129,6 +136,23 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       prepare MishkaAutomation.Resources.Preparations.DeckPicks
       prepare build(sort: [inserted_at: :asc, id: :asc])
       pagination keyset?: true, offset?: true, required?: false, default_limit: 50
+    end
+
+    read :document_cards do
+      description "The waiting MCP hub cards of calls on one record (the decision's `about`, `MishkaAutomation.Hub.Call`) that the actor may answer, oldest first: an editor open on that record answers them in place."
+
+      argument :document_id, :string,
+        allow_nil?: false,
+        constraints: [max_length: 120],
+        description: "The id of the record the calls named."
+
+      filter expr(
+               kind == :decision and state == :open and purpose == :hub and
+                 fragment("(?->'about'->>'id') = ?", decision, ^arg(:document_id))
+             )
+
+      prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare build(sort: [inserted_at: :asc, id: :asc], limit: 20)
     end
 
     read :deck_answered do

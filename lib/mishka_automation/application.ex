@@ -92,6 +92,10 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.PipeMenu,
     MishkaAutomation.Hooks.BuilderAuditInsights,
     MishkaAutomation.Hooks.BuilderAgentConnect,
+    MishkaAutomation.Hooks.BuilderAgentKey,
+    MishkaAutomation.Hooks.BuilderAgentCards,
+    MishkaAutomation.Hooks.BuilderAgentAnswer,
+    MishkaAutomation.Hooks.BuilderAgentStatus,
     MishkaAutomation.Hooks.BuilderAgentDocuments
   ]
 

@@ -86,6 +86,43 @@ the same switch opens a workflow to `dev` and a page to `content`), and the sect
 Automation reading `AgentAccess` (Automation would then depend on the builder's resource and keep
 a copy of its policy).
 
+## Amendment (2026-12-14): the builder connects an agent in a dialog
+
+Every editor (a page, a layout, an error page, a component and the workflow builder) connects an
+agent in a guided dialog, "Connect an agent", opened from the Assistant tab's banner or by itself
+the first time agents go on: turn on, pick the agent, sign in through the browser or make a key
+here, copy the setup and test it. The document's waiting decision cards are answered in the
+Assistant tab too.
+
+- **The builder draws it, Automation answers it.** The builder fires five events
+  (`MishkaCmsBuilder.AgentConnect`) and names no Automation module; with no plugin the dialog says
+  no MCP hub is installed. Automation answers each in its own hook:
+  - `"builder:agent:connect"`'s `guide` (`Hooks.BuilderAgentConnect.guide/3`): the editor's MCP
+    (`content`, or `dev` in the workflow builder), every agent with its browser lines, whether the
+    person may make a key (`AccessPermissions` on `HubClient.keys/0`), the tips that hold here
+    (the change tool's rule: asks first, or only a person; a site user's read only sign-in; "your
+    key acts as you"), and the topics to follow;
+  - `"builder:agent:key"` (`Hooks.BuilderAgentKey`): a key for the person on that MCP, by
+    `HubClient :issue` or `:master_issue` through `Scope.create/5`, so the key policy, the site and
+    `HubWrites` decide as on the hub page; the token is shown once with the agent's key lines;
+  - `"builder:agent:cards"` (`Hooks.BuilderAgentCards`): `Wait :document_cards`, the open hub cards
+    whose call named the document (`decision.about.id`, written by `Hub.Call`) that the person may
+    answer, by the deck's own rule (`actor_present()` plus `Preparations.MayAnswer`);
+  - `"builder:agent:answer"` (`Hooks.BuilderAgentAnswer`): `Wait :answer` as the person, with the
+    Decisions page's answer maps; a payload in an agent's context is refused before anything;
+  - `"builder:agent:status"` (`Hooks.BuilderAgentStatus`): a broadcast of the person's browser
+    sign-in or hub call since the test began turns it "Connected", with no query.
+- **A person answers, never an agent.** The same rules and actions as Decisions: `MayAnswer`,
+  `OwnHubCard`, `agent_rules :person`, `AnswerShape`. A refusal needs the person's words
+  (`AnswerShape`), so the dialog's Reject waits for them; the reason chips are the deck's.
+- **Live with no polling.** An editor with agents on follows `Topics.cards/1`, and a broadcast
+  about any other card reads nothing (`cards: :unchanged`). The dialog's test follows the hub's
+  `:created` topics only while it waits, and leaves them once its agent is seen.
+
+Considered and left: sending the person to the hub page to make a key (the owner's brief: the
+dialog makes it), polling for the first call, and a note-free refusal (a refusal tells the agent
+why, so `AnswerShape` keeps the note required).
+
 ## Considered and left
 
 - *Each canvas form as its own derived tool.* There would be 24 tools that each change one corner,

@@ -538,6 +538,18 @@ hub's "Open to agents" section, which the builder adds (ADR 0031 amendment), lis
 on and turns one off.
 _Avoid_: shared with agents, agent-enabled
 
+**Connect an agent** (the dialog):
+The editor's guided setup of an agent for the open document (ADR 0031 amendment): turn on, pick
+the agent, sign in through the browser or make a key in place, copy the setup and test it. The
+builder draws it and Automation answers its five `"builder:agent:*"` events.
+_Avoid_: wizard, onboarding
+
+**A document's cards**:
+The open MCP hub cards an agent's calls raised on one document (`Wait :document_cards`, by the
+call's `decision.about.id`), answered in that editor's Assistant tab by a person who may answer
+them, as on Decisions.
+_Avoid_: inline decisions, editor approvals
+
 **Hub tool**:
 A tool an outside agent may find and call through the MCP hub (`MishkaAutomation.Hub.Tool`): a
 Library tool, or one a `"hub:tools"` plugin declares as a plain map, with the group it belongs
