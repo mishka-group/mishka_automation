@@ -50,7 +50,9 @@ defmodule MishkaAutomation.Hub.Catalog do
   point 2). A derived tool carries the map's `master_action` (the twin a master runs, ADR 0027), `open_to`
   (`:staff` or `:master`: a master's tool is never offered to a site user), its `rule` (a
   default the site may make stricter, `MishkaAutomation.Hub.Rules`) and `rule_when` (the input
-  the rule is about: the door applies it to the call's input, `Rules.with_input/6`). It needs no
+  the rule is about: the door applies it to the call's input, `Rules.with_input/6`). A generic
+  action the map serves as a read (`type: :read`, the core's `reads`) is a read tool, risk `:read`
+  run alone, whatever its name says. It needs no
   permission of its own (`derived`): staff find it, and its action's policies decide each call;
   what those policies certainly refuse the caller is left out (`MishkaAutomation.Hub.Reach`,
   kept on the tool as `reach` when it is built, so a read adds no query). `for/2` hands each tool as the caller
@@ -377,6 +379,21 @@ defmodule MishkaAutomation.Hub.Catalog do
     }
 
   defp derived_facts(map),
+    do:
+      map
+      |> derived_reach()
+      |> Map.merge(read_facts(map))
+
+  defp read_facts(%{type: :read, resource: resource, action: action, master_action: master}) do
+    case Ash.Resource.Info.action(resource, action || master) do
+      %{type: :action} -> %{risk: :read, default: :alone}
+      _read -> %{}
+    end
+  end
+
+  defp read_facts(_map), do: %{}
+
+  defp derived_reach(map),
     do: %{
       action: map.action,
       master_action: map.master_action,

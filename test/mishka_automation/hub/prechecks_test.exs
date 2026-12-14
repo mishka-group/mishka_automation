@@ -84,4 +84,65 @@ defmodule MishkaAutomation.Hub.PrechecksTest do
 
     assert cards(ctx) == 1
   end
+
+  test "putting a secret back to its default is refused by its key, and nobody is asked", ctx do
+    for hub <- [ctx.admin_hub, ctx.master_hub] do
+      sentence =
+        hub
+        |> call_tool("runtime:site_setting:reset", %{"input" => %{"keys" => [@secret_key]}})
+        |> refused_by_check()
+
+      assert sentence =~ @secret_key and sentence =~ "a person"
+    end
+
+    assert cards(ctx) == 0
+  end
+
+  test "a save naming a key no setting declares is refused by that key, and nobody is asked",
+       ctx do
+    sentence =
+      ctx.admin_hub
+      |> call_tool("runtime:site_setting:put", %{
+        "input" => %{"values" => %{"no.such.setting" => "x"}}
+      })
+      |> refused_by_check()
+
+    assert sentence =~ "no.such.setting" and sentence =~ "is not a setting"
+    assert cards(ctx) == 0
+  end
+
+  test "every generic action an extension serves as a read is a read tool that runs alone" do
+    tools = Map.new(MishkaAutomation.Hub.Catalog.tools(), &{&1.name, &1})
+    reads = for %{type: :read, name: name} <- MishkaCmsCore.Agent.Actions.all(), do: name
+
+    assert "runtime:site_setting:languages" in reads and "accounts:user:me" in reads
+
+    for name <- reads,
+        tool = tools[name],
+        tool != nil,
+        do: assert(%{risk: :read, default: :alone} = tool, name)
+  end
+
+  test "reading the settings is a read: it runs alone, for a read-only key too, and says only whether a secret is stored",
+       ctx do
+    assert %{risk: :read, default: :alone} =
+             Enum.find(
+               MishkaAutomation.Hub.Catalog.tools(),
+               &(&1.name == "runtime:site_setting:read")
+             )
+
+    reader = caller(ctx.admin, ctx.site.id, group: "all", read_only: true)
+
+    for hub <- [ctx.admin_hub, reader] do
+      %{"settings" => settings} =
+        hub |> call_tool("runtime:site_setting:read") |> assert_allowed()
+
+      assert %{"value" => nil, "stored" => stored} =
+               Enum.find(settings, &(&1["key"] == @secret_key))
+
+      assert stored in ["set", "unset", "unreadable"]
+    end
+
+    assert cards(ctx) == 0
+  end
 end
