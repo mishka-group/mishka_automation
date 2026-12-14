@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Rules, Servers}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Protocol.Full
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.HubClientRows
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -84,7 +85,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           sources: [%{name: String.t(), tools: pos_integer()}],
           tokens: pos_integer(),
           share: non_neg_integer(),
-          off?: boolean()
+          off?: boolean(),
+          starts_keys?: boolean()
         }
 
   @typedoc "One server behind the hub: an installed application and its tools."
@@ -244,7 +246,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
            |> Ash.read() do
       {:ok,
        %{
-         registration: MishkaAutomation.Hub.Settings.registration?(site_id),
+         registration: HubSettings.registration?(site_id),
          registered: registered,
          servers:
            for server <- servers do
@@ -320,7 +322,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   what a person would be handed, `listed` by group key (`Catalog.for_each/2`), the held tools for
   a group `listed` does not name. `off?` says whether `site_id` (nil: All sites' own value) turned
   it off (`MishkaAutomation.Hub.Settings.group_off?/2`, ADR 0028): it is still listed, so it can be
-  turned on again.
+  turned on again. `starts_keys?` says it is the group `site_id`'s new keys start on
+  (`MishkaAutomation.Hub.Settings.key_defaults/1`), which cannot be turned off.
   """
   @spec groups(
           [MishkaAutomation.Hub.Tool.t()],
@@ -329,6 +332,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         ) :: [group()]
   def groups(tools \\ Catalog.tools(), listed \\ %{}, site_id \\ nil) do
     door = door_bytes()
+    key_group = HubSettings.key_defaults(site_id).group
 
     for %Group{} = group <- Catalog.groups() do
       held = Catalog.held(tools, group)
@@ -345,7 +349,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         sources: sources(held),
         tokens: tokens,
         share: min(100, div(tokens * 100, @context)),
-        off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id)
+        off?: HubSettings.group_off?(group.key, site_id),
+        starts_keys?: group.key == key_group
       }
     end
   end

@@ -391,7 +391,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   A card's bar is the estimated share of a #{MishkaAutomation.Hub.Page.Facts.context()}-token
   window its list takes, and says so. For the hub's manage area a card has Turn off (the page's
   `hub_group_ask_off`) or, turned off, Turn on (`hub_group_on`): an off card stays, muted and
-  "Off", so it can be turned on again (#198, ADR 0028). A built-in MCP has no Delete.
+  "Off", so it can be turned on again (#198, ADR 0028). The card of the MCP new keys start on has
+  a line in place of Turn off, as it stays on. A built-in MCP has no Delete.
   """
   def mcps(assigns) do
     groups = (assigns.record.ok? && assigns.record.result.groups) || []
@@ -530,7 +531,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
                 off?={group.off?}
               />
               <button
-                :if={@manage? and not group.off?}
+                :if={@manage? and not group.off? and not group.starts_keys?}
                 type="button"
                 phx-click="hub_group_ask_off"
                 phx-value-key={group.key}
@@ -540,6 +541,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               >
                 {gettext("Turn off")}
               </button>
+              <span
+                :if={@manage? and not group.off? and group.starts_keys?}
+                class="ml-auto text-[11px] font-medium text-[#8a877f]"
+                data-testid="hub-group-stays-on"
+              >
+                {gettext("New keys start on this MCP, so it stays on.")}
+              </span>
               <button
                 :if={@manage? and group.off?}
                 type="button"
@@ -553,7 +561,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               </button>
             </span>
             <span
-              :if={@manage?}
+              :if={@manage? and not (group.starts_keys? and not group.off?)}
               class="mt-2 block text-[11px] font-medium text-[#8a877f]"
               data-testid="hub-group-built-in-note"
             >

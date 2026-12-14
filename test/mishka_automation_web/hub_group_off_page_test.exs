@@ -8,7 +8,11 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
   first and names the keys that wait, the card stays muted and Off with Turn on, the MCP page says
   Off and makes no key, a master turns it off for one picked site or for every site, a holder of
   the hub without its manage area sees no button and is refused, and a second open hub page
-  follows at once. A built-in MCP has no Delete anywhere.
+  follows at once. A built-in MCP has no Delete anywhere. The MCP new keys start on
+  (`automation.hub.key_group`, `read` unless set) has no Turn off, on the card or on its page, for
+  a site admin, a master on a site and a master on All sites: a line says it stays on, and the
+  refusal on the server stays. The card is one layout for a phone and a desktop, so one test holds
+  for both.
   """
   use MishkaAutomation.Test.HubPageCase
 
@@ -23,6 +27,9 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       for key <- ~w(all read content dev account),
           site_id <- [nil, site.id],
           do: SettingsState.delete(site_id, Settings.group_off_key(key))
+
+      for site_id <- [nil, site.id],
+          do: SettingsState.delete(site_id, Settings.keys().key_group)
     end)
   end
 
@@ -141,6 +148,86 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
     end
   end
 
+  describe "the MCP new keys start on" do
+    defp stays_on(view), do: has_element?(view, "[data-testid=hub-group-stays-on]")
+
+    defp only_stays_on?(view, key) do
+      has_element?(view, card(key) <> " [data-testid=hub-group-stays-on]") and
+        not has_element?(view, card(key) <> " [data-testid=hub-group-turn-off]") and
+        not has_element?(view, card(key) <> " [data-testid=hub-group-built-in-note]")
+    end
+
+    defp others_turn_off?(view, key) do
+      for other <- ~w(content dev account), other != key, reduce: true do
+        all? ->
+          all? and has_element?(view, card(other) <> " [data-testid=hub-group-turn-off]") and
+            not has_element?(view, card(other) <> " [data-testid=hub-group-stays-on]")
+      end
+    end
+
+    test "a site admin sees a line on its card in place of Turn off, the others still turn off",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      assert only_stays_on?(view, "read")
+      assert others_turn_off?(view, "read")
+      assert has_element?(view, card("read") <> " [data-testid=hub-group-stays-on]", "stays on")
+
+      render_click(view, "hub_group_off", %{"key" => "read"})
+      assert render(view) =~ "New keys start on this MCP"
+      refute Settings.group_off?("read", ctx.site.id)
+    end
+
+    test "a master with a site picked sees the same", ctx do
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+
+      assert only_stays_on?(view, "read")
+      assert others_turn_off?(view, "read")
+    end
+
+    test "a master on All sites sees the same, and the server still refuses", ctx do
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+
+      assert only_stays_on?(view, "read")
+      assert others_turn_off?(view, "read")
+
+      render_click(view, "hub_group_off", %{"key" => "read"})
+      refute Settings.group_off?("read", nil)
+    end
+
+    test "a holder without the manage area sees neither the button nor the line", ctx do
+      reader =
+        Factory.create_user_with_permissions!(
+          ["admin:dashboard:automation:hub", "admin:dashboard:automation:hub:keys"],
+          site_id: ctx.site.id
+        )
+
+      {:ok, view, _html} = open_hub(log_in(build_conn_for_host(), reader))
+      refute stays_on(view)
+      refute has_element?(view, "[data-testid=hub-group-turn-off]")
+    end
+
+    test "picking another group moves the line and the button, on the page and on the MCP page",
+         ctx do
+      {:ok, _} =
+        MishkaCmsCore.Settings.put(Settings.keys().key_group, "dev", site_id: ctx.site.id)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      assert only_stays_on?(view, "dev")
+      assert has_element?(view, card("read") <> " [data-testid=hub-group-turn-off]")
+
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "dev")
+      refute has_element?(page, "[data-testid=hub-mcp-head-turn_off]")
+      assert has_element?(page, "[data-testid=hub-mcp-built-in-note]", "stays on")
+
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "read")
+      assert has_element?(page, "[data-testid=hub-mcp-head-turn_off]")
+      assert has_element?(page, "[data-testid=hub-mcp-built-in-note]", "turned off, not deleted")
+    end
+  end
+
   describe "the MCP's own page" do
     test "a site admin turns it off from the head: it says Off, makes no key, and turns on again",
          ctx do
@@ -162,6 +249,22 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       view |> element("[data-testid=hub-mcp-head-turn_on]") |> render_click()
       assert has_element?(view, "[data-testid=hub-mcp-state][data-state=on]")
       refute Settings.group_off?("dev", ctx.site.id)
+    end
+
+    test "the page of the MCP new keys start on has no Turn off and says it stays on, for every kind of person",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read")
+      refute has_element?(view, "[data-testid=hub-mcp-head-turn_off]")
+      assert has_element?(view, "[data-testid=hub-mcp-built-in-note]", "stays on")
+      assert has_element?(view, "[data-testid=hub-mcp-head-new_key]")
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "read")
+      refute has_element?(view, "[data-testid=hub-mcp-head-turn_off]")
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "read")
+      refute has_element?(view, "[data-testid=hub-mcp-head-turn_off]")
+      assert has_element?(view, "[data-testid=hub-mcp-built-in-note]", "stays on")
     end
 
     test "a master on All sites turns it off for every site; a holder without the manage area has no button",

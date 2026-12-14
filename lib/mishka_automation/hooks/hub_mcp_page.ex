@@ -202,9 +202,12 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
   def paused?(%{record: %{built_in?: false, paused?: true, closed?: false}}), do: true
   def paused?(_context), do: false
 
-  @doc "Whether the page's MCP is a built-in one that is on where the page looks."
+  @doc """
+  Whether the page's MCP is a built-in one that is on where the page looks and may be turned off:
+  not the one new keys start on, which stays on.
+  """
   @spec built_in_on?(map()) :: boolean()
-  def built_in_on?(%{record: %{built_in?: true, off?: false}}), do: true
+  def built_in_on?(%{record: %{built_in?: true, off?: false, starts_keys?: false}}), do: true
   def built_in_on?(_context), do: false
 
   @doc "Whether the page's MCP is a built-in one turned off where the page looks."

@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     * A built-in MCP opens the same page: no Edit, Pause or Remove, no list to change, and for the
       hub's manage area Turn off (it asks first, naming the keys that wait) or Turn on, for the
-      site or, for a master on All sites, every site (#198, ADR 0028). It is never deleted: it
+      site or, for a master on All sites, every site (#198, ADR 0028); the MCP new keys start on
+      has no Turn off and says it stays on. It is never deleted: it
       is code. Turned off, the page still opens, says Off and makes no key.
     * Edit opens the MCP's form (`MishkaAutomationWeb.Hub.McpWindow`); its address never changes.
     * Pause pauses it at once with Undo; Remove asks why and says how many live keys and sign-ins
@@ -430,7 +431,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
           </span>
           <span :if={@view.summary}> · {@view.summary}</span>
           <span :if={@view.built_in?} data-testid="hub-mcp-built-in-note">
-            · {gettext("Built in: it can be turned off, not deleted.")}
+            · {built_in_note(@view)}
           </span>
         </:sub>
         <:actions>
@@ -493,6 +494,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     </div>
     """
   end
+
+  defp built_in_note(%{starts_keys?: true, off?: false}),
+    do: gettext("New keys start on this MCP, so it stays on.")
+
+  defp built_in_note(_view), do: gettext("Built in: it can be turned off, not deleted.")
 
   defp action_variant(%{tone: :danger}), do: :danger_outline
   defp action_variant(%{key: "new_key"}), do: :primary

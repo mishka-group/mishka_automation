@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           paused?: boolean(),
           closed?: boolean(),
           off?: boolean(),
+          starts_keys?: boolean(),
           tools: [tool()],
           listed: non_neg_integer() | nil,
           numbers: Numbers.group_numbers() | %{keys: nil, people: nil, calls: nil}
@@ -113,6 +114,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
       paused?: false,
       closed?: false,
       off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
+      starts_keys?: MishkaAutomation.Hub.Settings.key_defaults(site_id).group == group.key,
       tools: tools,
       listed: nil
     })
@@ -138,6 +140,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
            paused?: not is_nil(mcp.paused_at),
            closed?: closed?(mcp),
            off?: false,
+           starts_keys?: false,
            tools: Enum.map(mcp.tools, &picked(&1, offered)),
            listed: mcp.listed
          })}
