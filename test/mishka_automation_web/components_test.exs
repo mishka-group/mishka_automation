@@ -125,6 +125,52 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert attr_of(tabs, "[data-testid=tabs-all]", "aria-selected") == ["true"]
   end
 
+  describe "pager" do
+    defp shown(entries, width) do
+      for {entry, shows} <- entries, shows == :all or shows == width, do: entry
+    end
+
+    test "a long list shows the ends and a window around the page, with gaps for the rest" do
+      entries = C.pager_entries(5, 83)
+
+      assert shown(entries, :wide) == [1, :gap, 3, 4, 5, 6, 7, :gap, 83]
+      assert shown(entries, :narrow) == [1, :gap, 4, 5, 6, :gap, 83]
+    end
+
+    test "a phone never loses the gap beside an end, and a short list shows every page" do
+      assert shown(C.pager_entries(4, 83), :narrow) == [1, :gap, 3, 4, 5, :gap, 83]
+      assert shown(C.pager_entries(1, 83), :narrow) == [1, 2, :gap, 83]
+      assert shown(C.pager_entries(83, 83), :narrow) == [1, :gap, 82, 83]
+      assert shown(C.pager_entries(1, 7), :wide) == Enum.to_list(1..7)
+      assert shown(C.pager_entries(1, 7), :narrow) == [1, 2, :gap, 7]
+      assert C.pager_entries(1, 1) == [{1, :all}]
+    end
+
+    test "the pager draws the window, not every page, on one line" do
+      html = render_component(&C.pager/1, page: 5, pages: 83, testid: "p")
+
+      assert attr_of(html, "[data-testid=p]", "class") |> hd() =~ "flex-nowrap"
+      numbers = attr_of(html, "[data-testid=p-button][data-page]", "data-page")
+      assert numbers == ~w(1 3 4 5 6 7 83)
+      assert attr_of(html, "[data-testid=p-button][aria-current=page]", "data-page") == ["5"]
+      assert length(attr_of(html, "[data-testid=p-gap]", "data-shows")) == 2
+
+      [wide_only] = attr_of(html, "[data-testid=p-button][data-page='3']", "class")
+      assert wide_only =~ "max-[560px]:hidden"
+      assert unmarked(text(html, "[data-testid=p]")) =~ "Previous"
+      assert unmarked(text(html, "[data-testid=p]")) =~ "Next"
+    end
+
+    test "Previous on the first page is off, unless the page says so itself" do
+      html = render_component(&C.pager/1, page: 1, pages: 3, testid: "p")
+      assert [_off] = attr_of(html, "[data-testid=p-button][disabled]", "phx-value-page")
+
+      html = render_component(&C.pager/1, page: 1, pages: 3, testid: "p", ends_say: true)
+      assert attr_of(html, "[data-testid=p-button][disabled]", "phx-value-page") == []
+      assert attr_of(html, "[data-testid=p-button][aria-disabled]", "phx-value-page") == ["0"]
+    end
+  end
+
   test "filter chips say which filters are on" do
     html =
       render_component(&C.filter_chips/1,

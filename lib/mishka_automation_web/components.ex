@@ -963,6 +963,162 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
+  ## Pages of a list
+
+  @doc """
+  The pages under a list, on one line at every width: Previous, the page buttons and Next. The
+  buttons are the window every CMS card list draws (`pager_entries/2`), so a list of 83 pages
+  shows `Previous 1 … 3 4 5 6 7 … 83 Next`, and a phone (below 560px) `‹ 1 … 4 5 6 … 83 ›`. A
+  press sends `event` with `phx-value-page`. Previous on the first page and Next on the last are
+  off, or, with `ends_say`, send the page past the end, for the page to say there is none.
+  """
+  attr(:page, :integer, required: true)
+  attr(:pages, :integer, required: true)
+  attr(:event, :string, default: "page")
+  attr(:target, :any, default: nil)
+  attr(:testid, :string, required: true, doc: "the row's; each button carries `<testid>-button`")
+  attr(:button_testid, :string, default: nil, doc: "each button's, in place of the default")
+  attr(:ends_say, :boolean, default: false, doc: "Previous and Next still send past the ends")
+
+  def pager(assigns) do
+    assigns =
+      assigns
+      |> assign(:entries, pager_entries(assigns.page, assigns.pages))
+      |> assign(:button_testid, assigns.button_testid || assigns.testid <> "-button")
+
+    ~H"""
+    <nav
+      class="flex flex-none flex-nowrap items-center gap-[5px] max-[560px]:gap-1"
+      aria-label={gettext("Pages")}
+      data-testid={@testid}
+    >
+      <.page_button
+        to={@page - 1}
+        dead={@page <= 1}
+        ends_say={@ends_say}
+        event={@event}
+        target={@target}
+        testid={@button_testid}
+      >
+        <.glyph name="back" size={14} class="hidden max-[560px]:block" />
+        <span class="max-[560px]:sr-only">{gettext("Previous")}</span>
+      </.page_button>
+      <%= for {entry, shows} <- @entries do %>
+        <span
+          :if={entry == :gap}
+          class={["px-0.5 text-xs font-bold text-[#8a877f]", shows_class(shows)]}
+          aria-hidden="true"
+          data-testid={@testid <> "-gap"}
+          data-shows={shows}
+        >
+          …
+        </span>
+        <.page_button
+          :if={entry != :gap}
+          to={entry}
+          on={entry == @page}
+          event={@event}
+          target={@target}
+          testid={@button_testid}
+          class={shows_class(shows)}
+          page={entry}
+          shows={shows}
+        >
+          {entry}
+        </.page_button>
+      <% end %>
+      <.page_button
+        to={@page + 1}
+        dead={@page >= @pages}
+        ends_say={@ends_say}
+        event={@event}
+        target={@target}
+        testid={@button_testid}
+      >
+        <span class="max-[560px]:sr-only">{gettext("Next")}</span>
+        <.glyph name="chevr" size={14} class="hidden max-[560px]:block" />
+      </.page_button>
+    </nav>
+    """
+  end
+
+  @doc """
+  The page buttons of a pager at `page` of `pages`, each with where it shows. The window is the one
+  every CMS card list draws, `MishkaCmsCoreWeb.Templates.CardChrome.page_window/2`: the first and
+  last pages, two pages each side of `page`, and `:gap` for the rest. A phone keeps the ends and
+  one page each side of `page`: the pages it leaves out are `:wide`, and where the window has no
+  gap of its own beside them a `:narrow` gap stands in for them. Everything else is `:all`.
+
+      pager_entries(4, 83)
+      #=> [{1, :all}, {:gap, :narrow}, {2, :wide}, {3, :all}, {4, :all}, {5, :all}, {6, :wide},
+      #=>  {:gap, :all}, {83, :all}]
+  """
+  @spec pager_entries(pos_integer(), pos_integer()) :: [
+          {pos_integer() | :gap, :all | :wide | :narrow}
+        ]
+  def pager_entries(page, pages) do
+    page
+    |> MishkaCmsCoreWeb.Templates.CardChrome.page_window(pages)
+    |> Enum.chunk_by(&on_phone?(&1, page, pages))
+    |> Enum.flat_map(&place(&1, on_phone?(hd(&1), page, pages)))
+  end
+
+  defp on_phone?(:gap, _page, _pages), do: false
+  defp on_phone?(number, page, pages), do: number in [1, pages] or abs(number - page) <= 1
+
+  defp place(entries, true), do: Enum.map(entries, &{&1, :all})
+
+  defp place(entries, false) do
+    entries
+    |> Enum.map(&left_out/1)
+    |> then(&if(:gap in entries, do: &1, else: [{:gap, :narrow} | &1]))
+  end
+
+  defp left_out(:gap), do: {:gap, :all}
+  defp left_out(number), do: {number, :wide}
+
+  defp shows_class(:all), do: nil
+  defp shows_class(:wide), do: "max-[560px]:hidden"
+  defp shows_class(:narrow), do: "hidden max-[560px]:inline"
+
+  attr(:to, :integer, required: true)
+  attr(:on, :boolean, default: false)
+  attr(:dead, :boolean, default: false)
+  attr(:ends_say, :boolean, default: false)
+  attr(:event, :string, required: true)
+  attr(:target, :any, default: nil)
+  attr(:testid, :string, required: true)
+  attr(:class, :any, default: nil)
+  attr(:page, :integer, default: nil)
+  attr(:shows, :atom, default: nil)
+  slot(:inner_block, required: true)
+
+  defp page_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={@event}
+      phx-target={@target}
+      phx-value-page={@to}
+      aria-current={@on && "page"}
+      aria-disabled={@dead && "true"}
+      disabled={@dead && !@ends_say}
+      class={[
+        "mk-b2 box-border inline-flex h-[30px] min-w-[30px] flex-none items-center justify-center whitespace-nowrap rounded-lg border px-2 text-xs font-bold",
+        @on && "cursor-pointer border-[#17161a] bg-[#17161a] text-white",
+        !@on && @dead && "cursor-default border-[#ecebe6] bg-white text-[#b8b5ae]",
+        !@on && !@dead && "cursor-pointer border-[#ecebe6] bg-white text-[#3a382f]",
+        @class
+      ]}
+      data-testid={@testid}
+      data-page={@page}
+      data-shows={@shows}
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+
   @doc """
   Underlined tabs: the parts of one thing (a workflow's Runs, Versions, Trust). Same options and
   event as `segmented/1`. The shown tab follows its `aria-selected`, so a page that switches its

@@ -635,11 +635,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
             {gettext("Nothing to show.")}
           <% end %>
         </span>
-        <span class="flex flex-wrap items-center gap-[5px]" data-testid="library-pages">
-          <.page_button label={gettext("Previous")} to={@page - 1} dead={@page == 1} />
-          <.page_button :for={n <- 1..@pages} label={to_string(n)} to={n} on={n == @page} />
-          <.page_button label={gettext("Next")} to={@page + 1} dead={@page == @pages} />
-        </span>
+        <Components.pager
+          page={@page}
+          pages={@pages}
+          ends_say
+          testid="library-pages"
+          button_testid="library-page"
+        />
       </div>
     </section>
     """
@@ -650,31 +652,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
   defp no_tools_text(q, _tools),
     do: gettext("Nothing fits \"{$q}\" with these filters.", q: q)
-
-  attr(:label, :string, required: true)
-  attr(:to, :integer, required: true)
-  attr(:on, :boolean, default: false)
-  attr(:dead, :boolean, default: false)
-
-  defp page_button(assigns) do
-    ~H"""
-    <button
-      type="button"
-      phx-click="page"
-      phx-value-page={@to}
-      aria-current={@on && "page"}
-      class={[
-        "mk-b2 box-border h-[30px] min-w-[30px] rounded-lg border px-2 text-xs font-bold",
-        @on && "cursor-pointer border-[#17161a] bg-[#17161a] text-white",
-        !@on && @dead && "cursor-default border-[#ecebe6] bg-white text-[#b8b5ae]",
-        !@on && !@dead && "cursor-pointer border-[#ecebe6] bg-white text-[#3a382f]"
-      ]}
-      data-testid="library-page"
-    >
-      {@label}
-    </button>
-    """
-  end
 
   attr(:tool, :map, required: true)
 

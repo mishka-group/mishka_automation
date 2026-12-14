@@ -302,7 +302,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:per, per)
-      |> assign(:buttons, buttons(state.page, last))
+      |> assign(:page, min(max(state.page || 1, 1), last))
+      |> assign(:last, last)
 
     ~H"""
     <div
@@ -325,40 +326,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         </select>
         {gettext("a page")}
       </form>
-      <span class="flex gap-[5px]">
-        <button
-          :for={{label, target, on?, off?} <- @buttons}
-          type="button"
-          phx-click={!on? && !off? && "page"}
-          phx-value-page={target}
-          aria-current={on? && "page"}
-          disabled={off?}
-          data-testid={"workflows-page-#{label}"}
-          class={[
-            "mk-b2 box-border h-[30px] min-w-[30px] rounded-lg border px-2 text-xs font-bold",
-            on? && "border-[#17161a] bg-[#17161a] text-white",
-            !on? && off? && "cursor-default border-[#ecebe6] bg-white text-[#b8b5ae]",
-            !on? && !off? && "cursor-pointer border-[#ecebe6] bg-white text-[#3a382f]"
-          ]}
-        >
-          {label}
-        </button>
-      </span>
+      <Components.pager
+        page={@page}
+        pages={@last}
+        testid="workflows-pager"
+        button_testid="workflows-page"
+      />
     </div>
     """
-  end
-
-  defp buttons(page, last) do
-    numbers = Enum.filter([1, 2, 3], &(&1 <= last))
-    current = if page > 3 and page < last, do: [page], else: []
-    gap = if last > 4, do: [{"…", page, false, true}], else: []
-    final = if last > 3, do: [last], else: []
-
-    [{gettext("Previous"), page - 1, false, page == 1}] ++
-      Enum.map(numbers ++ current, &{to_string(&1), &1, &1 == page, false}) ++
-      gap ++
-      Enum.map(final, &{to_string(&1), &1, &1 == page, false}) ++
-      [{gettext("Next"), page + 1, false, page >= last}]
   end
 
   @doc "The segments of a run: one bar per step, the current one striped while it moves."

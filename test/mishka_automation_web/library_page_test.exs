@@ -388,6 +388,21 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert render(view) =~ "This is the last page."
     end
 
+    test "a long list shows a window of pages with gaps, not every page", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      [1 | _] = first = page_numbers(view)
+      last = List.last(first)
+      assert last > 7, "the suite's catalog fills more than seven pages"
+      assert length(first) < last
+
+      render_click(view, "page", %{"page" => "5"})
+      assert page_numbers(view) == [1, 3, 4, 5, 6, 7, last]
+      assert has_element?(view, "[data-testid=library-page][data-page='5'][aria-current=page]")
+      assert has_element?(view, "[data-testid=library-pages-gap][data-shows=all]")
+      refute has_element?(view, "[data-testid=library-page][data-page='2']")
+      refute has_element?(view, "[data-testid=library-page][data-page='#{last - 1}']")
+    end
+
     test "a tool a person runs counts as a person's, not as Never or held back", ctx do
       query = "&q=" <> URI.encode_www_form(@locked)
 
@@ -628,6 +643,15 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=library-skill]")
     |> Enum.to_list()
+  end
+
+  defp page_numbers(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=library-page][data-page]")
+    |> LazyHTML.attribute("data-page")
+    |> Enum.map(&String.to_integer/1)
   end
 
   defp cell(view, name, part) do

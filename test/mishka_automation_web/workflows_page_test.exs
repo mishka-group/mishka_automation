@@ -183,6 +183,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     for n <- 1..21, do: workflow(ctx, "Workflow #{n}", false)
     view = open(ctx.conn, @path <> "?page=2")
     assert length(names(view)) == 1
+    assert has_element?(view, "[data-testid=workflows-page][data-page='2'][aria-current=page]")
+    assert has_element?(view, "[data-testid=workflows-page][disabled]", "Next")
 
     workflow(ctx, "Brand new", false)
     render_async(view)
