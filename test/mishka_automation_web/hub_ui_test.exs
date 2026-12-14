@@ -104,14 +104,14 @@ defmodule MishkaAutomationWeb.HubUiTest do
   end
 
   describe "the hub page's layout" do
-    test "the MCP cards fill the row, the page is a positioned root and the cards do not stretch",
+    test "the MCP cards fill the row, the page is a positioned root and a row of cards shares one height",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
       assert classes(view, "[data-testid=hub-groups]") =~ "auto-fit"
       refute classes(view, "[data-testid=hub-groups]") =~ "grid-cols-5"
       assert classes(view, "[data-testid=automation-hub-page]") =~ "relative"
-      assert render(view) =~ "items-start gap-4"
+      assert render(view) =~ "items-stretch gap-4"
     end
 
     test "a call line wraps instead of cutting the reason of a refusal", ctx do

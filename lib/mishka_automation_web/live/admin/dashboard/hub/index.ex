@@ -685,7 +685,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         </:actions>
       </Components.page_head>
 
-      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-1">
+      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-stretch gap-4 max-[1180px]:grid-cols-1">
         <div
           :for={part <- shown(@sections, @hub)}
           class={["flex min-w-0 flex-col *:flex-auto", part.area == "wide" && "col-span-full"]}

@@ -267,11 +267,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   @doc """
   The Clients card, as the design draws it: the tabs Connected now and All, each with its count
-  (the page's facts, counted by the Clients table's own read), and at most four clients of the
+  (the page's facts, counted by the Clients table's own read), and at most eight clients of the
   picked tab (`context.clients`, `"connected"` or `"all"`), each opening One client. Connected
   now holds the clients that called in the last minutes; All the ones that still work first (not
   revoked, not ended), then the rest, each the most recently used first. Under them, "See all N
-  clients" opens the Clients page with the same filter.
+  clients" opens the Clients page with the same filter, at the card's foot: the page's rows
+  of cards stretch (`items-stretch`), so the card ends level with the one beside it on a wide
+  screen, with no inner scrollbar; on a phone the cards stack.
   """
   def clients(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || nil
@@ -329,7 +331,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       <.link
         :if={is_integer(@shown) and @shown > 0}
         navigate={@link}
-        class="mt-3 inline-block self-start text-xs font-extrabold text-[#4f4bcc] no-underline max-[640px]:inline-flex max-[640px]:min-h-11 max-[640px]:items-center"
+        class="mt-auto inline-block self-start pt-3 text-xs font-extrabold text-[#4f4bcc] no-underline max-[640px]:inline-flex max-[640px]:min-h-11 max-[640px]:items-center"
         data-testid="hub-clients-all"
       >
         {client_link_text(@view, @shown)}
@@ -352,8 +354,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   defp client_link("connected"), do: Routes.hub_clients_path(state: "connected")
   defp client_link(_all), do: Routes.hub_clients_path()
 
-  defp client_filters("connected"), do: %{first: "4", state: "connected"}
-  defp client_filters(_all), do: %{first: "4"}
+  defp client_filters("connected"), do: %{first: "8", state: "connected"}
+  defp client_filters(_all), do: %{first: "8"}
 
   defp client_link_text("connected", count),
     do:

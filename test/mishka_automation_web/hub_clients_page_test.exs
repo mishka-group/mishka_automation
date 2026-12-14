@@ -51,9 +51,9 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
   defp card_link(view), do: element(view, "[data-testid=hub-clients-all]")
 
   describe "the card on the hub" do
-    test "All shows four clients at most, the most recently used first, and one link with every client counted",
+    test "All shows eight clients at most, the most recently used first, and one link with every client counted",
          ctx do
-      keys = for n <- 1..5, do: hub_key!(ctx, name: "extra-#{n}")
+      keys = for n <- 1..9, do: hub_key!(ctx, name: "extra-#{n}")
       used!(Enum.at(keys, 4), 30)
       used!(Enum.at(keys, 0), 7200)
       used!(Enum.at(keys, 2), 3600)
@@ -61,11 +61,12 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       for conn <- [ctx.master_conn, ctx.site_admin_conn] do
         {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
 
-        assert [first, second, third, _fourth] = names(view)
+        assert [first, second, third | rest] = names(view)
+        assert length(rest) == 5
         assert first == "extra-5"
         assert second == "extra-3"
         assert third == "extra-1"
-        assert has_element?(view, "[data-testid=hub-clients-all]", words("See all 6 clients"))
+        assert has_element?(view, "[data-testid=hub-clients-all]", words("See all 10 clients"))
         assert render(card_link(view)) =~ Routes.hub_clients_path()
         refute has_element?(view, "[data-testid=hub-client-rows] + * button", "Show more")
       end
@@ -100,18 +101,19 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       refute has_element?(view, "[data-testid=hub-clients-all]")
     end
 
-    test "a key made while the page is open takes its place at the top of four", ctx do
-      for n <- 1..4, do: hub_key!(ctx, name: "older-#{n}")
+    test "a key made while the page is open takes its place at the top of eight", ctx do
+      for n <- 1..8, do: hub_key!(ctx, name: "older-#{n}")
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
-      assert length(names(view)) == 4
+      assert length(names(view)) == 8
 
       settled(view, fn ->
         ctx |> hub_key!(name: "brand-new") |> used!(1)
       end)
 
-      assert length(names(view)) == 4
+      assert length(names(view)) == 8
       assert hd(names(view)) == "brand-new"
-      assert has_element?(view, "[data-testid=hub-clients-all]", words("See all 6 clients"))
+      assert has_element?(view, "[data-testid=hub-clients-all]", words("See all 10 clients"))
+      assert render(card_link(view)) =~ "mt-auto"
     end
   end
 

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   `:hub_list` reads one site's clients, `:master_hub_list` every site's (a master on All sites),
   the newest first, a page at a time. `connected: true` keeps those connected now: not revoked,
   and used in the last 5 minutes (`connected_minutes/0`; the sign-in notes a client's use at
-  most once a minute). `first: 4` reads only four: the ones that still work (`works_now`: not
+  most once a minute). `first: 8` reads only eight: the ones that still work (`works_now`: not
   revoked, not ended) first, then the rest, each the most recently used first (the card). `q`
   keeps the clients whose name or person every word of it finds. The table's hidden `kind` filter
   keeps the keys (`key`) or the agents' sign-ins (`agent`), the hub's OAuth clients drawer; the
