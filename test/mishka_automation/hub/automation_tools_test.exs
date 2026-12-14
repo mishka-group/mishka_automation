@@ -190,6 +190,32 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
       saved = Ash.get!(Workflow, ctx.runnable.id, tenant: ctx.site.id, authorize?: false)
       assert [%{"name" => "Agent's wait"}] = saved.draft["steps"]
       assert saved.live_version_id == live
+
+      # The stamp read before is behind now: refused, with the code `stale` on `stamp`.
+      reason =
+        ctx.admin
+        |> hub(ctx.site.id)
+        |> call_tool("workflows.draft", %{"input" => args})
+        |> assert_denied()
+
+      assert %{"class" => "invalid", "errors" => [%{"code" => "stale", "fields" => ["stamp"]}]} =
+               MishkaAutomation.Hub.Error.of({:failed, reason})
+
+      # A bad op names its place and field, from the canvas form's own validation.
+      bad = %{"op" => "set_up_step", "step" => "wait", "settings" => %{"seconds" => "soon"}}
+
+      reason =
+        ctx.admin
+        |> hub(ctx.site.id)
+        |> call_tool("workflows.apply", %{
+          "input" => %{"id" => ctx.runnable.id, "label" => "Bad", "ops" => [bad]}
+        })
+        |> assert_denied()
+
+      assert %{"errors" => [%{"fields" => ["ops.0.seconds"], "message" => message}]} =
+               MishkaAutomation.Hub.Error.of({:failed, reason})
+
+      assert message =~ "seconds"
     end
 
     test "workflows.dry_run tries the draft in the sandbox, even when told otherwise", ctx do

@@ -135,7 +135,8 @@ defmodule MishkaAutomation.Hub.Error do
     end
   end
 
-  # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it.
+  # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it,
+  # and `stale` for a write over a draft someone saved since (`workflows.draft`'s `stamp`, ADR 0031).
   @codes [
     {"is required", "required"},
     {"could not be found", "not_found"},
@@ -148,6 +149,7 @@ defmodule MishkaAutomation.Hub.Error do
     {"invalid primary key", "invalid_primary_key"},
     {"invalid keyset", "invalid_keyset"},
     {"invalid query", "invalid_query"},
+    {"is stale", "stale"},
     {"unexpected error occurred", "unknown"}
   ]
 

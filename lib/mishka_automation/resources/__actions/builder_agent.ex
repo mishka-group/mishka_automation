@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     |> Enum.reduce_while({:ok, graph, []}, fn {raw, at}, {:ok, acc, made} ->
       case one(raw, acc, ctx) do
         {:ok, next, graph_ops} -> {:cont, {:ok, next, made ++ graph_ops}}
-        {:error, {field, sentence}} -> {:halt, invalid(:ops, "ops.#{at}.#{field}: #{sentence}")}
+        {:error, {field, sentence}} -> {:halt, invalid("ops.#{at}.#{field}", sentence)}
       end
     end)
     |> case do
