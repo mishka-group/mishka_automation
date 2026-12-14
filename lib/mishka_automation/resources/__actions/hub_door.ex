@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   def run(input, opts, context) do
     case caller(context) do
       %Caller{} = caller ->
-        opts[:op] |> counted(caller, input.arguments) |> hinted(opts[:op], caller) |> done()
+        opts[:op] |> counted(caller, input.arguments) |> done()
 
       nil ->
         {:error, Ash.Error.Forbidden.exception([])}
@@ -85,12 +85,16 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
         Map.merge(%{"status" => "ok"}, described(caller, tool))
 
       {:error, :not_found} ->
-        Refused.of({:refused, :not_found})
+        no_tool(caller)
     end
   end
 
-  defp answer(:call, caller, %{name: name} = arguments),
-    do: caller |> Call.run(name, arguments[:arguments] || %{}) |> said()
+  defp answer(:call, caller, %{name: name} = arguments) do
+    case Call.run(caller, name, arguments[:arguments] || %{}) do
+      {:refused, :not_found} -> no_tool(caller)
+      answer -> said(answer)
+    end
+  end
 
   defp answer(:status, caller, %{call: call_id}), do: caller |> Call.status(call_id) |> said()
 
@@ -219,23 +223,10 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
         "errors" => [%{"code" => code, "fields" => [], "message" => sentence}]
       })
 
-  # A tool not found here: where the caller's tools are, by how its group lists them.
-  defp hinted(
-         %Refused{table: %{"errors" => [%{"code" => "not_found"} = error]} = table} = refused,
-         op,
-         caller
-       )
-       when op in [:describe, :call] do
-    sentence = not_found(listing(caller))
-
-    %{
-      refused
-      | table: %{table | "errors" => [%{error | "message" => sentence}]},
-        sentence: sentence
-    }
-  end
-
-  defp hinted(answer, _op, _caller), do: answer
+  # A tool not found here: where the caller's tools are, by how its group lists them. Only the
+  # door's own refusal of the name is this; a record its action did not find is said as a record
+  # (`MishkaAutomation.Hub.Error.failed/1`).
+  defp no_tool(caller), do: refusal("not_found", "not_found", not_found(listing(caller)))
 
   defp not_found(:full),
     do:

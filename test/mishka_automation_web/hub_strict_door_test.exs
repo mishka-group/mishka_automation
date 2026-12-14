@@ -383,6 +383,54 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
     end
 
     @tag :capture_log
+    test "a record that is not there is said as a record, not a tool, and a malformed id is invalid input naming it",
+         ctx do
+      token = key!(ctx, %{read_only: false})
+
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      name = "automation:project:update"
+
+      {:ok, _alone} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(
+          admin,
+          ctx.site.id,
+          MishkaAutomation.Tools.of(name),
+          :alone
+        )
+
+      called = fn id ->
+        token
+        |> post_mcp(
+          rpc("tools/call", %{
+            "name" => "call_tool",
+            "arguments" => %{
+              "input" => %{
+                "name" => name,
+                "arguments" => %{"id" => id, "input" => %{"name" => "Renamed"}}
+              }
+            }
+          })
+        )
+        |> result()
+      end
+
+      assert %{"isError" => true, "structuredContent" => missing} = called.(Ecto.UUID.generate())
+      assert %{"class" => "not_found", "errors" => [%{"code" => "not_found"} = error]} = missing
+      refute error["message"] =~ "tool"
+      assert error["message"] =~ "No record"
+
+      assert %{"isError" => true, "structuredContent" => malformed} = called.("not-a-uuid")
+
+      assert %{
+               "class" => "invalid",
+               "errors" => [%{"code" => "invalid_input", "fields" => ["id"], "message" => said}]
+             } = malformed
+
+      assert said =~ "id"
+    end
+
     test "a tool's limit, offset or unknown key is a tool error, and its row is refused", ctx do
       refusals = [
         {%{"limit" => 10_001}, "limit must be a whole number from 0 to 10000.", "value"},

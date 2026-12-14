@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Hub.ErrorTest do
                  %{
                    "code" => "not_found",
                    "fields" => ["id"],
-                   "message" => "Id could not be found."
+                   "message" => "No record of this id" <> _
                  }
                ]
              } = Error.failed("site_id: must be a UUID\nid: could not be found")
@@ -41,6 +41,22 @@ defmodule MishkaAutomation.Hub.ErrorTest do
 
       assert %{"class" => "invalid", "errors" => [%{"code" => "no_such_input"}]} =
                Error.failed("no such input: color")
+    end
+
+    test "a record not found is said as a record, and an id that is no id is invalid input naming it" do
+      assert %{"class" => "not_found", "errors" => [%{"code" => "not_found", "message" => said}]} =
+               Error.failed("could not be found")
+
+      assert said =~ "No record of this id is here" and not (said =~ "tool of this name")
+
+      assert %{
+               "class" => "invalid",
+               "errors" => [
+                 %{"code" => "invalid_input", "fields" => ["id"], "message" => message}
+               ]
+             } = Error.failed(~s(Invalid value for identity argument id: "not-a-uuid"))
+
+      assert message =~ "id is not an id of this tool's records"
     end
 
     test "a failure of the code says only the id the log names" do

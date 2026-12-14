@@ -249,7 +249,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
                  on_site(%{"id" => ctx.theirs.id, "input" => %{"title" => "Moved"}}, ctx.site)
                )
 
-      assert sentence =~ "No record of this id is on the site site names."
+      assert sentence =~ ~s(No record with this "id" is on the site that "site" names.)
       assert stored(ctx.theirs.id).title == "Theirs"
 
       hub

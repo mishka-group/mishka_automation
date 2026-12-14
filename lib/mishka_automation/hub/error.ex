@@ -35,6 +35,9 @@ defmodule MishkaAutomation.Hub.Error do
   a field and `failed` for none), its `fields` the field, and its `message` one sentence
   ("Title is required."). The `class` is `forbidden`, `not_found` or `unknown` when an error
   says so, else `invalid`; a failure of the code itself says only the id the server log names.
+  A record the action did not find says so as a record ("No record of this id is here…", code
+  `not_found`), never as a tool, and an id that is not an id at all ("Invalid value for identity
+  argument id") is `invalid_input` naming that field.
 
   The door's own input, checked by guarded_struct (`MishkaAutomation.Hub.Strict`), is
   `input/3`: one error a rule it broke, `unknown_key`, `required`, `too_long`, `too_short`,
@@ -47,6 +50,13 @@ defmodule MishkaAutomation.Hub.Error do
   alias MishkaAutomation.Hub.Strict
 
   @most 20
+
+  @not_there gettext_noop(
+               "No record of this id is here, or it is not yours to see. Read the records first and use an id they answer."
+             )
+  @no_id gettext_noop(
+           "{$field} is not an id of this tool's records. Send the id as a read of them answers it."
+         )
 
   @typedoc "One error of the table."
   @type entry :: %{required(String.t()) => term()}
@@ -126,14 +136,28 @@ defmodule MishkaAutomation.Hub.Error do
   end
 
   defp line(line) do
-    case Regex.run(~r/^([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*): (.+)$/s, line) do
-      [_line, field, message] ->
-        entry(code(message, :field), sentence(said_field(field) <> " " <> message), [field])
+    with nil <- Regex.run(~r/^Invalid value for identity argument ([A-Za-z0-9_]+)/, line),
+         nil <- Regex.run(~r/^([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*): (.+)$/s, line) do
+      line |> code(:none) |> unfielded(line)
+    else
+      [_line, field] ->
+        entry("invalid_input", plain("default", @no_id, field: field), [field])
 
-      nil ->
-        entry(code(line, :none), sentence(line))
+      [_line, field, message] ->
+        message
+        |> code(:field)
+        |> fielded(field, message)
     end
   end
+
+  defp fielded("not_found", field, _message),
+    do: entry("not_found", said(@not_there), [field])
+
+  defp fielded(code, field, message),
+    do: entry(code, sentence(said_field(field) <> " " <> message), [field])
+
+  defp unfielded("not_found", _line), do: entry("not_found", said(@not_there))
+  defp unfielded(code, line), do: entry(code, sentence(line))
 
   # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it,
   # and `stale` for a write over a draft someone saved since (`workflows.draft`'s `stamp`, ADR 0031).

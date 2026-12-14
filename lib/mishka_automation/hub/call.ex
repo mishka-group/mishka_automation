@@ -658,9 +658,9 @@ defmodule MishkaAutomation.Hub.Call do
     do:
       plain(
         "default",
-        gettext_noop("No record of this {$id} is on the site {$site} names."),
-        id: "id",
-        site: "site"
+        gettext_noop("No record with this {$id} is on the site that {$site} names."),
+        id: ~s("id"),
+        site: ~s("site")
       )
 
   defp site_refused(caller, tool) do
