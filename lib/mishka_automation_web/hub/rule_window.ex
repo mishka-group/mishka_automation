@@ -71,6 +71,10 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   @spec adding?(map()) :: boolean()
   def adding?(state), do: not editing?(state)
 
+  @doc "Whether the form asks why the rule is there: for every rule but Only a person's, whose line says what a person does."
+  @spec why?(map()) :: boolean()
+  def why?(state), do: not person?(state)
+
   @doc "Whether the rule keeps the tools for a person, so it asks what a person does."
   @spec person?(map()) :: boolean()
   def person?(state), do: to_string(FormState.value(state, :cap, "ask")) == "person"
@@ -137,16 +141,20 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
 
   defp defaults(site_id, "rule:" <> _id = target, %{} = rule),
     do: %{
+      rules: true,
       site_id: site_id,
       all_sites: is_nil(site_id),
       target: target,
       cap: to_string(rule.cap),
-      line: rule.line
+      line: if(rule.cap == :person, do: rule.line),
+      why: if(rule.cap != :person, do: rule.line)
     }
 
-  defp defaults(nil, nil, _rule), do: %{all_sites: true, cap: "ask"}
-  defp defaults(site_id, nil, _rule), do: %{site_id: site_id, cap: "ask"}
-  defp defaults(site_id, target, _rule), do: %{site_id: site_id, target: target, cap: "ask"}
+  defp defaults(nil, nil, _rule), do: %{rules: true, all_sites: true, cap: "ask"}
+  defp defaults(site_id, nil, _rule), do: %{rules: true, site_id: site_id, cap: "ask"}
+
+  defp defaults(site_id, target, _rule),
+    do: %{rules: true, site_id: site_id, target: target, cap: "ask"}
 
   defp sub("rule:" <> _id, _site_id),
     do: gettext("Its tool stays. A change that gives agents more freedom says why.")

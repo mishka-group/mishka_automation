@@ -315,6 +315,119 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     assert Kept.own(nil, :master) == []
   end
 
+  describe "Add a rule" do
+    defp open_add(view) do
+      view |> element("[data-testid=hub-rule-add]") |> render_click()
+      render_async(view)
+    end
+
+    defp search_tools(view, text) do
+      view |> element("[data-testid=tools-pick-search]") |> render_change(%{"tools_q" => text})
+    end
+
+    test "a new rule carries why it is there, shown in the table's Why column and kept on Edit",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_add(view)
+      assert has_element?(view, "[id^=hub-rule-form] [name='form[why]']")
+
+      view
+      |> form("[id^=hub-rule-form] form")
+      |> render_submit(%{
+        "form" => %{"tools" => [@update], "cap" => "never", "why" => "Projects change by hand"}
+      })
+
+      assert [%{id: id, line: "Projects change by hand"}] = Kept.own(ctx.site.id, :site)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               rule_row(id) <> " [data-testid=hub-rule-line]",
+               "Projects change by hand"
+             )
+
+      assert [%{reason: "Projects change by hand"}] =
+               MishkaAutomation.ToolChange
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+               |> Enum.filter(&(&1.kind == :rule_added))
+
+      view |> element(act(id, "hub_rule_edit")) |> render_click()
+      render_async(view)
+      assert render(view) =~ "Projects change by hand"
+
+      view
+      |> form("[id^=hub-rule-form] form")
+      |> render_submit(%{"form" => %{"cap" => "never", "why" => "Only by hand"}})
+
+      assert [%{id: ^id, cap: :never, line: "Only by hand"}] = Kept.own(ctx.site.id, :site)
+    end
+
+    test "a tool an extension already keeps is explained in the picker, not just missing", ctx do
+      :ok = plug_in("hub:rules", HubRules)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_add(view)
+
+      html = search_tools(view, "hub_test:project:create")
+      refute html =~ "No tool matches"
+
+      held =
+        "[data-testid=tools-pick-held][data-tool='hub_test:project:create'][data-cap=person]"
+
+      assert has_element?(view, held, "for a person, so agents cannot call it already")
+
+      refute has_element?(
+               view,
+               "[data-testid=tools-pick-row][data-tool='hub_test:project:create']"
+             )
+    end
+
+    test "a pattern typed in the picker is offered as one rule over every tool it covers", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_add(view)
+
+      search_tools(view, "hub_test:project:*")
+
+      assert has_element?(
+               view,
+               "[data-testid=tools-pick-pattern][data-tool='hub_test:project:*']"
+             )
+
+      assert has_element?(view, "[data-testid=tools-pick-row][data-tool='#{@update}']")
+
+      view |> element("[data-testid=tools-pick-pattern]") |> render_click()
+
+      view
+      |> form("[id^=hub-rule-form] form")
+      |> render_submit(%{"form" => %{"tools" => ["hub_test:project:*"], "cap" => "never"}})
+
+      assert [%{tool: "hub_test:project:*", cap: :never}] = Kept.own(ctx.site.id, :site)
+    end
+
+    test "a rule that changes nothing over an extension's lock is refused with why on save",
+         ctx do
+      :ok = plug_in("hub:rules", HubRules)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      html = add(view, %{"tools" => ["hub_test:project:create"], "cap" => "ask"})
+      assert html =~ "would change nothing"
+      assert Kept.own(ctx.site.id, :site) == []
+    end
+  end
+
+  test "a rule added in one open hub page shows in a second one without a reload", ctx do
+    {:ok, first, _html} = open_hub(ctx.site_admin_conn)
+    {:ok, second, _html} = open_hub(ctx.site_admin_conn)
+    render_async(second)
+    :ok = Rules.follow(ctx.site.id)
+
+    add(first, %{"tools" => [@update], "cap" => "never"})
+    assert_receive {:hub_rules, _site, :site}
+    assert [%{id: id}] = Kept.own(ctx.site.id, :site)
+
+    render_async(second)
+    assert has_element?(second, rule_row(id) <> " [data-testid=hub-rule-tool]", @update)
+  end
+
   test "a plugin of hub:rules started shows on an open page", ctx do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     refute has_element?(view, "[data-testid=hub-only-person-line]", "Add a project")

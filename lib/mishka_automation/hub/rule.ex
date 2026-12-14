@@ -92,6 +92,28 @@ defmodule MishkaAutomation.Hub.Rule do
   @spec risks() :: [atom()]
   def risks, do: @risks
 
+  @doc """
+  `text` as a rule's pattern when it is one: a `tool` with a `*` in it (`"blog:*"`,
+  `"*:*:refund"`), trimmed and lowercased, as a person types it in a picker. `{:ok, pattern}` or
+  `:error` for a plain name or text that is no tool. No query.
+  """
+  @spec pattern(String.t()) :: {:ok, String.t()} | :error
+  def pattern(text) when is_binary(text) do
+    with true <- String.contains?(text, "*"),
+         {:ok, :tool, pattern} <- tool_shape(:tool, text) do
+      {:ok, pattern}
+    else
+      _plain_or_invalid -> :error
+    end
+  end
+
+  @doc """
+  Whether the pattern or name `tool` covers the tool `name`, whatever its risk: `covers?/3`
+  for a rule with no risks. No query.
+  """
+  @spec names?(String.t(), String.t()) :: boolean()
+  def names?(tool, name) when is_binary(tool) and is_binary(name), do: named?(tool, name)
+
   @doc false
   def tool_shape(:tool, tool) when is_binary(tool) do
     trimmed = tool |> String.trim() |> String.downcase()

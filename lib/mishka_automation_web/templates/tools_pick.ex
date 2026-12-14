@@ -26,6 +26,19 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   form for every site (the hub's rules of All sites) hands `all_sites: true` in its defaults and
   lists every tool of the hub.
 
+  A rules form (`MishkaAutomation.Hub.RuleForm`, `rules: true` in its defaults, #193) lists the
+  same tools, and two things more:
+
+    * a pattern typed in the search box (`blog:*`, `*:*:refund`; `MishkaAutomation.Hub.Rule.pattern/1`)
+      lists the tools it covers, under one row that picks the pattern itself: one rule over all of
+      them, the ones still to come too;
+    * a tool a rule already keeps from agents (Never or Only a person, `MishkaAutomation.Hub.Rules.cap/2`:
+      an extension's, All sites' or the site's own), or one off on the site, is not listed, so a
+      search that finds it says why in one line each (`tools-pick-held`, up to three) instead of
+      "No tool matches": "An extension keeps accounts:token:* at Never, so a rule here would change
+      nothing." A rule saved over such a lock anyway is refused with the same reason
+      (`MishkaAutomation.Resources.Changes.HubRuleChanged`).
+
   A form whose "Who may use it" is Anyone (`access` `"open"`, #188 stage 7) lists only the tools
   open to anyone (`MishkaAutomation.Hub.Tool`'s `open_to: :anyone`, from the catalogue in
   memory), and says so above the list.
@@ -51,7 +64,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   `tools-pick`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
   `tools-pick-row` (with `data-tool` and `aria-checked`), `tools-pick-back`, `tools-pick-next`,
   `tools-pick-page`, `tools-pick-count`, `tools-pick-picked` (each `tools-pick-drop`),
-  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`, `tools-pick-values`.
+  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`, `tools-pick-values`, and on a
+  rules form `tools-pick-pattern` (`data-tool`, `aria-checked`) and `tools-pick-held` (`data-tool`,
+  `data-cap`).
   """
 
   use Phoenix.LiveComponent
@@ -60,7 +75,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Pickers}
@@ -78,6 +93,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       assigns
       |> assign(:site_id, Pickers.site_id(assigns.state) || every_site(assigns.state))
       |> assign(:open?, MishkaAutomationWeb.FormState.value(assigns.state, :access, "") == "open")
+      |> assign(:rules?, rules_form?(assigns.state))
       |> assign(:picked, picks(assigns[:value]))
       |> assign(:form_id, assigns.static.id)
 
@@ -89,10 +105,15 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       name={@name}
       site_id={@site_id}
       open?={@open?}
+      rules?={@rules?}
       picked={@picked}
     />
     """
   end
+
+  # A rules form (`MishkaAutomation.Hub.RuleForm`) says so in its defaults (`rules: true`).
+  defp rules_form?(%{defaults: %{rules: true}}), do: true
+  defp rules_form?(_state), do: false
 
   # A form for every site (the hub's rules of All sites, #193) says so in its defaults
   # (`all_sites: true`): it lists every tool of the hub instead of asking for a site first.
@@ -140,6 +161,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         reads?: false,
         page: 1,
         offer: [],
+        held: [],
         offer_site: :none,
         names: %{}
       )
@@ -153,6 +175,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       socket
       |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked]))
       |> assign(:open?, Map.get(assigns, :open?, false))
+      |> assign(:rules?, Map.get(assigns, :rules?, false))
       |> offered(assigns.site_id)
 
     {:ok, new_socket}
@@ -160,14 +183,49 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   defp offered(%{assigns: %{offer_site: site_id}} = socket, site_id), do: socket
 
-  defp offered(socket, site_id) when is_binary(site_id),
-    do: site_id |> Catalog.site_library() |> offer(socket, site_id)
+  defp offered(socket, site_id) when is_binary(site_id), do: read(socket, site_id, site_id)
+  defp offered(socket, :all_sites), do: read(socket, nil, :all_sites)
+  defp offered(socket, site_id), do: offer({[], []}, socket, site_id)
 
-  defp offered(socket, :all_sites), do: nil |> Catalog.site_library() |> offer(socket, :all_sites)
-  defp offered(socket, site_id), do: offer([], socket, site_id)
+  defp read(%{assigns: %{rules?: true}} = socket, site_id, key),
+    do: site_id |> Catalog.library() |> kept_out(site_id) |> offer(socket, key)
 
-  defp offer(tools, socket, site_id),
-    do: assign(socket, offer: tools, offer_site: site_id, page: 1, names: names(tools))
+  defp read(socket, site_id, key),
+    do: site_id |> Catalog.site_library() |> then(&{&1, []}) |> offer(socket, key)
+
+  defp offer({tools, held}, socket, site_id),
+    do:
+      assign(socket,
+        offer: tools,
+        held: held,
+        offer_site: site_id,
+        page: 1,
+        names: names(tools)
+      )
+
+  # A rules form's tools: those the site offers, and apart from them, each with why, the ones of
+  # its applications that a rule keeps from agents (Never or a person's, `Rules.cap/2`) or that
+  # are off there. One read of the outside servers (`Catalog.library/1`), the rest from memory.
+  defp kept_out(tools, site_id) do
+    set = Rules.of(site_id)
+    open = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
+
+    tools
+    |> Enum.filter(&Catalog.app_on?(&1.app, site_id))
+    |> Enum.reduce({[], []}, fn tool, {offer, held} ->
+      case {set |> Rules.cap(tool) |> kept(), MapSet.member?(open, tool.name)} do
+        {nil, true} -> {[tool | offer], held}
+        {nil, false} -> {offer, [{tool, {tool.name, :off, nil}} | held]}
+        {why, _open} -> {offer, [{tool, why} | held]}
+      end
+    end)
+    |> then(fn {offer, held} -> {Enum.reverse(offer), Enum.reverse(held)} end)
+  end
+
+  defp kept(%Rule{cap: cap, tool: tool, source: source}) when cap in [:never, :person],
+    do: {tool, cap, source}
+
+  defp kept(_open_or_none), do: nil
 
   # Each source's short name, read once with the tools: the same names as the hub page's "What an
   # agent may do" (`MishkaAutomation.Hub.Page.Agent.labels/1`).
@@ -228,12 +286,25 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   """
   @spec found([Tools.t()], String.t(), String.t() | nil, boolean()) :: [Tools.t()]
   def found(offer, text, source, reads?) do
-    words = text |> String.downcase() |> String.split(~r/\s+/u, trim: true)
+    match = matcher(text)
 
     Enum.filter(offer, fn tool ->
       (is_nil(source) or tool.source == source) and (not reads? or tool.risk == :read) and
-        matches?(tool, words)
+        match.(tool)
     end)
+  end
+
+  # A pattern (`blog:*`) finds the tools it covers; other text, every word in a tool's name or in
+  # what it does.
+  defp matcher(text) do
+    case Rule.pattern(text) do
+      {:ok, pattern} ->
+        &Rule.names?(pattern, &1.name)
+
+      :error ->
+        words = text |> String.downcase() |> String.split(~r/\s+/u, trim: true)
+        &matches?(&1, words)
+    end
   end
 
   # The tools open to anyone, by name, from the catalogue in memory.
@@ -267,6 +338,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:sources, sources(offer))
       |> assign(:listed, length(offer))
       |> assign(:summaries, Map.new(assigns.offer, &{&1.name, &1}))
+      |> assign(:pattern, pattern_of(assigns.rules?, assigns.q, length(found)))
+      |> assign(:held_lines, held_lines(assigns.held, assigns.q))
       |> assign(:searching_id, assigns.id <> "-searching")
 
     ~H"""
@@ -369,6 +442,41 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
       <div :if={@site_id} id={@id <> "-list"} role="group" data-testid="tools-pick-list">
         <button
+          :if={@pattern}
+          id={row_id(@id, @pattern)}
+          type="button"
+          role="checkbox"
+          aria-checked={to_string(@pattern in @picked)}
+          phx-click="tools_toggle"
+          phx-value-tool={@pattern}
+          phx-target={@myself}
+          class="mk-row flex w-full cursor-pointer items-start gap-3 border-0 border-b border-[#f4f3ef] bg-[#faf9f6] px-3 py-2.5 text-left"
+          data-testid="tools-pick-pattern"
+          data-tool={@pattern}
+        >
+          <span class={[
+            "mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[5px] border",
+            (@pattern in @picked && "border-[#4f4bcc] bg-[#4f4bcc] text-white") ||
+              "border-[#cfcdc6] bg-white"
+          ]}>
+            <Components.glyph :if={@pattern in @picked} name="check" size={12} />
+          </span>
+          <span class="min-w-0 flex-auto">
+            <span class={[
+              Components.mono_font(),
+              "block text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]"
+            ]}>
+              {@pattern}
+            </span>
+            <span class="text-[11.5px] font-medium text-[#6f6d68]">
+              {gettext(
+                ".input {$count :number}\n.match $count\none {{One rule over the 1 tool it covers, and the ones still to come.}}\n* {{One rule over the {$count} tools it covers, and the ones still to come.}}",
+                count: @found
+              )}
+            </span>
+          </span>
+        </button>
+        <button
           :for={tool <- @shown}
           :key={tool.name}
           id={row_id(@id, tool.name)}
@@ -415,7 +523,24 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
           </span>
         </button>
         <div
-          :if={@shown == []}
+          :if={@held_lines != []}
+          class="flex flex-col gap-1 border-b border-[#f4f3ef] bg-[#faf9f6] px-3 py-2.5"
+        >
+          <p
+            :for={{tool, cap, text} <- @held_lines}
+            class="m-0 flex items-start gap-2 text-[11.5px] font-medium text-[#5c5a54]"
+            data-testid="tools-pick-held"
+            data-tool={tool}
+            data-cap={cap}
+          >
+            <span class="mt-px inline-flex flex-none text-[#8a877f]">
+              <Components.glyph name="lock" size={12} />
+            </span>
+            <span>{text}</span>
+          </p>
+        </div>
+        <div
+          :if={@shown == [] and @held_lines == []}
           class="px-4 py-6 text-center text-[12.5px] font-medium text-[#6f6d68]"
           data-testid="tools-pick-empty"
         >
@@ -495,6 +620,51 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     </div>
     """
   end
+
+  # The pattern a rules form offers as one pick: the text typed, when it is one and covers a tool.
+  defp pattern_of(true, text, found) when found > 0 do
+    case Rule.pattern(text) do
+      {:ok, pattern} -> pattern
+      :error -> nil
+    end
+  end
+
+  defp pattern_of(_rules?, _text, _found), do: nil
+
+  # Why the tools a search finds among those kept out are not listed: one line a rule, up to three.
+  defp held_lines(_held, blank) when blank in [nil, ""], do: []
+
+  defp held_lines(held, text) do
+    names = held |> Enum.map(&elem(&1, 0)) |> found(text, nil, false) |> MapSet.new(& &1.name)
+
+    held
+    |> Enum.filter(fn {tool, _why} -> MapSet.member?(names, tool.name) end)
+    |> Enum.map(&elem(&1, 1))
+    |> Enum.uniq()
+    |> Enum.take(3)
+    |> Enum.map(fn {tool, cap, _source} = why -> {tool, cap, held_text(why)} end)
+  end
+
+  defp held_text({tool, :never, source}),
+    do:
+      gettext("{$from} keeps {$tool} at Never, so a rule here would change nothing.",
+        from: Agent.source_text(source),
+        tool: tool
+      )
+
+  defp held_text({tool, :person, source}),
+    do:
+      gettext("{$from} keeps {$tool} for a person, so agents cannot call it already.",
+        from: Agent.source_text(source),
+        tool: tool
+      )
+
+  defp held_text({tool, :off, _source}),
+    do:
+      gettext(
+        "{$tool} is off on this site or set to Never in the Library, so a rule here would change nothing.",
+        tool: tool
+      )
 
   # A row's DOM id, the same for a tool on every render, so a tick patches its row in place and
   # the row under the pointer stays the tool it was.

@@ -10,7 +10,10 @@ defmodule MishkaAutomation.Hub.RuleForm do
 
   Its fields: the tools it covers (searched and ticked, `MishkaAutomationWeb.Templates.ToolsPick`;
   every tool of the hub for All sites) or every tool, what the rule does (Asks first, Read only,
-  Only a person, Never) and, for Only a person, what a person does. It saves for the site in its
+  Only a person, Never) and, for Only a person, what a person does, else why the rule is there
+  (`why`, optional): either is the rule's `line`, shown in the rules table's Why column, and an
+  added rule's why is also the reason its line of the activity log keeps. An Edit shows the
+  rule's line in the same field and asks why the change (`reason`) when it loosens. It saves for the site in its
   `defaults` (`site_id`), or for every site when a master is on All sites (`all_sites: true`).
   With a `target` in its defaults (`"mcp:<id>"` or `"key:<id>"`, the Rules tab of one MCP or one
   key, stage 8) it adds the rules to that row instead (`MishkaAutomation.Hub.Rules.Row.add/3`),
@@ -105,13 +108,31 @@ defmodule MishkaAutomation.Hub.RuleForm do
           end
         end
 
+        field :why, :text do
+          max_length 300
+          visible &RuleWindow.why?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Why this rule") end
+            placeholder fn -> dgettext("mishka_gervaz", "Projects change only by hand") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Optional. The rules table shows it under Why, and the activity log keeps it."
+              )
+            end
+          end
+        end
+
         field :reason, :text do
           max_length 500
           visible &RuleWindow.editing?/1
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Why") end
+            label fn -> dgettext("mishka_gervaz", "Why the change") end
             placeholder fn -> dgettext("mishka_gervaz", "Agents may start runs again") end
 
             description fn ->
@@ -136,7 +157,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
     defaults [:read]
 
     create :add do
-      accept [:site_id, :target, :tools, :every, :cap, :line, :reason]
+      accept [:site_id, :target, :tools, :every, :cap, :line, :why, :reason]
       manual MishkaAutomation.Hub.RuleForm.Save
     end
   end
@@ -157,6 +178,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
       constraints: [one_of: [:ask, :read_only, :person, :never]]
 
     attribute :line, :string, public?: true
+    attribute :why, :string, public?: true, constraints: [max_length: 300]
     attribute :reason, :string, public?: true, constraints: [max_length: 500]
   end
 end
@@ -195,7 +217,7 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
       tools: Changeset.get_attribute(changeset, :tools) || [],
       every: Changeset.get_attribute(changeset, :every) == true,
       cap: Changeset.get_attribute(changeset, :cap),
-      line: Changeset.get_attribute(changeset, :line)
+      line: line(changeset)
     }
 
     with {:ok, rules} <- HubRuleChanged.form_rules(args, site_id, source),
@@ -220,7 +242,7 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
 
     attrs = %{
       cap: Changeset.get_attribute(changeset, :cap),
-      line: Changeset.get_attribute(changeset, :line),
+      line: line(changeset),
       reason: Changeset.get_attribute(changeset, :reason)
     }
 
@@ -240,6 +262,14 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
     end
   end
 
+  # A rule's line: what a person does for Only a person, else why the rule is there.
+  defp line(changeset) do
+    case Changeset.get_attribute(changeset, :cap) do
+      :person -> Changeset.get_attribute(changeset, :line)
+      _other -> Changeset.get_attribute(changeset, :why)
+    end
+  end
+
   defp edit_field(%{field: field}) when field in [:cap, :line, :reason], do: field
   defp edit_field(_error), do: :cap
 
@@ -251,7 +281,8 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
       tools: Changeset.get_attribute(changeset, :tools) || [],
       every: Changeset.get_attribute(changeset, :every) == true,
       cap: Changeset.get_attribute(changeset, :cap),
-      line: Changeset.get_attribute(changeset, :line)
+      line: line(changeset),
+      reason: Changeset.get_attribute(changeset, :why)
     }
 
     MishkaAutomation.ToolChange
@@ -277,6 +308,6 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
   end
 
   defp field(%{field: :rule}), do: :tools
-  defp field(%{field: field}) when field in [:tools, :cap, :line], do: field
+  defp field(%{field: field}) when field in [:tools, :cap, :line, :reason], do: field
   defp field(_error), do: :tools
 end
