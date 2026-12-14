@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Hub.Message do
 
   | Part | Takes | Refused |
   |---|---|---|
-  | the message | `jsonrpc` (`"2.0"`), `id` (text up to #{256} letters, or a number), `method` (up to #{128} letters), `params`; a client's answer: `result` or `error` | any other key, and a message with neither `method` nor `result` or `error` ("method is missing.", `-32600`) |
+  | the message | `jsonrpc` (`"2.0"`), `id` (text up to #{256} letters, or a number), `method` (up to #{128} letters), `params`; a client's answer: `result` or `error` | any other key, a message with neither `method` nor `result` or `error` ("method is missing.", `-32600`), and a request whose `id` is null (`-32600`, a 400 as every other refusal here; a notification sends no `id`) |
   | `initialize` | `protocolVersion`, `capabilities`, `clientInfo` (all three required), `_meta` | any other key |
   | `ping` | `_meta` | any other key |
   | `tools/list` | `cursor` (up to #{1024} letters), `_meta` | any other key |
@@ -201,6 +201,11 @@ defmodule MishkaAutomation.Hub.Message do
         version: Strict.name(version)
       )
 
+  # A request names its id; null is no id (MCP: "MUST NOT be null"), while a notification sends
+  # none at all.
+  defp refused(%{"id" => nil, "method" => method} = message) when is_binary(method),
+    do: {:refused, nil, @invalid_request, null_id(message)}
+
   defp refused(%{} = message) do
     case builder(message) do
       {:ok, _built} ->
@@ -248,6 +253,16 @@ defmodule MishkaAutomation.Hub.Message do
   def id_of(_message), do: nil
 
   defp not_an_object, do: gettext("Send one JSON-RPC message as a JSON object.")
+
+  defp null_id(_message),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$key} is null. A request sends text up to 256 letters or a number; a notification sends no {$key}."
+        ),
+        key: "id"
+      )
 
   @doc """
   The refusal of a body that is not JSON (`MishkaAutomationWeb.Hub.BodyParser`): the JSON-RPC

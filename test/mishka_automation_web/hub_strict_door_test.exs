@@ -226,6 +226,19 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       assert calls(ctx) == []
     end
 
+    test "a request whose id is null is 400 with -32600, as any other id it may not have", ctx do
+      for id <- [nil, %{"x" => 1}, String.duplicate("i", 257)] do
+        conn = post_mcp(ctx.token, rpc("tools/list", %{}, id))
+
+        assert %{"id" => nil, "error" => %{"code" => -32_600, "message" => said}} =
+                 json_response(conn, 400)
+
+        assert said =~ "id"
+      end
+
+      assert calls(ctx) == []
+    end
+
     test "a params key a method does not take is -32602", ctx do
       conn = post_mcp(ctx.token, rpc("tools/call", %{"name" => "find_tools", "limit" => 5}))
 
