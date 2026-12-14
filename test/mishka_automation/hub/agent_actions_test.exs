@@ -96,13 +96,10 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       |> assert_site_refused()
     end
 
-    test "a staff member without Automation's permission reads nothing and makes nothing", ctx do
-      assert [] =
-               ctx.outsider
-               |> hub(ctx.site)
-               |> call_tool("automation:project:list")
-               |> assert_allowed()
-               |> record_ids()
+    test "a staff member without Automation's permission finds nothing and makes nothing", ctx do
+      # Its policies certainly refuse them, so the tool is not theirs to find (#201).
+      assert {:refused, :not_found} =
+               ctx.outsider |> hub(ctx.site) |> call_tool("automation:project:list")
 
       ctx.outsider
       |> hub(ctx.site)
@@ -212,17 +209,16 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       end
     end
 
-    test "the cards a person may answer are read as that person; an outsider reads none", ctx do
-      for user <- [ctx.admin, ctx.outsider],
-          do:
-            assert(
-              [] =
-                user
-                |> hub(ctx.site)
-                |> call_tool("automation:wait:deck_waiting")
-                |> assert_allowed()
-                |> record_ids()
-            )
+    test "the cards a person may answer are read as that person; an outsider finds none", ctx do
+      assert [] =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool("automation:wait:deck_waiting")
+               |> assert_allowed()
+               |> record_ids()
+
+      assert {:refused, :not_found} =
+               ctx.outsider |> hub(ctx.site) |> call_tool("automation:wait:deck_waiting")
     end
   end
 
@@ -263,7 +259,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       for kept <- [ctx.secret, token, ctx.key.key_hash], do: refute(said =~ kept)
     end
 
-    test "a stranger and an outsider read none of the site's connections; a master reads them by the site option",
+    test "a stranger reads none of the site's connections, an outsider does not find them; a master reads them by the site option",
          ctx do
       assert [] =
                ctx.stranger
@@ -272,12 +268,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                |> assert_allowed()
                |> record_ids()
 
-      assert [] =
-               ctx.outsider
-               |> hub(ctx.site)
-               |> call_tool("automation:connection:read")
-               |> assert_allowed()
-               |> record_ids()
+      assert {:refused, :not_found} =
+               ctx.outsider |> hub(ctx.site) |> call_tool("automation:connection:read")
 
       assert ctx.connection.id in (ctx.master
                                    |> hub(ctx.other)
@@ -333,12 +325,12 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                           |> assert_allowed()
                           |> record_ids())
 
-      # The Library's risk of every removal is Person, Never until the site sets it, so the tool
-      # is hidden; the plugin's `:person` holds once a site sets it looser.
+      # A removal with no undo is permanent (it asks first); the plugin's `:person` holds over it,
+      # and the refusal says what only a person does (#201).
       for user <- [ctx.admin, ctx.master],
           do:
             assert(
-              {:refused, :not_found} =
+              {:refused, {:person, _line}} =
                 user
                 |> hub(ctx.site)
                 |> approved("automation:saved_template:destroy", %{"id" => saved.id})
@@ -436,6 +428,35 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
                |> hub(ctx.site)
                |> call_tool("automation:decisions_rules_form:save", %{
                  "input" => %{"channels" => ["bell"]}
+               })
+    end
+  end
+
+  describe "a start by its input" do
+    test "with the Library set to run alone, a run for real still asks first, sent or left out; a sandbox run runs alone",
+         ctx do
+      {:ok, _set} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(
+          ctx.master,
+          ctx.site.id,
+          MishkaAutomation.Tools.of("automation:run:start"),
+          :alone
+        )
+
+      hub = hub(ctx.admin, ctx.site)
+
+      for input <- [%{}, %{"sandbox" => false}] do
+        assert {:asked, %{call: _call}} =
+                 call_tool(
+                   hub,
+                   "automation:run:start",
+                   %{"input" => Map.put(input, "workflow_id", ctx.runnable.id)}
+                 )
+      end
+
+      assert {:ok, _run} =
+               call_tool(hub, "automation:run:start", %{
+                 "input" => %{"workflow_id" => ctx.runnable.id, "sandbox" => true}
                })
     end
   end

@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
   end
 
   test "a real start asks first; a draft, a read and a lower level are the site's to set" do
-    for name <- ~w(run:start run:start_from run:cancel workflow:pause workflow:resume
+    for name <- ~w(run:start_from run:cancel workflow:pause workflow:resume
                    trigger:add trigger:switch settings_jobs_form:save decisions_rules_form:save),
         do: assert(rule("automation:" <> name) == :ask, name)
 
@@ -66,8 +66,11 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
                    trigger:send_test block_rule:create),
         do: assert(rule("automation:" <> name) == nil, name)
 
-    assert %{action: :start, master_action: :master_start, open_to: :staff} =
+    assert %{action: :start, master_action: :master_start, open_to: :staff, rule_when: wanted} =
              served()["automation:run:start"]
+
+    assert wanted == %{sandbox: [false]}
+    assert rule("automation:run:start") == :ask
   end
 
   test "nothing of the engine, a sign-in record, a download or a builder window is served" do

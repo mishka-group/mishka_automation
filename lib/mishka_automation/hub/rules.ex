@@ -269,12 +269,48 @@ defmodule MishkaAutomation.Hub.Rules do
   def with_input(%__MODULE__{} = set, %Rule{} = verdict, tool, input, asker, group \\ nil) do
     who = who(set, asker, group)
 
-    (set.rules ++ who.rules ++ declared(tool))
-    |> Enum.filter(&(is_map(&1.when) and Rule.holds_for?(&1, input)))
-    |> Enum.flat_map(&capped(&1, tool, who))
-    |> Enum.reduce(verdict, &stricter/2)
-    |> for_nobody(who)
+    case Enum.filter(set.rules ++ who.rules ++ declared(tool), &is_map(&1.when)) do
+      [] ->
+        verdict
+
+      conditional ->
+        given = filled(input, tool)
+
+        conditional
+        |> Enum.filter(&Rule.holds_for?(&1, given))
+        |> Enum.flat_map(&capped(&1, tool, who))
+        |> Enum.reduce(verdict, &stricter/2)
+        |> for_nobody(who)
+    end
   end
+
+  # The call's input with the action's own default for each input it left out, so a rule about
+  # a value the call did not send (`sandbox: false`) holds as the action would run it. Read from
+  # the compiled resource.
+  defp filled(input, %{resource: resource, action: action})
+       when is_atom(resource) and not is_nil(resource) and is_atom(action) and not is_nil(action) do
+    given = Map.new(input || %{}, fn {key, value} -> {to_string(key), value} end)
+
+    case Ash.Resource.Info.action(resource, action) do
+      nil -> given
+      found -> found |> defaults(resource) |> Map.merge(given)
+    end
+  end
+
+  defp filled(input, _tool), do: input || %{}
+
+  defp defaults(action, resource) do
+    accepted =
+      for name <- Map.get(action, :accept) || [], do: Ash.Resource.Info.attribute(resource, name)
+
+    for %{name: name, default: default} <- Enum.reject(accepted, &is_nil/1) ++ action.arguments,
+        static?(default),
+        into: %{},
+        do: {to_string(name), default}
+  end
+
+  defp static?(value),
+    do: is_binary(value) or is_number(value) or (is_atom(value) and not is_nil(value))
 
   # The hub's own rule for nobody: only a tool open to anyone.
   defp anyone(%{open_to: :anyone}, _who), do: []

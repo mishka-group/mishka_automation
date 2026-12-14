@@ -365,7 +365,7 @@ defmodule MishkaAutomation.Hub.Call do
 
       {:person, tool, verdict} ->
         capped(caller, tool.name, verdict)
-        {:refused, {:person, person_line(verdict)}, verdict}
+        {:refused, {:person, person_line(verdict, tool)}, verdict}
 
       {:hidden, verdict} ->
         capped(caller, name, verdict)
@@ -394,12 +394,19 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   # A rule of a person (an admin, a site) is their own words; one in code is a msgid.
-  defp person_line(%{line: line, source: source})
+  # What only a person does, in words: the rule's line, else what the tool does, else its name.
+  defp person_line(%{line: line, source: source}, _tool)
        when is_binary(line) and source in [:ash, :hub, :plugin],
        do: said(plain("default", line, []))
 
-  defp person_line(%{line: line}) when is_binary(line), do: said(line)
-  defp person_line(_verdict), do: said(gettext("this"))
+  defp person_line(%{line: line}, _tool) when is_binary(line), do: said(line)
+
+  defp person_line(_verdict, %{summary: summary}) when is_binary(summary) and summary != "",
+    do: said(summary |> plain_text() |> String.trim_trailing("."))
+
+  defp person_line(_verdict, %{name: name}), do: said(name)
+
+  defp plain_text(summary), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", summary)
 
   defp said(what),
     do:
@@ -606,7 +613,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp there(caller, tool, site_id, verdict) do
     case Catalog.verdict_of(%{caller | site_id: site_id}, caller.group, tool.name, []) do
       {:ok, _tool, there} -> {:ok, stricter(verdict, there)}
-      {:person, _tool, there} -> {:refused, {:person, person_line(there)}, there}
+      {:person, _tool, there} -> {:refused, {:person, person_line(there, tool)}, there}
       {:hidden, there} -> {:refused, :not_found, there}
       {:error, :not_found} -> {:refused, :not_found}
     end
@@ -633,10 +640,17 @@ defmodule MishkaAutomation.Hub.Call do
       end)
 
     case matched do
-      ^verdict -> {:ok, verdict}
-      %{cap: cap} = rule when cap in [:alone, :ask] -> {:ok, rule}
-      %{cap: :person} = rule -> capped_refusal(caller, tool, {:person, person_line(rule)}, rule)
-      rule -> capped_refusal(caller, tool, :not_found, rule)
+      ^verdict ->
+        {:ok, verdict}
+
+      %{cap: cap} = rule when cap in [:alone, :ask] ->
+        {:ok, rule}
+
+      %{cap: :person} = rule ->
+        capped_refusal(caller, tool, {:person, person_line(rule, tool)}, rule)
+
+      rule ->
+        capped_refusal(caller, tool, :not_found, rule)
     end
   end
 

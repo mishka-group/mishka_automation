@@ -103,7 +103,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       template, a connection. The Library already gives every removal the risk Person, which a
       site sees as Never until it sets the tool (the tool is hidden); the rule keeps it for a
       person when the site sets it looser.
-    * `:ask`: starting a workflow for real (`Run :start`, `:start_from`) and every change to what
+    * `:ask`: starting a workflow for real (`Run :start` when `sandbox` is false, as a call that
+      leaves it out runs; a sandbox run of stand-ins runs alone; `:start_from` always) and every change to what
       runs on its own: a workflow paused, resumed, archived, brought back, moved or set to run
       another way, its memory runs controlled, a try dropped; a trigger added, changed, switched,
       removed or brought back; a run stopped; an alert muted; a site's or a server's memory runs
@@ -486,7 +487,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   ]
 
   @ask [
-    {Run, [:start, :start_from, :cancel]},
+    {Run, [:start_from, :cancel]},
     {Workflow,
      [
        :pause,
@@ -509,7 +510,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   ]
 
   @rules for({resource, actions} <- @person, action <- actions, do: {resource, action, :person}) ++
-           for({resource, actions} <- @ask, action <- actions, do: {resource, action, :ask})
+           for({resource, actions} <- @ask, action <- actions, do: {resource, action, :ask}) ++
+           [{Run, :start, {:ask, when: [sandbox: [false]]}}]
 
   use MishkaCmsCore.Agent.Actions,
     domains: [MishkaAutomation],

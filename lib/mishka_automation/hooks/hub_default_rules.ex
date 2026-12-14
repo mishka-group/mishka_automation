@@ -13,7 +13,10 @@ defmodule MishkaAutomation.Hooks.HubDefaultRules do
   covers one word of a name):
 
     * **Never**: passwords, sign-in tokens, recovery codes and second factors, API keys and the
-      secrets of a provider, the hub's own keys and agents' sign-ins;
+      secrets of a provider. The hub's own keys, sign-ins and connections are Automation's own
+      tools (`MishkaAutomation.Hooks.AgentActions`): an agent may list them, their secrets are
+      sensitive fields no answer holds (`MishkaAutomation.Hub.Limits`), and making, changing or
+      removing one is a person's by Automation's own rules;
     * **A person's**: payments, refunds and payouts, publishing a workflow, answering a decision
       card, removing a site, removing a user;
     * **Ask first**: changing what a person may do (permissions), turning an extension on or off,
@@ -49,10 +52,7 @@ defmodule MishkaAutomation.Hooks.HubDefaultRules do
     {"*:*:disable_totp", gettext_noop("Second factors are never an agent's")},
     {"*:*:turn_off_totp", gettext_noop("Second factors are never an agent's")},
     {"*:*:generate_recovery_codes", gettext_noop("Recovery codes are never an agent's")},
-    {"*:*:clear_secret", gettext_noop("A provider's secrets are never an agent's")},
-    {"automation:hub_client:*", gettext_noop("The hub's keys and sign-ins are never an agent's")},
-    {"automation:connection:*",
-     gettext_noop("API keys and provider secrets are never an agent's")}
+    {"*:*:clear_secret", gettext_noop("A provider's secrets are never an agent's")}
   ]
 
   @person [
