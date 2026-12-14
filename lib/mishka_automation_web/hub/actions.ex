@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubClient, HubMcp, HubServer, HubSignIn}
   alias MishkaAutomationWeb.Hub.McpWindow
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -151,7 +152,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
           title: gettext("Delete \"{$name}\"?", name: mcp.name),
           body:
             gettext(
-              ".input {$count :number}\n.match $count\none {{Its address stops answering at once, and its 1 live key or sign-in is revoked. Its calls stay in the log. It cannot be undone.}}\n* {{Its address stops answering at once, and its {$count} live keys and sign-ins are revoked. Its calls stay in the log. It cannot be undone.}}",
+              ".input {$count :number}\n.match $count\none {{Its address stops answering at once, and its 1 live key or sign-in is revoked. It waits under Deleted, where it can be restored; its calls stay in the log.}}\n* {{Its address stops answering at once, and its {$count} live keys and sign-ins are revoked. It waits under Deleted, where it can be restored; its calls stay in the log.}}",
               count: keys
             ),
           tone: :danger,
@@ -192,7 +193,9 @@ defmodule MishkaAutomationWeb.Hub.Actions do
          Toast.push(
            socket,
            :ok,
-           gettext("\"{$name}\" is removed. Its keys stopped.", name: mcp.name)
+           gettext("\"{$name}\" is deleted. Its keys stopped. It waits under Deleted.",
+             name: mcp.name
+           )
          )}
 
       {:error, _error} ->
@@ -200,6 +203,99 @@ defmodule MishkaAutomationWeb.Hub.Actions do
          Toast.push(socket, :error, gettext("It could not be removed. Say why, then try again."))}
     end
   end
+
+  @doc "Brings the deleted MCP `id` back, paused; its revoked keys stay revoked."
+  @spec restore_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def restore_mcp(socket, %{"id" => id}) do
+    user = socket.assigns.current_user
+
+    result =
+      with {:ok, mcp} <- read_deleted(user, id) do
+        mcp
+        |> Ash.Changeset.for_update(:restore, %{}, actor: user, tenant: mcp.site_id)
+        |> Ash.update()
+      end
+
+    case result do
+      {:ok, mcp} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("\"{$name}\" is back, paused. Resume it, then make new keys for it.",
+            name: mcp.name
+          )
+        )
+
+      {:error, _error} ->
+        Toast.push(
+          socket,
+          :error,
+          gettext("It could not be restored. Another MCP may hold its address now.")
+        )
+    end
+  end
+
+  @doc """
+  Asks a master before the deleted MCP `id` is deleted for good; the answer is the page's
+  `hub_mcp_forever` with its `"id"`.
+  """
+  @spec ask_forever_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_forever_mcp(socket, %{"id" => id}) do
+    case read_deleted(master(socket.assigns.current_user), id) do
+      {:ok, mcp} ->
+        confirm = [
+          title: gettext("Delete \"{$name}\" for good?", name: mcp.name),
+          body:
+            gettext(
+              "It and its list of people are gone for good and cannot be restored. Its calls stay in the log."
+            ),
+          tone: :danger,
+          confirm_label: gettext("Delete for good")
+        ]
+
+        Ask.ask(socket, confirm, mcp, "hub_mcp_forever", %{"id" => mcp.id})
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("This MCP could not be read."))
+    end
+  end
+
+  @doc """
+  Deletes the deleted MCP `id` for good: a master, on All sites or with a site picked (they act
+  as the master they are, `MishkaCmsCore.Accounts.AdminSite.master?/1`).
+  """
+  @spec forever_mcp(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def forever_mcp(socket, id) do
+    user = master(socket.assigns.current_user)
+
+    result =
+      with {:ok, mcp} <- read_deleted(user, id) do
+        mcp
+        |> Ash.Changeset.for_destroy(:master_destroy_forever, %{}, actor: user)
+        |> Ash.destroy(return_destroyed?: true)
+      end
+
+    case result do
+      {:ok, mcp} ->
+        Toast.push(socket, :ok, gettext("\"{$name}\" is deleted for good.", name: mcp.name))
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("It could not be deleted for good."))
+    end
+  end
+
+  defp master(user) do
+    case AdminSite.master?(user) do
+      true -> %{user | site_id: nil}
+      false -> user
+    end
+  end
+
+  defp read_deleted(%{site_id: nil} = user, id),
+    do: Ash.get(HubMcp, id, action: :master_get_archived, actor: user)
+
+  defp read_deleted(user, id),
+    do: Ash.get(HubMcp, id, action: :archived, actor: user, tenant: user.site_id)
 
   @doc "The MCP `id` as `user` may read it: a master's of any site, else their own site's."
   @spec read_mcp(map(), String.t()) :: {:ok, HubMcp.t()} | {:error, term()}

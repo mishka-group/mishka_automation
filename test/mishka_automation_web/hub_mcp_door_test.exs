@@ -122,6 +122,41 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
       assert {200, _tools} = list(ctx.token, "shop")
     end
 
+    test "a deleted MCP restored comes back paused, and its old keys stay revoked once resumed",
+         ctx do
+      :ok =
+        ctx.shop
+        |> Ash.Changeset.for_destroy(:remove, %{why: "Closed"},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+        |> Ash.destroy()
+
+      [deleted] =
+        Ash.read!(MishkaAutomation.HubMcp,
+          action: :archived,
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert deleted.archived_at
+
+      restored =
+        deleted
+        |> Ash.Changeset.for_update(:restore, %{}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update!()
+
+      assert is_nil(restored.archived_at)
+      assert %DateTime{} = restored.paused_at
+      assert {404, _paused} = list(ctx.token, "shop")
+
+      restored
+      |> Ash.Changeset.for_update(:resume, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert {401, _revoked} = list(ctx.token, "shop")
+    end
+
     test "a removed MCP is 404, its keys sign in nowhere and are logged refused, and the log keeps its calls",
          ctx do
       build_conn_for_host()

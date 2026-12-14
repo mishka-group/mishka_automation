@@ -326,6 +326,13 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
         preload do
           master [:site]
         end
+
+        archive do
+          read_action {:master_archived, :archived}
+          get_action {:master_get_archived, :archived}
+          restore_action :restore
+          destroy_action :master_destroy_forever
+        end
       end
 
       columns do
@@ -344,6 +351,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :calls_a_minute,
             :calls_a_minute_each,
             :paused_at,
+            :archived_at,
             :inserted_at
           ]
 

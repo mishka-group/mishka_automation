@@ -273,6 +273,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("hub_mcp_restore", %{"id" => _id} = params, socket),
+    do: {:noreply, Actions.restore_mcp(socket, params)}
+
+  def handle_event("hub_mcp_ask_forever", %{"id" => _id} = params, socket),
+    do: {:noreply, Actions.ask_forever_mcp(socket, params)}
+
+  def handle_event("hub_mcp_forever", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Actions.forever_mcp(socket, id)}
+
   def handle_event("hub_group_ask_off", %{"key" => _key} = params, socket),
     do: {:noreply, Actions.ask_group_off(socket, params)}
 

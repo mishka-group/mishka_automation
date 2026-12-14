@@ -21,7 +21,14 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   `hub-mcp-row` (with `data-key` and `data-state`: `on`, `paused` or `closed`), `hub-mcp-name`, `hub-mcp-address`,
   `hub-mcp-copy`, `hub-mcp-tools`, `hub-mcp-access`, `hub-mcp-keys`, `hub-mcp-calls`,
   `hub-mcp-state`, `hub-mcp-open`, `hub-mcp-pause`, `hub-mcp-resume`, `hub-mcp-remove`,
-  `hub-mcp-site`, `hub-mcp-skeleton`, `hub-mcp-empty`.
+  `hub-mcp-restore`, `hub-mcp-forever`, `hub-mcp-segment-archived`, `hub-mcp-site`,
+  `hub-mcp-skeleton`, `hub-mcp-empty`.
+
+  ## Deleted
+
+  Deleted (the table's archive, `MishkaAutomation.HubMcp` is on `AshArchival`) lists the deleted
+  MCPs; a row there has Restore (`hub_mcp_restore`, back paused) for the hub's manage area and,
+  for a master, Delete for good (`hub_mcp_ask_forever`).
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -37,6 +44,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
+  alias Phoenix.LiveView.JS
 
   @grid "grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_52px_minmax(104px,auto)_52px_92px_minmax(84px,auto)_112px]"
   @square "mk-b2 inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54] no-underline max-[640px]:size-11"
@@ -62,6 +70,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       assigns
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:grid, @grid)
+      |> assign(:archived?, state.archive_status == :archived)
       |> assign(:shown, Helpers.filter_value(state, :state) || "all")
       |> assign(:counts, Map.get(state.filter_counts || %{}, :state) || %{})
       |> assign(:segments, segments())
@@ -95,15 +104,19 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
               data-testid={"hub-mcp-segment-" <> value}
               class={[
                 "relative flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[11.5px] font-bold whitespace-nowrap transition-colors max-[640px]:h-11 has-focus-visible:ring-2 has-focus-visible:ring-[#c3c1f0]",
-                (value == @shown && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.1)]") ||
+                ((!@archived? and value == @shown) &&
+                   "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.1)]") ||
                   "text-[#6f6d68]"
               ]}
+              phx-click={
+                @archived? && JS.push("archive_filter", value: %{status: "active"}, target: @myself)
+              }
             >
               <input
                 type="radio"
                 name="state"
                 value={value}
-                checked={value == @shown}
+                checked={!@archived? and value == @shown}
                 class="sr-only"
               />
               {label}
@@ -111,12 +124,32 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
                 :if={is_integer(@counts[value])}
                 class={[
                   "rounded-[20px] px-1.5 text-[10px] font-extrabold",
-                  (value == @shown && "bg-[#eeedfb] text-[#4f4bcc]") || "bg-[#ebeae5] text-[#6f6d68]"
+                  ((!@archived? and value == @shown) && "bg-[#eeedfb] text-[#4f4bcc]") ||
+                    "bg-[#ebeae5] text-[#6f6d68]"
                 ]}
               >
                 {@counts[value]}
               </span>
             </label>
+            <button
+              :if={@state.supports_archive}
+              type="button"
+              phx-click={
+                JS.push("archive_filter",
+                  value: %{status: (@archived? && "active") || "archived"},
+                  target: @myself
+                )
+              }
+              aria-pressed={to_string(@archived?)}
+              data-testid="hub-mcp-segment-archived"
+              class={[
+                "relative flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] border-0 px-3 text-[11.5px] font-bold whitespace-nowrap max-[640px]:h-11",
+                (@archived? && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.1)]") ||
+                  "bg-transparent text-[#6f6d68]"
+              ]}
+            >
+              {gettext("Deleted")}
+            </button>
           </fieldset>
         </form>
       </div>
@@ -164,9 +197,13 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         data-testid="hub-mcp-empty"
       >
         <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {(@shown == "all" && gettext("No MCP made here yet")) || gettext("No MCP matches")}
+          {(@archived? && gettext("No deleted MCP")) ||
+            (@shown == "all" && gettext("No MCP made here yet")) || gettext("No MCP matches")}
         </div>
-        <div class="mt-1 text-xs font-medium text-[#6f6d68]">
+        <div :if={@archived?} class="mt-1 text-xs font-medium text-[#6f6d68]">
+          {gettext("A deleted MCP waits here: restore it, or a master deletes it for good.")}
+        </div>
+        <div :if={!@archived?} class="mt-1 text-xs font-medium text-[#6f6d68]">
           {gettext(
             "Make one with the tools you pick and the people who may use it. It gets its own address."
           )}
@@ -208,6 +245,8 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       |> assign(:new?, TableTemplate.just_arrived?(mcp))
       |> assign(:site, MishkaAutomationWeb.Helpers.row_site(mcp, assigns.state))
       |> assign(:paused?, not is_nil(mcp.paused_at))
+      |> assign(:archived?, not is_nil(mcp.archived_at))
+      |> assign(:master?, MishkaCmsCore.Accounts.AdminSite.master?(assigns.state.current_user))
       |> assign(:closed?, McpPage.closed?(mcp))
       |> assign(:numbers, numbers)
       |> assign(:path, "/mcp/" <> mcp.key)
@@ -225,7 +264,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       ]}
       data-testid="hub-mcp-row"
       data-key={@record.key}
-      data-state={McpWindow.state(@closed?, @paused?)}
+      data-state={(@archived? && "deleted") || McpWindow.state(@closed?, @paused?)}
     >
       <.link navigate={@page} class="min-w-0 no-underline max-[980px]:col-span-2">
         <span
@@ -315,11 +354,13 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
             "h-1.5 w-1.5 rounded-full",
             ((@paused? || @closed?) && "bg-[#cfcdc6]") || "bg-[#2fa36b]"
           ]}></span>
-          {McpWindow.state_text(McpWindow.state(@closed?, @paused?))}
+          {(@archived? && gettext("Deleted")) ||
+            McpWindow.state_text(McpWindow.state(@closed?, @paused?))}
         </span>
       </span>
       <span class="flex items-center justify-end gap-1.5 max-[980px]:col-span-2 max-[980px]:justify-start">
         <.link
+          :if={!@archived?}
           navigate={@page}
           class={@square}
           title={gettext("Open")}
@@ -329,7 +370,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           <Components.glyph name="ext" size={14} />
         </.link>
         <button
-          :if={@manage? and !@paused? and !@closed?}
+          :if={@manage? and !@archived? and !@paused? and !@closed?}
           type="button"
           phx-click="hub_mcp_pause"
           phx-value-id={@record.id}
@@ -341,7 +382,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           <Components.glyph name="pause" size={14} />
         </button>
         <button
-          :if={@manage? and @paused? and !@closed?}
+          :if={@manage? and !@archived? and @paused? and !@closed?}
           type="button"
           phx-click="hub_mcp_resume"
           phx-value-id={@record.id}
@@ -353,7 +394,31 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           <Components.glyph name="play" size={14} />
         </button>
         <button
-          :if={@manage?}
+          :if={@manage? and @archived?}
+          type="button"
+          phx-click="hub_mcp_restore"
+          phx-value-id={@record.id}
+          class={@square}
+          title={gettext("Restore")}
+          aria-label={gettext("Restore \"{$name}\"", name: @record.name)}
+          data-testid="hub-mcp-restore"
+        >
+          <Components.glyph name="undo" size={14} />
+        </button>
+        <button
+          :if={@master? and @archived?}
+          type="button"
+          phx-click="hub_mcp_ask_forever"
+          phx-value-id={@record.id}
+          class={@square_danger}
+          title={gettext("Delete for good")}
+          aria-label={gettext("Delete \"{$name}\" for good", name: @record.name)}
+          data-testid="hub-mcp-forever"
+        >
+          <Components.glyph name="trash" size={14} />
+        </button>
+        <button
+          :if={@manage? and !@archived?}
           type="button"
           phx-click="hub_mcp_ask_remove"
           phx-value-id={@record.id}

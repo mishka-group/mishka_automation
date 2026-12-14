@@ -167,8 +167,56 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       render_submit(view, "question_confirm", %{"reason" => "The shop closed"})
       assert {:error, _gone} = Ash.get(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
+
+      assert %{archived_at: %DateTime{}} =
+               Ash.get!(HubMcp, mcp.id, action: :archived, tenant: ctx.site.id, authorize?: false)
+
       assert Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false).revoked_at
       refute has_element?(view, "[data-testid=hub-mcp-name]", "Shop helper")
+    end
+
+    test "Deleted lists a deleted MCP; Restore brings it back paused; only a master deletes it for good",
+         ctx do
+      mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
+
+      mcp
+      |> Ash.Changeset.for_destroy(:remove, %{why: "Closed"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.destroy!()
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      refute has_element?(view, row("shop"))
+      assert view |> element("[data-testid=hub-mcp-segment-all]") |> render() =~ ~r/>\s*0\s*</
+
+      view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
+      render_async(view)
+      assert has_element?(view, row("shop") <> "[data-state=deleted]")
+      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-restore]")
+      refute has_element?(view, row("shop") <> " [data-testid=hub-mcp-forever]")
+      refute has_element?(view, row("shop") <> " [data-testid=hub-mcp-open]")
+
+      view |> element(row("shop") <> " [data-testid=hub-mcp-restore]") |> render_click()
+      restored = Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
+      assert is_nil(restored.archived_at) and restored.paused_at
+
+      restored
+      |> Ash.Changeset.for_destroy(:remove, %{why: "Again"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.destroy!()
+
+      {:ok, master_view, _html} = open_hub(ctx.master_conn)
+      master_view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
+      render_async(master_view)
+      master_view |> element(row("shop") <> " [data-testid=hub-mcp-forever]") |> render_click()
+      assert render(master_view) =~ "for good"
+      render_submit(master_view, "question_confirm", %{})
+
+      assert {:error, _gone} =
+               Ash.get(HubMcp, mcp.id, action: :archived, tenant: ctx.site.id, authorize?: false)
     end
 
     test "a holder of the hub without its manage area sees the list but no New, Pause or Remove",

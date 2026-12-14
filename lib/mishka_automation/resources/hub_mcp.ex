@@ -58,9 +58,14 @@ defmodule MishkaAutomation.HubMcp do
   the other actions take the record's site as the tenant). Anyone with the hub area reads them.
   `:live` is the catalogue's read, run by the system.
 
-  `:remove` deletes the row and, in the same action, revokes every live key and sign-in of its
-  address with the reason (`MishkaAutomation.Resources.Changes.HubMcpRemove`); the call log keeps
-  its name (`MishkaAutomation.HubCall`'s `group` is a string) and its list of people goes with it.
+  `:remove` deletes an MCP softly (`AshArchival`: its `archived_at` is set and every read but the
+  archived ones leaves it out, so the catalogue drops it and its address answers `404`) and, in
+  the same action, revokes every live key and sign-in of its address with the reason
+  (`MishkaAutomation.Resources.Changes.HubMcpRemove`); the call log keeps its name
+  (`MishkaAutomation.HubCall`'s `group` is a string). A deleted MCP holds no address: a new one may
+  take its key. `:archived` and `:master_archived` list the deleted ones; `:restore` brings one
+  back paused (its revoked keys stay revoked, so new keys are made for it), and a master's
+  `:master_destroy_forever` deletes a deleted one for good, its list of people with it.
 
   ## Live
 
@@ -74,6 +79,7 @@ defmodule MishkaAutomation.HubMcp do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshArchival.Resource],
     # The MCP hub pages' reads of the MCPs (#188).
     fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
 
@@ -120,6 +126,13 @@ defmodule MishkaAutomation.HubMcp do
     custom_indexes do
       index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
     end
+
+    identity_wheres_to_sql unique_key: "archived_at IS NULL"
+  end
+
+  archive do
+    exclude_read_actions([:archived, :master_archived, :master_get_archived])
+    exclude_destroy_actions([:master_destroy_forever])
   end
 
   actions do
@@ -213,11 +226,67 @@ defmodule MishkaAutomation.HubMcp do
     end
 
     destroy :remove do
-      description "Removes an MCP for good, with a reason: every live key and sign-in of its address is revoked with it."
+      description "Deletes an MCP, with a reason: it is archived (its address answers 404), and every live key and sign-in of its address is revoked with it."
       require_atomic? false
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 200]
       validate {TenantContext, require_master: false}
       change HubMcpRemove
+    end
+
+    read :archived do
+      description "One site's deleted MCPs, the last deleted first, a page at a time."
+      filter expr(not is_nil(archived_at))
+      prepare build(sort: [archived_at: :desc, id: :asc], load: [:numbers, :listed])
+      validate {TenantContext, require_master: false}
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+    end
+
+    read :master_archived do
+      description "Every site's deleted MCPs: a master on All sites."
+      multitenancy :bypass
+      filter expr(not is_nil(archived_at))
+      prepare build(sort: [archived_at: :desc, id: :asc], load: [:numbers])
+      validate {TenantContext, require_master: true}
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+    end
+
+    read :master_get_archived do
+      description "One deleted MCP of any site."
+      get? true
+      multitenancy :bypass
+      filter expr(not is_nil(archived_at))
+      validate {TenantContext, require_master: true}
+    end
+
+    update :restore do
+      description "Brings a deleted MCP back, paused: its address answers again once it is resumed; the keys revoked with it stay revoked."
+      accept []
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate present(:archived_at), message: "This MCP is not deleted."
+      change set_attribute(:archived_at, nil)
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+      atomic_upgrade_with :archived
+    end
+
+    destroy :master_destroy_forever do
+      description "Deletes a deleted MCP for good, its list of people with it: a master."
+      multitenancy :bypass
+      require_atomic? false
+      validate {TenantContext, require_master: true}
+
+      validate present(:archived_at),
+        message: "Delete it first; only a deleted MCP is deleted for good."
     end
   end
 
@@ -230,8 +299,12 @@ defmodule MishkaAutomation.HubMcp do
       authorize_if {AccessPermissions, permissions: @area}
     end
 
-    policy action([:add, :master_add, :edit, :master_edit, :pause, :resume, :remove]) do
+    policy action([:add, :master_add, :edit, :master_edit, :pause, :resume, :remove, :restore]) do
       authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action(:master_destroy_forever) do
+      authorize_if actor_attribute_equals(:site_id, nil)
     end
 
     policy action_type([:read, :update, :destroy]) do
@@ -369,6 +442,7 @@ defmodule MishkaAutomation.HubMcp do
 
   identities do
     identity :unique_key, [:key] do
+      where expr(is_nil(archived_at))
       message "This site already has an MCP at this address."
       description "One MCP of a key on a site."
     end

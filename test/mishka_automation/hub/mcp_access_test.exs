@@ -208,7 +208,8 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
                |> Ash.create()
     end
 
-    test "a person is listed once, and goes with the MCP when it is removed", ctx do
+    test "a person is listed once, stays with a deleted MCP, and goes when it is deleted for good",
+         ctx do
       shop = mcp!(ctx, :people)
       list!(ctx, ctx.staff, shop)
 
@@ -223,6 +224,14 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
       :ok =
         shop
         |> Ash.Changeset.for_destroy(:remove, %{why: "x"}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.destroy()
+
+      assert [_kept] = Ash.read!(HubMcpPerson, authorize?: false, tenant: ctx.site.id)
+
+      :ok =
+        MishkaAutomation.HubMcp
+        |> Ash.get!(shop.id, action: :master_get_archived, authorize?: false)
+        |> Ash.Changeset.for_destroy(:master_destroy_forever, %{}, authorize?: false)
         |> Ash.destroy()
 
       assert Ash.read!(HubMcpPerson, authorize?: false, tenant: ctx.site.id) == []
