@@ -221,6 +221,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp used_words(used), do: %{workflows: used.count, agents: used.agents_count}
 
+  # A tool's use is one site's: a master on All sites is asked to pick a site, as the Library
+  # row says, never told that nobody uses it.
+  defp off_text(nil, _used),
+    do:
+      gettext(
+        "No step, bot or agent can call it until it is turned on again: a run that reaches it stops there and tells its owner. Nothing is deleted. Pick a site to see who uses it."
+      )
+
+  defp off_text(_site_id, used),
+    do:
+      gettext(
+        "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
+        who: used |> used_words() |> Parts.used_text()
+      )
+
+  defp used_now(nil, _used), do: pick_site_text()
+
+  defp used_now(_site_id, used),
+    do: gettext("Used by {$who} now.", who: used |> used_words() |> Parts.used_text())
+
+  defp pick_site_text, do: gettext("Pick a site to see who uses it.")
+
   # A call of this tool made or changed: read again in place, no skeleton.
   defp reread_use(socket) do
     %{tool: %{name: name}, site_id: site_id} = socket.assigns
@@ -288,15 +310,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: {:noreply, switch(socket, true, params["reason"], false)}
 
   def handle_event("switch", _params, socket) do
-    %{tool: tool, used: used, site: site} = socket.assigns
+    %{tool: tool, used: used, site: site, site_id: site_id} = socket.assigns
 
     confirm = [
       title: gettext("Turn \"{$name}\" off on {$site}?", name: tool.name, site: site),
-      body:
-        gettext(
-          "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
-          who: used |> used_words() |> Parts.used_text()
-        ),
+      body: off_text(site_id, used),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
       reason: [label: gettext("Why"), placeholder: gettext("It sent mail it should not have")]
@@ -371,7 +389,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           [
             lead,
             Page.policy_text(policy),
-            gettext("Used by {$who} now.", who: used |> used_words() |> Parts.used_text())
+            used_now(socket.assigns.site_id, used)
           ],
           " "
         ),
@@ -576,8 +594,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-used"
             label={gettext("Used by")}
-            value={used_value(@used)}
-            note={used_note(@used)}
+            value={(@site_id && used_value(@used)) || "—"}
+            note={(@site_id && used_note(@used)) || pick_site_text()}
           />
           <Frame.stat
             compact
@@ -639,6 +657,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <.calls :if={@tab == "calls"} calls={@calls} filter={@filter} use={@use} />
         <.used
           :if={@tab == "used"}
+          site_id={@site_id}
           used={@used}
           off?={@off?}
           policy={@policy}
@@ -774,7 +793,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     [
       {"overview", gettext("Overview"), nil},
       {"calls", gettext("Calls"), length(assigns.calls)},
-      {"used", gettext("Used by"), assigns.used.count + assigns.used.agents_count},
+      {"used", gettext("Used by"),
+       assigns.site_id && assigns.used.count + assigns.used.agents_count},
       {"policy", gettext("Policy"), nil}
     ]
     |> Enum.map(fn {key, label, count} ->
@@ -1253,10 +1273,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   ## Used by
 
+  attr(:site_id, :string, default: nil, doc: "the site, nil for a master on All sites")
   attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
   attr(:policy, :atom, required: true)
   attr(:blocked, :string, default: nil, doc: "the block rule that refuses every call, if any")
+
+  defp used(%{site_id: nil} = assigns) do
+    ~H"""
+    <Frame.part title={gettext("Where it is used")} testid="tool-used">
+      <div class="py-6 text-center" data-testid="tool-used-pick-site">
+        <div class="text-sm font-bold text-[#17161a]">—</div>
+        <div class="mt-1 text-xs font-medium text-[#6f6d68]">{pick_site_text()}</div>
+      </div>
+    </Frame.part>
+    """
+  end
 
   defp used(assigns) do
     assigns =
@@ -1279,7 +1311,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       flush_top={16}
       testid="tool-used"
     >
-      <div class="overflow-x-auto">
+      <div :if={@users != [] or @agents == []} class="overflow-x-auto">
         <div class={["min-w-[620px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
             <span>{gettext("Steps")}</span>

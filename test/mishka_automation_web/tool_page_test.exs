@@ -381,7 +381,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
     render_async(view)
-    assert length(lines(view)) == 3
+    assert [_one, _two, _three] = lines(view)
   end
 
   test "Used by names the agents that called it through the hub in 30 days, as the Library row counts them",
@@ -406,6 +406,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert unmarked(tile(view, "used")) =~ "2 agents"
     assert has_element?(view, "[data-testid=record-tabs-used-count]", "2")
     refute has_element?(view, "[data-testid=tool-used-empty]")
+    refute view |> element("[data-testid=tool-used]") |> render() =~ "There it"
 
     assert [first, second] =
              view
@@ -431,6 +432,35 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     render_async(view)
     assert has_element?(view, "[data-testid=tool-used-empty]", "Nothing uses it yet")
     refute has_element?(view, "[data-testid=tool-used-agent]")
+  end
+
+  test "a master on All sites is asked to pick a site to see who uses it, as the Library row says",
+       ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    master_conn = log_in(build_conn_for_host(), master)
+    run!(ctx, workflow!(ctx, @create))
+
+    {:ok, view, _html} = live(master_conn, Routes.tool_path(@create, "used"))
+    render_async(view)
+
+    assert unmarked(tile(view, "used")) =~ "—"
+    assert unmarked(tile(view, "used")) =~ "Pick a site to see who uses it."
+    refute unmarked(tile(view, "used")) =~ "workflows"
+    refute has_element?(view, "[data-testid=record-tabs-used-count]")
+
+    assert has_element?(
+             view,
+             "[data-testid=tool-used-pick-site]",
+             "Pick a site to see who uses it."
+           )
+
+    refute has_element?(view, "[data-testid=tool-used-empty]")
+    refute view |> element("[data-testid=tool-used]") |> render() =~ "There it"
+
+    view |> element("[data-testid=tool-switch]") |> render_click()
+    asked = unmarked(render(view))
+    assert asked =~ "Pick a site to see who uses it."
+    refute asked =~ "nobody"
   end
 
   defp agent!(ctx, name),
