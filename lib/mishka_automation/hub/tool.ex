@@ -110,9 +110,9 @@ defmodule MishkaAutomation.Hub.Tool do
   defmodule Options do
     @moduledoc """
     The options a call of a hub tool sends beside its own arguments, checked by
-    `MishkaAutomation.Hub.Tool.arranged/2` before anything runs: `limit` and `offset` are whole
-    numbers from 0 to #{10_000} (a read still hands at most `MishkaAutomation.Hub.Call.limit/0`
-    records and says how many were left out), `filter` an object or a list at most #{1024} KiB
+    `MishkaAutomation.Hub.Tool.arranged/2` before anything runs: `limit` a whole number from 1 to
+    #{20}, the most records a read hands (`MishkaAutomation.Hub.Call.limit/0`; it says whether
+    there are more), `offset` one from 0 to #{10_000}, `filter` an object or a list at most #{1024} KiB
     and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
     `result_type` a text up to #{64} letters or a small object, `fields` a list of at most
     #{100} names (a read's own check is `MishkaAutomation.Hub.Tool.arranged/2`: each a public
@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Hub.Tool do
     alias MishkaAutomation.Hub.Strict
 
     guardedstruct do
-      field :limit, integer(), derives: "validate(optional=[integer, min_len=0, max_len=10000])"
+      field :limit, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20])"
       field :offset, integer(), derives: "validate(optional=[integer, min_len=0, max_len=10000])"
       field :filter, term(), derives: "validate(optional=[either=[map, list], tool_input])"
       field :sort, list(), derives: "validate(optional=[list, max_len=20, tool_input])"
@@ -511,8 +511,8 @@ defmodule MishkaAutomation.Hub.Tool do
     |> with_site(tool)
   end
 
-  # The most records one call of a read answers (`MishkaAutomation.Hub.Call.limit/0`), said where
-  # an agent reads it: a larger limit answers that many, with `more`, and the next page is `offset`.
+  # The bounds of a read's limit (`MishkaAutomation.Hub.Call.limit/0` the most), said where an agent
+  # reads them, as `Options` checks them: `more` says whether there are others, read with `offset`.
   defp with_page(%{"properties" => %{"limit" => %{} = limit}} = schema) do
     most = MishkaAutomation.Hub.Call.limit()
 
@@ -522,9 +522,13 @@ defmodule MishkaAutomation.Hub.Tool do
       %{
         limit
         | "description" =>
-            "The most records to answer, at most #{most}: a larger limit answers #{most}, and more says whether there are others (read them with offset)."
+            "The most records to answer, from 1 to #{most}; more says whether there are others (read them with offset)."
       }
-      |> Map.merge(%{"maximum" => most, "default" => min(limit["default"] || most, most)})
+      |> Map.merge(%{
+        "minimum" => 1,
+        "maximum" => most,
+        "default" => min(limit["default"] || most, most)
+      })
     )
   end
 
@@ -599,7 +603,8 @@ defmodule MishkaAutomation.Hub.Tool do
       nor an option, answers `{:unknown, unknown, sent}`, `sent` naming each key as the client
       sent it (`"input.<key>"` inside the wrapper);
     * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
-      `limit` or `offset` that is not a whole number from 0 to #{10_000}, a `filter` that is not
+      `limit` that is not a whole number from 1 to #{20}, an `offset` not one from 0 to
+      #{10_000}, a `filter` that is not
       an object or a list, or is too big or deep) answers `{:invalid, kind, sentence}`
       (`MishkaAutomation.Hub.Strict.kind/2`);
     * a read's `fields` that names anything but its public attributes (`field_names/1`) answers

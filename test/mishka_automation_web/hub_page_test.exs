@@ -648,7 +648,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
     test "its Calls tab counts a refused input as Refused, and its drawer says the sentence",
          ctx do
-      said = "limit must be a whole number from 0 to 10000."
+      said = "limit must be a whole number from 1 to 20."
       :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), "call_tool", :value, said)
       [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
 

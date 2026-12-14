@@ -83,7 +83,7 @@ defmodule MishkaAutomation.Hub.Strict do
   (`"params"` reads `params.clientInfo.name`). Unknown keys come first, then missing ones, then
   a wrong value, said by the rule it broke and the field's type, read from the field's own
   `derives` in `shape` (`GuardedStruct.Info.field/2`): a number says its range ("limit must be
-  a whole number from 0 to 10000."), a text its length ("input.name is at most 200 letters."),
+  a whole number from 1 to 20."), a text its length ("input.name is at most 200 letters."),
   a list how many it holds ("sort holds at most 20 items."). A `validator:`'s own message is
   said as it is. A nested error list (`%{field:, errors:, shape:}`) is read with its own
   `shape`. At most #{10} names, each cut to #{64} letters, with no control letters, so the
@@ -93,7 +93,7 @@ defmodule MishkaAutomation.Hub.Strict do
       #=> "status is not taken here."
 
       Strict.sentence(Tool.Options, [%{field: :limit, action: :max_len}])
-      #=> "limit must be a whole number from 0 to 10000."
+      #=> "limit must be a whole number from 1 to 20."
   """
   @spec sentence(module() | nil, [map()], String.t()) :: String.t()
   def sentence(shape, errors, where \\ "") when is_list(errors) do

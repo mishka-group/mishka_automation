@@ -484,7 +484,8 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       notice!(ctx.site.id)
 
       for {arguments, named} <- [
-            {%{"limit" => 500}, "limit must be a whole number from 0 to 20."},
+            {%{"limit" => 500}, "limit must be a whole number from 1 to 20."},
+            {%{"limit" => 0}, "limit must be a whole number from 1 to 20."},
             {%{"input" => %{"language" => "en"}, "status" => "draft"}, "does not take status"}
           ] do
         message =

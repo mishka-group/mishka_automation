@@ -150,6 +150,18 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
       assert sentence =~ "Send its own arguments (name, description)"
     end
 
+    @tag :capture_log
+    test "a read of one record by its id, sent under input, is told plainly that id goes at the top level",
+         ctx do
+      for name <- ["runs.read", "workflows.read"] do
+        assert {:refused, {:invalid, sentence}} =
+                 Call.run(ctx.caller, name, %{"input" => %{"id" => Ecto.UUID.generate()}})
+
+        assert sentence ==
+                 ~s(#{name} takes id at the top level, not under "input": send {"id": "…"}.)
+      end
+    end
+
     test "names are cut to 64 letters, lose their control letters, and at most ten are said" do
       sent = [String.duplicate("k", 100) <> "\n" | for(n <- 1..30, do: "key#{n}")]
       sentence = Call.unknown("t:x:y", sent, sent, [], [])
@@ -212,21 +224,22 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     end
 
     @tag :capture_log
-    test "a limit or offset that is not a whole number from 0 to 10000 is refused, naming it",
+    test "a limit that is not a whole number from 1 to 20, or an offset not one from 0 to 10000, is refused, naming its bounds",
          ctx do
-      for {key, value} <- [
-            {"limit", -1},
-            {"limit", 10_001},
-            {"limit", "5"},
-            {"limit", 1.5},
-            {"offset", -3},
-            {"offset", 1_000_000},
-            {"offset", "x"}
+      for {key, value, bounds} <- [
+            {"limit", -1, "1 to 20"},
+            {"limit", 0, "1 to 20"},
+            {"limit", 21, "1 to 20"},
+            {"limit", "5", "1 to 20"},
+            {"limit", 1.5, "1 to 20"},
+            {"offset", -3, "0 to 10000"},
+            {"offset", 1_000_000, "0 to 10000"},
+            {"offset", "x", "0 to 10000"}
           ] do
         assert {:refused, {:invalid, sentence}} =
                  Call.run(ctx.caller, "runtime:page:read", %{key => value})
 
-        assert sentence == "#{key} must be a whole number from 0 to 10000."
+        assert sentence == "#{key} must be a whole number from #{bounds}."
       end
 
       assert {:ok, %{"records" => [_one]}} =

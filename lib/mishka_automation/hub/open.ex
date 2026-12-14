@@ -50,13 +50,13 @@ defmodule MishkaAutomation.Hub.Open do
 
   defmodule Paging do
     @moduledoc """
-    A stranger's `limit` (0 to #{20}) and `offset` (0 to #{500}), as
+    A stranger's `limit` (1 to #{20}) and `offset` (0 to #{500}), as
     `MishkaAutomation.Hub.Open.schema/1` shows them.
     """
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
-      field :limit, integer(), derives: "validate(optional=[integer, min_len=0, max_len=20])"
+      field :limit, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20])"
       field :offset, integer(), derives: "validate(optional=[integer, min_len=0, max_len=500])"
     end
   end
@@ -198,10 +198,10 @@ defmodule MishkaAutomation.Hub.Open do
     do: %{
       "limit" => %{
         "type" => "integer",
-        "minimum" => 0,
+        "minimum" => 1,
         "maximum" => @limit,
         "default" => @limit,
-        "description" => "The most records to return, at most #{@limit}"
+        "description" => "The most records to return, from 1 to #{@limit}"
       },
       "offset" => %{
         "type" => "integer",

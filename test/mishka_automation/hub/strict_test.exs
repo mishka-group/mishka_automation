@@ -21,9 +21,9 @@ defmodule MishkaAutomation.Hub.StrictTest do
 
   describe "a number says its range" do
     test "over, under or not a whole number, the sentence is the same range" do
-      for value <- [10_001, -1, "5", 1.5] do
+      for value <- [21, 0, -1, "5", 1.5] do
         assert said(Tool.Options, %{"limit" => value}) ==
-                 "limit must be a whole number from 0 to 10000."
+                 "limit must be a whole number from 1 to 20."
       end
 
       assert said(Open.Paging, %{"offset" => 501}) ==
@@ -129,10 +129,10 @@ defmodule MishkaAutomation.Hub.StrictTest do
     end
 
     test "invalid/2 answers the kind and the sentence together" do
-      {:error, errors} = Tool.Options.builder(%{"limit" => 10_001})
+      {:error, errors} = Tool.Options.builder(%{"limit" => 21})
 
       assert Strict.invalid(Tool.Options, errors) ==
-               {:invalid, :value, "limit must be a whole number from 0 to 10000."}
+               {:invalid, :value, "limit must be a whole number from 1 to 20."}
     end
   end
 end

@@ -446,7 +446,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
     test "a tool's limit, offset or unknown key is a tool error, and its row is refused", ctx do
       refusals = [
-        {%{"limit" => 10_001}, "limit must be a whole number from 0 to 10000.", "value"},
+        {%{"limit" => 21}, "limit must be a whole number from 1 to 20.", "value"},
         {%{"offset" => "x"}, "offset must be a whole number from 0 to 10000.", "value"},
         {%{"sort" => Enum.map(1..21, &"f#{&1}")}, "sort holds at most 20 items.", "long"},
         {%{"zz" => 1}, "hub_test:project:read does not take zz", "unknown"}

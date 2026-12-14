@@ -898,18 +898,45 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  # The options a call sent under `"input"` and nothing else it did not take: said as such.
+  defp under_input(unknown, sent, options) do
+    misplaced = for "input." <> key <- sent, key in options, key in unknown, do: key
+
+    case unknown -- misplaced do
+      [] when misplaced != [] -> {:options, Enum.sort(misplaced)}
+      _other -> :unknown
+    end
+  end
+
   @doc """
   The sentence for a call of `tool` that sent `unknown`, keys neither its own arguments (`own`,
   said in its order: the door names the required ones first, then the rest by name) nor its
   options (`options`); `sent` names every key the call sent. Each list is at most #{10}
   names of #{64} letters (`MishkaAutomation.Hub.Strict.names/1`), and the sentence fits what
-  the tool takes: its own arguments and its options, only one of them, or nothing.
+  the tool takes: its own arguments and its options, only one of them, or nothing. A call that
+  sent only options under `"input"` (`{"input": {"id": …}}` to a read by id) is told they go at
+  the top level, with an example.
 
       Call.unknown("blog:blog_post:read", ["x"], ["x"], [], ["limit"])
       #=> "blog:blog_post:read does not take x; the call sent x. It takes no arguments of its own, only its options (limit)."
   """
   @spec unknown(String.t(), [String.t()], [String.t()], [String.t()], [String.t()]) :: String.t()
   def unknown(tool, unknown, sent, own, options),
+    do: unknown(under_input(unknown, sent, options), tool, unknown, sent, own, options)
+
+  defp unknown({:options, keys}, tool, _unknown, _sent, _own, _options),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$tool} takes {$keys} at the top level, not under \"input\": send {$example}."
+        ),
+        tool: tool,
+        keys: Strict.names(keys),
+        example: "{" <> Enum.map_join(keys, ", ", &~s("#{&1}": "…")) <> "}"
+      )
+
+  defp unknown(:unknown, tool, unknown, sent, own, options),
     do:
       plain("default", unknown_line(own, options),
         tool: tool,
