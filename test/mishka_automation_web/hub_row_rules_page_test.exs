@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert rules_of(mcp, ctx.site.id) == []
   end
 
-  test "an MCP's Take away says it removes the rule for good, and its tab offers no Taken away",
+  test "an MCP's Take away says it removes the rule for good, and its tab offers no Archived",
        ctx do
     mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert [%{"id" => id}] = rules_of(mcp, ctx.site.id)
     render_async(view)
 
-    refute render(view) =~ "Taken away"
+    refute has_element?(view, "#hub-row-rules-table [value=taken_away]")
     view |> element(take_away(id)) |> render_click()
     assert render(view) =~ "removed for good"
   end
