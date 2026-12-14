@@ -22,4 +22,5 @@ whether it is current.
 | [handoffs/](handoffs/) | one file per finished task; the newest is the handoff | current |
 | [artifacts/](artifacts/README.md) | illustrated guides, one folder per slug; optional reading | current |
 | [artifacts/workflow-builder-guide/](artifacts/workflow-builder-guide/index.html) | slug workflow-builder-guide: an illustrated guide to every builder option | current |
+| [artifacts/mcp-hub-guide/](artifacts/mcp-hub-guide/index.html) | slug mcp-hub-guide: an illustrated first-day guide to the MCP hub, section by section | current |
 | [artifacts/automation-test-guide/](artifacts/automation-test-guide/index.html) | slug automation-test-guide: test every page that is not AI, step by step, as master and site admin | current |
