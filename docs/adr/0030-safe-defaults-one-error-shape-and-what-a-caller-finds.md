@@ -104,3 +104,26 @@ undo), whose default is Ask first, and a rule may only make that stricter: every
 2. **Only the default.** A site's own choice (Asks first, Never) still holds over it, a `:person`
    or `:never` rule with `when` changes nothing of the default, and a tool with no rule about
    input keeps its class's default.
+
+## Amendment, 2026-12-14: the door is honest before and after it asks
+
+A live check of the hub found Ask first cards opened for calls that could never run, one card a
+call for the same request, and answers that told an agent untrue or unreadable things.
+
+1. **A certain refusal opens no card.** Before an Ask first call opens its card, the door asks the
+   action's own prechecks (`"agent:prechecks"`, an event of the core, `MishkaCmsCore.Agent.Prechecks`).
+   A call the action certainly refuses is `{:refused, {:check, sentence}}` with the action's
+   sentence: the core answers a settings save that sets a secret, clearing a secret, and a
+   download from an address `SafeFetch.check/2` refuses. A call that runs alone is left to the
+   action, so no precheck costs a call that needs no person.
+2. **The same call waits on one card.** The same key, person, tool and arguments while that card
+   is open answer the first call's id and card; the repeat is logged `asked` with reason
+   `waiting` and nothing to run, so only the first id ever runs.
+3. **Point 6 holds on the wire.** A tool error over MCP carries its error table as
+   `structuredContent` too, and no text an agent reads carries bidi isolates.
+4. **Words true for the caller.** A record an action did not find says so as a record, not as a
+   tool; an id that is no id is `invalid_input` naming its field; a site's caller reads a
+   derived tool's summary for its site, never its master twin's; a read's `limit` says the most
+   one call answers (`maximum`); a call's unknown-key hint names the required arguments first.
+5. **One answer for a bad request id.** A request with a null `id` is refused like any other id
+   the hub does not take: HTTP 400 with `-32600`.
