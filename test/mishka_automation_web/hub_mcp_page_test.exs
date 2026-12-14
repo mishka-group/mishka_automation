@@ -176,7 +176,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       for href <- hrefs do
         %URI{query: query} = URI.parse(href)
         assert URI.decode_query(query)["site"] == other.id
-        assert length(String.split(href, "site=")) == 2
+        assert [_before, _after] = String.split(href, "site=")
       end
 
       view |> element("a[href*='tab=connect']") |> render_click()
@@ -381,6 +381,35 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
 
       view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()
       assert has_element?(view, "[data-testid=hub-connect][data-agent=cursor]")
+    end
+  end
+
+  describe "the light agent picker" do
+    test "its agents are chips that wrap to another row, the dot and the name on one line, each 44 px tall",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+      doc = view |> render() |> LazyHTML.from_fragment()
+
+      [group] =
+        doc
+        |> LazyHTML.query(
+          ~s([data-testid=hub-connect] [role=radiogroup][aria-label="Your agent"])
+        )
+        |> Enum.to_list()
+
+      group_classes = group |> LazyHTML.attribute("class") |> hd() |> String.split()
+      assert "flex-wrap" in group_classes
+      refute Enum.any?(group_classes, &String.contains?(&1, "grid-cols"))
+
+      chips = doc |> LazyHTML.query("[data-testid^=hub-connect-agent-]") |> Enum.to_list()
+      assert [_, _, _, _, _] = chips
+
+      for chip <- chips do
+        classes = chip |> LazyHTML.attribute("class") |> hd() |> String.split()
+        assert "min-h-11" in classes
+        assert "whitespace-nowrap" in classes
+        assert "flex-none" in classes
+      end
     end
   end
 

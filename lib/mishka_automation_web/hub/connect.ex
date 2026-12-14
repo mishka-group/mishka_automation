@@ -24,7 +24,9 @@ defmodule MishkaAutomationWeb.Hub.Connect do
 
   The dark look is one compact box of a fixed height on a screen wider than a phone: the agent
   chips and the way toggle above and in it, the commands (each with its Copy) and the notes folded
-  under "Good to know", so pressing an agent or a way never moves what is below the card.
+  under "Good to know", so pressing an agent or a way never moves what is below the card. The
+  light look's agents are chips that wrap onto another row, each its dot and name on one line and
+  44 px tall, so they fit the key drawer as well as the Connect tab, at every width.
 
   Picking an agent or a way is the component's own state: nothing is read, nothing is sent.
 
@@ -309,11 +311,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
         {gettext("Pick the agent to see its own setup.")}
       </div>
-      <div
-        class="mt-3 grid grid-cols-5 gap-2.5 max-[980px]:grid-cols-2 max-[640px]:grid-cols-1"
-        role="radiogroup"
-        aria-label={gettext("Your agent")}
-      >
+      <div class="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label={gettext("Your agent")}>
         <button
           :for={agent <- @agents}
           type="button"
@@ -322,7 +320,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
           phx-click="connect_agent"
           phx-value-agent={agent.key}
           phx-target={@myself}
-          class={card_class(agent.key == @agent)}
+          class={agent_class(agent.key == @agent)}
           data-testid={"hub-connect-agent-" <> agent.key}
         >
           <.dot on={agent.key == @agent} />
@@ -396,6 +394,14 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       gettext(
         "A key made on the Keys and sign-ins tab, read from the environment variable MISHKA_MCP_KEY."
       )
+
+  defp agent_class(on?) do
+    [
+      "flex min-h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 text-[#17161a]",
+      (on? && "border-[#5b57e0] bg-[#f6f5ff]") ||
+        "mk-b2 border-[#ecebe6] bg-white hover:border-[#cfcdc6]"
+    ]
+  end
 
   defp card_class(true),
     do:
