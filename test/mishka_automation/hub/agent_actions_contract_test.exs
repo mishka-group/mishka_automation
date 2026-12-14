@@ -56,13 +56,13 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
         do: assert(rule("automation:" <> name) == :person, name)
   end
 
-  test "a real start asks first; a draft, a read and a lower level are the site's to set" do
+  test "a real start asks first; a read and a lower level are the site's to set" do
     for name <- ~w(run:start_from run:cancel workflow:pause workflow:resume
                    trigger:add trigger:switch settings_jobs_form:save decisions_rules_form:save),
         do: assert(rule("automation:" <> name) == :ask, name)
 
     for name <-
-          ~w(workflow:save_draft workflow:lower_level workflow:read run:list wait:deck_waiting
+          ~w(workflow:lower_level workflow:read run:list wait:deck_waiting
                    trigger:send_test block_rule:create),
         do: assert(rule("automation:" <> name) == nil, name)
 
@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
     assert rule("automation:run:start") == :ask
   end
 
-  test "nothing of the engine, a sign-in record, a download or a builder window is served" do
+  test "nothing of the engine, a sign-in record, a download, a builder window or a draft written around the builder is served" do
     names = Map.keys(served())
 
     for prefix <- ~w(effect: branch: step_run:record durable_record: memory_stat: refused_streak:
@@ -83,7 +83,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
 
     for name <- ~w(run:advance run:keep_memory trigger:fire trigger:signal trigger:hear
                    hub_client:sign_in hub_client:by_digest hub_server:call_tool
-                   workflow:read_any run:read_any wait:open),
+                   workflow:read_any run:read_any wait:open workflow:save_draft
+                   workflow:master_save_draft agent:draft agent:apply),
         do: refute(Map.has_key?(served(), "automation:" <> name), name)
   end
 end

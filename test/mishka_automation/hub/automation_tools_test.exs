@@ -66,19 +66,23 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
 
   describe "the catalogue" do
-    test "by hand, only reads, a draft and a start: no publish, answer, level or policy tool" do
+    test "by hand, reads, the builder's draft and a start: no publish, answer, level or policy tool" do
       ours =
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(runs.read runs.start workflows.draft workflows.dry_run workflows.list workflows.read)
+               ~w(runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
             assert(
               {resource, action} in [
                 {Workflow, :read},
-                {Workflow, :save_draft},
+                {MishkaAutomation.Builder.Agent, :draft},
+                {MishkaAutomation.Builder.Agent, :read_graph},
+                {MishkaAutomation.Builder.Agent, :apply},
+                {MishkaAutomation.Builder.Agent, :undo},
+                {MishkaAutomation.Builder.Agent, :read_problems},
                 {Run, :read},
                 {Run, :start}
               ]
@@ -89,13 +93,14 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
       in_group = fn key -> admin |> hub(site.id) |> Catalog.for(key) |> Enum.map(& &1.name) end
 
       for name <-
-            ~w(workflows.list workflows.read runs.read workflows.draft workflows.dry_run runs.start) do
+            ~w(workflows.list workflows.read runs.read workflows.draft workflows.dry_run runs.start
+               workflows.read_graph workflows.apply workflows.undo workflows.check) do
         assert name in in_group.("dev")
         assert name in in_group.("all")
         refute name in in_group.("content")
       end
 
-      assert ~w(runs.read workflows.list workflows.read) ==
+      assert ~w(runs.read workflows.check workflows.list workflows.read workflows.read_graph) ==
                "read"
                |> in_group.()
                |> Enum.filter(&(&1 =~ ~r/^(workflows|runs)\./))
@@ -152,17 +157,38 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
   end
 
   describe "a draft and a try" do
-    test "workflows.draft keeps a draft and never changes what runs", ctx do
+    test "workflows.draft keeps a draft in the builder, once agents are on, and never changes what runs",
+         ctx do
       live = ctx.runnable.live_version_id
-      draft = put_in(trigger_draft(%{"type" => "manual"}), ["meta", "name"], "Agent's change")
+
+      draft =
+        put_in(
+          trigger_draft(%{"type" => "manual"}),
+          ["steps", Access.at(0), "name"],
+          "Agent's wait"
+        )
+
+      args = %{"id" => ctx.runnable.id, "draft" => draft, "stamp" => ctx.runnable.draft_revision}
 
       ctx.admin
       |> hub(ctx.site.id)
-      |> call_tool("workflows.draft", %{"id" => ctx.runnable.id, "input" => %{"draft" => draft}})
+      |> call_tool("workflows.draft", %{"input" => args})
+      |> assert_denied()
+
+      {:ok, _on} =
+        MishkaCmsBuilder.AgentAccess.turn_on(
+          {:kind, MishkaAutomationWeb.Builder.WorkflowKind.key()},
+          ctx.runnable,
+          ctx.admin
+        )
+
+      ctx.admin
+      |> hub(ctx.site.id)
+      |> call_tool("workflows.draft", %{"input" => args})
       |> assert_allowed()
 
       saved = Ash.get!(Workflow, ctx.runnable.id, tenant: ctx.site.id, authorize?: false)
-      assert saved.draft["meta"]["name"] == "Agent's change"
+      assert [%{"name" => "Agent's wait"}] = saved.draft["steps"]
       assert saved.live_version_id == live
     end
 

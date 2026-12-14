@@ -10,9 +10,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   its own description as the summary. The hub runs it as the person the agent acts for, so the
   resource's own policies and project roles decide, as they do in the admin.
 
-  The maps stand beside `MishkaAutomation.Hooks.HubTools`, the six hand-written tools
+  The maps stand beside `MishkaAutomation.Hooks.HubTools`, the hand-written tools
   (`workflows.list`, `workflows.read`, `runs.read`, `workflows.draft`, `workflows.dry_run`,
-  `runs.start`), which keep their names, defaults and facts.
+  `runs.start`, and the builder's `workflows.read_graph`, `.apply`, `.undo` and `.check`), which
+  keep their names, defaults and facts.
 
   ## Left out, and why
 
@@ -45,8 +46,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       to take from the page. An agent reads `Run :list`, `LevelChange :ledger` and
       `RunEvent :log` instead.
     * **The admin's forms with no table**, each for one of these reasons:
-      * the canvas windows of the workflow builder (`MishkaAutomation.Builder.*`), which edit the
-        builder's open draft; agents edit the canvas in stage 17 (#204);
+      * the canvas windows of the workflow builder (`MishkaAutomation.Builder.*`), which make no
+        change by themselves: an agent changes the open draft through `workflows.apply`
+        (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
         `Trust.LedgerSearch`, `Library.*`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Workflow.Page.LowerManyForm`, `Workflow.Page.MoveForm`);
@@ -63,6 +65,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         (`Settings.SitesForm`, saved through `ScriptSitesChange :record`, `MemoryAction
         :control_sites` and `ToolChange :open_sites`);
       * the read of every form, which holds no rows.
+    * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
+      with `workflows.draft`, which holds the stamp it read and goes through the builder's session
+      a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
 
@@ -185,7 +190,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @sign_in "the hub's sign-in records, written by the sign-in, the consent page or the agent's own registration, never on anyone's behalf"
   @download "a file for a person to download from the page; an agent reads the list it is made from"
   @line "a line written only by the action it records"
-  @builder "a window of the workflow builder's canvas over its open draft; agents edit the canvas in stage 17 (#204)"
+  @builder "a window of the workflow builder's canvas over its open draft, which makes no change by itself; an agent changes the canvas through workflows.apply, which runs this form's own action"
 
   @builder_forms [
     MishkaAutomation.Builder.Rename,
@@ -265,6 +270,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   @skip [
           {HubDoor, :all, "the hub's own six tools: find_tools, call_tool and the rest"},
+          {MishkaAutomation.Builder.Agent, :all,
+           "the workflow builder's own tools, hand-written: workflows.read_graph, .apply, .undo, .check and .draft"},
           {DurableRecord, :all, "Jido.Durable's own records of a run's pieces"},
           {Effect, :all,
            "the engine's outbox of a step's effects, written and delivered by its jobs"},
@@ -288,6 +295,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {ProjectMember, [:first], "the first publisher, written only by the project's create"},
           {Workflow, [:read_any], @every_site},
           {Workflow, [:pick], @pick},
+          {Workflow, [:save_draft, :master_save_draft],
+           "an agent keeps a whole draft through workflows.draft, over the stamp it read and in the builder a person has open"},
           {Workflow,
            [
              :count_workflows,

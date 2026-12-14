@@ -17,8 +17,13 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   Change and run:
 
-    * `workflows.draft`: keeps a new draft of a workflow (`Workflow :save_draft`), never what
-      runs: the live version changes only when a person publishes it;
+    * `workflows.read_graph`, `workflows.apply`, `workflows.undo` and `workflows.check`: the
+      workflow builder's draft read, changed step by step (with a dry run), one change taken back
+      and its problems listed, through the builder's own session, while a person has turned
+      agents on for the workflow (`MishkaAutomation.Builder.Agent`, #204);
+    * `workflows.draft`: keeps a whole new draft of a workflow over the stamp the agent read, in
+      the same session (`MishkaAutomation.Builder.Agent :draft`), never what runs: the live
+      version changes only when a person publishes it;
     * `workflows.dry_run`: tries a workflow's draft in the sandbox (`Run :start` with `sandbox`
       and `draft` fixed), which reaches nothing outside;
     * `runs.start`: starts a run (`Run :start`), as a bot named after the agent's client and in
@@ -33,6 +38,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 10}
 
+  alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.{Run, Workflow}
 
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
@@ -74,12 +80,45 @@ defmodule MishkaAutomation.Hooks.HubTools do
       },
       %{
         name: "workflows.draft",
-        resource: Workflow,
-        action: :save_draft,
+        resource: Agent,
+        action: :draft,
         default: :alone,
         needs: @workflows,
         summary:
-          "Keeps a new draft of a workflow by its id. It never changes what runs: a person publishes it."
+          "Keeps a whole new draft of a workflow over the stamp you read (its draft_revision), in the builder everyone with it open sees. It never changes what runs: a person publishes it."
+      },
+      %{
+        name: "workflows.read_graph",
+        resource: Agent,
+        action: :read_graph,
+        needs: @workflows,
+        summary:
+          "A workflow's draft as the builder holds it: its groups, steps and pipes by id, its problems, its stamp and the ops workflows.apply takes."
+      },
+      %{
+        name: "workflows.apply",
+        resource: Agent,
+        action: :apply,
+        default: :alone,
+        needs: @workflows,
+        summary:
+          "Changes a workflow's draft step by step in the builder everyone with it open sees, as one undoable step, each op checked by the builder's own forms; dry_run tries it first."
+      },
+      %{
+        name: "workflows.undo",
+        resource: Agent,
+        action: :undo,
+        default: :alone,
+        needs: @workflows,
+        summary: "Takes back one of your own workflows.apply changes by its step_id."
+      },
+      %{
+        name: "workflows.check",
+        resource: Agent,
+        action: :read_problems,
+        needs: @workflows,
+        summary:
+          "What stops a workflow's draft from being published, as the builder holds it now, each problem on its step, group or pipe."
       },
       %{
         name: "workflows.dry_run",
