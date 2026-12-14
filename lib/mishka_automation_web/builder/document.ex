@@ -413,6 +413,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
     free_name(String.slice(key, 0, 16) <> "_group", taken)
   end
 
+  @doc """
+  `base`, or the first of `base_2`, `base_3`, ... that no part of `document` holds as its id: the
+  id of a part an agent adds (`MishkaAutomation.Builder.AgentOp`).
+  """
+  @spec free_id(String.t(), map()) :: String.t()
+  def free_id(base, document), do: free_name(base, taken_ids(document))
+
+  defp taken_ids(document),
+    do:
+      MapSet.new(document.containers ++ document.nodes ++ document.edges, &Helpers.field(&1, :id))
+
   # `base`, then `base_2`, `base_3`, ...: the first that is not taken.
   defp free_name(base, taken),
     do: base |> numbered() |> Enum.find(&(not MapSet.member?(taken, &1)))
@@ -1292,8 +1303,179 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @impl true
   def check(op, document, ctx) do
-    with :ok <- lua_rule(op, document, ctx), do: op_rule(op, document, ctx)
+    with :ok <- lua_rule(op, document, ctx),
+         :ok <- agent_rule(op, document, ctx),
+         do: op_rule(op, document, ctx)
   end
+
+  @budget ~w(max_run_seconds max_steps max_cost max_parallel max_items max_depth max_branches step_seconds)
+
+  # AN AGENT NEVER LOOSENS A LEVEL OR A LIMIT, and the settings it writes build (ADR 0031): an op
+  # that can touch them (`ctx.agent` set, the builder's `MishkaCmsBuilder.AgentKindDocument`) is
+  # tried on a copy, and the draft it would leave is compared with the draft before it. A
+  # catch-up puts another person's saved draft in place, which is never the agent's writing.
+  defp agent_rule(_op, _document, %{catch_up: true}), do: :ok
+
+  defp agent_rule(%{kind: kind} = op, document, %{agent: agent} = ctx)
+       when is_binary(agent) and kind in [:replace, :set_data, :add_container, :add_node] do
+    with {:ok, graph} <- Graph.builder(document),
+         {:ok, next} <- tried(Graph.Op.apply_to(op, graph)) do
+      with :ok <- budget_rule(to_draft(document), to_draft(next), held_level(ctx)),
+           do: built_rule(op, next)
+    else
+      _not_applied -> :ok
+    end
+  end
+
+  defp agent_rule(_op, _document, _ctx), do: :ok
+
+  defp tried({:ok, graph}), do: {:ok, graph}
+  defp tried({:ok, graph, _focus}), do: {:ok, graph}
+  defp tried(refused), do: refused
+
+  # The workflow's level, as the session read it with the workflow (`load/1`'s `meta`).
+  defp held_level(%{token: token}) when is_binary(token) do
+    case DocumentSession.fetch(token) do
+      {:ok, %{meta: %{level: level}}} when is_integer(level) -> level
+      _none -> nil
+    end
+  end
+
+  defp held_level(_ctx), do: nil
+
+  # Each limit an empty value leaves to a default (`MishkaAutomation.Workflow.Definition.Limits`):
+  # compared as that default, so an agent may lower it.
+  defp budget_rule(before, next, level) do
+    {:ok, defaults} = MishkaAutomation.Workflow.Definition.Limits.builder(%{})
+    defaults = Shapes.to_data(defaults)
+    was = Map.merge(defaults, before["limits"] || %{}, fn _key, kept, set -> set || kept end)
+    now = Map.merge(defaults, next["limits"] || %{}, fn _key, kept, set -> set || kept end)
+
+    case Enum.find(@budget, &looser?(&1, was[&1], now[&1])) do
+      nil -> levels_rule(before, next, level || was["level"])
+      field -> {:error, loosened(field)}
+    end
+  end
+
+  # A group's level is its own, else the workflow's; an agent's change leaves none above where it
+  # was, and a new group none above the workflow's. The workflow's own level is never the draft's
+  # to change (`MishkaAutomation.Resources.Changes.SaveDraft` keeps it).
+  defp levels_rule(before, next, top) do
+    was = Map.new(before["groups"] || [], &{&1["key"], &1["level"] || top})
+
+    case Enum.find(
+           next["groups"] || [],
+           &raised?(&1["level"] || top, Map.get(was, &1["key"], top))
+         ) do
+      nil ->
+        :ok
+
+      group ->
+        {:error,
+         gettext("An agent does not raise the level of the group {$group}.",
+           group: group["name"] || group["key"]
+         )}
+    end
+  end
+
+  defp raised?(level, was) when is_integer(level) and is_integer(was), do: level > was
+  defp raised?(level, nil), do: is_integer(level)
+  defp raised?(_level, _was), do: false
+
+  # Whether `now` lets a run go further than `was`. The level and every limit count up; `0` is no
+  # limit for a time, an empty cost is no limit, and any other empty limit is the site's or the
+  # app's, which an agent neither clears to nor sets from.
+  defp looser?(_field, same, same), do: false
+  defp looser?(field, was, now), do: field |> rank(now) |> above?(rank(field, was))
+
+  defp rank(field, 0) when field in ["max_run_seconds", "step_seconds"], do: :none
+  defp rank("max_cost", nil), do: :none
+  defp rank(_field, nil), do: :default
+  defp rank(_field, value), do: value
+
+  defp above?(:none, _was), do: true
+  defp above?(_now, :none), do: false
+  defp above?(:default, _was), do: true
+  defp above?(_now, :default), do: true
+  defp above?(now, was) when is_number(now) and is_number(was), do: now > was
+  defp above?(_now, _was), do: true
+
+  defp loosened(field),
+    do:
+      gettext(
+        "An agent may lower {$field} or keep it; raising it, clearing it or setting one the workflow leaves to the site waits for a person.",
+        field: field
+      )
+
+  # The settings an agent writes on a step or a trigger build with its type's settings, as a
+  # publish asks; a new step that keeps the library's seed is set up later.
+  defp built_rule(%{kind: :set_data, id: id, path: ["settings" | _rest]}, next),
+    do: next |> node_of(id) |> step_built()
+
+  defp built_rule(%{kind: :set_data, id: id, path: ["trigger", "settings" | _rest]}, next),
+    do: next |> node_of(id) |> trigger_built()
+
+  defp built_rule(%{kind: :add_node, item: item}, next) do
+    node = node_of(next, item_id(item) || Helpers.field(List.last(next.nodes), :id))
+    type = node && Helpers.field(node, :type)
+
+    case {node, type && Plugins.fetch(:step_types, type)} do
+      {nil, _type} -> :ok
+      {_node, {:ok, module}} -> if seeded?(node, module), do: :ok, else: step_built(node)
+      _other -> :ok
+    end
+  end
+
+  defp built_rule(_op, _next), do: :ok
+
+  defp seeded?(node, module),
+    do:
+      stored(Helpers.field(node, :data))["settings"] in [
+        nil,
+        %{},
+        Shapes.to_data(StepType.seed(module))
+      ]
+
+  defp node_of(graph, id), do: Enum.find(graph.nodes, &(Helpers.field(&1, :id) == id))
+
+  defp step_built(nil), do: :ok
+
+  defp step_built(node) do
+    case TriggerPart.trigger?(plain(node)) do
+      true ->
+        trigger_built(node)
+
+      false ->
+        case MishkaAutomation.Workflow.Definition.build_step(step(node)) do
+          {:ok, _built} -> :ok
+          {:error, [%{} = error | _rest]} -> {:error, setting_words(error)}
+          {:error, _errors} -> {:error, gettext("These settings are not valid.")}
+        end
+    end
+  end
+
+  defp trigger_built(nil), do: :ok
+
+  defp trigger_built(node) do
+    trigger = TriggerPart.of_node(node)
+
+    case TriggerPart.settings_module(trigger) do
+      nil ->
+        :ok
+
+      module ->
+        case module.builder(trigger["settings"] || %{}) do
+          {:ok, _built} -> :ok
+          {:error, [%{} = error | _rest]} -> {:error, setting_words(error)}
+          {:error, _errors} -> {:error, gettext("These settings are not valid.")}
+        end
+    end
+  end
+
+  defp setting_words(%{field: field, message: message}) when not is_nil(field),
+    do: gettext("{$field}: {$message}", field: to_string(field), message: to_string(message))
+
+  defp setting_words(%{message: message}), do: to_string(message)
 
   defp op_rule(%{kind: :remove_node, id: id} = op, document, ctx) do
     case trigger_node(document, id) do
@@ -1889,11 +2071,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
          )}
 
       false ->
-        taken =
-          MapSet.new(
-            document.containers ++ document.nodes ++ document.edges,
-            &Helpers.field(&1, :id)
-          )
+        taken = taken_ids(document)
 
         label = plain("default", gettext_noop("{$name} copy"), name: node["label"] || node["id"])
 
@@ -1924,10 +2102,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> String.trim("_")
       |> String.slice(0, 30)
 
-    taken =
-      MapSet.new(document.containers ++ document.nodes ++ document.edges, &Helpers.field(&1, :id))
-
-    free_name(base, taken)
+    free_name(base, taken_ids(document))
   end
 
   @impl true
@@ -1951,8 +2126,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   defdelegate preview(phase, params, document, ctx), to: MishkaAutomationWeb.Builder.Preview
 
+  @doc """
+  What the open builder follows: the site's runs, for the latest run over the canvas
+  (`MishkaAutomationWeb.Builder.Live.topics/1`), and its own workflow's row
+  (`"automation:workflow:<id>"`), so a draft saved outside its session shows the line
+  "A newer draft was saved" with Reload (`overlay/3`). The versions are the Versions tab's own
+  table to follow.
+  """
   @impl true
-  defdelegate topics(ctx), to: MishkaAutomationWeb.Builder.Live
+  def topics(%{id: id} = ctx) when is_binary(id),
+    do: [~s(automation:workflow:#{id}) | Live.topics(ctx)]
+
+  def topics(ctx), do: Live.topics(ctx)
 
   @doc """
   The latest run drawn over the canvas (`MishkaAutomationWeb.Builder.Live.overlay/3`). The first
@@ -1965,8 +2150,43 @@ defmodule MishkaAutomationWeb.Builder.Document do
     Live.overlay(:opened, overlay, ctx)
   end
 
+  def overlay(
+        %Phoenix.Socket.Broadcast{
+          payload: %{data: %Workflow{id: id, draft_revision: revision}}
+        } = message,
+        overlay,
+        %{id: id} = ctx
+      ) do
+    weigh(revision, ctx)
+    Live.overlay(message, overlay, ctx)
+  end
+
+  def overlay({:automation_newer_draft, revision}, overlay, _ctx),
+    do: {:ok, Map.put(overlay, :newer_draft, revision)}
+
   def overlay(message, overlay, ctx),
     do: Live.overlay(message, overlay, ctx)
+
+  # A DRAFT SAVED OUTSIDE THIS SESSION is one the session's stamp is behind once the save running
+  # for the session, if any, is over (`MishkaCmsBuilder.EditorSession.Keeper.fetch/2`), so the
+  # session's own save never reads as someone else's. That wait is a task's, never the page's: the
+  # page answers `{:automation_newer_draft, revision}` when it comes. The message itself still goes
+  # on to the page's tables (the Versions tab follows the workflow too).
+  defp weigh(revision, %{token: token}) when is_integer(revision) and is_binary(token) do
+    page = self()
+
+    Task.Supervisor.start_child(MishkaCmsCore.Runtime.TaskSupervisor, fn ->
+      case MishkaCmsBuilder.EditorSession.Keeper.fetch(token, DocumentSession) do
+        {:ok, %{stamp: {held, _mark}}} when is_integer(held) and revision > held ->
+          send(page, {:automation_newer_draft, revision})
+
+        _same_or_gone ->
+          :ok
+      end
+    end)
+  end
+
+  defp weigh(_revision, _ctx), do: :ok
 
   defp say_renamed(%{token: token}) when is_binary(token) do
     with {:ok, session} <- DocumentSession.fetch(token),

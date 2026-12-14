@@ -48,6 +48,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.MoveStep
     resource MishkaAutomation.Builder.ValuePick
     resource MishkaAutomation.Builder.AddPipe
+    resource MishkaAutomation.Builder.Agent
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
     resource MishkaAutomation.Builder.ScriptSetup

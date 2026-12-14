@@ -1,0 +1,204 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
+  @moduledoc """
+  The body of `MishkaAutomation.Builder.Agent`'s five actions, one `:step` each: `:read`, `:apply`,
+  `:undo`, `:check` (the action `:read_problems`) and `:draft`. Each runs `MishkaCmsBuilder.AgentKindDocument`'s action of the
+  same name on the workflow kind as the caller, with the call's context, so the builder's policy
+  (the kind's permission and the switch), its session, its Presence and its History are the ones
+  a person's change goes through.
+
+  `:apply` and `:draft` read the draft as the builder holds it first (one `:read_kind`), so each op
+  is made on the document the change lands on; the ops are checked again inside the change by the
+  kind's `check/3`, so a change someone made in between is never written over unseen. `:read`
+  adds the workflow's `draft_revision` as `stamp` (one read of one column).
+  """
+  use Ash.Resource.Actions.Implementation
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  require Ash.Query
+
+  alias Ash.Error.Action.InvalidArgument
+  alias MishkaAutomation.Builder.AgentOp
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomationWeb.Builder.{Code, WorkflowKind}
+  alias MishkaCmsBuilder.AgentKindDocument
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
+
+  @impl true
+  def run(input, opts, context) do
+    call = %{
+      actor: context.actor,
+      tenant: context.tenant,
+      context: Map.take(input.context || %{}, [:shared])
+    }
+
+    step(opts[:step], input.arguments, call)
+  end
+
+  defp step(:read, %{id: id}, call) do
+    with {:ok, read} <- builder(:read_kind, %{id: id}, call) do
+      answer =
+        read
+        |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
+        |> Map.delete(:kind)
+
+      {:ok, answer}
+    end
+  end
+
+  defp step(:apply, %{id: id, ops: ops, label: label, dry_run: dry_run?}, call) do
+    with {:ok, read} <- builder(:read_kind, %{id: id}, call),
+         {:ok, graph} <- Graph.builder(read.document),
+         {:ok, graph_ops} <- translated(ops, graph, ctx(id, call)) do
+      builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call)
+    end
+  end
+
+  defp step(:undo, %{id: id, step_id: step_id}, call),
+    do: builder(:undo, %{id: id, step_id: step_id}, call)
+
+  defp step(:check, %{id: id}, call), do: builder(:check, %{id: id}, call)
+
+  defp step(:draft, %{id: id, draft: draft, stamp: stamp}, call) do
+    with {:ok, read} <- builder(:read_kind, %{id: id}, call),
+         :ok <- current(id, stamp, call),
+         {:ok, graph} <- Graph.builder(read.document),
+         {:ok, whole} <- coded(draft, graph, ctx(id, call)) do
+      builder(
+        :apply_ops,
+        %{
+          id: id,
+          label: plain("default", gettext_noop("Kept a new draft"), []),
+          ops: [%{"kind" => "replace", "graph" => whole}]
+        },
+        call
+      )
+    end
+  end
+
+  defp builder(action, args, call) do
+    AgentKindDocument
+    |> Ash.ActionInput.for_action(action, Map.put(args, :kind, WorkflowKind.key()),
+      actor: call.actor,
+      tenant: call.tenant,
+      context: call.context
+    )
+    |> Ash.run_action()
+  end
+
+  defp ctx(id, call),
+    do: %{actor: call.actor, site_id: call.actor.site_id || call.tenant, id: id}
+
+  # EACH OP ON THE GRAPH THE ONES BEFORE IT LEFT, so a later op names a step an earlier one added:
+  # the agent's op made into the builder's ops (`AgentOp.graph_ops/3`), then those ops applied to
+  # a copy. The first refusal names the op's place and field.
+  defp translated(ops, graph, ctx) do
+    ops
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, graph, []}, fn {raw, at}, {:ok, acc, made} ->
+      case one(raw, acc, ctx) do
+        {:ok, next, graph_ops} -> {:cont, {:ok, next, made ++ graph_ops}}
+        {:error, {field, sentence}} -> {:halt, invalid(:ops, "ops.#{at}.#{field}: #{sentence}")}
+      end
+    end)
+    |> case do
+      {:ok, _graph, made} -> {:ok, made}
+      refused -> refused
+    end
+  end
+
+  defp one(raw, graph, ctx) do
+    with {:ok, op} <- built(raw),
+         {:ok, graph_ops} <- AgentOp.graph_ops(op, graph, ctx),
+         {:ok, next} <- landed(graph_ops, graph) do
+      {:ok, next, graph_ops}
+    end
+  end
+
+  defp built(raw) do
+    case AgentOp.builder(raw) do
+      {:ok, op} ->
+        {:ok, op}
+
+      {:error, [%{} = error | _rest]} ->
+        {:error, {error[:field] || :op, to_string(error[:message])}}
+
+      {:error, _errors} ->
+        {:error, {:op, plain("default", gettext_noop("This op is not valid."), [])}}
+    end
+  end
+
+  defp landed(graph_ops, graph) do
+    Enum.reduce_while(graph_ops, {:ok, graph}, fn params, {:ok, acc} ->
+      with {:ok, op} <- Op.build(params),
+           {:ok, next} <- applied(Op.apply_to(op, acc)) do
+        {:cont, {:ok, next}}
+      else
+        {:error, sentence} when is_binary(sentence) ->
+          {:halt, {:error, {:op, sentence}}}
+
+        _refused ->
+          {:halt, {:error, {:op, plain("default", gettext_noop("This op is not valid."), [])}}}
+      end
+    end)
+  end
+
+  defp applied({:ok, graph}), do: {:ok, graph}
+  defp applied({:ok, graph, _focus}), do: {:ok, graph}
+  defp applied(refused), do: refused
+
+  # A WHOLE DRAFT, read as the Code view reads one: its guarded shape, its step types installed and
+  # offered, every loop capped. The first finding refuses it.
+  defp coded(draft, graph, ctx) do
+    case Code.from_code(JSON.encode!(draft), graph, ctx) do
+      {:ok, whole} -> {:ok, whole}
+      {:error, [%{message: message} | _rest]} -> invalid(:draft, to_string(message))
+      {:error, sentence} when is_binary(sentence) -> invalid(:draft, sentence)
+    end
+  end
+
+  # THE STAMP THE AGENT READ is the workflow's `draft_revision` still: a draft someone saved since
+  # is refused, the open builder keeps its work, and the agent reads the draft again.
+  defp current(id, stamp, call) do
+    case stamp(id, call) do
+      ^stamp ->
+        :ok
+
+      nil ->
+        {:error, Ash.Error.Query.NotFound.exception(resource: Workflow, primary_key: id)}
+
+      _moved ->
+        invalid(
+          :stamp,
+          plain(
+            "default",
+            gettext_noop(
+              "is stale: someone saved a newer draft since you read it. Read the workflow again and send its draft_revision."
+            ),
+            []
+          )
+        )
+    end
+  end
+
+  defp stamp(id, call) do
+    Workflow
+    |> Ash.Query.for_read(:read_any, %{}, actor: call.actor)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:draft_revision])
+    |> Ash.read_one()
+    |> case do
+      {:ok, %{draft_revision: revision}} -> revision
+      _gone -> nil
+    end
+  end
+
+  defp invalid(field, message),
+    do: {:error, InvalidArgument.exception(field: field, message: message, value: nil)}
+end

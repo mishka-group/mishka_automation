@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   @doc "The run log along the foot of the builder's canvas: the line, or the run panel."
   def foot(assigns) do
     ~H"""
+    <.newer_draft :if={@overlay[:newer_draft]} session={@session} />
     <div :if={is_nil(@overlay[:run])} class="bg-(--pb-work) px-3.5 pb-3 pt-2">
       <.bar overlay={@overlay} />
     </div>
@@ -42,6 +43,34 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       current_user={@current_user}
       editable?={@editable?}
     />
+    """
+  end
+
+  attr(:session, :map, required: true)
+
+  @doc """
+  The line over the run log when a draft of this workflow was saved outside this builder's
+  session (an agent's `workflows.draft` around it, another page): Reload opens the builder again,
+  which brings the newer draft in, as one undo step beside unsaved changes.
+  """
+  def newer_draft(assigns) do
+    ~H"""
+    <div
+      data-testid="builder-newer-draft"
+      role="status"
+      class="flex items-center gap-2 bg-(--pb-warning-soft) px-3.5 py-2 text-[12px] font-medium text-(--pb-warning)"
+    >
+      <span class="min-w-0 flex-1">{gettext(
+        "A newer draft of this workflow was saved outside this builder."
+      )}</span>
+      <a
+        href={Routes.builder_path(@session.resource_id)}
+        data-testid="builder-newer-draft-reload"
+        class="font-semibold underline"
+      >
+        {gettext("Reload")}
+      </a>
+    </div>
     """
   end
 
