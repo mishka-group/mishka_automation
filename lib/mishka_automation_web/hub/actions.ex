@@ -251,7 +251,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
           title: permanent_title(mcp),
           body:
             gettext(
-              "Permanently delete this MCP? This cannot be undone. Its list of people goes with it; its calls stay in the log."
+              "This cannot be undone. Its list of people goes with it; its calls stay in the log."
             ),
           tone: :danger,
           confirm_label: gettext("Delete permanently")

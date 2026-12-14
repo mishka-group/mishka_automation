@@ -546,7 +546,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       title: gettext("Permanently delete this rule?"),
       body:
         gettext(
-          "Permanently delete this rule? This cannot be undone. It is archived, so no agent reads it now; the activity log keeps its lines."
+          "This cannot be undone. It is archived, so no agent reads it now; the activity log keeps its lines."
         ),
       tone: :danger,
       confirm_label: gettext("Delete permanently")
