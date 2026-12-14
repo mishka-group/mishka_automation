@@ -160,10 +160,9 @@ defmodule MishkaAutomation.Test.HubPageCase do
   end
 
   @doc """
-  Presses Show more of the box `box` ("see", "change" or "person" of the hub card "What an
-  agent may do", or "plugged" for the extensions' locked rules under it) until it shows every
-  row, and answers the page's HTML: a list shows its first rows only
-  (`MishkaAutomationWeb.Hub.Sections.workflows/1`).
+  Presses Show more of the box `box` ("see", "change" or "person") of the hub card "What an
+  agent may do" until it shows every row, and answers the page's HTML: a list shows its first
+  rows only (`MishkaAutomationWeb.Hub.Sections.workflows/1`).
   """
   @spec show_all(Phoenix.LiveViewTest.View.t(), String.t()) :: String.t()
   def show_all(view, box) do

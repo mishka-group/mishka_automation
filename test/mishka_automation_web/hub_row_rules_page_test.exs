@@ -29,6 +29,9 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     view |> form("[id^=hub-rule-form] form") |> render_submit(%{"form" => params})
   end
 
+  defp row(id), do: "#hub-row-rules-table_hub_row_rules-#{id}"
+  defp take_away(id), do: row(id) <> " [phx-value-event=hub_row_rule_ask_remove]"
+
   defp rules_of(%HubMcp{id: id}, site_id),
     do: Ash.get!(HubMcp, id, tenant: site_id, authorize?: false).rules
 
@@ -42,13 +45,15 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
     assert has_element?(view, "[data-testid=hub-row-rules][data-row=mcp]")
-    assert has_element?(view, "[data-testid=hub-row-rules-empty]")
+    assert has_element?(view, "[data-testid=hub-rules-fold][data-alone]")
 
     add(view, %{"tools" => [@draft], "cap" => "never"})
     assert_receive {:hub_rules, _site, :mcp}
     assert [%{"tool" => @draft, "cap" => "never", "id" => id}] = rules_of(mcp, ctx.site.id)
     render_async(view)
-    assert has_element?(view, "[data-testid=hub-row-rule][data-tool='#{@draft}'][data-cap=never]")
+    assert has_element?(view, row(id) <> " [data-testid=hub-rule-tool]", @draft)
+    assert has_element?(view, row(id) <> " [data-testid=hub-rule-cap][data-cap=never]")
+    assert has_element?(view, row(id) <> " [data-testid=hub-rule-source][data-source=own]")
 
     {:ok, tools, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "tools")
 
@@ -57,20 +62,44 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
              "[data-testid=hub-mcp-tool][data-tool='#{@draft}'] [data-testid=hub-mcp-tool-policy][data-cap=never]"
            )
 
-    view |> element("[data-testid=hub-row-rule-remove][phx-value-id='#{id}']") |> render_click()
+    view |> element(take_away(id)) |> render_click()
     render_submit(view, "question_confirm", %{"reason" => ""})
     assert [%{"id" => ^id}] = rules_of(mcp, ctx.site.id)
 
-    view |> element("[data-testid=hub-row-rule-remove][phx-value-id='#{id}']") |> render_click()
+    view |> element(take_away(id)) |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "Drafts are fine here"})
     assert_receive {:hub_rules, _site, :mcp}
     assert rules_of(mcp, ctx.site.id) == []
   end
 
+  test "an MCP's Rules tab folds the site's rules, locked, under its own", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @draft, cap: :never})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+
+    refute has_element?(view, row(rule.id))
+    view |> element("[data-testid=hub-rules-fold][data-kind=more]") |> render_click()
+    render_async(view)
+
+    assert has_element?(
+             view,
+             row(rule.id) <>
+               " [data-testid=hub-rule-source][data-source=site] [data-testid=hub-rule-locked]"
+           )
+
+    refute has_element?(view, take_away(rule.id))
+  end
+
   test "a read-only MCP shows Read only first; a built-in MCP has no Add a rule", ctx do
     mcp = mcp!(ctx, key: "quiet", name: "Quiet", tools: [@read], reads_only: true)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
-    assert has_element?(view, "[data-testid=hub-row-rule-read-only]")
+
+    assert has_element?(
+             view,
+             "#hub-row-rules-table [data-testid=hub-rule-line]",
+             "Only the tools that read"
+           )
+
     assert has_element?(view, "[data-testid=hub-row-rules-gets]")
 
     {:ok, built_in, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "rules")
@@ -107,9 +136,10 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
              rules_of(ctx.key, ctx.site.id)
 
     render_async(view)
-    assert has_element?(view, "[data-testid=hub-row-rule][data-cap=person]", "Read the workflows")
+    assert has_element?(view, row(id) <> " [data-testid=hub-rule-line]", "Read the workflows")
+    assert has_element?(view, row(id) <> " [data-testid=hub-rule-cap][data-cap=person]")
 
-    view |> element("[data-testid=hub-row-rule-remove][phx-value-id='#{id}']") |> render_click()
+    view |> element(take_away(id)) |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "The key may read again"})
     assert_receive {:hub_rules, _site, :key}
     assert rules_of(ctx.key, ctx.site.id) == []

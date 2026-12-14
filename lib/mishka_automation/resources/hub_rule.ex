@@ -7,7 +7,7 @@ defmodule MishkaAutomation.HubRule do
   A rule of the MCP hub a person keeps (#193, ADR 0023): one row a rule, for one site or, with no
   site, for every site (All sites', the master lock). The rule itself is `rule`, the map
   `MishkaAutomation.Hub.Rule.kept/1` writes (its id is the row's id); `tool`, `cap` and `line` sit
-  beside it for the table's search and sort.
+  beside it for search and sort.
 
   It is written only through `MishkaAutomation.ToolChange :rule` (`MishkaAutomation.Hub.Rules`'s
   `add/3`, `change/4` and `remove/4`, by `MishkaAutomation.Resources.Changes.HubRuleChanged`),
@@ -15,16 +15,16 @@ defmodule MishkaAutomation.HubRule do
   every write action here is the system's (`authorize?: false`) and refused to anyone else.
 
   Taking a rule away is soft (`AshArchival`): its row keeps `archived_at` and every read but
-  `:archived` leaves it out, so the hub's Rules table can list it under Taken away and put it
-  back. The door never reads this table on a call: `MishkaAutomation.Hub.Rules.Kept` keeps each
+  `:archived` leaves it out, so the hub's rules table (`MishkaAutomation.HubSiteRule`) can list
+  it under Taken away and put it back. The door never reads this table on a call: `MishkaAutomation.Hub.Rules.Kept` keeps each
   scope's rules in memory and reads it again only after a change.
 
   ## Reads
 
-    * `:hub_list`: the rules of the request's site and All sites' (the latter locked on the
-      page), a page at a time, newest first; `:master_hub_list`: All sites' alone, for a master on
-      All sites. `:archived` and `:master_archived` are the same lists of the rules taken away.
-    * `:kept`: one scope's live rules, by the system, for the memory.
+    * `:archived`: the rules of the request's site and All sites' that were taken away, the
+      last first.
+    * `:kept` and `:every_kept`: one scope's live rules, or every scope's, by the system, for the
+      memory.
   """
 
   use Ash.Resource,
@@ -33,8 +33,7 @@ defmodule MishkaAutomation.HubRule do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshArchival.Resource],
-    fragments: [MishkaAutomation.Resources.Fragments.HubRuleAdmin]
+    extensions: [AshArchival.Resource]
 
   alias MishkaAutomation.Resources.Preparations.HubRuleScope
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -59,7 +58,7 @@ defmodule MishkaAutomation.HubRule do
   end
 
   archive do
-    exclude_read_actions([:archived, :master_archived])
+    exclude_read_actions([:archived])
     exclude_destroy_actions([:forget])
   end
 
@@ -83,34 +82,6 @@ defmodule MishkaAutomation.HubRule do
       prepare build(sort: [inserted_at: :asc, id: :asc])
     end
 
-    read :hub_list do
-      description "The site's own rules and All sites', newest first, a page at a time."
-      multitenancy :bypass
-      validate {TenantContext, require_master: false}
-      prepare HubRuleScope
-      prepare build(sort: [inserted_at: :desc, id: :desc], load: [:site])
-
-      pagination offset?: true,
-                 keyset?: true,
-                 countable: true,
-                 default_limit: 20,
-                 required?: false
-    end
-
-    read :master_hub_list do
-      description "All sites' rules: a master on All sites."
-      multitenancy :bypass
-      validate {TenantContext, require_master: true}
-      filter expr(is_nil(site_id))
-      prepare build(sort: [inserted_at: :desc, id: :desc])
-
-      pagination offset?: true,
-                 keyset?: true,
-                 countable: true,
-                 default_limit: 20,
-                 required?: false
-    end
-
     read :archived do
       description "The site's rules taken away, the last first."
       multitenancy :bypass
@@ -118,20 +89,6 @@ defmodule MishkaAutomation.HubRule do
       validate {TenantContext, require_master: false}
       prepare HubRuleScope
       prepare build(sort: [archived_at: :desc, id: :desc], load: [:site])
-
-      pagination offset?: true,
-                 keyset?: true,
-                 countable: true,
-                 default_limit: 20,
-                 required?: false
-    end
-
-    read :master_archived do
-      description "All sites' rules taken away: a master on All sites."
-      multitenancy :bypass
-      filter expr(not is_nil(archived_at) and is_nil(site_id))
-      validate {TenantContext, require_master: true}
-      prepare build(sort: [archived_at: :desc, id: :desc])
 
       pagination offset?: true,
                  keyset?: true,

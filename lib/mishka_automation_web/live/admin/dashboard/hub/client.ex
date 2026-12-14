@@ -299,6 +299,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   ## What the page hears
 
   @impl true
+  def handle_info({:row_action, "hub_row_rule_ask_remove", %{"id" => id}}, socket)
+      when is_binary(id),
+      do: {:noreply, RowRules.ask_remove(socket, id)}
+
   def handle_info({:form_saved, :create, %ScopeForm{}}, socket) do
     new_socket =
       socket

@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
 
   alias Ash.Changeset
   alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
+  alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubRule
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -268,20 +269,63 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   defp covering(%Rule{} = rule, site_id) do
     covered = Enum.filter(Catalog.site_known(site_id), &Rule.covers?(rule, &1.name, &1.risk))
 
-    case {covered, rule} do
-      {[], _rule} ->
+    case {covered, rule, held(covered, rule, site_id)} do
+      {[], _rule, _held} ->
         {:error, gettext("This rule covers no tool on this site.")}
 
-      {[tool], %Rule{cap: :person, line: nil}} ->
+      {_tools, _rule, %Rule{} = locked} ->
+        {:error,
+         gettext(
+           "{$from} already keeps {$tool} at {$cap}. A rule here that is {$yours} would change nothing: the strictest rule wins.",
+           from: Agent.source_text(locked.source),
+           tool: (locked.tool == "*" && gettext("every tool")) || locked.tool,
+           cap: Agent.cap_text(locked.cap),
+           yours: Agent.cap_text(rule.cap)
+         )}
+
+      {[tool], %Rule{cap: :person, line: nil}, nil} ->
         {:ok, %{rule | line: tool.summary || tool.name}}
 
-      {_tools, %Rule{cap: :person, line: nil}} ->
+      {_tools, %Rule{cap: :person, line: nil}, nil} ->
         {:error, {:line, gettext("Say what a person does here: it is the line on the card.")}}
 
-      {_tools, rule} ->
+      {_tools, rule, nil} ->
         {:ok, rule}
     end
   end
+
+  # A locked rule (an extension's, or All sites' on a site) as strict as `rule` or stricter on
+  # every tool `rule` covers: `rule` would change nothing, so it is refused. No query.
+  defp held([], _rule, _site_id), do: nil
+
+  defp held(covered, rule, site_id) do
+    locked =
+      site_id
+      |> Rules.of()
+      |> Map.fetch!(:rules)
+      |> Enum.filter(
+        &(&1.source in locked_sources(site_id) and everyone?(&1) and
+            Map.fetch!(@strictness, &1.cap) >= Map.fetch!(@strictness, rule.cap))
+      )
+
+    holding = fn tool -> Enum.find(locked, &Rule.covers?(&1, tool.name, tool.risk)) end
+
+    case Enum.all?(covered, holding) do
+      true -> covered |> hd() |> then(holding)
+      false -> nil
+    end
+  end
+
+  # A locked rule holds for every caller only with no scope beyond its site.
+  defp everyone?(%Rule{scope: nil}), do: true
+
+  defp everyone?(%Rule{scope: scope}),
+    do:
+      is_nil(scope.group) and is_nil(scope.client_id) and is_nil(scope.who) and
+        scope.via in [nil, :any]
+
+  defp locked_sources(nil), do: [:plugin]
+  defp locked_sources(_site_id), do: [:plugin, :master]
 
   defp blank(nil), do: nil
 

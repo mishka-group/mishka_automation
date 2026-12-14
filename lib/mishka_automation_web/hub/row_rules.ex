@@ -5,31 +5,30 @@
 defmodule MishkaAutomationWeb.Hub.RowRules do
   @moduledoc """
   The Rules tab of one MCP's page and of one key's page (#193, stage 8; `automation.hub.mcp` and
-  `automation.hub.client`, key `rules`): the rules kept on that row, Read only first when it is
-  on, each with what it does, what it covers and its line, then how many tools the MCP or key
-  really gets once every rule is read (`MishkaAutomation.Hub.Rules.verdict/4`, the same answer
-  the door gives).
+  `automation.hub.client`, key `rules`): one rules table (`MishkaAutomation.HubRowRule`, the hub
+  page's table for one row) with the row's own rules first, Read only among them when it is on,
+  and the site's, All sites' and the extensions' folded under one row, then how many tools the
+  MCP really gets once every rule is read (`MishkaAutomation.Hub.Rules.verdict/4`, the same
+  answer the door gives).
 
   For the hub's manage area on a made MCP or a live key: **Add a rule** (`hub_row_rule_new`, the
-  page opens `MishkaAutomationWeb.Hub.RuleWindow` for the row) and **Take away**
-  (`hub_row_rule_ask_remove`, the page asks why). A built-in MCP is read only: its rules come
+  page opens `MishkaAutomationWeb.Hub.RuleWindow` for the row) and **Take away** on a row of its
+  own (`hub_row_rule_ask_remove`, the page asks why). A built-in MCP is read only: its rules come
   with the site (`MishkaAutomation.Hub.Group`). Adding never loosens; taking away asks why, kept
-  on the row's announcement (a key's `scope_why`).
+  on the row's announcement (a key's `scope_why`). After either, the page reads the table again.
 
   ## Test ids
 
-  `hub-row-rules` (`data-row`), `hub-row-rule` (`data-cap`, `data-tool`), `hub-row-rule-read-only`,
-  `hub-row-rule-add`, `hub-row-rule-remove`, `hub-row-rules-empty`, `hub-row-rules-gets`
-  (`data-count`).
+  `hub-row-rules` (`data-row`), `hub-row-rule-add`, `hub-row-rules-table` (the table's cells are
+  `MishkaAutomationWeb.Hub.RuleCells`'), `hub-row-rules-gets` (`data-count`).
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Catalog, Group, Rules}
-  alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Rules.Row
-  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.{HubClient, HubRowRule}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{McpWindow, RuleWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -40,13 +39,11 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   @doc "The Rules tab of one MCP (`record` is its `MishkaAutomation.Hub.Page.McpPage` map)."
   def mcp(assigns) do
     view = assigns.record
-    rules = (view.group && Rules.of_group(view.group)) || []
 
     assigns
     |> assign(
       row: "mcp",
-      rules: own(rules, :mcp),
-      read_only?: view.reads_only,
+      scope: "mcp:" <> (view.site_id || "") <> ":" <> view.key,
       editable?: not view.built_in? and McpWindow.manage?(assigns.context[:actor]),
       gets: gets(view.site_id, view.tools, view.group)
     )
@@ -60,16 +57,25 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
     assigns
     |> assign(
       row: "key",
-      rules: Rules.from_kept(client.rules, :key),
-      read_only?: client.read_only,
+      scope: "key:" <> client.id,
       editable?: is_nil(client.revoked_at) and McpWindow.manage?(assigns.context[:actor]),
       gets: nil
     )
     |> tab()
   end
 
-  # The rules of the row itself: an MCP's group lends its "Read only", drawn as the first line.
-  defp own(rules, source), do: Enum.filter(rules, &(&1.source == source and is_binary(&1.id)))
+  @doc "The id of the Rules tab's table, the one the page reads again after a change."
+  @spec table_id() :: String.t()
+  def table_id, do: "hub-row-rules-table"
+
+  defp refreshed(socket) do
+    Phoenix.LiveView.send_update(MishkaGervaz.Table.Web.Live,
+      id: table_id(),
+      gervaz_refresh: true
+    )
+
+    socket
+  end
 
   # How many of the MCP's tools an agent on it gets, from the verdict with no key's own rules.
   defp gets(nil, _tools, _group), do: nil
@@ -102,10 +108,12 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
         <Components.action_button
           :if={@editable?}
           variant={:primary}
+          icon="plus"
           phx-click="hub_row_rule_new"
+          class="whitespace-nowrap max-[640px]:h-11"
           data-testid="hub-row-rule-add"
         >
-          <Components.glyph name="plus" size={14} />{gettext("Add a rule")}
+          {gettext("Add a rule")}
         </Components.action_button>
       </div>
 
@@ -121,60 +129,14 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
         )}
       </div>
 
-      <div class="mt-3 flex flex-col">
-        <div
-          :if={@read_only?}
-          class="grid grid-cols-[120px_minmax(0,1fr)_110px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs"
-          data-testid="hub-row-rule-read-only"
-        >
-          <span>
-            <span class="rounded-full bg-[#eef1fb] px-2 py-0.5 text-[11px] font-bold text-[#3d55b8]">
-              {gettext("Read only")}
-            </span>
-          </span>
-          <span class="text-[#3a382f]">
-            {gettext("Only the tools that read. Change it with Edit or Change its access.")}
-          </span>
-          <span></span>
-        </div>
-        <div
-          :for={rule <- @rules}
-          class="grid grid-cols-[120px_minmax(0,1fr)_110px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs last:border-b-0"
-          data-testid="hub-row-rule"
-          data-cap={rule.cap}
-          data-tool={rule.tool}
-        >
-          <span>
-            <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold text-[#a23a52]">
-              {Agent.cap_text(rule.cap)}
-            </span>
-          </span>
-          <span class="min-w-0 text-[#3a382f]">
-            <span class={[Components.mono_font(), "font-semibold text-[#17161a]"]}>
-              {(rule.tool == "*" && gettext("Every tool")) || rule.tool}
-            </span>
-            <span :if={rule.line} class="block text-[#6f6d68]">
-              {Gettext.gettext(MishkaCmsCore.Gettext, rule.line)}
-            </span>
-          </span>
-          <span class="text-right">
-            <Components.action_button
-              :if={@editable?}
-              phx-click="hub_row_rule_ask_remove"
-              phx-value-id={rule.id}
-              data-testid="hub-row-rule-remove"
-            >
-              {gettext("Take away")}
-            </Components.action_button>
-          </span>
-        </div>
-        <div
-          :if={@rules == [] and not @read_only?}
-          class="mt-1 rounded-lg border border-dashed border-[#e4e2dc] p-3 text-[11.5px] font-medium text-[#6f6d68]"
-          data-testid="hub-row-rules-empty"
-        >
-          {gettext("No rule of its own. The site's rules and each tool's choice hold.")}
-        </div>
+      <div class="mt-3" data-testid="hub-row-rules-table">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={table_id()}
+          resource={HubRowRule}
+          current_user={@context[:actor]}
+          filters={%{scope: @scope}}
+        />
       </div>
     </section>
     """
@@ -211,7 +173,9 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
 
     case outcome do
       :saved ->
-        Toast.push(new_socket, :ok, gettext("The rule was added. It holds from the next call."))
+        new_socket
+        |> refreshed()
+        |> Toast.push(:ok, gettext("The rule was added. It holds from the next call."))
 
       :cancelled ->
         new_socket
@@ -252,8 +216,9 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
 
     case result do
       {:ok, _row} ->
-        Toast.push(
-          socket,
+        socket
+        |> refreshed()
+        |> Toast.push(
           :ok,
           gettext("The rule was taken away. It no longer holds from the next call.")
         )

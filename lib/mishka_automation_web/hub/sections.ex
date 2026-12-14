@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
-  alias MishkaAutomation.{HubCall, HubClient, HubRule, HubServer}
+  alias MishkaAutomation.{HubCall, HubClient, HubServer, HubSiteRule}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.{McpWindow, ServerCells}
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -1240,7 +1240,6 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:site_id, assigns.context[:site_id])
       |> assign(:manage?, McpWindow.manage?(assigns.context[:actor]))
-      |> assign(:plugged, Enum.reject(assigns.agent.rules, &(&1.rule.source in [:site, :master])))
 
     ~H"""
     <div class="mt-3.5 border-t border-[#ecebe6] pt-3.5" data-testid="hub-rules">
@@ -1251,8 +1250,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           </div>
           <div class="text-[11.5px] font-medium text-[#6f6d68]">
             {(@site_id &&
-                gettext("Rules of All sites are shown locked. A rule of this site holds only here.")) ||
-              gettext("A rule here holds on every site, and no site can take it away.")}
+                gettext(
+                  "The strictest rule wins. Locked rules come from an extension or All sites; add your own for this site."
+                )) ||
+              gettext(
+                "The strictest rule wins. A rule here holds on every site, and no site can take it away; extensions' rules are locked."
+              )}
           </div>
         </div>
         <Components.action_button
@@ -1266,44 +1269,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("Add a rule")}
         </Components.action_button>
       </div>
-      <div class="mt-2" data-testid="hub-rules-kept">
+      <div class="mt-2" data-testid="hub-rules-table">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
           id="hub-rules-table"
-          resource={HubRule}
+          resource={HubSiteRule}
           current_user={@context.actor}
         />
-      </div>
-      <div :if={@plugged != []} class="mt-3" data-testid="hub-rules-plugged">
-        <div class="text-[11.5px] font-bold text-[#5c5a54]">
-          {gettext("From extensions, locked")}
-        </div>
-        <div
-          :for={row <- Enum.take(@plugged, shown_rows(@shown, "plugged"))}
-          class="mk-row mt-1 grid grid-cols-[minmax(0,1.4fr)_130px_minmax(0,1.4fr)_150px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs max-[760px]:grid-cols-2"
-          data-testid="hub-rule"
-          data-tool={row.rule.tool}
-        >
-          <span class={[
-            Components.mono_font(),
-            "font-semibold text-[#17161a] [overflow-wrap:anywhere]"
-          ]}>
-            {(row.rule.tool == "*" && gettext("Every tool")) || row.rule.tool}
-          </span>
-          <span>
-            <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#a23a52]">
-              {Agent.cap_text(row.rule.cap)}
-            </span>
-          </span>
-          <span class="text-[#3a382f]">{row.rule.line || "—"}</span>
-          <span class="inline-flex items-center gap-1 text-[#5c5a54]">
-            <span class="inline-flex" data-testid="hub-rule-locked">
-              <Components.glyph name="lock" size={12} />
-            </span>
-            {Agent.source_text(row.rule.source)}
-          </span>
-        </div>
-        <.more_rows box="plugged" total={length(@plugged)} shown={shown_rows(@shown, "plugged")} />
       </div>
     </div>
     """

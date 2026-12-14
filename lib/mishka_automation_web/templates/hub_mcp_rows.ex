@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   def label, do: gettext("Made here")
 
   @impl true
-  def icon, do: "hero-squares-2x2"
+  def icon, do: "grid"
 
   @impl true
   def description, do: gettext("One row an MCP a site made on the hub")

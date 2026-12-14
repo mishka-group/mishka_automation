@@ -362,7 +362,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   def handle_event("hub_agent_more", %{"box" => box}, socket)
-      when box in ~w(see change person plugged),
+      when box in ~w(see change person),
       do:
         {:noreply,
          update(socket, :agent_shown, fn shown ->
@@ -375,7 +375,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
          end)}
 
   def handle_event("hub_agent_less", %{"box" => box}, socket)
-      when box in ~w(see change person plugged),
+      when box in ~w(see change person),
       do: {:noreply, update(socket, :agent_shown, &Map.delete(&1, box))}
 
   def handle_event("hub_more", %{"what" => "keys"}, socket),
@@ -540,11 +540,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   def handle_info(message, socket)
       when is_tuple(message) and elem(message, 0) == :hub_rules,
-      do: {:noreply, read_facts(socket)}
+      do: {:noreply, rules_changed(socket)}
 
   def handle_info(%{channel: "event"} = message, socket) do
     case Rules.changed?(message) do
-      true -> {:noreply, read_facts(socket)}
+      true -> {:noreply, rules_changed(socket)}
       false -> {:noreply, socket}
     end
   end
@@ -775,6 +775,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   # The banner of a server that does not answer is drawn only while the facts say one does not.
+  # The rules changed: the card's facts and the rules table are read again.
+  defp rules_changed(socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: "hub-rules-table", gervaz_refresh: true)
+    read_facts(socket)
+  end
+
   defp shown(sections, %AsyncResult{ok?: true, result: %{unreachable: [_server | _more]}}),
     do: sections
 

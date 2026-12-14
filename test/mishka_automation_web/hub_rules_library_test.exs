@@ -37,12 +37,11 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
   end
 
   test "the tool page lists its rules strictest first and holds a looser choice", ctx do
-    :ok = plug_in("hub:rules", HubRules)
-
     {:ok, _rule} =
       Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :ask, line: nil})
 
     {:ok, _rule} = Rules.add(ctx.master, nil, %{tool: "hub_test:*", cap: :never})
+    :ok = plug_in("hub:rules", HubRules)
     view = policy_tab(ctx.site_admin_conn, @update)
 
     html = render(view)
