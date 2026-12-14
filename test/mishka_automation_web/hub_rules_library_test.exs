@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
   The Library and a tool's page read the hub's rules (#193, stage 7): the tool page lists every
   rule on the tool, strictest first, with where it comes from, under the result in one sentence;
   a choice looser than the rule that caps it is disabled with the cap named and refused if sent
-  anyway; the Library's row shows the cap with a lock; a rule added or taken away shows on both
+  anyway; the Library's row keeps one control, the lock in the choice the rule keeps; a rule added or taken away shows on both
   open pages without a reload; the same for a master on All sites.
   """
   use MishkaAutomation.Test.HubPageCase
@@ -74,10 +74,7 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     {:ok, library, _html} = live(ctx.site_admin_conn, Routes.library_path(q: @update))
     render_async(library)
 
-    refute has_element?(
-             library,
-             "[data-testid=library-tool][data-name='#{@update}'] [data-testid=library-tool-cap]"
-           )
+    refute has_element?(library, "[data-testid=library-tool][data-name='#{@update}'] [data-lock]")
 
     :ok = Rules.follow(ctx.site.id)
     {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
@@ -89,7 +86,7 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
 
     assert has_element?(
              library,
-             "[data-testid=library-tool][data-name='#{@update}'] [data-testid=library-tool-cap][data-cap=never]"
+             "[data-testid=library-tool][data-name='#{@update}'] [role=group][data-cap=never] [data-testid=library-tool-policy-never][data-lock]"
            )
 
     assert has_element?(
@@ -102,7 +99,135 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     render_async(library)
 
     assert has_element?(tool_view, "[data-testid=tool-rules-empty]")
-    refute has_element?(library, "[data-testid=library-tool-cap]")
+    refute has_element?(library, "[data-testid=library-tool][data-name='#{@update}'] [data-lock]")
+  end
+
+  defp library(conn, name) do
+    {:ok, view, _html} = live(conn, Routes.library_path(q: name))
+    render_async(view)
+    view
+  end
+
+  defp row(name), do: "[data-testid=library-tool][data-name='#{name}']"
+
+  defp choice(view, name, policy) do
+    [button] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(row(name) <> " [data-testid=library-tool-policy-#{policy}]")
+      |> Enum.to_list()
+
+    button
+  end
+
+  # The words of an attribute, without the marks that keep a name's direction.
+  defp attr(node, name) do
+    case LazyHTML.attribute(node, name) do
+      [value] -> String.replace(value, ["\u2068", "\u2069"], "")
+      [] -> nil
+    end
+  end
+
+  for {who, conn} <- [site_admin: :site_admin_conn, master: :master_conn] do
+    test "a held tool is one control with the lock in the choice the rule keeps (#{who})", ctx do
+      {:ok, _set} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(
+          ctx.master,
+          ctx.site.id,
+          MishkaAutomation.Tools.of(@update),
+          :alone
+        )
+
+      {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :ask})
+      view = library(ctx[unquote(conn)], @update)
+      html = view |> render() |> LazyHTML.from_fragment()
+
+      assert html |> LazyHTML.query(row(@update) <> " [role=group]") |> Enum.count() == 1
+      refute has_element?(view, "[data-testid=library-tool-cap]")
+
+      ask = choice(view, @update, "ask")
+      assert attr(ask, "aria-pressed") == "true"
+      assert attr(ask, "data-lock") == ""
+      assert attr(ask, "title") =~ ~s(keeps this tool at "Asks first".)
+      assert ask |> LazyHTML.query("svg") |> Enum.count() == 1
+
+      alone = choice(view, @update, "alone")
+      assert attr(alone, "disabled") == ""
+      assert attr(alone, "aria-disabled") == "true"
+      assert attr(alone, "data-was") == ""
+      assert attr(alone, "class") =~ "line-through"
+      assert attr(alone, "aria-label") =~ ~s(Runs alone. The Library's choice, "Runs alone".)
+      assert attr(alone, "aria-label") =~ ~s(keeps this tool at "Asks first".)
+
+      never = choice(view, @update, "never")
+      assert attr(never, "aria-disabled") == "false"
+      assert attr(never, "aria-label") == nil
+    end
+  end
+
+  test "a person's rule names the middle choice A person, with the lock, and holds the others",
+       ctx do
+    {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :person})
+    view = library(ctx.site_admin_conn, @update)
+
+    middle = choice(view, @update, "ask")
+    assert LazyHTML.text(middle) =~ "A person"
+    assert attr(middle, "data-lock") == ""
+    assert attr(middle, "aria-pressed") == "true"
+    assert attr(middle, "aria-label") =~ ~s(This site keeps this tool at "Only a person".)
+    assert attr(choice(view, @update, "alone"), "aria-disabled") == "true"
+    assert attr(choice(view, @update, "never"), "aria-disabled") == "false"
+  end
+
+  test "Used by names the agents that called a tool through the hub, and opens its calls", ctx do
+    client =
+      Ash.Seed.seed!(MishkaAutomation.HubClient, %{
+        site_id: ctx.site.id,
+        kind: :agent,
+        name: "Desk agent",
+        group: "all",
+        user_id: ctx.site_admin.id,
+        sign_in: Ash.UUIDv7.generate(),
+        ends_at: DateTime.add(DateTime.utc_now(), 30, :day)
+      })
+
+    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      site_id: ctx.site.id,
+      client_id: client.id,
+      group: "all",
+      tool: @read,
+      outcome: :ok
+    })
+
+    view = library(ctx.site_admin_conn, @read)
+
+    assert has_element?(
+             view,
+             row(@read) <>
+               ~s( a[data-testid=library-tool-used-agents][href="#{Routes.tool_path(@read, "calls")}"]),
+             "1 agent"
+           )
+
+    refute has_element?(view, row(@read) <> " [data-testid=library-tool-used-workflows]")
+    refute has_element?(view, row(@read) <> " [data-testid=library-tool-unused]")
+  end
+
+  test "an unheld tool's three choices are open and a choice is still saved", ctx do
+    view = library(ctx.master_conn, @read)
+
+    for policy <- ~w(alone ask never) do
+      node = choice(view, @read, policy)
+      assert attr(node, "aria-disabled") == "false"
+      assert attr(node, "data-lock") == nil
+      assert attr(node, "title") == nil
+    end
+
+    view |> element(row(@read) <> " [data-testid=library-tool-policy-never]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+
+    assert MishkaAutomation.Settings.StandIns.tool_policies(ctx.site.id)[@read] == :never
+    assert has_element?(view, row(@read) <> "[data-policy=never]")
   end
 
   test "a master on All sites sees the master's rules on a tool page" do

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.ToolsUseTest do
   @moduledoc """
   How much a tool is used (`MishkaAutomation.Tools.Use`): a "Use a CMS tool" step's runs keep the
   tool they call, a workflow the tools its steps call, and a tool's numbers, bars, calls and Used
-  by are read from them in one query each, the Library's columns for every tool in two. A
+  by are read from them in one query each, the Library's columns for every tool in four, with the
+  agents that called each through the hub. A
   blocklist rule may name a tool, and refuses the step that calls it.
   """
   # The test's tools are a plugin on a global event; the job queue is every test's.
@@ -196,7 +197,7 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert length(hub) == 3
   end
 
-  test "the Library reads every tool's calls today and workflows in three queries", ctx do
+  test "the Library reads every tool's calls today, workflows and agents in four queries", ctx do
     policy!(ctx, @create, :alone)
     workflow = workflow!(ctx, "Makes projects", @create)
     run!(ctx, workflow)
@@ -208,14 +209,55 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert tables == [
              "mishka_automation_step_runs",
              "mishka_automation_hub_calls",
-             "mishka_automation_workflows"
+             "mishka_automation_workflows",
+             "mishka_automation_hub_calls"
            ]
 
-    assert uses[@create] == %{calls: 1, workflows: 1}
-    assert uses[@read] == %{calls: 0, workflows: 1}
+    assert uses[@create] == %{calls: 1, workflows: 1, agents: 0}
+    assert uses[@read] == %{calls: 0, workflows: 1, agents: 0}
     assert Use.library(names, create_site!().id) == %{}
     assert Use.library(names, nil) == %{}
   end
+
+  test "the Library counts each agent that called a tool through the hub once, for 30 days",
+       ctx do
+    [desk, coder] = for name <- ["Desk agent", "Coder"], do: client!(ctx, name)
+    old = DateTime.add(DateTime.utc_now(), -(Use.agent_days() + 1), :day)
+    run = run!(ctx, workflow!(ctx, "Makes projects", @create))
+
+    for {client, run_id, at} <- [
+          {desk, nil, nil},
+          {desk, nil, nil},
+          {coder, nil, nil},
+          {nil, nil, nil},
+          {coder, run.id, nil},
+          {client!(ctx, "Gone quiet"), nil, old}
+        ] do
+      Ash.Seed.seed!(
+        MishkaAutomation.HubCall,
+        %{site_id: ctx.site.id, group: "all", tool: @read, outcome: :ok, run_id: run_id}
+        |> Map.put(:client_id, client && client.id)
+        |> then(&if(at, do: Map.put(&1, :inserted_at, at), else: &1))
+      )
+    end
+
+    assert %{@read => %{agents: 2, workflows: 0}, @create => %{agents: 0}} =
+             Use.library([@read, @create], ctx.site.id)
+
+    assert Use.library([@read], create_site!().id) == %{}
+  end
+
+  defp client!(ctx, name),
+    do:
+      Ash.Seed.seed!(MishkaAutomation.HubClient, %{
+        site_id: ctx.site.id,
+        kind: :agent,
+        name: name,
+        group: "all",
+        user_id: ctx.admin.id,
+        sign_in: Ash.UUIDv7.generate(),
+        ends_at: DateTime.add(DateTime.utc_now(), 30, :day)
+      })
 
   test "an archived workflow is no longer one that calls it", ctx do
     workflow = workflow!(ctx, "Makes projects", @create)

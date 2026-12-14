@@ -12,8 +12,9 @@ defmodule MishkaAutomation.Tools.Use do
   workflow's step made (its `run_id` is set) is that step's own run of the tool, so it is counted
   once, as the step.
 
-    * `library/3`, three queries for every tool at once: its calls today (the steps' and the
-      hub's) and the workflows that call it, the Library's "Calls today" and "Used by";
+    * `library/3`, four queries for every tool at once: its calls today (the steps' and the
+      hub's), the workflows that call it and the agents (MCP clients) that called it through the
+      hub in the last 30 days, the Library's "Calls today" and "Used by";
     * `numbers/3`, two queries, one of each log: a tool's calls today, how many asked a person
       first and how many were refused (a step that failed: the tool was off, Never, blocked, a
       person said no or the call itself failed; a hub call refused or failed), the usual time of
@@ -43,6 +44,7 @@ defmodule MishkaAutomation.Tools.Use do
   alias MishkaAutomation.StepType.Page.Numbers.Median
 
   @step "cms.tool_call"
+  @agent_days 30
   @event [:mishka_cms, :automation_tool, :used]
   @per 50
 
@@ -82,13 +84,22 @@ defmodule MishkaAutomation.Tools.Use do
   def call?(%{data: %{tool: tool}}), do: is_binary(tool)
   def call?(_notification), do: false
 
+  @doc "How many days back `library/3` counts the agents that called a tool."
+  @spec agent_days() :: pos_integer()
+  def agent_days, do: @agent_days
+
   @doc """
-  Every tool in `names` on `site_id`: `%{name => %{calls: today, workflows: n}}`, a tool nobody
-  calls left out; its calls are its steps' and the hub's. Three queries, whatever the number of
-  tools.
+  Every tool in `names` on `site_id`: `%{name => %{calls: today, workflows: n, agents: n}}`, a
+  tool nobody uses left out; its calls are its steps' and the hub's, its agents the MCP clients
+  that called it through the hub in the last `agent_days/0` days (a workflow step's own hub call
+  is the workflow's). Four queries, whatever the number of tools.
   """
   @spec library([String.t()], String.t() | nil, DateTime.t()) :: %{
-          String.t() => %{calls: non_neg_integer(), workflows: non_neg_integer()}
+          String.t() => %{
+            calls: non_neg_integer(),
+            workflows: non_neg_integer(),
+            agents: non_neg_integer()
+          }
         }
   def library(names, site_id, now \\ DateTime.utc_now())
   def library(_names, nil, _now), do: %{}
@@ -118,17 +129,36 @@ defmodule MishkaAutomation.Tools.Use do
         &Ash.Query.filter(Workflow, fragment("? @> ARRAY[?]::text[]", tools, ^&1))
       )
 
+    agents = agents(names, site_id, DateTime.add(now, -@agent_days, :day))
+
     for name <- names,
-        use = %{calls: Map.get(calls, name, 0), workflows: Map.get(workflows, name, 0)},
-        use.calls > 0 or use.workflows > 0,
+        use = %{
+          calls: calls[name] || 0,
+          workflows: workflows[name] || 0,
+          agents: agents[name] || 0
+        },
+        use != %{calls: 0, workflows: 0, agents: 0},
         into: %{},
         do: {name, use}
   end
 
-  defp counts(query, names, site_id, of) do
+  # The distinct MCP clients that called each tool through the hub since `since`, one query.
+  defp agents(names, site_id, since) do
+    HubCall
+    |> Ash.Query.filter(
+      tool in ^names and inserted_at >= ^since and is_nil(run_id) and not is_nil(client_id)
+    )
+    |> counts(names, site_id, &Ash.Query.filter(HubCall, tool == ^&1),
+      field: :client_id,
+      uniq?: true
+    )
+  end
+
+  # One count of each tool in one query; `field:` and `uniq?:` count a field's distinct values.
+  defp counts(query, names, site_id, of, count \\ []) do
     query
     |> Ash.aggregate(
-      Enum.map(names, &{&1, :count, query: of.(&1)}),
+      Enum.map(names, &{&1, :count, [query: of.(&1)] ++ count}),
       tenant: site_id,
       authorize?: false
     )

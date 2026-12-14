@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Test.Installer
@@ -364,8 +365,17 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
       assert cell(view, @create, "used") == "1 workflow"
+      assert cell(view, @create, "used-workflows") == "1 workflow"
+
+      assert has_element?(
+               view,
+               ~s([data-name="#{@create}"] a[data-testid=library-tool-used-workflows][href="#{Routes.tool_path(@create, "used")}"])
+             )
+
+      refute has_element?(view, ~s([data-name="#{@create}"] [data-testid=library-tool-unused]))
       assert cell(view, @create, "calls") =~ "0"
-      assert cell(view, @destroy, "used") == "nobody"
+      assert cell(view, @destroy, "used") == "Not used yet"
+      refute render(view) =~ "nobody"
       refute has_element?(view, "[data-testid=library-tools-sample]")
 
       ref = watch_telemetry([LivePage.settled_event()])
@@ -403,34 +413,31 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       refute has_element?(view, "[data-testid=library-page][data-page='#{last - 1}']")
     end
 
-    test "a tool's rule chip and risk wrap inside their cells, never over the next one",
+    test "a locked tool is one control with the lock in Never, and its risk wraps in its cell",
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=" <> URI.encode_www_form(@locked))
       row = ~s([data-testid=library-tool][data-name="#{@locked}"])
+      html = view |> render() |> LazyHTML.from_fragment()
 
-      assert has_element?(view, row <> " [data-testid=library-tool-default] > [role=group]")
+      assert html
+             |> LazyHTML.query(row <> " [data-testid=library-tool-default] [role=group]")
+             |> Enum.count() == 1
+
+      refute has_element?(view, "[data-testid=library-tool-cap]")
 
       assert has_element?(
                view,
-               row <> " [data-testid=library-tool-default] > [data-testid=library-tool-cap]"
+               row <> " [data-testid=library-tool-policy-never][data-lock][aria-pressed=true]"
              )
 
-      refute has_element?(view, row <> " [role=group] [data-testid=library-tool-cap]")
-
-      [cell] =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query(row <> " [data-testid=library-tool-default]")
-        |> LazyHTML.attribute("class")
-
-      assert cell =~ "flex-wrap"
-      assert cell =~ "min-w-0"
+      assert has_element?(
+               view,
+               row <>
+                 ~s( [data-testid=library-tool-policy-alone][disabled][aria-label*="locked to"])
+             )
 
       [risk] =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
+        html
         |> LazyHTML.query(row <> " [data-testid=library-tool-risk] > span")
         |> LazyHTML.attribute("class")
 
@@ -559,6 +566,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     test "on All sites counts every site, and a choice is the default of every site", ctx do
       {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
       assert unmarked(used(view, "http")) =~ "2 workflows"
+      # A tool's use is one site's: on All sites it is not counted, never "Not used yet".
+      assert cell(view, @create, "used") == "—"
+      refute has_element?(view, "[data-testid=library-tool-unused]")
 
       view
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))

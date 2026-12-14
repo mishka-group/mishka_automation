@@ -17,8 +17,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       or Never asks first, then sets it for the site (`MishkaAutomation.Settings.StandIns`, under
       the settings area), with Undo; a looser one asks why, and each is a line of the activity
       log (`MishkaAutomationWeb.Library.ToolChanges`). A tool that deletes stays with a person
-      and says so. Each says how many workflows call it and its calls today, from the step runs
-      of their "Use a CMS tool" steps (`MishkaAutomation.Tools.Use.library/3`, two queries), read
+      and says so, a rule that holds it with a lock in the choice it keeps. Each says how many
+      workflows call it, how many agents called it through the MCP hub in the last 30 days and
+      its calls today (`MishkaAutomation.Tools.Use.library/3`, four queries), read
       again once for a burst of calls (`MishkaAutomation.Topics.tool_calls/1`).
 
   The step types and tools are read after the page connects, with a skeleton until then; a failed
@@ -318,7 +319,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   end
 
   defp use_line(use),
-    do: gettext("Used by {$who} now.", who: Parts.used_text(use.workflows))
+    do: gettext("Used by {$who} now.", who: Parts.used_text(use))
 
   defp set_policy(socket, nil, _policy, _reason, _undo?),
     do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
@@ -507,6 +508,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           q={@q}
           user={@current_user}
           site={@site}
+          one_site?={not is_nil(@site_id)}
           uncallable={@uncallable}
         />
       </Components.read_state>

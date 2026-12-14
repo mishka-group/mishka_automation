@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Sample}
 
@@ -30,12 +31,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
   @chip "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f] no-underline"
   # The tools table's columns follow the width of its card, not the screen: the sidebar takes its
   # share. Over 1040px all six; below it Used by goes; below 760px the From goes too (a phone's
-  # cards, under 980px of screen, show each in its line). The Tool column takes what is left.
+  # cards, under 980px of screen, show each in its line, Used by too). The Tool column takes what is left.
   @tgrid "grid grid-cols-[minmax(0,1.7fr)_130px_104px_230px_120px_84px] items-center gap-3 " <>
            "min-[981px]:@max-[1039px]:grid-cols-[minmax(0,1.5fr)_130px_104px_230px_84px] " <>
            "min-[981px]:@max-[759px]:grid-cols-[minmax(0,1.5fr)_104px_230px_84px] " <>
            "max-[980px]:grid-cols-1 max-[980px]:gap-2"
-  @used_hidden "@max-[1039px]:hidden"
+  @used_hidden "min-[981px]:@max-[1039px]:hidden"
   @from_hidden "min-[981px]:@max-[759px]:hidden"
 
   @tiles %{
@@ -494,6 +495,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
   attr(:user, :map, required: true)
   attr(:site, :string, required: true, doc: "the site the policies are set for, in words")
 
+  attr(:one_site?, :boolean,
+    default: true,
+    doc: "whether one site is picked: on All sites who uses a tool is not counted"
+  )
+
   attr(:uncallable, :integer,
     default: 0,
     doc:
@@ -606,7 +612,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <span class="text-right">{gettext("Calls today")}</span>
       </div>
       <div data-testid="library-tool-rows">
-        <.tool_row :for={tool <- @items} tool={tool} />
+        <.tool_row :for={tool <- @items} tool={tool} one_site?={@one_site?} />
         <div
           :if={@total == 0}
           class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
@@ -654,6 +660,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
     do: gettext("Nothing fits \"{$q}\" with these filters.", q: q)
 
   attr(:tool, :map, required: true)
+  attr(:one_site?, :boolean, required: true)
 
   defp tool_row(assigns) do
     {risk, risk_class} = Page.risk_pill(assigns.tool.risk)
@@ -717,52 +724,86 @@ defmodule MishkaAutomationWeb.Library.Parts do
           {@risk}
         </span>
       </span>
-      <span class="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="library-tool-default">
+      <span class="min-w-0" data-testid="library-tool-default">
         <span
-          class={[
-            "flex w-full min-w-0 gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]",
-            @tool.locked? && "opacity-60"
-          ]}
+          class="flex w-full min-w-0 gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
           role="group"
           aria-label={gettext("What {$name} may do by default", name: @tool.name)}
+          data-cap={@tool[:cap] && @tool.cap.cap}
         >
           <button
-            :for={policy <- [:alone, :ask, :never]}
+            :for={choice <- choices(@tool)}
             type="button"
             phx-click="policy"
             phx-value-name={@tool.name}
-            phx-value-policy={policy}
-            disabled={held?(@tool, policy)}
-            aria-disabled={to_string(held?(@tool, policy))}
-            aria-pressed={to_string(@tool.policy == policy)}
-            title={held_title(@tool, policy)}
+            phx-value-policy={choice.policy}
+            disabled={choice.held?}
+            aria-disabled={to_string(choice.held?)}
+            aria-pressed={to_string(choice.on?)}
+            aria-label={choice.why && choice.label <> ". " <> choice.why}
+            title={choice.why}
             class={[
-              "h-[26px] flex-[1_1_0] whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
-              (held?(@tool, policy) && "cursor-not-allowed opacity-50") || "cursor-pointer",
-              @tool.policy == policy && Page.policy_on(policy),
-              @tool.policy != policy && "bg-transparent text-[#6f6d68]"
+              "inline-flex h-[26px] min-w-0 flex-auto items-center justify-center gap-1 rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
+              (choice.held? && "cursor-not-allowed") || "cursor-pointer",
+              choice.on? && Page.policy_on(choice.tone),
+              choice.lock? && "shadow-[inset_0_0_0_1px_currentColor]",
+              !choice.on? && choice.held? && "bg-transparent text-[#b8b5ae]",
+              !choice.on? && !choice.held? && "bg-transparent text-[#6f6d68]",
+              choice.was? && "line-through"
             ]}
-            data-testid={"library-tool-policy-#{policy}"}
+            data-testid={"library-tool-policy-#{choice.policy}"}
+            data-lock={choice.lock?}
+            data-was={choice.was?}
           >
-            {Tools.default_label(policy)}
+            <Components.glyph :if={choice.lock?} name="lock" size={10} stroke="2.2" />
+            <span class="truncate">{choice.label}</span>
           </button>
-        </span>
-        <span
-          :if={@tool[:cap]}
-          class="inline-flex max-w-full items-center gap-1 rounded-[7px] border border-[#f0d5dc] bg-[#fbeef1] px-1.5 py-0.5 text-[10.5px] font-bold text-[#a23a52]"
-          title={held_title(@tool, :alone)}
-          data-testid="library-tool-cap"
-          data-cap={@tool.cap.cap}
-        >
-          <Components.glyph name="lock" size={11} class="flex-none" />
-          <span class="truncate">{Agent.cap_text(@tool.cap.cap)}</span>
         </span>
       </span>
       <span
-        class={["text-xs font-semibold text-[#5c5a54]", @used_hidden]}
+        class={[
+          "flex min-w-0 flex-col items-start gap-0.5 text-[11.5px] font-semibold text-[#3a382f] max-[980px]:flex-row max-[980px]:flex-wrap max-[980px]:gap-x-3",
+          @used_hidden
+        ]}
         data-testid="library-tool-used"
       >
-        {used_text(@use.workflows)}
+        <%= cond do %>
+          <% !@one_site? -> %>
+            <span
+              class="font-medium text-[#a8a5a0]"
+              title={gettext("Pick a site to see who uses it.")}
+            >
+              —
+            </span>
+          <% @use.workflows == 0 and @use.agents == 0 -> %>
+            <span class="font-medium text-[#a8a5a0]" data-testid="library-tool-unused">
+              {gettext("Not used yet")}
+            </span>
+          <% true -> %>
+            <.link
+              :if={@use.workflows > 0}
+              navigate={Routes.tool_path(@tool.name, "used")}
+              class="inline-flex max-w-full items-center gap-[5px] text-inherit no-underline hover:text-[#17161a]"
+              data-testid="library-tool-used-workflows"
+            >
+              <Components.glyph name="flow" size={12} class="text-[#8b87ea]" />
+              <span class="truncate">{workflows_text(@use.workflows)}</span>
+            </.link>
+            <.link
+              :if={@use.agents > 0}
+              navigate={Routes.tool_path(@tool.name, "calls")}
+              class="inline-flex max-w-full items-center gap-[5px] text-inherit no-underline hover:text-[#17161a]"
+              title={
+                gettext("Agents that called it through the MCP hub in the last {$days} days.",
+                  days: Use.agent_days()
+                )
+              }
+              data-testid="library-tool-used-agents"
+            >
+              <Components.glyph name="plug" size={12} class="text-[#8b87ea]" />
+              <span class="truncate">{agents_text(@use.agents)}</span>
+            </.link>
+        <% end %>
       </span>
       <span
         class={[
@@ -789,32 +830,103 @@ defmodule MishkaAutomationWeb.Library.Parts do
   def held?(tool, policy),
     do: (tool.locked? and tool.policy != policy) or Rules.looser?(policy, Map.get(tool, :cap))
 
-  @doc "Why a choice is held, for its title: the cap and where it comes from, or nil."
-  @spec held_title(map(), atom()) :: String.t() | nil
-  def held_title(tool, policy) do
-    case Map.get(tool, :cap) do
-      nil ->
-        nil
+  @doc """
+  What `tool` does in the end: its Library choice, or the rule that caps it when the rule is
+  stricter (`:ask`, `:person` or `:never`).
+  """
+  @spec effective(map()) :: atom()
+  def effective(%{cap: %{cap: cap} = rule, policy: policy}),
+    do: if(Rules.looser?(policy, rule), do: cap, else: policy)
 
-      cap ->
-        if Rules.looser?(policy, cap),
-          do:
-            gettext("A rule holds it at \"{$cap}\": {$source}.",
-              cap: Agent.cap_text(cap.cap),
-              source: Agent.source_text(cap.source)
-            )
+  def effective(tool), do: tool.policy
+
+  @doc """
+  The three choices of a tool's row, one control: each with whether it is what the tool does
+  (`on?`, a person's tool on the middle one, named "A person"), held by a lock or a rule
+  (`held?`), the Library's own choice a rule holds over (`was?`, struck), the lock of what keeps
+  it (`lock?`), its colour (`tone`) and why, for its title and aria-label, or nil.
+  """
+  @spec choices(map()) :: [map()]
+  def choices(tool) do
+    effective = effective(tool)
+    slot = if effective == :person, do: :ask, else: effective
+    decided? = tool.locked? or match?(%{cap: %{cap: ^effective}}, tool)
+
+    for policy <- [:alone, :ask, :never],
+        do: choice(tool, policy, policy == slot, decided?, effective == :person)
+  end
+
+  defp choice(tool, policy, on?, decided?, person?) do
+    was? = not on? and policy == tool.policy
+
+    %{
+      policy: policy,
+      on?: on?,
+      held?: held?(tool, policy),
+      was?: was?,
+      lock?: on? and decided?,
+      tone: if(on? and person?, do: :never, else: policy),
+      label: if(on? and person?, do: gettext("A person"), else: Tools.default_label(policy)),
+      why: why(tool, policy, on? and decided?, was?)
+    }
+  end
+
+  defp why(tool, policy, lock?, was?) do
+    cond do
+      tool.locked? and (lock? or held?(tool, policy)) ->
+        gettext(~s(A tool that deletes stays with a person: it is locked to "{$policy}".),
+          policy: Tools.default_label(tool.policy)
+        )
+
+      was? ->
+        gettext(~s(The Library's choice, "{$policy}". {$held}),
+          policy: Tools.default_label(policy),
+          held: kept_text(tool.cap)
+        )
+
+      lock? or held?(tool, policy) ->
+        kept_text(tool.cap)
+
+      true ->
+        nil
     end
   end
 
-  @doc "Who uses a tool, in words: the workflows whose steps call it."
-  @spec used_text(non_neg_integer()) :: String.t()
-  def used_text(0), do: gettext("nobody")
+  defp kept_text(cap),
+    do:
+      gettext(~s({$source} keeps this tool at "{$cap}".),
+        source: Agent.source_text(cap.source),
+        cap: Agent.cap_text(cap.cap)
+      )
 
-  def used_text(workflows),
+  @doc """
+  Who uses a tool, in words, for a sentence: the workflows whose steps call it and the agents
+  that called it through the MCP hub, or "nobody".
+  """
+  @spec used_text(map()) :: String.t()
+  def used_text(%{workflows: 0, agents: 0}), do: gettext("nobody")
+  def used_text(%{workflows: workflows, agents: 0}), do: workflows_text(workflows)
+  def used_text(%{workflows: 0, agents: agents}), do: agents_text(agents)
+
+  def used_text(%{workflows: workflows, agents: agents}),
+    do:
+      gettext("{$workflows} and {$agents}",
+        workflows: workflows_text(workflows),
+        agents: agents_text(agents)
+      )
+
+  defp workflows_text(count),
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
-        count: workflows
+        count: count
+      )
+
+  defp agents_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 agent}}\n* {{{$count} agents}}",
+        count: count
       )
 
   ## Skills

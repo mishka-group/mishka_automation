@@ -230,8 +230,8 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc """
   The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?`, whether
   the site offers it (`offered?`, `MishkaAutomation.Hub.Catalog.on_site/2`: the set the MCP hub
-  page counts) and how much it is used (`use`, its calls today and the workflows that call it,
-  `MishkaAutomation.Tools.Use.library/3`, two queries): the tools that can be called and the
+  page counts) and how much it is used (`use`, its calls today, the workflows that call it and
+  the agents that called it through the hub, `MishkaAutomation.Tools.Use.library/3`, four queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
   hub page counts) with the site's own choices, and the rule that caps each for every caller
   (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil.
@@ -256,7 +256,7 @@ defmodule MishkaAutomationWeb.Library.Page do
         off?: MapSet.member?(off, tool.name),
         offered?: MapSet.member?(offered, tool.name),
         cap: Rules.cap(rules, tool),
-        use: Map.get(uses, tool.name, %{calls: 0, workflows: 0})
+        use: Map.get(uses, tool.name, %{calls: 0, workflows: 0, agents: 0})
       })
     end
   end
