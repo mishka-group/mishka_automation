@@ -354,10 +354,13 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
         args = %{"id" => made[kind], "input" => changed(kind)}
         args = if String.ends_with?(name, ":publish"), do: Map.delete(args, "input"), else: args
 
-        # Approved, as a draft's publish asks first: the record is still out of reach.
-        assert {:failed, _sentence} =
-                 Call.run(caller(stranger, ctx.other.id), name, args, asked: true),
-               "#{name} reached another site's record"
+        # Approved, as a draft's publish asks first: the record is still out of reach, refused
+        # before it runs when the tool asks first, else by the action.
+        case Call.run(caller(stranger, ctx.other.id), name, args, asked: true) do
+          {:failed, _sentence} -> :ok
+          {:refused, {:check, _not_there}} -> :ok
+          answer -> flunk("#{name} reached another site's record: #{inspect(answer)}")
+        end
 
         assert {:refused, :not_found} = Call.run(caller(stranger, ctx.site.id), name, args)
       end

@@ -59,7 +59,13 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
     {:ok, caller} =
       Caller.builder(%{user: admin, site_id: site.id, group: "rules", read_only: false})
 
-    %{admin: admin, token: key.__metadata__.token, client: key, caller: caller}
+    project =
+      MishkaAutomation.Test.Factory.create_project!([name: "Asked about"],
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{admin: admin, token: key.__metadata__.token, client: key, caller: caller, project: project}
   end
 
   defp wire(name), do: name |> String.replace(":", "__") |> String.replace(".", "-")
@@ -146,7 +152,7 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
                      %{rule_source: :plugin, outcome: :refused}}
 
     assert {:asked, _asked} =
-             Call.run(ctx.caller, "hub_test:project:update", %{"id" => Ecto.UUID.generate()})
+             Call.run(ctx.caller, "hub_test:project:update", %{"id" => ctx.project.id})
 
     assert_received {[:mishka_cms, :automation_hub, :rule, :capped], ^ref, %{count: 1},
                      %{tool: "hub_test:project:update", cap: :ask, source: :plugin}}
@@ -169,7 +175,7 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
     assert_received {:hub_check_saw, "hub_test:project:read", %{cap: :alone}, false}
 
     assert {:asked, _asked} =
-             Call.run(ctx.caller, "hub_test:project:update", %{"id" => Ecto.UUID.generate()})
+             Call.run(ctx.caller, "hub_test:project:update", %{"id" => ctx.project.id})
 
     assert_received {:hub_check_saw, "hub_test:project:update", %{cap: :ask, source: :plugin},
                      true}

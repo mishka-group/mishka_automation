@@ -39,7 +39,8 @@ defmodule MishkaAutomation.Hub.Call do
        judged on that site too and the stricter verdict holds, and the row is written on the
        address's site. A master twin's update or removal by `id` that names a site reads the
        record first (one read, only for such a call) and is refused with a sentence when the
-       record is of another site (#201). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
+       record is of another site (#201); an id that is no id at all is left to the action, which
+       answers it as it answers a site user (`invalid_input` on `id`). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
        the log and a `refused` row (reason `site`), and runs nothing. A master runs the tool's
        `master_action` twin (`MishkaAutomation.Hub.Tool.for_caller/2`) with no tenant; a tool
        with no twin runs as the master acting in that site
@@ -58,7 +59,10 @@ defmodule MishkaAutomation.Hub.Call do
        `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
        never removes: the door keeps the verdict's Ask first whatever `ask` comes back. (The plugins
        are one chain, so a later plugin could still clear what an earlier one set: both are
-       installed code, as with `"hub:rules"`.) A call that asks first is then put to its action's
+       installed code, as with `"hub:rules"`.) A site user's change or removal by `id` that asks
+       first is refused now, `{:refused, {:check, sentence}}`, when its record is certainly not on
+       the caller's site: no record of that id there (one read, `Ash.exists?/2`, only on this path),
+       or an id that is no id. A call that asks first is then put to its action's
        own prechecks (`MishkaCmsCore.Agent.Prechecks`, `"agent:prechecks"`): one the action
        certainly refuses, such as a settings save that sets a secret or a download from a
        private address, is `{:refused, {:check, sentence}}` with the action's sentence, and no
@@ -158,6 +162,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias Ash.Resource.Info
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   require Ash.Query
@@ -168,6 +173,7 @@ defmodule MishkaAutomation.Hub.Call do
     Catalog,
     DoorInput,
     DryRun,
+    Error,
     Limits,
     Open,
     OpenLog,
@@ -449,17 +455,19 @@ defmodule MishkaAutomation.Hub.Call do
     do: {:ok, true}
 
   defp prechecked(caller, tool, args) do
-    %{
-      resource: tool.resource,
-      action: tool.action,
-      input: args["input"],
-      site_id: caller.site_id,
-      actor: caller.user
-    }
-    |> Prechecks.check()
-    |> case do
-      :ok -> {:ok, true}
-      {:refused, sentence} -> {:refused, {:check, sentence}}
+    with :ok <- on_own_site(caller, tool, args) do
+      %{
+        resource: tool.resource,
+        action: tool.action,
+        input: args["input"],
+        site_id: caller.site_id,
+        actor: caller.user
+      }
+      |> Prechecks.check()
+      |> case do
+        :ok -> {:ok, true}
+        {:refused, sentence} -> {:refused, {:check, sentence}}
+      end
     end
   end
 
@@ -636,11 +644,13 @@ defmodule MishkaAutomation.Hub.Call do
   # A master's twin update or removal by id reads its record with the twin's read on any site
   # (ADR 0027 point 3). When the call names a site, the record must be of that site: one read of
   # the record, only for this kind of call, else it is refused before anything runs.
+  # An id that is no id at all is left to the action, which answers it as it answers a site user.
   defp record_there(caller, tool, args, site_id) do
     with read when not is_nil(read) <- Tool.read_action(tool),
          attribute when not is_nil(attribute) <-
-           Ash.Resource.Info.multitenancy_attribute(tool.resource),
-         id when is_binary(id) <- args["id"] do
+           Info.multitenancy_attribute(tool.resource),
+         id when is_binary(id) <- args["id"],
+         {:ok, _key, _id} <- record_id(tool.resource, id) do
       case Ash.get(tool.resource, id,
              action: read,
              actor: caller.user,
@@ -653,6 +663,49 @@ defmodule MishkaAutomation.Hub.Call do
       _not_by_id -> :ok
     end
   end
+
+  # The record's primary key and `id` cast to its type, or `:error` for an id that is no id.
+  defp record_id(resource, id) do
+    with [key] <- Info.primary_key(resource),
+         %{type: type, constraints: constraints} <- Info.attribute(resource, key),
+         {:ok, cast} <- Ash.Type.cast_input(type, id, constraints) do
+      {:ok, key, cast}
+    else
+      _no_id -> :error
+    end
+  end
+
+  # A site user's change or removal by id that would ask first, of a record that is certainly not
+  # on its site: no record of that id there (one read, with the system's reach, only on this path),
+  # or an id that is no id. The action would refuse it whoever approved it, so nobody is asked.
+  defp on_own_site(caller, tool, args) do
+    with false <- Caller.master?(caller),
+         %{type: type} when type in [:update, :destroy] <-
+           Info.action(tool.resource, tool.action),
+         attribute when not is_nil(attribute) <-
+           Info.multitenancy_attribute(tool.resource),
+         id when is_binary(id) <- args["id"] do
+      own_record(caller, tool.resource, attribute, id)
+    else
+      _not_by_id -> :ok
+    end
+  end
+
+  defp own_record(caller, resource, attribute, id) do
+    case record_id(resource, id) do
+      {:ok, key, cast} ->
+        resource
+        |> Ash.Query.do_filter([{key, cast}, {attribute, caller.site_id}])
+        |> Ash.exists?(tenant: caller.site_id, authorize?: false)
+        |> own_or_refused(Error.not_there())
+
+      :error ->
+        {:refused, {:check, Error.no_id("id")}}
+    end
+  end
+
+  defp own_or_refused(true, _sentence), do: :ok
+  defp own_or_refused(false, sentence), do: {:refused, {:check, sentence}}
 
   defp not_there,
     do:
@@ -786,7 +839,7 @@ defmodule MishkaAutomation.Hub.Call do
       context: %{shared: shared(caller, approved?)}
     }
 
-    action = Ash.Resource.Info.action(tool.resource, tool.action)
+    action = Info.action(tool.resource, tool.action)
 
     tool
     |> Tool.ash_tool(args["fields"])

@@ -577,4 +577,25 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       end
     end
   end
+
+  describe "a change by id of another site's record" do
+    test "is refused at once with no card, and one of the site's own still asks first", ctx do
+      theirs =
+        workflow!(ctx.theirs, trigger_draft(%{"type" => "manual"}), ctx.stranger, ctx.other)
+
+      hub = hub(ctx.admin, ctx.site)
+
+      assert {:refused, {:check, sentence}} =
+               call_tool(hub, "automation:workflow:archive", %{"id" => theirs.id})
+
+      assert sentence =~ "No record of this id is here"
+      assert Ash.read!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false) == []
+
+      assert Ash.get!(Workflow, theirs.id, tenant: ctx.other.id, authorize?: false).archived_at ==
+               nil
+
+      assert {:asked, %{status: "waiting"}} =
+               call_tool(hub, "automation:workflow:archive", %{"id" => ctx.runnable.id})
+    end
+  end
 end

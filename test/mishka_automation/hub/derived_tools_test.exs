@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
 
   import ExUnit.CaptureLog
 
-  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Rules, Tool}
+  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Error, Rules, Tool}
   alias MishkaAutomation.Hub.Strict.Refused
   alias MishkaAutomation.{HubCall, HubDoor}
   alias MishkaAutomation.Settings.StandIns
@@ -266,6 +266,40 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       |> assert_allowed()
 
       assert stored(ctx.theirs.id).title == "By id"
+    end
+
+    test "an id that is no id answers a master who names a site as it answers a site admin",
+         ctx do
+      args = %{"id" => "not-a-uuid", "input" => %{"title" => "Nowhere"}}
+      admin = ctx.admin |> hub(ctx.site) |> call_tool(@update, args)
+      master = ctx.master |> hub(ctx.site) |> call_tool(@update, on_site(args, ctx.site))
+
+      assert %{
+               "class" => "invalid",
+               "errors" => [%{"code" => "invalid_input", "fields" => ["id"], "message" => said}]
+             } = Error.of(master)
+
+      assert said =~ "is not an id of this tool's records"
+      assert Error.of(master) == Error.of(admin)
+    end
+
+    test "a site admin's change by id that would ask first is refused at once when the record is not on its site, and asks when it is",
+         ctx do
+      hub = hub(ctx.admin, ctx.site)
+      final = %{"input" => %{"status" => "final"}}
+
+      for id <- [ctx.theirs.id, Ecto.UUID.generate(), "not-a-uuid"] do
+        assert {:refused, {:check, sentence}} = call_tool(hub, @update, Map.put(final, "id", id))
+        assert sentence =~ "id", id
+      end
+
+      assert Ash.read!(MishkaAutomation.Wait, authorize?: false, tenant: ctx.site.id) == []
+      assert stored(ctx.theirs.id).status == "draft"
+
+      assert {:asked, %{status: "waiting"}} =
+               call_tool(hub, @update, Map.put(final, "id", ctx.mine.id))
+
+      assert {:ok, _preview} = Call.dry_run(hub, @update, Map.put(final, "id", ctx.mine.id))
     end
 
     test "a master's tenant action acts in the call's site; a twin and a site user's actor stay as they are",

@@ -64,6 +64,14 @@ defmodule MishkaAutomation.Hub.Error do
   @typedoc "The error table."
   @type t :: %{required(String.t()) => String.t() | [entry()]}
 
+  @doc "The sentence of a record the action did not find: none of this id is here for the caller."
+  @spec not_there() :: String.t()
+  def not_there, do: said(@not_there)
+
+  @doc "The sentence of an id that is no id of the tool's records, sent as `field`."
+  @spec no_id(String.t()) :: String.t()
+  def no_id(field), do: plain("default", @no_id, field: field)
+
   @doc "The error table of a door answer that did not run, see the moduledoc."
   @spec of({:refused, term()} | {:failed, String.t() | map()}) :: t()
   def of({:failed, %{"class" => class, "errors" => errors} = table})
@@ -141,7 +149,7 @@ defmodule MishkaAutomation.Hub.Error do
       line |> code(:none) |> unfielded(line)
     else
       [_line, field] ->
-        entry("invalid_input", plain("default", @no_id, field: field), [field])
+        entry("invalid_input", no_id(field), [field])
 
       [_line, field, message] ->
         message
@@ -151,12 +159,12 @@ defmodule MishkaAutomation.Hub.Error do
   end
 
   defp fielded("not_found", field, _message),
-    do: entry("not_found", said(@not_there), [field])
+    do: entry("not_found", not_there(), [field])
 
   defp fielded(code, field, message),
     do: entry(code, sentence(said_field(field) <> " " <> message), [field])
 
-  defp unfielded("not_found", _line), do: entry("not_found", said(@not_there))
+  defp unfielded("not_found", _line), do: entry("not_found", not_there())
   defp unfielded(code, line), do: entry(code, sentence(line))
 
   # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it,

@@ -232,7 +232,8 @@ defmodule MishkaAutomation.Hub.CallTest do
       assert {:invalid, _no_id} =
                Call.dry_run(caller(ctx), "hub_test:project:update", %{"input" => %{"name" => "x"}})
 
-      assert {:invalid, _missing} =
+      # It asks first, so a record that is not on the caller's site is refused before anything.
+      assert {:refused, {:check, _not_there}} =
                Call.dry_run(caller(ctx), "hub_test:project:update", %{
                  "id" => Ash.UUID.generate(),
                  "input" => %{"name" => "x"}
