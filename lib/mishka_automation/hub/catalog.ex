@@ -355,7 +355,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     |> Enum.flat_map(fn tool ->
       tool
       |> build(Map.get(by_name, tool.name, %{}))
-      |> Enum.map(&{%{tool | rule: &1.rule, rule_when: &1.rule_when}, &1})
+      |> Enum.map(&{%{tool | rule: &1.rule, rule_when: &1.rule_when, default: &1.default}, &1})
     end)
     |> Enum.uniq_by(&elem(&1, 1).name)
     |> Enum.sort_by(&elem(&1, 1).name)
@@ -735,7 +735,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp callable?(_resource, _action), do: false
 
   defp build(tool, facts) do
-    with {:ok, built} <- tool |> Tool.fields() |> Map.merge(facts) |> Tool.builder(),
+    with {:ok, built} <-
+           tool |> Tool.fields() |> Map.merge(facts) |> said_when() |> Tool.builder(),
          :ok <- Tool.open_problem(built) do
       [%{built | words: words_of(built)}]
     else
@@ -746,6 +747,15 @@ defmodule MishkaAutomation.Hub.Catalog do
         drop(tool.name, reason, "it may not be open to anyone (#{inspect(reason)})")
     end
   end
+
+  # A rule that asks about some input says when the action asks (ADR 0030 point 3): the class's
+  # own Ask first yields to it, so a call it does not match runs as the site sets the tool, and
+  # one it matches still asks, whatever the site chose.
+  defp said_when(%{rule: :ask, rule_when: %{} = wanted, default: :ask} = fields)
+       when map_size(wanted) > 0,
+       do: %{fields | default: :alone}
+
+  defp said_when(fields), do: fields
 
   defp drop(name, reason, why) do
     Logger.warning("[MishkaAutomation.Hub] the tool #{inspect(name)} was dropped: #{why}")

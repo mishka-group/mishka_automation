@@ -433,6 +433,28 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
   end
 
   describe "a start by its input" do
+    test "with no choice of the site, a sandbox run runs alone and a run for real asks first, a master's twin too",
+         ctx do
+      for {user, args} <- [{ctx.admin, %{}}, {ctx.master, %{"site" => ctx.site.id}}] do
+        hub = hub(user, ctx.site)
+        input = %{"workflow_id" => ctx.runnable.id}
+
+        assert {:ok, _run} =
+                 call_tool(
+                   hub,
+                   "automation:run:start",
+                   Map.put(args, "input", Map.put(input, "sandbox", true))
+                 )
+
+        for real <- [input, Map.put(input, "sandbox", false)],
+            do:
+              assert(
+                {:asked, %{call: _call}} =
+                  call_tool(hub, "automation:run:start", Map.put(args, "input", real))
+              )
+      end
+    end
+
     test "with the Library set to run alone, a run for real still asks first, sent or left out; a sandbox run runs alone",
          ctx do
       {:ok, _set} =

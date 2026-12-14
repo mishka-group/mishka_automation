@@ -89,3 +89,18 @@ guarded_struct's `__derive_ops__`.
   code matches is `invalid_attribute` with its field, or `failed` with no field (TODO line).
 - The door's own argument checks (an unknown argument, a `fields` name, the site check) answer
   `invalid_input` with no `fields` (TODO line).
+
+## Amendment, 2026-12-14: a rule about input says when the action asks
+
+Point 3 promised that a sandbox `Run :start` runs alone, but its class is a permanent change (no
+undo), whose default is Ask first, and a rule may only make that stricter: every start asked.
+
+1. **The class yields to the rule about input.** A tool whose extension declares an Ask first
+   rule with `when` (`rule_when`) has the default "runs alone" instead of the class's Ask first
+   (`MishkaAutomation.Hub.Catalog`): the extension has said for which input the action asks. A
+   call the rule matches still asks, whatever the site chose; one it does not match runs as the
+   site sets the tool. So a sandbox start runs alone and a real one asks, for a site admin and a
+   master's twin.
+2. **Only the default.** A site's own choice (Asks first, Never) still holds over it, a `:person`
+   or `:never` rule with `when` changes nothing of the default, and a tool with no rule about
+   input keeps its class's default.
