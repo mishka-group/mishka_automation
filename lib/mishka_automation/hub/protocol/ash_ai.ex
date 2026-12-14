@@ -11,7 +11,10 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   `shared.hub`, so each door action knows whom it serves. Each fixed tool's arguments are checked
   before it runs (`MishkaAutomation.Hub.DoorInput.arranged/3`, Ash AI's
   `tool_argument_transformer`): a key beside `"input"`, a key the tool does not take or a wrong
-  value is refused with one sentence. A full group
+  value is refused with one sentence. Ash AI answers a tool error as text alone, so before the
+  answer is sent (`Plug.Conn.register_before_send/2`) each tool error whose text is the door's
+  error table (`MishkaAutomation.Hub.Error`) gets that table as its `structuredContent` too, as
+  ADR 0030 point 6 says. A full group
   (`MishkaAutomation.Hub.Protocol.Full`) is answered here too, with its own instructions.
   """
 
@@ -39,6 +42,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
     session = conn |> Plug.Conn.get_req_header("mcp-session-id") |> List.first()
 
     conn
+    |> Plug.Conn.register_before_send(&tabled/1)
     |> Ash.PlugHelpers.set_actor(caller.user)
     |> Ash.PlugHelpers.set_tenant(caller.site_id)
     |> Ash.PlugHelpers.set_context(context)
@@ -51,6 +55,36 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
       instructions: instructions(group)
     )
   end
+
+  # Only a body that holds a tool error is read again; any other is sent as Ash AI wrote it.
+  defp tabled(%Plug.Conn{resp_body: body} = conn) when is_binary(body) do
+    with true <- String.contains?(body, ~s("isError":true)),
+         {:ok, answer} <- JSON.decode(body) do
+      %{conn | resp_body: answer |> structured() |> JSON.encode!()}
+    else
+      _no_tool_error -> conn
+    end
+  end
+
+  defp tabled(conn), do: conn
+
+  defp structured(answers) when is_list(answers), do: Enum.map(answers, &structured/1)
+
+  defp structured(
+         %{"result" => %{"isError" => true, "content" => [%{"text" => text} | _]} = result} =
+           answer
+       )
+       when not is_map_key(result, "structuredContent") do
+    case JSON.decode(text) do
+      {:ok, %{"class" => _class, "errors" => _errors} = table} ->
+        %{answer | "result" => Map.put(result, "structuredContent", table)}
+
+      _not_a_table ->
+        answer
+    end
+  end
+
+  defp structured(answer), do: answer
 
   # Sent to the agent as it is: no page's isolate marks.
   defp instructions(%{mode: :full}),

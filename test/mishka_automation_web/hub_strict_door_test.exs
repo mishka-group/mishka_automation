@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   tool's argument beside `input`, a key beside a tool's `input` and a body too big are refused
   with one sentence, logged once, and nothing runs; a stranger with no key is still a 401, before
   the body is read. Every refusal of a tool's input is a tool error (`isError: true`, its text
-  the error table of `MishkaAutomation.Hub.Error`, class `invalid`, one sentence an error) and
+  and its `structuredContent` the error table of `MishkaAutomation.Hub.Error`, class `invalid`,
+  one sentence an error) and
   one `refused` row that keeps the sentence, counted against the
   key's calls a minute; a refusal of the message itself (`400`, `413`) leaves no row (ADR 0025).
   """
@@ -95,10 +96,14 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
   defp calls(ctx), do: Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
 
-  # A refusal is a tool error whose text is the error table: class invalid, one sentence each.
+  # A refusal is a tool error whose text is the error table, the same table as its structured
+  # content (ADR 0030 point 6): class invalid, one sentence each.
   defp refused_table(conn) do
-    assert %{"isError" => true, "content" => [%{"type" => "text", "text" => text}]} = result(conn)
+    assert %{"isError" => true, "content" => [%{"type" => "text", "text" => text}]} =
+             result = result(conn)
+
     assert %{"class" => "invalid", "errors" => [_ | _]} = table = JSON.decode!(text)
+    assert result["structuredContent"] == table
     table
   end
 
