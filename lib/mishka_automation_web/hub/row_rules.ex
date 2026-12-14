@@ -13,7 +13,9 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
 
   For the hub's manage area on a made MCP or a live key: **Add a rule** (`hub_row_rule_new`, the
   page opens `MishkaAutomationWeb.Hub.RuleWindow` for the row) and **Take away** on a row of its
-  own (`hub_row_rule_ask_remove`, the page asks why). A built-in MCP is read only: its rules come
+  own (`hub_row_rule_ask_remove`, the page asks why and says the rule is removed for good: a
+  row's rules are still a list on the row, with no Taken away tab and no Edit until they move to
+  `MishkaAutomation.HubRule`, TODO #193). A built-in MCP is read only: its rules come
   with the site (`MishkaAutomation.Hub.Group`). Adding never loosens; taking away asks why, kept
   on the row's announcement (a key's `scope_why`). After either, the page reads the table again.
 
@@ -189,10 +191,10 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
       title: gettext("Take this rule away?"),
       body:
         gettext(
-          "Agents on it get more freedom with what it covers, from their next call. Why is kept with the change."
+          "It is removed for good: the rules of one MCP or one key have no Taken away list yet, so to bring it back, add it again. Agents on it get more freedom with what it covers, from their next call. Why is kept with the change."
         ),
       tone: :danger,
-      confirm_label: gettext("Take it away"),
+      confirm_label: gettext("Remove it for good"),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("It may start runs again"),
