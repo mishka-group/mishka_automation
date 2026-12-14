@@ -794,6 +794,22 @@ A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`):
 it is made or rotated, kept only as its digest and its first 12 letters.
 _Avoid_: API key (the admin API has none), password, token
 
+**Agent in the builder**:
+An agent changing a workflow's draft in the builder a person has open (#204, ADR 0031): only while
+a person has turned agents on in the workflow's Assistant tab, through the builder's own session,
+so everyone with it open sees the change land as one undo step whose History row names the agent.
+Its tools are `workflows.read_graph`, `workflows.apply` (workflow ops, each checked by the canvas
+form a person uses, with a dry run), `workflows.undo`, `workflows.check` and `workflows.draft` (a
+whole draft over the `stamp` it read). It never raises a level or a limit, and never publishes.
+_Avoid_: AI editing, copilot
+
+**Workflow op**:
+One change `workflows.apply` takes (`MishkaAutomation.Builder.AgentOp`): `add_step`,
+`set_up_step`, `rename_step`, `move_step`, `remove_step`, `add_group`, `set_up_group`,
+`rename_group`, `remove_group`, `add_pipe`, `set_up_pipe`, `remove_pipe`, `set_trigger`,
+`set_inputs`. It names steps, groups and pipes by their ids and becomes the builder's graph ops.
+_Avoid_: graph op (that is the builder's own, `MishkaCmsBuilder.Graph.Op`), command
+
 **Agent sign-in**:
 A hub client of kind `agent`, made when a person signs an agent in through the browser with OAuth
 (`MishkaAutomation.Hub.OAuth`, #175): one site, one tool group (the scope `mcp:<group>`), the
