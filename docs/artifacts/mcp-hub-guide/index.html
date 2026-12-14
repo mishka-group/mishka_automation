@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>The MCP hub, a first day, step by step</title>
-<meta name="claude:search" content="An illustrated, step by step guide to the MCP hub of a Mishka CMS site, told as one admin's first day. It walks through every section of the hub page with screenshots: MCP cards, connecting an agent, keys, rules, decision cards, made MCPs, clients, servers, the documents open to agents, the Library and the builders' Assistant tab. A how-to manual with a sticky table of contents.">
+<meta name="claude:search" content="An illustrated, step by step guide to the MCP hub of a Mishka CMS site, told as one admin's first day. It walks through every section of the hub page with screenshots: MCP cards, connecting an agent, keys, rules, decision cards, made MCPs, clients, servers, the documents open to agents, the Library and the builders' Assistant tab, with its Connect an agent dialog, the cards waiting for you and the agent activity line, and the Decisions page's answer flow. A how-to manual with a sticky table of contents.">
 <style>
   :root {
     --bg: #fbfaf7;
@@ -121,7 +121,11 @@ SPDX-License-Identifier: Apache-2.0
         <li><a href="#rules-edit">Edit, take away, restore</a></li>
       </ul>
     </li>
-    <li><a href="#asks">8. An agent asks first</a></li>
+    <li><a href="#asks">8. An agent asks first</a>
+      <ul>
+        <li><a href="#asks-next">After you answer</a></li>
+      </ul>
+    </li>
     <li><a href="#made">9. Make an MCP of your own</a>
       <ul>
         <li><a href="#made-new">New MCP</a></li>
@@ -134,7 +138,13 @@ SPDX-License-Identifier: Apache-2.0
     <li><a href="#open-to-agents">12. Open to agents</a></li>
     <li><a href="#calls">13. Calls, activity and live updates</a></li>
     <li><a href="#library">14. The Library page</a></li>
-    <li><a href="#builders">15. The builders' Assistant tab</a></li>
+    <li><a href="#builders">15. The builders' Assistant tab</a>
+      <ul>
+        <li><a href="#builders-connect">Connect an agent, step by step</a></li>
+        <li><a href="#builders-cards">Waiting for you</a></li>
+        <li><a href="#builders-activity">Who is working here</a></li>
+      </ul>
+    </li>
     <li><a href="#lua">16. Lua and code mode</a></li>
     <li><a href="#master">17. A master and a site admin</a></li>
     <li><a href="#phone">18. On a phone</a></li>
@@ -146,7 +156,7 @@ SPDX-License-Identifier: Apache-2.0
 <main>
 <h1>The MCP hub, a first day, step by step</h1>
 <p class="lead">This guide follows one person through the MCP hub on her first day, then shows the other situations you will meet. Each step says what you want, where you click, what you see and what it means. Each screenshot comes from the running app, and each label and message comes from the app or from the source in <code>lib/</code>.</p>
-<p class="meta">Taken on 2026-12-14 from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window. The first-day story is the site admin of the site "local-store". The default lists in section 6 and the master's pictures in section 17 say which site they come from. The numbers in the pictures (tool counts, calls today) are the dev site's on that day and change as it is used. The people and names in the story (a support lead, the "Guide demo support desk" MCP) are made up for this guide, and every test item made for it was removed afterwards.</p>
+<p class="meta">Taken on 2026-12-14 from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window. The first-day story is the site admin of the site "local-store". The default lists in section 6 and the master's pictures in section 17 say which site they come from. The numbers in the pictures (tool counts, calls today) are the dev site's on that day and change as it is used. The people and names in the story (a support lead, the "Guide demo support desk" MCP) are made up for this guide, and every test item made for it was removed afterwards, except the workflow "Guide test: restock check" and the page draft of "MCP live demo" that the dev site keeps. The keys made for the pictures were revoked.</p>
 
 <div class="step-card">
 <h4>The story</h4>
@@ -272,6 +282,7 @@ SPDX-License-Identifier: Apache-2.0
 <h4>You do</h4>
 <p>On the address card, "Works with" has a chip for each agent: <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>OpenCode</strong>, <strong>Cursor</strong> and <strong>Any client</strong>. Press yours. Two choices sit on the right of the box: <strong>Sign in with the browser</strong> and <strong>With a key</strong>.</p>
 </div>
+<p class="meta">In an editor you can do the same without leaving it: the page builder's "Connect an agent" dialog walks the four steps, and can make the key for you (section 15).</p>
 <h3>Way one: sign in with the browser</h3>
 <p>No key is stored. The agent opens your browser, you sign in to this site, and the agent acts as you. For Claude Code the box shows two commands, each with a <strong>Copy</strong> button:</p>
 <pre><code>claude mcp add --transport http mishka-all http://localhost:4030/mcp/all
@@ -314,7 +325,7 @@ claude mcp login mishka-all</code></pre>
 <h4>You want</h4>
 <p>A key for a script that reads your blog. You want it to read only, and to stop working after a while.</p>
 <h4>You do</h4>
-<p>Press <strong>New access key</strong> at the top of the hub. You can also press <strong>New key</strong> on an MCP's own page (section 9), which fills the MCP in for you.</p>
+<p>Press <strong>New access key</strong> at the top of the hub. You can also press <strong>New key</strong> on an MCP's own page (section 9), which fills the MCP in for you. A key for an agent that works in an editor can also be made in that editor, in the "Connect an agent" dialog (section 15). It is the same kind of key: shown once, listed on Clients, and revoked on its client page.</p>
 </div>
 <figure>
   <img src="images/60-hub-new-key-form.webp" loading="lazy" alt="The New access key form on the hub page.">
@@ -530,6 +541,49 @@ claude mcp login mishka-all</code></pre>
 </figure>
 <div class="note">The button's wording comes from the card used by workflow runs. For an agent's call there is no run to stop; the call alone is refused.</div>
 <p>Two more refusals you may see in the log: "a person said no" (this rejection) and "not a tool it may use" (the agent named a tool that is not offered to it). The second one answers <code>not_found</code>: "No tool of this name is open to you here...".</p>
+
+<h3 id="asks-next">After you answer</h3>
+<p>The page shows your answer before it moves on, so a press is never taken for a failure. This is the same for Approve and Reject.</p>
+<ol>
+  <li><strong>The answered card turns colour.</strong> In the list it turns green for Approved or rose for Rejected, with a check and the word. The card's side says the same: "Approved. The run goes on." or "Rejected. The run was stopped and the reason was kept." A toast says it too, with "Follow the run".</li>
+  <li><strong>It folds away.</strong> After less than a second the card fades and folds out of the list. The counts at the top change by one.</li>
+  <li><strong>The next card opens.</strong> It opens under a label, "Next waiting card &middot; n of total", so it is plain that this is another card. The page picks a card of the same workflow first, then one of the same site, then any.</li>
+</ol>
+<figure>
+  <img src="images/270-decisions-before.webp" loading="lazy" alt="Decisions: a waiting card open, its row marked in the list.">
+  <figcaption>Before: the card of a test workflow is open and its row is marked in the list.</figcaption>
+</figure>
+<figure>
+  <img src="images/271-decisions-answered-green.webp" loading="lazy" alt="The answered card is green in the list and its side says Approved.">
+  <figcaption>Approved: the row is green with a check, and the side says "Approved. The run goes on."</figcaption>
+</figure>
+<figure>
+  <img src="images/272-decisions-next-card.webp" loading="lazy" alt="The next waiting card is open under the label Next waiting card, 40 of 40.">
+  <figcaption>Then the next card opens under "Next waiting card &middot; 40 of 40".</figcaption>
+</figure>
+<p>A reject works the same way. Press <strong>Reject with a reason</strong>, pick a reason, write your words (they are required) and press <strong>Reject and stop the run</strong>. The row turns rose.</p>
+<figure>
+  <img src="images/273-decisions-reject-dialog.webp" loading="lazy" alt="The Reject this card dialog with a reason, the words and the lesson switch.">
+  <figcaption>The dialog: a reason, "In your words", and "Keep this as a lesson" (here switched off).</figcaption>
+</figure>
+<figure>
+  <img src="images/274-decisions-answered-rose.webp" loading="lazy" alt="The rejected card is rose in the list and its side says Rejected.">
+  <figcaption>Rejected: the row is rose, and the side says "Rejected. The run was stopped and the reason was kept."</figcaption>
+</figure>
+<p>If the answer fails, the page stays on the card and a toast tells you why. If someone else answers a card you have open, you see the same colour and it goes the same way. With "reduce motion" on in your system, the colour shows and the page moves on with no movement.</p>
+<h4>A master and the filters</h4>
+<p>A master sees two filters above the list, <strong>Site</strong> and <strong>Workflow</strong>, and each row names its site. When a master answers on All sites, the label of the next card also names its title and its site. If that card belongs to <em>another site</em> than the one just answered, a small chip says <span class="pill">Another site</span>, so you do not answer a card of a shop you did not mean.</p>
+<figure>
+  <img src="images/275-decisions-master-filters.webp" loading="lazy" alt="A master on Decisions with the Site and Workflow filters.">
+  <figcaption>A master: the Workflow filter is set to one workflow, and each row names its site (local-store).</figcaption>
+</figure>
+<h4>When nothing is left</h4>
+<p>With no card left, the side says <strong>Nothing waiting</strong>: "That was the last card. A new one shows here the moment a run asks." Two buttons follow: <strong>See every card</strong> and <strong>See what was answered</strong>. A new card appears here by itself.</p>
+<figure>
+  <img src="images/276-decisions-nothing-waiting.webp" loading="lazy" alt="The end state: Nothing waiting, with See every card and See what was answered.">
+  <figcaption>The end state, after the last card of the filtered workflow was answered.</figcaption>
+</figure>
+<div class="note">Below 900 pixels the page works like a mail app: the list first, a card on its own view, and a bar at the bottom with the answers and "Look at the next one first", which opens the next card and leaves this one waiting.</div>
 
 <!-- 9 -->
 <h2 id="made">9. Make an MCP of your own</h2>
@@ -882,8 +936,8 @@ claude mcp login mishka-all</code></pre>
 <ol>
   <li><strong>Turn agents on for this document.</strong> Press the switch. The switch is per document, and it adds the document's row to the hub's Open to agents list (section 12) at once.</li>
   <li><strong>Open the details.</strong> Press the banner's row (or its chevron). Below it you see what the switch means, who turned it on and when ("Turned on by &hellip;, 35s ago."), <strong>Connected now</strong>, and <strong>Connect an agent</strong>. Press the row again, or <strong>Close</strong>, to fold it.</li>
-  <li><strong>Connect an agent.</strong> Under Connect an agent, "Pick your agent and copy its setup.": the agent chips and Copy buttons, with this editor's MCP address: <code>/mcp/dev</code> for the workflow builder, <code>/mcp/content</code> for the page builder.</li>
-  <li><strong>Connected now.</strong> The list shows each agent working on this document, with its key's name and the person it acts as, or "No agent is working on this now." An avatar of the agent also appears in the top bar.</li>
+  <li><strong>Connect an agent.</strong> This is a fold inside the details, "A guided setup, about two minutes." It has a <strong>Start</strong> button for the step by step dialog (below), and under it the quick setup: the agent chips and Copy buttons, with this editor's MCP address: <code>/mcp/dev</code> for the workflow builder, <code>/mcp/content</code> for the page builder.</li>
+  <li><strong>Connected now.</strong> The list shows each agent working on this document as "&lt;key name&gt;, as &lt;person&gt;", or "No agent is working on this now." An avatar of the agent also appears in the top bar.</li>
 </ol>
 <figure>
   <img src="images/131-assistant-on.webp" loading="lazy" alt="Agents on for this workflow: &quot;On: agents may work on this&quot;.">
@@ -904,7 +958,7 @@ claude mcp login mishka-all</code></pre>
   <img src="images/140-agent-edit-card.webp" loading="lazy" alt="The card for the edit: &quot;An agent asks to use workflows.apply&quot;.">
   <figcaption>The card for the edit: "An agent asks to use workflows.apply".</figcaption>
 </figure>
-<p>Approve it. The group appears in the open builder at once, for everyone who has it open. In <strong>History</strong> the entry carries the agent's key and says it acted as you.</p>
+<p>Approve it. The group appears in the open builder at once, for everyone who has it open. In <strong>History</strong> the entry reads "&lt;agent&gt;, as &lt;person&gt;": the agent's key name and the person it acted as, here you.</p>
 <figure>
   <img src="images/141-builder-agent-change.webp" loading="lazy" alt="The group landed in the open editor.">
   <figcaption>The group landed in the open editor.</figcaption>
@@ -929,6 +983,128 @@ claude mcp login mishka-all</code></pre>
   <figcaption>Agents on and the banner opened: the agent chips and the command for <code>mishka-content</code>.</figcaption>
 </figure>
 <div class="note">Below the banner the tab also shows "No assistant is connected". That is the place of an AI assistant built into the editor, which does not exist yet (issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>). It is not about the agents of this section.</div>
+
+<h3 id="builders-connect">Connect an agent, step by step</h3>
+<p>The page builder, and the editors of layouts, error pages and components, have a dialog that does the whole setup without leaving the editor. The workflow builder keeps the shorter block described above. Nothing in the dialog needs the hub page: it can even make the key.</p>
+<div class="step-card">
+<h4>You want</h4>
+<p>To connect Claude Code to the page you are editing, in about two minutes.</p>
+<h4>You do</h4>
+<p>Open the page in the page builder. In the right rail press <strong>Assistant</strong>, press the <strong>Agents</strong> banner to open its details, press the <strong>Connect an agent</strong> fold, and press <strong>Start</strong>.</p>
+</div>
+<figure>
+  <img src="images/250-connect-accordion.webp" loading="lazy" alt="The Assistant tab with the Connect an agent fold open: Set it up step by step, Start, and the quick setup under it.">
+  <figcaption>The fold is open: "Set it up step by step", the Start button, and the quick setup under it.</figcaption>
+</figure>
+<p>The dialog also opens by itself, once, the first time you turn agents on from the banner, when none of your agents is on the document yet. It then starts on step 2, because step 1 is the switch you just pressed. You can close it with the close button, with <kbd>Esc</kbd> or with <strong>Done</strong>, and open it again with Start.</p>
+<p>At the top, four bars show where you are. A finished step shows a check, and you can press a bar to go back to it.</p>
+<h4>Step 1: turn on</h4>
+<p>The switch "Let agents work on this" is the same as the banner's. Under it three short facts: "Drafts only", "Undo any step" and "Off any time". The site's tips are here too: a yellow one reads "This site asks first for every tool: approve each change here or on Decisions." Press <strong>Next: your agent</strong>.</p>
+<figure>
+  <img src="images/251-connect-step1-turn-on.webp" loading="lazy" alt="Step 1 of the dialog: the switch and three facts.">
+  <figcaption>Step 1: the switch, the three facts, and the site's tip.</figcaption>
+</figure>
+<h4>Step 2: pick your agent</h4>
+<p>"Which agent do you use?" Press one tile: Claude Code, Codex, OpenCode, Cursor or Any client. A box says which MCP it connects to and its address, for example "It connects to the Content MCP" and <code>/mcp/content</code>, and a tip says "Your agent acts as you: it may change only what you may change here."</p>
+<figure>
+  <img src="images/252-connect-step2-agent.webp" loading="lazy" alt="Step 2 of the dialog: five agent tiles and the address of the Content MCP.">
+  <figcaption>Step 2: the agent tiles, and the MCP they connect to.</figcaption>
+</figure>
+<h4>Step 3: sign in</h4>
+<p>There are two ways, as in section 4.</p>
+<ul>
+  <li><strong>Sign in through the browser</strong> (marked Recommended). "Claude Code opens this site in your browser and you approve it once. No key to copy or keep."</li>
+  <li><strong>Make a key here.</strong> "A key for you on the Content MCP, shown once. For a script, CI, or an agent with no browser."</li>
+</ul>
+<figure>
+  <img src="images/253-connect-step3-browser.webp" loading="lazy" alt="Step 3 of the dialog with Sign in through the browser chosen.">
+  <figcaption>Step 3, with the browser sign-in chosen.</figcaption>
+</figure>
+<p>Choose the key and press <strong>Make the key</strong>. The key shows once, in a dark box with a Copy button, under its name (it starts with the agent's name), whether it may change things, and when it ends. Two tips come with it: "Shown once. Keep it where your agent keeps secrets, never in a repository." and "Your key acts as you." The key is made on the Content MCP for you, as in section 5.</p>
+<figure>
+  <img src="images/254-connect-step3-key.webp" loading="lazy" alt="Step 3 with a key made: the key box, its name, what it may do, when it ends, and two tips.">
+  <figcaption>A key made in the dialog. The letters of the key are blurred in this picture; the real dialog shows all of it, once.</figcaption>
+</figure>
+<div class="note">Close the dialog without copying the key and it is gone. Revoke it on Clients (section 5) and make a new one.</div>
+<h4>Step 4: copy the setup and test it</h4>
+<p>The dialog shows what to paste for the agent you chose: for Claude Code, a command for a terminal, and the same as a <code>.mcp.json</code> file for the project. With a key made, the key is already in them. With the browser sign-in the lines have no key, and the dialog says so: "No key was made yet, so these lines sign in through the browser." Each block has a Copy button.</p>
+<figure>
+  <img src="images/255-connect-step4-copy.webp" loading="lazy" alt="Step 4 of the dialog: the command and the .mcp.json file to copy, and the Test the connection button.">
+  <figcaption>Step 4: what to copy, and the test. The key in both blocks is blurred here.</figcaption>
+</figure>
+<p>Paste it into your agent, then press <strong>Test the connection</strong>. The dialog waits for the agent's first call: "Waiting for Claude Code's first call. This turns green by itself when it calls. Nothing is asked again." A line shows what to say to the agent, "Read the document open in my editor and tell me its parts." Press <strong>Stop</strong> to stop waiting.</p>
+<figure>
+  <img src="images/256-connect-step4-waiting.webp" loading="lazy" alt="Step 4 waiting for the first call, with the sentence to ask the agent.">
+  <figcaption>Waiting for the first call.</figcaption>
+</figure>
+<p>When the agent calls, the box turns green: "Connected: Claude Code. Its first call reached the hub." The sub line can also say "It signed in. Its changes show here as they land." or "It is working on this document now." Press <strong>Done</strong>.</p>
+<figure>
+  <img src="images/257-connect-step4-connected.webp" loading="lazy" alt="Step 4 connected: the green box reads Connected: Claude Code.">
+  <figcaption>Connected.</figcaption>
+</figure>
+<p>If no MCP hub is installed on the site, the dialog says "No MCP hub on this site" and has a Close button only.</p>
+<h4>On a phone</h4>
+<p>At 640 pixels wide and less the dialog is a full-screen sheet, with the steps, the buttons and the bar at the bottom made for a thumb. To reach it, scroll the tabs at the top to <strong>Assistant</strong>, open the banner and the fold as above.</p>
+<figure class="phone">
+  <img src="images/258-connect-phone-turn-on.webp" loading="lazy" alt="The dialog as a full-screen sheet on a phone, step 1.">
+  <figcaption>Phone: step 1 as a full-screen sheet.</figcaption>
+</figure>
+<figure class="phone">
+  <img src="images/259-connect-phone-sign-in.webp" loading="lazy" alt="The dialog on a phone, step 3, the two ways to sign in.">
+  <figcaption>Phone: step 3.</figcaption>
+</figure>
+
+<h3 id="builders-cards">Waiting for you</h3>
+<p>When an agent asks to use a tool on the open document, its card shows at the top of the Assistant tab, under "Waiting for you" and a count. You answer it there, without going to Decisions. It is the same card, and it leaves Decisions when you answer. You see only the cards you may answer.</p>
+<p>A card names the agent (by its key's name), says "An agent asks to use builder:document:read", shows what it wants (here the document's id and kind), and has two buttons, <strong>Approve</strong> and <strong>Reject</strong>. Under them: "Approved, it runs once, the next time the agent asks."</p>
+<figure>
+  <img src="images/260-agent-cards-two.webp" loading="lazy" alt="Two cards in the Waiting for you list, from two agents.">
+  <figcaption>Two agents asked, so two cards wait.</figcaption>
+</figure>
+<h4>Approve</h4>
+<p>Press <strong>Approve</strong>. A green line says "Approved. It runs once, the next time the agent asks." The count drops by one.</p>
+<figure>
+  <img src="images/261-agent-card-approved.webp" loading="lazy" alt="The green line after Approve.">
+  <figcaption>After Approve.</figcaption>
+</figure>
+<h4>Reject, with a reason and a note</h4>
+<p>Press <strong>Reject</strong>. "Why not?" offers four reasons: It is wrong, Not now, It should not do this and Something else. Write a few words in the box, "Why, in a few words. The agent reads it." The note is required: <strong>Reject</strong> stays off until you write one. <strong>Cancel</strong> closes the form.</p>
+<figure>
+  <img src="images/262-agent-card-reject-empty.webp" loading="lazy" alt="The reject form with a reason picked and the note empty: the Reject button is off.">
+  <figcaption>No note yet, so Reject is off.</figcaption>
+</figure>
+<figure>
+  <img src="images/263-agent-card-reject-note.webp" loading="lazy" alt="The reject form with the note written: the Reject button is on.">
+  <figcaption>The note is written, so Reject is on.</figcaption>
+</figure>
+<p>Press <strong>Reject</strong>. The line reads "Rejected. The agent is told why." The agent's next <code>decision_status</code> gets your words with the refusal (section 8).</p>
+<figure>
+  <img src="images/264-agent-card-rejected.webp" loading="lazy" alt="The line after Reject: Rejected. The agent is told why.">
+  <figcaption>After Reject.</figcaption>
+</figure>
+
+<h3 id="builders-activity">Who is working here</h3>
+<p>Under the Agents banner is a short line for each agent on the document, so you see at a glance who is here and what it did last. Each row has:</p>
+<ul>
+  <li>the agent's name (its key's name) and a small chip with the MCP it came through, for example <span class="pill">content</span>;</li>
+  <li>its last change, as the agent labelled it ("Add a note under the hero"), or "Reading the document" when it has only read so far;</li>
+  <li>how long ago, in words ("now", "1m ago").</li>
+</ul>
+<p>While the agent is changing something, a green dot pulses on its initials. It stops when the change has landed.</p>
+<figure>
+  <img src="images/265-activity-working.webp" loading="lazy" alt="The activity line while an agent works: a green dot pulses on its initials.">
+  <figcaption>While it works: the green dot on the agent's initials.</figcaption>
+</figure>
+<p>The line shows two rows at most. Any more are counted as <strong>+N more</strong>. Agents come first (the working ones, then the newest change), then people who have a part of the page selected, like "Master on &lt;p&gt;". Here more than two are on the page, so two rows show and "+2 more" is under them.</p>
+<figure>
+  <img src="images/266-activity-line.webp" loading="lazy" alt="The activity line: two rows and +2 more.">
+  <figcaption>Two rows and "+2 more".</figcaption>
+</figure>
+<p>Press a row and <strong>History</strong> opens. Each step an agent made reads "&lt;agent&gt;, as &lt;person&gt;", and each one has a <strong>Revert</strong> button. History shows the steps of the draft you have open, so press <strong>Carry on</strong> or <strong>Resume</strong> on the draft first when the page asks.</p>
+<figure>
+  <img src="images/267-activity-history.webp" loading="lazy" alt="History opened from a row: Add a note under the hero, by the agent, as admin@local-store.test.">
+  <figcaption>History: "claude-code-builder-d6bb, as admin@local-store.test", with Revert.</figcaption>
+</figure>
 
 <!-- 16 -->
 <h2 id="lua">16. Lua and code mode</h2>
@@ -1036,6 +1212,7 @@ return names</code></pre>
 <div class="note"><b>No outside server is shown working.</b> The hub reaches only <code>https</code> addresses outside your own network, and the dev site has none. Section 11 shows the form only. Outside servers have their own issue, <a href="https://github.com/mishka-group/mishka_automation/issues/183">#183</a>.</div>
 <div class="note"><b>The browser sign-in page is described from the source.</b> The consent page ("Allow ... to act as you?") needs a real agent to reach it, so section 4 describes it from <code>lib/</code> and shows no picture of it.</div>
 <div class="note"><b>The workflow builder guide's Assistant section is older.</b> <code>docs/artifacts/workflow-builder-guide/</code> still says the tab is only an empty state. Section 15 of this guide is the current description of the tab.</div>
+<div class="note"><b>The "Another site" chip has no picture.</b> It shows only when the next waiting card belongs to another site than the card just answered. On the dev site, "local-store" always has other cards waiting, so the page opens one of them and the chip does not show.</div>
 <div class="note"><b>On "local-store" every tool asks first.</b> That is the owner's own test rule, "Every tool: Asks first" for this site, and it is why several pictures show an "Asks first" pill on every tool. The pictures of section 6 on "scale-shop" show the hub's defaults.</div>
 </main>
 </div>
