@@ -403,7 +403,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       refute has_element?(view, "[data-testid=library-page][data-page='#{last - 1}']")
     end
 
-    test "a tool's rule chip sits beside its choices in a cell that wraps, never on its text",
+    test "a tool's rule chip and risk wrap inside their cells, never over the next one",
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=" <> URI.encode_www_form(@locked))
       row = ~s([data-testid=library-tool][data-name="#{@locked}"])
@@ -426,6 +426,16 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       assert cell =~ "flex-wrap"
       assert cell =~ "min-w-0"
+
+      [risk] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(row <> " [data-testid=library-tool-risk] > span")
+        |> LazyHTML.attribute("class")
+
+      assert risk =~ "max-w-full"
+      refute risk =~ "whitespace-nowrap"
     end
 
     test "a tool a person runs counts as a person's, not as Never or held back", ctx do

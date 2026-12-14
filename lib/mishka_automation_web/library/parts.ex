@@ -31,9 +31,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
   # The tools table's columns follow the width of its card, not the screen: the sidebar takes its
   # share. Over 1040px all six; below it Used by goes; below 760px the From goes too (a phone's
   # cards, under 980px of screen, show each in its line). The Tool column takes what is left.
-  @tgrid "grid grid-cols-[minmax(0,1.7fr)_130px_90px_230px_120px_84px] items-center gap-3 " <>
-           "min-[981px]:@max-[1039px]:grid-cols-[minmax(0,1.5fr)_130px_90px_230px_84px] " <>
-           "min-[981px]:@max-[759px]:grid-cols-[minmax(0,1.5fr)_90px_230px_84px] " <>
+  @tgrid "grid grid-cols-[minmax(0,1.7fr)_130px_104px_230px_120px_84px] items-center gap-3 " <>
+           "min-[981px]:@max-[1039px]:grid-cols-[minmax(0,1.5fr)_130px_104px_230px_84px] " <>
+           "min-[981px]:@max-[759px]:grid-cols-[minmax(0,1.5fr)_104px_230px_84px] " <>
            "max-[980px]:grid-cols-1 max-[980px]:gap-2"
   @used_hidden "@max-[1039px]:hidden"
   @from_hidden "min-[981px]:@max-[759px]:hidden"
@@ -709,9 +709,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
           {@risk}
         </span>
       </span>
-      <span class="max-[980px]:hidden">
+      <span class="min-w-0 max-[980px]:hidden" data-testid="library-tool-risk">
         <span class={[
-          "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
+          "inline-flex max-w-full items-center gap-1.5 rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold leading-tight",
           @risk_class
         ]}>
           {@risk}
