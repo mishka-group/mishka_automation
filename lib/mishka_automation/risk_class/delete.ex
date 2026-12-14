@@ -3,7 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.RiskClass.Delete do
-  @moduledoc "The core risk class `delete`: removing something for good. It claims every tool whose action deletes (`MishkaAutomation.Tools`, risk `:person`), so a tool no plugin names is still safe."
+  @moduledoc """
+  The core risk class `delete`: removing something for good. It claims every tool that removes
+  with no undo (`MishkaAutomation.Tools`: a destroy is `:permanent` unless its resource archives
+  with an `unarchive`, and `permanent_destroy` is `:person`, ADR 0030), so a tool no plugin names
+  is still safe. A removal that archives is a change with its undo and is not claimed.
+  """
   use MishkaAutomation.RiskClass,
     key: "delete",
     label: "Delete",
@@ -11,5 +16,24 @@ defmodule MishkaAutomation.RiskClass.Delete do
 
   @impl true
   def claims?(%{tool: %{risk: :person}}), do: true
+  def claims?(%{tool: %{risk: :permanent} = tool}), do: removes?(tool)
   def claims?(_facts), do: false
+
+  defp removes?(%{resource: resource, action: action})
+       when is_atom(resource) and not is_nil(resource) and is_atom(action) and not is_nil(action) do
+    case Ash.Resource.Info.action(resource, action) do
+      %{type: :destroy} -> true
+      _other -> named_so?(action)
+    end
+  end
+
+  defp removes?(%{action: action}) when is_atom(action) and not is_nil(action),
+    do: named_so?(action)
+
+  defp removes?(%{name: name}) when is_binary(name),
+    do: name |> String.split(":") |> List.last() |> named_so?()
+
+  defp removes?(_tool), do: false
+
+  defp named_so?(name), do: name |> to_string() |> String.contains?(["destroy", "delete"])
 end
