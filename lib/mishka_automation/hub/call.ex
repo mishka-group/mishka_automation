@@ -839,15 +839,16 @@ defmodule MishkaAutomation.Hub.Call do
 
       {:unknown, unknown, sent} ->
         schema = schema || Tool.schema(tool)
-        own = schema |> get_in(["properties", "input", "properties"]) |> keys()
-        options = schema["properties"] |> Map.delete("input") |> keys()
+        own = schema |> get_in(["properties", "input"]) |> required_first()
+        options = schema["properties"] |> Map.delete("input") |> keys() |> Enum.sort()
         {:refused, {:invalid, :unknown, unknown(tool.name, unknown, sent, own, options)}}
     end
   end
 
   @doc """
-  The sentence for a call of `tool` that sent `unknown`, keys neither its own arguments (`own`)
-  nor its options (`options`); `sent` names every key the call sent. Each list is at most #{10}
+  The sentence for a call of `tool` that sent `unknown`, keys neither its own arguments (`own`,
+  said in its order: the door names the required ones first, then the rest by name) nor its
+  options (`options`); `sent` names every key the call sent. Each list is at most #{10}
   names of #{64} letters (`MishkaAutomation.Hub.Strict.names/1`), and the sentence fits what
   the tool takes: its own arguments and its options, only one of them, or nothing.
 
@@ -861,8 +862,8 @@ defmodule MishkaAutomation.Hub.Call do
         tool: tool,
         unknown: Strict.names(Enum.sort(unknown)),
         sent: Strict.names(Enum.sort(sent)),
-        own: Strict.names(Enum.sort(own)),
-        options: Strict.names(Enum.sort(options))
+        own: Strict.names(own),
+        options: Strict.names(options)
       )
 
   defp unknown_line([_ | _], [_ | _]),
@@ -890,7 +891,15 @@ defmodule MishkaAutomation.Hub.Call do
       )
 
   defp keys(%{} = properties), do: Map.keys(properties)
-  defp keys(_none), do: []
+
+  # A tool's own arguments as a hint names them: the required ones first, in the schema's order,
+  # then the rest by name.
+  defp required_first(%{"properties" => %{} = properties} = input) do
+    required = Enum.filter(input["required"] || [], &Map.has_key?(properties, &1))
+    required ++ (properties |> Map.keys() |> Kernel.--(required) |> Enum.sort())
+  end
+
+  defp required_first(_none), do: []
 
   defp shared(caller, approved?) do
     hub = %{

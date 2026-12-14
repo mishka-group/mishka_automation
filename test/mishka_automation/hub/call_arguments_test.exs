@@ -130,16 +130,24 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
       options = ["limit"]
 
       assert Call.unknown("t:x:y", ["zz"], ["zz"], own, options) ==
-               ~s(t:x:y does not take zz; the call sent zz. Send its own arguments \(description, name\) under "input" as describe_tool shows them, or all at the top level, beside its options \(limit\).)
+               ~s(t:x:y does not take zz; the call sent zz. Send its own arguments \(name, description\) under "input" as describe_tool shows them, or all at the top level, beside its options \(limit\).)
 
       assert Call.unknown("t:x:y", ["zz"], ["zz"], own, []) ==
-               ~s(t:x:y does not take zz; the call sent zz. Send its own arguments \(description, name\) under "input" as describe_tool shows them, or all at the top level.)
+               ~s(t:x:y does not take zz; the call sent zz. Send its own arguments \(name, description\) under "input" as describe_tool shows them, or all at the top level.)
 
       assert Call.unknown("t:x:y", ["zz"], ["zz"], [], options) ==
                "t:x:y does not take zz; the call sent zz. It takes no arguments of its own, only its options (limit)."
 
       assert Call.unknown("t:x:y", ["zz"], ["zz"], [], []) ==
                "t:x:y does not take zz; the call sent zz. It takes no arguments."
+    end
+
+    @tag :capture_log
+    test "its own arguments name the required ones first, then the rest by name", ctx do
+      assert {:refused, {:invalid, sentence}} =
+               Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"nope" => 1}})
+
+      assert sentence =~ "Send its own arguments (name, description)"
     end
 
     test "names are cut to 64 letters, lose their control letters, and at most ten are said" do
