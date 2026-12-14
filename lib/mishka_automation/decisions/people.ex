@@ -29,13 +29,15 @@ defmodule MishkaAutomation.Decisions.People do
   @doc """
   The people of the card `wait`'s site who may answer it, but `except` (an id), by email. Three
   queries, however many people the site has: its users, the roles of the card's project, and
-  their permissions.
+  their permissions; an MCP hub card reads the person it acts as once more
+  (`MishkaAutomation.Resources.Validations.MayAnswer.acting/1`) unless `acting` hands them in.
   """
-  @spec may_answer(map(), String.t() | nil) :: [map()]
-  def may_answer(wait, except \\ nil) do
+  @spec may_answer(map(), String.t() | nil, :read | map() | nil) :: [map()]
+  def may_answer(wait, except \\ nil, acting \\ :read) do
     changeset = Ash.Changeset.new(wait) |> Ash.Changeset.set_tenant(wait.site_id)
     roles = roles(wait)
     reached = candidates(wait, roles)
+    acting = acting(wait, acting)
 
     MishkaCmsCore.Accounts.User
     |> Ash.Query.filter(site_id == ^wait.site_id)
@@ -44,10 +46,13 @@ defmodule MishkaAutomation.Decisions.People do
     |> Enum.filter(fn user ->
       user.id != except and
         (user.id in reached or AccessPermissions.match?(user, %{}, permissions: @areas)) and
-        MayAnswer.may?(changeset, user, roles)
+        MayAnswer.may?(changeset, user, roles, acting)
     end)
     |> Enum.sort_by(&to_string(&1.email))
   end
+
+  defp acting(wait, :read), do: MayAnswer.acting(wait)
+  defp acting(_wait, acting), do: acting
 
   # The members a card's project sends its cards to; a level card has no run, so none.
   defp candidates(%{run_id: nil}, _roles), do: []

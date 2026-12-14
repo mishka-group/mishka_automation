@@ -555,6 +555,12 @@ What an agent said it is when it connected (MCP `clientInfo`), kept on the key o
 `HubClient.app` ("Claude Code"). Shown first, the key's name after it.
 _Avoid_: user agent, client name
 
+**Acts as** (a hub card):
+The person an MCP hub call runs as, kept on its card (`decision.acts_as`). Someone else answers
+the card only when they reach that person's site and hold at least their permissions: a master's
+card is a master's, never a site admin's, who reads it with "Only a master can answer this one."
+_Avoid_: owner of the card, caller (the `Hub.Caller` is the whole request)
+
 **A document's cards**:
 The open MCP hub cards an agent's calls raised on one document (`Wait :document_cards`, by the
 call's `decision.about.id`), answered in that editor's Assistant tab by a person who may answer

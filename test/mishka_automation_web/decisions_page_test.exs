@@ -1483,7 +1483,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   end
 
   describe "an agent's card about a document" do
-    defp hub_card!(ctx, about) do
+    defp hub_card!(ctx, about, acts_as \\ nil) do
+      acts_as = acts_as || ctx.admin
+
       decision = %{
         "kind" => "approval",
         "title" => "Claude Code wants to change the page “Home”",
@@ -1491,7 +1493,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         "card_class" => "hub",
         "agent" => "claude-code-builder-9f71",
         "about" => about,
-        "answered_by" => ["user:" <> ctx.admin.id]
+        "acts_as" => acts_as.id,
+        "answered_by" => ["user:" <> acts_as.id]
       }
 
       MishkaAutomation.Wait
@@ -1500,7 +1503,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         %{
           decision: decision,
           title: decision["title"],
-          asked: ["user:" <> ctx.admin.id],
+          asked: ["user:" <> acts_as.id],
           until: DateTime.add(DateTime.utc_now(), 3600, :second)
         },
         tenant: ctx.site.id,
@@ -1515,6 +1518,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       card = hub_card!(ctx, %{"id" => id, "section" => "page", "link" => link})
 
       {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+      render_async(view)
 
       assert has_element?(
                view,
@@ -1522,10 +1526,53 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
              )
     end
 
+    test "one that acts as a master is read, never answered, by the site's admin", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+      full =
+        create_admin("f#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+          "admin:dashboard:*"
+        ])
+
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, master)
+
+      {:ok, view, _html} = live(log_in(build_conn_for_host(), full), @path <> "?card=" <> card.id)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=chosen-locked]",
+               "Only a master can answer this one."
+             )
+
+      refute has_element?(view, "[data-testid=chosen-approve]")
+      refute has_element?(view, "[data-testid=chosen-reject]")
+      refute has_element?(view, "[data-testid=chosen-give]")
+      refute has_element?(view, "[data-testid=phone-bar]")
+
+      render_click(view, "approve", %{"id" => card.id})
+      assert render(view) =~ "Only a master can answer this one."
+
+      assert Ash.get!(MishkaAutomation.Wait, card.id, authorize?: false, tenant: ctx.site.id).state ==
+               :open
+
+      {:ok, view, _html} =
+        live(log_in(build_conn_for_host(), master), @path <> "?card=" <> card.id)
+
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=chosen-locked]")
+      approve(view)
+
+      assert Ash.get!(MishkaAutomation.Wait, card.id, authorize?: false, tenant: ctx.site.id).state ==
+               :answered
+    end
+
     test "an address off the site, or none, draws no icon", ctx do
       for about <- [%{"id" => "x", "link" => "//evil.example/x"}, %{"id" => "y"}, nil] do
         card = hub_card!(ctx, about)
         {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+        render_async(view)
         assert has_element?(view, "[data-testid=chosen-card]")
         refute has_element?(view, "[data-testid=chosen-editor]")
       end

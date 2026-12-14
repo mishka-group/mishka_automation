@@ -208,7 +208,12 @@ defmodule MishkaAutomation.Hub.SiteUserKeysTest do
     |> Ash.Changeset.for_create(
       :open_hub,
       %{
-        decision: %{"title" => "Agent asks", "answered_by" => people, "options" => []},
+        decision: %{
+          "title" => "Agent asks",
+          "acts_as" => person.id,
+          "answered_by" => people,
+          "options" => []
+        },
         title: "Agent asks",
         asked: people,
         until: until,

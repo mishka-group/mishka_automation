@@ -14,12 +14,16 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   `message` is nil on the first read, or the notification of a broadcast on the guide's `cards`
   topics (`MishkaAutomation.Hooks.BuilderAgentConnect`): one that is not about an MCP hub card
   answers `cards: :unchanged` with no query, so a site whose workflows wait on timers costs an
-  open editor nothing. Else one read.
+  open editor nothing. Else one read, and one more of the people the cards act as when any card
+  acts as someone else.
 
-  A card is `%{id, title, said, who, agent, tool, body, asked_at, ends_at, open}`: `said` the plain
-  sentence it opens with on this record and `who` the line of who asks
-  (`MishkaAutomation.Hub.Asked`), `open` `%{href, label}` its own view on the Decisions page; a
-  reason `%{key, label}`.
+  A card is `%{id, title, said, who, agent, tool, body, asked_at, ends_at, open, locked}`: `said`
+  the plain sentence it opens with on this record and `who` the line of who asks
+  (`MishkaAutomation.Hub.Asked`), `open` `%{href, label}` its own view on the Decisions page, and
+  `locked` nil, or the sentence that says the person may only read it: its call acts as someone
+  with more rights, such as a master
+  (`MishkaAutomation.Resources.Validations.MayAnswer.locked/3`); such a card is drawn with that
+  line and no answer, and its answer is refused with it. A reason is `%{key, label}`.
   `MishkaAutomation.Hooks.BuilderAgentAnswer` answers them.
   """
   use MishkaInstaller.Event.Hook, event: "builder:agent:cards", initial: %{priority: 50}
@@ -27,6 +31,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Asked
+  alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Routes
@@ -59,7 +64,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
     |> Ash.Query.for_read(:document_cards, %{document_id: id}, actor: actor, tenant: site_id)
     |> Ash.read()
     |> case do
-      {:ok, waits} -> Enum.map(waits, &shown/1)
+      {:ok, waits} -> shown(waits, actor)
       {:error, _refused} -> []
     end
   end
@@ -87,7 +92,27 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   @spec reasons() :: [map()]
   def reasons, do: for({key, label, _sentence} <- Parts.reasons(), do: %{key: key, label: label})
 
-  defp shown(%Wait{decision: decision} = wait) do
+  defp shown(waits, actor) do
+    acting = acting(waits, actor)
+    Enum.map(waits, &shown(&1, actor, acting))
+  end
+
+  # The people the cards act as, but the reader, in one query, by id.
+  defp acting(waits, %{id: me}) do
+    case for(%{decision: %{"acts_as" => id}} <- waits, id != me, uniq: true, do: id) do
+      [] ->
+        %{}
+
+      ids ->
+        MishkaCmsCore.Accounts.User
+        |> Ash.Query.filter(id in ^ids)
+        |> Ash.Query.load(permissions: [:name])
+        |> Ash.read!(authorize?: false, tenant: nil)
+        |> Map.new(&{&1.id, &1})
+    end
+  end
+
+  defp shown(%Wait{decision: decision} = wait, actor, acting) do
     decision = decision || %{}
 
     %{
@@ -100,7 +125,8 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
       body: decision["body"],
       asked_at: wait.inserted_at,
       ends_at: wait.until,
-      open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")}
+      open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")},
+      locked: MayAnswer.locked(wait, actor, acting[decision["acts_as"]])
     }
   end
 end

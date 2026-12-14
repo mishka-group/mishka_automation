@@ -14,7 +14,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   more than the cards that name them switches between "Everything I can see" and "Assigned to me"
   (`?mine=1`), and the tab counts follow it (#124). A deck so narrowed to nothing says what
   narrowed it ("Nothing assigned to you", "No card matches this site and workflow"), never that
-  nothing waits, and "See every card" opens the same tab with no pick.
+  nothing waits, and "See every card" opens the same tab with no pick. An MCP hub card whose call
+  acts as someone with more rights than the reader, such as a master's card on a site admin's
+  deck, is shown to be read only: the line of
+  `MishkaAutomation.Resources.Validations.MayAnswer.locked/3` stands where its answers would be.
 
   The page is thin. A card is its wait (ADR 0007); the deck reads only the cards the person may
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
@@ -90,6 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
   alias MishkaAutomation.Decisions.{Card, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.Trust
@@ -227,12 +231,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     named = named(cards ++ lately, opts[:actor])
     cards = Enum.map(cards, named)
     chosen = chosen(tab, cards, card_id, opts)
+    acting = acting(chosen, user)
 
     %{
       counts: counts,
       cards: cards,
       chosen: chosen,
-      people: people(chosen),
+      locked: locked(chosen, user, acting),
+      people: people(chosen, acting),
       streak: streak(chosen, opts),
       missing: missing(chosen, opts),
       lately: Enum.map(lately, named),
@@ -330,10 +336,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp missing(_card, _opts), do: []
 
-  defp people(nil), do: []
+  # The person an open MCP hub card acts as, read once for both who may answer it and whether the
+  # reader may (`MayAnswer.acting/1`); none for any other card or the reader's own.
+  defp acting(%{purpose: :hub, state: :open, decision: %{"acts_as" => id}}, %{id: id}), do: :read
+  defp acting(%{purpose: :hub, state: :open} = card, _user), do: Answers.acting(card)
+  defp acting(_card, _user), do: :read
 
-  defp people(card) do
-    for user <- People.may_answer(card) do
+  # Why the reader may only read the chosen card: a hub card that acts as someone with more rights
+  # (`MishkaAutomation.Resources.Validations.MayAnswer.locked/3`).
+  defp locked(%{state: :open} = card, user, acting), do: Answers.locked(card, user, acting)
+  defp locked(_card, _user, _acting), do: nil
+
+  defp people(nil, _acting), do: []
+
+  defp people(card, acting) do
+    for user <- People.may_answer(card, nil, acting) do
       name = MishkaAutomation.People.display(user)
       %{id: user.id, name: name}
     end
@@ -1698,6 +1715,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:card_actions, :list, default: [])
   attr(:context, :map, required: true)
 
+  attr(:locked, :string,
+    default: nil,
+    doc: "why the reader may only read this card (`MayAnswer.locked/3`); no answer is offered"
+  )
+
   defp chosen_card(assigns) do
     card = assigns.card
     d = card.decision || %{}
@@ -1903,8 +1925,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </li>
           </ol>
 
+          <div
+            :if={@open && @locked}
+            class="mt-5 rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-[13px] py-[11px] text-[12.5px] font-semibold text-[#3a382f]"
+            data-testid="chosen-locked"
+          >
+            {@locked}
+          </div>
+
           <.live_component
-            :if={@open && @question && @fields != []}
+            :if={@open && !@locked && @question && @fields != []}
             module={MishkaGervaz.Form.Web.Live}
             id={"question-" <> @card.id}
             resource={AnswerForm}
@@ -1913,7 +1943,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             defaults={%{card_id: @card.id, fields: @fields}}
           />
 
-          <div :if={@open} id={"answer-" <> @card.id}>
+          <div :if={@open && !@locked} id={"answer-" <> @card.id}>
             <div
               :if={@missing != []}
               class="mt-5 rounded-xl border border-[#f1e2bf] bg-[#fdf8ec] px-[13px] py-[11px] text-[12.5px] font-medium text-[#3a382f]"
@@ -2032,7 +2062,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </div>
           </div>
 
-          <div :if={@open} class="mt-2.5 text-[12px] font-medium text-[#6f6d68]">
+          <div :if={@open && !@locked} class="mt-2.5 text-[12px] font-medium text-[#6f6d68]">
             {gettext(
               "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
             )}

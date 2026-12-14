@@ -179,3 +179,37 @@ endpoints (`/mcp/*`), OAuth with the consent page (an agent still signs in as it
 `Checks.OwnHubCard` bypass, so a person still answers their own agent's Ask first card where they
 see it. The consent page now says the site's admins end a sign-in. No upgrade code: an existing
 site's leftover page, component and header link are removed by hand.
+
+## Amendment, 2026-12-14: who answers a hub card
+
+**Found:** a master made a key in the builder's Connect dialog, its agent called an Ask first tool
+on a site, and that site's admin could answer the card on Decisions and in the editor. The deck
+rule (ADR 0007 point 5) lets a site's full admin, or anyone holding all of Automation, read and
+answer every card of their site, and `Validations.MayAnswer` let them answer it. But point 6 runs
+an approved call "as the caller", and a master's call runs as the master acting in the site
+(ADR 0027 point 4), whose twin actions reach other sites. So a site admin could release a call
+made with a master's rights, against AGENTS.md ("A step, a tool or an MCP call always acts with the
+acting user's site and permissions, never more").
+
+**Now:** `Hub.Call` keeps the person the call acts as in the card (`decision.acts_as`). Someone
+else answers the card only when they reach that person's site (a master; for a site user's card, a
+user of the same site) and hold at least that person's permissions
+(`AccessPermissions.beyond/2` leaves nothing), on top of the rule they already passed
+(`Validations.MayAnswer.locked/3`, asked by `may?/4`). So:
+
+- a master's card is answered by that master, or by another master holding at least their rights,
+  never by a site's admin; a card with no `acts_as`, or whose person is gone, only a master answers;
+- a site user's card is answered by them, a master with at least their rights, or a user of their
+  site with at least their rights; the deciders the card names for a person who cannot open
+  Decisions still answer when they hold at least that person's rights (a buyer with none: always);
+- an agent never answers, whoever it acts as: `agent_rules` keeps `:answer` for a person.
+
+The card is still read by whoever read it before (the deck's filter is unchanged). Decisions shows
+it read only, with the sentence where its answers would be ("Only a master can answer this one."),
+"Who may answer" and Give count the same rule (`Decisions.People.may_answer/3`), and the builder's
+`"builder:agent:cards"` hands each card a `locked` sentence; `"builder:agent:answer"` refuses
+with it. A refused answer says the same sentence everywhere. Common practice: an approval never
+lets a person with fewer rights release an action done under a stronger identity (sudo asks the
+target user's or an admin's password, a pull request's approval needs write access). Costs one
+read of the person a card acts as per answer and per chosen card (none for one's own card), and
+one for all of an editor's cards.

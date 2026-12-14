@@ -20,6 +20,15 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   answer a card (`MishkaAutomation.Decisions.People.may_answer/2`) already count them. A card a
   sandbox try opened for its starter (`sandbox_for`, `MishkaAutomation.Decisions.Card`) only that
   person answers, a master included.
+
+  An MCP hub card (`purpose: :hub`, `MishkaAutomation.Hub.Call`) releases a call that runs as the
+  person it acts as (`acts_as` in its decision). Besides the rule above, someone other than that
+  person answers it only when they reach that person's site (a master; or, for a site user's card,
+  a user of the same site) and hold at least that person's permissions
+  (`MishkaCmsCore.Accounts.Checks.AccessPermissions.beyond/2` leaves nothing): a master's card is
+  answered only by a master, never by a site's admin, so nobody releases a call made with more
+  rights than their own. A card with no `acts_as`, or whose person is gone, only a master answers.
+  `locked/3` says why someone may not, in a sentence the pages show beside the card.
   """
 
   use Ash.Resource.Validation
@@ -42,6 +51,15 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     end
   end
 
+  def validate(%{data: %{purpose: :hub} = wait} = changeset, _opts, %{actor: %{id: _id} = actor}) do
+    acting = acting(wait)
+
+    case locked(wait, actor, acting) do
+      nil -> allowed(changeset, may?(changeset, actor, :read, acting))
+      sentence -> {:error, field: :answer, message: sentence}
+    end
+  end
+
   def validate(changeset, _opts, %{actor: actor}), do: allowed(changeset, may?(changeset, actor))
   def validate(changeset, _opts, _context), do: allowed(changeset, false)
 
@@ -53,34 +71,103 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   when the card asks for one; or the roles of that project read already, each a map with
   `user_id`, `role`, `may_answer` and `raise_to` (the project of the card's run, or of its
   workflow for a level card), so a page asking it of many people reads them once
-  (`MishkaAutomation.Decisions.People.may_answer/2`).
+  (`MishkaAutomation.Decisions.People.may_answer/2`). `acting` is the person a hub card acts as:
+  `:read` to read them, or as `acting/1` read them already.
   """
-  @spec may?(Ash.Changeset.t(), map() | nil, :read | [map()]) :: boolean()
-  def may?(changeset, person, members \\ :read)
+  @spec may?(Ash.Changeset.t(), map() | nil, :read | [map()], :read | map() | nil) :: boolean()
+  def may?(changeset, person, members \\ :read, acting \\ :read)
 
-  def may?(%{data: %{decision: %{"sandbox_for" => id}}}, person, _members) when is_binary(id),
-    do: match?(%{id: ^id}, person)
+  def may?(%{data: %{decision: %{"sandbox_for" => id}}}, person, _members, _acting)
+      when is_binary(id),
+      do: match?(%{id: ^id}, person)
 
-  def may?(_changeset, %{site_id: nil}, _members), do: true
+  def may?(%{data: %{purpose: :hub} = wait} = changeset, %{id: _id} = person, members, acting),
+    do: locked(wait, person, acting) == nil and answers?(changeset, person, members)
 
-  def may?(%{data: %{purpose: :level}} = changeset, person, :read),
+  def may?(changeset, person, members, _acting), do: answers?(changeset, person, members)
+
+  @doc """
+  The sentence that keeps `person` from answering the MCP hub card `wait`, or nil when nothing
+  in its person does (see the moduledoc; the rest of the rule is `may?/4`'s): "Only a master can
+  answer this one." when the call acts as a master, or as nobody known, and `person` is no master;
+  else a sentence that asks for at least the rights of the person it acts as. Nil for any other
+  card. `acting` is `:read`, or the person as `acting/1` read them.
+  """
+  @spec locked(map(), map() | nil, :read | map() | nil) :: String.t() | nil
+  def locked(wait, person, acting \\ :read)
+
+  def locked(%{purpose: :hub, decision: %{"acts_as" => id}}, %{id: id}, _acting), do: nil
+  def locked(%{purpose: :hub} = wait, person, :read), do: locked(wait, person, acting(wait))
+
+  def locked(%{purpose: :hub}, person, acting) do
+    case reaches?(person, acting) and AccessPermissions.beyond(person, held(acting)) == [] do
+      true -> nil
+      false -> only(person, acting)
+    end
+  end
+
+  def locked(_wait, _person, _acting), do: nil
+
+  @doc """
+  The person the MCP hub card `wait` acts as (its decision's `acts_as`), with their permissions,
+  in one query; nil for any other card, one with no `acts_as`, or a person who is gone.
+  """
+  @spec acting(map()) :: map() | nil
+  def acting(%{purpose: :hub, decision: %{"acts_as" => id}}) when is_binary(id) do
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.load(permissions: [:name])
+    |> Ash.read_one(authorize?: false, tenant: nil)
+    |> case do
+      {:ok, %{} = user} -> user
+      _gone -> nil
+    end
+  end
+
+  def acting(_wait), do: nil
+
+  defp reaches?(person, %{site_id: site_id}) when is_binary(site_id),
+    do: AdminSite.master?(person) or match?(%{site_id: ^site_id}, person)
+
+  defp reaches?(person, _master_or_gone), do: AdminSite.master?(person)
+
+  defp held(%{permissions: permissions}) when is_list(permissions),
+    do: for(%{name: name} when is_binary(name) <- permissions, do: name)
+
+  defp held(_nobody), do: []
+
+  defp only(person, acting) do
+    case AdminSite.master?(person) or match?(%{site_id: site_id} when is_binary(site_id), acting) do
+      true ->
+        gettext(
+          "Only someone with at least the rights of the person it acts as can answer this one."
+        )
+
+      false ->
+        gettext("Only a master can answer this one.")
+    end
+  end
+
+  defp answers?(_changeset, %{site_id: nil}, _members), do: true
+
+  defp answers?(%{data: %{purpose: :level}} = changeset, person, :read),
     do: raising(changeset, person) == :ok
 
-  def may?(%{data: %{purpose: :level} = wait}, %{id: id} = person, members) do
+  defp answers?(%{data: %{purpose: :level} = wait}, %{id: id} = person, members) do
     level = get_in(wait.decision || %{}, ["to"]) || 4
 
     MishkaAutomation.Workflow.Trust.raiser?(person) or
       Enum.any?(members, &(&1.user_id == id and is_integer(&1.raise_to) and &1.raise_to >= level))
   end
 
-  def may?(changeset, %{id: _id} = person, members) do
+  defp answers?(changeset, %{id: _id} = person, members) do
     named = get_in(changeset.data.decision || %{}, ["answered_by"]) || []
 
     AdminSite.master?(person) or AccessPermissions.match?(person, %{}, permissions: @all) or
       Enum.any?(named, &names?(&1, person, changeset, members))
   end
 
-  def may?(_changeset, _person, _members), do: false
+  defp answers?(_changeset, _person, _members), do: false
 
   defp raising(_changeset, nil),
     do: {:error, gettext("This decision is not one you may answer.")}

@@ -14,6 +14,7 @@ grep -rn "# TODO" lib
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
+- [ ] **Builder card a person may only read:** `"builder:agent:cards"` hands a card `locked` (a sentence, such as "Only a master can answer this one.") when its call acts as someone with more rights; the editor still draws Approve and Reject, which `"builder:agent:answer"` refuses with that sentence. Draw the sentence in place of the answers. `mishka_cms_builder` `AgentConnect` cards, `hooks/builder_agent_cards.ex` (issue to file)
 - [ ] **Builder activity Recent:** a Recent row opens the History sheet, not its own entry; the builder's History has no way to open on one entry yet. `mishka_cms_builder` `KindAssistant.activity/1` (#204)
 - [ ] **Builder activity Recent:** a change read from History names the key, not the app, and no MCP: `HistoryEvent` keeps only `backend` (the key's name). Changes seen live carry both. `mishka_cms_builder` `PageAgents.recent_row/2` (#204)
 - [ ] **Control room:** connection health, people count and step type count; project names on the map. Follow `Topics.connections`, `Topics.members`, `Topics.projects` and a step type switch topic. `live/admin/dashboard/control/index.ex` (#76)

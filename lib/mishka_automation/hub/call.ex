@@ -71,6 +71,9 @@ defmodule MishkaAutomation.Hub.Call do
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
        the card also asks the site's people who hold that area, and any of them decides. The card
+       keeps the person the call acts as (`acts_as`): someone else answers it only when they reach
+       that person's site and hold at least their permissions, so a master's card is a master's
+       alone (`MishkaAutomation.Resources.Validations.MayAnswer.locked/3`). The card
        names the agent (`agent`, its key's or sign-in's name, with the app it said it is) and the
        record the call names (`about`, with its title and its editor's address), and opens with a
        plain sentence (`MishkaAutomation.Hub.Asked`), so an editor open on that record shows it to
@@ -600,6 +603,7 @@ defmodule MishkaAutomation.Hub.Call do
             "This tool asks first on this site. Approved, it runs once, when the agent looks again."
           ),
         "card_class" => "hub",
+        "acts_as" => caller.user.id,
         "answered_by" => people,
         "expires_at" => until
       }

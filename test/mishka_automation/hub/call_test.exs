@@ -326,6 +326,28 @@ defmodule MishkaAutomation.Hub.CallTest do
                Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.site.id)
     end
 
+    test "a master's card names the master it acts as, and only a master releases it", ctx do
+      master = create_user_with_permissions!(["*"])
+      as_master = caller(ctx, user: master)
+
+      assert {:asked, %{call: call_id, card: card_id}} =
+               Call.run(as_master, "hub_test:project:create", %{
+                 "input" => %{"name" => "Master's"}
+               })
+
+      card = Ash.get!(MishkaAutomation.Wait, card_id, authorize?: false, tenant: ctx.site.id)
+      assert card.decision["acts_as"] == master.id
+
+      assert {:error, error} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      assert Exception.message(error) =~ "Only a master can answer this one."
+      assert {:asked, %{status: "waiting"}} = Call.status(as_master, call_id)
+
+      {:ok, _answered} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, master)
+      assert {:ok, %{"name" => "Master's"}} = Call.status(as_master, call_id)
+    end
+
     test "a secret sent beside input is refused by its name, and its value is never logged or broadcast",
          ctx do
       Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:#{ctx.site.id}:hub")

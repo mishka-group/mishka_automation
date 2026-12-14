@@ -274,9 +274,10 @@ SPDX-License-Identifier: Apache-2.0
               panels={@panels}
               card_actions={@card_actions}
               context={@context}
+              locked={deck.locked}
             />
             <.phone_bar
-              :if={deck.chosen.state == :open}
+              :if={deck.chosen.state == :open and is_nil(deck.locked)}
               card={deck.chosen}
               missing={deck.missing}
               choice={@choice}

@@ -61,3 +61,10 @@ theirs), so an approver of any workflow reads what they approve. A word filled t
 out. Point 2 is unchanged in shape: `PutCard` still builds the card once; the step's words win
 over the run input's `"card"`, which stays only for what no plain step can say (chips, evidence,
 risk) until AI steps write them.
+
+## Amendment (2026-12-14, a hub card acts as someone)
+
+Point 5 still decides who reads a card. Answering an MCP hub card asks one more thing: the call
+runs as the person it acts as (`decision.acts_as`), so someone else answers it only with at least
+that person's reach and permissions (ADR 0021, amendment "who answers a hub card"). A site's admin
+reads a master's card, read only, and cannot answer or give it.

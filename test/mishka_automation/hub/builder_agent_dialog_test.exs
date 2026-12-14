@@ -77,6 +77,7 @@ defmodule MishkaAutomation.Hub.BuilderAgentDialogTest do
           "agent" => "Claude Code",
           "body" => "id: #{document_id}",
           "about" => %{"id" => document_id},
+          "acts_as" => Enum.find_value(asked, fn "user:" <> id -> id end),
           "answered_by" => asked
         },
         extra
@@ -216,7 +217,7 @@ defmodule MishkaAutomation.Hub.BuilderAgentDialogTest do
       _elsewhere = card!(site, Ecto.UUID.generate(), ["user:" <> person.id])
 
       assert %{cards: [shown], reasons: [_ | _] = reasons} = cards(site, person, document)
-      assert shown.id == mine.id and shown.agent == "Claude Code"
+      assert shown.id == mine.id and shown.agent == "Claude Code" and shown.locked == nil
       assert shown.tool == "builder:document:apply"
       assert Enum.all?(reasons, &(is_binary(&1.key) and is_binary(&1.label)))
 
@@ -314,6 +315,41 @@ defmodule MishkaAutomation.Hub.BuilderAgentDialogTest do
                answer(ctx.site, ctx.person, Ecto.UUID.generate(), ctx.card.id, :approve)
 
       assert %Wait{state: :open} = stored(ctx.site, ctx.card)
+    end
+  end
+
+  describe "a card whose call acts as a master" do
+    setup %{site: site, master: master} do
+      document = Ecto.UUID.generate()
+      %{document: document, card: card!(site, document, ["user:" <> master.id])}
+    end
+
+    test "the site's admin reads it with who may answer, and cannot answer it", ctx do
+      assert %{cards: [shown]} = cards(ctx.site, ctx.admin, ctx.document)
+      assert shown.id == ctx.card.id and shown.locked == "Only a master can answer this one."
+
+      for answer <- [:approve, :reject] do
+        assert {:error, sentence} =
+                 answer(ctx.site, ctx.admin, ctx.document, ctx.card.id, answer, %{note: "No."})
+
+        assert sentence == "Only a master can answer this one."
+      end
+
+      assert %Wait{state: :open} = stored(ctx.site, ctx.card)
+    end
+
+    test "the master it acts as answers it, and no agent does", ctx do
+      agent = %{shared: %{hub: %{client_name: "Claude Code", group: "content"}}}
+
+      assert %{cards: [%{locked: nil}]} = cards(ctx.site, ctx.master, ctx.document)
+
+      assert {:error, _only_a_person} =
+               answer(ctx.site, ctx.master, ctx.document, ctx.card.id, :approve, %{context: agent})
+
+      assert %Wait{state: :open} = stored(ctx.site, ctx.card)
+      assert {:ok, _sentence} = answer(ctx.site, ctx.master, ctx.document, ctx.card.id, :approve)
+      assert %Wait{state: :answered, answered_by_id: by} = stored(ctx.site, ctx.card)
+      assert by == ctx.master.id
     end
   end
 
