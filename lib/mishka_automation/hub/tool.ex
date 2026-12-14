@@ -345,11 +345,14 @@ defmodule MishkaAutomation.Hub.Tool do
       select: selected(tool, fields)
     }
 
-  # With no `fields`, every field a read may answer: a sensitive one never.
+  # With no `fields`, every field a read may answer: a sensitive one never. A change selects
+  # nothing, so it answers its whole record, and the door leaves the sensitive fields out of that
+  # answer; selecting for it would leave only the primary key.
   defp selected(%__MODULE__{} = tool, nil) do
-    case Limits.secret_fields(tool.resource) do
-      [] -> nil
-      _secret -> selected(tool, Enum.map(field_names(tool), &Atom.to_string/1))
+    case {Limits.secret_fields(tool.resource), field_names(tool)} do
+      {[], _names} -> nil
+      {_secret, []} -> nil
+      {_secret, names} -> selected(tool, Enum.map(names, &Atom.to_string/1))
     end
   end
 

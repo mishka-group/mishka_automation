@@ -283,7 +283,20 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       assert trigger.id in record_ids(answer)
       refute Enum.any?(answer["records"], &Map.has_key?(&1, "secret_hint"))
 
-      said = JSON.encode!(answer) <> inspect(calls(ctx.site), limit: :infinity)
+      switched =
+        ctx.admin
+        |> hub(ctx.site)
+        |> approved("automation:trigger:switch", %{
+          "id" => trigger.id,
+          "input" => %{"on" => false}
+        })
+        |> assert_allowed()
+
+      # A change still answers its record, all but the secret.
+      assert %{"id" => _id, "on" => false, "type" => "webhook"} = switched
+      refute Map.has_key?(switched, "secret_hint")
+
+      said = JSON.encode!([answer, switched]) <> inspect(calls(ctx.site), limit: :infinity)
       refute said =~ trigger.secret_hint
 
       # An outside server's key starts the same way: its first letters stay on the page.
