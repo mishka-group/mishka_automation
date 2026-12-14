@@ -91,7 +91,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.BuilderSheetTabs,
     MishkaAutomation.Hooks.PipeMenu,
     MishkaAutomation.Hooks.BuilderAuditInsights,
-    MishkaAutomation.Hooks.BuilderAgentConnect
+    MishkaAutomation.Hooks.BuilderAgentConnect,
+    MishkaAutomation.Hooks.BuilderAgentDocuments
   ]
 
   # Track C: One workflow's own tabs and "More actions" entries (`dashboard:page_parts`).

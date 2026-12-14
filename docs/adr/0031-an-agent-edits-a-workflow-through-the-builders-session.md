@@ -53,6 +53,39 @@ in the two editors" on #197.
    path) shows a line with Reload. The check runs in a task, after the session's own save, so
    the builder's own save never shows it.
 
+## Amendment (2026-12-14): the hub lists every switch
+
+The MCP hub gets an "Open to agents" section: a gervaz table of every document whose agent switch
+is on (kind, name, site for a master, who turned it on and when), with a search, a Kind filter,
+Turn off, Open in its editor, and "Open to agents…", a searchable, paged picker that turns one on.
+
+- **The builder owns it.** The switch (`MishkaCmsBuilder.AgentAccess`) is the builder's, so the
+  table, the form, the policy and the realtime are the builder's too: a `mishka_gervaz` block on
+  `AgentAccess`, `MishkaCmsBuilder.OpenToAgents` and the section
+  `MishkaCmsBuilderWeb.Live.OpenToAgents`. The builder adds the section to `automation.hub` on the
+  core's `"dashboard:page_parts"` (`MishkaCmsBuilder.Plugins.HubOpenToAgents`, a wide `:panel` at
+  order 45, after "Servers behind the hub"), the way the hub's moduledoc invites any extension to.
+  Automation's code names no builder module for it, and the core gets no new code.
+- **A kind's records come from the kind's package.** A workflow is Automation's, so the builder
+  asks its new `"builder:agent:documents"` event for a kind's noun, names, sites and editor
+  addresses, read as the person. `MishkaAutomation.Hooks.BuilderAgentDocuments` answers for
+  `automation.workflow`, scoped as every workflow picker (`Pickers.workflows/2`). The switch's
+  `:turn_on` and `:master_turn_on` ask the same event for the one record and refuse a workflow the
+  person may not open, or one of another site than the switch.
+- **The same policy as the editor.** Every change runs `AgentAccess`'s own actions as the person
+  on the page. A site admin (and a master with one site picked) sees and switches its own site's
+  documents, and sees a master's switch on a shared component without Turn off; a master on All
+  sites sees every site's, each with its site, and the shared components.
+- **Realtime both ways, one read per page.** The switch also publishes on
+  `builder_agent_access:created` and `:destroyed` (and the site's own topic), which the hub's
+  gervaz realtime follows; an open editor follows its document's topic as before. A page of rows
+  is one read, plus one read per section on the page and one event per kind for the names.
+
+Considered and left: a tab on the Content MCP and Automation MCP pages (a switch is not one MCP's:
+the same switch opens a workflow to `dev` and a page to `content`), and the section written in
+Automation reading `AgentAccess` (Automation would then depend on the builder's resource and keep
+a copy of its policy).
+
 ## Considered and left
 
 - *Each canvas form as its own derived tool.* There would be 24 tools that each change one corner,

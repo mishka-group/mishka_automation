@@ -531,6 +531,13 @@ _Avoid_: irreversible tool, one-way change
 
 ## The MCP hub
 
+**Open to agents**:
+A document whose agent switch is on (`MishkaCmsBuilder.AgentAccess`): a page, a layout, an error
+page, a component or a workflow an agent may read and change through its editor's session. The
+hub's "Open to agents" section, which the builder adds (ADR 0031 amendment), lists them, turns one
+on and turns one off.
+_Avoid_: shared with agents, agent-enabled
+
 **Hub tool**:
 A tool an outside agent may find and call through the MCP hub (`MishkaAutomation.Hub.Tool`): a
 Library tool, or one a `"hub:tools"` plugin declares as a plain map, with the group it belongs

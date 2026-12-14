@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Hooks.HubPage do
       else it takes one of two columns:
       `automation.hub.address` (10), `automation.hub.clients` (20),
       `automation.hub.mcps` (30, wide: the built-in MCPs and "Made here"), `automation.hub.down` (35, wide, only while an outside server
-      does not answer), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
+      does not answer), `automation.hub.servers` (40, wide), the builder's `builder.open_to_agents`
+      (45, wide, "Open to agents", ADR 0031), `automation.hub.workflows` (50, wide),
       `automation.hub.calls` (60), `automation.hub.tryout` (70);
     * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area),
       `automation.hub.add_server` (20, the hub's manage area) and `automation.hub.new_mcp` (30, the
