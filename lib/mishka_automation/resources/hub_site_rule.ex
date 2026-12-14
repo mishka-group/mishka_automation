@@ -192,6 +192,13 @@ defmodule MishkaAutomation.HubSiteRule do
       error_state message: dgettext_noop("mishka_gervaz", "The rules could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
 
+      row do
+        class do
+          possible [RuleCells.fold_row()]
+          apply &RuleCells.row_class/1
+        end
+      end
+
       url_sync do
         enabled false
       end

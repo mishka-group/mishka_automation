@@ -234,6 +234,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     refute has_element?(view, row, "*:*:clear_secret")
     assert has_element?(view, more)
     assert has_element?(view, more <> "[data-count]")
+    assert has_element?(view, "#hub-rules-table_hub_site_rules-more [class*='span.uppercase']")
 
     view |> element(more) |> render_click()
     render_async(view)

@@ -717,6 +717,12 @@ written only through `MishkaAutomation.ToolChange :rule` and read through
 back.
 _Avoid_: saved rule, stored rule, setting (it is no longer a setting)
 
+**Locked rule**:
+A hub rule shown in a place's rules table that the place cannot change: an extension's, or All
+sites' on a site, or the site's on an MCP or a key. The table folds them under one "Show the N
+locked rules" row (`MishkaAutomation.Hub.RuleRows`), with the lock drawn once in Where from.
+_Avoid_: inherited rule, read-only rule (Read only is a cap)
+
 **Cap**:
 What a hub rule does: Asks first, Read only, Only a person or Never. There is no cap that allows;
 the loosest a tool can be is its base, the Library's choice for the site.

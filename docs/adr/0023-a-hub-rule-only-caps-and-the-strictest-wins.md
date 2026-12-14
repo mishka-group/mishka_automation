@@ -37,8 +37,14 @@ only here", and the card could say one thing while the door did another.
    `MishkaAutomation.Hub.Rules.Kept`, an ETS table per node that reads every scope at once the
    first time and a changed scope alone after its change (no query on a call; All sites' and the
    site's are added together, never merged key by key). They were kept in the setting
-   `automation.hub.rules` until 2026-12-14; the table gives the hub page a streamed, paged,
-   searched and live gervaz table with Edit, Take away and Put back. An MCP's on
+   `automation.hub.rules` until 2026-12-14. The hub page draws every rule that holds in one
+   gervaz table: `MishkaAutomation.HubSiteRule` for a site or All sites and
+   `MishkaAutomation.HubRowRule` for an MCP's or a key's Rules tab, two read-only resources on
+   `Ash.DataLayer.Simple` with no table of their own, filled by `MishkaAutomation.Hub.RuleRows`
+   from the rules already in memory (the place's own first, the locked ones folded under one
+   row, tabs by where a rule comes from, a search, Edit, Take away and Put back). A kept rule
+   that a locked one (an extension's, or All sites' for a site) already holds as strictly on
+   every tool it covers is refused with why, since it would change nothing. An MCP's on
    `HubMcp.rules`, a key's on `HubClient.rules`; an Ash action's in its resource, through the Spark
    extension `MishkaAutomation.Hub.AgentRules`. A key's `read_only`, an MCP's `reads_only` and a
    caller who is not staff become rules of the same shape when they are read.

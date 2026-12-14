@@ -33,6 +33,20 @@ defmodule MishkaAutomationWeb.Hub.RuleCells do
     read_only: "bg-[#e9f5ee] text-[#2f7a4b]"
   }
 
+  @fold_row "max-[980px]:[&_span.uppercase]:hidden!"
+
+  @doc """
+  The class a fold row adds: on a phone, where a row is a card, it drops the column labels so
+  the card holds only its Show or Hide line.
+  """
+  @spec fold_row() :: String.t()
+  def fold_row, do: @fold_row
+
+  @doc "The class of a row: `fold_row/0` for a fold row, none for a rule."
+  @spec row_class(map()) :: [String.t()]
+  def row_class(%{kind: kind}) when kind in [:more, :less], do: [@fold_row]
+  def row_class(_record), do: []
+
   @doc "The tool, prefix or every tool a rule covers; on the folded row, the button that opens it."
   def tool(%{kind: kind} = record, state) when kind in [:more, :less], do: fold(record, state)
 
