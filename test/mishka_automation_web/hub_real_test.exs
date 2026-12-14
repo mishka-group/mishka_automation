@@ -150,11 +150,11 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
     defp named?(row, name), do: row =~ ~r/(^|\s)#{name}(\s|$)/
 
-    test "Connected now holds at most four clients that call, counted, and its link keeps the filter",
+    test "Connected now holds at most eight clients that call, counted, and its link keeps the filter",
          ctx do
       now = DateTime.utc_now()
 
-      for n <- 1..5,
+      for n <- 1..9,
           do:
             ctx
             |> hub_key!(name: "on-#{n}")
@@ -162,19 +162,20 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
-      assert text(view, "[data-testid=hub-clients-view-connected]") =~ "Connected now 5"
-      assert text(view, "[data-testid=hub-clients-view-all]") =~ "All 6"
+      assert text(view, "[data-testid=hub-clients-view-connected]") =~ "Connected now 9"
+      assert text(view, "[data-testid=hub-clients-view-all]") =~ "All 10"
 
       rows = card_rows(view, "hub-clients-connected")
-      assert length(rows) == 4
+      assert length(rows) == 8
       refute Enum.any?(rows, &named?(&1, "ci-read"))
+      refute Enum.any?(rows, &named?(&1, "on-9"))
 
       link = element(view, "[data-testid=hub-clients-all]")
       assert render(link) =~ "clients?state=connected"
-      assert text(view, "[data-testid=hub-clients-all]") =~ "See all 5 clients connected now"
+      assert text(view, "[data-testid=hub-clients-all]") =~ "See all 9 clients connected now"
     end
 
-    test "All lists the keys that still work first, then the rest, at most four", ctx do
+    test "All lists the keys that still work first, then the rest, at most eight", ctx do
       now = DateTime.utc_now()
 
       ctx
@@ -199,17 +200,30 @@ defmodule MishkaAutomationWeb.HubRealTest do
         ends_at: DateTime.add(now, -60, :second)
       })
 
+      for n <- 1..4,
+          do:
+            ctx
+            |> hub_key!(name: "ended-oldest-#{n}")
+            |> used!(%{
+              last_used_at: DateTime.add(now, -10 - n, :second),
+              ends_at: DateTime.add(now, -60, :second)
+            })
+
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
 
-      assert [first, second, third, fourth] = card_rows(view, "hub-clients-latest")
-      assert named?(first, "works-old")
-      assert named?(second, "ci-read")
-      assert named?(third, "revoked-new")
-      assert named?(fourth, "ended-new")
+      rows = card_rows(view, "hub-clients-latest")
+      assert length(rows) == 8
 
-      assert text(view, "[data-testid=hub-clients-view-all]") =~ "All 5"
+      for {name, row} <-
+            Enum.zip(
+              ~w(works-old ci-read revoked-new ended-new ended-older ended-oldest-1 ended-oldest-2 ended-oldest-3),
+              rows
+            ),
+          do: assert(named?(row, name))
+
+      assert text(view, "[data-testid=hub-clients-view-all]") =~ "All 9"
       refute render(element(view, "[data-testid=hub-clients-all]")) =~ "?state="
-      assert text(view, "[data-testid=hub-clients-all]") =~ "See all 5 clients"
+      assert text(view, "[data-testid=hub-clients-all]") =~ "See all 9 clients"
     end
 
     test "a press on a tab switches the list, and Connected now says so when none calls", ctx do
