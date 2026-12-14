@@ -30,6 +30,21 @@ choices.
   admin, no section without an editor, picker and refusals, realtime both ways with the workflow
   builder), `builder/assistant_connect_test.exs` (updated ids).
 
+## Checked on :4030
+
+Site admin on `localhost` and the e2e master (All sites and one site picked), at 1440 and 375: the
+banner closed and open in the page and workflow builders, the picker of workflows and components,
+a save, Turn off, and both ways live (the hub's Turn off turns the open builder's switch off; the
+builder's switch adds the hub's row). Server log clean. The Browser pane answers `confirm()` with
+Cancel, so Turn off was pressed with `confirm` stubbed in the page.
+
+## Gotchas
+
+- Gervaz reloads a `depends_on` child only for a relation parent; the Document picker is a
+  `:select` in `mode :search` that reads the Kind from the form's params instead.
+- A switch on a gone workflow keeps the noun (Workflow) with "Gone or archived"; a master's
+  switch reads Master to a site admin, as the editor's banner does.
+
 ## Open
 
 - A master with one site picked acts as that site (FRICTION's acting-master row), so their
