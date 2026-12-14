@@ -717,42 +717,45 @@ defmodule MishkaAutomationWeb.Library.Parts do
           {@risk}
         </span>
       </span>
-      <span
-        class={[
-          "flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]",
-          @tool.locked? && "opacity-60"
-        ]}
-        role="group"
-        aria-label={gettext("What {$name} may do by default", name: @tool.name)}
-      >
-        <button
-          :for={policy <- [:alone, :ask, :never]}
-          type="button"
-          phx-click="policy"
-          phx-value-name={@tool.name}
-          phx-value-policy={policy}
-          disabled={held?(@tool, policy)}
-          aria-disabled={to_string(held?(@tool, policy))}
-          aria-pressed={to_string(@tool.policy == policy)}
-          title={held_title(@tool, policy)}
+      <span class="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="library-tool-default">
+        <span
           class={[
-            "h-[26px] flex-[1_1_0] whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
-            (held?(@tool, policy) && "cursor-not-allowed opacity-50") || "cursor-pointer",
-            @tool.policy == policy && Page.policy_on(policy),
-            @tool.policy != policy && "bg-transparent text-[#6f6d68]"
+            "flex w-full min-w-0 gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]",
+            @tool.locked? && "opacity-60"
           ]}
-          data-testid={"library-tool-policy-#{policy}"}
+          role="group"
+          aria-label={gettext("What {$name} may do by default", name: @tool.name)}
         >
-          {Tools.default_label(policy)}
-        </button>
+          <button
+            :for={policy <- [:alone, :ask, :never]}
+            type="button"
+            phx-click="policy"
+            phx-value-name={@tool.name}
+            phx-value-policy={policy}
+            disabled={held?(@tool, policy)}
+            aria-disabled={to_string(held?(@tool, policy))}
+            aria-pressed={to_string(@tool.policy == policy)}
+            title={held_title(@tool, policy)}
+            class={[
+              "h-[26px] flex-[1_1_0] whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
+              (held?(@tool, policy) && "cursor-not-allowed opacity-50") || "cursor-pointer",
+              @tool.policy == policy && Page.policy_on(policy),
+              @tool.policy != policy && "bg-transparent text-[#6f6d68]"
+            ]}
+            data-testid={"library-tool-policy-#{policy}"}
+          >
+            {Tools.default_label(policy)}
+          </button>
+        </span>
         <span
           :if={@tool[:cap]}
-          class="inline-flex flex-none items-center gap-1 rounded-[7px] bg-white px-1.5 text-[10.5px] font-bold text-[#a23a52]"
+          class="inline-flex max-w-full items-center gap-1 rounded-[7px] border border-[#f0d5dc] bg-[#fbeef1] px-1.5 py-0.5 text-[10.5px] font-bold text-[#a23a52]"
           title={held_title(@tool, :alone)}
           data-testid="library-tool-cap"
           data-cap={@tool.cap.cap}
         >
-          <Components.glyph name="lock" size={11} />{Agent.cap_text(@tool.cap.cap)}
+          <Components.glyph name="lock" size={11} class="flex-none" />
+          <span class="truncate">{Agent.cap_text(@tool.cap.cap)}</span>
         </span>
       </span>
       <span

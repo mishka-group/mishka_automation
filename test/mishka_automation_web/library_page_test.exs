@@ -403,6 +403,31 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       refute has_element?(view, "[data-testid=library-page][data-page='#{last - 1}']")
     end
 
+    test "a tool's rule chip sits beside its choices in a cell that wraps, never on its text",
+         ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=" <> URI.encode_www_form(@locked))
+      row = ~s([data-testid=library-tool][data-name="#{@locked}"])
+
+      assert has_element?(view, row <> " [data-testid=library-tool-default] > [role=group]")
+
+      assert has_element?(
+               view,
+               row <> " [data-testid=library-tool-default] > [data-testid=library-tool-cap]"
+             )
+
+      refute has_element?(view, row <> " [role=group] [data-testid=library-tool-cap]")
+
+      [cell] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(row <> " [data-testid=library-tool-default]")
+        |> LazyHTML.attribute("class")
+
+      assert cell =~ "flex-wrap"
+      assert cell =~ "min-w-0"
+    end
+
     test "a tool a person runs counts as a person's, not as Never or held back", ctx do
       query = "&q=" <> URI.encode_www_form(@locked)
 
