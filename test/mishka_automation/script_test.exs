@@ -72,6 +72,25 @@ defmodule MishkaAutomation.ScriptTest do
     end
   end
 
+  test "a script that returns a second value is told it returns one, and collectgarbage answers",
+       ctx do
+    for code <- ["return collectgarbage('count')", "return 1, 2"] do
+      assert {:error, %{reason: :script, message: message}} =
+               Script.run(code, site_id: ctx.site.id, actor: ctx.admin)
+
+      assert message =~ "returned more than one value"
+      assert message =~ "Return one value"
+    end
+
+    assert {:ok, %{result: kb}} =
+             Script.run("local kb = collectgarbage('count') return kb", site_id: ctx.site.id)
+
+    assert is_number(kb)
+
+    assert {:error, %{message: "The script failed: " <> _said}} =
+             Script.run("return nil, 'oops'", site_id: ctx.site.id)
+  end
+
   describe "refused_calls/2" do
     @callable ["log", "input", "automation.runs.list"]
 

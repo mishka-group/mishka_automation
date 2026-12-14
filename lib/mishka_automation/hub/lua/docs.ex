@@ -287,7 +287,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
         Call a tool by its namespace, cms.<name split at : and .>, with one table: cms.blog.blog_post.read(\\{ limit = 5 \\}) is hub.call("blog:blog_post:read", \\{ limit = 5 \\}). The table is the arguments call_tool takes.
         A call answers its result, or nil and an error table: local posts, err = cms.blog.blog_post.read(\\{\\}); if not posts then return err.errors[1].code end. assert(...) raises it.
         A tool that asks a person first stops the script there: the answer is asked, with the call id for decision_status, and the calls before it.
-        print(...) lines come back in log. Return a value to answer it. There is no os, io, load or require.
+        print(...) lines come back in log. Return one value to answer it (a table for many): a second value is read as an error. There is no os, io, load or require.
         lua_docs with name reads one namespace, tool or topic; with search it finds tools by words.
         """),
         []

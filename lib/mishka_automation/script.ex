@@ -174,7 +174,9 @@ defmodule MishkaAutomation.Script do
   defp within(_asked, most), do: most
 
   @doc """
-  Runs `code` and answers `{:ok, %{result:, log:}}` or `{:error, failure}`.
+  Runs `code` and answers `{:ok, %{result:, log:}}` or `{:error, failure}`. A script answers one
+  value: a second beside it is read by the VM as its error, so `return 1, 2` (or
+  `return collectgarbage("count")`, which answers two) fails with a sentence that says so.
 
   `opts`:
 
@@ -443,6 +445,9 @@ defmodule MishkaAutomation.Script do
   defp ended({:ok, {:ok, %{error: nil} = done}}, _limits),
     do: {:ok, %{result: done.result, log: lines(done.print_output)}}
 
+  defp ended({:ok, {:ok, %{result: result, error: error}}}, _limits) when not is_nil(result),
+    do: {:error, second_value(error)}
+
   defp ended({:ok, {:ok, %{error: error}}}, limits), do: {:error, script_failure(error, limits)}
 
   defp ended({:ok, {:error, reason}}, _limits), do: {:error, crashed(reason)}
@@ -525,6 +530,32 @@ defmodule MishkaAutomation.Script do
       message: script_sentence(first_line(message))
     }
   end
+
+  # A value and a second one beside it (`return collectgarbage("count")` answers two): the VM reads
+  # the second as the script's error, so the script is told to return one.
+  defp second_value(error) do
+    Logger.warning("a Lua script returned a second value: #{inspect(error)}")
+
+    %{
+      reason: :script,
+      limit: nil,
+      message:
+        plain(
+          "default",
+          gettext_noop(
+            "The script returned more than one value, and a second one is read as its error ({$message}). Return one value, or a table that holds them all."
+          ),
+          message: error |> said_error() |> first_line() |> Kernel.||("-")
+        )
+    }
+  end
+
+  defp said_error(%{"message" => message}) when is_binary(message), do: message
+
+  defp said_error(%{"errors" => [%{"message" => message} | _]}) when is_binary(message),
+    do: message
+
+  defp said_error(_error), do: nil
 
   defp script_sentence(nil), do: gettext("The script answered an error.")
 
