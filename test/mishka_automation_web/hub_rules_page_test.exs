@@ -42,6 +42,8 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
   test "the boxes are the verdict: an Ask pill, a person's line, Never counted", ctx do
     :ok = plug_in("hub:rules", HubRules)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    show_all(view, "see")
+    show_all(view, "person")
 
     assert tool_in(view, "see", "hub_test:project:read")
 
@@ -154,6 +156,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     :ok = plug_in("hub:rules", HubRules)
     assert_receive %{channel: "event", status: :purge_create, data: "hub:rules"}
     render_async(view)
+    show_all(view, "person")
 
     assert has_element?(view, "[data-testid=hub-only-person-line]", "Add a project")
   end

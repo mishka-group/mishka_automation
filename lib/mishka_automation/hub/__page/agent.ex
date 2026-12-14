@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Hub.Page.Agent do
   alias MishkaAutomation.Hub.{Rule, Rules}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Sidebar
 
   @own "mishka_automation"
 
@@ -73,17 +75,57 @@ defmodule MishkaAutomation.Hub.Page.Agent do
 
     ruled =
       Enum.map(kept, fn {tool, verdict} ->
-        %{line: verdict.line || tool.summary || tool.name, source: verdict.source}
+        %{line: verdict.line || short_line(tool.summary) || tool.name, source: verdict.source}
       end)
 
     Enum.uniq_by(declared ++ ruled, & &1.line)
   end
 
+  @doc """
+  The short sentence the card shows for a tool kept for a person whose rule says no line of its
+  own: the first clause of its summary, without what is said for a developer (a note in
+  brackets, "via MishkaGervaz form", a name in backticks). Nil for no summary.
+
+      Agent.short_line("Updates a user via MishkaGervaz form (master users only)")
+      #=> "Updates a user"
+  """
+  @spec short_line(String.t() | nil) :: String.t() | nil
+  def short_line(nil), do: nil
+
+  def short_line(summary) do
+    summary
+    |> String.replace(~r/\s*\([^)]*\)/u, "")
+    |> String.replace(~r/\s+via\s+MishkaGervaz\s+\w+/u, "")
+    |> String.replace(~r/\s*`[^`]*`/u, "")
+    |> String.split(~r/[.;:](\s|$)/u, parts: 2)
+    |> hd()
+    |> clause()
+    |> String.trim()
+    |> case do
+      "" -> nil
+      line -> line
+    end
+  end
+
+  # A long sentence keeps its first clause, when that clause says enough on its own.
+  defp clause(sentence) when byte_size(sentence) > 60 do
+    with [first, _rest] <- String.split(sentence, ", ", parts: 2),
+         [_one, _two, _three, _four | _more] <- String.split(first) do
+      first
+    else
+      _short -> sentence
+    end
+  end
+
+  defp clause(sentence), do: sentence
+
   defp sources(judged) do
-    judged
-    |> Enum.frequencies_by(fn {_box, tool, _verdict} -> source(tool) end)
-    |> Enum.map(fn {key, count} -> %{key: key, label: label(key), count: count} end)
-    |> Enum.sort_by(&{&1.key != @own, &1.label})
+    counts = Enum.frequencies_by(judged, fn {_box, tool, _verdict} -> source(tool) end)
+    names = counts |> Map.keys() |> labels()
+
+    counts
+    |> Enum.map(fn {key, count} -> %{key: key, label: Map.fetch!(names, key), count: count} end)
+    |> Enum.sort_by(&{&1.key != @own, -&1.count, &1.label})
   end
 
   # The rules kept here, then the extensions' (`"hub:rules"`, the hub's own defaults among them,
@@ -105,21 +147,48 @@ defmodule MishkaAutomation.Hub.Page.Agent do
   def source(%{source: source}) when is_binary(source), do: source
   def source(_tool), do: "mishka_cms_core"
 
-  @doc "A source's name for people: an application's description, an outside server's own name."
+  @doc """
+  A source's short name for people, as a `MishkaCmsCore.Gettext` msgid translated where it is
+  drawn: the core's own tools are "Mishka CMS"; an extension's name is the label it installs under
+  (its `"installer:extension:install"` plugin's `:extra`, `MishkaCmsCore.Install.Extensions`), else
+  the label of its top sidebar entry (`MishkaCmsCore.Sidebar`), else its app name made readable
+  (`MishkaCmsCore.Install.Extensions.humanise/1`); an outside server is its own name.
+  """
   @spec label(String.t()) :: String.t()
-  def label(key) do
-    app = known_app(key)
+  def label(key), do: [key] |> labels() |> Map.fetch!(key)
 
-    case app && Application.spec(app, :description) do
-      [_ | _] = description -> description |> to_string() |> String.split(~r/[.\n]/) |> hd()
-      _none -> key |> String.replace("_", " ") |> String.capitalize()
-    end
+  @doc "The short name of each source of `keys`, read once: `%{key => label}` (see `label/1`)."
+  @spec labels([String.t()]) :: %{String.t() => String.t()}
+  def labels(keys) do
+    installed = Map.new(Extensions.installable(), &{&1.app, &1.label})
+    menu = menu_labels()
+
+    Map.new(keys, fn key ->
+      app = known_app(key)
+      {key, named(app, key, Map.get(installed, app) || Map.get(menu, app))}
+    end)
   end
+
+  defp named(:mishka_cms_core, _key, _given), do: gettext_noop("Mishka CMS")
+  defp named(nil, key, _given), do: key
+  defp named(_app, _key, given) when is_binary(given) and given != "", do: given
+  defp named(app, _key, _none), do: Extensions.humanise(app)
 
   defp known_app(key) do
     Enum.find_value(Application.loaded_applications(), fn {app, _description, _vsn} ->
       Atom.to_string(app) == key && app
     end)
+  end
+
+  # The label of each extension's top sidebar entry, by the app that owns it: the entry's own
+  # `extension`, else the app of the page it opens.
+  defp menu_labels do
+    for %{parent: nil, label: label} = item <- Sidebar.collect().items,
+        app = item.extension || (item.module && Application.get_application(item.module)),
+        app != nil,
+        reduce: %{} do
+      labels -> Map.put_new(labels, app, label)
+    end
   end
 
   @doc "A rule's cap in words, as the card's rules say it."

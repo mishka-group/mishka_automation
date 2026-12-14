@@ -95,7 +95,9 @@ defmodule MishkaAutomation.Test.HubPageCase do
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
       import MishkaCmsCore.Test.Admin
-      import MishkaAutomation.Test.HubPageCase, only: [hub_key!: 1, hub_key!: 2, hub_address: 2]
+
+      import MishkaAutomation.Test.HubPageCase,
+        only: [hub_key!: 1, hub_key!: 2, hub_address: 2, show_all: 2]
 
       @endpoint Keyword.get(unquote(opts), :endpoint, MishkaAutomation.TestEndpoint)
       @hub_page_plugin Keyword.get(unquote(opts), :plugin)
@@ -155,6 +157,25 @@ defmodule MishkaAutomation.Test.HubPageCase do
   def hub_key!(%{site: site, site_admin: site_admin}, attrs \\ []) do
     {actor, input} = Keyword.pop(attrs, :actor, site_admin)
     Generator.generate(Generator.hub_key(input ++ [actor: actor, tenant: site.id]))
+  end
+
+  @doc """
+  Presses Show more of the box `box` ("see", "change" or "person") of the hub card "What an
+  agent may do" until it shows every row, and answers the page's HTML: a list shows its first
+  rows only (`MishkaAutomationWeb.Hub.Sections.workflows/1`).
+  """
+  @spec show_all(Phoenix.LiveViewTest.View.t(), String.t()) :: String.t()
+  def show_all(view, box) do
+    more = "[data-testid=hub-agent-shown][data-box=#{box}] [data-testid=hub-agent-more]"
+
+    case Phoenix.LiveViewTest.has_element?(view, more) do
+      true ->
+        view |> Phoenix.LiveViewTest.element(more) |> Phoenix.LiveViewTest.render_click()
+        show_all(view, box)
+
+      false ->
+        Phoenix.LiveViewTest.render(view)
+    end
   end
 
   @doc """

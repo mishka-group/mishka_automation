@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
 
       assert has_element?(view, card("dev") <> " [data-testid=hub-group-pick-site]")
       refute has_element?(view, "[data-testid=hub-group-numbers]")
-      assert has_element?(view, "[data-testid=hub-group-tokens]", "-token window, estimated")
+      assert has_element?(view, "[data-testid=hub-group-tokens]", "-token window (estimated)")
 
       view |> element(card("dev") <> " [data-testid=hub-group-turn-off]") |> render_click()
       assert render(view) =~ "every site that does not set its own"

@@ -461,7 +461,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           :for={group <- @groups}
           class={[
             card(),
-            "flex flex-col p-4 text-left text-[#1b1a18]",
+            "mk-card relative flex flex-col p-4 text-left text-[#1b1a18] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#c3c1f0]",
             group.off? && "bg-[#faf9f6] opacity-75"
           ]}
           data-testid={"hub-group-" <> group.key}
@@ -469,7 +469,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         >
           <.link
             navigate={Routes.hub_mcp_path(group.key)}
-            class="mk-card flex flex-1 flex-col text-[#1b1a18] no-underline"
+            class="flex flex-1 flex-col text-[#1b1a18] no-underline outline-none after:absolute after:inset-0 after:rounded-2xl after:content-['']"
             data-testid="hub-group-open"
           >
             <span class="flex items-center justify-between gap-2">
@@ -486,6 +486,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               <span
                 :if={!group.off?}
                 class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+                data-testid="hub-group-tools"
+                data-count={group.tools}
               >
                 {gettext(
                   ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
@@ -506,24 +508,19 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               ></span>
               <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
             </span>
-            <span class={[
-              Components.mono_font(),
-              "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
-            ]}>
-              <span data-testid="hub-group-tokens">
-                {gettext("about {$count} tokens of a {$window}-token window, estimated",
-                  count: group.tokens,
-                  window: Facts.context()
-                )}
-              </span>
-              <span>{mode_text(group.mode)}</span>
+            <span
+              class="mt-[5px] block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]"
+              data-testid="hub-group-tokens"
+              data-mode={group.mode}
+            >
+              {tokens_text(group)}
             </span>
             <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
               {group.summary}
             </span>
           </.link>
-          <span class="mt-auto pt-3">
-            <span class="flex flex-wrap items-center gap-2 border-t border-[#f0efea] pt-3 text-xs font-semibold text-[#3a382f]">
+          <span class="relative z-[1] mt-auto pt-3">
+            <span class="flex min-h-8 flex-wrap items-center gap-2 border-t border-[#f0efea] pt-3 text-xs font-semibold text-[#3a382f]">
               <.mcp_numbers
                 numbers={@numbers}
                 key={group.key}
@@ -535,19 +532,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
                 type="button"
                 phx-click="hub_group_ask_off"
                 phx-value-key={group.key}
-                title={gettext("Built in: it can be turned off, not deleted.")}
                 class="mk-b2 ml-auto inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#a23a52] max-[640px]:h-11"
                 data-testid="hub-group-turn-off"
               >
                 {gettext("Turn off")}
               </button>
-              <span
-                :if={@manage? and not group.off? and group.starts_keys?}
-                class="ml-auto text-[11px] font-medium text-[#8a877f]"
-                data-testid="hub-group-stays-on"
-              >
-                {gettext("New keys start on this MCP, so it stays on.")}
-              </span>
               <button
                 :if={@manage? and group.off?}
                 type="button"
@@ -561,11 +550,18 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               </button>
             </span>
             <span
+              :if={@manage? and group.starts_keys? and not group.off?}
+              class="mt-2 block text-[11px] font-medium text-[#8a877f]"
+              data-testid="hub-group-stays-on"
+            >
+              {gettext("Built in, and new keys start on it, so it stays on.")}
+            </span>
+            <span
               :if={@manage? and not (group.starts_keys? and not group.off?)}
               class="mt-2 block text-[11px] font-medium text-[#8a877f]"
               data-testid="hub-group-built-in-note"
             >
-              {gettext("Built in: it can be turned off, not deleted.")}
+              {gettext("Built in, so it comes with the site: turned off, never deleted.")}
             </span>
           </span>
         </div>
@@ -638,10 +634,28 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     """
   end
 
-  @doc "How a group hands its tools to a model."
-  @spec mode_text(atom()) :: String.t()
-  def mode_text(:search), do: gettext("searched")
-  def mode_text(:full), do: gettext("listed in full")
+  # What a group's tool list costs a model, in one sentence: listed in full or searched, its
+  # estimated tokens and their share of the window the page scales by.
+  defp tokens_text(%{mode: :search} = group),
+    do:
+      gettext(
+        "An agent searches these tools, so the list costs about {$count} tokens, {$share}% of a {$window}-token window (estimated).",
+        count: group.tokens,
+        share: share_text(group.share),
+        window: Facts.context()
+      )
+
+  defp tokens_text(group),
+    do:
+      gettext(
+        "Every tool is listed in full: about {$count} tokens, {$share}% of a {$window}-token window (estimated).",
+        count: group.tokens,
+        share: share_text(group.share),
+        window: Facts.context()
+      )
+
+  defp share_text(0), do: gettext("under 1")
+  defp share_text(share), do: share
 
   ## A server that does not answer
 
@@ -856,12 +870,38 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## What an agent may do
 
+  @first_rows 6
+  @more_rows 30
+  @first_sources 4
+
+  @doc "How many rows a list of the card \"What an agent may do\" shows before Show more."
+  @spec first_rows() :: pos_integer()
+  def first_rows, do: @first_rows
+
+  @doc "How many more rows each Show more of that card adds."
+  @spec more_rows() :: pos_integer()
+  def more_rows, do: @more_rows
+
   @doc """
   What an agent may do on the site (#193): every tool of the hub by the verdict the door holds
   (`MishkaAutomation.Hub.Page.Agent`), See, Change and run (a tool that asks first carries a
-  pill) and Only a person, filtered by source in the browser (`Phoenix.LiveView.JS`, no
-  request); how many tools are Never; and the rules kept for the site, with Add a rule and Take
-  away for whoever holds the hub's manage area. On a site All sites' rules are shown locked.
+  pill) and Only a person; how many tools are Never; and the rules kept for the site (`rules/1`).
+
+  The sources (each extension by its short name, `MishkaAutomation.Hub.Page.Agent.label/1`, and
+  each outside server) pick which tools the two lists hold (the page's `hub_agent_source`, read
+  from memory). The first #{@first_sources} show; "+N" shows the rest and "Show less" hides them
+  again, in the browser (`Phoenix.LiveView.JS`). Each list shows #{@first_rows} rows, then Show
+  more adds #{@more_rows} at a time and Show less goes back (the page's `hub_agent_more` and
+  `hub_agent_less`): no list scrolls inside the card, and a long name wraps. `context.agent`
+  holds what is picked: `%{source:, shown: %{"see" => n, "change" => n, "person" => n}}`.
+
+  ## Test ids
+
+  `hub-workflows`, `hub-agent-sources`, each `hub-agent-source` (`data-source`, `aria-pressed`),
+  `hub-agent-sources-more` (the "+N" chip), `hub-agent-sources-less`, `hub-workflows-see`,
+  `hub-workflows-change`, `hub-workflows-person`, each `hub-workflow-tool` and
+  `hub-only-person-line`, `hub-agent-shown` (`data-shown`, `data-total`), `hub-agent-more`,
+  `hub-agent-less`, `hub-agent-never`.
   """
   def workflows(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || %{}
@@ -870,22 +910,30 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       Map.get(facts, :agent) ||
         %{see: [], change: [], person: [], never: 0, sources: [], rules: []}
 
-    site_id = assigns.context[:site_id]
+    view = assigns.context[:agent] || %{}
+    source = view[:source] || "all"
+    shown = Map.get(view, :shown, %{})
+    {first, rest} = Enum.split(agent.sources, @first_sources)
 
     assigns =
       assigns
       |> assign(:agent, agent)
-      |> assign(:boxes, [{"see", agent.see}, {"change", agent.change}])
-      |> assign(:site_id, site_id)
-      |> assign(:manage?, McpWindow.manage?(assigns.context[:actor]))
+      |> assign(:source, source)
+      |> assign(:first_sources, first)
+      |> assign(:more_sources, rest)
+      |> assign(:boxes, [
+        {"see", picked(agent.see, source)},
+        {"change", picked(agent.change, source)}
+      ])
+      |> assign(:shown, shown)
 
     ~H"""
     <section
-      class={[card(), "p-5"]}
+      class={[card(), "min-w-0 p-5"]}
       aria-labelledby="hub-workflows-title"
       data-testid="hub-workflows"
     >
-      <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="flex min-w-0 flex-col gap-3">
         <div class="min-w-0">
           <h2
             id="hub-workflows-title"
@@ -893,7 +941,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           >
             {gettext("What an agent may do")}
           </h2>
-          <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
+          <p class="m-0 mt-[3px] max-w-[760px] text-xs font-medium text-[#6f6d68]">
             {gettext(
               "Every tool of the hub by what an agent may do with it here: the Library's choice, then the rules of extensions, of All sites, of this site, of an MCP and of a key. Press a tool to open its Library page."
             )}
@@ -901,36 +949,72 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         </div>
         <div
           :if={@agent.sources != []}
-          class="flex flex-wrap items-center gap-1.5"
+          class="flex min-w-0 flex-wrap items-center gap-1.5"
           role="group"
           aria-label={gettext("Source")}
           data-testid="hub-agent-sources"
         >
-          <button
-            type="button"
-            class="mk-b2 rounded-lg border border-[#ecebe6] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#3a382f]"
-            phx-click={JS.show(to: "[data-agent-item]")}
-            data-testid="hub-agent-source"
-            data-source="all"
+          <.source_chip key="all" label={gettext("All sources")} on?={@source == "all"} />
+          <.source_chip
+            :for={source <- @first_sources}
+            key={source.key}
+            label={Gettext.dgettext(MishkaCmsCore.Gettext, "default", source.label)}
+            count={source.count}
+            on?={@source == source.key}
+          />
+          <span
+            :if={@more_sources != []}
+            id="hub-agent-sources-rest"
+            class={[
+              "contents",
+              !Enum.any?(@more_sources, &(&1.key == @source)) && "hidden"
+            ]}
           >
-            {gettext("All sources")}
-          </button>
+            <.source_chip
+              :for={source <- @more_sources}
+              key={source.key}
+              label={Gettext.dgettext(MishkaCmsCore.Gettext, "default", source.label)}
+              count={source.count}
+              on?={@source == source.key}
+            />
+            <button
+              type="button"
+              class="mk-b2 cursor-pointer rounded-lg border-0 bg-transparent px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11"
+              phx-click={
+                JS.hide(to: "#hub-agent-sources-rest")
+                |> JS.show(to: "#hub-agent-sources-plus", display: "inline-flex")
+              }
+              data-testid="hub-agent-sources-less"
+            >
+              {gettext("Show less")}
+            </button>
+          </span>
           <button
-            :for={source <- @agent.sources}
+            :if={@more_sources != []}
+            id="hub-agent-sources-plus"
             type="button"
-            class="mk-b2 rounded-lg border border-[#ecebe6] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#3a382f]"
-            phx-click={
-              JS.hide(to: "[data-agent-item]")
-              |> JS.show(to: "[data-agent-item][data-source='" <> source.key <> "']")
+            class={[
+              "mk-b2 inline-flex cursor-pointer items-center rounded-lg border border-dashed border-[#d9d7f3] bg-[#f7f6fd] px-2.5 py-1 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11",
+              Enum.any?(@more_sources, &(&1.key == @source)) && "hidden"
+            ]}
+            aria-controls="hub-agent-sources-rest"
+            aria-label={
+              gettext(
+                ".input {$count :number}\n.match $count\none {{Show 1 more source}}\n* {{Show {$count} more sources}}",
+                count: length(@more_sources)
+              )
             }
-            data-testid="hub-agent-source"
-            data-source={source.key}
+            phx-click={
+              JS.show(to: "#hub-agent-sources-rest", display: "contents")
+              |> JS.hide()
+            }
+            data-testid="hub-agent-sources-more"
           >
-            {source.label} <span class="text-[#8a877f]">{source.count}</span>
+            +{length(@more_sources)}
           </button>
         </div>
       </div>
-      <div class="mt-3.5 grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.1fr)] items-stretch gap-3 max-[980px]:grid-cols-1">
+      <div class="mt-3.5 grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.1fr)] items-start gap-3 max-[980px]:grid-cols-1">
         <div
           :for={_ <- ((!@record.ok? and @record.loading) && [1, 2]) || []}
           class="mk-skel mk-late min-h-[120px] rounded-xl"
@@ -940,12 +1024,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         </div>
         <div
           :for={{key, tools} <- (@record.ok? && @boxes) || []}
-          class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3"
+          class="min-w-0 rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3"
           data-testid={"hub-workflows-" <> key}
         >
           <div class="flex items-center gap-2">
             <span class={[
-              "flex h-7 w-7 items-center justify-center rounded-lg",
+              "flex h-7 w-7 flex-none items-center justify-center rounded-lg",
               (key == "see" && "bg-[#e9f6ef] text-[#177a53]") || "bg-[#eef1fb] text-[#3d55b8]"
             ]}>
               <Components.glyph name={(key == "see" && "eye") || "edit"} size={14} />
@@ -955,33 +1039,32 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             </span>
             <span class="text-[11px] font-bold text-[#8a877f]">{length(tools)}</span>
           </div>
-          <div class="mt-2 flex max-h-[220px] flex-col gap-0.5 overflow-y-auto">
+          <div class="mt-2 flex flex-col gap-0.5">
             <.link
-              :for={tool <- tools}
+              :for={tool <- Enum.take(tools, shown_rows(@shown, key))}
               navigate={Routes.tool_path(tool.name)}
-              class="mk-row flex items-center gap-2 rounded-lg px-1.5 py-[5px] no-underline"
+              class="mk-row flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-[5px] no-underline"
               data-testid="hub-workflow-tool"
-              data-agent-item
               data-source={tool.source}
             >
               <span class="min-w-0 flex-auto">
                 <span class={[
                   Components.mono_font(),
-                  "block text-[11.5px] font-semibold text-[#4f4bcc]"
+                  "block text-[11.5px] font-semibold text-[#4f4bcc] [overflow-wrap:anywhere]"
                 ]}>
                   {tool.name}
                 </span>
                 <MishkaAutomationWeb.Hub.Cells.wire_name name={tool.name} />
                 <span
                   :if={tool.summary}
-                  class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]"
+                  class="block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]"
                 >
                   {tool.summary}
                 </span>
               </span>
               <span
                 :if={tool.asks?}
-                class="rounded-full bg-[#fdf3dc] px-2 py-0.5 text-[10.5px] font-bold text-[#8a5a00]"
+                class="mt-px flex-none whitespace-nowrap rounded-full bg-[#fdf3dc] px-2 py-0.5 text-[10.5px] font-bold text-[#8a5a00]"
                 data-testid="hub-workflow-asks"
               >
                 {gettext("Asks first")}
@@ -991,26 +1074,45 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               {gettext("None here")}
             </span>
           </div>
+          <.more_rows box={key} total={length(tools)} shown={shown_rows(@shown, key)} />
         </div>
-        <div :if={@record.ok?} class="rounded-xl border border-[#f0d5dc] bg-[#fdf8f8] p-3">
+        <div
+          :if={@record.ok?}
+          class="min-w-0 rounded-xl border border-[#f0d5dc] bg-[#fdf8f8] p-3"
+          data-testid="hub-workflows-person"
+        >
           <div class="flex items-center gap-2">
-            <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#fbeef1] text-[#a23a52]">
+            <span class="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-[#fbeef1] text-[#a23a52]">
               <Components.glyph name="user" size={14} />
             </span>
             <span class="text-[12.5px] font-bold text-[#17161a]">{gettext("Only a person")}</span>
+            <span class="text-[11px] font-bold text-[#8a877f]">{length(@agent.person)}</span>
           </div>
           <div class="mt-2.5 flex flex-col gap-[7px] text-xs font-semibold text-[#3a382f]">
             <span
-              :for={line <- @agent.person}
-              class="flex items-center gap-2"
+              :for={line <- Enum.take(@agent.person, shown_rows(@shown, "person"))}
+              class="flex items-start gap-2"
               data-testid="hub-only-person-line"
             >
-              <span class="flex-auto">{Gettext.gettext(MishkaCmsCore.Gettext, line.line)}</span>
-              <span class="rounded-md border border-[#ecebe6] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5c5a54]">
+              <span class="min-w-0 flex-auto [overflow-wrap:anywhere]">
+                {Gettext.gettext(MishkaCmsCore.Gettext, line.line)}
+              </span>
+              <span class="flex-none whitespace-nowrap rounded-md border border-[#ecebe6] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5c5a54]">
                 {Agent.source_text(line.source)}
               </span>
             </span>
+            <span
+              :if={@agent.person == []}
+              class="text-[11.5px] font-medium text-[#8a877f]"
+            >
+              {gettext("None here")}
+            </span>
           </div>
+          <.more_rows
+            box="person"
+            total={length(@agent.person)}
+            shown={shown_rows(@shown, "person")}
+          />
           <div class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]">
             {gettext("Your agent can prepare each of these and ask you. It cannot do them.")}
           </div>
@@ -1036,76 +1138,160 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           )}
         </span>
       </div>
-      <div
-        :if={@record.ok?}
-        class="mt-3.5 border-t border-[#ecebe6] pt-3.5"
-        data-testid="hub-rules"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-[13px] font-bold text-[#17161a]">
-              {(@site_id && gettext("Rules of this site")) || gettext("Rules of All sites")}
-            </div>
-            <div class="text-[11.5px] font-medium text-[#6f6d68]">
-              {(@site_id &&
-                  gettext("Rules of All sites are shown locked. A rule of this site holds only here.")) ||
-                gettext("A rule here holds on every site, and no site can take it away.")}
-            </div>
-          </div>
-          <Components.action_button
-            :if={@manage?}
-            variant={:primary}
-            phx-click="hub_rule_new"
-            data-testid="hub-rule-add"
-          >
-            <Components.glyph name="plus" size={14} />{gettext("Add a rule")}
-          </Components.action_button>
-        </div>
-        <div
-          :for={row <- @agent.rules}
-          class="mk-row mt-1 grid grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.4fr)_100px_110px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs max-[760px]:grid-cols-2"
-          data-testid="hub-rule"
-          data-tool={row.rule.tool}
-        >
-          <span class={[Components.mono_font(), "font-semibold text-[#17161a]"]}>
-            {(row.rule.tool == "*" && gettext("Every tool")) || row.rule.tool}
-          </span>
-          <span>
-            <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold text-[#a23a52]">
-              {Agent.cap_text(row.rule.cap)}
-            </span>
-          </span>
-          <span class="text-[#3a382f]">{row.rule.line || "—"}</span>
-          <span class="text-[#5c5a54]">{Agent.source_text(row.rule.source)}</span>
-          <span class="text-right">
-            <span
-              :if={row.locked?}
-              class="inline-flex items-center gap-1 text-[11.5px] text-[#6f6d68]"
-              data-testid="hub-rule-locked"
-            >
-              <Components.glyph name="lock" size={12} />{(row.rule.source == :plugin &&
-                                                            gettext("An extension")) ||
-                gettext("All sites")}
-            </span>
-            <Components.action_button
-              :if={@manage? and not row.locked?}
-              phx-click="hub_rule_ask_remove"
-              phx-value-id={row.rule.id}
-              data-testid="hub-rule-remove"
-            >
-              {gettext("Take away")}
-            </Components.action_button>
-          </span>
-        </div>
-        <div
-          :if={@agent.rules == []}
-          class="mt-2 rounded-lg border border-dashed border-[#e4e2dc] p-3 text-[11.5px] font-medium text-[#6f6d68]"
-          data-testid="hub-rules-empty"
-        >
-          {gettext("No rule here yet. Without one, each tool does what the Library says.")}
-        </div>
-      </div>
+      <.rules :if={@record.ok?} agent={@agent} context={@context} shown={@shown} />
     </section>
+    """
+  end
+
+  defp picked(tools, "all"), do: tools
+  defp picked(tools, source), do: Enum.filter(tools, &(&1.source == source))
+
+  defp shown_rows(shown, box), do: Map.get(shown, box, @first_rows)
+
+  attr(:key, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:count, :integer, default: nil)
+  attr(:on?, :boolean, default: false)
+
+  defp source_chip(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="hub_agent_source"
+      phx-value-source={@key}
+      aria-pressed={to_string(@on?)}
+      class={[
+        "mk-b2 inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold max-[640px]:min-h-11",
+        (@on? && "border-[#c9c6f2] bg-[#f2f1fc] text-[#4f4bcc]") ||
+          "border-[#ecebe6] bg-white text-[#3a382f]"
+      ]}
+      data-testid="hub-agent-source"
+      data-source={@key}
+    >
+      {@label}
+      <span :if={@count} class={(@on? && "text-[#6d69e6]") || "text-[#8a877f]"}>{@count}</span>
+    </button>
+    """
+  end
+
+  attr(:box, :string, required: true)
+  attr(:total, :integer, required: true)
+  attr(:shown, :integer, required: true)
+
+  defp more_rows(assigns) do
+    ~H"""
+    <div
+      :if={@total > first_rows()}
+      class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#ecebe6] px-1.5 pt-2"
+      data-testid="hub-agent-shown"
+      data-box={@box}
+      data-shown={min(@shown, @total)}
+      data-total={@total}
+    >
+      <span class="text-[11px] font-semibold text-[#8a877f]">
+        {gettext("{$shown} of {$total}", shown: min(@shown, @total), total: @total)}
+      </span>
+      <button
+        :if={@shown < @total}
+        type="button"
+        phx-click="hub_agent_more"
+        phx-value-box={@box}
+        class="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11"
+        data-testid="hub-agent-more"
+      >
+        {gettext("Show more")}
+      </button>
+      <button
+        :if={@shown > first_rows()}
+        type="button"
+        phx-click="hub_agent_less"
+        phx-value-box={@box}
+        class="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#5c5a54] max-[640px]:min-h-11"
+        data-testid="hub-agent-less"
+      >
+        {gettext("Show less")}
+      </button>
+    </div>
+    """
+  end
+
+  ## The rules kept here
+
+  attr(:agent, :map, required: true)
+  attr(:context, :map, required: true)
+  attr(:shown, :map, default: %{})
+
+  @doc false
+  def rules(assigns) do
+    assigns =
+      assigns
+      |> assign(:site_id, assigns.context[:site_id])
+      |> assign(:manage?, McpWindow.manage?(assigns.context[:actor]))
+
+    ~H"""
+    <div class="mt-3.5 border-t border-[#ecebe6] pt-3.5" data-testid="hub-rules">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[13px] font-bold text-[#17161a]">
+            {(@site_id && gettext("Rules of this site")) || gettext("Rules of All sites")}
+          </div>
+          <div class="text-[11.5px] font-medium text-[#6f6d68]">
+            {(@site_id &&
+                gettext("Rules of All sites are shown locked. A rule of this site holds only here.")) ||
+              gettext("A rule here holds on every site, and no site can take it away.")}
+          </div>
+        </div>
+        <Components.action_button
+          :if={@manage?}
+          variant={:primary}
+          icon="plus"
+          phx-click="hub_rule_new"
+          class="whitespace-nowrap max-[640px]:h-11"
+          data-testid="hub-rule-add"
+        >
+          {gettext("Add a rule")}
+        </Components.action_button>
+      </div>
+      <div
+        :for={row <- @agent.rules}
+        class="mk-row mt-1 grid grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.4fr)_120px_110px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs max-[760px]:grid-cols-2"
+        data-testid="hub-rule"
+        data-tool={row.rule.tool}
+      >
+        <span class={[Components.mono_font(), "font-semibold text-[#17161a]"]}>
+          {(row.rule.tool == "*" && gettext("Every tool")) || row.rule.tool}
+        </span>
+        <span>
+          <span class="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-bold text-[#a23a52]">
+            {Agent.cap_text(row.rule.cap)}
+          </span>
+        </span>
+        <span class="text-[#3a382f]">{row.rule.line || "—"}</span>
+        <span class="inline-flex items-center gap-1 text-[#5c5a54]">
+          <span :if={row.locked?} class="inline-flex" data-testid="hub-rule-locked">
+            <Components.glyph name="lock" size={12} />
+          </span>
+          {Agent.source_text(row.rule.source)}
+        </span>
+        <span class="text-right">
+          <Components.action_button
+            :if={@manage? and not row.locked?}
+            phx-click="hub_rule_ask_remove"
+            phx-value-id={row.rule.id}
+            data-testid="hub-rule-remove"
+          >
+            {gettext("Take away")}
+          </Components.action_button>
+        </span>
+      </div>
+      <div
+        :if={@agent.rules == []}
+        class="mt-2 rounded-lg border border-dashed border-[#e4e2dc] p-3 text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="hub-rules-empty"
+      >
+        {gettext("No rule here yet. Without one, each tool does what the Library says.")}
+      </div>
+    </div>
     """
   end
 

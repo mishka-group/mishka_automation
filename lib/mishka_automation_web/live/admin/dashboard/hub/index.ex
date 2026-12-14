@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       server's own limit.
     * A built-in MCP's card opens its page (`Hub.Mcp`). New MCP (the hub's manage area, in the
       head and above the MCPs) opens a window with the MCP's form; once made, its page opens.
-      A "Made here" row's Pause pauses it with Undo, Resume resumes it, Remove asks why first.
+      A "Made here" row's Pause pauses it with Undo, Resume resumes it, Delete asks why first.
     * A built-in MCP's Turn off (the hub's manage area) asks first, naming the live keys and
       sign-ins that wait; its card then stays, muted and Off, with Turn on (#198, ADR 0028). It
       is never deleted: it is code. A master on All sites turns it off or on for every site that
@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> assign(rule_form?: false)
+      |> assign(rule_form?: false, agent_source: "all", agent_shown: %{})
       |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
 
     # A plugin of "hub:rules" started or stopped changes the card too (the installer's own
@@ -341,6 +341,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("hub_agent_source", %{"source" => source}, socket)
+      when is_binary(source) and byte_size(source) in 1..120 do
+    new_socket =
+      socket
+      |> assign(:agent_source, source)
+      |> assign(:agent_shown, Map.take(socket.assigns.agent_shown, ["person"]))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("hub_agent_more", %{"box" => box}, socket) when box in ~w(see change person),
+    do:
+      {:noreply,
+       update(socket, :agent_shown, fn shown ->
+         Map.update(
+           shown,
+           box,
+           Sections.first_rows() + Sections.more_rows(),
+           &(&1 + Sections.more_rows())
+         )
+       end)}
+
+  def handle_event("hub_agent_less", %{"box" => box}, socket) when box in ~w(see change person),
+    do: {:noreply, update(socket, :agent_shown, &Map.delete(&1, box))}
+
   def handle_event("hub_more", %{"what" => "keys"}, socket),
     do: {:noreply, push_navigate(socket, to: Routes.hub_clients_path())}
 
@@ -526,7 +551,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         servers: assigns.servers,
         clients: assigns.clients,
         try: assigns[:try],
-        live_held: assigns[:live_held]
+        live_held: assigns[:live_held],
+        agent: %{source: assigns.agent_source, shown: assigns.agent_shown}
       })
       |> assign(:drawer_words, drawer_words(assigns.drawer, assigns.hub, assigns.origin))
 

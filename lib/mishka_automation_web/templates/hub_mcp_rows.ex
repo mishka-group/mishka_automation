@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   paused, or closed by a master (an MCP open to anyone on a site a master closed to MCPs without
   sign-in: no Pause or Resume until a master opens it again); for a master on All sites also its
   site. Open goes to its page; for the hub's manage
-  area Pause, Resume and Remove send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
+  area Pause, Resume and Delete send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
   `hub_mcp_ask_remove`.
 
   Below 980px a row stacks: its name over its numbers, its buttons last.
@@ -344,11 +344,11 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           type="button"
           phx-click="hub_mcp_ask_remove"
           phx-value-id={@record.id}
-          aria-label={gettext("Remove \"{$name}\"", name: @record.name)}
-          class="mk-b2 inline-flex size-8 cursor-pointer items-center justify-center rounded-[9px] border border-[#f0d5dc] bg-white text-[#a23a52]"
+          aria-label={gettext("Delete \"{$name}\"", name: @record.name)}
+          class="mk-b2 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[#f0d5dc] bg-white px-3 text-xs font-bold text-[#a23a52]"
           data-testid="hub-mcp-remove"
         >
-          <Components.glyph name="trash" size={13} />
+          <Components.glyph name="trash" size={13} />{gettext("Delete")}
         </button>
       </span>
     </div>

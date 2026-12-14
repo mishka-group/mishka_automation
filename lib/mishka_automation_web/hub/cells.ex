@@ -229,7 +229,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
     ~H"""
     <span
       :if={@wire}
-      class="block truncate text-[11px] font-medium text-[#8a877f]"
+      class="block text-[11px] font-medium text-[#8a877f] [overflow-wrap:anywhere]"
       data-testid="hub-tool-wire"
       data-wire={@wire}
     >
