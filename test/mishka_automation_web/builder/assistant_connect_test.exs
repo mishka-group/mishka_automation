@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomationWeb.Builder.AssistantConnectTest do
   @moduledoc """
-  The workflow builder's Assistant tab says where an agent connects (#204): the address of the
-  `dev` MCP on the workflow's own site, then each agent's line that adds it, for the site's admin
-  and for a master who opened another site's workflow.
+  The workflow builder's Assistant tab says where an agent connects (#204): under one closed
+  "Connect an agent" row, a chip per agent, each with its whole setup for the `dev` MCP on the
+  workflow's own site, then that address, for the site's admin and for a master who opened another
+  site's workflow.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -77,11 +78,28 @@ defmodule MishkaAutomationWeb.Builder.AssistantConnectTest do
     text = connect_text(view)
     address = ~r{https?://#{Regex.escape(store.host)}(:\d+)?/mcp/dev}
 
+    assert has_element?(view, ~s(#pb-agents-connect-toggle[aria-expanded="false"]))
+    assert has_element?(view, "#pb-agents-connect-body[hidden]")
     assert text =~ "MCP address"
     assert text =~ address
     refute text =~ "/mcp/content"
 
-    for agent <- Connect.agents(), do: assert(text =~ agent.label)
+    [shown | _port] = Regex.run(address, text)
+    setup = %{address: shown, name: "mishka-dev", way: :browser, registration?: false}
+
+    for {agent, index} <- Enum.with_index(Connect.agents()) do
+      chip = ~s([data-role=pb-connect-chip][id$="-chip-#{agent.key}"])
+      assert has_element?(view, chip <> ~s([aria-checked="#{index == 0}"]))
+
+      for %{text: line} = block <- Connect.lines(agent, setup), !block[:note] do
+        assert view
+               |> element(~s([data-choice="#{agent.key}"]))
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("[data-role=pb-connect-text]")
+               |> Enum.any?(&(LazyHTML.text(&1) == line))
+      end
+    end
   end
 
   test "the site's admin reads the dev MCP of its site and each agent's line, off or on",

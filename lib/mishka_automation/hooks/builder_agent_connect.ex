@@ -5,10 +5,11 @@
 defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
   @moduledoc """
   Tells an editor's Assistant tab where an agent connects (#200, #204): on the builder's
-  `"builder:agent:connect"` event (`MishkaCmsBuilderWeb.Live.PageAgents`), the address of the
-  site's MCP whose tools edit that editor's document, then, for each agent the hub writes Connect
-  lines for (`MishkaAutomation.Hub.Connect.agents/0`), the first line that adds that address to it,
-  signing in through the browser.
+  `"builder:agent:connect"` event (`MishkaCmsBuilderWeb.Live.PageAgents`), a picker of the agents
+  the hub writes Connect lines for (`MishkaAutomation.Hub.Connect.agents/0`), each with its whole
+  setup for the site's MCP whose tools edit that editor's document, signing in through the browser
+  (the same blocks the hub's Connect shows, `MishkaAutomation.Hub.Connect.lines/2`), then that
+  MCP's address. The builder draws them under one "Connect an agent" row.
 
   | Editor | MCP | Its tools |
   |---|---|---|
@@ -16,14 +17,15 @@ defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
   | a page, a layout, an error page, a component, any other kind | `content` (`/mcp/content`) | `builder:document:read`, `:apply`, `:undo` |
 
   The address is the site's own (`MishkaAutomation.Hub.Page.Facts.origin/1`); a site whose address
-  is not known, or that turned that MCP off (ADR 0028), gets no entry. No query: the sites, the
+  is not known, or that turned that MCP off (ADR 0028), gets no entry. Cursor's browser sign-in
+  follows the site's "Agents may register themselves". No query: the sites, the settings, the
   groups and the agents in memory.
   """
   use MishkaInstaller.Event.Hook, event: "builder:agent:connect", initial: %{priority: 50}
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Connect, Group}
+  alias MishkaAutomation.Hub.{Catalog, Connect, Group, Settings}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.Builder.WorkflowKind
 
@@ -34,10 +36,10 @@ defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
   def call(payload), do: {:reply, payload}
 
   @doc """
-  The entries for a document of `section` on `site_id`: its MCP's address and each agent's line
-  that adds it, or none.
+  The entries for a document of `section` on `site_id`: the agents' picker, each agent's setup
+  for its MCP, then the address, or none.
   """
-  @spec entries(String.t() | nil, term()) :: [%{label: String.t(), value: String.t()}]
+  @spec entries(String.t() | nil, term()) :: [map()]
   def entries(site_id, section \\ :page)
 
   def entries(site_id, section) when is_binary(site_id) do
@@ -45,7 +47,18 @@ defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
          origin when origin != "" <- Facts.origin(site_id) do
       path = Group.address(group)
       address = Facts.address(origin, path)
-      [%{label: gettext("MCP address"), value: address} | agent_lines(address, path)]
+
+      setup = %{
+        address: address,
+        name: Connect.client_name(path),
+        way: :browser,
+        registration?: Settings.registration?(site_id)
+      }
+
+      [
+        %{label: gettext("Your agent"), choices: choices(setup)},
+        %{label: gettext("MCP address"), value: address}
+      ]
     else
       _unknown -> []
     end
@@ -66,11 +79,14 @@ defmodule MishkaAutomation.Hooks.BuilderAgentConnect do
     end
   end
 
-  defp agent_lines(address, path) do
-    setup = %{address: address, name: Connect.client_name(path), way: :browser}
-
+  defp choices(setup) do
     for agent <- Connect.agents(),
-        %{text: text} <- agent |> Connect.lines(setup) |> Enum.reject(& &1[:note]) |> Enum.take(1),
-        do: %{label: agent.label, value: text}
+        blocks = Connect.lines(agent, setup),
+        blocks != [],
+        do: %{
+          key: agent.key,
+          label: Gettext.dgettext(MishkaCmsCore.Gettext, "default", agent.label),
+          blocks: blocks
+        }
   end
 end
