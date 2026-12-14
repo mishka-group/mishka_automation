@@ -164,8 +164,10 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
                })
                |> hub_answer()
 
-      assert %{"status" => "ok", "message" => message, "tools" => found} = Jason.decode!(text)
-      assert MishkaCmsCore.Test.Text.unmarked(message) =~ "3 tools"
+      # An agent reads the answer as data: no bidi isolate around the count, nor anywhere else.
+      assert %{"status" => "ok", "message" => message, "tools" => found} = JSON.decode!(text)
+      assert message =~ "3 tools"
+      refute text =~ ~r/[\x{2066}-\x{2069}]/u
       assert message =~ "find_tools"
       assert "hub_test:project:read" in Enum.map(found, & &1["name"])
 

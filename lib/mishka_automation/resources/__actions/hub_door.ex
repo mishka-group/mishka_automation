@@ -18,6 +18,9 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
       {"class": "invalid", "errors": [{"code": "required", "fields": ["title"], "message": "Title is required."}]}
 
+  Every answer and refusal is read by an agent as data, so none of its text keeps the bidi
+  isolates (U+2066 to U+2069) a page's message wraps its values in (`MishkaCmsCore.Localized.unmark/1`).
+
   A refusal of a tool that is not open to the caller here (code `not_found`) says where its tools
   are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search` mode
   find them with `find_tools`; in `:full` mode they are the ones `tools/list` names, read with
@@ -37,6 +40,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   alias MishkaAutomation.Hub.Lua.Docs
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.Hub.Strict.Refused
+  alias MishkaCmsCore.Localized
 
   @counted %{
     find: "find_tools",
@@ -56,8 +60,20 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     end
   end
 
-  defp done(%Refused{} = refused), do: {:error, refused}
-  defp done(answer), do: {:ok, answer}
+  # An agent reads every answer as data, so no text of it keeps the bidi isolates a page's message
+  # wraps its values in (`MishkaCmsCore.Localized.unmark/1`): an action's own answer, a record's
+  # text, a refusal's table and sentence.
+  defp done(%Refused{} = refused),
+    do:
+      {:error, %{refused | table: unmarked(refused.table), sentence: unmarked(refused.sentence)}}
+
+  defp done(answer), do: {:ok, unmarked(answer)}
+
+  defp unmarked(text) when is_binary(text), do: Localized.unmark(text)
+  defp unmarked(list) when is_list(list), do: Enum.map(list, &unmarked/1)
+  defp unmarked(%_struct{} = struct), do: struct
+  defp unmarked(%{} = map), do: Map.new(map, fn {key, value} -> {key, unmarked(value)} end)
+  defp unmarked(value), do: value
 
   # Every fixed tool counts against the caller's calls a minute, so a loop of finds or looks
   # waits like a loop of calls: `call_tool` and `lua_eval` count in the door itself.
