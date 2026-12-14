@@ -71,9 +71,10 @@ defmodule MishkaAutomation.Hub.Call do
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
        the card also asks the site's people who hold that area, and any of them decides. The card
-       names the agent (`agent`, its key's or sign-in's name) and the record the call names by its
-       id (`about`), so an editor open on that record shows it to be answered there
-       (`MishkaAutomation.Wait :document_cards`). `status/2` (the
+       names the agent (`agent`, its key's or sign-in's name, with the app it said it is) and the
+       record the call names (`about`, with its title and its editor's address), and opens with a
+       plain sentence (`MishkaAutomation.Hub.Asked`), so an editor open on that record shows it to
+       be answered there (`MishkaAutomation.Wait :document_cards`). `status/2` (the
        `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
        Never and the checks are asked again as they stand then. Its clear arguments wait sealed
        in the row (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of them.
@@ -100,8 +101,9 @@ defmodule MishkaAutomation.Hub.Call do
        `MishkaAutomation.HubCall.said/2`; `refused_input/4` writes the same row for a fixed tool's
        own input). It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
-       default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only,
-       approved}}}`, so the CMS's events tell a hub call apart, the builder's History names the
+       default) and `context: %{shared: %{hub: %{client_id, client_name, client_app, group,
+       read_only, approved}}}` (`client_app` the app the agent said it is,
+       `MishkaAutomation.Hub.ClientApp`), so the CMS's events tell a hub call apart, the builder's History names the
        agent by its key's name ("Agent" for none), and an action's own rule
        (`MishkaAutomation.Hub.Checks.Agent`) knows whether a person approved this very call
        (`approved`: after a card's yes, or for a workflow's step that already asked). A tool of an outside server runs
@@ -172,6 +174,7 @@ defmodule MishkaAutomation.Hub.Call do
   require Logger
 
   alias MishkaAutomation.Hub.{
+    Asked,
     Caller,
     Catalog,
     DoorInput,
@@ -567,32 +570,40 @@ defmodule MishkaAutomation.Hub.Call do
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
     people = asked(caller.user)
-    title = plain("default", gettext_noop("An agent asks to use {$name}"), name: tool.name)
 
-    decision = %{
-      "kind" => "approval",
-      "prompt" =>
-        plain("default", gettext_noop("May an agent use the tool {$name} as you?"),
-          name: tool.name
-        ),
-      "title" => String.slice(title, 0, 160),
-      "subject" => tool.summary || tool.name,
-      "body" => args |> kept() |> Enum.map_join("\n", fn {key, value} -> "#{key}: #{value}" end),
-      "chips" => [gettext("MCP hub"), caller.group],
-      "next" => [],
-      "back_to" => [],
-      "may_send_back" => false,
-      "why" =>
-        gettext(
-          "This tool asks first on this site. Approved, it runs once, when the agent looks again."
-        ),
-      "card_class" => "hub",
+    asked = %{
       "tool" => tool.name,
-      "about" => about(args),
+      "about" => Asked.about(args, caller.site_id),
+      "what" => Asked.what(args),
       "agent" => caller.client_name,
-      "answered_by" => people,
-      "expires_at" => until
+      "app" => caller.client_app,
+      "via" => caller.client_kind && Atom.to_string(caller.client_kind)
     }
+
+    decision =
+      %{
+        "kind" => "approval",
+        "prompt" =>
+          plain("default", gettext_noop("May an agent use the tool {$name} as you?"),
+            name: tool.name
+          ),
+        "title" => tool.name |> Asked.named(asked) |> String.slice(0, 160),
+        "subject" => tool.summary || tool.name,
+        "body" =>
+          args |> kept() |> Enum.map_join("\n", fn {key, value} -> "#{key}: #{value}" end),
+        "chips" => [gettext("MCP hub"), caller.group],
+        "next" => [],
+        "back_to" => [],
+        "may_send_back" => false,
+        "why" =>
+          gettext(
+            "This tool asks first on this site. Approved, it runs once, when the agent looks again."
+          ),
+        "card_class" => "hub",
+        "answered_by" => people,
+        "expires_at" => until
+      }
+      |> Map.merge(asked)
 
     MishkaAutomation.Wait
     |> Ash.Changeset.for_create(
@@ -609,12 +620,6 @@ defmodule MishkaAutomation.Hub.Call do
     )
     |> Ash.create()
   end
-
-  # The record a card's call names by its id (`args.input.id`, or `args.id`), so an editor open on
-  # it finds its cards (`MishkaAutomation.Wait :document_cards`); nil for a call that names none.
-  defp about(%{"input" => %{"id" => id}}) when is_binary(id), do: %{"id" => id}
-  defp about(%{"id" => id}) when is_binary(id), do: %{"id" => id}
-  defp about(_args), do: nil
 
   defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _approved?) do
     cut = Open.arguments(tool, args)
@@ -996,6 +1001,7 @@ defmodule MishkaAutomation.Hub.Call do
     hub = %{
       client_id: caller.client_id,
       client_name: caller.client_name || gettext("Agent"),
+      client_app: caller.client_app,
       group: caller.group,
       read_only: caller.read_only,
       approved: approved? == true

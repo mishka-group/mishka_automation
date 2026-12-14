@@ -96,6 +96,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.BuilderAgentCards,
     MishkaAutomation.Hooks.BuilderAgentAnswer,
     MishkaAutomation.Hooks.BuilderAgentStatus,
+    MishkaAutomation.Hooks.BuilderAgentAbout,
     MishkaAutomation.Hooks.BuilderAgentDocuments
   ]
 

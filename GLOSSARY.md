@@ -544,6 +544,17 @@ the agent, sign in through the browser or make a key in place, copy the setup an
 builder draws it and Automation answers its five `"builder:agent:*"` events.
 _Avoid_: wizard, onboarding
 
+**A card's sentence**:
+The plain words a hub card leads with, written when the card opens (`Hub.Asked`): who, the verb
+of the tool and the record's title ("Claude Code wants to change the page “Home”"). The builder
+says "this page" or "this draft" instead of the title. The raw arguments sit under Details.
+_Avoid_: card summary, prompt text
+
+**The agent's app**:
+What an agent said it is when it connected (MCP `clientInfo`), kept on the key or sign-in as
+`HubClient.app` ("Claude Code"). Shown first, the key's name after it.
+_Avoid_: user agent, client name
+
 **A document's cards**:
 The open MCP hub cards an agent's calls raised on one document (`Wait :document_cards`, by the
 call's `decision.about.id`), answered in that editor's Assistant tab by a person who may answer

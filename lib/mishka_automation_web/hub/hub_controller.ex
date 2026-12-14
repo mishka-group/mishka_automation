@@ -72,7 +72,8 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   use Phoenix.Controller, formats: [:json]
 
   alias AshAuthentication.Oauth2Server.Metadata
-  alias MishkaAutomation.Hub.{Auth, Catalog, Group, Message, OAuth, Open, OpenLimits, OpenLog}
+  alias MishkaAutomation.Hub.{Auth, Catalog, ClientApp, Group, Message, OAuth, Open, OpenLimits}
+  alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.Hub.{Protocol, Strict}
   alias MishkaAutomationWeb.Hub.BodyParser
 
@@ -116,11 +117,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   end
 
   # The body is JSON of at most `Message.biggest/0` and a message the hub takes, before any
-  # protocol reads it (see "The message" in the moduledoc).
+  # protocol reads it (see "The message" in the moduledoc); the app it names is kept on the key
+  # (`MishkaAutomation.Hub.ClientApp`).
   defp checked(conn, caller, group) do
     with :ok <- read(conn),
          true <- Message.fits?(conn, Message.biggest()) || :too_big,
-         :ok <- Message.check(conn.body_params, version(conn)) do
+         :ok <- Message.check(conn.body_params, version(conn)),
+         :ok <- ClientApp.note(caller, conn.body_params) do
       Protocol.for(group).handle(conn, caller, group)
     else
       :too_big ->

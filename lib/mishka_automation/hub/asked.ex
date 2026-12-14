@@ -1,0 +1,275 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Asked do
+  @moduledoc """
+  What an agent's decision card says to a person who is not technical: one plain sentence first,
+  who asks, and the record it is about with a link to its editor.
+
+  `MishkaAutomation.Hub.Call` writes it into the card's `decision` when the card opens:
+
+    * `"about"`: `%{"id", "section", "status", "title", "link"}` (`about/2`), the record the call
+      names. `section` is the builder's section (`page`, `layout`, `error-page`, `component`) or
+      an editor kind's key; `title` its name, in one read; `link` its editor's address, asked from
+      whoever draws that editor through `runtime:document:editor_url`
+      (`MishkaCmsCore.Runtime.Authoring.Section.editor_url/3`, which the builder answers), so no
+      address of the builder's is written here. Automation's own workflow kind opens its own
+      builder. Nil for a call that names no record;
+    * `"what"`: the name the call gives its change (its `label` or `name` argument, `what/1`);
+    * `"app"` and `"via"`: the app the agent said it is (`MishkaAutomation.Hub.ClientApp`) and
+      whether it came with a key (`"key"`) or a browser sign-in (`"agent"`);
+    * `"title"`: `named/2`, the sentence with the record's title, "Claude Code wants to change the
+      page "Home": Add hero".
+
+  The builder's editor shows `here/1` instead, "Claude Code wants to change this draft", since the
+  person is on that record already. `who/1` is the line under it, "Claude Code · key
+  claude-code-builder-9f71".
+
+  The verb is the last word of the tool's name (`builder:document:read` reads, `:apply` changes,
+  `:undo` undoes, `:create` makes, `:check` checks, `:delete` deletes); any other tool, or one that
+  names no record, "wants to use" its name.
+  """
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaCmsCore.Runtime.Authoring.Section
+
+  @workflow "automation.workflow"
+  @drafts ["page", "layout", "error-page"]
+
+  @doc """
+  The record a call's arguments name (under `"input"` or at the top level), as the moduledoc
+  says; nil when they name none.
+  """
+  @spec about(map(), String.t()) :: map() | nil
+  def about(args, site_id) when is_map(args) do
+    args
+    |> own()
+    |> named_record()
+    |> case do
+      nil -> nil
+      {id, section, status} -> described(id, section, status, site_id)
+    end
+  end
+
+  def about(_args, _site_id), do: nil
+
+  @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
+  @spec what(map()) :: String.t() | nil
+  def what(args) when is_map(args) do
+    own = own(args)
+
+    [own["label"], own["name"]]
+    |> Enum.find(&(is_binary(&1) and String.trim(&1) != ""))
+    |> case do
+      nil -> nil
+      what -> what |> String.trim() |> String.slice(0, 120)
+    end
+  end
+
+  def what(_args), do: nil
+
+  @doc """
+  The sentence a card opens with, written in the site's default language, with the record's
+  title: "Claude Code wants to read the page "Home"".
+  """
+  @spec named(String.t(), map()) :: String.t()
+  def named(tool, decision) do
+    target = decision |> Map.get("about") |> target_named()
+    decision |> agent_label() |> sentence(tool, target) |> with_what(decision["what"])
+  end
+
+  @doc """
+  The sentence a card opens with in the editor open on its record, in the person's language:
+  "Claude Code wants to change this draft: Add hero".
+  """
+  @spec here(map()) :: String.t()
+  def here(%{"tool" => tool} = decision) when is_binary(tool) do
+    target = target_here(decision["about"], verb(tool))
+
+    decision
+    |> agent_label()
+    |> said(tool, target)
+    |> with_what(decision["what"])
+  end
+
+  def here(_decision), do: gettext("An agent asks to use a tool as you.")
+
+  @doc """
+  Who asks, as a person reads it: "Claude Code · key claude-code-builder-9f71" for a key whose
+  agent said its app, the key's name alone when it did not, the app (else the sign-in's name) for
+  a browser sign-in; nil when the card names no agent.
+  """
+  @spec who(map()) :: String.t() | nil
+  def who(%{"via" => "key", "agent" => "" <> name, "app" => "" <> app}),
+    do: gettext("{$app} · key {$name}", app: app, name: name)
+
+  def who(%{"via" => "key", "agent" => "" <> name}), do: gettext("Key {$name}", name: name)
+  def who(%{"app" => "" <> app}), do: app
+  def who(%{"agent" => "" <> name}), do: name
+  def who(_decision), do: nil
+
+  defp agent_label(%{"app" => "" <> app}) when app != "", do: app
+  defp agent_label(%{"via" => "agent", "agent" => "" <> name}) when name != "", do: name
+  defp agent_label(_decision), do: nil
+
+  # The stored sentence, in the site's default language (`plain/3`).
+  defp sentence(agent, tool, target),
+    do: words(agent, verb(tool), tool, target, &plain("default", &1, &2))
+
+  # The same sentence in the language of the person looking.
+  defp said(agent, tool, target),
+    do:
+      words(
+        agent,
+        verb(tool),
+        tool,
+        target,
+        &Gettext.dgettext(MishkaCmsCore.Gettext, "default", &1, &2)
+      )
+
+  defp words(nil, verb, tool, target, put),
+    do: words(put.(gettext_noop("An agent"), []), verb, tool, target, put)
+
+  defp words(agent, _verb, tool, nil, put),
+    do: put.(gettext_noop("{$agent} wants to use {$tool}"), agent: agent, tool: tool)
+
+  defp words(agent, verb, tool, target, put) do
+    message =
+      case verb do
+        :read -> gettext_noop("{$agent} wants to read {$target}")
+        :change -> gettext_noop("{$agent} wants to change {$target}")
+        :undo -> gettext_noop("{$agent} wants to undo a change on {$target}")
+        :create -> gettext_noop("{$agent} wants to make something new from {$target}")
+        :check -> gettext_noop("{$agent} wants to check {$target}")
+        :delete -> gettext_noop("{$agent} wants to delete {$target}")
+        :use -> gettext_noop("{$agent} wants to use {$tool} on {$target}")
+      end
+
+    put.(message, agent: agent, target: target, tool: tool)
+  end
+
+  defp with_what(sentence, "" <> what) when what != "", do: sentence <> ": " <> what
+  defp with_what(sentence, _none), do: sentence
+
+  defp verb(tool) do
+    case tool |> String.split([":", "."]) |> List.last() do
+      "read" -> :read
+      word when word in ["apply", "update", "edit", "change"] -> :change
+      "undo" -> :undo
+      "create" -> :create
+      "check" -> :check
+      word when word in ["delete", "destroy", "remove"] -> :delete
+      _other -> :use
+    end
+  end
+
+  defp target_here(%{"section" => section}, verb)
+       when section in @drafts and verb in [:change, :undo],
+       do: gettext("this draft")
+
+  defp target_here(%{"section" => section}, _verb), do: this(section)
+  defp target_here(_about, _verb), do: nil
+
+  defp this("page"), do: gettext("this page")
+  defp this("layout"), do: gettext("this layout")
+  defp this("error-page"), do: gettext("this error page")
+  defp this("component"), do: gettext("this component")
+  defp this(@workflow), do: gettext("this workflow")
+  defp this(_kind), do: gettext("this record")
+
+  defp target_named(%{"section" => section, "title" => "" <> title}),
+    do: the(section, title)
+
+  defp target_named(%{"section" => section}), do: a(section)
+  defp target_named(_none), do: nil
+
+  defp the("page", title), do: plain("default", gettext_noop("the page “{$title}”"), title: title)
+
+  defp the("layout", title),
+    do: plain("default", gettext_noop("the layout “{$title}”"), title: title)
+
+  defp the("error-page", title),
+    do: plain("default", gettext_noop("the error page “{$title}”"), title: title)
+
+  defp the("component", title),
+    do: plain("default", gettext_noop("the component “{$title}”"), title: title)
+
+  defp the(@workflow, title),
+    do: plain("default", gettext_noop("the workflow “{$title}”"), title: title)
+
+  defp the(_kind, title), do: plain("default", gettext_noop("“{$title}”"), title: title)
+
+  defp a("page"), do: plain("default", gettext_noop("a page"), [])
+  defp a("layout"), do: plain("default", gettext_noop("a layout"), [])
+  defp a("error-page"), do: plain("default", gettext_noop("an error page"), [])
+  defp a("component"), do: plain("default", gettext_noop("a component"), [])
+  defp a(@workflow), do: plain("default", gettext_noop("a workflow"), [])
+  defp a(_kind), do: plain("default", gettext_noop("a record"), [])
+
+  defp own(%{"input" => %{} = input}), do: input
+  defp own(args), do: args
+
+  # The document tools name `source` and `id`, the template tool `section` and `document_id`, an
+  # editor kind's tools `kind` and `id`.
+  defp named_record(%{"id" => "" <> id, "source" => "" <> source} = args),
+    do: {id, Section.normalize(source), args["status"]}
+
+  defp named_record(%{"document_id" => "" <> id, "section" => "" <> section} = args),
+    do: {id, Section.normalize(section), args["status"]}
+
+  defp named_record(%{"id" => "" <> id, "kind" => "" <> kind}), do: {id, kind, nil}
+  defp named_record(%{"id" => "" <> id}), do: {id, nil, nil}
+  defp named_record(_args), do: nil
+
+  defp described(id, section, status, site_id) do
+    status = if is_integer(status), do: status, else: nil
+
+    %{
+      "id" => id,
+      "section" => section,
+      "status" => status,
+      "title" => title(section, id, site_id),
+      "link" => link(section, id, status)
+    }
+  end
+
+  defp link(nil, _id, _status), do: nil
+
+  defp link(@workflow, id, _status),
+    do: if(uuid?(id), do: MishkaAutomationWeb.Routes.editor_path(id))
+
+  defp link(section, id, status), do: Section.editor_url(section, id, status)
+
+  defp title(@workflow, id, site_id), do: name_of(MishkaAutomation.Workflow, id, site_id)
+
+  defp title(section, id, site_id) when is_binary(section) do
+    case Section.known?(section) do
+      true -> section |> Section.resource() |> name_of(id, site_id)
+      false -> nil
+    end
+  end
+
+  defp title(_section, _id, _site_id), do: nil
+
+  # One read of the record's `name`, as the system: the card only shows it to people the card is
+  # for, and the agent's own call is checked on its own.
+  defp name_of(resource, id, site_id) do
+    with true <- uuid?(id),
+         {:ok, %{name: "" <> name}} <-
+           resource
+           |> Ash.Query.filter(id == ^id)
+           |> Ash.Query.select([:name])
+           |> Ash.read_one(tenant: site_id, authorize?: false) do
+      String.slice(name, 0, 120)
+    else
+      _none -> nil
+    end
+  end
+
+  defp uuid?(id), do: match?({:ok, _uuid}, Ecto.UUID.cast(id))
+end

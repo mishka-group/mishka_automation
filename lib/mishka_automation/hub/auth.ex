@@ -314,6 +314,8 @@ defmodule MishkaAutomation.Hub.Auth do
       site_id: client.site_id,
       client_id: client.id,
       client_name: client.name,
+      client_kind: client.kind,
+      client_app: client.app,
       group: group.key,
       tool_group: group,
       read_only: client.read_only,

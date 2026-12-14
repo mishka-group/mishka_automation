@@ -613,6 +613,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def coding_job_path(%{decision: %{"job_path" => "/" <> _rest = path}}), do: path
   def coding_job_path(_card), do: nil
 
+  @doc """
+  The editor of the record an agent's card is about (`MishkaAutomation.Hub.Asked`, its
+  `"about"`'s `"link"`), only an address on this site: nil for none, or for one that starts `//`.
+  """
+  @spec editor_link(map()) :: String.t() | nil
+  def editor_link(%{decision: %{"about" => %{"link" => "/" <> rest = link}}}),
+    do: if(String.starts_with?(rest, ["/", "\\"]), do: nil, else: link)
+
+  def editor_link(_card), do: nil
+
   @doc "The word of a refusal's kind of reason."
   @spec reason_word(atom() | nil) :: String.t() | nil
   def reason_word(:wrong), do: gettext("It is wrong")

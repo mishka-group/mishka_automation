@@ -123,6 +123,35 @@ Considered and left: sending the person to the hub page to make a key (the owner
 dialog makes it), polling for the first call, and a note-free refusal (a refusal tells the agent
 why, so `AnswerShape` keeps the note required).
 
+### Amendment (2026-12-14): a card a person reads, and who is working now
+
+The owner read the editor's cards as raw arguments. Now:
+
+- **A card says what is asked in words.** `Hub.Call` writes, when it opens the card, what the
+  call is about (`Hub.Asked.about/2`: the record's id, section, title by one read of `name`, and
+  its editor address through the core's `runtime:document:editor_url`, or the workflow builder's
+  own path), the label it names, and the app the agent said it is. The card's title is one
+  sentence in the site's language ("Claude Code wants to change the page “Home”: Add hero"); the
+  editor shows its own, "this draft", in the person's language (`Hub.Asked.here/1`), with who asks
+  (`Hub.Asked.who/1`: "Claude Code · key claude-code-builder-9f71"), when, and the arguments under
+  a closed Details.
+- **The app comes from the agent.** `Hub.ClientApp` reads MCP `clientInfo` (from `initialize`, or
+  the newer `_meta` `io.modelcontextprotocol/clientInfo`) at the hub's door and keeps it on
+  `HubClient.app`, written only when it changed, so a call costs no write. The connect guides'
+  agent names label a known client.
+- **Each side links the other.** A builder card opens its page on Decisions in a new tab; the
+  Decisions page opens the document's editor from the stored address, a local "/" path only.
+- **The activity row asks the hub through an event.** The builder fires `builder:agent:about` for
+  a row's details and `Hooks.BuilderAgentAbout` answers the MCP and its address, the key's page on
+  the hub and its calls today (one count). The builder does not depend on Automation; with no
+  answer it shows what presence knows.
+- **A revoked key leaves at once.** `HubClient :revoke` runs `Changes.HubLeaveEditors`, which asks
+  the builder's agent presence to forget that client after the transaction, so no editor shows it.
+
+Considered and left: writing the sentence in the builder from the tool's arguments (the builder
+would learn every tool's shape; the hub already knows it), and a per-call write of the app (one
+write a call for a value that seldom changes).
+
 ## Considered and left
 
 - *Each canvas form as its own derived tool.* There would be 24 tools that each change one corner,

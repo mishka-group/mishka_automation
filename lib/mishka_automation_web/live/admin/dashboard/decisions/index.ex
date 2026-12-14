@@ -1772,6 +1772,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         >
           {gettext("Open the coding job")}
         </Components.action_button>
+        <Components.action_button
+          :if={Parts.editor_link(@card)}
+          variant={:icon}
+          icon="ext"
+          href={Parts.editor_link(@card)}
+          target="_blank"
+          rel="noopener"
+          label={gettext("Open it in its editor, in a new tab")}
+          title={gettext("Open it in its editor, in a new tab")}
+          data-testid="chosen-editor"
+        />
         <span
           :if={@open}
           class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"

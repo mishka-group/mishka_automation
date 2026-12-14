@@ -860,7 +860,11 @@ defmodule MishkaAutomationWeb.Components do
   attr(:href, :string, default: nil)
   attr(:type, :string, default: "button")
   attr(:class, :any, default: nil)
-  attr(:rest, :global, include: ~w(disabled form name value aria-pressed aria-expanded))
+
+  attr(:rest, :global,
+    include: ~w(disabled form name value aria-pressed aria-expanded target rel)
+  )
+
   slot(:inner_block)
 
   def action_button(%{navigate: nav, patch: patch, href: href} = assigns)

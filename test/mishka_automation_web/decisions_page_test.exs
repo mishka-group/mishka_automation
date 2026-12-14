@@ -1481,4 +1481,54 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       refute has_element?(view, "[data-testid=arrived-note]")
     end
   end
+
+  describe "an agent's card about a document" do
+    defp hub_card!(ctx, about) do
+      decision = %{
+        "kind" => "approval",
+        "title" => "Claude Code wants to change the page “Home”",
+        "tool" => "builder:document:apply",
+        "card_class" => "hub",
+        "agent" => "claude-code-builder-9f71",
+        "about" => about,
+        "answered_by" => ["user:" <> ctx.admin.id]
+      }
+
+      MishkaAutomation.Wait
+      |> Ash.Changeset.for_create(
+        :open_hub,
+        %{
+          decision: decision,
+          title: decision["title"],
+          asked: ["user:" <> ctx.admin.id],
+          until: DateTime.add(DateTime.utc_now(), 3600, :second)
+        },
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+    end
+
+    test "opens the document's editor in a new tab from an icon", ctx do
+      id = Ecto.UUID.generate()
+      link = "/admin/dashboard/runtime/builder/page/" <> id
+      card = hub_card!(ctx, %{"id" => id, "section" => "page", "link" => link})
+
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+
+      assert has_element?(
+               view,
+               ~s([data-testid=chosen-editor][href="#{link}"][target="_blank"][rel=noopener][aria-label="Open it in its editor, in a new tab"])
+             )
+    end
+
+    test "an address off the site, or none, draws no icon", ctx do
+      for about <- [%{"id" => "x", "link" => "//evil.example/x"}, %{"id" => "y"}, nil] do
+        card = hub_card!(ctx, about)
+        {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+        assert has_element?(view, "[data-testid=chosen-card]")
+        refute has_element?(view, "[data-testid=chosen-editor]")
+      end
+    end
+  end
 end

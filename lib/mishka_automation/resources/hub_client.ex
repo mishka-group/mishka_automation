@@ -82,7 +82,8 @@ defmodule MishkaAutomation.HubClient do
     # The MCP hub page: its Clients table, key form and reads (#181).
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{HubEndSignIn, HubIssue, HubKey, HubRemind}
+  alias MishkaAutomation.Resources.Changes.{HubEndSignIn, HubIssue, HubKey, HubLeaveEditors}
+  alias MishkaAutomation.Resources.Changes.HubRemind
 
   alias MishkaAutomation.Resources.Validations.{
     HubActsAs,
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.HubClient do
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
-  @system [:by_digest, :by_sign_in, :sign_in, :touch, :engine_read, :remind]
+  @system [:by_digest, :by_sign_in, :sign_in, :touch, :note_app, :engine_read, :remind]
   @fields [:name, :group, :calls_a_minute, :rules]
 
   postgres do
@@ -253,6 +254,7 @@ defmodule MishkaAutomation.HubClient do
       change set_attribute(:revoked_at, &DateTime.utc_now/0)
       change set_attribute(:revoked_why, arg(:why))
       change HubEndSignIn
+      change HubLeaveEditors
     end
 
     update :change_scope do
@@ -271,6 +273,11 @@ defmodule MishkaAutomation.HubClient do
       description "Notes the time a client was last used; the sign-in calls it at most once a minute."
       accept []
       change set_attribute(:last_used_at, &DateTime.utc_now/0)
+    end
+
+    update :note_app do
+      description "Notes the app an agent says it is when it connects (`MishkaAutomation.Hub.ClientApp`), only when that changed."
+      accept [:app]
     end
 
     update :remind do
@@ -378,6 +385,13 @@ defmodule MishkaAutomation.HubClient do
       constraints max_length: 50
 
       description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do with this key or sign-in; `read_only` is read as one more."
+    end
+
+    attribute :app, :string do
+      public? true
+      constraints max_length: 80
+
+      description "The app the agent said it is the last time it connected (`clientInfo` of the MCP `initialize`), as a person reads it: \"Claude Code\". Nil until it connects."
     end
 
     attribute :calls_a_minute, :integer do

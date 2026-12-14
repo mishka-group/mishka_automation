@@ -16,13 +16,20 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   answers `cards: :unchanged` with no query, so a site whose workflows wait on timers costs an
   open editor nothing. Else one read.
 
-  A card is `%{id, title, agent, tool, body, asked_at, ends_at}`; a reason `%{key, label}`.
+  A card is `%{id, title, said, who, agent, tool, body, asked_at, ends_at, open}`: `said` the plain
+  sentence it opens with on this record and `who` the line of who asks
+  (`MishkaAutomation.Hub.Asked`), `open` `%{href, label}` its own view on the Decisions page; a
+  reason `%{key, label}`.
   `MishkaAutomation.Hooks.BuilderAgentAnswer` answers them.
   """
   use MishkaInstaller.Event.Hook, event: "builder:agent:cards", initial: %{priority: 50}
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.Routes
 
   require Ash.Query
 
@@ -86,11 +93,14 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
     %{
       id: wait.id,
       title: wait.title || decision["title"],
+      said: Asked.here(decision),
+      who: Asked.who(decision),
       agent: decision["agent"],
       tool: decision["tool"],
       body: decision["body"],
       asked_at: wait.inserted_at,
-      ends_at: wait.until
+      ends_at: wait.until,
+      open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")}
     }
   end
 end
