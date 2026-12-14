@@ -567,9 +567,10 @@ _Avoid_: forbidden tool, permission filter
 
 **Precheck** (`"agent:prechecks"`, `MishkaCmsCore.Agent.Prechecks`):
 What an action certainly refuses an agent, asked before a person is asked to approve the call:
-a settings save that sets a secret, clearing a secret, a download from a private address. The
-door asks it only for a call that would ask first; a refusal it gives is a `check`, and no
-decision card opens (ADR 0030, amendment of 2026-12-14).
+a settings save or reset of a secret or of a key that is no setting, a download from a private
+address; and, the door's own, a site user's change by `id` of a record that is not on its site.
+The door asks it only for a call that would ask first; a refusal it gives is a `check`, and no
+decision card opens (ADR 0030, amendments of 2026-12-14).
 _Avoid_: pre-validation, dry check
 
 **Error table**:

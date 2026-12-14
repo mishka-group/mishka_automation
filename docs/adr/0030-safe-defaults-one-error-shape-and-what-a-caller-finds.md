@@ -127,3 +127,23 @@ call for the same request, and answers that told an agent untrue or unreadable t
    one call answers (`maximum`); a call's unknown-key hint names the required arguments first.
 5. **One answer for a bad request id.** A request with a null `id` is refused like any other id
    the hub does not take: HTTP 400 with `-32600`.
+
+## Amendment, 2026-12-14: the second live check
+
+1. **A precheck covers a reset and a stranger's record.** The core refuses an agent's reset of a
+   secret setting, and a save or reset of a key that is no setting. Before a site user's change
+   or removal by `id` that would ask first, the door reads whether the record is on the caller's
+   site (one `Ash.exists?/2`, only on that path, the dry run of such a tool included); when it is
+   not, or the id is no id, the call is `{:refused, {:check, sentence}}` and no card opens.
+2. **A read is a read.** A generic action the core's `"agent:actions"` serves as a read (its
+   `reads` option: the settings' `read`, `languages` and `widget_settings`, a kit's `kits` and
+   `plan`, the artifact's `status`, `me`, a version's `preview_version`) is a read tool, risk
+   `:read`, run alone, whatever its name says.
+3. **A malformed id answers the same for a master.** A master's twin with `site` and an id that
+   is no id is left to the action: `invalid_input` naming `id`, as a site admin is told.
+4. **Bounds as they hold.** `limit` is a whole number from 1 to 20 and is refused outside them
+   (this replaces point 4's larger limit that answered 20); `offset` from 0 to 10000. A read by
+   id sent as `{"input": {"id": …}}` is told `id` goes at the top level. A script that returns a
+   second value (`return collectgarbage("count")` answers two) is told to return one, since
+   `ash_lua` reads a second value as the script's error.
+5. **No site user's summary speaks of a master.** The core's `AgentActionsCase` fails on one.
