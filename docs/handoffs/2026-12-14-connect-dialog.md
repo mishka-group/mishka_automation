@@ -23,8 +23,9 @@ connects an agent in a dialog" holds the choices.
 
 ## Open
 
-- The hands-on check at :4030 (TODO.md, MCP hub): master and site admin, desktop and 375 px, a real
-  agent's first call, and a person's Approve on a real card.
+- Nothing for this task. Checked at :4030 as a master and a site admin, desktop and phone width,
+  with a real call turning "Connected" live and the owner's Approve on a real card. Both test keys
+  are revoked.
 
 ## Gotchas
 
