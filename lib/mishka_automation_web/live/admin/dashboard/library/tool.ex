@@ -24,10 +24,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps and
   the MCP hub's call log (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton
-  until then and **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in five
+  until then and **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in seven
   queries: the four numbers and the 24 bars in two (one of each log, a step's own hub call
   counted once), the workflows that call it (Used by) with their calls today in
-  one, its latest calls (Calls, each opening what was sent and what came back) in two, its
+  one and its count, the agents that called it through the hub in the last 30 days (Used by,
+  the ones the Library's row counts, `MishkaAutomation.Tools.Use.agents/4`) with their calls and
+  last call in one and its count, its latest calls (Calls, each opening what was sent and what came back) in two, its
   workflow steps' and the agents' through the MCP hub, newest first together
   (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the
   hub, reads them again in place, once for a burst (`MishkaAutomation.Topics.tool_calls/1`,
@@ -72,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.ToolTry
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
@@ -84,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   @filters ~w(all answered asked refused)
   @drawer "tool-call-drawer"
   @way_cols "grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_120px]"
+  @unused %{workflows: [], count: 0, agents: [], agents_count: 0}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -94,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(page_title: gettext("Tool"), site_id: user.site_id, site: site(user))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
-      |> assign(use: Use.none(), used: %{workflows: [], count: 0}, calls: [], use_of: nil)
+      |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil)
       |> Ask.attach()
       |> Windows.attach()
       |> Toast.attach()
@@ -203,11 +207,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp read_use(name, site_id) do
     with {:ok, numbers} <- Use.numbers(name, site_id),
          {:ok, used} <- Use.used_by(name, site_id),
+         {:ok, agents} <- Use.agents(name, site_id),
          {:ok, calls} <- Use.calls(name, site_id),
          {:ok, hub_calls} <- Use.hub_calls(name, site_id) do
-      %{name: name, use: numbers, used: used, calls: Use.merged(calls, hub_calls)}
+      %{
+        name: name,
+        use: numbers,
+        used: Map.merge(used, %{agents: agents.agents, agents_count: agents.count}),
+        calls: Use.merged(calls, hub_calls)
+      }
     end
   end
+
+  defp used_words(used), do: %{workflows: used.count, agents: used.agents_count}
 
   # A call of this tool made or changed: read again in place, no skeleton.
   defp reread_use(socket) do
@@ -283,7 +295,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       body:
         gettext(
           "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
-          who: Parts.used_text(used.count)
+          who: used |> used_words() |> Parts.used_text()
         ),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
@@ -359,7 +371,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           [
             lead,
             Page.policy_text(policy),
-            gettext("Used by {$who} now.", who: Parts.used_text(used.count))
+            gettext("Used by {$who} now.", who: used |> used_words() |> Parts.used_text())
           ],
           " "
         ),
@@ -564,13 +576,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-used"
             label={gettext("Used by")}
-            value={
-              gettext(
-                ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
-                count: @used.count
-              )
-            }
-            note={gettext("whose steps call it")}
+            value={used_value(@used)}
+            note={used_note(@used)}
           />
           <Frame.stat
             compact
@@ -712,6 +719,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
+  defp used_value(%{agents_count: 0, count: count}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: count
+      )
+
+  defp used_value(used), do: used |> used_words() |> Parts.used_text()
+
+  defp used_note(%{agents_count: 0}), do: gettext("whose steps call it")
+
+  defp used_note(%{count: 0}),
+    do: gettext("that called it through the MCP hub in {$days} days", days: Use.agent_days())
+
+  defp used_note(_used),
+    do: gettext("workflow steps, and agents in {$days} days", days: Use.agent_days())
+
   defp calls_note(true, _policy, _use), do: gettext("it is off: a call is refused")
   defp calls_note(false, :never, _use), do: gettext("it may never be called")
   defp calls_note(false, _policy, %{calls: 0}), do: gettext("nobody called it today")
@@ -750,7 +774,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     [
       {"overview", gettext("Overview"), nil},
       {"calls", gettext("Calls"), length(assigns.calls)},
-      {"used", gettext("Used by"), assigns.used.count},
+      {"used", gettext("Used by"), assigns.used.count + assigns.used.agents_count},
       {"policy", gettext("Policy"), nil}
     ]
     |> Enum.map(fn {key, label, count} ->
@@ -1084,6 +1108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   @call_cols "grid-cols-[92px_minmax(0,1.2fr)_minmax(0,1.2fr)_150px_80px]"
   @used_cols "grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_100px_110px_150px]"
+  @agent_cols "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_110px_150px]"
 
   attr(:calls, :list, required: true)
   attr(:filter, :string, required: true)
@@ -1234,14 +1259,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:blocked, :string, default: nil, doc: "the block rule that refuses every call, if any")
 
   defp used(assigns) do
-    assigns = assign(assigns, cols: @used_cols, users: assigns.used.workflows)
+    assigns =
+      assign(assigns,
+        cols: @used_cols,
+        agent_cols: @agent_cols,
+        users: assigns.used.workflows,
+        agents: assigns.used.agents
+      )
 
     ~H"""
     <Frame.part
       title={gettext("Where it is used")}
       sub={
         gettext(
-          "The workflows whose steps call it, the busiest today first. AI steps and bots join this list once they exist."
+          "The workflows whose steps call it, the busiest today first, then the agents that called it through the MCP hub in the last 30 days, the busiest first. AI steps and bots join this list once they exist."
         )
       }
       flush
@@ -1312,11 +1343,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               />
             </span>
           </div>
-          <div :if={@users == []} class="px-5 py-8 text-center" data-testid="tool-used-empty">
+          <div
+            :if={@users == [] and @agents == []}
+            class="px-5 py-8 text-center"
+            data-testid="tool-used-empty"
+          >
             <div class="text-sm font-bold text-[#17161a]">{gettext("Nothing uses it yet")}</div>
             <div class="mt-1 text-xs font-medium text-[#6f6d68]">
               {gettext(
-                ~s(No workflow on this site calls this tool. Add a "Use a CMS tool" step to one in the builder.)
+                ~s(No workflow on this site calls this tool, and no agent called it through the MCP hub in 30 days. Add a "Use a CMS tool" step to one in the builder.)
               )}
             </div>
           </div>
@@ -1325,9 +1360,62 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       <p :if={@users != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
         {gettext("Showing {$n} of {$count} workflows.", n: length(@users), count: @used.count)}
       </p>
+      <div :if={@agents != []} class="overflow-x-auto" data-testid="tool-used-agents">
+        <div class={["min-w-[560px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
+          <Components.list_head cols={@agent_cols} class={Components.card_mode(:head)}>
+            <span>{gettext("Agent")}</span>
+            <span>{gettext("Kind")}</span>
+            <span class="text-right">{gettext("Calls, 30 days")}</span>
+            <span>{gettext("Last call")}</span>
+          </Components.list_head>
+          <div
+            :for={agent <- @agents}
+            class={[
+              "grid items-center gap-3 border-b border-[#f0efea] px-5 py-2.5",
+              @agent_cols,
+              Components.card_mode(:row),
+              "max-[980px]:bg-white"
+            ]}
+            data-testid="tool-used-agent"
+          >
+            <span class={["min-w-0", Components.card_mode(:cell)]}>
+              <Components.card_label>{gettext("Agent")}</Components.card_label>
+              <.link
+                navigate={Routes.hub_client_path(agent.id)}
+                class="block max-w-full truncate text-xs font-semibold text-[#4f4bcc] no-underline"
+                data-testid="tool-used-agent-name"
+              >
+                {agent.name}
+              </.link>
+            </span>
+            <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
+              <Components.card_label>{gettext("Kind")}</Components.card_label>
+              {agent_kind(agent.kind)}
+            </span>
+            <span class={[
+              "text-right text-xs text-[#17161a]",
+              Components.mono_font(),
+              Components.card_mode(:cell)
+            ]}>
+              <Components.card_label>{gettext("Calls, 30 days")}</Components.card_label>
+              {agent.calls}
+            </span>
+            <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
+              <Components.card_label>{gettext("Last call")}</Components.card_label>
+              {Ago.ago(agent.last_at)}
+            </span>
+          </div>
+        </div>
+      </div>
+      <p :if={@agents != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext("Showing {$n} of {$count} agents.", n: length(@agents), count: @used.agents_count)}
+      </p>
     </Frame.part>
     """
   end
+
+  defp agent_kind(:agent), do: gettext("Agent sign-in")
+  defp agent_kind(_key), do: gettext("Access key")
 
   defp policy_tone(:alone), do: :ok
   defp policy_tone(:ask), do: :warn

@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Agent.Operation
@@ -382,6 +383,67 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     render_async(view)
     assert length(lines(view)) == 3
   end
+
+  test "Used by names the agents that called it through the hub in 30 days, as the Library row counts them",
+       ctx do
+    desk = agent!(ctx, "Desk agent")
+    coder = agent!(ctx, "Coder")
+    old = DateTime.add(DateTime.utc_now(), -(Use.agent_days() + 1), :day)
+
+    for {client, at} <- [{desk, nil}, {desk, nil}, {coder, nil}, {agent!(ctx, "Gone quiet"), old}] do
+      Ash.Seed.seed!(
+        MishkaAutomation.HubCall,
+        %{site_id: ctx.site.id, group: "all", tool: @read, outcome: :ok, client_id: client.id}
+        |> then(&if(at, do: Map.put(&1, :inserted_at, at), else: &1))
+      )
+    end
+
+    assert %{@read => %{agents: 2, workflows: 0}} = Use.library([@read], ctx.site.id)
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read, "used"))
+    render_async(view)
+
+    assert unmarked(tile(view, "used")) =~ "2 agents"
+    assert has_element?(view, "[data-testid=record-tabs-used-count]", "2")
+    refute has_element?(view, "[data-testid=tool-used-empty]")
+
+    assert [first, second] =
+             view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[data-testid=tool-used-agent]")
+             |> Enum.map(&unmarked(LazyHTML.text(&1)))
+
+    assert first =~ "Desk agent"
+    assert first =~ "2"
+    assert second =~ "Coder"
+    refute render(view) =~ "Gone quiet"
+
+    assert has_element?(
+             view,
+             ~s([data-testid=tool-used-agent-name][href="#{Routes.hub_client_path(desk.id)}"])
+           )
+
+    view |> element("[data-testid=tool-switch]") |> render_click()
+    assert unmarked(render(view)) =~ "Used by 2 agents"
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-used-empty]", "Nothing uses it yet")
+    refute has_element?(view, "[data-testid=tool-used-agent]")
+  end
+
+  defp agent!(ctx, name),
+    do:
+      Ash.Seed.seed!(MishkaAutomation.HubClient, %{
+        site_id: ctx.site.id,
+        kind: :agent,
+        name: name,
+        group: "all",
+        user_id: ctx.admin.id,
+        sign_in: Ash.UUIDv7.generate(),
+        ends_at: DateTime.add(DateTime.utc_now(), 30, :day)
+      })
 
   test "a call made while the page is open shows at once, one read for the burst", ctx do
     {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)

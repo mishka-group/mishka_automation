@@ -22,6 +22,8 @@ defmodule MishkaAutomation.Tools.Use do
       and its calls in each of the last 24 hours;
     * `used_by/4`, one query and its count: the workflows that call it, each with its steps that
       do and its calls today;
+    * `agents/4`, one query and its count: the agents that called it through the hub in the
+      last 30 days, the ones `library/3` counts, each with its calls and its last call;
     * `calls/2`, one query: its latest calls, each with its workflow, its run and the person it
       acts as.
 
@@ -38,9 +40,10 @@ defmodule MishkaAutomation.Tools.Use do
 
   require Ash.Expr
   require Ash.Query
+  require Ash.Sort
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{HubCall, StepRun, Workflow}
+  alias MishkaAutomation.{HubCall, HubClient, StepRun, Workflow}
   alias MishkaAutomation.StepType.Page.Numbers.Median
 
   @step "cms.tool_call"
@@ -129,7 +132,7 @@ defmodule MishkaAutomation.Tools.Use do
         &Ash.Query.filter(Workflow, fragment("? @> ARRAY[?]::text[]", tools, ^&1))
       )
 
-    agents = agents(names, site_id, DateTime.add(now, -@agent_days, :day))
+    agents = agent_counts(names, site_id, DateTime.add(now, -@agent_days, :day))
 
     for name <- names,
         use = %{
@@ -143,7 +146,7 @@ defmodule MishkaAutomation.Tools.Use do
   end
 
   # The distinct MCP clients that called each tool through the hub since `since`, one query.
-  defp agents(names, site_id, since) do
+  defp agent_counts(names, site_id, since) do
     HubCall
     |> Ash.Query.filter(
       tool in ^names and inserted_at >= ^since and is_nil(run_id) and not is_nil(client_id)
@@ -322,6 +325,67 @@ defmodule MishkaAutomation.Tools.Use do
       state: workflow.state,
       steps: steps(workflow.draft, name),
       calls: workflow.aggregates[:tool_calls_today] || 0
+    }
+  end
+
+  @doc """
+  The agents (MCP clients, a key or an agent's sign-in) of `site_id` that called the tool `name`
+  through the hub in the last `agent_days/0` days, the ones `library/3` counts (a workflow step's
+  own hub call is the workflow's), the busiest first, at most `limit`: `%{agents: [agent], count:
+  n}`, each a map of the client's `id`, `name`, `kind`, its `calls` in those days and its last
+  call (`last_at`). One query and its count.
+  """
+  @spec agents(String.t(), String.t() | nil, pos_integer(), DateTime.t()) ::
+          {:ok, %{agents: [map()], count: non_neg_integer()}} | {:error, term()}
+  def agents(name, site_id, limit \\ 20, now \\ DateTime.utc_now())
+  def agents(_name, nil, _limit, _now), do: {:ok, %{agents: [], count: 0}}
+
+  def agents(name, site_id, limit, now) do
+    since = DateTime.add(now, -@agent_days, :day)
+    of_tool = [filter: Ash.Expr.expr(tool == ^name and inserted_at >= ^since and is_nil(run_id))]
+
+    HubClient
+    |> Ash.Query.filter(exists(calls, tool == ^name and inserted_at >= ^since and is_nil(run_id)))
+    |> Ash.Query.select([:id, :name, :kind])
+    |> Ash.Query.aggregate(:tool_calls, :count, :calls, query: of_tool)
+    |> Ash.Query.aggregate(:last_call_at, :max, :calls, field: :inserted_at, query: of_tool)
+    |> Ash.Query.sort(busiest_first(name, since))
+    |> Ash.read(page: [limit: limit, offset: 0, count: true], tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %{results: clients, count: count}} ->
+        {:ok, %{agents: Enum.map(clients, &agent/1), count: count || 0}}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  # The agents with the most calls of the tool since `since` first, then the latest called.
+  defp busiest_first(name, since) do
+    [
+      {Ash.Sort.expr_sort(
+         count(calls,
+           query: [filter: tool == ^name and inserted_at >= ^since and is_nil(run_id)]
+         ),
+         :integer
+       ), :desc},
+      {Ash.Sort.expr_sort(
+         max(calls,
+           field: :inserted_at,
+           query: [filter: tool == ^name and inserted_at >= ^since and is_nil(run_id)]
+         ),
+         :utc_datetime_usec
+       ), :desc}
+    ]
+  end
+
+  defp agent(client) do
+    %{
+      id: client.id,
+      name: client.name,
+      kind: client.kind,
+      calls: client.aggregates[:tool_calls] || 0,
+      last_at: client.aggregates[:last_call_at]
     }
   end
 

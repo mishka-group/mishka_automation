@@ -247,6 +247,39 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert Use.library([@read], create_site!().id) == %{}
   end
 
+  test "the agents of a tool are the ones the Library counts, the busiest first, each with its calls and last call",
+       ctx do
+    [desk, coder] = for name <- ["Desk agent", "Coder"], do: client!(ctx, name)
+    old = DateTime.add(DateTime.utc_now(), -(Use.agent_days() + 1), :day)
+    run = run!(ctx, workflow!(ctx, "Makes projects", @create))
+
+    for {client, run_id, at} <- [
+          {coder, nil, nil},
+          {desk, nil, nil},
+          {desk, nil, nil},
+          {nil, nil, nil},
+          {coder, run.id, nil},
+          {client!(ctx, "Gone quiet"), nil, old}
+        ] do
+      Ash.Seed.seed!(
+        MishkaAutomation.HubCall,
+        %{site_id: ctx.site.id, group: "all", tool: @read, outcome: :ok, run_id: run_id}
+        |> Map.put(:client_id, client && client.id)
+        |> then(&if(at, do: Map.put(&1, :inserted_at, at), else: &1))
+      )
+    end
+
+    assert {:ok, %{count: 2, agents: [first, second]}} = Use.agents(@read, ctx.site.id)
+    assert %{id: id, name: "Desk agent", kind: :agent, calls: 2, last_at: %DateTime{}} = first
+    assert id == desk.id
+    assert %{name: "Coder", calls: 1} = second
+    assert %{@read => %{agents: 2}} = Use.library([@read], ctx.site.id)
+
+    assert {:ok, %{count: 0, agents: []}} = Use.agents(@create, ctx.site.id)
+    assert {:ok, %{count: 0, agents: []}} = Use.agents(@read, create_site!().id)
+    assert {:ok, %{count: 0, agents: []}} = Use.agents(@read, nil)
+  end
+
   defp client!(ctx, name),
     do:
       Ash.Seed.seed!(MishkaAutomation.HubClient, %{
