@@ -1,8 +1,7 @@
 # Handoff: the editor agents and MCP hub day, wrapped up (2026-12-14)
 
-Read this first, then the day's task handoffs it points to. The branch of the Automation PR is
-`feat/editor-agents-hub` (cut from local master, pushed with `-u`); the PR number is in the
-wrap-up commit's PR (`gh pr list -R mishka-group/mishka_automation --state open`).
+Read this first, then the day's task handoffs it points to. The Automation PR is #209, branch
+`feat/editor-agents-hub` (cut from local master).
 
 ## Where things are
 
