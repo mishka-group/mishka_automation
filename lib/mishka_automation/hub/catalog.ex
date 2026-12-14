@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   require Logger
 
+  alias Ash.Resource.Info, as: ResourceInfo
   alias MishkaAutomation.{Events, Tools}
   alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
@@ -107,6 +108,14 @@ defmodule MishkaAutomation.Hub.Catalog do
   @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
   @built [:mishka_cms, :automation_hub, :catalog, :built]
   @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args]
+
+  @verbs %{
+    read: "Reads",
+    create: "Creates",
+    update: "Changes",
+    destroy: "Removes",
+    action: "Runs an action on"
+  }
   @own [:get_by, :fixed, :default, :master_action]
   @kept {__MODULE__, :offered}
   @stamped [
@@ -361,6 +370,24 @@ defmodule MishkaAutomation.Hub.Catalog do
     |> Enum.sort_by(&elem(&1, 1).name)
   end
 
+  # A site action with no words of its own is told with its master twin's in `"agent:actions"`
+  # ("Reads the workflows of every site at once: a master"): a site's caller reads a sentence of
+  # its own instead, made as the map makes one for an action with no words at all.
+  defp site_summary(%{action: action, master_action: master, resource: resource})
+       when is_atom(action) and not is_nil(action) and is_atom(master) and not is_nil(master) do
+    case ResourceInfo.action(resource, action) do
+      %{description: words} when is_binary(words) and words != "" -> nil
+      %{type: type} -> "#{@verbs[type]} #{records(resource)} records of this site."
+      nil -> nil
+    end
+  end
+
+  defp site_summary(_map), do: nil
+
+  defp records(resource),
+    do:
+      resource |> Module.split() |> List.last() |> Macro.underscore() |> String.replace("_", " ")
+
   # A derived action as the Library reads an operation: the action a site user runs, or the
   # master twin when only a master has one, so its risk follows the action that runs.
   defp derived_operation(map),
@@ -383,6 +410,7 @@ defmodule MishkaAutomation.Hub.Catalog do
       open_to: map.open_to,
       rule: map.rule,
       rule_when: map.rule_when,
+      site_summary: site_summary(map),
       derived: true,
       reach:
         for(
@@ -728,9 +756,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp callable?(resource, action)
        when is_atom(resource) and is_atom(action) and not is_nil(action),
-       do:
-         Ash.Resource.Info.resource?(resource) and
-           not is_nil(Ash.Resource.Info.action(resource, action))
+       do: ResourceInfo.resource?(resource) and not is_nil(ResourceInfo.action(resource, action))
 
   defp callable?(_resource, _action), do: false
 
