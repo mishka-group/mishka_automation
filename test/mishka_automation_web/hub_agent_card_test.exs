@@ -60,6 +60,21 @@ defmodule MishkaAutomationWeb.HubAgentCardTest do
       end
     end
 
+    test "+N and Show less are mirrored class changes, never show or hide of a box-less span" do
+      ops = fn js -> Enum.map(js.ops, fn [op, args] -> {op, args.to, args.names} end) end
+      flip = %{"add_class" => "remove_class", "remove_class" => "add_class"}
+
+      more = ops.(MishkaAutomationWeb.Hub.Sections.sources_more())
+      less = ops.(MishkaAutomationWeb.Hub.Sections.sources_less())
+
+      assert more == [
+               {"remove_class", "#hub-agent-sources-rest", ["hidden"]},
+               {"add_class", "#hub-agent-sources-plus", ["hidden"]}
+             ]
+
+      assert less == Enum.map(more, fn {op, to, names} -> {flip[op], to, names} end)
+    end
+
     test "a source picks the tools of the two lists and is marked as pressed", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 

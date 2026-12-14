@@ -981,10 +981,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             <button
               type="button"
               class="mk-b2 cursor-pointer rounded-lg border-0 bg-transparent px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11"
-              phx-click={
-                JS.hide(to: "#hub-agent-sources-rest")
-                |> JS.show(to: "#hub-agent-sources-plus", display: "inline-flex")
-              }
+              phx-click={sources_less()}
               data-testid="hub-agent-sources-less"
             >
               {gettext("Show less")}
@@ -1005,10 +1002,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
                 count: length(@more_sources)
               )
             }
-            phx-click={
-              JS.show(to: "#hub-agent-sources-rest", display: "contents")
-              |> JS.hide()
-            }
+            phx-click={sources_more()}
             data-testid="hub-agent-sources-more"
           >
             +{length(@more_sources)}
@@ -1148,6 +1142,23 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   defp picked(tools, source), do: Enum.filter(tools, &(&1.source == source))
 
   defp shown_rows(shown, box), do: Map.get(shown, box, @first_rows)
+
+  # The +N chip and Show less are one pair of class changes, each the mirror of the other.
+  # `JS.show`/`JS.hide` cannot do it: the rest is `display: contents`, which has no box, so
+  # `JS.hide` takes it for hidden already and does nothing. Classes set by `JS` survive a patch.
+  @doc false
+  def sources_more,
+    do:
+      "hidden"
+      |> JS.remove_class(to: "#hub-agent-sources-rest")
+      |> JS.add_class("hidden", to: "#hub-agent-sources-plus")
+
+  @doc false
+  def sources_less,
+    do:
+      "hidden"
+      |> JS.add_class(to: "#hub-agent-sources-rest")
+      |> JS.remove_class("hidden", to: "#hub-agent-sources-plus")
 
   attr(:key, :string, required: true)
   attr(:label, :string, required: true)
