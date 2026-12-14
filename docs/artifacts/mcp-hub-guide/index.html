@@ -766,7 +766,7 @@ claude mcp login mishka-all</code></pre>
   <img src="images/232-open-to-agents-picker.webp" loading="lazy" alt="The Document picker, searched for &quot;comments for the team&quot;. A long list loads more as you scroll.">
   <figcaption>The Document picker, searched for "comments for the team". A long list loads more as you scroll.</figcaption>
 </figure>
-<p>The new row shows at once, at the top, with your name and "now". Every open editor of that workflow shows its switch on at the same moment. The other way round works too: turn a switch on in an editor and its row appears here, turn it off here and the open editor's switch goes off.</p>
+<p>The new row shows at once, at the top, with your name and "now" under it. Every open editor of that workflow shows its switch on at the same moment. The other way round works too: turn a switch on in an editor and its row appears here, turn it off here and the open editor's switch goes off.</p>
 <figure>
   <img src="images/233-open-to-agents-row.webp" loading="lazy" alt="The workflow is open to agents, at the top of the list.">
   <figcaption>The workflow is open to agents, at the top of the list.</figcaption>
@@ -778,7 +778,7 @@ claude mcp login mishka-all</code></pre>
   <tr><td>A master on All sites</td><td>Every site's switches, with a <strong>Site</strong> column.</td><td>Every site's documents, grouped by site, and the shared components.</td></tr>
   <tr><td>A master with a site picked</td><td>That site's switches.</td><td>That site's documents. Shared components are only on All sites.</td></tr>
 </table>
-<p>A switch a master turned on reads <strong>Master</strong> to a site admin, in this list and in the editor, and has no Turn off for them: in the picture above, the shared component <code>chelekom-icon</code> is one. The switch refuses a document the person may not open, or one of another site, with a sentence that says so.</p>
+<p>A switch a master turned on reads <strong>Master</strong> to a site admin, in this list and in the editor, because a site admin does not see a master's address. On a document of their own site the site admin may still turn it off. A shared component belongs to no site, so its row has only Open in its editor for them: in the picture above, <code>chelekom-icon</code> is one. The switch refuses a document the person may not open, or one of another site, with a sentence that says so.</p>
 
 <!-- 13 -->
 <h2 id="calls">13. Calls, activity and live updates</h2>
@@ -897,7 +897,7 @@ claude mcp login mishka-all</code></pre>
   <img src="images/241-banner-open.webp" loading="lazy" alt="The opened banner, close up.">
   <figcaption>The opened banner, close up.</figcaption>
 </figure>
-<p>The details start with: "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History." A switch a master turned on reads <strong>Master</strong> to a site admin, and only a master turns it off.</p>
+<p>The details start with: "An agent such as Claude Code changes a draft through this editor: everyone here sees each change land, and each one is an undo step in History." A switch a master turned on reads <strong>Master</strong> to a site admin.</p>
 <h3>What happens when the agent edits</h3>
 <p>The agent calls <code>workflows.apply</code> with a list of ops, for example <code>{"op": "add_group", "name": "Guide demo group"}</code>. A change asks first, so a decision card waits (section 8).</p>
 <figure>
