@@ -540,7 +540,12 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       end
 
     [
-      label: gettext("{$group} · {$count} tools", group: label, count: count),
+      label:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$group} · 1 tool}}\n* {{{$group} · {$count} tools}}",
+          group: label,
+          count: count
+        ),
       value: group.key,
       description: summary
     ]

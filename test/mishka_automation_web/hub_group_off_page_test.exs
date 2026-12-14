@@ -148,6 +148,29 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
     end
   end
 
+  describe "the cards' footers" do
+    defp class_of(node), do: node |> LazyHTML.attribute("class") |> hd()
+
+    test "every card's footer is a row of the cards' grid, as tall with Turn off as without",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      doc = view |> render() |> LazyHTML.from_fragment()
+
+      for key <- ~w(read content dev account) do
+        card = LazyHTML.query(doc, card(key))
+        assert class_of(card) =~ "grid-rows-subgrid"
+        assert class_of(card) =~ "row-span-3"
+
+        footer = LazyHTML.query(card, "[data-testid=hub-group-footer]")
+        assert class_of(footer) =~ "min-h-8"
+        assert class_of(footer) =~ "max-[640px]:min-h-11"
+      end
+
+      assert has_element?(view, card("read") <> " [data-testid=hub-group-stays-on]")
+      refute has_element?(view, card("read") <> " [data-testid=hub-group-turn-off]")
+    end
+  end
+
   describe "the MCP new keys start on" do
     defp stays_on(view), do: has_element?(view, "[data-testid=hub-group-stays-on]")
 

@@ -23,7 +23,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
   `hub-mcps` (with `hub-mcp-new`, `hub-groups-scope` (`data-scope` `site` or `all`), `hub-groups`
   and its cards, each `hub-group-<key>` (`data-state` `on` or `off`) with `hub-group-open` (the
-  link to its page), `hub-group-tokens`, `hub-group-numbers` (`data-people`, `data-calls`) or
+  link to its page), `hub-group-tokens`, `hub-group-footer` (the row of its numbers and its button),
+  `hub-group-numbers` (`data-people`, `data-calls`) or
   `hub-group-pick-site` on All sites or `hub-group-off-note`, `hub-group-off`, and for the hub's
   manage area `hub-group-turn-off` or `hub-group-turn-on` and `hub-group-built-in-note`), and
   `hub-mcps-made`, the "Made here" table
@@ -393,6 +394,10 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `hub_group_ask_off`) or, turned off, Turn on (`hub_group_on`): an off card stays, muted and
   "Off", so it can be turned on again (#198, ADR 0028). The card of the MCP new keys start on has
   a line in place of Turn off, as it stays on. A built-in MCP has no Delete.
+
+  Each card is three rows of the cards' grid (`grid-rows-subgrid`): what it holds, the footer
+  (its numbers and its button, as tall with a button as without) and the note under it, so the
+  dividers of a row of cards line up whatever their text or buttons.
   """
   def mcps(assigns) do
     groups = (assigns.record.ok? && assigns.record.result.groups) || []
@@ -461,7 +466,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           :for={group <- @groups}
           class={[
             card(),
-            "mk-card relative flex flex-col p-4 text-left text-[#1b1a18] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#c3c1f0]",
+            "mk-card relative row-span-3 grid grid-rows-subgrid gap-0 p-4 text-left text-[#1b1a18] has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#c3c1f0]",
             group.off? && "bg-[#faf9f6] opacity-75"
           ]}
           data-testid={"hub-group-" <> group.key}
@@ -469,7 +474,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         >
           <.link
             navigate={Routes.hub_mcp_path(group.key)}
-            class="flex flex-1 flex-col text-[#1b1a18] no-underline outline-none after:absolute after:inset-0 after:rounded-2xl after:content-['']"
+            class="flex flex-col text-[#1b1a18] no-underline outline-none after:absolute after:inset-0 after:rounded-2xl after:content-['']"
             data-testid="hub-group-open"
           >
             <span class="flex items-center justify-between gap-2">
@@ -519,8 +524,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               {group.summary}
             </span>
           </.link>
-          <span class="relative z-[1] mt-auto pt-3">
-            <span class="flex min-h-8 flex-wrap items-center gap-2 border-t border-[#f0efea] pt-3 text-xs font-semibold text-[#3a382f]">
+          <span class="relative z-[1] mt-3 block border-t border-[#f0efea] pt-3">
+            <span
+              class="flex min-h-8 flex-wrap items-center gap-2 text-xs font-semibold text-[#3a382f] max-[640px]:min-h-11"
+              data-testid="hub-group-footer"
+            >
               <.mcp_numbers
                 numbers={@numbers}
                 key={group.key}
@@ -549,20 +557,20 @@ defmodule MishkaAutomationWeb.Hub.Sections do
                 {gettext("Turn on")}
               </button>
             </span>
-            <span
-              :if={@manage? and group.starts_keys? and not group.off?}
-              class="mt-2 block text-[11px] font-medium text-[#8a877f]"
-              data-testid="hub-group-stays-on"
-            >
-              {gettext("Built in, and new keys start on it, so it stays on.")}
-            </span>
-            <span
-              :if={@manage? and not (group.starts_keys? and not group.off?)}
-              class="mt-2 block text-[11px] font-medium text-[#8a877f]"
-              data-testid="hub-group-built-in-note"
-            >
-              {gettext("Built in, so it comes with the site: turned off, never deleted.")}
-            </span>
+          </span>
+          <span
+            :if={@manage? and group.starts_keys? and not group.off?}
+            class="relative z-[1] mt-2 block text-[11px] font-medium text-[#8a877f]"
+            data-testid="hub-group-stays-on"
+          >
+            {gettext("Built in, and new keys start on it, so it stays on.")}
+          </span>
+          <span
+            :if={@manage? and not (group.starts_keys? and not group.off?)}
+            class="relative z-[1] mt-2 block text-[11px] font-medium text-[#8a877f]"
+            data-testid="hub-group-built-in-note"
+          >
+            {gettext("Built in, so it comes with the site: turned off, never deleted.")}
           </span>
         </div>
       </div>
@@ -634,21 +642,25 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     """
   end
 
-  # What a group's tool list costs a model, in one sentence: listed in full or searched, its
-  # estimated tokens and their share of the window the page scales by.
-  defp tokens_text(%{mode: :search} = group),
+  @doc """
+  What a group's tool list costs a model, in one sentence: listed in full or searched, its
+  estimated tokens (one token is "1 token") and their share of the window the page scales by.
+  """
+  @spec tokens_text(%{mode: atom(), tokens: non_neg_integer(), share: non_neg_integer()}) ::
+          String.t()
+  def tokens_text(%{mode: :search} = group),
     do:
       gettext(
-        "An agent searches these tools, so the list costs about {$count} tokens, {$share}% of a {$window}-token window (estimated).",
+        ".input {$count :number}\n.match $count\none {{An agent searches these tools, so the list costs about 1 token, {$share}% of a {$window}-token window (estimated).}}\n* {{An agent searches these tools, so the list costs about {$count} tokens, {$share}% of a {$window}-token window (estimated).}}",
         count: group.tokens,
         share: share_text(group.share),
         window: Facts.context()
       )
 
-  defp tokens_text(group),
+  def tokens_text(group),
     do:
       gettext(
-        "Every tool is listed in full: about {$count} tokens, {$share}% of a {$window}-token window (estimated).",
+        ".input {$count :number}\n.match $count\none {{Every tool is listed in full: about 1 token, {$share}% of a {$window}-token window (estimated).}}\n* {{Every tool is listed in full: about {$count} tokens, {$share}% of a {$window}-token window (estimated).}}",
         count: group.tokens,
         share: share_text(group.share),
         window: Facts.context()
