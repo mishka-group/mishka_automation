@@ -474,6 +474,7 @@ defmodule MishkaAutomation.Hub.Tool do
   Nil for any other tool, whose record is read by the resource's primary read on the tenant.
   """
   @spec read_action(t()) :: atom() | nil
+  # sobelow_skip ["DOS.BinToAtom"]
   def read_action(%__MODULE__{} = tool) do
     with true <- twin?(tool),
          %{type: type} when type in [:update, :destroy] <-

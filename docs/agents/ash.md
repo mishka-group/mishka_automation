@@ -4,7 +4,7 @@ Hard rules 23 and 24. Read the newest docs before designing: hexdocs for each pa
 version in `mix.lock` (and the newest one), its CHANGELOG, and the Ash blog
 (<https://ash-hq.org/blog>). The local copies are in `deps/<pkg>/documentation`.
 
-Checked 2026-11-30 with Ash 3.38.1 (temporal decision re-checked 2026-12-12, Ash 3.41.0), AshPostgres 2.16.0, AshOban 0.10.3, AshPaperTrail 0.8.1.
+Checked 2026-11-30 with Ash 3.38.1 (temporal decision re-checked 2026-12-12, Ash 3.41.0; 3.40.1 to 3.42.0 read 2026-12-15), AshPostgres 2.16.0, AshOban 0.10.3, AshPaperTrail 0.8.1.
 
 ## Always
 
@@ -100,6 +100,22 @@ development run PostgreSQL 18.
   date), and the workflow row itself (its state as of a past run).
 - Every change, validation and preparation on a temporal resource declares `temporal_safe?/1`;
   `PERIOD` foreign keys take no `on_delete`, so cascades are written as Ash changes.
+
+## Ash 3.42.0 (read 2026-12-15, from 3.40.1)
+
+- **Keysets only on keyset pages** (3.42, `show_keysets_for_all_actions?` is false): a read page
+  carries `__metadata__.keyset` on its rows only when the page was asked by keyset (`after`,
+  `before`), or when the action is keyset-only. Our two readers of a keyset
+  (`MishkaAutomationWeb.Control.Page.log/5`, `MishkaAutomationWeb.Control.Receipts.page/4`) read
+  actions declared `pagination keyset?: true` alone (`:log`, `:master_log`, the receipts), so
+  their first page is a keyset page and keeps its keysets. A read that offers both `offset?` and
+  `keyset?` (`ConnectionChange`, `HubRule`, `HubMcp`) is read by limit or offset and nothing
+  reads its keyset; a page that needs "load older" from one asks it by keyset from its first read.
+- **Security fixes** (runtime filter checks, `update_many`, calculations that authorize, atomic
+  bulk destroy): taken as they are; the tenant and policy tests of this suite run on them.
+- **Not used yet:** loading through aggregates (3.41), `Ash.Filter.reduce/3` (3.41), the
+  `encrypted` and `hmac` types (3.41; a connection's secret is sealed with the endpoint's `secret_key_base`),
+  `JSON.Encoder` for `Ash.CiString` and `Ash.Union` (3.42).
 
 ## Still to check before we write our own
 
