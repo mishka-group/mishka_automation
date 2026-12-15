@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Application do
   supervisor every Lua script runs under (`MishkaAutomation.Script`), the owner of the table
   that keeps each hub caller's code-mode surface (`MishkaAutomation.Hub.Lua.Docs`), the owner of the
   hub's kept rules in memory (`MishkaAutomation.Hub.Rules.Kept`), the one every step that is
-  harmless to repeat runs under (`MishkaAutomation.Engine.Steps`, `MishkaAutomation.Engine.Piece`), the writer of agent receipts
+  harmless to repeat runs under (`MishkaAutomation.Engine.Steps`, `MishkaAutomation.Engine.Piece`), the one
+  the hub's tool input schemas are built under (`MishkaAutomation.Hub.Tool.ash_schemas/1`), the writer of agent receipts
   (`MishkaAutomation.Receipts.Writer`), the run supervisors, admission and caches of memory runs
   (`MishkaAutomation.Memory.Supervisor`), the taps on the CMS events a trigger listens on
   (`MishkaAutomation.Triggers.Taps`), and the bridges that turn listed telemetry events and PubSub messages into signals
@@ -176,6 +177,7 @@ defmodule MishkaAutomation.Application do
         {Registry, keys: :duplicate, name: MishkaAutomation.Engine.Actor.registry()},
         {Task.Supervisor, name: MishkaAutomation.Script.tasks()},
         {Task.Supervisor, name: MishkaAutomation.Engine.Steps},
+        {Task.Supervisor, name: MishkaAutomation.Hub.Tool.tasks()},
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Hub.Lua.Docs,
         MishkaAutomation.Hub.Rules.Kept,

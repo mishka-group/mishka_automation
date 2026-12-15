@@ -68,6 +68,14 @@ defmodule MishkaAutomation.Hub.Catalog do
   or recompiled changes it, so the next read builds the tools again and the hub changes at once.
   `forget/0` drops them by hand. Each build sends `built_event/0` with its time.
 
+  The Ash AI part of each tool's input schema is built with it, once for the action anyone runs
+  and once for a master's twin, in parallel and each within a bound
+  (`MishkaAutomation.Hub.Tool.ash_schemas/1`), and kept beside the tools (`ash_schema/1`): the
+  hub page's cost of a group, `tools/list`, `describe_tool` and every call read it, building
+  nothing. A tool one of whose schemas does not build in time, or crashes, is dropped with one
+  warning and `dropped_event/0` (`:schema`): no agent could be told how to call it, and one such
+  tool never holds up the page or a list.
+
       Catalog.for(%Caller{user: buyer, site_id: site.id, group: "account", read_only: true}, "account")
       #=> [%Hub.Tool{name: "shop.my_orders", open_to: :site_user, risk: :read}, ...]
 
@@ -83,15 +91,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   ## Telemetry
 
     * `[:mishka_cms, :automation_hub, :tool, :dropped]` (`dropped_event/0`) for each declared tool
-      that did not build, with the metadata `:tool` and `:reason` (`:invalid`, or why it may not
-      be open to anyone: `MishkaAutomation.Hub.Tool.open_problem/1`).
+      that did not build, with the metadata `:tool` and `:reason` (`:invalid`, `:schema` for one
+      whose input schema did not build, or why it may not be open to anyone:
+      `MishkaAutomation.Hub.Tool.open_problem/1`).
     * `[:mishka_cms, :automation_hub, :catalog]` after each `for/2` (each group of `for_each/2`),
       `find/3` and `describe/3`,
       with the measurement `:count` (the tools it answered) and the metadata `:op` (`:for`,
       `:find`, `:describe`), `:group`, `:site_id`, `:client_id` and `:user_id`.
     * `[:mishka_cms, :automation_hub, :catalog, :built]` (`built_event/0`) after each build of
       the tools, with the measurements `:count` (the tools built) and `:duration` (native time
-      units). Two thousand tools build in about a tenth of a second.
+      units). A thousand tools build in about a fifth of a second, and their input schemas in
+      about seven tenths more on ten schedulers; the hub page's definitions of them all are then
+      read in about 25 ms.
   """
 
   require Logger
@@ -143,6 +154,14 @@ defmodule MishkaAutomation.Hub.Catalog do
     :persistent_term.erase(@kept)
     :ok
   end
+
+  @doc """
+  The Ash AI part of the input schema the catalogue built for `key`
+  (`MishkaAutomation.Hub.Tool.schema_key/1`), as `MishkaAutomation.Hub.Tool.schema/1` reads it:
+  `:error` for a key no tool of the catalogue has. No query, no build.
+  """
+  @spec ash_schema(Tool.schema_key()) :: {:ok, map()} | :error
+  def ash_schema(key), do: kept() |> elem(1) |> Map.fetch(key)
 
   @doc "Every tool of the hub, built, before any caller is asked about: by name."
   @spec tools() :: [Tool.t()]
@@ -301,11 +320,13 @@ defmodule MishkaAutomation.Hub.Catalog do
   # Each callable tool as the Library's tool and as the hub's, by name: built once for the
   # plugins that run now and kept in `:persistent_term` beside what they were built from, so a
   # read is one term and a plugin started or stopped builds them again (see the moduledoc).
-  defp offered do
+  defp offered, do: elem(kept(), 0)
+
+  defp kept do
     stamp = stamp()
 
     case :persistent_term.get(@kept, nil) do
-      {^stamp, offered} -> offered
+      {^stamp, offered, schemas} -> {offered, schemas}
       _stale -> kept(stamp)
     end
   end
@@ -322,10 +343,45 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp kept(stamp) do
-    {duration, offered} = :timer.tc(&build/0, :native)
-    :persistent_term.put(@kept, {stamp, offered})
+    {duration, {offered, schemas}} = :timer.tc(fn -> build() |> described() end, :native)
+    :persistent_term.put(@kept, {stamp, offered, schemas})
     :telemetry.execute(@built, %{count: length(offered), duration: duration}, %{})
-    offered
+    {offered, schemas}
+  end
+
+  # Each tool with the Ash AI part of its input schema, as it runs for anyone and as a master runs
+  # it (`MishkaAutomation.Hub.Tool.ash_schemas/1`): a tool one of them did not build for is dropped,
+  # since no agent could be told how to call it.
+  defp described(offered) do
+    built =
+      offered
+      |> Enum.flat_map(&variants(elem(&1, 1)))
+      |> Tool.ash_schemas()
+
+    {Enum.filter(offered, &described?(elem(&1, 1), built)),
+     for({key, {:ok, schema}} <- built, into: %{}, do: {key, schema})}
+  end
+
+  defp variants(%Tool{input_schema: %{}}), do: []
+
+  defp variants(%Tool{} = tool),
+    do:
+      [tool.action, tool.master_action]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.map(&%{tool | action: &1})
+
+  defp described?(tool, built) do
+    tool
+    |> variants()
+    |> Enum.all?(&(built |> Map.fetch!(Tool.schema_key(&1)) |> built?(tool)))
+  end
+
+  defp built?({:ok, _schema}, _tool), do: true
+
+  defp built?({:error, reason}, tool) do
+    drop(tool.name, :schema, "Ash AI did not build its input schema (#{inspect(reason)})")
+    false
   end
 
   defp build do

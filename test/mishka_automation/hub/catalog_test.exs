@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Hub.CatalogTest do
 
   alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.Hooks.{HubBrokenTools, HubOperations, HubTools}
+  alias MishkaAutomation.Test.Hooks.{HubBrokenTools, HubOperations, HubStuckTools, HubTools}
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
@@ -70,6 +70,41 @@ defmodule MishkaAutomation.Hub.CatalogTest do
       capture_log(fn -> refute Enum.any?(Catalog.tools(), &(&1.name == "hub_test.broken")) end)
 
     assert length(String.split(log, "hub_test.broken")) == 2
+  end
+
+  test "a tool whose input schema never builds is dropped with one warning, and the rest keep theirs" do
+    short_schema_timeout()
+    :ok = plug_in("hub:tools", HubStuckTools)
+    ref = watch_telemetry([Catalog.dropped_event()])
+
+    log =
+      capture_log(fn ->
+        names = Enum.map(Catalog.tools(), & &1.name)
+        refute "hub_test.stuck_notes" in names
+        assert "hub_test:project:read" in names
+      end)
+
+    assert_received {_event, ^ref, %{count: 1}, %{tool: "hub_test.stuck_notes", reason: :schema}}
+
+    assert length(String.split(log, "hub_test.stuck_notes")) == 2
+
+    read = Enum.find(Catalog.tools(), &(&1.name == "hub_test:project:read"))
+
+    assert {:ok, %{"properties" => %{"filter" => held}}} =
+             Catalog.ash_schema(Tool.schema_key(read))
+
+    assert %{"properties" => %{"filter" => ^held}} = Tool.schema(read)
+  end
+
+  defp short_schema_timeout do
+    before = Application.get_env(:mishka_automation, :hub_schema_timeout)
+    Application.put_env(:mishka_automation, :hub_schema_timeout, 100)
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:mishka_automation, :hub_schema_timeout, before),
+        else: Application.delete_env(:mishka_automation, :hub_schema_timeout)
+    end)
   end
 
   test "Automation's groups are on the hub:groups event" do

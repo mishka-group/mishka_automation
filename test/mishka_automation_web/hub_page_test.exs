@@ -866,6 +866,42 @@ defmodule MishkaAutomationWeb.HubPageTest do
              )
     end
 
+    test "a tool whose input schema never builds leaves the page, its MCP cards and tools/list whole",
+         ctx do
+      before = Application.get_env(:mishka_automation, :hub_schema_timeout)
+      Application.put_env(:mishka_automation, :hub_schema_timeout, 100)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:mishka_automation, :hub_schema_timeout, before),
+          else: Application.delete_env(:mishka_automation, :hub_schema_timeout)
+      end)
+
+      :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubStuckTools)
+      key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:ok, %{groups: groups}} =
+                 Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+
+        assert %{mode: :full, tools: tools} = Enum.find(groups, &(&1.key == "content"))
+        assert tools > 0
+      end)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      assert has_element?(view, "[data-testid=hub-group-content]")
+      assert has_element?(view, "[data-testid=hub-number-tools]")
+
+      {200, %{"tools" => listed}} =
+        build_conn_for_host()
+        |> MishkaAutomation.Test.Hub.call_hub(key.__metadata__.token, "content", "tools/list")
+        |> MishkaAutomation.Test.Hub.hub_answer()
+
+      names = Enum.map(listed, & &1["name"])
+      assert "hub_test__project__read" in names
+      refute "hub_test-stuck_notes" in names
+    end
+
     test "a full group's cost is counted from what tools/list answers the same person", ctx do
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 

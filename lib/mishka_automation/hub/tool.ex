@@ -107,6 +107,8 @@ defmodule MishkaAutomation.Hub.Tool do
 
   alias MishkaAutomation.Hub.{Caller, Limits, Strict}
 
+  @tasks MishkaAutomation.Hub.Tool.Schemas
+
   defmodule Options do
     @moduledoc """
     The options a call of a hub tool sends beside its own arguments, checked by
@@ -493,6 +495,10 @@ defmodule MishkaAutomation.Hub.Tool do
   (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes, nor, for a master twin,
   the site field the door fills; for a read the `fields` option with the names it takes
   (`field_names/1`, #196); and for a master the `site` option (ADR 0027).
+
+  The Ash AI part of a catalogue tool is the one the catalogue built with it
+  (`MishkaAutomation.Hub.Catalog.ash_schema/1`, see `ash_schemas/1`), so asking costs no build;
+  a tool the catalogue does not hold has it built now.
   """
   @spec schema(t()) :: map()
   def schema(%__MODULE__{input_schema: %{} = schema}), do: schema
@@ -502,9 +508,8 @@ defmodule MishkaAutomation.Hub.Tool do
     do: schema(%{tool | action: master, as_master: true})
 
   def schema(%__MODULE__{} = tool) do
-    schema = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
-
-    schema
+    tool
+    |> ash_schema()
     |> without(hidden(tool))
     |> Limits.put(tool.resource, tool.action)
     |> with_page()
@@ -573,6 +578,54 @@ defmodule MishkaAutomation.Hub.Tool do
       })
 
   defp with_site(schema, _tool), do: schema
+
+  defp ash_schema(tool) do
+    case MishkaAutomation.Hub.Catalog.ash_schema(schema_key(tool)) do
+      {:ok, schema} -> schema
+      :error -> tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
+    end
+  end
+
+  @typedoc "What the Ash AI part of a tool's input schema is built from: its resource, action and `get_by`."
+  @type schema_key() :: {module(), atom(), [atom()]}
+
+  @doc "What the Ash AI part of `tool`'s input schema is built from (see `ash_schemas/1`). No query."
+  @spec schema_key(t()) :: schema_key()
+  def schema_key(%__MODULE__{resource: resource, action: action, get_by: get_by}),
+    do: {resource, action, get_by}
+
+  @doc """
+  The Ash AI part of the input schema of each of `tools` (`AshAi.Tools.parameter_schema/2`), by
+  `schema_key/1`: `{:ok, schema}`, or `{:error, reason}` when it did not build. Each is built in
+  its own task under `tasks/0`, as many at once as the node has schedulers, and one that takes
+  longer than `config :mishka_automation, :hub_schema_timeout` (2000 ms by default; a schema
+  builds in about a millisecond) is killed (`{:error, :timeout}`), so one schema Ash AI cannot
+  build, such as a read whose resource has a public `first` aggregate of another aggregate,
+  never holds up the others. The catalogue builds them once with its tools
+  (`MishkaAutomation.Hub.Catalog`). No query.
+  """
+  @spec ash_schemas([t()]) :: %{schema_key() => {:ok, map()} | {:error, term()}}
+  def ash_schemas(tools) when is_list(tools) do
+    unique = Enum.uniq_by(tools, &schema_key/1)
+
+    @tasks
+    |> Task.Supervisor.async_stream_nolink(
+      unique,
+      &(&1 |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)),
+      timeout: Application.get_env(:mishka_automation, :hub_schema_timeout, 2_000),
+      on_timeout: :kill_task,
+      max_concurrency: System.schedulers_online()
+    )
+    |> Enum.zip_with(unique, fn
+      {:ok, schema}, tool -> {schema_key(tool), {:ok, schema}}
+      {:exit, reason}, tool -> {schema_key(tool), {:error, reason}}
+    end)
+    |> Map.new()
+  end
+
+  @doc "The task supervisor the input schemas of `ash_schemas/1` are built under."
+  @spec tasks() :: module()
+  def tasks, do: @tasks
 
   # The inputs `describe_tool` leaves out: what the tool fixes, and a master twin's site field.
   defp hidden(tool), do: Map.keys(fixed(tool)) ++ site_field(tool)
