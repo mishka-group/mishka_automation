@@ -1,7 +1,7 @@
 # Handoff: one tool's schema can no longer hang the hub (2026-12-15)
 
-Branch `fix/hub-schema-bound`, from master `15d0ef1d`. Its own PR (none was open after #210
-merged).
+Branch `fix/hub-schema-bound`, from master `15d0ef1d`, PR #211 (none was open after #210
+merged), paired with mishka-group/mishka_file_seller#93.
 
 ## What was wrong
 
