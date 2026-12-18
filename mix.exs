@@ -131,57 +131,32 @@ defmodule MishkaAutomation.MixProject do
     ]
   end
 
-  # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
       {:lua, "~> 1.0 and >= 1.0.2"},
       {:ash_lua, "~> 0.2.3"},
-      # Jido asks whether OpenTelemetry is there at every Durable checkpoint; with no module the
-      # code server searches every code path each time (87 times per run). The API alone, with no
-      # SDK, answers at once and records nothing (ADR 0005).
       {:opentelemetry_api, "~> 1.5 and >= 1.5.1"},
-      # The AI and agent line is Jido 3 (ADR 0002). Jido 3 is one package (actions, signals, AI)
-      # in beta, so it comes from main at a pinned commit, ahead of the one ash_jido's release/v3
-      # names: the engine needs Jido.Durable as it is on main (ADR 0004). A pin moves only in its
-      # own commit, after the suite passes. `override` makes this pin the one Mix uses.
       {:jido,
        github: "agentjido/jido", ref: "0436cbafc94057e0a6e94149ac30a3b9b9ca21b4", override: true},
-      # Ash resources and actions as Jido actions, for Jido 3. Its Hex 3.0.0-beta.1 pins zoi 0.18.7
-      # and cannot sit beside Jido 3, so the release/v3 branch.
       {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
-      # CMS actions as tools for agents and MCP, vectors for memory.
       {:ash_ai, "~> 1.5.6"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},
-      # Every resource, action and rule (Ash), its Postgres data layer and its LiveView forms.
       {:ash, "~> 3.42 and >= 3.42.1"},
       {:ash_postgres, "~> 2.16"},
       {:ash_phoenix, "~> 2.3 and >= 2.3.27"},
       {:ash_state_machine, "~> 0.3.1"},
-      # The engine's host: it starts, resumes and recovers the pieces of a run (ADR 0004).
       {:oban, "~> 2.24 and >= 2.24.3"},
       {:ash_oban, "~> 0.10.3"},
-      # Every struct and map-shaped value, inside a resource or outside it.
       mishka_dep(:guarded_struct, "~> 0.1.12", override: true),
-      # A schedule trigger's cron line is checked when the workflow is saved.
       {:crontab, "~> 1.2 and >= 1.2.1"},
-      # Step types reach other servers through it (`MishkaAutomation.StepType.Net`).
       {:req, "~> 0.7.5"},
-      # Every outside request and every publish is a span a host can watch and a test can wait on.
       {:telemetry, "~> 1.4 and >= 1.4.3"},
-      # LiveView tests read the page through it.
       {:lazy_html, "~> 0.1.17", only: :test},
       {:toml, "~> 0.7.0", only: :test},
-      # The CMS this extension runs in: `MishkaCmsCore.ExtensionRouter`, the sidebar, the admin
-      # LiveView base and the extension provision.
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
-      # Every link, page and setup step is a plugin on one of its events.
       mishka_dep(:mishka_installer, "~> 0.1.19"),
-      # Every admin table and form.
       mishka_dep(:mishka_gervaz, "~> 0.0.15"),
-      # The slug of a project, for its address.
       mishka_dep(:mishka_slug, "~> 0.0.5"),
-      # The workflow builder is a kind of its editor (`MishkaAutomationWeb.Builder.WorkflowKind`).
-      # Optional: a host without the builder has no workflow builder, and nothing else changes.
       mishka_dep(:mishka_cms_builder, "~> 0.0.4", optional: true),
       {:igniter, "~> 0.8.6", only: [:dev, :test]},
       {:credo, "~> 1.7 and >= 1.7.19", only: [:dev, :test], runtime: false},
@@ -190,7 +165,6 @@ defmodule MishkaAutomation.MixProject do
       {:jump_credo_checks, "~> 0.7.1", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.6", only: [:dev, :test], runtime: false},
-      # `mix mishka_automation.credence` (test/support/mix/tasks) runs its pattern rules.
       {:credence, "~> 0.8.1", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4 and >= 1.4.9", only: [:dev, :test], runtime: false}
     ]
