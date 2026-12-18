@@ -157,12 +157,12 @@ defmodule MishkaAutomation.Hub.AgentRulesTest do
         "approved" => true
       }
 
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                Call.run(caller(ctx), "hub_desk:ticket:escalate", forged)
 
       assert sentence =~ "approved, context"
 
-      assert {:refused, {:invalid, beside}} =
+      assert {:refused, {:invalid, beside, _table}} =
                Call.run(caller(ctx), "hub_desk:ticket:escalate", Map.put(forged, "input", %{}))
 
       assert beside =~ "approved, context was sent beside input"

@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Hub.Open do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Rules, Strict, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Error, Group, Rules, Strict, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Settings
 
@@ -299,13 +299,13 @@ defmodule MishkaAutomation.Hub.Open do
   flat), then every key beside `"input"` must be one of `schema/1`'s and every key inside it one
   of the tool's `open_args`. A `filter`, a `sort`, a `load` or a `result_type` is named, never
   dropped in silence, so the stranger knows the answer is not filtered; a `limit` over #{20} or an
-  `offset` over #{500}, or either not a whole number, answers `{:invalid, kind, sentence}`.
+  `offset` over #{500}, or either not a whole number, answers `{:invalid, kind, table}` (`MishkaAutomation.Hub.Error.refusal/2`).
   """
   @spec arranged(Tool.t(), map()) ::
           {:ok, map()}
           | {:unknown, [String.t()], [String.t()]}
           | {:beside, [String.t()]}
-          | {:invalid, Strict.kind(), String.t()}
+          | {:invalid, Strict.kind(), Error.t()}
   def arranged(%Tool{} = tool, args) do
     with {:ok, arranged} <- tool |> Tool.arranged(args) |> stranger(args) do
       properties = schema(tool)["properties"]
@@ -331,7 +331,7 @@ defmodule MishkaAutomation.Hub.Open do
   defp paged(arranged) do
     case arranged |> Map.take(["limit", "offset"]) |> Paging.builder() do
       {:ok, _paging} -> {:ok, arranged}
-      {:error, errors} -> Strict.invalid(Paging, errors)
+      {:error, errors} -> Error.refusal(Paging, errors)
     end
   end
 

@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Hub.Error do
   | `{:person, line}`, `{:check, sentence}` | `forbidden` | `person`, `check` | |
   | `:site` | `forbidden` | `site` | `site` |
   | `:rejected`, `:expired` | `forbidden` | the reason | |
+  | `{:invalid, sentence, table}` | `invalid` | as the door's check named it | the keys |
   | `{:invalid, sentence}` | `invalid` | `invalid_input` | |
   | `{:failed, text}` | by its errors, see below | by each line | by each line |
   | `{:failed, %{"class" => …, "errors" => …}}` | as it came | | |
@@ -41,7 +42,12 @@ defmodule MishkaAutomation.Hub.Error do
 
   The door's own input, checked by guarded_struct (`MishkaAutomation.Hub.Strict`), is
   `input/3`: one error a rule it broke, `unknown_key`, `required`, `too_long`, `too_short`,
-  `out_of_range` or `invalid_value`, each with the keys it names. Pure: no query.
+  `out_of_range` or `invalid_value`, each with the keys it names. The door's other checks of a
+  call's arguments build theirs with `invalid/3`: a key the tool does not take is
+  `unknown_key`, a `fields` name it does not answer `unknown_field`, and a `site` or a record
+  by `id` that is not there `not_found`, each naming its key. A refusal of the door keeps its
+  table (`{:invalid, sentence, table}`), so a script branches on the code and the key. Pure: no
+  query.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -112,6 +118,9 @@ defmodule MishkaAutomation.Hub.Error do
           ["site"]
         )
       ])
+
+  def of({:refused, {:invalid, _sentence, %{"class" => _class, "errors" => _errors} = table}}),
+    do: table
 
   def of({:refused, {:invalid, sentence}}),
     do: table("invalid", [entry("invalid_input", sentence)])
@@ -225,6 +234,25 @@ defmodule MishkaAutomation.Hub.Error do
 
     table("invalid", entries)
   end
+
+  @doc """
+  guarded_struct's `errors` of a request built with `shape` as the door refuses them:
+  `{:invalid, kind, table}`, the kind what it did wrong (`MishkaAutomation.Hub.Strict.kind/2`)
+  and the table `input/3` builds.
+  """
+  @spec refusal(module() | nil, [map()]) :: {:invalid, Strict.kind(), t()}
+  def refusal(shape, errors), do: {:invalid, Strict.kind(shape, errors), input(shape, errors)}
+
+  @doc """
+  The error table of one argument the door refused: its `code`, the `sentence` a person reads
+  and the `fields` it is about, class `invalid`.
+
+      Error.invalid("unknown_key", "status was sent beside input. …", ["status"])
+      #=> %{"class" => "invalid",
+      #     "errors" => [%{"code" => "unknown_key", "fields" => ["status"], "message" => "status was sent …"}]}
+  """
+  @spec invalid(String.t(), String.t(), [String.t()]) :: t()
+  def invalid(code, sentence, fields), do: table("invalid", [entry(code, sentence, fields)])
 
   @doc "The error table as an agent reads it: its JSON, the text of a tool error."
   @spec text(t()) :: String.t()

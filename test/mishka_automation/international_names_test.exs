@@ -159,11 +159,11 @@ defmodule MishkaAutomation.InternationalNamesTest do
     test "that is not a valid name is refused with a sentence, and one that is unknown says so",
          ctx do
       for site <- ["xn--zz.example", "ab--cd.example", "a_b.bücher.example"] do
-        assert {:refused, {:invalid, sentence}} = pages(ctx.caller, site), site
+        assert {:refused, {:invalid, sentence, _table}} = pages(ctx.caller, site), site
         assert sentence =~ "id or its host", site
       end
 
-      assert {:refused, {:invalid, sentence}} = pages(ctx.caller, "nowhere.example")
+      assert {:refused, {:invalid, sentence, _table}} = pages(ctx.caller, "nowhere.example")
       assert sentence =~ "names no site"
     end
   end

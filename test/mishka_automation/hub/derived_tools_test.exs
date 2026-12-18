@@ -253,7 +253,8 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
          ctx do
       hub = hub(ctx.master, ctx.site)
 
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
+               moved =
                call_tool(
                  hub,
                  @update,
@@ -261,6 +262,10 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
                )
 
       assert sentence =~ ~s(No record with this "id" is on the site that "site" names.)
+
+      assert %{"class" => "invalid", "errors" => [%{"code" => "not_found", "fields" => ["id"]}]} =
+               Error.of(moved)
+
       assert stored(ctx.theirs.id).title == "Theirs"
 
       hub
@@ -353,7 +358,9 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
             "nowhere.example.com",
             String.upcase(ctx.other.id)
           ] do
-        assert {:refused, {:invalid, sentence}} = call_tool(hub, @read, on_site(%{}, site))
+        assert {:refused, {:invalid, sentence, _table}} =
+                 call_tool(hub, @read, on_site(%{}, site))
+
         assert sentence =~ "site"
       end
     end
@@ -585,7 +592,9 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert length(records) == most
 
       for limit <- [0, most + 1, 100] do
-        assert {:refused, {:invalid, sentence}} = call_tool(hub, @read, %{"limit" => limit})
+        assert {:refused, {:invalid, sentence, _table}} =
+                 call_tool(hub, @read, %{"limit" => limit})
+
         assert sentence == "limit must be a whole number from 1 to #{most}."
       end
     end

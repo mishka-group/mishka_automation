@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Hub.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Limits, Reach, Strict}
+  alias MishkaAutomation.Hub.{Caller, Error, Limits, Reach, Strict}
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
 
@@ -130,7 +130,7 @@ defmodule MishkaAutomation.Hub.Tool do
     use Gettext, backend: MishkaCmsCore.Gettext
     import MishkaCmsCore.Localized, only: [plain: 3]
 
-    alias MishkaAutomation.Hub.Strict
+    alias MishkaAutomation.Hub.{Error, Strict}
     alias MishkaCmsCore.Runtime.Idna
 
     guardedstruct do
@@ -147,13 +147,13 @@ defmodule MishkaAutomation.Hub.Tool do
 
     @doc """
     `arranged`, a call's arguments in the tool's shape, when its options are taken, else
-    `{:invalid, kind, sentence}` (`MishkaAutomation.Hub.Strict.kind/2` and `sentence/3`).
+    `{:invalid, kind, table}` (`MishkaAutomation.Hub.Error.refusal/2`).
     """
-    @spec check(map()) :: {:ok, map()} | {:invalid, Strict.kind(), String.t()}
+    @spec check(map()) :: {:ok, map()} | {:invalid, Strict.kind(), Error.t()}
     def check(arranged) do
       case arranged |> Map.drop(["input", "_meta"]) |> builder() do
         {:ok, _options} -> {:ok, arranged}
-        {:error, errors} -> Strict.invalid(__MODULE__, errors)
+        {:error, errors} -> Error.refusal(__MODULE__, errors)
       end
     end
 
@@ -682,11 +682,11 @@ defmodule MishkaAutomation.Hub.Tool do
     * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
       `limit` that is not a whole number from 1 to #{20}, an `offset` not one from 0 to
       #{10_000}, a `filter` that is not
-      an object or a list, or is too big or deep) answers `{:invalid, kind, sentence}`
-      (`MishkaAutomation.Hub.Strict.kind/2`);
+      an object or a list, or is too big or deep) answers `{:invalid, kind, table}`
+      (`MishkaAutomation.Hub.Error.refusal/2`), each error naming its option;
     * a read's `fields` that names anything but its public attributes (`field_names/1`) answers
-      `{:invalid, :value, sentence}`, the sentence naming what it does not take; a tool that does
-      not read takes no `fields`.
+      `{:invalid, :value, table}`, code `unknown_field` on `fields`, the sentence naming what it
+      does not take; a tool that does not read takes no `fields`.
 
   A tool of an outside server takes `args` as they came. No query.
   """
@@ -694,7 +694,7 @@ defmodule MishkaAutomation.Hub.Tool do
           {:ok, map()}
           | {:unknown, [String.t()], [String.t()]}
           | {:beside, [String.t()]}
-          | {:invalid, MishkaAutomation.Hub.Strict.kind(), String.t()}
+          | {:invalid, Strict.kind(), Error.t()}
   def arranged(%__MODULE__{server_id: server_id}, args) when is_binary(server_id),
     do: {:ok, args}
 
@@ -739,8 +739,11 @@ defmodule MishkaAutomation.Hub.Tool do
     allowed = tool |> field_names() |> Enum.map(&Atom.to_string/1)
 
     case Enum.reject(fields, &(is_binary(&1) and &1 in allowed)) do
-      [] -> {:ok, Map.put(arranged, "fields", Enum.uniq(fields))}
-      unknown -> {:invalid, :value, unknown_fields(unknown)}
+      [] ->
+        {:ok, Map.put(arranged, "fields", Enum.uniq(fields))}
+
+      unknown ->
+        {:invalid, :value, Error.invalid("unknown_field", unknown_fields(unknown), ["fields"])}
     end
   end
 

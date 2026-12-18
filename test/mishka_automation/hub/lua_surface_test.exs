@@ -205,7 +205,7 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
       |> then(&assert(&1["class"] == "not_found"))
 
       say.(staff(ctx), ~S|cms.hub_ledger.entry.read{ fields = { "secret" } }|)
-      |> assert_error_code("invalid_input")
+      |> assert_error_code("unknown_field")
       |> then(&assert(&1["class"] == "invalid"))
 
       say.(staff(ctx), ~s|cms.hub_ledger.entry.read{ site = "#{ctx.other.id}" }|)

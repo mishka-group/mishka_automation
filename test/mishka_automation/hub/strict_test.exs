@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.StrictTest do
   """
   use ExUnit.Case, async: true
 
-  alias MishkaAutomation.Hub.{DoorInput, Message, Open, Strict, Tool}
+  alias MishkaAutomation.Hub.{DoorInput, Error, Message, Open, Strict, Tool}
   alias MishkaAutomation.Hub.OAuth.Request
 
   defp said(shape, input, where \\ "") do
@@ -128,11 +128,21 @@ defmodule MishkaAutomation.Hub.StrictTest do
       assert kind(DoorInput.CallTool, %{"name" => "x", "arguments" => deep}) == :long
     end
 
-    test "invalid/2 answers the kind and the sentence together" do
+    test "Error.refusal/2 answers the kind and the error table together" do
       {:error, errors} = Tool.Options.builder(%{"limit" => 21})
 
-      assert Strict.invalid(Tool.Options, errors) ==
-               {:invalid, :value, "limit must be a whole number from 1 to 20."}
+      assert Error.refusal(Tool.Options, errors) ==
+               {:invalid, :value,
+                %{
+                  "class" => "invalid",
+                  "errors" => [
+                    %{
+                      "code" => "out_of_range",
+                      "fields" => ["limit"],
+                      "message" => "limit must be a whole number from 1 to 20."
+                    }
+                  ]
+                }}
     end
   end
 end

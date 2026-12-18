@@ -386,7 +386,13 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         |> refused_table()
 
       said = "status was sent beside input. Put every argument inside input."
-      assert %{"errors" => [%{"code" => "invalid_input", "message" => ^said}]} = text
+
+      assert %{
+               "errors" => [
+                 %{"code" => "unknown_key", "fields" => ["status"], "message" => ^said}
+               ]
+             } =
+               text
 
       assert [%HubCall{outcome: :refused, reason: "invalid", tool: "hub_test:project:read"} = row] =
                calls(ctx)
