@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
 
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.ServerCells
+  alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -120,7 +121,7 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
       server={@record.name}
       navigate={Routes.hub_server_path(@record.id)}
       name={@record.name}
-      address={@record.url}
+      address={Idna.display(@record.url)}
       kind={ServerCells.kind_text(@record.kind)}
       auth={ServerCells.auth_text(@record.auth)}
       tools={length(@record.tools || [])}

@@ -10,6 +10,10 @@ defmodule MishkaAutomation.StepType.Net do
       link-local, carrier NAT), checked on the addresses the name resolves to at the moment of the
       request, so a name that later points inward is refused too. A host that runs its own
       services on purpose sets `config :mishka_automation, allow_private_hosts: true`.
+    * An international host (`https://bücher.de/x`) is read in its ACE form
+      (`MishkaCmsCore.Runtime.Idna.url/1`): that is the name resolved, requested and shown in the
+      telemetry `:host`; an address with no byte over 127 is read as written. A Unicode host that
+      is not a valid name is refused with the sentence of its reason.
     * Redirects are not followed, since the next address would not be checked; a 3xx is the answer.
     * Req never retries on its own: retries belong to the step's policy, which the engine keeps.
 
@@ -28,6 +32,8 @@ defmodule MishkaAutomation.StepType.Net do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaCmsCore.Runtime.Idna
+
   @typedoc "What `request/1` asks."
   @type request :: %{
           required(:method) => String.t(),
@@ -38,34 +44,50 @@ defmodule MishkaAutomation.StepType.Net do
           optional(:attach) => (Req.Request.t() -> Req.Request.t())
         }
 
-  @doc "Whether `url` is a web address this module would try: http(s) with a host."
+  @doc """
+  Whether `url` is a web address this module would try: http(s) with a host, an international
+  one included.
+  """
   @spec web_url?(term()) :: boolean()
-  def web_url?(url) when is_binary(url) do
-    case URI.new(url) do
-      {:ok, %URI{scheme: scheme, host: host}} when scheme in ["http", "https"] ->
-        is_binary(host) and host != ""
+  def web_url?(url), do: match?({:ok, _ascii}, web(url))
 
-      _ ->
-        false
+  # The address in its ACE form when it is http(s) with a host, else why not: `:not_web`, or the
+  # reason `Idna.url/1` refused an international host with.
+  defp web(url) when is_binary(url) do
+    with {:ok, ascii} <- Idna.url(url),
+         {:ok, %URI{scheme: scheme, host: host}} when scheme in ["http", "https"] <-
+           URI.new(ascii),
+         true <- is_binary(host) and host != "" do
+      {:ok, ascii}
+    else
+      {:error, reason} when is_atom(reason) -> {:error, reason}
+      _not_web -> {:error, :not_web}
     end
   end
 
-  def web_url?(_url), do: false
+  defp web(_url), do: {:error, :not_web}
+
+  defp refusal(:not_web), do: gettext("The address must start with http:// or https://.")
+  defp refusal(reason), do: plain("errors", Idna.message(reason), [])
 
   @doc "Sends one request after checking where it goes, inside a telemetry span."
   @spec request(request()) :: {:ok, Req.Response.t()} | {:error, String.t()}
   def request(%{method: method, url: url} = request) do
-    metadata = %{method: method, host: host(url)}
+    address = web(url)
+    metadata = %{method: method, host: host(address)}
 
     :telemetry.span([:mishka_cms, :automation_request], metadata, fn ->
-      result = checked_request(request)
+      result = checked_request(request, address)
       {result, Map.merge(metadata, outcome(result))}
     end)
   end
 
-  defp checked_request(%{url: url} = request) do
-    with :ok <- check_address(url) do
+  defp checked_request(_request, {:error, reason}), do: {:error, refusal(reason)}
+
+  defp checked_request(request, {:ok, ascii} = address) do
+    with :ok <- resolved_address(address) do
       request
+      |> Map.put(:url, ascii)
       |> req_options()
       |> Req.new()
       |> attached(request)
@@ -105,30 +127,25 @@ defmodule MishkaAutomation.StepType.Net do
   defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
   defp outcome({:error, reason}), do: %{outcome: :failed, reason: reason}
 
-  defp host(url) do
-    case URI.new(url) do
-      {:ok, %URI{host: host}} -> host
-      {:error, _part} -> nil
-    end
-  end
+  defp host({:ok, ascii}), do: URI.parse(ascii).host
+  defp host({:error, _reason}), do: nil
 
   @doc """
   Refuses an address that is not http(s), or whose host resolves to an address inside this
   network, unless the host allows private hosts.
   """
   @spec check_address(String.t()) :: :ok | {:error, String.t()}
-  def check_address(url), do: check_address(url, web_url?(url))
+  def check_address(url), do: url |> web() |> resolved_address()
 
-  defp check_address(url, true) do
-    %URI{host: host} = URI.parse(url)
+  defp resolved_address({:ok, ascii}) do
+    %URI{host: host} = URI.parse(ascii)
 
     with {:ok, addresses} <- resolve(host) do
       allowed(Application.get_env(:mishka_automation, :allow_private_hosts, false), addresses)
     end
   end
 
-  defp check_address(_url, false),
-    do: {:error, gettext("The address must start with http:// or https://.")}
+  defp resolved_address({:error, reason}), do: {:error, refusal(reason)}
 
   defp allowed(true, _addresses), do: :ok
   defp allowed(false, addresses), do: inside(Enum.any?(addresses, &private?/1))
@@ -145,16 +162,14 @@ defmodule MishkaAutomation.StepType.Net do
   """
   @spec url_setting(map()) :: {:ok, map()} | {:error, map()}
   def url_setting(%{url: url} = attrs) when is_binary(url),
-    do: url_setting(attrs, web_url?(String.trim(url)))
+    do: url_setting(attrs, web(String.trim(url)))
 
   def url_setting(attrs), do: {:ok, attrs}
 
-  defp url_setting(attrs, true), do: {:ok, attrs}
+  defp url_setting(attrs, {:ok, _ascii}), do: {:ok, attrs}
 
-  defp url_setting(_attrs, false) do
-    message = gettext("The address must start with http:// or https://.")
-    {:error, %{field: :url, action: :url, message: message}}
-  end
+  defp url_setting(_attrs, {:error, reason}),
+    do: {:error, %{field: :url, action: :url, message: refusal(reason)}}
 
   defp resolve(host) do
     name = host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.to_charlist()

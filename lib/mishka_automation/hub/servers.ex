@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Hub.Servers do
   alias MishkaAutomation.{Events, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Strict, Tool}
   alias MishkaAutomation.Hub.Servers.Definition
+  alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
 
@@ -178,21 +179,25 @@ defmodule MishkaAutomation.Hub.Servers do
   What is wrong with `url` as a server's address, as a sentence, or nil: it must be absolute,
   https (http only for a host of `private_hosts/0`), name a host and hold no sign-in or fragment,
   and a literal address must not be inside the network unless its host is allowed. A name is
-  checked again as each connection is made, every address it resolves to.
+  checked again as each connection is made, every address it resolves to. A host written in
+  Unicode is read in its ACE form (`MishkaCmsCore.Runtime.Idna.url/1`); one that is not a valid
+  name is answered with the sentence of its reason.
   """
   @spec address_problem(String.t() | nil) :: String.t() | nil
   def address_problem(url) when is_binary(url) do
-    case URI.new(url) do
-      {:ok, %URI{scheme: scheme, host: host, userinfo: nil, fragment: nil}}
-      when scheme in ["http", "https"] and is_binary(host) and host != "" ->
-        hosted(scheme, host)
-
-      _bad ->
-        gettext("An address starts with https:// and names a host.")
+    case Idna.url(url) do
+      {:ok, ascii} -> ascii |> URI.new() |> address_read()
+      {:error, reason} -> plain("errors", Idna.message(reason), [])
     end
   end
 
   def address_problem(_url), do: gettext("An address starts with https:// and names a host.")
+
+  defp address_read({:ok, %URI{scheme: scheme, host: host, userinfo: nil, fragment: nil}})
+       when scheme in ["http", "https"] and is_binary(host) and host != "",
+       do: hosted(scheme, host)
+
+  defp address_read(_bad), do: gettext("An address starts with https:// and names a host.")
 
   defp hosted(scheme, host) do
     allowed? = AshAi.Mcp.NetworkPolicy.allowed_host?(host, private_hosts())

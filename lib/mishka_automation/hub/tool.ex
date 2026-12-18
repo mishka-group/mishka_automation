@@ -121,7 +121,8 @@ defmodule MishkaAutomation.Hub.Tool do
     `result_type` a text up to #{64} letters or a small object, `fields` a list of at most
     #{100} names (a read's own check is `MishkaAutomation.Hub.Tool.arranged/2`: each a public
     attribute of the resource), and `site` the site a master acts
-    on (ADR 0027): a site's id (a UUID) or its host, nothing else; the door refuses it for anyone
+    on (ADR 0027): a site's id (a UUID) or its host, nothing else (a host written in Unicode is
+    read in its ACE form, `MishkaCmsCore.Runtime.Idna.host/1`); the door refuses it for anyone
     who is not a master (`MishkaAutomation.Hub.Call`). A record's `id` and a tool's `get_by` fields
     are the action's own, which Ash checks.
     """
@@ -130,6 +131,7 @@ defmodule MishkaAutomation.Hub.Tool do
     import MishkaCmsCore.Localized, only: [plain: 3]
 
     alias MishkaAutomation.Hub.Strict
+    alias MishkaCmsCore.Runtime.Idna
 
     guardedstruct do
       field :limit, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20])"
@@ -169,11 +171,9 @@ defmodule MishkaAutomation.Hub.Tool do
 
     def result_type(:result_type, _value), do: {:error, :result_type, result_type_sentence()}
 
-    @host ~r/\A[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?\z/
-
     @doc false
     def site(:site, value) when is_binary(value) and byte_size(value) <= 253 do
-      case Ecto.UUID.cast(value) == {:ok, value} or Regex.match?(@host, value) do
+      case Ecto.UUID.cast(value) == {:ok, value} or match?({:ok, _ace}, Idna.host(value)) do
         true -> {:ok, :site, value}
         false -> {:error, :site, site_sentence()}
       end

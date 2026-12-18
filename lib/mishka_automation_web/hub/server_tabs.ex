@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.{Sections, ServerCells}
+  alias MishkaCmsCore.Runtime.Idna
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -322,7 +323,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp facts(server) do
     [
       {gettext("Kind"), kind(server.kind)},
-      {gettext("Address"), server.url},
+      {gettext("Address"), Idna.display(server.url)},
       {gettext("How callers sign in"), ServerCells.auth_text(server.auth)},
       {gettext("Key starts"), (server.key_hint && server.key_hint <> "…") || "—"},
       {gettext("Tool names"), "outside:" <> server.prefix <> ":…"},

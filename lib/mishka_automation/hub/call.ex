@@ -34,8 +34,8 @@ defmodule MishkaAutomation.Hub.Call do
        convenience, never the wall: the action's own policies still decide, and an action that
        declares its rule (`MishkaAutomation.Hub.AgentRules`) forbids it again there.
     3. **The site.** A call acts on the address's site, unless a master sends the option `site`
-       (ADR 0027): a site's lower-case id or its host, which must name a site of this CMS (the
-       core's site state, no query), else `{:refused, {:invalid, sentence}}`. The tool is then
+       (ADR 0027): a site's lower-case id or its host (written in Unicode or ACE, read as its ACE form), which
+       must name a site of this CMS (the core's site state, no query), else `{:refused, {:invalid, sentence}}`. The tool is then
        judged on that site too and the stricter verdict holds. A call that runs is logged on
        that site, where it acted, so its numbers and call log show it; one that asks first keeps
        its row and its card on the address's site, where the agent looks again. A master twin's update or removal by `id` that names a site reads the
@@ -198,6 +198,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Prechecks, Redactor}
+  alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.{RateLimitState, SiteState}
   alias MishkaCmsCore.Settings
   alias MishkaInstaller.Event.Hook
@@ -757,8 +758,13 @@ defmodule MishkaAutomation.Hub.Call do
   defp site_of(site) do
     found =
       case Ecto.UUID.cast(site) do
-        {:ok, ^site} -> if SiteState.exists?(site), do: {:ok, site}
-        _host -> with {:ok, %{id: id}} <- SiteState.get_by_host(site), do: {:ok, id}
+        {:ok, ^site} ->
+          if SiteState.exists?(site), do: {:ok, site}
+
+        _host ->
+          with {:ok, ace} <- Idna.host(site),
+               {:ok, %{id: id}} <- SiteState.get_by_host(ace),
+               do: {:ok, id}
       end
 
     case found do
