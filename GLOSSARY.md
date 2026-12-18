@@ -721,10 +721,16 @@ user rules: only while the site lets its users in, only the tools open to them, 
 _Avoid_: visibility, sharing, audience
 
 **Open MCP** (a made MCP's `access: :open`):
-A made MCP that needs no sign-in (#188 stage 7, ADR 0024): any agent calls it with no key, only on
-a site a master opened, only the tools declared `open_to: :anyone`, always read only, within its
-calls a minute. It takes no key and no people; its answers hold only each tool's `open_fields`.
+A made MCP that needs no sign-in (#188 stage 7, ADR 0024, ADR 0032): any agent calls it with no
+key, on any site a master did not close, made by a site admin or a master, only the tools
+declared `open_to: :anyone`, always read only, within its calls a minute. It takes no key and no people; its answers hold only each tool's `open_fields`.
 _Avoid_: public MCP (a page is public, the MCP is open), anonymous MCP, guest MCP
+
+**Listed, waits** (a person's row of "MCPs they may use"):
+They are on the list of an MCP of listed people, but may not use it yet: a site user while the
+site keeps its users out, or a person who is not staff on an MCP only staff may use. The row says
+why, with the key form's sentence (`Validations.HubGroup.refused/3`).
+_Avoid_: pending, blocked
 
 **Nobody** (a caller):
 The hub caller of an open MCP (`MishkaAutomation.Hub.Caller` with `open: true` and no user): it
@@ -936,9 +942,12 @@ _Avoid_: pinning (no certificate is pinned)
 
 **Agent access tab**:
 The tab of one person of People (`automation.person.agent_access`,
-`MishkaAutomationWeb.Hub.PersonAccess`, for the hub's manage area): the keys and agents that act as
-the person, with Revoke, and their sign-ins at outside servers. Every key of every person is made
-and managed on the dashboard; there is no site page for it (owner, 2026-12-13).
+`MishkaAutomationWeb.Hub.PersonAccess`, for the hub's manage area): first "MCPs they may use" (the
+built-in MCPs their permissions give, then the MCPs of their site they may use or whose list
+waits for them, each with how, keys and calls, with Add to an MCP, New key, New MCP for them and
+Take off, ADR 0033), then the keys and agents that act as the person, with Revoke, and their
+sign-ins at outside servers. Every key of every person is made and managed on the dashboard;
+there is no site page for it (owner, 2026-12-13).
 _Avoid_: Agent access page (the visitor page `/account/agent-access`, removed 2026-12-13), account settings
 
 **A master's tool** (`Catalog.master_only/0`, `Catalog.seen_by/2`):
