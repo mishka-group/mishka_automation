@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.AgentRules do
     answers), or never (`:never`). A person on a page is never stopped by it.
     """,
     examples: [
-      "rule :refund, :person, line: \"Refund an order\"",
+      "rule :refund, :person, line: gettext_noop(\"Refund an order\")",
       "rule [:cancel, :ship], :ask",
       "rule :permanent_destroy, :never"
     ],
@@ -30,7 +30,12 @@ defmodule MishkaAutomation.Hub.AgentRules do
       ],
       line: [
         type: :string,
-        doc: "What a person does here, in a few words: the hub's line and the agent's answer."
+        doc: """
+        What a person does here, in a few words: the hub's line and the agent's answer. Write it
+        as `gettext_noop("...")` in a module that uses `Gettext, backend: MishkaCmsCore.Gettext`,
+        so `mix gettext.extract` and `mix mishka_cms_core.gettext.collect` find it; the hub
+        translates it where it shows it.
+        """
       ]
     ]
   }
@@ -46,7 +51,7 @@ defmodule MishkaAutomation.Hub.AgentRules do
     examples: [
       """
       agent_rules do
-        rule :refund, :person, line: "Refund an order"
+        rule :refund, :person, line: gettext_noop("Refund an order")
         rule [:cancel, :ship], :ask
       end
       """,
@@ -81,8 +86,10 @@ defmodule MishkaAutomation.Hub.AgentRules do
           authorizers: [Ash.Policy.Authorizer],
           extensions: [MishkaAutomation.Hub.AgentRules]
 
+        use Gettext, backend: MishkaCmsCore.Gettext
+
         agent_rules do
-          rule :refund, :person, line: "Refund an order"
+          rule :refund, :person, line: gettext_noop("Refund an order")
           rule [:cancel, :ship], :ask
           rule :permanent_destroy, :never
         end

@@ -178,6 +178,35 @@ defmodule MishkaAutomation.Hub.AgentRulesTest do
     end
   end
 
+  test "every line a resource declares is marked for the catalogue, so mix gettext.extract finds it" do
+    lines =
+      for path <- Path.wildcard("lib/**/*.ex"),
+          {:agent_rules, _meta, [[do: block]]} <- path |> File.read!() |> blocks(),
+          {:rule, _rule, [_actions, _cap, options]} <- List.wrap(unblock(block)),
+          {:line, line} <- options,
+          do: {path, line}
+
+    assert length(lines) >= 7
+
+    for {path, line} <- lines,
+        do: assert(match?({:gettext_noop, _meta, [text]} when is_binary(text), line), path)
+  end
+
+  defp blocks(source) do
+    {_quoted, found} =
+      source
+      |> Code.string_to_quoted!()
+      |> Macro.prewalk([], fn
+        {:agent_rules, _meta, [[do: _block]]} = node, found -> {node, [node | found]}
+        node, found -> {node, found}
+      end)
+
+    found
+  end
+
+  defp unblock({:__block__, _meta, rules}), do: rules
+  defp unblock(rule), do: rule
+
   test "the verifier refuses a rule no policy of the resource covers" do
     source = """
     defmodule MishkaAutomation.Hub.AgentRulesTest.Uncovered do

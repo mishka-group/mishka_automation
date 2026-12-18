@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Wait do
       MishkaAutomation.Resources.Fragments.WaitCard
     ]
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -131,7 +133,7 @@ defmodule MishkaAutomation.Wait do
 
   # What an agent may do through the MCP hub (#193): a decision is a person's.
   agent_rules do
-    rule [:answer, :master_answer], :person, line: "Answer a decision card"
+    rule [:answer, :master_answer], :person, line: gettext_noop("Answer a decision card")
   end
 
   actions do

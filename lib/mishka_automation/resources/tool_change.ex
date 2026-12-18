@@ -53,6 +53,8 @@ defmodule MishkaAutomation.ToolChange do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [MishkaAutomation.Hub.AgentRules]
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
@@ -82,10 +84,10 @@ defmodule MishkaAutomation.ToolChange do
   # What an agent may do through the MCP hub (#193): what a tool and an agent may do is a
   # person's choice.
   agent_rules do
-    rule :record, :person, line: "Let a tool run alone"
-    rule :rule, :person, line: "Change what agents may do"
-    rule :hub_open, :person, line: "Open the hub to anyone"
-    rule :hub_group, :person, line: "Turn a built-in MCP off or on"
+    rule :record, :person, line: gettext_noop("Let a tool run alone")
+    rule :rule, :person, line: gettext_noop("Change what agents may do")
+    rule :hub_open, :person, line: gettext_noop("Open the hub to anyone")
+    rule :hub_group, :person, line: gettext_noop("Turn a built-in MCP off or on")
   end
 
   actions do
