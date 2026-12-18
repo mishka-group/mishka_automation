@@ -193,8 +193,11 @@ defmodule MishkaAutomation.Builder.PipeSetup do
         end
 
         field :name, :text do
+          max_length 28
+
           ui do
             label fn -> dgettext("mishka_gervaz", "Name on the pipe") end
+            extra %{saves: :on_leave}
 
             description fn ->
               dgettext(

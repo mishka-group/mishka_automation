@@ -343,8 +343,27 @@ defmodule MishkaAutomationWeb.UIAdapter do
   @doc """
   A text box in the design's field: 42px high on white, a warmer border and 13px padding. A search
   box keeps the stock look.
+
+  A field whose `ui` `extra` says `saves: :on_leave` sends its value only when the person leaves
+  the box or presses Enter (`phx-debounce="blur"`, and Enter blurs it with `JS.dispatch/2`), so a
+  value typed on is never saved one prefix at a time.
   """
   def text_input(%{search: true} = assigns), do: super(assigns)
+
+  def text_input(%{extra: %{saves: :on_leave} = extra} = assigns) do
+    assigns =
+      assigns
+      |> assign(phx_debounce: "blur", extra: Map.delete(extra, :saves))
+      |> assign_new(:class, fn -> @field <> " h-[42px] px-[13px] font-medium" end)
+
+    assigns = assign(assigns, :input, super(assigns))
+
+    ~H"""
+    <div phx-keydown={JS.dispatch("blur", to: "#" <> @id)} phx-key="Enter" data-saves="on-leave">
+      {@input}
+    </div>
+    """
+  end
 
   def text_input(assigns) do
     assigns

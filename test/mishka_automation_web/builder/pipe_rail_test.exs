@@ -275,6 +275,28 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert edge(workflow, "pause", "call").tone == :ok
   end
 
+  test "a pipe's name is sent when the box is left or Enter pressed, and one past 28 is refused, never cut",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    plain = edge(workflow, "pause", "call")
+    choose(view, plain.id)
+
+    name = "[data-testid=pipe-setup] input[name='form[name]']"
+    assert has_element?(view, name <> "[phx-debounce=blur][maxlength='28']")
+    assert has_element?(view, "[data-saves=on-leave][phx-key=Enter][phx-keydown]")
+
+    full = String.duplicate("a", 28)
+    pick(view, %{"kind" => "always", "name" => full})
+    assert edge(workflow, "pause", "call").data["name"] == full
+    before = length(session(workflow).past)
+
+    pick(view, %{"kind" => "always", "name" => full <> "b"})
+
+    assert edge(workflow, "pause", "call").data["name"] == full
+    assert length(session(workflow).past) == before
+    assert unmarked(setup_form(view)) =~ "At most 28 characters."
+  end
+
   test "a name typed on and on, and the rounds stepped on and on, are one History row each", %{
     conn: conn,
     workflow: workflow
