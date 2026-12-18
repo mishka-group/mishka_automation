@@ -770,6 +770,53 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert SiteLimits.journal_days(ctx.site.id) == 90
     end
 
+    test "a row of an extension left empty is refused under its own row", ctx do
+      view = open(ctx.site_conn, @limits)
+      typed = %{"form" => %{"limits" => %{"hub.key_days" => ""}}}
+
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert has_element?(
+               view,
+               ~s([data-testid="settings-limit-hub.key_days"] [role=alert]),
+               "A whole number is needed."
+             )
+
+      refute settled(view) =~ "The limits are saved."
+    end
+
+    test "the tool list budget left empty is saved as unset, so the host's budget holds again",
+         ctx do
+      key = MishkaAutomation.Hub.Protocol.Full.budget_key()
+      rows = SiteLimits.rows(ctx.site.id)
+
+      assert {:ok, _values} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"hub.full_budget" => "0"})
+
+      assert MishkaAutomation.Hub.Protocol.Full.budget(ctx.site.id) == nil
+
+      view = open(ctx.site_conn, @limits)
+      typed = %{"form" => %{"limits" => %{"hub.full_budget" => ""}}}
+
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert settled(view) =~ "The limits are saved."
+      refute has_element?(view, "[data-testid=settings-limits-dirty]")
+      assert MishkaCmsCore.Settings.get(key, nil, ctx.site.id) == nil
+
+      assert MishkaAutomation.Hub.Protocol.Full.budget(ctx.site.id) ==
+               MishkaAutomation.Hub.Protocol.Full.host_budget()
+
+      assert [to_string(MishkaAutomation.Hub.Protocol.Full.host_budget())] ==
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query(~s([data-testid="settings-limit-hub.full_budget-input"]))
+               |> LazyHTML.attribute("value")
+    end
+
     test "back to the defaults on a site says it reads every site's limits again", ctx do
       view = open(ctx.site_conn, @limits)
 

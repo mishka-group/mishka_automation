@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Hooks.HubLimits do
     * what the new-key form starts with: the days a key ends after (90, 1 to 180) and its calls a
       minute (60, 1 to 600);
     * the tool list budget of an MCP on Auto (`MishkaAutomation.Hub.Protocol.Full.budget/1`):
-      the host's `:hub_full_budget` unless set, `0` for no limit.
+      the host's `:hub_full_budget` unless set, `0` for no limit; left empty, the site's own value
+      goes and the host's holds again.
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 20}
@@ -73,6 +74,7 @@ defmodule MishkaAutomation.Hooks.HubLimits do
       min: 0,
       max: 10_000_000,
       default: MishkaAutomation.Hub.Protocol.Full.host_budget() || 0,
+      clearable: true,
       order: 292
     }
 
