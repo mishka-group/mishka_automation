@@ -810,8 +810,9 @@ strictest of all of them holds (`MishkaAutomation.Hub.Rules.verdict/4`, ADR 0023
 _Avoid_: permission (a person's), policy (the Library's choice is the base, not a rule), priority
 
 **Kept rule**:
-A hub rule a person keeps for one site or for All sites: one row of `MishkaAutomation.HubRule`,
-written only through `MishkaAutomation.ToolChange :rule` and read through
+A hub rule a person keeps for one site, for All sites, for one MCP the site made or for one key
+or sign-in: one row of `MishkaAutomation.HubRule` (an MCP's or a key's with its `mcp_id` or
+`client_id`), written only through `MishkaAutomation.ToolChange :rule` and read through
 `MishkaAutomation.Hub.Rules.Kept`'s memory. Taken away, it is archived: it waits under Archived,
 where it is restored or deleted permanently (a site's admin on their own site, a master on any).
 _Avoid_: saved rule, stored rule, setting (it is no longer a setting)

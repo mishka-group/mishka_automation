@@ -343,7 +343,10 @@ Hub.Rules.remove(admin, site.id, rule.id, "Agents may start runs again")
 #=> :ok                                taking a rule away needs why
 
 Hub.Rules.Row.add(admin, {:key, key.id}, [%{"tool" => "*", "cap" => "read_only"}])
-#=> {:ok, %MishkaAutomation.HubClient{}}   the key now finds and calls only tools that read
+#=> {:ok, [%Hub.Rule{source: :key}]}   the key now finds and calls only tools that read
+
+Hub.Rules.Row.remove(admin, {:mcp, mcp.id}, rule.id, "Drafts are fine here")
+#=> :ok                                archived: Restore on the MCP's Rules tab brings it back
 ```
 
 ### Test it
