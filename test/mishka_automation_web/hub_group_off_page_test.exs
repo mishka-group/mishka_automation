@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
                card("dev") <> " [data-testid=hub-group-numbers][data-people='1']"
              )
 
-      assert has_element?(view, "[data-testid=hub-group-tokens]", "-token window (estimated)")
+      assert has_element?(view, "[data-testid=hub-group-mode][data-mode]")
 
       view |> element(card("dev") <> " [data-testid=hub-group-turn-off]") |> render_click()
       assert render(view) =~ "every site that does not set its own"

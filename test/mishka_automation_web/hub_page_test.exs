@@ -942,7 +942,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
       refute "hub_test-stuck_notes" in names
     end
 
-    test "a full group's cost is counted from what tools/list answers the same person", ctx do
+    test "a full group's card says Full list while tools/list hands the same person every tool, and Search past the budget",
+         ctx do
       budget(10_000_000)
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 
@@ -961,7 +962,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
       content = Enum.find(groups, &(&1.key == "content"))
 
       assert content.mode == :full
-      assert content.tokens == max(div(byte_size(JSON.encode!(wire)), 4), 1)
+      refute Map.has_key?(content, :tokens)
+
+      budget(1)
+      {:ok, %{groups: groups}} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      assert %{mode: :search} = Enum.find(groups, &(&1.key == "content"))
     end
 
     test "the hub and the Library count the same tools that can be called, from the same sources",

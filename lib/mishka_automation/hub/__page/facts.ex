@@ -33,23 +33,22 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       tool answered an error; a refusal is the hub's own answer, not the server's), `:some_off`
       when the site turned some of its tools off or set them to Never (`off`), else `:healthy`.
     * A group's `tools` count the tools the site offers that it holds, as its own page and the
-      key form count them (`MishkaAutomation.Hub.Catalog.held/2`); its cost is of what the
-      page's person would be handed on this site (`MishkaAutomation.Hub.Catalog.for_each/2`,
+      key form count them (`MishkaAutomation.Hub.Catalog.held/2`); its `mode` is how the page's
+      person would be handed them on this site (`MishkaAutomation.Hub.Catalog.for_each/2`,
       every group at once, one read of the outside servers); on All sites the tools some active
       site offers that it holds, as the server rows and its own page count them
       (`MishkaAutomation.Hub.Catalog.offered_on/2`).
     * `findable` is how many tools Try it finds: the tools of `all` the page's person may find
       read only, as Try it's caller is.
 
-  ## What the tool list costs a model
+  ## How a group's tools are sent
 
-  A group's cost is an estimate, about a quarter of the bytes of what the hub hands a model for it:
-  in `:search` mode the fixed tools of the door (`MishkaAutomation.HubDoor`), which never grow; in
-  `:full` mode the very definitions `tools/list` adds for the person on the page (name,
-  description and input schema, `MishkaAutomation.Hub.Protocol.Full.definitions/1`), as a key of
-  theirs that may change things would get them; on All sites every tool the group holds. The
-  page says it is an estimate. The full groups add one read of the site's outside servers for
-  them all (`MishkaAutomation.Hub.Catalog.for_each/2`).
+  A group's `mode` is how an agent gets its tools, as `tools/list` would hand them to the person
+  on the page: `:search` (the fixed tools of the door, `MishkaAutomation.HubDoor`, and the agent
+  finds the rest) or `:full` (every tool listed), after the list budget
+  (`MishkaAutomation.Hub.Protocol.Full.as_listed/2`); on All sites over every tool the group
+  holds. The full groups add one read of the site's outside servers for them all
+  (`MishkaAutomation.Hub.Catalog.for_each/2`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -76,7 +75,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     :auth
   ]
   @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
-  @context 32_000
 
   @typedoc "One tool group as the page draws it."
   @type group :: %{
@@ -88,8 +86,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           open_to: :staff | :site_user,
           tools: non_neg_integer(),
           sources: [%{name: String.t(), tools: pos_integer()}],
-          tokens: pos_integer(),
-          share: non_neg_integer(),
           off?: boolean(),
           starts_keys?: boolean()
         }
@@ -332,11 +328,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def address(origin, path \\ "all"), do: String.trim_trailing(origin, "/") <> "/mcp/" <> path
 
   @doc """
-  Every tool group with its tools and the estimated cost of its list (see the moduledoc). Its
-  `tools` and `sources` count the tools of `tools` it holds (`Catalog.held/2`): the tools the site
-  offers, as the MCP's own page counts them (`MishkaAutomation.Hub.Page.McpPage`). Its cost is of
-  what a person would be handed, `listed` by group key (`Catalog.for_each/2`), the held tools for
-  a group `listed` does not name. `off?` says whether `site_id` (nil: All sites' own value) turned
+  Every tool group with its tools and how they are sent (see the moduledoc). Its `tools` and
+  `sources` count the tools of `tools` it holds (`Catalog.held/2`): the tools the site offers, as
+  the MCP's own page counts them (`MishkaAutomation.Hub.Page.McpPage`). Its `mode` is of what a
+  person would be handed, `listed` by group key (`Catalog.for_each/2`), the held tools for a
+  group `listed` does not name. `off?` says whether `site_id` (nil: All sites' own value) turned
   it off (`MishkaAutomation.Hub.Settings.group_off?/2`, ADR 0028): it is still listed, so it can be
   turned on again. `starts_keys?` says it is the group `site_id`'s new keys start on
   (`MishkaAutomation.Hub.Settings.key_defaults/1`), which cannot be turned off.
@@ -347,12 +343,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           String.t() | nil
         ) :: [group()]
   def groups(tools \\ Catalog.tools(), listed \\ %{}, site_id \\ nil) do
-    door = door_bytes()
     key_group = HubSettings.key_defaults(site_id).group
 
     for %Group{} = group <- Catalog.groups() do
       held = Catalog.held(tools, group)
-      {mode, tokens} = cost(group.mode, Map.get(listed, group.key, held), door)
+      mode = Full.as_listed(group, Map.get(listed, group.key, held)).mode
 
       %{
         key: group.key,
@@ -363,8 +358,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         open_to: group.open_to,
         tools: length(held),
         sources: sources(held),
-        tokens: tokens,
-        share: min(100, div(tokens * 100, @context)),
         off?: HubSettings.group_off?(group.key, site_id),
         starts_keys?: group.key == key_group
       }
@@ -444,15 +437,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
-  # The mode a group really lists in and what that costs: a full group over the budget names only
-  # the fixed tools (`MishkaAutomation.Hub.Protocol.Full.budget/0`), so it is drawn as searched.
-  defp cost(:full, tools, door) do
-    tokens = tools |> Full.definitions() |> Full.tokens()
-    if tokens <= Full.budget(), do: {:full, tokens}, else: cost(:search, tools, door)
-  end
-
-  defp cost(:search, _held, door), do: {:search, max(div(door, 4), 1)}
-
   # The tools each group hands `caller`, with one read of the outside servers for them all.
   defp listed(_groups, nil), do: %{}
   defp listed(groups, caller), do: Catalog.for_each(caller, Enum.map(groups, & &1.key))
@@ -470,25 +454,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       {:error, _not_a_person} -> nil
     end
   end
-
-  defp door_bytes do
-    @door
-    |> Enum.map(fn name ->
-      action = Ash.Resource.Info.action(MishkaAutomation.HubDoor, name)
-      %{name: name, description: (action && action.description) || ""}
-    end)
-    |> JSON.encode!()
-    |> byte_size()
-  end
-
-  @doc """
-  The context window a group's list is measured against: #{@context} tokens, the window of a small
-  model, the tightest an agent is likely to run in, so the share the page draws ("Share of a
-  #{@context}-token window") is the most a list can take. A constant, not a setting: it only scales the
-  drawn share and decides nothing.
-  """
-  @spec context() :: pos_integer()
-  def context, do: @context
 
   @doc """
   The servers behind the hub: each source of tools (`MishkaAutomation.Hub.Catalog.count/1`), the

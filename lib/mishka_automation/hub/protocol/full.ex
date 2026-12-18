@@ -47,11 +47,11 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   @behaviour MishkaAutomation.Hub.Protocol
 
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Tool}
-  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Protocol.AshAi
 
   @fixed ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
   @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
+  @budget 32_000
 
   @impl true
   def handle(conn, %Caller{} = caller, group) do
@@ -166,12 +166,11 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
 
   @doc """
   The most tokens a caller's list of a full group may take: `config :mishka_automation,
-  :hub_full_budget`, by default the window the hub page measures a list against
-  (`MishkaAutomation.Hub.Page.Facts.context/0`), so a list the page draws as full is the last one
-  that is listed.
+  :hub_full_budget`, #{@budget} unless set, the window of a small model, the tightest an agent is
+  likely to run in.
   """
   @spec budget() :: pos_integer()
-  def budget, do: Application.get_env(:mishka_automation, :hub_full_budget, Facts.context())
+  def budget, do: Application.get_env(:mishka_automation, :hub_full_budget, @budget)
 
   @doc "The tokens `definitions` take in a list: their JSON bytes over four, at least one."
   @spec tokens([map()]) :: pos_integer()

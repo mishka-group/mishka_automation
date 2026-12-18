@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
   `hub-mcps` (with `hub-mcp-new`, `hub-groups-scope` (`data-scope` `site` or `all`), `hub-groups`
   and its cards, each `hub-group-<key>` (`data-state` `on` or `off`) with `hub-group-open` (the
-  link to its page), `hub-group-tokens`, `hub-group-footer` (the row of its numbers and its button),
+  link to its page), `hub-group-mode` (`data-mode` `search` or `full`), `hub-group-footer` (the row of its numbers and its button),
   `hub-group-numbers` (`data-people`, `data-calls`) or
   `hub-group-pick-site` on All sites or `hub-group-off-note`, `hub-group-off`, and for the hub's
   manage area `hub-group-turn-off` or `hub-group-turn-on` and `hub-group-built-in-note`), and
@@ -407,8 +407,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   so a count that changes when a site is picked reads as it should. On All sites a card's people
   and calls are every site's together.
 
-  A card's bar is the estimated share of a #{MishkaAutomation.Hub.Page.Facts.context()}-token
-  window its list takes, and says so. For the hub's manage area a card has Turn off (the page's
+  A card says in one word how an agent gets its tools: Search (the agent finds them) or Full list
+  (every tool sent at once), as `tools/list` really hands them. For the hub's manage area a card has Turn off (the page's
   `hub_group_ask_off`) or, turned off, Turn on (`hub_group_on`): an off card stays, muted and
   "Off", so it can be turned on again (#198, ADR 0028). The card of the MCP new keys start on has
   a line in place of Turn off, as it stays on. A built-in MCP has no Delete.
@@ -522,22 +522,17 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
               /mcp/{group.path} · {gettext("built in")}
             </span>
-            <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-              {gettext("What the tool list costs a model")}
-            </span>
-            <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
-              <span
-                class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
-                style={"flex: #{max(group.share, 1)} 1 0"}
-              ></span>
-              <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
-            </span>
             <span
-              class="mt-[5px] block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]"
-              data-testid="hub-group-tokens"
+              class="mt-3 inline-flex w-fit items-center gap-1.5 rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11.5px] font-bold text-[#3a382f]"
+              title={mode_note(group.mode)}
+              data-testid="hub-group-mode"
               data-mode={group.mode}
             >
-              {tokens_text(group)}
+              <span class={[
+                "h-2 w-2 rounded-full",
+                (group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"
+              ]}></span>
+              {mode_text(group.mode)}
             </span>
             <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
               {group.summary}
@@ -654,31 +649,17 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   end
 
   @doc """
-  What a group's tool list costs a model, in one sentence: listed in full or searched, its
-  estimated tokens (one token is "1 token") and their share of the window the page scales by.
+  How a group's tools reach an agent, in one word: "Search" (the agent finds them) or "Full list"
+  (every tool sent at once).
   """
-  @spec tokens_text(%{mode: atom(), tokens: non_neg_integer(), share: non_neg_integer()}) ::
-          String.t()
-  def tokens_text(%{mode: :search} = group),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{An agent searches these tools, so the list costs about 1 token, {$share}% of a {$window}-token window (estimated).}}\n* {{An agent searches these tools, so the list costs about {$count} tokens, {$share}% of a {$window}-token window (estimated).}}",
-        count: group.tokens,
-        share: share_text(group.share),
-        window: Facts.context()
-      )
+  @spec mode_text(:search | :full) :: String.t()
+  def mode_text(:search), do: gettext("Search")
+  def mode_text(_full), do: gettext("Full list")
 
-  def tokens_text(group),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{Every tool is listed in full: about 1 token, {$share}% of a {$window}-token window (estimated).}}\n* {{Every tool is listed in full: about {$count} tokens, {$share}% of a {$window}-token window (estimated).}}",
-        count: group.tokens,
-        share: share_text(group.share),
-        window: Facts.context()
-      )
+  defp mode_note(:search),
+    do: gettext("An agent gets a few fixed tools and finds the rest by search.")
 
-  defp share_text(0), do: gettext("under 1")
-  defp share_text(share), do: share
+  defp mode_note(_full), do: gettext("Every tool is sent to an agent at once.")
 
   ## A server that does not answer
 

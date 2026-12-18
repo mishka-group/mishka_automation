@@ -146,16 +146,20 @@ defmodule MishkaAutomationWeb.HubAgentCardTest do
   end
 
   describe "the MCP cards" do
-    test "each card is one hover target and says its cost in one sentence", ctx do
+    test "each card is one hover target and says in one word how its tools are sent", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       card = "[data-testid=hub-group-all]"
 
       assert has_element?(view, card <> ".mk-card")
       refute has_element?(view, card <> " [data-testid=hub-group-open].mk-card")
 
-      tokens = view |> element(card <> " [data-testid=hub-group-tokens]") |> render()
-      assert tokens =~ "-token window (estimated)."
-      refute tokens =~ "estimated searched"
+      assert has_element?(
+               view,
+               card <> " [data-testid=hub-group-mode][data-mode=search]",
+               "Search"
+             )
+
+      refute render(view) =~ "-token window"
     end
 
     test "the tool count of a card is counted from the catalogue", ctx do
