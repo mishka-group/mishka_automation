@@ -90,6 +90,24 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
                  required?: false
     end
 
+    read :people_picker do
+      description "The MCPs of listed people of one site that are on, by name: Add to an MCP's picker."
+      filter expr(access == :people and is_nil(paused_at))
+      prepare build(sort: [name: :asc, id: :asc], select: [:id, :site_id, :key, :name])
+
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+    end
+
+    read :master_people_picker do
+      description "The MCPs of listed people of every site that are on: a master's Add to an MCP."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      filter expr(access == :people and is_nil(paused_at))
+      prepare build(sort: [name: :asc, id: :asc], select: [:id, :site_id, :key, :name])
+
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+    end
+
     read :master_get do
       description "One MCP of any site: a master's One MCP page and Edit on All sites."
       get? true

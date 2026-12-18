@@ -7,8 +7,9 @@ defmodule MishkaAutomationWeb.PersonSearch do
   A mishka_gervaz form's relation loader whose people pickers search by name or address: a
   `:relation` field of `MishkaCmsCore.Accounts.User` in `:search` or `:search_multi` mode is
   searched with `MishkaAutomationWeb.Pickers.search_people/2` instead of its one `search_field`,
-  then scoped by its own `load` as before, a page at a time. Every other field searches as
-  gervaz does.
+  then scoped by its own `load` as before, a page at a time. A picker of MCPs
+  (`MishkaAutomation.HubMcp`, Add to an MCP on a person's Agent access) is searched by name or
+  key the same way. Every other field searches as gervaz does.
 
       mishka_gervaz do
         form do
@@ -21,11 +22,14 @@ defmodule MishkaAutomationWeb.PersonSearch do
 
   use MishkaGervaz.Form.Web.DataLoader.RelationLoader
 
+  require Ash.Query
+
+  alias MishkaAutomation.HubMcp
   alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Accounts.User
   alias MishkaGervaz.Form.Web.DataLoader.RelationLoader
 
-  @doc "The options of a people picker whose search box holds `text`, page `opts[:page]`."
+  @doc "The options of a people or MCP picker whose search box holds `text`, page `opts[:page]`."
   @spec search_options(map(), map(), String.t(), keyword()) ::
           {:ok, list({String.t(), String.t()}), boolean()} | {:error, term()}
   def search_options(field, state, text, opts \\ [])
@@ -44,6 +48,28 @@ defmodule MishkaAutomationWeb.PersonSearch do
       state,
       User,
       RelationLoader.resolve_display_field(field, User),
+      Keyword.get(opts, :page, 1),
+      nil
+    )
+  end
+
+  def search_options(%{resource: HubMcp} = field, state, text, opts)
+      when is_binary(text) and text != "" do
+    scope = Map.get(field, :load)
+    words = Ash.CiString.new(String.trim(text))
+
+    searched =
+      Map.put(field, :load, fn query, state ->
+        query
+        |> Ash.Query.filter(contains(name, ^words) or contains(key, ^words))
+        |> scoped(scope, state)
+      end)
+
+    RelationLoader.load_paginated_options(
+      searched,
+      state,
+      HubMcp,
+      RelationLoader.resolve_display_field(field, HubMcp),
       Keyword.get(opts, :page, 1),
       nil
     )

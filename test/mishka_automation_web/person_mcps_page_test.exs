@@ -185,4 +185,174 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
     view = open_tab(ctx.site_admin_conn, listed_only)
     assert keys(view) == ["shop"]
   end
+
+  describe "Add to an MCP" do
+    @picker "[id^=search-select-person-mcp-add-form][id$=-mcp_id]"
+
+    defp search(view, text),
+      do:
+        render_hook(element(view, @picker), "relation_search", %{
+          "filter" => "mcp_id",
+          "value" => text
+        })
+
+    defp pick(view, mcp) do
+      view
+      |> element(@picker)
+      |> render_hook("relation_select", %{
+        "filter" => "mcp_id",
+        "id" => mcp.id,
+        "label" => mcp.name
+      })
+    end
+
+    defp listed(ctx),
+      do:
+        HubMcpPerson
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.sort_by(& &1.mcp_id)
+
+    test "puts them on an MCP they pick, live on its page, then Take off asks and Undo puts them back",
+         ctx do
+      mcp!(ctx, "helpdesk", :people)
+      paused = mcp!(ctx, "paused", :people)
+      Ash.Seed.update!(paused, %{paused_at: DateTime.utc_now()})
+
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+
+      {:ok, mcp_page, _html} =
+        open_hub(ctx.site_admin_conn, :mcp, ctx.mcps["shop"], tab: "people")
+
+      view |> element("[data-testid=person-mcp-add]") |> render_click()
+      assert has_element?(view, "#person-mcp-window [data-testid=person-mcp-add-save]")
+      assert view |> element("#person-mcp-window") |> render() =~ "The person"
+
+      search(view, "s")
+      assert has_element?(view, @picker, "Shop")
+      refute has_element?(view, @picker, "Desk")
+      refute has_element?(view, @picker, "Paused")
+      search(view, "helpdesk")
+      assert has_element?(view, @picker, "Helpdesk")
+      refute has_element?(view, @picker, "Shop")
+
+      pick(view, ctx.mcps["shop"])
+      other = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      read_again([view, mcp_page], fn ->
+        view
+        |> form("[id^=person-mcp-add-form] form")
+        |> render_submit(%{"form" => %{"user_id" => other.id}})
+      end)
+
+      assert [%HubMcpPerson{user_id: user_id, mcp_id: mcp_id}] = listed(ctx)
+      assert {user_id, mcp_id} == {ctx.staff.id, ctx.mcps["shop"].id}
+      assert has_element?(view, row("shop") <> "[data-how=listed]")
+      assert has_element?(mcp_page, "[data-testid=hub-mcp-person][data-user='#{ctx.staff.id}']")
+      refute has_element?(view, "#person-mcp-window [data-testid=person-mcp-add-save]")
+
+      view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
+
+      assert view
+             |> element("[role=alertdialog]")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> MishkaCmsCore.Test.Text.unmarked() =~ ~s(Take them off "Shop"?)
+
+      read_again([view, mcp_page], fn -> render_click(view, "question_confirm", %{}) end)
+
+      assert listed(ctx) == []
+      refute has_element?(view, row("shop") <> "[data-how=listed]")
+      refute has_element?(mcp_page, "[data-testid=hub-mcp-person]")
+
+      read_again([view], fn ->
+        view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      end)
+
+      assert [%HubMcpPerson{user_id: user_id}] = listed(ctx)
+      assert user_id == ctx.staff.id
+    end
+
+    test "a master on All sites puts a site's person on its MCP", ctx do
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      view = open_tab(ctx.master_conn, ctx.staff)
+
+      view |> element("[data-testid=person-mcp-add]") |> render_click()
+      search(view, "shop")
+      pick(view, ctx.mcps["shop"])
+      view |> form("[id^=person-mcp-add-form] form") |> render_submit(%{})
+
+      assert [%HubMcpPerson{user_id: user_id}] = listed(ctx)
+      assert user_id == ctx.staff.id
+    end
+
+    test "an MCP they are on already is not offered, and with none the picker says to make one",
+         ctx do
+      hub_mcp_person!(ctx.mcps["shop"], ctx.staff, actor: ctx.site_admin)
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+
+      view |> element("[data-testid=person-mcp-add]") |> render_click()
+      search(view, "shop")
+      refute has_element?(view, @picker, "Shop")
+      assert MishkaCmsCore.Test.Text.unmarked(render(view)) =~ "Make one for them."
+    end
+
+    test "a master's page and a reader without the manage area show no buttons", ctx do
+      project = create_project!(name: "Master's", actor: ctx.master, tenant: ctx.site.id)
+      create_workflow!(project_id: project.id, actor: ctx.master, tenant: ctx.site.id)
+
+      for {conn, person} <- [{ctx.site_admin_conn, ctx.master}, {ctx.master_conn, ctx.master}] do
+        view = open_tab(conn, person)
+        refute has_element?(view, "[data-testid=person-mcp-buttons]")
+      end
+
+      hub_mcp_person!(ctx.mcps["shop"], ctx.staff, actor: ctx.site_admin)
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:hub"], site_id: ctx.site.id)
+
+      reader_conn = log_in(build_conn_for_host(), reader)
+
+      case live(reader_conn, MishkaAutomationWeb.Routes.person_path(ctx.staff.id, @tab)) do
+        {:ok, view, _html} ->
+          render_async(view)
+          render_async(view)
+          refute has_element?(view, "[data-testid=person-mcp-buttons]")
+          refute has_element?(view, "[data-testid=person-mcp-off]")
+
+        {:error, _not_theirs} ->
+          :ok
+      end
+    end
+
+    test "a site admin cannot take off a row of another site by its id", ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      far_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:hub:manage"],
+          site_id: other.id
+        )
+
+      far =
+        hub_mcp!(
+          key: "far",
+          name: "Far",
+          tools: [@tool],
+          access: :people,
+          actor: far_admin,
+          tenant: other.id
+        )
+
+      far_person = create_user_with_permissions!([], site_id: other.id)
+      far_row = hub_mcp_person!(far, far_person, actor: far_admin)
+
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+      render_click(view, "part_" <> @tab, %{"do" => "off", "id" => far_row.id})
+
+      assert [_kept] = Ash.read!(HubMcpPerson, tenant: other.id, authorize?: false)
+    end
+  end
 end

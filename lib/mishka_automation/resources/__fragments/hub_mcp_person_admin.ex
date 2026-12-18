@@ -13,9 +13,15 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
   MCP with when one was last used (`numbers`,
   `MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`: one read for every row).
 
-  Add a person runs `:add`, or `:master_add` with the MCP's site for a master; it offers the
-  people of the MCP's site, found by name or address (`MishkaAutomationWeb.PersonSearch`), and the
-  page fills the MCP and its site in (`defaults`).
+  Add a person runs `:add`, or `:master_add` with the MCP's site for a master. Opened from an MCP
+  (its People tab) the page hands the MCP (`defaults: %{mcp_id: ...}`, the MCP picker is not
+  drawn) and the form offers the people of the MCP's site, found by name or address
+  (`MishkaAutomationWeb.PersonSearch`). Opened from a person (their Agent access, owner item 5)
+  the page hands the person (`defaults: %{user_id: ...}`, drawn read only) and the form offers
+  the MCPs of listed people of their site that are on and that they are not on yet, found by name
+  or key (`HubMcp`'s `:people_picker`, `MishkaAutomationWeb.Hub.McpWindow.listable_mcps/2`). A
+  handed value is left out of what the form posts and filled in from the page's, so a forged one
+  is never saved.
 
   Live: the table follows `automation:hub_mcp_people:<site_id>:created` (`…:destroyed`).
   """
@@ -25,6 +31,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
@@ -90,8 +97,34 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
           show_on :create
         end
 
-        field :mcp_id, :hidden do
+        field :mcp_id, :relation do
+          resource MishkaAutomation.HubMcp
+          display_field :name
+          search_field :name
+          mode :search
           required true
+          restricted &McpWindow.mcp_handed?/1
+          load_action {:master_people_picker, :people_picker}
+          load &McpWindow.listable_mcps/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The MCP") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search MCPs by name or key") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "An MCP of the people you list, on this person's site. Their key on it acts as them."
+              )
+            end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "This site has no MCP of listed people. Make one for them."
+              )
+            end
+          end
         end
 
         field :user_id, :relation do
@@ -100,8 +133,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin do
           search_field :email
           mode :search
           required true
+          readonly &McpWindow.person_handed?/1
           load_action :picker_read
-          load &MishkaAutomationWeb.Hub.McpWindow.people/2
+          load &McpWindow.people/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "The person") end

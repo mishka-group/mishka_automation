@@ -209,54 +209,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp take_off(socket, id) do
-    user = socket.assigns.reader
+  defp take_off(socket, id), do: Actions.person_off(socket, socket.assigns.reader, id)
 
-    result =
-      with {:ok, person} <- read_person(user, id) do
-        person
-        |> Ash.Changeset.for_destroy(:remove, %{}, actor: user, tenant: person.site_id)
-        |> Ash.destroy(return_destroyed?: true)
-      end
-
-    case result do
-      {:ok, person} ->
-        Toast.push(
-          socket,
-          :ok,
-          gettext("Taken off the list. Their key on it stops on its next call."),
-          undo: {:hub_mcp_person_back, person.user_id}
-        )
-
-      {:error, _error} ->
-        Toast.push(socket, :error, gettext("They could not be taken off the list."))
-    end
+  defp put_back(%{assigns: %{reader: user}} = socket, back) do
+    {tone, text} = Actions.person_back(user, back)
+    Toast.push(socket, tone, text)
   end
-
-  defp read_person(%{site_id: nil} = user, id),
-    do: Ash.get(HubMcpPerson, id, action: :master_get, actor: user)
-
-  defp read_person(user, id), do: Ash.get(HubMcpPerson, id, actor: user, tenant: user.site_id)
-
-  defp put_back(%{assigns: %{mcp: %HubMcp{} = mcp, reader: user}} = socket, user_id) do
-    {action, input} =
-      case user.site_id do
-        nil -> {:master_add, %{site_id: mcp.site_id, mcp_id: mcp.id, user_id: user_id}}
-        _own -> {:add, %{mcp_id: mcp.id, user_id: user_id}}
-      end
-
-    result =
-      HubMcpPerson
-      |> Ash.Changeset.for_create(action, input, actor: user, tenant: mcp.site_id)
-      |> Ash.create()
-
-    case result do
-      {:ok, _person} -> Toast.push(socket, :ok, gettext("They are on the list again."))
-      {:error, _error} -> Toast.push(socket, :error, gettext("They could not be put back."))
-    end
-  end
-
-  defp put_back(socket, _user_id), do: socket
 
   ## What the page hears
 
@@ -335,8 +293,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   def handle_info({:toast_undo, {:hub_mcp_resume, id}}, socket),
     do: {:noreply, Actions.resume_mcp(socket, %{"id" => id})}
 
-  def handle_info({:toast_undo, {:hub_mcp_person_back, user_id}}, socket),
-    do: {:noreply, put_back(socket, user_id)}
+  def handle_info({:toast_undo, {:hub_mcp_person_back, back}}, socket),
+    do: {:noreply, put_back(socket, back)}
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}

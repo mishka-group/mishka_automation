@@ -310,7 +310,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       view |> form("[id^=hub-mcp-person-form] form") |> render_submit(%{})
       render_async(view)
 
-      assert [%HubMcpPerson{user_id: user_id} = listed] =
+      assert [%HubMcpPerson{user_id: user_id}] =
                Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
 
       assert user_id == here.id
@@ -319,8 +319,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       view |> element("[data-testid=hub-mcp-person-off]") |> render_click()
       assert Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false) == []
 
-      send(view.pid, {:toast_undo, {:hub_mcp_person_back, listed.user_id}})
-      render(view)
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       assert [%HubMcpPerson{}] = Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
     end
 

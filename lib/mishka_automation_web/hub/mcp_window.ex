@@ -213,6 +213,37 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     end
   end
 
+  @doc "Whether the page handed the Add a person form its MCP (One MCP's People tab): its picker is not drawn."
+  @spec mcp_handed?(map()) :: boolean()
+  def mcp_handed?(%{defaults: %{mcp_id: id}}) when is_binary(id), do: true
+  def mcp_handed?(_state), do: false
+
+  @doc "Whether the page handed the Add a person form its person (their Agent access): it is read only."
+  @spec person_handed?(map()) :: boolean()
+  def person_handed?(%{defaults: %{user_id: id}}) when is_binary(id), do: true
+  def person_handed?(_state), do: false
+
+  @doc """
+  The MCPs the Add a person form may put its handed person on: those of listed people of the
+  form's site that are on (`HubMcp`'s `:people_picker`) and that they are not on yet; none
+  before a person and a site are known.
+  """
+  @spec listable_mcps(Ash.Query.t(), map()) :: Ash.Query.t()
+  def listable_mcps(query, %{defaults: %{user_id: person}} = state) when is_binary(person) do
+    case Pickers.site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        Ash.Query.filter(
+          query,
+          site_id == ^site_id and not exists(people, user_id == ^person)
+        )
+    end
+  end
+
+  def listable_mcps(query, _state), do: Ash.Query.filter(query, false)
+
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
 
   @doc """
