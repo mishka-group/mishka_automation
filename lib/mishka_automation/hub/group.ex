@@ -25,8 +25,12 @@ defmodule MishkaAutomation.Hub.Group do
     * `mode`: `:search` (the hub lists its fixed tools and the caller finds the rest) or `:full`
       (every tool listed, #185);
     * `holds`: `:all` (every tool), `:reads` (every tool that only reads), `:listed` (only
-      the tools that name this group, and those of the applications in `apps` that name no
-      group) or `:picked` (only the tools named in `tools`, whatever group they name);
+      the tools that name this group, those of the applications in `apps` that name no group,
+      and those whose name starts with one of `also`) or `:picked` (only the tools named in
+      `tools`, whatever group they name);
+    * `also`: the `<prefix>:<resource>` starts of the names of other groups' tools a `:listed`
+      group holds as well, for an extension whose tools name a group of their own: Content takes
+      the core's pages, layouts, components, error pages and media (`runtime:page`) so;
     * `tools`: the names of a `:picked` group's tools;
     * `access`: who may use a group an admin made (`MishkaAutomation.HubMcp`): `:staff`,
       `:people` (its list), `:everyone` of the site or `:open` (anyone, with no sign-in,
@@ -80,6 +84,7 @@ defmodule MishkaAutomation.Hub.Group do
       derives: "validate(enum=Atom[all::reads::listed::picked])"
 
     field :apps, list(atom()), default: [], derives: "validate(list)"
+    field :also, list(String.t()), default: [], derives: "validate(list)"
     field :reads_only, boolean(), default: false, derives: "validate(boolean)"
     field :tools, list(String.t()), default: [], derives: "validate(list)"
 
@@ -115,5 +120,10 @@ defmodule MishkaAutomation.Hub.Group do
   def holds?(%__MODULE__{holds: :reads}, %{risk: :read}), do: true
   def holds?(%__MODULE__{key: key}, %{group: key}), do: true
   def holds?(%__MODULE__{holds: :listed, apps: apps}, %{app: app, group: nil}), do: app in apps
+
+  def holds?(%__MODULE__{holds: :listed, also: [_ | _] = also}, %{name: name})
+      when is_binary(name),
+      do: String.starts_with?(name, Enum.map(also, &(&1 <> ":")))
+
   def holds?(_group, _tool), do: false
 end

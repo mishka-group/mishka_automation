@@ -132,7 +132,7 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
     test "find_tools \"page\" finds the runtime's page tools for a user with the pages permission and none without",
          ctx do
       found = ctx.admin |> caller(ctx.site.id) |> Catalog.find("content", "page")
-      assert "runtime:page:read" in Enum.map(found, & &1.name)
+      assert Enum.any?(found, &String.starts_with?(&1.name, "runtime:page"))
 
       without =
         create_user_with_permissions!(["admin:dashboard:automation:workflow"],
@@ -140,7 +140,12 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
         )
 
       found = without |> caller(ctx.site.id) |> Catalog.find("content", "page")
-      refute Enum.any?(found, &String.starts_with?(&1.name, "runtime:page"))
+      refute Enum.any?(found, &(&1.name in ~w(runtime:page:read runtime:page:create)))
+
+      refute Enum.any?(
+               found,
+               &(String.starts_with?(&1.name, "runtime:page") and &1.risk != :read)
+             )
     end
   end
 

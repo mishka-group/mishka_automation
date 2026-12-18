@@ -8,19 +8,28 @@ defmodule MishkaAutomation.Hooks.HubGroups do
   (`MishkaAutomation.Hub.Group`):
 
     * `all`: every tool, for staff, in search mode (too many to list);
-    * `read`: every tool that only reads, for staff, every one listed (`mode: :full`, #185);
-    * `content`: the pages, posts and documents of the CMS (the core, Blog, Document and the page
-      builder), for staff, every one listed;
-    * `dev`: Automation's own tools (workflows, runs, decisions), for staff, every one listed;
+    * `read`: every tool that only reads, for staff, listed in full (`mode: :full`, #185);
+    * `content`: the pages, posts and documents of the CMS (the core's pages, layouts, components,
+      error pages and media, Blog, Document and the page builder), for staff, listed in full;
+    * `dev`: Automation's own tools (workflows, runs, decisions), for staff, listed in full;
     * `account`: the tools an extension opens to every signed-in user of a site (their own
       orders, their own downloads), for site users when the site allows them (#176); only the
       ones that read (`reads_only`), so a buyer's key never changes anything; in search mode.
+
+  A group listed in full is listed only while its tools fit what one list may cost a model
+  (`MishkaAutomation.Hub.Protocol.Full.budget/0`, a host option); over it, as Read only, Content
+  and Automation are on a CMS with its extensions, it is searched like `all`
+  (`MishkaAutomation.Hub.Protocol.Full.as_listed/2`), and every page says search.
 
   Their labels are translated where they are drawn.
   """
 
   use MishkaInstaller.Event.Hook, event: "hub:groups", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  @core_content ~w(runtime:page runtime:page_draft runtime:layout runtime:layout_draft
+                   runtime:component runtime:error_page runtime:error_page_draft runtime:media
+                   runtime:media_category)
 
   @impl true
   def call(%{groups: groups} = data) when is_list(groups),
@@ -50,7 +59,8 @@ defmodule MishkaAutomation.Hooks.HubGroups do
         mode: :full,
         label: gettext_noop("Content"),
         summary: gettext_noop("Pages, posts and documents."),
-        apps: [:mishka_cms_core, :mishka_blog, :mishka_document, :mishka_cms_builder]
+        apps: [:mishka_cms_core, :mishka_blog, :mishka_document, :mishka_cms_builder],
+        also: @core_content
       },
       %{
         key: "dev",
