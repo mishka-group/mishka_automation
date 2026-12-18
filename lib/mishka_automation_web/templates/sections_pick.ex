@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
 
   Each pick goes to the form with `MishkaGervaz.Form.Web.Live.put_values/2`, so the form checks it
   at once (`MishkaAutomation.Resources.Validations.HubMcpTools`), and rides in the form as hidden
-  `form[apps][]` or `form[tool_groups][]` inputs, so a save carries it.
+  `form[apps][]` or `form[tool_groups][]` inputs, so a save carries it. Enter in its search box
+  saves nothing: the box sets its own mark while it has the focus (`ToolsPick.search_mark/1`).
 
   ## Test ids
 
@@ -218,6 +219,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
       data-field={@field}
     >
       <div id={@id <> "-values"} class="hidden" data-testid="sections-pick-values">
+        <ToolsPick.search_mark id={@id <> "-searching"} />
         <input type="hidden" name={@name <> "[]"} value="" />
         <input :for={value <- @picked} type="hidden" name={@name <> "[]"} value={value} />
       </div>
@@ -243,6 +245,8 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
           phx-change="sections_search"
           phx-target={@myself}
           phx-debounce="200"
+          phx-focus={ToolsPick.search_focus(@id <> "-searching")}
+          phx-blur={ToolsPick.search_blur(@id <> "-searching")}
           class="min-w-0 flex-auto border-0 bg-transparent p-0 text-[13px] font-medium text-[#17161a] outline-none focus:ring-0"
           data-testid="sections-pick-search"
         />

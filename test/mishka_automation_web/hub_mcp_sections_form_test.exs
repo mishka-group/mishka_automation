@@ -138,6 +138,63 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
     assert made(ctx) == []
   end
 
+  # The marks of the form's search boxes as a browser posts them while the box of `focused` has
+  # the focus: every mark in the form's order, that one "1", the rest "", decoded as Plug does.
+  defp marks_posted(view, focused) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[id^=hub-mcp-form] form input[type=hidden][id$=-searching]")
+    |> Enum.map_join("&", fn mark ->
+      [id] = LazyHTML.attribute(mark, "id")
+      [name] = LazyHTML.attribute(mark, "name")
+      URI.encode_www_form(name) <> "=" <> ((id == focused && "1") || "")
+    end)
+    |> Plug.Conn.Query.decode()
+  end
+
+  test "Enter in any picker's search box makes nothing, with a whole extension and Leave out shown",
+       ctx do
+    %{value: app} = first_chip(ctx, :apps, ctx.site_admin)
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_new(view)
+    press(view, :apps, app)
+    assert has_element?(view, "[id$=-excludes-pick] [data-testid=tools-pick-search]")
+
+    marks =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=hub-mcp-form] form [data-testid$=-pick-search]")
+      |> Enum.map(fn box ->
+        [focus] = LazyHTML.attribute(box, "phx-focus")
+        [mark] = Regex.run(~r/#([\w-]+-searching)/, focus, capture: :all_but_first)
+        mark
+      end)
+
+    assert Enum.any?(marks, &String.ends_with?(&1, "-tools-pick-searching"))
+    assert Enum.any?(marks, &String.ends_with?(&1, "-excludes-pick-searching"))
+
+    fields = %{"name" => "Early", "key" => "early", "access" => "staff", "apps" => [app]}
+
+    for mark <- marks do
+      view
+      |> element("[id^=hub-mcp-form] form")
+      |> render_submit(Map.put(marks_posted(view, mark), "form", fields))
+
+      assert made(ctx) == [], "Enter in #{mark} made the MCP"
+      assert has_element?(view, "#hub-mcp-window")
+    end
+
+    view
+    |> element("[id^=hub-mcp-form] form")
+    |> render_submit(Map.put(marks_posted(view, nil), "form", fields))
+
+    assert_redirect(view)
+    assert [%HubMcp{key: "early"}] = made(ctx)
+  end
+
   test "a tool the picked extension holds is greyed in the tool list", ctx do
     %{value: app} = first_chip(ctx, :apps, ctx.site_admin)
 

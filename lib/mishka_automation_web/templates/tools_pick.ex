@@ -62,9 +62,12 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   ## Enter in the search box
 
   Enter in a box inside a form submits it, and `Phoenix.LiveView.JS` cannot stop that. So the box
-  marks the form while it has the focus (a hidden `tools_searching` input, set and cleared with
-  `JS.set_attribute/2`), and this module, the form's `events` module, answers a save sent while
-  it is marked with nothing. A press of the form's own button blurs the box first, so it saves.
+  marks the form while it has the focus (`search_mark/1`, a hidden `searching[<picker id>]` input
+  set and cleared with `JS.set_attribute/2`), and this module, the form's `events` module, answers
+  a save sent while any mark is set with nothing. Each picker has a mark of its own: the Tools
+  picker, Leave out under it and the whole extensions and groups (`SectionsPick`), so an Enter in
+  any of them is held, wherever it sits in the form. A press of the form's own button blurs the box
+  first, so it saves.
 
   ## Test ids
 
@@ -198,12 +201,40 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   ## The form's events
 
   @doc """
-  The form's events: a save sent by Enter in the picker's search box is answered with nothing;
-  every other event is the form's own.
+  The form's events: a save sent by Enter in a picker's search box (any `searching` mark set,
+  `search_mark/1`) is answered with nothing; every other event is the form's own.
   """
   @impl MishkaGervaz.Form.Web.Events
-  def handle("save", %{"tools_searching" => "1"}, socket), do: {:noreply, socket}
+  def handle("save", %{"searching" => %{} = marks} = params, socket) do
+    case "1" in Map.values(marks) do
+      true -> {:noreply, socket}
+      false -> super("save", params, socket)
+    end
+  end
+
   def handle(event, params, socket), do: super(event, params, socket)
+
+  @doc """
+  The hidden mark of a picker's search box, `searching[<id>]`: the box sets it to `"1"` while it
+  has the focus and clears it as it loses it (`search_focus/1`, `search_blur/1`), so a save sent
+  by Enter in it saves nothing (`handle/3`). Each picker names its own, so two pickers in one form
+  never share one input.
+  """
+  attr(:id, :string, required: true)
+
+  def search_mark(assigns) do
+    ~H"""
+    <input type="hidden" id={@id} name={"searching[" <> @id <> "]"} value="" />
+    """
+  end
+
+  @doc "What a search box runs as it gets the focus: it sets its mark `id` (`search_mark/1`)."
+  @spec search_focus(String.t()) :: JS.t()
+  def search_focus(id), do: JS.set_attribute({"value", "1"}, to: "#" <> id)
+
+  @doc "What a search box runs as it loses the focus: it clears its mark `id` (`search_mark/1`)."
+  @spec search_blur(String.t()) :: JS.t()
+  def search_blur(id), do: JS.set_attribute({"value", ""}, to: "#" <> id)
 
   ## The live component
 
@@ -490,7 +521,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       data-testid="tools-pick"
     >
       <div id={@id <> "-values"} class="hidden" data-testid="tools-pick-values">
-        <input type="hidden" id={@searching_id} name="tools_searching" value="" />
+        <.search_mark id={@searching_id} />
         <input type="hidden" name={@name <> "[]"} value="" />
         <input :for={name <- @picked} type="hidden" name={@name <> "[]"} value={name} />
       </div>
@@ -536,8 +567,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
               phx-change="tools_search"
               phx-target={@myself}
               phx-debounce="200"
-              phx-focus={JS.set_attribute({"value", "1"}, to: "#" <> @searching_id)}
-              phx-blur={JS.set_attribute({"value", ""}, to: "#" <> @searching_id)}
+              phx-focus={search_focus(@searching_id)}
+              phx-blur={search_blur(@searching_id)}
               class="min-w-0 flex-auto border-0 bg-transparent p-0 text-[13px] font-medium text-[#17161a] outline-none focus:ring-0"
               data-testid="tools-pick-search"
             />
