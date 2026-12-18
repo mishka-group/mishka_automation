@@ -68,6 +68,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   groups, Servers behind the hub, the workflows and Try it) says so with Try again, which reads
   them again (the core's `panel_retry`); Clients and Every call read their own tables and stay.
 
+  On a site without the hub (`MishkaAutomation.Hub.Auth.closed_reason/1`: Automation not set up,
+  switched off in the installer or by its own switch) the page still opens, says why in a notice
+  that links to the Overview, offers no New key or New MCP (the head's and the MCPs' own), and its
+  address card does not claim the servers answer: the door answers 404 there, and a save would be
+  refused (`MishkaAutomation.Resources.Validations.HubOnSite`). A master on All sites sees the page
+  as always.
+
   Below 640px it is the phone design: one column, the address card first.
 
   ## Test ids
@@ -75,8 +82,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   `automation-hub-page`, `hub-section-<key>`, `hub-section-unread`, `hub-section-retry`,
   `hub-head-<key>` (each head button),
   `hub-key-window`, `hub-key-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-copy`,
-  `hub-key-done`, `hub-drawer`, `hub-drawer-call`, `hub-call-refusal` (the sentence a refused
-  call was answered); the sections' own in `MishkaAutomationWeb.Hub.Sections` and
+  `hub-key-done`, `hub-drawer`, `hub-closed` (with `data-reason`), the call drawer's
+  (`MishkaAutomationWeb.Hub.Calls`); the sections' own in `MishkaAutomationWeb.Hub.Sections` and
   `MishkaAutomationWeb.Hub.Tryout`.
   """
 
@@ -89,7 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Call, Catalog, Numbers, RuleForm, Rules}
+  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Numbers, RuleForm, Rules}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
@@ -116,6 +123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     user = AccessPermissions.with_permissions(socket.assigns.current_user)
     context = %{actor: user, site_id: user.site_id}
     header_parts = PageParts.all(@page, :header_action, context)
+    closed = closed_on(user.site_id)
 
     new_socket =
       socket
@@ -126,7 +134,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(adding_server?: false, ways_in: AsyncResult.loading(), mcp_form: nil)
       |> assign(registration?: HubSettings.registration?(user.site_id))
       |> assign(manage?: Enum.any?(header_parts, &(&1.key == "automation.hub.new_mcp")))
-      |> assign(header_parts: header_parts)
+      |> assign(header_parts: makes(header_parts, closed), closed: closed)
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -258,7 +266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_clients_view", %{"view" => view}, socket),
     do: {:noreply, push_patch(socket, to: page_path(socket, %{"clients" => view}))}
 
-  def handle_event("hub_mcp_new", params, %{assigns: %{manage?: true}} = socket),
+  def handle_event("hub_mcp_new", params, %{assigns: %{manage?: true, closed: nil}} = socket),
     do: {:noreply, Actions.new_mcp(socket, params)}
 
   def handle_event("hub_mcp_pause", %{"id" => _id} = params, socket),
@@ -610,6 +618,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp site_query(%{assigns: %{current_user: %{site_id: nil}}}, mcp), do: mcp.site_id
   defp site_query(_socket, _mcp), do: nil
 
+  # Why the reader's site has no hub (`Auth.closed_reason/1`); nil on All sites, where there is no
+  # one site to ask.
+  defp closed_on(nil), do: nil
+  defp closed_on(site_id), do: Auth.closed_reason(site_id)
+
+  # The head's buttons on a site without the hub: none that makes a key or an MCP, since its save
+  # would be refused and its door answers 404.
+  defp makes(parts, nil), do: parts
+
+  defp makes(parts, _closed),
+    do: Enum.reject(parts, &(&1.key in ~w(automation.hub.new_key automation.hub.new_mcp)))
+
   ## Drawing
 
   @impl true
@@ -621,6 +641,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         site_id: assigns.current_user.site_id,
         origin: assigns.origin,
         manage?: assigns.manage?,
+        closed: assigns.closed,
         registration?: assigns.registration?,
         mcp_numbers: assigns.mcp_numbers,
         servers: assigns.servers,
@@ -667,6 +688,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           </Components.action_button>
         </:actions>
       </Components.page_head>
+
+      <.closed_notice :if={@closed} reason={@closed} />
 
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-stretch gap-4 max-[1180px]:grid-cols-1">
         <div
@@ -856,6 +879,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     </UIAdapter.window>
     """
   end
+
+  attr(:reason, :atom, required: true)
+
+  # The notice of a site without the hub, with the way back to the Overview.
+  defp closed_notice(assigns) do
+    ~H"""
+    <Components.banner tone={:warn} icon="info" testid="hub-closed">
+      <span data-reason={@reason}>{closed_text(@reason)}</span>
+      <:actions>
+        <.link
+          navigate={Routes.overview_path()}
+          class="text-xs font-extrabold text-[#4f4bcc] no-underline"
+          data-testid="hub-closed-overview"
+        >
+          {gettext("Open the Overview")}
+        </.link>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  defp closed_text(:not_installed),
+    do:
+      gettext(
+        "Automation is not set up on this site, so it has no MCP hub: no key or MCP can be made here, and agents cannot reach its address. The Overview sets it up."
+      )
+
+  defp closed_text(:off),
+    do:
+      gettext(
+        "Automation is switched off for this site in the installer, so it has no MCP hub: no key or MCP can be made here, and agents cannot reach its address."
+      )
+
+  defp closed_text(:switched_off),
+    do:
+      gettext(
+        "Automation is turned off on this site, so it has no MCP hub: no key or MCP can be made here, and agents cannot reach its address."
+      )
 
   attr(:drawer, :any, required: true)
   attr(:hub, AsyncResult, required: true)

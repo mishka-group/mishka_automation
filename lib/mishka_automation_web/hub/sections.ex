@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   `hub-address` (with `hub-address-url` (`data-known`: false while the site's address is not
   known, when it says "Pick a site to see its address"), `hub-address-copy`, `hub-address-health` (`data-answer`,
-  `data-servers`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
+  `data-servers`; "Not reachable" with `data-answer` 0 on a site without the hub, the context's
+  `closed`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
   `hub-mcps` (with `hub-mcp-new`, `hub-groups-scope` (`data-scope` `site` or `all`), `hub-groups`
   and its cards, each `hub-group-<key>` (`data-state` `on` or `off`) with `hub-group-open` (the
@@ -65,7 +66,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:facts, facts)
       |> assign(:url, url)
-      |> assign(:health, health(facts))
+      |> assign(:health, health(facts, assigns.context[:closed]))
       |> assign(:steps, steps())
       |> assign(:one_site?, is_binary(assigns.context[:site_id]))
       |> assign(:known?, origin != "")
@@ -110,10 +111,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             "mk-blink h-1.5 w-1.5 rounded-full",
             (@health.all? && "bg-[#4fd39f]") || "bg-[#f0b453]"
           ]}></span>
-          {gettext("{$answer} of {$servers} servers answer",
-            answer: @health.answer,
-            servers: @health.servers
-          )}
+          {(@health.closed? && gettext("Not reachable: Automation is not on")) ||
+            gettext("{$answer} of {$servers} servers answer",
+              answer: @health.answer,
+              servers: @health.servers
+            )}
         </span>
         <button
           :if={@known?}
@@ -232,13 +234,22 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   # How many servers behind the hub answer: the inside ones always do, an outside one unless it
   # is unreachable. Nil before the facts are read.
-  defp health(nil), do: nil
+  defp health(nil, _closed), do: nil
 
-  defp health(facts) do
+  defp health(facts, nil) do
     servers = length(facts.server_rows) + facts.outside
     answer = servers - length(facts.unreachable)
-    %{servers: servers, answer: answer, all?: answer == servers}
+    %{servers: servers, answer: answer, all?: answer == servers, closed?: false}
   end
+
+  # A site without the hub: its door answers 404, so no server answers an agent there.
+  defp health(facts, _closed),
+    do: %{
+      servers: length(facts.server_rows) + facts.outside,
+      answer: 0,
+      all?: false,
+      closed?: true
+    }
 
   defp steps do
     [
@@ -409,6 +420,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:groups, groups)
       |> assign(:numbers, numbers_of(assigns.context[:mcp_numbers]))
       |> assign(:manage?, assigns.context[:manage?] == true)
+      |> assign(:makes?, assigns.context[:manage?] == true and is_nil(assigns.context[:closed]))
       |> assign(:all_sites?, is_nil(assigns.context[:site_id]))
       |> assign(:resource, MishkaAutomation.HubMcp)
 
@@ -440,7 +452,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           </p>
         </div>
         <Components.action_button
-          :if={@manage?}
+          :if={@makes?}
           variant={:primary}
           icon="plus"
           phx-click="hub_mcp_new"

@@ -226,13 +226,31 @@ defmodule MishkaAutomation.Hub.Auth do
 
   @doc """
   Whether `site_id` has the MCP hub: Automation installed and switched on, in the installer and by
-  its own switch (`MishkaAutomation.Settings.Switch`). Read from the settings cache.
+  its own switch (`MishkaAutomation.Settings.Switch`), so `closed_reason/1` is nil. Read from the
+  settings cache.
   """
   @spec open?(String.t()) :: boolean()
-  def open?(site_id) when is_binary(site_id),
+  def open?(site_id) when is_binary(site_id), do: closed_reason(site_id) == nil
+
+  @doc """
+  Why `site_id` has no MCP hub, or nil when it has one (`open?/1`): `:not_installed` (Automation
+  is not set up there), `:off` (the installer switched it off) or `:switched_off` (its own switch,
+  `MishkaAutomation.Settings.Switch`, is off). The hub page says it and offers no New key or New
+  MCP on such a site; its door answers 404. Read from the settings cache, no query.
+  """
+  @spec closed_reason(String.t()) :: nil | :not_installed | :off | :switched_off
+  def closed_reason(site_id) when is_binary(site_id),
     do:
-      Extensions.installed?(site_id, @app) and Extensions.active?(site_id, @app) and
+      closed_reason(
+        Extensions.installed?(site_id, @app),
+        Extensions.active?(site_id, @app),
         MishkaAutomation.Settings.Switch.on?(site_id)
+      )
+
+  defp closed_reason(false, _active, _switch), do: :not_installed
+  defp closed_reason(true, false, _switch), do: :off
+  defp closed_reason(true, true, false), do: :switched_off
+  defp closed_reason(true, true, true), do: nil
 
   @doc """
   The caller of `conn` on the tool group `group`, see the moduledoc: the group the door read
