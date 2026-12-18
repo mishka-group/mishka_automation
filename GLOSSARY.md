@@ -655,6 +655,14 @@ the client tabs and the Library ("A person's" filter): a tool whose class is a p
 rules cap it at a person (ADR 0030 point 8).
 _Avoid_: locked count, blocked
 
+**Hub coverage**:
+What `MishkaAutomation.Hub.Coverage.by_app/0` counts for each application whose domains the node
+loads: every Ash action is run by a hub tool, skipped with its plugin's reason, or undeclared.
+`coverage_test.exs` fails on an undeclared one and prints the table, so the numbers in the docs
+are counted (#205). Its security sweep is `security_review_test.exs`
+(`docs/hub-security-review.md`): a site read that bypasses its tenant must have a reviewed fence.
+_Avoid_: reach, tool count
+
 **Master twin**:
 The `master_` action beside a site action (`master_read`, `master_create`…), held to a master by
 the core's `TenantContext` and run with no tenant: the action a master's hub call runs

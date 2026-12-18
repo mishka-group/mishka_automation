@@ -306,6 +306,11 @@ Before writing a new piece, find the same shape already built and follow it:
     as, the person's Agent access tab, the client pages). No site page, kit block or header link
     lets a signed-in visitor make or manage their own; agents still sign in through OAuth and the
     consent page.
+28. **Every new Ash action is a hub tool or skipped with a reason** (#205). A resource on
+    `"agent:actions"` (`Hooks.AgentActions`) lists the action, or skips it with a reason a reader
+    understands; a site read that bypasses its tenant also gets its fence in
+    `security_review_test.exs` and `docs/hub-security-review.md`. `coverage_test.exs` fails on an
+    undeclared action, `security_review_test.exs` on an unreviewed bypass.
 
 ## Planning
 
