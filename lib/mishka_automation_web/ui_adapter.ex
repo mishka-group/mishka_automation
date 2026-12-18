@@ -235,6 +235,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   own heading (`MishkaAutomationWeb.FieldTypes.TemplateCards`), as do the Settings page's limits
   and jobs (`MishkaAutomationWeb.FieldTypes.LimitRows`, `MishkaAutomationWeb.FieldTypes.JobRows`),
   so the one above them is not drawn; the boxes of a `:multi_select` lie in a wrapping row of chips (`checkbox/1`).
+  The tall tools picker draws its field's errors at its own top
+  (`MishkaAutomationWeb.Templates.ToolsPick`), so the stock copy under it is hidden.
   A unit of an input (its `ui` `prefix` or `suffix`) is gervaz's addon joined to it in one white
   box with one border, the whole box red while the field is in error.
   """
@@ -242,7 +244,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
     assigns
     |> assign_new(:class, fn ->
       [
-        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden",
+        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden [&:has([data-role=automation-tools-pick])>[data-invalid]~div]:hidden",
         "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0",
         "[&_[data-role=gervaz-input-units]]:bg-white [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]"
       ]

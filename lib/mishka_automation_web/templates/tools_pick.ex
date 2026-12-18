@@ -69,9 +69,18 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   any of them is held, wherever it sits in the form. A press of the form's own button blurs the box
   first, so it saves.
 
+  ## Its refusals
+
+  The picker is tall (a search, the source chips, a page of rows, the picks), so the field's own
+  refusals ("Pick at least one tool, a whole extension or a group.", "These leave-outs take out
+  every tool it holds. Leave fewer out.") are drawn at its top, in one `role="alert"` box
+  (`tools-pick-errors`), where the window scrolls to after a refused save, and not under it: the
+  stock field wrapper's copy under the picker is hidden
+  (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`, `data-role="automation-tools-pick"`).
+
   ## Test ids
 
-  `tools-pick`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
+  `tools-pick`, `tools-pick-errors`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
   `tools-pick-row` (with `data-tool`, `aria-checked` and `data-in-section`: a whole extension or
   group the form picked already holds it, so its row is greyed), `tools-pick-back`, `tools-pick-next`,
   `tools-pick-page`, `tools-pick-count`, `tools-pick-picked` (each `tools-pick-drop`),
@@ -113,6 +122,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:picked, picks(assigns[:value]))
       |> assign(:viewer, Map.get(assigns.state, :current_user))
       |> assign(:form_id, assigns.static.id)
+      |> assign(:errors, assigns[:errors] || [])
 
     ~H"""
     <.live_component
@@ -120,6 +130,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       id={@form_id <> ((@field == :excludes && "-excludes-pick") || "-tools-pick")}
       form_id={@form_id}
       field={@field}
+      errors={@errors}
       in_sections={@in_sections}
       name={@name}
       site_id={@site_id}
@@ -265,6 +276,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       socket
       |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked, :viewer]))
       |> assign(:field, Map.get(assigns, :field, :tools))
+      |> assign(:errors, Map.get(assigns, :errors, []))
       |> assign(:in_sections, Map.get(assigns, :in_sections, MapSet.new()))
       |> assign(:open?, Map.get(assigns, :open?, false))
       |> assign(:rules?, Map.get(assigns, :rules?, false))
@@ -518,12 +530,24 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     <div
       id={@id}
       class="overflow-hidden rounded-xl border border-[#ecebe6] bg-white"
+      data-role="automation-tools-pick"
       data-testid="tools-pick"
     >
       <div id={@id <> "-values"} class="hidden" data-testid="tools-pick-values">
         <.search_mark id={@searching_id} />
         <input type="hidden" name={@name <> "[]"} value="" />
         <input :for={name <- @picked} type="hidden" name={@name <> "[]"} value={name} />
+      </div>
+
+      <div
+        :if={@errors != []}
+        role="alert"
+        class="flex flex-col gap-0.5 border-b border-[#f3d9de] bg-[#fdf3f5] px-3 py-2"
+        data-testid="tools-pick-errors"
+      >
+        <p :for={message <- @errors} class="m-0 text-[11.5px] font-bold text-[#a23a52]">
+          {message}
+        </p>
       </div>
 
       <div

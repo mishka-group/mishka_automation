@@ -500,6 +500,49 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
     end
 
+    test "with no tool ticked its sentence is said at the top of the Tools picker, not under it",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+
+      save(view, %{"name" => "Shop", "key" => "shop", "access" => "staff"})
+
+      assert has_element?(
+               view,
+               "[id$=-tools-pick] > [data-testid=tools-pick-values] + [data-testid=tools-pick-errors][role=alert]",
+               "Pick at least one tool, a whole extension or a group."
+             )
+
+      assert has_element?(
+               view,
+               ~S{div[class*="[&:has([data-role=automation-tools-pick])>[data-invalid]~div]:hidden"] [id$=-tools-pick]}
+             )
+    end
+
+    test "Read only that leaves it no tool is said on the Read only switch, in view", ctx do
+      %{name: write} =
+        Catalog.tools()
+        |> Catalog.on_site(ctx.site.id)
+        |> Catalog.seen_by(ctx.site_admin)
+        |> Enum.find(&(&1.risk != :read))
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+      tick(view, write)
+
+      save(view, %{"name" => "Writes", "key" => "writes", "access" => "staff"})
+
+      refute has_element?(view, "[data-testid=tools-pick-errors]")
+
+      assert has_element?(
+               view,
+               ~S{div:has(> [data-invalid] input[name="form[reads_only]"])},
+               "Read only leaves it none."
+             )
+
+      assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
+    end
+
     test "an address taken by a built-in MCP is refused", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       open_new(view)

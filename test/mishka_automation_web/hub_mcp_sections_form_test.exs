@@ -134,7 +134,18 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
       }
     })
 
-    assert has_element?(view, "#hub-mcp-window", "These leave-outs take out every tool")
+    assert has_element?(
+             view,
+             "[id$=-excludes-pick] > [data-testid=tools-pick-errors][role=alert]",
+             "These leave-outs take out every tool"
+           )
+
+    refute has_element?(
+             view,
+             "[id$=-tools-pick] [data-testid=tools-pick-errors]",
+             "These leave-outs take out every tool"
+           )
+
     assert made(ctx) == []
   end
 
