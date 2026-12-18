@@ -967,7 +967,10 @@ there is no site page for it (owner, 2026-12-13).
 _Avoid_: Agent access page (the visitor page `/account/agent-access`, removed 2026-12-13), account settings
 
 **A master's tool** (`Catalog.master_only/0`, `Catalog.seen_by/2`):
-A hub tool with `open_to: :master` (a resource with no tenant, a settings form with no table).
+A hub tool with `open_to: :master` (a resource with no tenant, or with only a master's twin).
+Automation's settings forms with no table carry a tenant (`strategy :context`, `global? true`,
+`MishkaAutomation.Helpers.FormSite`), so a site admin's agent saves its own site's settings as
+the page does; only the servers' own numbers (`MemoryNode`) stay a master's.
 Only a master is offered it: the tools picker, the hub's and an MCP's counts, the Library and
 `Catalog.site_tools/2` leave it out for anyone else, and a save of an MCP that names one is
 refused with "Only a master may pick …" (`Validations.HubMcpTools`).

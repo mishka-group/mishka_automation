@@ -179,6 +179,11 @@ defmodule MishkaAutomation.StepTypeField do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     attribute :id, :string do
       primary_key? true

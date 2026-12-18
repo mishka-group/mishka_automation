@@ -75,7 +75,11 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   `Settings.LimitsForm`, `Settings.JobsForm`, `Settings.StandInForm`, `Decisions.RulesForm` and
   `Triggers.DefaultsForm`. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
   `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`) are declared: each reads as
-  its actor. With no tenant on their resource, only a master finds them.
+  its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
+  `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
+  that admin, and a master's on the site the call names; a form saves for the site
+  `MishkaAutomation.Helpers.FormSite` picks. `MemoryNode`, the servers' own numbers, has none
+  and stays a master's.
 
   ## Rules
 

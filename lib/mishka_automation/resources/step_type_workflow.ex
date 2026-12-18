@@ -145,6 +145,11 @@ defmodule MishkaAutomation.StepTypeWorkflow do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     attribute :id, :uuid do
       primary_key? true
