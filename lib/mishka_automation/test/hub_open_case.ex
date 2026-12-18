@@ -23,7 +23,10 @@ defmodule MishkaAutomation.Test.HubOpenCase do
       caller of an open MCP made there (`hub_mcp!/1` with `access: :open`);
     * `assert_open/2` and `refute_open/2`: a tool the stranger can, or cannot, call;
     * `assert_open_answers/3` runs it and answers the records, `assert_only_fields/2` checks a
-      record shows only the tool's `open_fields`.
+      record shows only the tool's `open_fields`;
+    * `forge_open!/2` writes an open MCP straight into the database and the site's open index,
+      past every validation, and `refute_exposed/2` proves the hub still gives a stranger none of
+      the tools named: the wall holds even when the save's checks were skipped.
 
   For example:
 
@@ -50,6 +53,7 @@ defmodule MishkaAutomation.Test.HubOpenCase do
   import ExUnit.Assertions
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Open, Tool}
+  alias MishkaAutomation.Resources.Changes.HubOpenIndex
 
   using opts do
     module = Keyword.get(opts, :module)
@@ -74,7 +78,9 @@ defmodule MishkaAutomation.Test.HubOpenCase do
           refute_open: 2,
           assert_open_answers: 2,
           assert_open_answers: 3,
-          assert_only_fields: 3
+          assert_only_fields: 3,
+          forge_open!: 2,
+          refute_exposed: 2
         ]
 
       unquote(contract)
@@ -170,4 +176,47 @@ defmodule MishkaAutomation.Test.HubOpenCase do
     assert extra == [], "#{name} shows #{inspect(extra)} to anyone"
     :ok
   end
+
+  @doc """
+  An MCP open to anyone written past every check: `attrs` (`key`, `tools`, `reads_only`, `actor`,
+  a master who writes the index) go straight into a `MishkaAutomation.HubMcp` row with
+  `Ash.Seed`, then the site's open index is rebuilt from its rows and saved, as a save would,
+  so the door serves it. Answers the row.
+
+      forge_open!(site.id, key: "leak", tools: ["blog.drafts", "blog.posts"], reads_only: false,
+                           actor: master)
+  """
+  @spec forge_open!(String.t(), keyword()) :: struct()
+  def forge_open!(site_id, attrs) do
+    {actor, attrs} = Keyword.pop!(attrs, :actor)
+
+    mcp =
+      Ash.Seed.seed!(
+        MishkaAutomation.HubMcp,
+        Map.merge(
+          %{
+            site_id: site_id,
+            key: "forged",
+            name: "Forged",
+            access: :open,
+            reads_only: true,
+            tools: []
+          },
+          Map.new(attrs)
+        ),
+        tenant: site_id
+      )
+
+    {:ok, index} = HubOpenIndex.index(site_id)
+    {:ok, _kept} = MishkaAutomation.Settings.Store.put(actor, site_id, HubOpenIndex.key(), index)
+    mcp
+  end
+
+  @doc """
+  Asserts nobody, the stranger of an open MCP, finds and may call none of `names`
+  (`refute_open/2` for each): not in what it lists, `{:refused, :not_found}` from the door.
+  """
+  @spec refute_exposed(Caller.t(), [String.t()]) :: :ok
+  def refute_exposed(%Caller{open: true} = nobody, names) when is_list(names),
+    do: Enum.each(names, &refute_open(nobody, &1))
 end

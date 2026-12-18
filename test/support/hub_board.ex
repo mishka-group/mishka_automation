@@ -16,6 +16,31 @@ defmodule MishkaAutomation.Test.HubBoard do
   end
 end
 
+defmodule MishkaAutomation.Test.HubBoard.Shut do
+  @moduledoc """
+  A check that holds while a test shuts the board (`shut!/0`, opened again on exit): the board's
+  public reads then refuse everyone, nobody included, as a resource whose policy changed after
+  its tool was opened.
+  """
+  use Ash.Policy.SimpleCheck
+
+  @key {__MODULE__, :shut}
+
+  @doc "Shuts the board's public reads until the test exits."
+  @spec shut!() :: :ok
+  def shut! do
+    :persistent_term.put(@key, true)
+    ExUnit.Callbacks.on_exit(fn -> :persistent_term.erase(@key) end)
+    :ok
+  end
+
+  @impl true
+  def describe(_opts), do: "the board is shut"
+
+  @impl true
+  def match?(_actor, _context, _opts), do: :persistent_term.get(@key, false)
+end
+
 defmodule MishkaAutomation.Test.HubBoard.Notice do
   @moduledoc """
   A notice of one site. `:public_list` and `:public_get` read the published ones for anyone (a
@@ -74,6 +99,7 @@ defmodule MishkaAutomation.Test.HubBoard.Notice do
 
   policies do
     bypass action([:public_list, :public_get, :everything]) do
+      forbid_if MishkaAutomation.Test.HubBoard.Shut
       authorize_if always()
     end
 
@@ -139,7 +165,8 @@ defmodule MishkaAutomation.Test.Hooks.HubBoardTools do
   @moduledoc """
   The test board's `"hub:tools"` plugin, plain maps as an extension that does not depend on
   Automation writes them: the published notices and one notice open to anyone, each with the
-  fields and inputs a stranger may see and send, a staff-only read, and seven entries open to
+  fields and inputs a stranger may see and send, a staff-only read, a read for every signed-in
+  user of the site, and seven entries open to
   anyone that the hub drops (a change, a read of the actor's own, a read the resource did not
   open, one with no fields, one naming a field the resource does not have, a read of a resource
   with no policies and one whose policy refuses nobody).
@@ -182,6 +209,14 @@ defmodule MishkaAutomation.Test.Hooks.HubBoardTools do
         group: "content",
         open_to: :staff,
         summary: "Every notice, published or not"
+      },
+      %{
+        name: "board.my_notices",
+        resource: Notice,
+        action: :mine,
+        group: "content",
+        open_to: :site_user,
+        summary: "The notices you wrote"
       },
       %{
         name: "board.hide",
@@ -265,4 +300,37 @@ defmodule MishkaAutomation.Test.Hooks.HubOpenOnly do
                  &(&1.name in ["board.notices", "board.notice"])
                )
        }}
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubBoardToolsStaffed do
+  @moduledoc """
+  A `"hub:tools"` plugin that runs after the board's (same priority, its name sorts after) and
+  takes "board.notices" back from anyone: its declaration says
+  `open_to: :staff`, as an extension whose author changed their mind.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 100}
+
+  @impl true
+  def call(%{tools: tools} = data),
+    do: {:reply, %{data | tools: Enum.map(tools, &staffed/1)}}
+
+  defp staffed(%{name: "board.notices"} = tool), do: %{tool | open_to: :staff}
+  defp staffed(tool), do: tool
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubBoardToolsNeeds do
+  @moduledoc """
+  A `"hub:tools"` plugin that runs after the board's and makes "board.notices" need a permission while it still says
+  `open_to: :anyone`: the hub drops it (`MishkaAutomation.Hub.Tool.open_problem/1`, `:needs`).
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 100}
+
+  @impl true
+  def call(%{tools: tools} = data),
+    do: {:reply, %{data | tools: Enum.map(tools, &needs/1)}}
+
+  defp needs(%{name: "board.notices"} = tool),
+    do: Map.put(tool, :needs, ["admin:dashboard:automation:hub:manage"])
+
+  defp needs(tool), do: tool
 end
