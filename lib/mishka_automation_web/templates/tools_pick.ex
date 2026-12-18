@@ -861,9 +861,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   @spec chip_class(boolean()) :: String.t()
   def chip_class(true),
     do:
-      "mk-b2 inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#c9c6f5] bg-[#f2f1fc] px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc]"
+      "mk-b2 inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#c9c6f5] bg-[#f2f1fc] px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc] max-[640px]:min-h-11"
 
   def chip_class(false),
     do:
-      "mk-b2 inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#ecebe6] bg-white px-2 py-1 text-[11.5px] font-bold text-[#3a382f]"
+      "mk-b2 inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#ecebe6] bg-white px-2 py-1 text-[11.5px] font-bold text-[#3a382f] max-[640px]:min-h-11"
 end

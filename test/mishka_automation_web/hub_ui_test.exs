@@ -215,6 +215,16 @@ defmodule MishkaAutomationWeb.HubUiTest do
       assert tall_on_phone?(view, "[data-testid=hub-clients-all]")
     end
 
+    test "the New MCP window's section chips and source chips are 44px tall on a phone", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-mcp-new]") |> render_click()
+      render_async(view)
+
+      for testid <- ~w(sections-pick-chip tools-pick-source) do
+        assert tall_on_phone?(view, "[data-testid=#{testid}]"), "#{testid} is short on a phone"
+      end
+    end
+
     test "a call-log row is 44px tall on a phone", ctx do
       Call.run(caller(ctx.key, ctx.site_admin), "nothing:here:at_all", %{})
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
