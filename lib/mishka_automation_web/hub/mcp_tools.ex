@@ -446,6 +446,9 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp why_text(:not_here, _person), do: gettext("No extension or outside server offers it now")
   defp why_text(:off, _person), do: gettext("The site turned it off, or set it to Never")
 
+  defp why_text(:paused, _person),
+    do: gettext("This MCP is paused. Nobody gets its tools until it is resumed.")
+
   defp why_text(:may_not_use, person),
     do: gettext("{$name} may not use this MCP", name: People.display(person))
 

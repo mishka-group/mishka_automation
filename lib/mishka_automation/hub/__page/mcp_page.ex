@@ -256,8 +256,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   @typedoc """
   Whether one person gets one tool on the MCP: `gets` is `:yes`, `:asks` (in their list, a person
   answers a card first) or `:no`, and `why` the reason: `:held` (its permission is held), `:asks`,
-  `:not_here` (nothing offers it on the site now), `:off` (the site turned it off or set it to
-  Never), `:may_not_use` (the person may not use this MCP at all), `:reads_only` (the MCP only
+  `:not_here` (nothing offers it on the site now), `:paused` (the MCP is paused, so nobody gets
+  its tools until it is resumed), `:off` (the site turned it off or set it to Never), `:may_not_use` (the person may not use this MCP at all), `:reads_only` (the MCP only
   reads), `:staff_only` (it is for staff and they are not) or `{:needs, names}`.
   """
   @type got :: %{name: String.t(), gets: :yes | :asks | :no, why: atom() | {:needs, [String.t()]}}
@@ -360,6 +360,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
       off: StandIns.tools_off(site_id),
       staff?: Caller.staff?(caller),
       allowed?: allowed?,
+      paused?: view.paused?,
       person: person
     }
 
@@ -384,6 +385,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   end
 
   defp why_not(%{here?: false}, _view, _choices), do: :not_here
+  defp why_not(_tool, _view, %{paused?: true}), do: :paused
   defp why_not(_tool, _view, %{allowed?: false}), do: :may_not_use
 
   defp why_not(tool, view, choices) do

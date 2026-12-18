@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     assert Enum.all?(
              MishkaAutomation.Hub.Page.McpPage.what_gets(page, ctx.site_admin),
-             &(&1.gets == :no)
+             &(&1.gets == :no and &1.why == :paused)
            )
   end
 
