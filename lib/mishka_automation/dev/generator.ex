@@ -590,6 +590,7 @@ defmodule MishkaAutomation.Dev.Generator do
         list_mode: :auto,
         apps: [],
         tool_groups: [],
+        servers: [],
         excludes: [],
         master_tools: false,
         people: [],

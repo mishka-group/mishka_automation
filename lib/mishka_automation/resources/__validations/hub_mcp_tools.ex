@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
   @moduledoc """
   What a `MishkaAutomation.HubMcp` holds (ADR 0035), each refusal one plain sentence on its field:
 
-    * at least one of `tools`, `apps` and `tool_groups` is filled;
+    * at least one of `tools`, `apps`, `tool_groups` and `servers` is filled;
     * `tools`: #{200} names at most, each in a tool's name shape (lower-case words joined by `:`
       or `.`, as `MishkaAutomation.Hub.Tool` takes them, 160 letters at most). Whether a name is
       a tool on the site now is not asked: a tool that is gone is simply not offered, so an MCP
@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
       switched on for the MCP's site, as their picker shows it; an application switched off
       later stays, and offers nothing while it is off;
     * `tool_groups`: each a tag some tool carries (`MishkaAutomation.Hub.Tool`'s `group`);
+    * `servers`: each one it adds an outside server of the MCP's site that is not removed
+      (`MishkaAutomation.HubServer`'s `:live`, one read of the added ids); a server removed later
+      stays, and offers nothing;
     * `excludes`: each a tool's name or a pattern (`MishkaAutomation.Hub.Rule.tool_shape/2`);
     * what it holds on its site now (`MishkaAutomation.Hub.Catalog.made_names/2`, for the actor)
       is not left empty by its `excludes` or its `reads_only`: an MCP whose picks hold tools never
@@ -29,14 +32,18 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
   with `master_tools` (`MishkaAutomation.Hub.Group.holds?/2`), so a section a site user picks
   never brings in what they may not see. A master may pick every tool.
 
-  Everything is read from the catalogue and the installer's state in memory: no query.
+  Everything else is read from the catalogue and the installer's state in memory: no query. An
+  MCP that holds servers reads their tools once more for the check of what it holds
+  (`MishkaAutomation.Hub.Servers.site_tools/1`).
   """
 
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias Ash.Changeset
-  alias MishkaAutomation.Hub.{Catalog, Group, Rule}
+  alias MishkaAutomation.Hub.{Catalog, Group, Rule, Servers}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
 
@@ -50,13 +57,15 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
     tools = changeset |> list(:tools) |> Enum.uniq()
     apps = list(changeset, :apps)
     tool_groups = list(changeset, :tool_groups)
+    servers = changeset |> list(:servers) |> Enum.uniq()
 
-    with :ok <- something(tools, apps, tool_groups),
+    with :ok <- something(tools, apps, tool_groups ++ servers),
          :ok <- tools(tools),
          :ok <- apps(apps, changeset, master?),
          :ok <- tool_groups(tool_groups),
+         :ok <- servers(servers, changeset),
          :ok <- excludes(list(changeset, :excludes)),
-         :ok <- not_emptied(changeset, tools, apps, tool_groups, actor),
+         :ok <- not_emptied(changeset, tools, apps, tool_groups, servers, actor),
          :ok <- master_tools(changeset, master?) do
       masters_only(tools, master?)
     end
@@ -67,7 +76,8 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
   defp something([], [], []),
     do:
       {:error,
-       field: :tools, message: gettext("Pick at least one tool, a whole extension or a group.")}
+       field: :tools,
+       message: gettext("Pick at least one tool, a whole extension, a group or a server.")}
 
   defp something(_tools, _apps, _tool_groups), do: :ok
 
@@ -129,6 +139,31 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
     end
   end
 
+  # Only the servers it adds are read: one a site removed later stays, and offers nothing.
+  defp servers(servers, changeset) do
+    case servers -- List.wrap(changeset.data && Map.get(changeset.data, :servers)) do
+      [] -> :ok
+      added -> added |> live_servers(site_id(changeset)) |> all_found(added)
+    end
+  end
+
+  defp live_servers(added, site_id) when is_binary(site_id) do
+    MishkaAutomation.HubServer
+    |> Ash.Query.for_read(:live)
+    |> Ash.Query.filter(id in ^added)
+    |> Ash.Query.select([:id])
+    |> Ash.read(authorize?: false, tenant: site_id)
+  end
+
+  defp live_servers(_added, _no_site), do: {:ok, []}
+
+  defp all_found({:ok, found}, added) when length(found) == length(added), do: :ok
+
+  defp all_found(_fewer, _added),
+    do:
+      {:error,
+       field: :servers, message: gettext("Pick an outside server this site has, not removed.")}
+
   defp excludes(excludes) do
     case Enum.find(excludes, &(not exclude?(&1))) do
       nil ->
@@ -147,7 +182,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
   defp exclude?(_text), do: false
 
   # Picks that hold some of the site's tools, but none once the leave-outs and Read only count.
-  defp not_emptied(changeset, tools, apps, tool_groups, actor) do
+  defp not_emptied(changeset, tools, apps, tool_groups, servers, actor) do
     site_id = site_id(changeset)
     excludes = list(changeset, :excludes)
 
@@ -158,10 +193,11 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
     picks = %{
       key: "form",
       label: "form",
-      holds: ((apps == [] and tool_groups == []) && :picked) || :sections,
+      holds: ((apps == [] and tool_groups == [] and servers == []) && :picked) || :sections,
       tools: tools,
       apps: apps,
       tool_groups: tool_groups,
+      servers: servers,
       master_tools: Changeset.get_attribute(changeset, :master_tools) == true
     }
 
@@ -169,7 +205,11 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
          {:ok, bare} <- Group.builder(picks),
          {:ok, kept} <-
            Group.builder(Map.merge(picks, %{excludes: excludes, reads_only: reads_only})),
-         offered = Catalog.tools() |> Catalog.on_site(site_id) |> Catalog.seen_by(actor),
+         offered =
+           Catalog.tools()
+           |> Enum.concat(outside(servers, site_id))
+           |> Catalog.on_site(site_id)
+           |> Catalog.seen_by(actor),
          [_ | _] <- Catalog.made_names(bare, offered),
          [] <- Catalog.made_names(kept, offered) do
       emptied(excludes)
@@ -177,6 +217,9 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
       _holds_some -> :ok
     end
   end
+
+  defp outside([], _site_id), do: []
+  defp outside(_servers, site_id), do: Servers.site_tools(site_id)
 
   defp emptied([]),
     do:

@@ -32,9 +32,12 @@ defmodule MishkaAutomation.HubMcp do
       and whole tool groups (the `group` tag tools carry, `content`…): every tool of them, now
       and later, a tool an extension adds tomorrow too. "Blog, Document and Migration, not the
       runtime" is `apps: [:mishka_blog, :mishka_document, :mishka_cms_migration]`. At least one
-      of `tools`, `apps` and `tool_groups` is filled.
+      of `tools`, `apps`, `tool_groups` and `servers` is filled.
+    * `servers` (ADR 0035): whole outside servers of its site, by id (`MishkaAutomation.HubServer`):
+      every tool a server lists, a tool it lists later too. A server removed later stays here and
+      offers nothing.
     * `excludes`: names or patterns (`runtime:*`, `blog:blog_post:permanent_destroy`) taken out
-      of all three, so "the core without its runtime" is `apps: [:mishka_cms_core], excludes:
+      of all four, so "the core without its runtime" is `apps: [:mishka_cms_core], excludes:
       ["runtime:*"]`.
     * `master_tools` (off unless set): whether `apps` and `tool_groups` bring in a master's tools
       (`open_to: :master`) too; only a master sets or changes it. A master's tool picked by name
@@ -120,6 +123,7 @@ defmodule MishkaAutomation.HubMcp do
     :tools,
     :apps,
     :tool_groups,
+    :servers,
     :excludes,
     :master_tools,
     :reads_only,
@@ -439,6 +443,15 @@ defmodule MishkaAutomation.HubMcp do
       description "Whole tool groups it holds: every tool that carries one of these tags, now and later."
     end
 
+    attribute :servers, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+
+      description "Whole outside servers of its site it holds, by id: every tool each lists, now and later."
+    end
+
     attribute :excludes, {:array, :string} do
       allow_nil? false
       public? true
@@ -553,10 +566,11 @@ defmodule MishkaAutomation.HubMcp do
   @spec listed_at_once() :: pos_integer()
   def listed_at_once, do: @listed_at_once
 
-  @doc "Whether `mcp` holds whole sections (`apps` or `tool_groups`), not only picked tools."
+  @doc "Whether `mcp` holds whole sections (`apps`, `tool_groups` or `servers`), not only picked tools."
   @spec sections?(t() | map()) :: boolean()
   def sections?(%{apps: [_ | _]}), do: true
   def sections?(%{tool_groups: [_ | _]}), do: true
+  def sections?(%{servers: [_ | _]}), do: true
   def sections?(_mcp), do: false
 
   @doc """

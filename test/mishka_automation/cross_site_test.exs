@@ -997,6 +997,25 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {HubMcp, [:add, :master_add], "makes an MCP holding another site's outside server",
+       fn actor, home, there ->
+         Scope.create(
+           HubMcp,
+           :add,
+           %{key: "outside", name: "Outside", servers: [there.server.id]},
+           actor,
+           home.site.id
+         )
+       end},
+      {HubMcp, [:edit, :master_edit], "adds another site's outside server to an MCP",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, HubMcp, home.mcp.id),
+           :edit,
+           %{servers: [there.server.id]},
+           actor
+         )
+       end},
       # The hub's door calls it as the caller on the address's site, a master included.
       {HubServer, [:call_tool], "calls a tool of another site's outside server",
        fn actor, home, there ->

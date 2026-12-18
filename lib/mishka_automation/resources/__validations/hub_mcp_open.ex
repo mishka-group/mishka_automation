@@ -7,8 +7,8 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   What an MCP open to anyone (`MishkaAutomation.HubMcp`, `access: :open`, #188 stage 7, ADR 0024)
   must be, each refusal one plain sentence:
 
-    * its tools are picked by name: no whole extension, tool group or master's tools
-      (`apps`, `tool_groups`, `master_tools`, ADR 0035);
+    * its tools are picked by name: no whole extension, tool group, outside server or master's
+      tools (`apps`, `tool_groups`, `servers`, `master_tools`, ADR 0035);
     * its site is not on the master's list of sites closed to MCPs without sign-in
       (`MishkaAutomation.Hub.Open.closed?/1`): a site admin of the site, or a master, makes one
       on any other site (ADR 0032);
@@ -98,18 +98,19 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   defp refusal(_none), do: gettext("This site may not have an MCP without sign-in.")
 
   # An open MCP's tools are each checked against what the site offers to anyone, so it is picked
-  # by name only: no whole extension, group or master's tools (ADR 0035).
+  # by name only: no whole extension, group, server or master's tools (ADR 0035).
   defp by_name(changeset) do
     case MishkaAutomation.HubMcp.sections?(%{
            apps: Changeset.get_attribute(changeset, :apps),
-           tool_groups: Changeset.get_attribute(changeset, :tool_groups)
+           tool_groups: Changeset.get_attribute(changeset, :tool_groups),
+           servers: Changeset.get_attribute(changeset, :servers)
          }) or Changeset.get_attribute(changeset, :master_tools) == true do
       true ->
         {:error,
          field: :apps,
          message:
            gettext(
-             "An MCP open to anyone holds tools picked by name, not whole extensions or groups."
+             "An MCP open to anyone holds tools picked by name, not whole extensions, groups or servers."
            )}
 
       false ->

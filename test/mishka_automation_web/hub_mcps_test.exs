@@ -494,7 +494,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(
                view,
                "#hub-mcp-window",
-               "Pick at least one tool, a whole extension or a group."
+               "Pick at least one tool, a whole extension, a group or a server."
              )
 
       assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
@@ -510,7 +510,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(
                view,
                "[id$=-tools-pick] > [data-testid=tools-pick-values] + [data-testid=tools-pick-errors][role=alert]",
-               "Pick at least one tool, a whole extension or a group."
+               "Pick at least one tool, a whole extension, a group or a server."
              )
 
       assert has_element?(

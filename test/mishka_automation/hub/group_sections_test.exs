@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Hub.GroupSectionsTest do
   @moduledoc """
   An MCP that holds whole sections (`holds: :sections`, ADR 0035): every tool of its `apps` and
   `tool_groups`, now and later, its hand-picked `tools`, less its `excludes` (names or patterns);
-  a master's tool comes in by a section only with `master_tools`.
+  a master's tool comes in by a section only with `master_tools`; a whole outside server
+  (`servers`) holds every tool of it, a tool it lists later too.
   """
   use ExUnit.Case, async: true
 
@@ -83,5 +84,24 @@ defmodule MishkaAutomation.Hub.GroupSectionsTest do
              group(holds: :sections, apps: [:mishka_document], tools: [@owner.name]),
              @owner
            )
+  end
+
+  test "a whole outside server holds each of its tools, a later one too, and no other server's" do
+    server = Ecto.UUID.generate()
+    other = Ecto.UUID.generate()
+    group = group(holds: :sections, servers: [server])
+
+    assert Group.holds?(group, tool("outside:crm:find", nil, server_id: server))
+    assert Group.holds?(group, tool("outside:crm:added_later", nil, server_id: server))
+    refute Group.holds?(group, tool("outside:mail:send", nil, server_id: other))
+    refute Group.holds?(group, @post)
+  end
+
+  test "an exclude takes a tool out of a whole outside server" do
+    server = Ecto.UUID.generate()
+    group = group(holds: :sections, servers: [server], excludes: ["outside:crm:delete_contact"])
+
+    assert Group.holds?(group, tool("outside:crm:find", nil, server_id: server))
+    refute Group.holds?(group, tool("outside:crm:delete_contact", nil, server_id: server))
   end
 end

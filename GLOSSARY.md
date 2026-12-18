@@ -709,9 +709,10 @@ not, and who may use it. The catalogue serves it as a `Hub.Group` with `holds: :
 what the key's person may use now.
 _Avoid_: custom MCP, virtual server, toolset
 
-**Whole extension, whole group** (an MCP's sections):
+**Whole extension, whole group, whole outside server** (an MCP's sections):
 What a made MCP holds besides its picks (ADR 0035): every tool of an extension (`apps`, by the
-tool's `app`) or of a group tag (`tool_groups`), now and later, less its **leave-outs**
+tool's `app`), of a group tag (`tool_groups`) or of one of its site's outside servers (`servers`,
+by the tool's `server_id`), now and later, less its **leave-outs**
 (`excludes`, a name or a pattern such as `runtime:*`). A master's tool joins through a section
 only with **Include master-only tools** (`master_tools`), which only a master sets.
 _Avoid_: scope, module, bundle

@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   ## Its refusals
 
   The picker is tall (a search, the source chips, a page of rows, the picks), so the field's own
-  refusals ("Pick at least one tool, a whole extension or a group.", "These leave-outs take out
+  refusals ("Pick at least one tool, a whole extension, a group or a server.", "These leave-outs take out
   every tool it holds. Leave fewer out.") are drawn at its top, in one `role="alert"` box
   (`tools-pick-errors`), where the window scrolls to after a refused save, and not under it: the
   stock field wrapper's copy under the picker is hidden
@@ -145,9 +145,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp field_of(%{name: :excludes}), do: :excludes
   defp field_of(_tools), do: :tools
 
-  # The tools the form's whole extensions and groups already hold (`MishkaAutomation.Hub.Group`
-  # of `holds: :sections`, the catalogue in memory): their rows are greyed, as picking them adds
-  # nothing.
+  # What the form's whole extensions, groups and servers already hold (`MishkaAutomation.Hub.Group`
+  # of `holds: :sections`, the catalogue in memory): the names of the CMS tools they hold, and the
+  # group itself for an outside tool, whose row carries its server; those rows are greyed, as
+  # picking them adds nothing.
   defp in_sections(%{form: %Phoenix.HTML.Form{} = form}) do
     tools = Catalog.tools()
 
@@ -157,19 +158,36 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       holds: :sections,
       apps: form |> HtmlForm.input_value(:apps) |> section_apps(tools),
       tool_groups: form |> HtmlForm.input_value(:tool_groups) |> picks(),
+      servers: form |> HtmlForm.input_value(:servers) |> picks(),
       excludes: form |> HtmlForm.input_value(:excludes) |> picks(),
       master_tools: HtmlForm.input_value(form, :master_tools) in [true, "true"]
     }
 
-    with %{apps: apps, tool_groups: groups} when apps != [] or groups != [] <- sections,
+    with %{apps: apps, tool_groups: groups, servers: servers}
+         when apps != [] or groups != [] or servers != [] <- sections,
          {:ok, group} <- Group.builder(sections) do
-      for tool <- Catalog.held(tools, group), into: MapSet.new(), do: tool.name
+      {for(tool <- Catalog.held(tools, group), into: MapSet.new(), do: tool.name), group}
     else
-      _no_sections -> MapSet.new()
+      _no_sections -> {MapSet.new(), nil}
     end
   end
 
-  defp in_sections(_state), do: MapSet.new()
+  defp in_sections(_state), do: {MapSet.new(), nil}
+
+  @doc """
+  Whether a section the form picked already holds the picker's row `tool`: a CMS tool by its
+  name (`in_sections`' names), an outside tool by its server, unless a leave-out names it. No
+  query.
+  """
+  @spec held_above?({MapSet.t(String.t()), Group.t() | nil}, map()) :: boolean()
+  def held_above?({names, group}, %{name: name} = tool),
+    do: MapSet.member?(names, name) or by_server?(group, tool)
+
+  defp by_server?(%Group{servers: [_ | _] = servers} = group, %{server_id: id, name: name})
+       when is_binary(id),
+       do: id in servers and not Group.excluded?(group, name)
+
+  defp by_server?(_group, _tool), do: false
 
   defp section_apps(value, tools) do
     picked = value |> SectionsPick.picks() |> MapSet.new()
@@ -277,7 +295,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked, :viewer]))
       |> assign(:field, Map.get(assigns, :field, :tools))
       |> assign(:errors, Map.get(assigns, :errors, []))
-      |> assign(:in_sections, Map.get(assigns, :in_sections, MapSet.new()))
+      |> assign(:in_sections, Map.get(assigns, :in_sections, {MapSet.new(), nil}))
       |> assign(:open?, Map.get(assigns, :open?, false))
       |> assign(:rules?, Map.get(assigns, :rules?, false))
       |> offered(assigns.site_id)
@@ -694,16 +712,16 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
           phx-target={@myself}
           class={[
             "mk-row flex w-full cursor-pointer items-start gap-3 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-2.5 text-left",
-            @field == :tools && MapSet.member?(@in_sections, tool.name) && "opacity-55"
+            @field == :tools && held_above?(@in_sections, tool) && "opacity-55"
           ]}
           title={
-            (@field == :tools && MapSet.member?(@in_sections, tool.name) &&
-               gettext("A whole extension or group picked above already holds it.")) ||
+            (@field == :tools && held_above?(@in_sections, tool) &&
+               gettext("A whole extension, group or server picked above already holds it.")) ||
               tool.summary
           }
           data-testid="tools-pick-row"
           data-tool={tool.name}
-          data-in-section={to_string(@field == :tools and MapSet.member?(@in_sections, tool.name))}
+          data-in-section={to_string(@field == :tools and held_above?(@in_sections, tool))}
         >
           <span class={[
             "mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[5px] border",

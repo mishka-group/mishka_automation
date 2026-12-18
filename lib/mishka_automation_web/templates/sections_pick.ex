@@ -5,10 +5,11 @@
 defmodule MishkaAutomationWeb.Templates.SectionsPick do
   @moduledoc """
   The whole-section pickers of the New MCP form (ADR 0035): a mishka_gervaz field type of its own
-  for `MishkaAutomation.HubMcp`'s `apps` ("Whole extensions") and `tool_groups` ("Whole
-  groups"), the field's name saying which. Each draws chips, one an extension or a group the
-  form's site offers, with how many tools it brings in now; a press picks or drops it, and the
-  MCP then holds every tool of it, a tool added later too.
+  for `MishkaAutomation.HubMcp`'s `apps` ("Whole extensions"), `tool_groups` ("Whole groups")
+  and `servers` ("Whole outside servers"), the field's name saying which. Each draws chips, one
+  an extension, a group or an outside server the form's site offers, with how many tools it
+  brings in now; a press picks or drops it, and the MCP then holds every tool of it, a tool added
+  later too.
 
   The tools are the catalogue's, in memory (`MishkaAutomation.Hub.Catalog.tools/0`, on the site,
   `on_site/2`, as `viewer` may read of them, `seen_by/2`): no query, however often it draws. A
@@ -16,6 +17,12 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
   (`master_tools`), as `MishkaAutomation.Hub.Group.holds?/2` does. A site admin is never offered an
   extension off on their site; a master on All sites picks the site first. Over 20 chips, a search
   box and pages of 20 show (long lists are searchable and paged).
+
+  The servers picker reads the site's outside servers that are not removed
+  (`MishkaAutomation.HubServer`'s `:live`) once for each site the form picks, when it first
+  draws for it, and not again while the form stays open: one query. Its chip is the server's
+  name, with the tools it lists now that the site leaves on; a server that lists none yet is
+  offered too, since its tools join as it lists them.
 
   Each pick goes to the form with `MishkaGervaz.Form.Web.Live.put_values/2`, so the form checks it
   at once (`MishkaAutomation.Resources.Validations.HubMcpTools`), and rides in the form as hidden
@@ -34,7 +41,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.{Catalog, Servers}
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaAutomationWeb.Templates.ToolsPick
@@ -43,7 +50,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
 
   ## The field type
 
-  @doc "Draws the picker of the form's `apps` or `tool_groups` field: the live component of this module."
+  @doc "Draws the picker of the form's `apps`, `tool_groups` or `servers` field: the live component of this module."
   @impl MishkaGervaz.Form.Behaviours.FieldType
   def render(assigns, config) do
     assigns =
@@ -71,6 +78,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
   end
 
   defp field_of(%{name: :tool_groups}), do: :tool_groups
+  defp field_of(%{name: :servers}), do: :servers
   defp field_of(_apps), do: :apps
 
   defp master_tools?(%{form: %Phoenix.HTML.Form{} = form}),
@@ -128,6 +136,21 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
     end)
   end
 
+  @doc """
+  The chips of `servers` (`MishkaAutomation.HubServer` rows of `site_id`) for the `servers`
+  field: each `%{value, label, count}`, its id, its name and how many of the tools it lists the
+  site leaves on (`MishkaAutomation.Hub.Catalog.on_site/2`), the most tools first. No query.
+  """
+  @spec server_chips([struct()], String.t()) :: [map()]
+  def server_chips(servers, site_id) do
+    servers
+    |> Enum.map(fn server ->
+      count = server |> Servers.hub_tools() |> Catalog.on_site(site_id) |> length()
+      %{value: server.id, label: server.name, count: count}
+    end)
+    |> Enum.sort_by(&{-&1.count, &1.label})
+  end
+
   ## The live component
 
   @impl Phoenix.LiveComponent
@@ -149,9 +172,28 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
           :viewer
         ])
       )
+      |> servers_read()
 
     {:ok, new_socket}
   end
+
+  # The site's servers, read once for each site the form picks (see the moduledoc).
+  defp servers_read(
+         %{assigns: %{field: :servers, site_id: site_id, servers_of: site_id}} = socket
+       ),
+       do: socket
+
+  defp servers_read(%{assigns: %{field: :servers, site_id: site_id}} = socket)
+       when is_binary(site_id) do
+    servers =
+      MishkaAutomation.HubServer
+      |> Ash.Query.for_read(:live)
+      |> Ash.read!(authorize?: false, tenant: site_id)
+
+    assign(socket, server_chips: server_chips(servers, site_id), servers_of: site_id)
+  end
+
+  defp servers_read(socket), do: socket
 
   @impl Phoenix.LiveComponent
   def handle_event("sections_search", %{"sections_q" => text}, socket),
@@ -186,17 +228,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
 
   @impl Phoenix.LiveComponent
   def render(assigns) do
-    chips =
-      case assigns.site_id do
-        nil ->
-          []
-
-        site_id ->
-          Catalog.tools()
-          |> Catalog.on_site(site_id)
-          |> Catalog.seen_by(assigns.viewer)
-          |> chips(assigns.field, assigns.master_tools?)
-      end
+    chips = shown_chips(assigns)
 
     found = found(chips, assigns.q)
     pages = max(div(length(found) + @page - 1, @page), 1)
@@ -228,7 +260,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
         class="m-0 text-center text-[12.5px] font-medium text-[#6f6d68]"
         data-testid="sections-pick-no-site"
       >
-        {gettext("Pick the site first: its extensions and groups are listed here.")}
+        {gettext("Pick the site first: its extensions, groups and servers are listed here.")}
       </p>
       <label
         :if={@site_id && @many?}
@@ -305,6 +337,16 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
       </div>
     </div>
     """
+  end
+
+  defp shown_chips(%{site_id: nil}), do: []
+  defp shown_chips(%{field: :servers} = assigns), do: Map.get(assigns, :server_chips, [])
+
+  defp shown_chips(assigns) do
+    Catalog.tools()
+    |> Catalog.on_site(assigns.site_id)
+    |> Catalog.seen_by(assigns.viewer)
+    |> chips(assigns.field, assigns.master_tools?)
   end
 
   defp found(chips, ""), do: chips

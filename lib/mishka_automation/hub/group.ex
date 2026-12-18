@@ -32,11 +32,15 @@ defmodule MishkaAutomation.Hub.Group do
       the tools that name this group, those of the applications in `apps` that name no group,
       and those whose name starts with one of `also`), `:picked` (only the tools named in
       `tools`, whatever group they name) or `:sections` (an MCP an admin made of whole sections,
-      ADR 0035: every tool of the applications in `apps` and of the groups in `tool_groups`, now
-      and later, and the tools named in `tools`; a master's tool, `open_to: :master`, comes in by
-      a section only with `master_tools`, and by name as `:picked` takes it);
+      ADR 0035: every tool of the applications in `apps`, of the groups in `tool_groups` and of
+      the outside servers in `servers`, now and later, and the tools named in `tools`; a master's
+      tool, `open_to: :master`, comes in by a section only with `master_tools`, and by name as
+      `:picked` takes it);
     * `tool_groups` and `master_tools`: a `:sections` group's whole groups (the `group` tags its
       tools carry, such as `content`) and whether its sections bring in a master's tools;
+    * `servers`: a `:sections` group's whole outside servers, by id (`MishkaAutomation.HubServer`
+      on its site): every tool the server lists, a tool it lists later too (a tool's
+      `server_id`);
     * `excludes`: tool names or patterns (`runtime:*`, `MishkaAutomation.Hub.Rule.names?/2`) a
       group of any kind never holds, whatever else brings them in;
     * `also`: the `<prefix>:<resource>` starts of the names of other groups' tools a `:listed`
@@ -100,6 +104,7 @@ defmodule MishkaAutomation.Hub.Group do
     field :reads_only, boolean(), default: false, derives: "validate(boolean)"
     field :tools, list(String.t()), default: [], derives: "validate(list)"
     field :tool_groups, list(String.t()), default: [], derives: "validate(list)"
+    field :servers, list(String.t()), default: [], derives: "validate(list)"
     field :excludes, list(String.t()), default: [], derives: "validate(list)"
     field :master_tools, boolean(), default: false, derives: "validate(boolean)"
 
@@ -162,10 +167,14 @@ defmodule MishkaAutomation.Hub.Group do
   defp in_section?(group, tool),
     do:
       Map.get(tool, :app) in group.apps or
-        in_tool_group?(group.tool_groups, Map.get(tool, :group))
+        in_tool_group?(group.tool_groups, Map.get(tool, :group)) or
+        in_server?(group.servers, Map.get(tool, :server_id))
 
   defp in_tool_group?(_tool_groups, nil), do: false
   defp in_tool_group?(tool_groups, tag), do: tag in tool_groups
+
+  defp in_server?(_servers, nil), do: false
+  defp in_server?(servers, server_id), do: server_id in servers
 
   defp master_ok?(%__MODULE__{master_tools: true}, _tool), do: true
   defp master_ok?(_group, tool), do: Map.get(tool, :open_to) != :master

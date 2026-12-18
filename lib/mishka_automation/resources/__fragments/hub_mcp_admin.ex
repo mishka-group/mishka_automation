@@ -172,6 +172,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :calls_a_minute,
             :apps,
             :tool_groups,
+            :servers,
             :tools,
             :excludes,
             :master_tools,
@@ -273,6 +274,22 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
               dgettext(
                 "mishka_gervaz",
                 "Every tool of the group, whichever extension adds it."
+              )
+            end
+          end
+        end
+
+        field :servers, MishkaAutomationWeb.Templates.SectionsPick do
+          visible &McpWindow.sections?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Whole outside servers") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Every tool the server lists, and a tool it lists later too."
               )
             end
           end
@@ -490,6 +507,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :tools,
             :apps,
             :tool_groups,
+            :servers,
             :excludes,
             :master_tools,
             :list_mode,
@@ -559,6 +577,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
               :tools,
               :apps,
               :tool_groups,
+              :servers,
               :excludes,
               :master_tools,
               :list_mode,

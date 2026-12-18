@@ -33,9 +33,18 @@ asked for a plain word instead, and for the switch behind it to be changeable pe
 4. **Open MCPs stay picked by name.** `Validations.HubMcpOpen` refuses `apps`, `tool_groups` and
    `master_tools` on an MCP open to anyone (ADR 0032): each of its tools is checked against what a
    master opened, one by one.
-5. **Outside servers are not sections.** Their tools are still picked by name. A whole outside
-   server as a section is a TODO line.
-6. **How tools are sent: MCP, then site, then host.** Each MCP has `list_mode`: `:auto` (the
+5. **A whole outside server is a section too.** `servers` lists the ids of the site's outside
+   servers (`MishkaAutomation.HubServer`) an MCP holds whole: every tool a server lists, a tool
+   it lists later too (`Hub.Tool`'s `server_id`), less the leave-outs. The form's "Whole outside
+   servers" picker offers the site's servers; a server added to an MCP must be one of its site's,
+   not removed (`Validations.HubMcpTools`, one read of the added ids). A server removed later
+   stays on the row and offers nothing. Its tools are still pickable by name as before.
+6. **How tools are sent: key, MCP, then site, then host.** A key may choose for itself
+   (`MishkaAutomation.HubClient`'s `list_mode`: nil, the default, follows its MCP; `:search` or
+   `:full` always, set on the key form and in "Change its access"): the door hands the key's
+   group with that choice (`MishkaAutomation.Hub.Group.listed_as/2`, in
+   `MishkaAutomation.Hub.Auth`), so the protocol, `tools/list`, `find_tools` and the key's page
+   follow it. Each MCP has `list_mode`: `:auto` (the
    default), `:search` or `:full`. Auto sends the full list when the tools fit the site's tool
    list budget, else the search kit. The budget is the site setting
    `automation.hub.full_budget` (Settings, Limits; 0 is no limit), else the host's
@@ -52,11 +61,13 @@ asked for a plain word instead, and for the switch behind it to be changeable pe
 ## What it costs
 
 - No query: every check, count and chip reads the catalogue in memory. The made-groups read takes
-  five more columns.
+  six more columns.
+- A server section costs one read of the added server ids when an MCP is saved with new ones,
+  and one read of the site's servers when the form's server picker first draws for a site or the
+  "nothing left" check runs on an MCP with servers. The door reads the servers as it already did.
+- A key's own `list_mode` is one more column of the key's row: no query.
 - `Catalog.version/0` asks the installer for its compiled plugins on each surface read, as the
   catalogue already does on each of its reads.
-- A per-key override of how tools are sent waits for the keys lane (hub keys on Ash).
-- A whole outside server as a section is not built.
 
 ## Kit
 

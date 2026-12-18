@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   plain map that builds into a `MishkaAutomation.Hub.Group`, so the door, the catalogue, the call
   log and the OAuth scope serve it as they serve `content`.
 
-    * `holds: :sections` when it holds whole extensions or tool groups (`apps`, `tool_groups`,
-      ADR 0035), else `:picked`, with its `tools`, `excludes`, `master_tools`, `reads_only` and
+    * `holds: :sections` when it holds whole extensions, tool groups or outside servers (`apps`,
+      `tool_groups`, `servers`, ADR 0035), else `:picked`, with its `tools`, `excludes`, `master_tools`, `reads_only` and
       `access` as the row says, `mcp_id` its id, and its `rules` from the rules kept in memory
       (`MishkaAutomation.Hub.Rules.Kept.of_row/1`, no query);
     * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone,
@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
     :tools,
     :apps,
     :tool_groups,
+    :servers,
     :excludes,
     :master_tools,
     :reads_only,
@@ -94,6 +95,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       tools: tools,
       apps: mcp.apps,
       tool_groups: mcp.tool_groups,
+      servers: mcp.servers,
       excludes: mcp.excludes,
       master_tools: mcp.master_tools,
       mode: mode(mcp.list_mode, mcp),

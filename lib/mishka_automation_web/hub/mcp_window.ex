@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     count = state |> picked() |> length()
 
     gettext(
-      ".input {$count :number}\n.match $count\none {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions and groups above. 1 picked.}}\n* {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions and groups above. {$count} picked.}}",
+      ".input {$count :number}\n.match $count\none {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions, groups and servers above. 1 picked.}}\n* {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions, groups and servers above. {$count} picked.}}",
       count: count,
       most: HubMcp.most_tools()
     )
@@ -229,20 +229,21 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   def open?(state), do: FormState.value(state, :access, "staff") == "open"
 
   @doc """
-  Whether the form offers whole extensions, whole groups and Leave out: not on an MCP open to
+  Whether the form offers whole extensions, groups and servers and Leave out: not on an MCP open to
   anyone, which holds tools by name only (`MishkaAutomation.Resources.Validations.HubMcpOpen`).
   """
   @spec sections?(map()) :: boolean()
   def sections?(state), do: not open?(state)
 
   @doc """
-  Whether the form offers Leave out: once it holds a whole extension or group (or already leaves
+  Whether the form offers Leave out: once it holds a whole extension, group or server (or already leaves
   something out), as a tool picked by name is left out by unticking it.
   """
   @spec leaves_out?(map()) :: boolean()
   def leaves_out?(state),
     do:
-      sections?(state) and Enum.any?([:apps, :tool_groups, :excludes], &(listed(state, &1) != []))
+      sections?(state) and
+        Enum.any?([:apps, :tool_groups, :servers, :excludes], &(listed(state, &1) != []))
 
   defp listed(%{form: %Phoenix.HTML.Form{} = form}, field),
     do:

@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
   @moduledoc """
-  The New MCP and Edit windows pick whole extensions and groups (ADR 0035): each chip says how
+  The New MCP and Edit windows pick whole extensions, groups and outside servers (ADR 0035): each
+  chip says how
   many tools it brings in, a site admin never sees "Include master-only tools" and a forged one is
   refused, Leave out shows once a section is picked, a tool a picked section holds is greyed, and
   Edit opens with the same picks.
@@ -12,7 +13,7 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
   use MishkaAutomation.Test.HubPageCase
 
   alias MishkaAutomation.Hub.Catalog
-  alias MishkaAutomation.HubMcp
+  alias MishkaAutomation.{HubMcp, HubServer}
   alias MishkaAutomationWeb.Templates.SectionsPick
 
   defp open_new(view) do
@@ -249,5 +250,71 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
 
     assert has_element?(view, chip(:apps, app) <> "[aria-pressed=true]")
     assert has_element?(view, ~s([id$=-excludes-pick] input[type=hidden][value="runtime:*"]))
+  end
+
+  defp server!(site, prefix, tools) do
+    Ash.Seed.seed!(HubServer, %{
+      site_id: site.id,
+      name: String.capitalize(prefix),
+      url: "https://#{prefix}.example.com/mcp",
+      auth: "none",
+      prefix: prefix,
+      health: :healthy,
+      tools: Enum.map(tools, &%{"name" => &1, "annotations" => %{"readOnlyHint" => true}})
+    })
+  end
+
+  test "a site admin picks a whole outside server by its chip, with its count", ctx do
+    crm = server!(ctx.site, "crm", ["find_contact", "find_deal"])
+    _elsewhere = server!(create_site!(), "elsewhere", ["find"])
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_new(view)
+
+    assert has_element?(
+             view,
+             chip(:servers, crm.id) <> "[data-count='2'][aria-pressed=false]",
+             "Crm"
+           )
+
+    refute has_element?(view, "[data-testid=sections-pick][data-field=servers]", "Elsewhere")
+
+    row = "[id$=-tools-pick] [data-testid=tools-pick-row][data-tool='outside:crm:find_contact']"
+
+    view
+    |> element("[id$=-tools-pick] [data-testid=tools-pick-search]")
+    |> render_change(%{"tools_q" => "find_contact"})
+
+    assert has_element?(view, row <> "[data-in-section=false]")
+
+    press(view, :servers, crm.id)
+    assert has_element?(view, chip(:servers, crm.id) <> "[aria-pressed=true]")
+    assert has_element?(view, row <> "[data-in-section=true]")
+    assert has_element?(view, "[id$=-excludes-pick]")
+
+    save(view, %{"name" => "Outside", "key" => "outside", "access" => "staff"})
+    assert_redirect(view)
+
+    assert [%HubMcp{key: "outside", tools: [], servers: [id]}] = made(ctx)
+    assert id == crm.id
+  end
+
+  test "Edit opens with the same whole servers", ctx do
+    crm = server!(ctx.site, "crm", ["find_contact"])
+
+    mcp =
+      MishkaAutomation.Test.Hub.hub_mcp!(
+        key: "kept",
+        tools: [],
+        servers: [crm.id],
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+    view |> element("[data-testid=hub-mcp-head-edit]") |> render_click()
+    render_async(view)
+
+    assert has_element?(view, chip(:servers, crm.id) <> "[aria-pressed=true]")
   end
 end
