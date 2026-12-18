@@ -153,9 +153,9 @@ defmodule MishkaAutomation.MixProject do
       {:ash_ai, "~> 1.5.6"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},
       # Every resource, action and rule (Ash), its Postgres data layer and its LiveView forms.
-      {:ash, "~> 3.42"},
+      {:ash, "~> 3.42 and >= 3.42.1"},
       {:ash_postgres, "~> 2.16"},
-      {:ash_phoenix, "~> 2.3 and >= 2.3.26"},
+      {:ash_phoenix, "~> 2.3 and >= 2.3.27"},
       {:ash_state_machine, "~> 0.3.1"},
       # The engine's host: it starts, resumes and recovers the pieces of a run (ADR 0004).
       {:oban, "~> 2.24 and >= 2.24.3"},
@@ -169,7 +169,8 @@ defmodule MishkaAutomation.MixProject do
       # Every outside request and every publish is a span a host can watch and a test can wait on.
       {:telemetry, "~> 1.4 and >= 1.4.3"},
       # LiveView tests read the page through it.
-      {:lazy_html, "~> 0.1.16", only: :test},
+      {:lazy_html, "~> 0.1.17", only: :test},
+      {:toml, "~> 0.7.0", only: :test},
       # The CMS this extension runs in: `MishkaCmsCore.ExtensionRouter`, the sidebar, the admin
       # LiveView base and the extension provision.
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
@@ -184,7 +185,7 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:mishka_cms_builder, "~> 0.0.4", optional: true),
       {:igniter, "~> 0.8.6", only: [:dev, :test]},
       {:credo, "~> 1.7 and >= 1.7.19", only: [:dev, :test], runtime: false},
-      {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.20.0", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.1 and >= 2.1.5", only: [:dev, :test], runtime: false},
       {:jump_credo_checks, "~> 0.7.1", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
