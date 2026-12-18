@@ -537,14 +537,20 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
                Ash.read_one!(HubMcp, tenant: ctx.site.id, authorize?: false)
     end
 
-    test "the access cards are staff, chosen people, everyone, and open only where a master opened the site",
+    test "the access cards are staff, chosen people, everyone, and open unless a master closed the site",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       html = view |> open_new() |> render()
 
-      for access <- ~w(staff people everyone) do
+      for access <- ~w(staff people everyone open) do
         assert html =~ ~s(value="#{access}")
       end
+
+      refute has_element?(view, ~s(input[value="open"][disabled]))
+
+      MishkaAutomation.Test.HubOpenCase.close_site!(ctx.site.id, ctx.master)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> open_new() |> render()
 
       assert has_element?(view, ~s(input[value="open"][disabled]))
     end
