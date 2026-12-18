@@ -182,7 +182,10 @@ assert_allowed(call_tool(caller, "shop.my_orders"))
 
 Each MCP says how it sends its tools: the full list or the search kit (`list_mode`: Auto, Always
 search, Always the full list). Auto sends the full list when the tools fit the site's tool list
-budget, which a site admin sets on Settings, Limits, else the host's `:hub_full_budget`.
+budget, which a site admin sets on Settings, Limits, else the host's `:hub_full_budget`. A key
+may choose for itself (`list_mode: :search` or `:full` on `hub_key!/1`); with none it follows its
+MCP. An MCP may also hold a whole outside server of its site (`servers`, by id): every tool the
+server lists, now and later.
 
 ## A check
 
