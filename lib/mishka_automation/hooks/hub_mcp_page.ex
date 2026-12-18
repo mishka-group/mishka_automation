@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomationWeb.Hub.{Actions, McpTabs}
 
   @page MishkaAutomation.Events.hub_mcp_page()
@@ -167,8 +168,8 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
 
   @doc "The count on the Rules tab: its own rules, and Read only when it is on."
   @spec rules_count(map()) :: non_neg_integer()
-  def rules_count(%{record: %{rules: rules}, reads_only: reads_only}),
-    do: length(rules || []) + if(reads_only, do: 1, else: 0)
+  def rules_count(%{record: %{id: id}, reads_only: reads_only}) when is_binary(id),
+    do: length(Kept.of_row({:mcp, id})) + if(reads_only, do: 1, else: 0)
 
   def rules_count(%{reads_only: true}), do: 1
   def rules_count(_view), do: 0

@@ -41,9 +41,10 @@ defmodule MishkaAutomation.HubClient do
       (anything under `admin:dashboard`) makes or rescopes it; it stays capped by its person's own
       permissions, on every call. Read only is the default
       (`MishkaAutomation.Resources.Validations.HubWrites`).
-    * `rules`: its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, set
-      when it is made or by `:change_scope` with why (`MishkaAutomation.Resources.Changes.HubRowRules`);
-      `read_only` is read as one more.
+    * its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, are rows of
+      `MishkaAutomation.HubRule` with its id (`MishkaAutomation.Hub.Rules.Row`), each added or
+      taken away with why, read from memory when it signs in
+      (`MishkaAutomation.Hub.Rules.Kept.of_row/1`); `read_only` is read as one more.
     * A master works on any site: `:master_issue` names it; the other actions take the record's site
       as the tenant (`MishkaCmsCore.Runtime.Resources.Validations.TenantContext` lets a master
       give any).
@@ -100,7 +101,7 @@ defmodule MishkaAutomation.HubClient do
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
   @system [:by_digest, :by_sign_in, :sign_in, :touch, :note_app, :engine_read, :remind]
-  @fields [:name, :group, :calls_a_minute, :rules]
+  @fields [:name, :group, :calls_a_minute]
 
   postgres do
     table "mishka_automation_hub_clients"
@@ -273,7 +274,7 @@ defmodule MishkaAutomation.HubClient do
     update :change_scope do
       description "Changes a client's group, read only and calls a minute, with a reason."
       require_atomic? false
-      accept [:group, :read_only, :calls_a_minute, :rules]
+      accept [:group, :read_only, :calls_a_minute]
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
@@ -350,11 +351,6 @@ defmodule MishkaAutomation.HubClient do
     publish :change_scope, [:site_id]
   end
 
-  changes do
-    change {MishkaAutomation.Resources.Changes.HubRowRules, source: :key},
-      on: [:create, :update]
-  end
-
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -389,15 +385,6 @@ defmodule MishkaAutomation.HubClient do
       allow_nil? false
       public? true
       default true
-    end
-
-    attribute :rules, {:array, :map} do
-      allow_nil? false
-      public? true
-      default []
-      constraints max_length: 50
-
-      description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do with this key or sign-in; `read_only` is read as one more."
     end
 
     attribute :app, :string do

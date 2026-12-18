@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   log and the OAuth scope serve it as they serve `content`.
 
     * `holds: :sections` when it holds whole extensions or tool groups (`apps`, `tool_groups`,
-      ADR 0035), else `:picked`, with its `tools`, `excludes`, `master_tools`, `reads_only`,
-      `rules` and `access` as the row says, `mcp_id` its id;
+      ADR 0035), else `:picked`, with its `tools`, `excludes`, `master_tools`, `reads_only` and
+      `access` as the row says, `mcp_id` its id, and its `rules` from the rules kept in memory
+      (`MishkaAutomation.Hub.Rules.Kept.of_row/1`, no query);
     * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone,
       `:anyone` for one open to anyone (#188 stage 7), with its two limits;
     * `mode` and `list`: its `list_mode`; on `:auto`, a picked MCP is `:full` for 50 tools or
@@ -39,6 +40,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubMcp
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
   alias MishkaCmsCore.Settings
@@ -56,7 +58,6 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
     :master_tools,
     :reads_only,
     :access,
-    :rules,
     :calls_a_minute,
     :calls_a_minute_each,
     :list_mode
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       mode: mode(mcp.list_mode, mcp),
       list: mcp.list_mode,
       reads_only: mcp.reads_only or mcp.access == :open,
-      rules: mcp.rules,
+      rules: Kept.of_row({:mcp, mcp.id}),
       access: mcp.access,
       open_to: open_to(mcp.access),
       mcp_id: mcp.id,
@@ -134,7 +135,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
           tools: tools,
           mode: HubMcp.mode(tools),
           reads_only: true,
-          rules: entry["rules"] || [],
+          rules: Kept.of_row({:mcp, id}),
           access: :open,
           open_to: :anyone,
           mcp_id: id,

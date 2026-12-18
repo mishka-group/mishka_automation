@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       |> assign(page_title: gettext("MCP"), key: key, site: params["site"], params: %{})
       |> assign(reader: user, origin: nil, tab: nil)
       |> assign(mcp_form: nil, making_key?: false, adding_people?: false, form_round: 0)
-      |> assign(rule_target: nil)
+      |> assign(rule_target: nil, rule_edit: nil)
       |> assign(new_key: nil, call: nil)
       |> assign(registration?: MishkaAutomation.Hub.Settings.registration?(user.site_id))
       |> Ask.attach()
@@ -182,6 +182,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       {:noreply,
        RowRules.remove(socket, RowRules.target(socket.assigns.view), id, params["reason"])}
 
+  def handle_event("hub_row_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, RowRules.permanent_destroy(socket, RowRules.target(socket.assigns.view), id)}
+
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
       socket
@@ -219,9 +222,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   ## What the page hears
 
   @impl true
-  def handle_info({:row_action, "hub_row_rule_ask_remove", %{"id" => id}}, socket)
+  def handle_info({:row_action, "hub_row_rule_" <> _press = event, %{"id" => id}}, socket)
       when is_binary(id),
-      do: {:noreply, RowRules.ask_remove(socket, id)}
+      do: {:noreply, RowRules.act(socket, RowRules.target(socket.assigns.view), event, id)}
 
   def handle_info({:form_saved, :update, %HubMcp{}}, socket) do
     new_socket =
@@ -441,6 +444,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         user={@current_user}
         site_id={@view && @view.site_id}
         target={@rule_target}
+        rule={@rule_edit}
       />
 
       <McpWindow.window

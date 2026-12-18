@@ -54,8 +54,8 @@ defmodule MishkaAutomation.Hub.Group do
     * `reads_only`: `true` for a group that offers only the tools that read, whatever its tools
       say, as a read-only key gets: the `account` group of site users is one, so a buyer's key
       sees their own things and never changes anything, nothing that moves money among them;
-    * `rules`: the rules an admin kept on the MCP (`MishkaAutomation.HubMcp`'s `rules`, as
-      `MishkaAutomation.Hub.Rule`), which hold only for a caller through this group
+    * `rules`: the rules an admin kept on the MCP (`MishkaAutomation.Hub.Rule`, kept as
+      `MishkaAutomation.HubRule` rows and read from memory, `MishkaAutomation.Hub.Rules.Kept.of_row/1`), which hold only for a caller through this group
       (`MishkaAutomation.Hub.Rules.of_group/1`, with `reads_only` as one more).
 
   The plugins are asked with the site (`%{groups: [], site_id: site_id, only: key_or_nil}`): a

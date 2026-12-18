@@ -28,8 +28,8 @@ defmodule MishkaAutomation.Hub.Caller do
       (`MishkaAutomation.Engine.Origin`); nil for an agent outside. Every call carries it as
       `context.shared.automation_origin`, so a run it starts keeps its place in the chain and
       the loop guard holds (`MishkaAutomation.Resources.Changes.HubStart`);
-    * `rules`: the rules kept on its key or sign-in (`MishkaAutomation.HubClient`'s `rules`,
-      `MishkaAutomation.Hub.Rule`), which `MishkaAutomation.Hub.Rules.verdict/4` adds to the site's
+    * `rules`: the rules kept on its key or sign-in (`MishkaAutomation.Hub.Rule`, kept as
+      `MishkaAutomation.HubRule` rows and read from memory, `MishkaAutomation.Hub.Rules.Kept.of_row/1`), which `MishkaAutomation.Hub.Rules.verdict/4` adds to the site's
       with the source `:key`.
   """
 

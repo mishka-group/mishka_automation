@@ -11,10 +11,10 @@ defmodule MishkaAutomation.ToolChange do
   and why. One row is one line of the core's activity log
   (`MishkaAutomation.Activity.ToolChanges`).
 
-  `:rule` keeps a hub rule of the site, or of All sites for a master (the master lock), in the
-  setting `automation.hub.rules` (`MishkaAutomation.Hub.Rules.Kept`) and its line in one
-  transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's manage
-  area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
+  `:rule` keeps a hub rule of the site, of All sites for a master (the master lock), or of one MCP
+  or key of the site (`mcp_id`, `client_id`), as a row of `MishkaAutomation.HubRule` and its line
+  in one transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's
+  manage area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
   sites' rule.
 
   `:hub_open` keeps a line of an open MCP's (#188 stage 7, ADR 0024): an MCP opened to anyone
@@ -140,6 +140,14 @@ defmodule MishkaAutomation.ToolChange do
         constraints max_length: 40
 
         description "The id of the kept rule to take away, change or put back, for `:rule_removed`, `:rule_changed`, `:rule_restored` and `:rule_deleted`."
+      end
+
+      argument :mcp_id, :uuid do
+        description "The MCP of the site whose own rules change, instead of the site's."
+      end
+
+      argument :client_id, :uuid do
+        description "The key or sign-in of the site whose own rules change, instead of the site's."
       end
 
       validate one_of(:kind, [

@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(page_title: gettext("Hub client"), id: id, origin: "", params: %{})
       |> assign(numbers: AsyncResult.loading(), new_key: nil, scoping?: false, form_round: 0)
       |> assign(making_key?: false)
-      |> assign(rule_target: nil)
+      |> assign(rule_target: nil, rule_edit: nil)
       |> assign(call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -249,22 +249,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   end
 
   def handle_event("hub_row_rule_new", _params, socket),
-    do:
-      {:noreply,
-       RowRules.open(socket, socket.assigns.client && RowRules.target(socket.assigns.client))}
+    do: {:noreply, RowRules.open(socket, row_target(socket))}
 
   def handle_event("hub_row_rule_ask_remove", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, RowRules.ask_remove(socket, id)}
 
   def handle_event("hub_row_rule_remove", %{"id" => id} = params, socket) when is_binary(id),
-    do:
-      {:noreply,
-       RowRules.remove(
-         socket,
-         socket.assigns.client && RowRules.target(socket.assigns.client),
-         id,
-         params["reason"]
-       )}
+    do: {:noreply, RowRules.remove(socket, row_target(socket), id, params["reason"])}
+
+  def handle_event("hub_row_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, RowRules.permanent_destroy(socket, row_target(socket), id)}
 
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
@@ -281,12 +275,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  defp row_target(%{assigns: %{client: %HubClient{} = client}}), do: RowRules.target(client)
+  defp row_target(_socket), do: nil
+
   ## What the page hears
 
   @impl true
-  def handle_info({:row_action, "hub_row_rule_ask_remove", %{"id" => id}}, socket)
+  def handle_info({:row_action, "hub_row_rule_" <> _press = event, %{"id" => id}}, socket)
       when is_binary(id),
-      do: {:noreply, RowRules.ask_remove(socket, id)}
+      do: {:noreply, RowRules.act(socket, row_target(socket), event, id)}
 
   def handle_info({:form_saved, :create, %ScopeForm{}}, socket) do
     new_socket =
@@ -447,6 +444,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         user={@current_user}
         site_id={@client && @client.site_id}
         target={@rule_target}
+        rule={@rule_edit}
       />
 
       <.scope_window :if={@scoping?} round={@form_round} user={@current_user} client={@client} />

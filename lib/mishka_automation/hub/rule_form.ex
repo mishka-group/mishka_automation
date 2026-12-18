@@ -16,8 +16,9 @@ defmodule MishkaAutomation.Hub.RuleForm do
   rule's line in the same field and asks why the change (`reason`) when it loosens. It saves for the site in its
   `defaults` (`site_id`), or for every site when a master is on All sites (`all_sites: true`).
   With a `target` in its defaults (`"mcp:<id>"` or `"key:<id>"`, the Rules tab of one MCP or one
-  key, stage 8) it adds the rules to that row instead (`MishkaAutomation.Hub.Rules.Row.add/3`),
-  checked the same way (`MishkaAutomation.Resources.Changes.HubRuleChanged.form_rules/3`).
+  key, stage 8) it adds the rules to that row instead (`MishkaAutomation.Hub.Rules.Row.run/3`),
+  checked the same way. An Edit's target is `"rule:<id>"`, or `"rule:<id>:mcp:<id>"` and
+  `"rule:<id>:key:<id>"` for a rule of one row.
   A refused rule says why in one sentence under the field, and nothing is saved.
 
   ## Test ids
@@ -162,7 +163,10 @@ defmodule MishkaAutomation.Hub.RuleForm do
 
     attribute :target, :string,
       public?: true,
-      constraints: [max_length: 60, match: ~r/^(mcp|key|rule):[0-9a-f-]{36}$/]
+      constraints: [
+        max_length: 120,
+        match: ~r/^((mcp|key):[0-9a-f-]{36}|rule:[0-9a-f-]{36}(:(mcp|key):[0-9a-f-]{36})?)$/
+      ]
 
     attribute :tools, {:array, :string}, public?: true, default: []
     attribute :every, :boolean, public?: true, default: false
@@ -187,51 +191,59 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.Hub.Rules.Row
-  alias MishkaAutomation.Resources.Changes.HubRuleChanged
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    site_id = Changeset.get_attribute(changeset, :site_id)
+
     case Changeset.get_attribute(changeset, :target) do
-      "mcp:" <> id -> on_row(changeset, actor, {:mcp, id})
-      "key:" <> id -> on_row(changeset, actor, {:key, id})
-      "rule:" <> id -> on_edit(changeset, actor, id)
-      _site -> on_site(changeset, actor)
+      "mcp:" <> id -> added(changeset, &Row.run(actor, {:mcp, id}, &1))
+      "key:" <> id -> added(changeset, &Row.run(actor, {:key, id}, &1))
+      "rule:" <> edit -> edit |> String.split(":", parts: 2) |> edited(changeset, actor)
+      _site -> added(changeset, &on_site(actor, site_id, &1))
     end
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp on_row(changeset, actor, {kind, _id} = row) do
-    site_id = Changeset.get_attribute(changeset, :site_id)
-    source = if kind == :mcp, do: :mcp, else: :key
-
-    args = %{
+  # A new rule for the site, All sites or one row: its line of `MishkaAutomation.ToolChange`
+  # keeps the rules in its metadata.
+  defp added(changeset, save) do
+    input = %{
+      kind: :rule_added,
       tools: Changeset.get_attribute(changeset, :tools) || [],
       every: Changeset.get_attribute(changeset, :every) == true,
       cap: Changeset.get_attribute(changeset, :cap),
-      line: line(changeset)
+      line: line(changeset),
+      reason: Changeset.get_attribute(changeset, :why)
     }
 
-    with {:ok, rules} <- HubRuleChanged.form_rules(args, site_id, source),
-         {:ok, _row} <- Row.add(actor, row, Enum.map(rules, &Rule.kept/1)) do
-      record = struct(changeset.resource, %{id: Ash.UUID.generate(), site_id: site_id})
-      {:ok, Ash.Resource.put_metadata(record, :rules, rules)}
-    else
-      {:error, {field, message}} when is_atom(field) and is_binary(message) ->
-        {:error, InvalidAttribute.exception(field: field, message: message)}
+    case save.(input) do
+      {:ok, line} ->
+        changeset.resource
+        |> struct(%{
+          id: Ash.UUID.generate(),
+          site_id: Changeset.get_attribute(changeset, :site_id),
+          cap: input.cap
+        })
+        |> Ash.Resource.put_metadata(:rules, line.__metadata__.rules)
+        |> then(&{:ok, &1})
 
-      {:error, message} when is_binary(message) ->
-        {:error, InvalidAttribute.exception(field: :tools, message: message)}
-
-      {:error, error} ->
-        {:error, error}
+      error ->
+        refused(error, &field/1)
     end
   end
 
-  # An Edit of a kept rule of the site (or of All sites): what it does and its line; its tool stays.
-  defp on_edit(changeset, actor, id) do
+  defp on_site(actor, site_id, input) do
+    MishkaAutomation.ToolChange
+    |> Changeset.for_create(:rule, input, actor: actor, tenant: site_id)
+    |> Ash.create()
+  end
+
+  # An Edit of a kept rule (`"rule:<id>"` of the site or All sites, `"rule:<id>:mcp:<id>"` or
+  # `"rule:<id>:key:<id>"` of one row): what it does and its line; its tool stays.
+  defp edited([id | row], changeset, actor) do
     site_id = Changeset.get_attribute(changeset, :site_id)
 
     attrs = %{
@@ -240,21 +252,40 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
       reason: Changeset.get_attribute(changeset, :reason)
     }
 
-    case MishkaAutomation.Hub.Rules.change(actor, site_id, id, attrs) do
+    case changed(actor, site_id, id, attrs, row) do
+      {:ok, _line} ->
+        {:ok, struct(changeset.resource, %{id: id, site_id: site_id, cap: attrs.cap})}
+
       :ok ->
         {:ok, struct(changeset.resource, %{id: id, site_id: site_id, cap: attrs.cap})}
 
-      {:error, %Ash.Error.Invalid{errors: [first | _rest]}} ->
-        {:error,
-         InvalidAttribute.exception(
-           field: edit_field(first),
-           message: Map.get(first, :message) || Exception.message(first)
-         )}
-
-      {:error, error} ->
-        {:error, error}
+      error ->
+        refused(error, &edit_field/1)
     end
   end
+
+  defp changed(actor, site_id, id, attrs, []),
+    do: MishkaAutomation.Hub.Rules.change(actor, site_id, id, attrs)
+
+  defp changed(actor, _site_id, id, attrs, [row]) do
+    input = Map.merge(attrs, %{kind: :rule_changed, rule_id: id})
+
+    case row do
+      "mcp:" <> row_id -> Row.run(actor, {:mcp, row_id}, input)
+      "key:" <> row_id -> Row.run(actor, {:key, row_id}, input)
+      _other -> {:error, :not_found}
+    end
+  end
+
+  defp refused({:error, %Ash.Error.Invalid{errors: [first | _rest]}}, field_of),
+    do:
+      {:error,
+       InvalidAttribute.exception(
+         field: field_of.(first),
+         message: Map.get(first, :message) || Exception.message(first)
+       )}
+
+  defp refused({:error, error}, _field_of), do: {:error, error}
 
   # A rule's line: what a person does for Only a person, else why the rule is there.
   defp line(changeset) do
@@ -266,40 +297,6 @@ defmodule MishkaAutomation.Hub.RuleForm.Save do
 
   defp edit_field(%{field: field}) when field in [:cap, :line, :reason], do: field
   defp edit_field(_error), do: :cap
-
-  defp on_site(changeset, actor) do
-    site_id = Changeset.get_attribute(changeset, :site_id)
-
-    input = %{
-      kind: :rule_added,
-      tools: Changeset.get_attribute(changeset, :tools) || [],
-      every: Changeset.get_attribute(changeset, :every) == true,
-      cap: Changeset.get_attribute(changeset, :cap),
-      line: line(changeset),
-      reason: Changeset.get_attribute(changeset, :why)
-    }
-
-    MishkaAutomation.ToolChange
-    |> Changeset.for_create(:rule, input, actor: actor, tenant: site_id)
-    |> Ash.create()
-    |> case do
-      {:ok, line} ->
-        record =
-          struct(changeset.resource, %{id: Ash.UUID.generate(), site_id: site_id, cap: input.cap})
-
-        {:ok, Ash.Resource.put_metadata(record, :rules, line.__metadata__.rules)}
-
-      {:error, %Ash.Error.Invalid{errors: [first | _rest]}} ->
-        {:error,
-         InvalidAttribute.exception(
-           field: field(first),
-           message: Map.get(first, :message) || Exception.message(first)
-         )}
-
-      {:error, error} ->
-        {:error, error}
-    end
-  end
 
   defp field(%{field: :rule}), do: :tools
   defp field(%{field: field}) when field in [:tools, :cap, :line, :reason], do: field

@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonOn do
 
   @impl true
   def load(_query, _opts, _context),
-    do: [:id, :site_id, :key, :name, :summary, :tools, :reads_only, :access, :rules]
+    do: [:id, :site_id, :key, :name, :summary, :tools, :reads_only, :access]
 
   @impl true
   def calculate(records, _opts, %{arguments: %{person: person}}) do

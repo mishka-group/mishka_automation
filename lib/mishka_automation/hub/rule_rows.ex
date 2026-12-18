@@ -18,8 +18,7 @@ defmodule MishkaAutomation.Hub.RuleRows do
     * `{:key, client_id}`: one key's or sign-in's Rules tab, the same with the key's own.
 
   Each rule sits under one `from`: `:own` (an MCP's or a key's), `:site`, `:all_sites` or
-  `:extension`, and on a site's page `:taken_away` (its rules taken away, waiting to be put
-  back). The table's own rules (`mine`) come first: the site's on a site's page, All sites' on
+  `:extension`, and `:taken_away` (the table's own rules taken away, waiting to be put back). The table's own rules (`mine`) come first: the site's on a site's page, All sites' on
   All sites, the row's on its tab. `from` picks the rows: `nil` every rule, or one `from`. With
   `from: nil` and `open: false` the other rules, all locked, are folded into one last row that
   says how many there are (`kind: :more`); `open: true` lists them under a `kind: :less` row
@@ -28,12 +27,14 @@ defmodule MishkaAutomation.Hub.RuleRows do
   `q` keeps the rules whose tool or line holds its words.
 
   The site's and All sites' rules come from `MishkaAutomation.Hub.Rules.of/1` (no query), an
-  MCP's from its group (no query), a key's from its row (one query); the taken-away rules are one
-  query, read only when asked for. A reader who may not read the hub, or a site admin asking of
+  MCP's from its group (one read of a made MCP's row), a key's from memory after one read of its
+  row (`MishkaAutomation.Hub.Rules.Kept.of_row/1`); the taken-away rules are one query, read only
+  when asked for. A reader who may not read the hub, or a site admin asking of
   another site, reads none.
   """
 
-  alias MishkaAutomation.Hub.{Catalog, Rules}
+  alias MishkaAutomation.Hub.{Catalog, Group, Rules}
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubRule}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaCmsCore.Accounts.AdminSite
@@ -84,12 +85,11 @@ defmodule MishkaAutomation.Hub.RuleRows do
 
   @doc """
   How many rules each choice of `from` shows for `actor` under the words `q`, by the choice's
-  value as text (`""` for every rule), as a table's tabs count them. The taken-away rules are
-  counted only on a site's page.
+  value as text (`""` for every rule), as a table's tabs count them.
   """
   @spec counts(scope(), map() | nil, String.t() | nil) :: %{String.t() => non_neg_integer()}
   def counts(scope, actor, q) do
-    rows = scope |> every(actor, match?({:site, _site}, scope)) |> searched(q)
+    rows = scope |> every(actor, true) |> searched(q)
     {gone, live} = Enum.split_with(rows, &(&1.from == :taken_away))
 
     @order
@@ -120,10 +120,15 @@ defmodule MishkaAutomation.Hub.RuleRows do
 
   defp every(scope, actor, gone?) do
     case readable?(scope, actor) do
-      true -> live(scope, actor) ++ gone(scope, actor, gone?)
+      true -> scope |> held(actor) |> then(&(live(&1, actor) ++ gone(&1, actor, gone?)))
       false -> []
     end
   end
+
+  # The scope with the row it names, read once: an MCP's group, a key's record.
+  defp held({:mcp, site_id, key}, _actor), do: {:mcp, site_id, Catalog.group(site_id, key)}
+  defp held({:key, client_id}, actor), do: {:key, client(client_id, actor)}
+  defp held(site, _actor), do: site
 
   defp live({:site, site_id}, actor) do
     site_id
@@ -133,28 +138,22 @@ defmodule MishkaAutomation.Hub.RuleRows do
     |> Enum.sort_by(&{not &1.mine, @order[&1.from]})
   end
 
-  defp live({:mcp, site_id, key}, actor) do
-    own =
-      site_id |> Catalog.group(key) |> Rules.of_group() |> Enum.map(&row(&1, :own, actor, :mcp))
-
+  defp live({:mcp, site_id, group}, actor) do
+    own = group |> Rules.of_group() |> Enum.map(&row(&1, :own, actor, :mcp))
     own ++ inherited(site_id, actor)
   end
 
-  defp live({:key, client_id}, actor) do
-    case client(client_id, actor) do
-      %HubClient{} = client ->
-        reads = if client.read_only, do: [read_only(:key)], else: []
+  defp live({:key, %HubClient{} = client}, actor) do
+    reads = if client.read_only, do: [read_only(:key)], else: []
 
-        own =
-          (reads ++ Rules.from_kept(client.rules, :key))
-          |> Enum.map(&row(&1, :own, actor, {:key, client}))
+    own =
+      (reads ++ Kept.of_row({:key, client.id}))
+      |> Enum.map(&row(&1, :own, actor, {:key, client}))
 
-        own ++ inherited(client.site_id, actor)
-
-      nil ->
-        []
-    end
+    own ++ inherited(client.site_id, actor)
   end
+
+  defp live({:key, nil}, _actor), do: []
 
   defp inherited(site_id, actor) do
     site_id
@@ -225,23 +224,29 @@ defmodule MishkaAutomation.Hub.RuleRows do
 
   defp gone(_scope, _actor, false), do: []
 
-  defp gone({:site, site_id}, actor, true) do
+  defp gone({:site, site_id}, actor, true),
+    do: archived(%{}, site_id, if(is_nil(site_id), do: :master, else: :site), actor, site_id)
+
+  defp gone({:mcp, site_id, %Group{mcp_id: mcp_id}}, actor, true) when is_binary(mcp_id),
+    do: archived(%{mcp_id: mcp_id}, site_id, :mcp, actor, :mcp)
+
+  defp gone({:key, %HubClient{} = client}, actor, true),
+    do: archived(%{client_id: client.id}, client.site_id, :key, actor, {:key, client})
+
+  defp gone(_built_in_or_gone, _actor, true), do: []
+
+  defp archived(owner, site_id, source, actor, holder) do
     HubRule
-    |> Ash.Query.for_read(:archived, %{}, authorize?: false, tenant: site_id)
+    |> Ash.Query.for_read(:archived, owner, authorize?: false, tenant: site_id)
     |> scoped(site_id)
     |> Ash.read!(authorize?: false, tenant: site_id)
-    |> Enum.map(fn kept ->
-      kept.rule
-      |> Rules.built(if(is_nil(site_id), do: :master, else: :site))
-      |> case do
-        {:ok, rule} -> [row(%{rule | id: kept.id}, :taken_away, actor, site_id)]
+    |> Enum.flat_map(fn kept ->
+      case Rules.built(kept.rule, source) do
+        {:ok, rule} -> [row(%{rule | id: kept.id}, :taken_away, actor, holder)]
         {:error, _invalid} -> []
       end
     end)
-    |> List.flatten()
   end
-
-  defp gone(_row_scope, _actor, true), do: []
 
   defp scoped(query, nil), do: Ash.Query.filter(query, is_nil(site_id))
   defp scoped(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)

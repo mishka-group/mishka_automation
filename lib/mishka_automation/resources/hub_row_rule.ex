@@ -13,8 +13,10 @@ defmodule MishkaAutomation.HubRowRule do
   The page gives the row as the fixed filter `scope`: `"mcp:<site id>:<key>"` (no site id for
   every site's built-in MCP) or `"key:<id>"`. A reader who may not read that row reads none.
 
-  Its own rules act through the page (`{:row_action, event, %{"id" => id}}`): Take away
-  (`hub_row_rule_ask_remove`), the page asks why.
+  Its own rules act through the page (`{:row_action, event, %{"id" => id}}`,
+  `MishkaAutomationWeb.Hub.RowRules.act/4`): Edit (`hub_row_rule_edit`) and Take away
+  (`hub_row_rule_ask_remove`, it archives, the page asks why), and under Archived Restore
+  (`hub_row_rule_restore`) and Delete permanently (`hub_row_rule_ask_permanent_destroy`).
   """
 
   use Ash.Resource,
@@ -27,6 +29,7 @@ defmodule MishkaAutomation.HubRowRule do
   alias MishkaAutomation.Hub.RuleRows
   alias MishkaAutomationWeb.Hub.RuleCells
 
+  @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
   @square_danger "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] p-0 text-[#c0473d] [&>.lbl]:sr-only"
 
   mishka_gervaz do
@@ -102,7 +105,8 @@ defmodule MishkaAutomation.HubRowRule do
               {dgettext("mishka_gervaz", "Its own"), "own"},
               {dgettext("mishka_gervaz", "This site"), "site"},
               {dgettext("mishka_gervaz", "All sites"), "all_sites"},
-              {dgettext("mishka_gervaz", "Extensions"), "extension"}
+              {dgettext("mishka_gervaz", "Extensions"), "extension"},
+              {dgettext("mishka_gervaz", "Archived"), "taken_away"}
             ]
           end
 
@@ -138,13 +142,49 @@ defmodule MishkaAutomation.HubRowRule do
       end
 
       row_actions do
+        action :edit do
+          type :event
+          event "hub_row_rule_edit"
+          visible fn record, _state -> record.editable and record.from != :taken_away end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Edit") end
+            icon "edit"
+            class @square
+          end
+        end
+
         action :take_away do
           type :event
           event "hub_row_rule_ask_remove"
-          visible fn record, _state -> record.editable end
+          visible fn record, _state -> record.editable and record.from != :taken_away end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Take away") end
+            icon "trash"
+            class @square_danger
+          end
+        end
+
+        action :put_back do
+          type :event
+          event "hub_row_rule_restore"
+          visible fn record, _state -> record.editable and record.from == :taken_away end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Restore") end
+            icon "undo"
+            class @square
+          end
+        end
+
+        action :permanent_destroy do
+          type :event
+          event "hub_row_rule_ask_permanent_destroy"
+          visible fn record, _state -> record.editable and record.from == :taken_away end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Delete permanently") end
             icon "trash"
             class @square_danger
           end

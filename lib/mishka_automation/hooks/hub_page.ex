@@ -63,6 +63,8 @@ defmodule MishkaAutomation.Hooks.HubPage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Rules.Kept
+
   alias MishkaAutomationWeb.Hub.{
     Actions,
     ClientTabs,
@@ -256,8 +258,8 @@ defmodule MishkaAutomation.Hooks.HubPage do
 
   @doc "The count on a client's Rules tab: its own rules, and Read only when it is on."
   @spec rules_count(map()) :: non_neg_integer()
-  def rules_count(%{rules: rules, read_only: read_only}),
-    do: length(rules || []) + if(read_only, do: 1, else: 0)
+  def rules_count(%{id: id, read_only: read_only}) when is_binary(id),
+    do: length(Kept.of_row({:key, id})) + if(read_only, do: 1, else: 0)
 
   def rules_count(_client), do: 0
 

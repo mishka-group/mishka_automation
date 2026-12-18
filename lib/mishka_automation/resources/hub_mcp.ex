@@ -41,9 +41,10 @@ defmodule MishkaAutomation.HubMcp do
       is held as before.
     * `reads_only` (on unless set): on a read-only MCP even a key that may change things gets no
       tool that changes.
-    * `rules`: its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, kept
-      with an id each (`MishkaAutomation.Resources.Changes.HubRowRules`); `reads_only` is read
-      as one more.
+    * its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, are rows of
+      `MishkaAutomation.HubRule` with its id (`MishkaAutomation.Hub.Rules.Row`), read from memory
+      with the site's (`MishkaAutomation.Hub.Rules.Kept.of_row/1`); `reads_only` is read as one
+      more. Removed for good, it takes them with it.
     * `access`: who may use it: `staff` (the default: a master, or anyone who holds something under
       `admin:dashboard`), `people` (only the people on its list, `MishkaAutomation.HubMcpPerson`,
       and a master) or `everyone` (every signed-in person of the site). Whoever it is, a call runs
@@ -123,7 +124,6 @@ defmodule MishkaAutomation.HubMcp do
     :master_tools,
     :reads_only,
     :access,
-    :rules,
     :calls_a_minute,
     :calls_a_minute_each,
     :list_mode
@@ -373,9 +373,6 @@ defmodule MishkaAutomation.HubMcp do
   end
 
   changes do
-    change {MishkaAutomation.Resources.Changes.HubRowRules, source: :mcp},
-      on: [:create, :update]
-
     change HubOpenIndex, on: [:create, :update, :destroy]
   end
 
@@ -486,15 +483,6 @@ defmodule MishkaAutomation.HubMcp do
       constraints min: 1, max: 1200
 
       description "An open MCP's calls a minute of one address; empty: #{20}. Never past the master's ceiling (`MishkaAutomation.Hub.OpenLimits`)."
-    end
-
-    attribute :rules, {:array, :map} do
-      allow_nil? false
-      public? true
-      default []
-      constraints max_length: 50
-
-      description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do through this MCP; `reads_only` is read as one more."
     end
 
     attribute :list_mode, :atom do

@@ -564,7 +564,6 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
               :list_mode,
               :reads_only,
               :access,
-              :rules,
               :paused_at,
               :archived_at,
               :inserted_at
