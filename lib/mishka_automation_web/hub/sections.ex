@@ -56,7 +56,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## The address card
 
-  @doc "The dark card with the hub's address, the command, three steps and four numbers."
+  @doc """
+  The dark card with the hub's address, the command, three steps and four numbers. On a site
+  without the hub (`context.closed`) it has no command, no steps and no tool total, since no agent
+  can reach the address.
+  """
   def address(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || nil
     origin = assigns.context[:origin] || ""
@@ -70,6 +74,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:steps, steps())
       |> assign(:one_site?, is_binary(assigns.context[:site_id]))
       |> assign(:known?, origin != "")
+      |> assign(:closed?, not is_nil(assigns.context[:closed]))
 
     ~H"""
     <Components.dark_block
@@ -128,7 +133,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("Copy")}
         </button>
       </div>
-      <div :if={@known?} class="mt-3">
+      <div :if={@known? and not @closed?} class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Hub.Connect}
           id="hub-address-connect"
@@ -139,7 +144,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           more={Routes.plugin_path("mishka_automation_coding")}
         />
       </div>
-      <div class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
+      <div :if={not @closed?} class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
         <div
           :for={step <- @steps}
           class="rounded-xl border border-[#2c2a31] bg-[#1f1e24] px-3 py-[11px]"
@@ -159,9 +164,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         <.number
           key="tools"
           label={gettext("Tools")}
-          value={@facts && @facts.tools}
+          value={@facts && not @closed? && @facts.tools}
           note={
-            @facts &&
+            @facts && not @closed? &&
               gettext(
                 ".input {$count :number}\n.match $count\none {{from 1 source}}\n* {{from {$count} sources}}",
                 count: @facts.sources
@@ -396,7 +401,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   its calls today (`context.mcp_numbers`, an `AsyncResult` of
   `MishkaAutomation.Hub.Numbers.by_group/3`), pressed to open its page; then "Made here", the
   live table of the MCPs the site's admins made (`MishkaAutomation.HubMcp`'s `:hub_mcps`), with
-  New MCP for the hub's manage area (`context.manage?`). A line under the title says whose tools
+  New MCP for the hub's manage area (`context.manage?`); on a site without the hub
+  (`context.closed`) the cards stay, read only, with no New MCP and no Turn off. A line under the title says whose tools
   the cards count: the site's, or every site's for a master on All sites (`context.site_id` nil),
   so a count that changes when a site is picked reads as it should. On All sites a card's people
   and calls are every site's together.
@@ -418,7 +424,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:groups, groups)
       |> assign(:numbers, numbers_of(assigns.context[:mcp_numbers]))
-      |> assign(:manage?, assigns.context[:manage?] == true)
+      |> assign(:manage?, assigns.context[:manage?] == true and is_nil(assigns.context[:closed]))
       |> assign(:makes?, assigns.context[:manage?] == true and is_nil(assigns.context[:closed]))
       |> assign(:all_sites?, is_nil(assigns.context[:site_id]))
       |> assign(:resource, MishkaAutomation.HubMcp)

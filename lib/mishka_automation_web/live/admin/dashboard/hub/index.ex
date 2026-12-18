@@ -70,10 +70,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   On a site without the hub (`MishkaAutomation.Hub.Auth.closed_reason/1`: Automation not set up,
   switched off in the installer or by its own switch) the page still opens, says why in a notice
-  that links to the Overview, offers no New key or New MCP (the head's and the MCPs' own), and its
-  address card does not claim the servers answer: the door answers 404 there, and a save would be
-  refused (`MishkaAutomation.Resources.Validations.HubOnSite`). A master on All sites sees the page
-  as always.
+  that links to the Overview, offers no New key, New MCP or Add a server (the head's and the MCPs'
+  own), and its address card does not claim the servers answer and shows no tool total and no
+  agent setup: the door answers 404 there, and a save would be refused
+  (`MishkaAutomation.Resources.Validations.HubOnSite`). The built-in MCP cards stay, read only
+  with no Turn off, so the admin still sees what the hub would offer. A master on All sites sees
+  the page as always.
 
   Below 640px it is the phone design: one column, the address card first.
 
@@ -623,12 +625,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp closed_on(nil), do: nil
   defp closed_on(site_id), do: Auth.closed_reason(site_id)
 
-  # The head's buttons on a site without the hub: none that makes a key or an MCP, since its save
-  # would be refused and its door answers 404.
+  # The head's buttons on a site without the hub: none that makes a key, an MCP or a server, since
+  # its save would be refused and its door answers 404.
   defp makes(parts, nil), do: parts
 
   defp makes(parts, _closed),
-    do: Enum.reject(parts, &(&1.key in ~w(automation.hub.new_key automation.hub.new_mcp)))
+    do:
+      Enum.reject(
+        parts,
+        &(&1.key in ~w(automation.hub.new_key automation.hub.new_mcp automation.hub.add_server))
+      )
 
   ## Drawing
 
