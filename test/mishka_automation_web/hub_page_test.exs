@@ -1132,6 +1132,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=account]")
 
+      refute has_element?(
+               view,
+               "[data-testid=tool-hub-group][data-key=read] [data-testid=tool-hub-group-search]"
+             )
+
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
 
       assert has_element?(
@@ -1150,6 +1155,12 @@ defmodule MishkaAutomationWeb.HubPageTest do
       budget(1)
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-hub-group][data-key=read] [data-testid=tool-hub-group-search]",
+               "found by search"
+             )
 
       refute has_element?(
                view,

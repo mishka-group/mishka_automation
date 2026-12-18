@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
 
   ## Test ids
 
-  `tool-hub`, `tool-hub-group` (`data-key`), `tool-hub-none`, `tool-hub-number-<calls|answered|asked|refused>`,
+  `tool-hub`, `tool-hub-group` (`data-key`), `tool-hub-group-search` (the group hands its tools
+  through search, so an agent finds this one by search), `tool-hub-none`, `tool-hub-number-<calls|answered|asked|refused>`,
   `tool-hub-open`, `tool-hub-open-to-anyone` (the tool is open to anyone, #188 stage 7), `tool-hub-try`, and `hub-tool-wire` (`data-wire`, the name a client that lists every
   tool sees, `MishkaAutomationWeb.Hub.Cells.wire_name/1`).
   """
@@ -106,6 +107,13 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
             data-key={group.key}
           >
             {Facts.address(@origin, group.path)}
+            <span
+              :if={group.mode == :search}
+              class="font-sans text-[10.5px] font-bold text-[#6f6d68]"
+              data-testid="tool-hub-group-search"
+            >
+              · {gettext("found by search")}
+            </span>
           </span>
           <MishkaAutomationWeb.Hub.Cells.master_site :if={@all_sites?} />
         </div>
