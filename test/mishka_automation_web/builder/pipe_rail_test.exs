@@ -548,8 +548,18 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert_push_event(view, "pb:graph-line-menu", %{id: id})
       assert edge_by_id(lines, id).tone == :plain
 
-      [%{kind: "title"}, heading | items] = menu(view, id)
-      assert heading == %{kind: "heading", label: "Pipe kind"}
+      [%{kind: "title"}, path_heading | entries] = menu(view, id)
+      assert path_heading == %{kind: "heading", label: "What is this path?"}
+
+      assert [
+               %{key: "pipe_name", as: "field"},
+               %{key: "pipe_colour", as: "dots"},
+               %{key: "pipe_colour_custom", as: "colour"}
+             ] =
+               Enum.take(entries, 3)
+
+      items = Enum.drop_while(entries, &(&1 != %{kind: "heading", label: "Pipe kind"}))
+      assert [%{kind: "heading", label: "Pipe kind"} | items] = items
       kinds = for %{kind: "item", key: "pipe_kind:" <> kind} = item <- items, do: {kind, item}
       assert Enum.map(kinds, &elem(&1, 0)) == ~w(always condition success failure)
 
@@ -652,6 +662,109 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
                })
 
       assert unmarked(sentence) =~ "The step before this pipe has no outcome for"
+    end
+
+    defp press(view, params),
+      do:
+        view |> element("#pb-graph") |> render_hook("ctx", Map.merge(%{"type" => "edge"}, params))
+
+    test "the owner's case: two lines out of Start, named Success and Reject from the fresh menu and coloured in one press each",
+         %{conn: conn, lines: lines} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(lines.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "done"})
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: id, fresh: true})
+
+      assert %{tone: "blue", data: %{"kind" => "condition"}} = edge_by_id(lines, id)
+
+      [%{kind: "title"}, %{kind: "heading", label: "What is this path?"}, name | _rest] =
+        menu(view, id)
+
+      assert name.key == "pipe_name"
+      assert Enum.map(name.choices, & &1.label) == ["Success", "Reject", "Otherwise"]
+      assert Enum.map(name.choices, & &1.colour) |> Enum.all?(&is_binary/1)
+
+      press(view, %{"action" => "pipe_name", "id" => id, "name" => "Success"})
+      assert {edge_by_id(lines, id).tone, edge_by_id(lines, id).data["name"]} == {:ok, "Success"}
+      assert has_element?(view, "[data-focus-to='#pipe-rule-#{id}-form_rule']")
+
+      [first] = Enum.filter(session(lines).document.edges, &(&1.from == "start" and &1.id != id))
+      press(view, %{"action" => "pipe_name", "id" => first.id, "name" => "Reject"})
+
+      assert {edge_by_id(lines, first.id).tone, edge_by_id(lines, first.id).data["kind"]} ==
+               {:no, "always"}
+
+      dots = Enum.find(menu(view, id), &(&1[:key] == "pipe_colour"))
+      assert {dots.as, dots.picked} == {"dots", "ok"}
+      assert "loop" not in Enum.map(dots.choices, & &1.id)
+
+      press(view, %{"action" => "pipe_colour", "id" => id, "choice" => "teal"})
+      assert edge_by_id(lines, id).tone == "teal"
+
+      press(view, %{"action" => "pipe_colour_custom", "id" => id, "colour" => "#2F6FD0"})
+      assert edge_by_id(lines, id).tone == "#2f6fd0"
+      assert Enum.find(menu(view, id), &(&1[:key] == "pipe_colour_custom")).picked == "#2f6fd0"
+
+      before = length(session(lines).past)
+      press(view, %{"action" => "pipe_colour_custom", "id" => id, "colour" => "red"})
+      assert length(session(lines).past) == before
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert edge_by_id(lines, id).tone == "teal"
+    end
+
+    test "Condition on a line with nothing in When opens the Pipe tab with the focus there",
+         %{conn: conn, lines: lines} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(lines.id))
+      [line] = session(lines).document.edges
+
+      make(view, line.id, "condition")
+      assert edge_by_id(lines, line.id).data["kind"] == "condition"
+      assert has_element?(view, "[data-focus-to='#pipe-rule-#{line.id}-form_rule']")
+      assert has_element?(view, "[data-testid=pipe-rule] #pipe-rule-#{line.id}-form_rule")
+    end
+
+    test "the Pipe tab's Colour field saves the same change as the menu, and Move earlier changes the order",
+         %{conn: conn, lines: lines} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(lines.id))
+      [%{id: first}] = session(lines).document.edges
+      make(view, first, "condition")
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "start", "to" => "done"})
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: second})
+      assert edge_by_id(lines, second).data["kind"] == "always"
+      make(view, second, "condition")
+      view |> element("#pb-graph") |> render_hook("select", %{"type" => "edge", "id" => second})
+
+      view
+      |> form("[data-testid=pipe-setup] form", %{"form" => %{"colour" => "pink"}})
+      |> render_change()
+
+      assert edge_by_id(lines, second).tone == "pink"
+      assert hd(session(lines).past).label == "Changed the pipe's colour"
+
+      assert has_element?(
+               view,
+               "[data-testid=pipe-rail-place]",
+               words("Checked 2 of 2 out of Start")
+             )
+
+      assert has_element?(view, "[data-testid=pipe-rail-move-later][disabled]")
+      view |> element("[data-testid=pipe-rail-move-earlier]") |> render_click()
+
+      assert Enum.map(session(lines).document.edges, & &1.id) == [second, first]
+
+      assert has_element?(
+               view,
+               "[data-testid=pipe-rail-place]",
+               words("Checked 1 of 2 out of Start")
+             )
     end
   end
 

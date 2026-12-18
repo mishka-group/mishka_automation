@@ -360,13 +360,13 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert {back.data["kind"], back.tone, back.label} == {"loop", :loop, "At most 2 runs"}
     end
 
-    test "draft to graph to draft keeps every pipe's kind, outcome and tone" do
+    test "draft to graph to draft keeps every pipe's kind and outcome, and a tone only when picked" do
       pipes = graph() |> Graph.dump() |> Document.to_draft() |> Map.fetch!("pipes")
 
       assert Enum.map(pipes, &Map.take(&1, ~w(kind on tone))) == [
-               %{"kind" => "always", "tone" => "plain"},
-               %{"kind" => "failure", "on" => "rejected", "tone" => "no"},
-               %{"kind" => "loop", "tone" => "loop"}
+               %{"kind" => "always"},
+               %{"kind" => "failure", "on" => "rejected"},
+               %{"kind" => "loop"}
              ]
 
       {:ok, again} =
@@ -483,19 +483,28 @@ defmodule MishkaAutomation.PipeKindsTest do
   }
 
   describe "the line's menu" do
-    test "one item per kind under Pipe kind, first in the menu, each in its kind's tone" do
-      {entries, after_kinds} =
-        Enum.split_with(PipeMenu.entries(), &Map.has_key?(&1.config, :pipe_kind))
+    test "What is this path? first, then one item per kind under Pipe kind, each in its kind's tone" do
+      {path, rest} = Enum.split_with(PipeMenu.entries(), &(&1.group == "What is this path?"))
+      {entries, after_kinds} = Enum.split_with(rest, &Map.has_key?(&1.config, :pipe_kind))
+
+      assert Enum.map(path, &{&1.key, &1.priority}) ==
+               [{"pipe_name", 1}, {"pipe_colour", 2}, {"pipe_colour_custom", 3}]
+
+      assert Enum.map(path, &(&1.config[:input] || &1.config[:choices_as])) == [
+               :text,
+               :dots,
+               :colour
+             ]
 
       assert Enum.map(entries, & &1.config.pipe_kind) == ~w(always condition success failure)
 
       assert Enum.map(after_kinds, & &1.key) ==
                ~w(pipe_loop pipe_loop_taken pipe_loop_refused pipe_paths_hint)
 
-      assert Enum.all?(after_kinds, &(&1.group == "Pipe kind" and &1.priority < 10))
+      assert Enum.all?(after_kinds, &(&1.group == "Pipe kind"))
 
       assert Enum.take(Enum.map(entries, & &1.label), 4) == [
-               "Make it always",
+               "Make it Otherwise",
                "Make it a condition",
                "Make it the success path",
                "Make it the failure path"
@@ -505,7 +514,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert Enum.all?(entries, &(&1.group == "Pipe kind" and &1.priority < 10))
 
       assert Enum.all?(
-               entries,
+               entries ++ path,
                &(&1.config.on == [:edge] and &1.editors == ["automation.workflow"])
              )
     end

@@ -162,8 +162,7 @@ defmodule MishkaAutomation.Template.WatchSite do
           "from" => "watch",
           "to" => "notify",
           "on" => "unhealthy",
-          "label" => gettext("Not well"),
-          "tone" => "no"
+          "label" => gettext("Not well")
         }
       ]
     }

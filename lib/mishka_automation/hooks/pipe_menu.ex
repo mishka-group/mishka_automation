@@ -6,8 +6,32 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   @moduledoc """
   The workflow builder's menu on a pipe, on the builder's `builder:context:actions` registry: a
   press on a line, a right press, Enter or Space on a focused line, or a long press on a phone
-  opens it. Its first section, "Pipe kind", has one item per pipe kind ("Make it the success
-  path", "Make it the failure path", "Make it a condition", "Make it always"), each in its kind's
+  opens it, and it opens by itself on a line just drawn, the focus in its first field.
+
+  Its first section, "What is this path?", names the line and colours it:
+
+    * "Name this path" (`pipe_name`, a text field, `config.input: :text`) opens with the line's
+      name; Enter saves the typed words as its name, its kind and colour kept. Its chips are the
+      quick picks Success, Reject and Otherwise (`quick_picks/1`), each one press that names the
+      line and sets its kind and colour together: Success a green success path where the step
+      before it has outcomes, else a green condition line; Reject the red failure path, else the
+      group's Otherwise line in red while it has none, else a red condition line; Otherwise the
+      grey Otherwise line (`MishkaAutomationWeb.Builder.Document.name_path/4`).
+    * "Colour" (`pipe_colour`, a row of dots, `config.choices_as: :dots`) offers the palette
+      (`MishkaAutomation.PipeColour.palette/0`, the loop's amber left out), the line's colour
+      checked.
+    * "Custom colour…" (`pipe_colour_custom`, `config.input: :colour`) takes any `#rrggbb`
+      colour; one close to the loop's amber is kept with a note
+      (`MishkaAutomation.PipeColour.near_loop?/1`).
+
+  Both colour items save `MishkaAutomationWeb.Builder.Document.recolour/4`, the change the Pipe
+  tab's Colour field saves too. None shows on a loop line or a line that joins another line. A
+  line made a condition with nothing in When yet answers
+  `{:ops, ops, label, {:inspect, {:edge, id}, field}}`: the builder makes the change and opens
+  the Pipe tab with the focus in When (`MishkaAutomation.Builder.PipeRule.field_id/1`).
+
+  Then "Pipe kind" has one item per pipe kind ("Make it the success
+  path", "Make it the failure path", "Make it a condition", "Make it Otherwise"), each in its kind's
   colour (`config.tone`, drawn by the builder in the workflow's edge colours) and icon, with the
   pipe's own kind checked; the builder's Edit settings, Add a step here and Remove follow.
 
@@ -32,8 +56,7 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   path or no failure path, a muted row that cannot be pressed says why too: "Success and failure
   paths need a step before this line that can succeed or fail."
 
-  The groups a loop may go back to are a contract for a submenu ("Make it a loop ›"), which the
-  builder does not draw yet: `config.choices` is `{MishkaAutomation.Hooks.PipeMenu, :loop_choices}`,
+  The groups a loop may go back to make a submenu ("Make it a loop ›"): `config.choices` is `{MishkaAutomation.Hooks.PipeMenu, :loop_choices}`,
   asked as `config.shown` is (with `action`, `type`, `id`, `document` and `ctx`), and it answers
   `[{group_id, name}]`, the line's source group first, only the groups the editor's rules take a
   loop back to (`MishkaAutomationWeb.Builder.Document.loop_choices/3`). A press on one hands
@@ -48,8 +71,9 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   use MishkaInstaller.Event.Hook, event: "builder:context:actions", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{PipeKind, Plugins}
-  alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
+  alias MishkaAutomation.Builder.PipeRule
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins}
+  alias MishkaAutomationWeb.Builder.{Document, Helpers, WorkflowKind}
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCore.Builder.Descriptor
 
@@ -73,22 +97,64 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   """
   @spec entries() :: [Descriptor.t()]
   def entries do
+    path = path_entries()
+
     kinds =
       :pipe_kinds
       |> Plugins.all()
       |> Enum.reject(&(PipeKind.back?(&1) or PipeKind.meets?(&1)))
-      |> Enum.with_index(1)
+      |> Enum.with_index(length(path) + 1)
       |> Enum.map(fn {kind, index} -> entry(kind, index) end)
 
-    at = length(kinds)
+    at = length(path) + length(kinds)
 
-    kinds ++
+    path ++
+      kinds ++
       [
         loop_entry(at + 1),
         note_entry("pipe_loop_taken", at + 2, @taken_note),
         note_entry("pipe_loop_refused", at + 3, @refused_note),
         note_entry("pipe_paths_hint", at + 4, @paths_note)
       ]
+  end
+
+  # "What is this path?": the line's name with its quick picks, its colour as a row of dots, and a
+  # colour of its own, first in the menu, where the focus starts on a line just drawn.
+  defp path_entries do
+    [
+      path_entry("pipe_name", 1, gettext_noop("Name this path"), "text", %{
+        input: :text,
+        placeholder: gettext_noop("Name this path"),
+        choices: {__MODULE__, :quick_picks},
+        picked: {__MODULE__, :picked}
+      }),
+      path_entry("pipe_colour", 2, gettext_noop("Colour"), "drop", %{
+        choices_as: :dots,
+        choices: {__MODULE__, :colours},
+        picked: {__MODULE__, :picked}
+      }),
+      path_entry("pipe_colour_custom", 3, gettext_noop("Custom colour…"), "drop", %{
+        input: :colour,
+        picked: {__MODULE__, :picked}
+      })
+    ]
+  end
+
+  defp path_entry(key, priority, label, icon, config) do
+    {:ok, entry} =
+      Descriptor.builder(%{
+        kind: :context_action,
+        key: key,
+        label: label,
+        icon: icon,
+        group: gettext_noop("What is this path?"),
+        priority: priority,
+        run: {__MODULE__, :run},
+        config: Map.merge(%{on: [:edge], shown: {__MODULE__, :shown?}}, config),
+        editors: [WorkflowKind.key()]
+      })
+
+    entry
   end
 
   defp loop_entry(priority) do
@@ -169,6 +235,12 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   def shown?(%{action: "pipe_kind:" <> key} = target),
     do: key in Enum.map(kinds_here(target), &Plugins.key/1)
 
+  def shown?(%{action: "pipe_" <> part} = target)
+      when part in ["name", "colour", "colour_custom"],
+      do:
+        target |> kinds_here() |> Enum.any?() and not loop_line?(target) and
+          not meet_line?(target)
+
   def shown?(%{action: "pipe_loop_taken"} = target), do: loop_off(target) == :taken
   def shown?(%{action: "pipe_loop_refused"} = target), do: loop_off(target) == :refused
 
@@ -193,6 +265,43 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   def checked?(%{action: "pipe_loop"} = target), do: loop_line?(target)
 
   def checked?(_target), do: false
+
+  @doc """
+  The quick picks of "Name this path", `[{id, words, tone}]`: Success, Reject and Otherwise
+  (`MishkaAutomationWeb.Builder.Document.quick_picks/0`), each a chip in its colour.
+  """
+  @spec quick_picks(map()) :: [{String.t(), String.t(), String.t()}]
+  def quick_picks(_target), do: Document.quick_picks()
+
+  @doc """
+  The colours of the row of dots, `[{tone, name, tone}]`: the palette a person may pick
+  (`MishkaAutomation.PipeColour.palette/0`), the loop's amber left out.
+  """
+  @spec colours(map()) :: [{String.t(), String.t(), String.t()}]
+  def colours(_target),
+    do: Enum.map(PipeColour.palette(), fn {tone, name} -> {tone, name, tone} end)
+
+  @doc """
+  What the path items show as set on the pressed pipe: its name in "Name this path", its colour
+  in the row of dots (a tone, or its own `"#rrggbb"`), and its own colour in "Custom colour…".
+  """
+  @spec picked(map()) :: String.t() | nil
+  def picked(%{action: "pipe_name", type: :edge, id: id, document: %{} = document}),
+    do: (Document.pipe_of(document, id) || %{})["label"]
+
+  def picked(%{action: "pipe_colour", type: :edge, id: id, document: %{} = document}),
+    do: document |> tone_of(id) |> then(&(&1 && to_string(&1)))
+
+  def picked(%{action: "pipe_colour_custom", type: :edge, id: id, document: %{} = document}) do
+    tone = document |> tone_of(id) |> to_string()
+    if PipeColour.hex?(tone), do: tone
+  end
+
+  def picked(_target), do: nil
+
+  defp tone_of(document, id),
+    do:
+      Enum.find_value(document.edges, &(Helpers.field(&1, :id) == id && Helpers.field(&1, :tone)))
 
   @doc """
   Whether "Make it a loop" is off on the pressed pipe: on a line that is not a loop, when the
@@ -249,12 +358,47 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   # A loop line is one the kinds of a pipe back are offered for, its own among them.
   defp loop_line?(target), do: target |> kinds_here() |> Enum.any?(&PipeKind.back?/1)
 
+  defp meet_line?(target), do: target |> kinds_here() |> Enum.any?(&PipeKind.meets?/1)
+
   @doc """
   Makes the pressed pipe the kind its item names (`action`, `pipe_kind:<key>`), or, for "Make it
   a loop" (`pipe_loop`), adds the loop over it, back to `choice` when the payload names one.
   """
-  @spec run(map()) :: {:ops, [map()], String.t()} | :none | {:error, String.t()}
+  @spec run(map()) ::
+          {:ops, [map()], String.t()}
+          | {:ops, [map()], String.t(), {:inspect, {:edge, String.t()}, String.t()}}
+          | {:inspect, {:edge, String.t()}, String.t()}
+          | :none
+          | {:error, String.t()}
   def run(%{action: "pipe_kind:" <> key} = payload), do: make(payload, key)
+
+  def run(%{action: "pipe_name", target: {:edge, id}, name: name} = payload) when is_binary(name),
+    do:
+      payload
+      |> Map.get(:document)
+      |> Document.name_path(id, name, extra(payload))
+      |> told(payload, id)
+
+  def run(%{action: "pipe_colour", target: {:edge, id}, choice: tone} = payload)
+      when is_binary(tone),
+      do: Document.recolour(payload.document, id, tone)
+
+  def run(%{action: "pipe_colour_custom", target: {:edge, id}, colour: colour} = payload)
+      when is_binary(colour) do
+    with {:ops, _ops, _said} = made <- Document.recolour(payload.document, id, colour) do
+      if PipeColour.near_loop?(colour) and not loop_line?(target_of(payload, id)),
+        do:
+          KindHost.flash(
+            :info,
+            gettext(
+              "This colour is close to the loop's amber, so the line may read as a loop. It is kept."
+            )
+          )
+
+      made
+    end
+  end
+
   def run(%{action: "pipe_loop", target: {:edge, id}} = payload), do: loop_back(payload, id)
   def run(_payload), do: :none
 
@@ -276,20 +420,44 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   end
 
   defp make(%{target: {:edge, id}, document: document} = payload, key) do
-    ctx = Map.get(payload, :ctx) || %{}
-
     case Document.pipe_of(document, id) do
+      %{"kind" => "condition", "condition" => nil} when key == "condition" ->
+        {:inspect, {:edge, id}, PipeRule.field_id(id)}
+
       %{"kind" => ^key} ->
         :none
 
       _other ->
-        Document.convert(document, id, key, %{}, %{
-          actor: ctx[:actor],
-          site_id: Document.site_of(ctx),
-          workflow_id: ctx[:id]
-        })
+        document |> Document.convert(id, key, %{}, extra(payload)) |> told(payload, id)
     end
   end
 
   defp make(_payload, _key), do: :none
+
+  defp extra(payload) do
+    ctx = Map.get(payload, :ctx) || %{}
+    %{actor: ctx[:actor], site_id: Document.site_of(ctx), workflow_id: ctx[:id]}
+  end
+
+  defp target_of(payload, id),
+    do: %{type: :edge, id: id, document: payload.document, ctx: Map.get(payload, :ctx) || %{}}
+
+  # A line made a condition with nothing in When yet opens the Pipe tab with the focus in When,
+  # so the draft's problem is never a surprise.
+  defp told({:ops, ops, said} = made, payload, id) do
+    case condition_left?(ops, payload.document, id) do
+      true -> {:ops, ops, said, {:inspect, {:edge, id}, PipeRule.field_id(id)}}
+      false -> made
+    end
+  end
+
+  defp told(other, _payload, _id), do: other
+
+  defp condition_left?(ops, document, id) do
+    Enum.any?(
+      ops,
+      &match?(%{"kind" => "set_data", "path" => ["kind"], "value" => "condition"}, &1)
+    ) and
+      is_nil((Document.pipe_of(document, id) || %{})["condition"])
+  end
 end

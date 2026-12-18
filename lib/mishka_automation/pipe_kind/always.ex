@@ -3,15 +3,22 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.PipeKind.Always do
-  @moduledoc "The core pipe kind `always` (the default): a run always takes it."
+  @moduledoc """
+  The core pipe kind `always` (the default), shown as "Otherwise": a run takes it when no
+  condition line beside it out of its group holds (`MishkaAutomation.Workflow.Draft` tries those
+  first, in order), and always when there is none. Beside condition lines its badge reads
+  "Otherwise" (`MishkaAutomationWeb.Builder.Nodes.pipe_label/1`, from the lines beside it); alone
+  it has no badge.
+  """
   use MishkaAutomation.PipeKind,
     key: "always",
-    label: "Always",
-    summary: "A run always takes it.",
+    label: "Otherwise",
+    summary:
+      "A run takes it when no condition line beside it holds, and always when there is none.",
     tone: "plain",
     icon: "chevr",
-    make_words: "Make it always",
-    made_words: "Made it always"
+    make_words: "Make it Otherwise",
+    made_words: "Made it Otherwise"
 
   @impl true
   def offered?(_pipe, ctx), do: ctx[:back?] != true

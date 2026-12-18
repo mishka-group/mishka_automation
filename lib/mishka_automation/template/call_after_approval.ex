@@ -159,8 +159,7 @@ defmodule MishkaAutomation.Template.CallAfterApproval do
           "from" => "ask",
           "to" => "call_service",
           "on" => "approved",
-          "label" => gettext("Approved"),
-          "tone" => "ok"
+          "label" => gettext("Approved")
         }
       ]
     }

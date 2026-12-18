@@ -18,13 +18,15 @@ defmodule MishkaAutomation.Builder.PipeSetup do
       `defaults`, `MishkaAutomation.Builder.Typed.languages?/1`);
     * an extension's kind with `settings/0`: its guarded_struct's fields, handed to its `apply/3`
       as `params["settings"]`;
-    * Condition: the "When" line, which is its own form (`MishkaAutomation.Builder.PipeRule`).
+    * Condition: the "When" line, which is its own form (`MishkaAutomation.Builder.PipeRule`);
+    * every line forwards: its colour (`colour`, one of the palette, `MishkaAutomation.PipeColour`)
+      or a colour of its own (`custom_colour`, `#rrggbb`), the same change as the line menu's dots.
 
   Saved as it is typed: each change is one undo step of the editor
   (`MishkaAutomationWeb.Builder.Document.convert/5`), "Made it the failure path" in History. A
   kind that refuses says its sentence under the field. The form is opened with `defaults`
   naming the session (`token`, `actor`, `workflow_id`), the pipe (`subject`), its values (`kind`,
-  `on`, `max_visits`, `at_cap`, `script`, `language`, `name`) and the choices (`kinds`,
+  `on`, `max_visits`, `at_cap`, `script`, `language`, `name`, `tone`) and the choices (`kinds`,
   `languages`, `outcomes` by kind,
   `settings_modules` by kind).
   """
@@ -32,7 +34,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{PipeSetup, Typed}
-  alias MishkaAutomation.{PipeKind, Plugins, ScriptLanguages}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, ScriptLanguages}
   alias MishkaAutomation.PipeKind.ScriptLoop
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.FormState
@@ -60,6 +62,35 @@ defmodule MishkaAutomation.Builder.PipeSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A run takes it") end
+          end
+        end
+
+        field :colour, :select do
+          options &PipeSetup.colours/1
+          visible &PipeSetup.colourable?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Colour") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The line's colour, one of the row or a colour of its own. Its kind still says what it means."
+              )
+            end
+          end
+        end
+
+        field :custom_colour, :text do
+          visible &PipeSetup.colourable?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Colour of its own") end
+            placeholder fn -> "#rrggbb" end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Any colour, written as #rrggbb.")
+            end
           end
         end
 
@@ -198,7 +229,9 @@ defmodule MishkaAutomation.Builder.PipeSetup do
         :script,
         :language,
         :settings,
-        :name
+        :name,
+        :colour,
+        :custom_colour
       ]
 
       manual Typed.Kept
@@ -220,6 +253,32 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     attribute :language, :string, public?: true
     attribute :settings, :map, public?: true
     attribute :name, :string, public?: true
+    attribute :colour, :string, public?: true
+    attribute :custom_colour, :string, public?: true
+  end
+
+  @doc """
+  The colours the Colour field offers, `{name, tone}`: the palette's
+  (`MishkaAutomation.PipeColour.palette/0`), and the pipe's own `"#rrggbb"` colour when it has one.
+  """
+  @spec colours(map()) :: [{String.t(), String.t()}]
+  def colours(state) do
+    palette = Enum.map(PipeColour.palette(), fn {tone, name} -> {name, tone} end)
+    tone = (state.defaults || %{})[:tone]
+
+    case PipeColour.hex?(tone) do
+      true -> palette ++ [{tone, tone}]
+      false -> palette
+    end
+  end
+
+  @doc "Whether the picked kind may take a colour: a loop keeps its amber, a meet its own."
+  @spec colourable?(map()) :: boolean()
+  def colourable?(state) do
+    case Plugins.fetch(:pipe_kinds, chosen(state)) do
+      {:ok, kind} -> not (PipeKind.back?(kind) or PipeKind.meets?(kind))
+      :error -> false
+    end
   end
 
   @doc "The kind picked in the form right now, else the pipe's."
@@ -278,6 +337,45 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(params, %{defaults: %{token: token, subject: id} = defaults} = state) do
     values = Map.get(params, "form", params)
+
+    case picked_colour(values, defaults) do
+      nil -> kind_changed(params, values, state)
+      tone -> recoloured(params, tone, token, id, defaults)
+    end
+  end
+
+  def changed(params, _state), do: params
+
+  # A colour picked in the row or typed as `#rrggbb` that is not the pipe's: a change of colour
+  # alone, one undo step (`MishkaAutomationWeb.Builder.Document.recolour/4`).
+  defp picked_colour(values, defaults) do
+    custom = String.trim(values["custom_colour"] || "")
+
+    cond do
+      custom != "" and String.downcase(custom) != defaults[:tone] ->
+        custom
+
+      values["colour"] not in [nil, ""] and values["colour"] != defaults[:tone] ->
+        values["colour"]
+
+      true ->
+        nil
+    end
+  end
+
+  defp recoloured(params, tone, token, id, defaults) do
+    with false <- Typed.locked?(token),
+         {:ok, %Graph{} = graph} <- document(token),
+         {:ops, ops, words} <- Document.recolour(graph, id, tone) do
+      made(graph, ops, words, token, defaults)
+      params
+    else
+      {:error, message} when is_binary(message) -> {params, %{custom_colour: [message]}}
+      _closed -> params
+    end
+  end
+
+  defp kind_changed(params, values, %{defaults: %{token: token, subject: id} = defaults} = state) do
     key = values["kind"] || defaults[:kind] || "always"
 
     with false <- Typed.locked?(token),
@@ -296,8 +394,6 @@ defmodule MishkaAutomation.Builder.PipeSetup do
       _closed -> params
     end
   end
-
-  def changed(params, _state), do: params
 
   defp document(token) do
     case DocumentSession.fetch(token) do
