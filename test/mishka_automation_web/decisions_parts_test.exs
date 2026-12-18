@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
   import MishkaCmsCore.Test.Text
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomationWeb.Decisions.Parts
+
   test "an answer by someone not named starts its sentence in capitals" do
     card = %{
       answer_kind: :approved,
@@ -30,5 +32,71 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
       )
 
     assert unmarked(html) =~ "A master approved it just now"
+  end
+
+  describe "the states of a card" do
+    test "every state has its own tone, its own icon and its label" do
+      entries = [
+        Parts.waiting_entry(),
+        Parts.answer_entry(:approved),
+        Parts.answer_entry(:answered),
+        Parts.answer_entry(:changes),
+        Parts.answer_entry(:rejected),
+        Parts.expired_entry()
+      ]
+
+      assert Enum.all?(entries, &(&1.label != "" and is_binary(&1.icon) and is_atom(&1.tone)))
+
+      assert Enum.map(entries, & &1.tone) == [:warn, :ok, :ok, :info, :bad, :mute]
+      assert Parts.answer_entry(nil) == Parts.expired_entry()
+      assert Parts.answer_entry(:approved).icon == Parts.answer_entry(:answered).icon
+    end
+
+    test "a state's square, its pill and its box read the same tone" do
+      for kind <- [:approved, :changes, :rejected] do
+        entry = Parts.answer_entry(kind)
+
+        pill = render_component(&Parts.tag/1, entry: entry)
+        assert pill =~ entry.bg and pill =~ entry.fg
+
+        square = render_component(&Parts.state_square/1, entry: Parts.settled_tone(kind))
+        assert square =~ "data-tone=\"#{entry.tone}\""
+        assert square =~ Parts.settled_tone(kind).soft
+        assert square =~ "place-items-center"
+      end
+    end
+
+    test "an icon is centred in its square at every size, not set by the animation class" do
+      for size <- [:sm, :md, :lg], lively <- [true, false] do
+        html =
+          render_component(&Parts.state_square/1,
+            entry: Parts.answer_entry(:approved),
+            size: size,
+            lively: lively
+          )
+
+        assert html =~ "grid flex-none place-items-center"
+        refute html =~ ~r/class="[^"]*mk-tick[^"]*"[^>]*data-testid/
+      end
+    end
+
+    test "the box of an answer takes the tone of that answer" do
+      for {kind, tone} <- [approved: "ok", changes: "info", rejected: "bad"] do
+        html =
+          render_component(&Parts.result_box/1,
+            card: %{
+              answer_kind: kind,
+              answered_by_id: "master",
+              answered_by: %{name: "A master"},
+              answered_at: DateTime.utc_now(),
+              answer: nil,
+              decision: nil
+            },
+            me: "someone-else"
+          )
+
+        assert html =~ "data-tone=\"#{tone}\""
+      end
+    end
   end
 end

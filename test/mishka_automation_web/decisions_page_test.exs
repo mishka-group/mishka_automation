@@ -1266,6 +1266,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(
                view,
+               "[data-testid=card-settled-pane] [data-testid=card-settled-icon][data-tone=ok]"
+             )
+
+      assert has_element?(view, "#row-#{first_id} [data-testid=card-settled-icon][data-tone=ok]")
+
+      assert has_element?(
+               view,
                "#row-#{first_id}[data-settled=approved] [data-testid=card-settled]",
                "Approved"
              )
@@ -1318,6 +1325,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "#row-#{first_id}[data-settled=rejected]", "Rejected")
       assert has_element?(view, "#card-#{first_id}.bg-\\[\\#fbeef1\\]")
       assert has_element?(view, "[data-testid=card-settled-words]", "Rejected.")
+
+      assert has_element?(
+               view,
+               "[data-testid=card-settled-pane] [data-testid=card-settled-icon][data-tone=bad]"
+             )
+
+      assert has_element?(view, "#row-#{first_id} [data-testid=card-settled-icon][data-tone=bad]")
 
       settle(view)
       assert_patch_kind(view, address("waiting", second_id), :replace)

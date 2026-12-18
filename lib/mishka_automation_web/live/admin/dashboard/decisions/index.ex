@@ -1211,9 +1211,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
 
-  defp lately_entry(%{state: :expired}),
-    do: Map.merge(MishkaAutomationWeb.Design.tone(:mute), %{label: gettext("Expired")})
-
+  defp lately_entry(%{state: :expired}), do: Parts.expired_entry()
   defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
 
   defp via(%{state: :expired}), do: gettext("nobody answered")
@@ -1238,19 +1236,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp drawer_title({_kind, card}), do: card.title
   defp drawer_title(_none), do: ""
 
-  defp drawer_icon({:look, _card}), do: "doc"
-  defp drawer_icon({:card, %{state: :expired}}), do: "clock"
-  defp drawer_icon(_drawer), do: "checkc"
+  defp drawer_icon({:card, card}), do: Parts.state_entry(card).icon
+  defp drawer_icon(_look), do: "doc"
 
-  defp drawer_tone({:card, %{state: :expired}}), do: :mute
-  defp drawer_tone({:card, %{answer_kind: kind}}) when kind in [:approved, :answered], do: :ok
-  defp drawer_tone({:card, %{answer_kind: :rejected}}), do: :danger
-  defp drawer_tone({:card, %{answer_kind: :changes}}), do: :info
-  defp drawer_tone({:card, _card}), do: :mute
-  defp drawer_tone(_drawer), do: :info
+  defp drawer_tone({:card, card}), do: drawer_tone_name(Parts.state_entry(card).tone)
+  defp drawer_tone(_look), do: :info
+
+  defp drawer_tone_name(:bad), do: :danger
+  defp drawer_tone_name(tone), do: tone
 
   defp drawer_chips({:card, card} = drawer),
-    do: [{drawer_tone(drawer), Parts.answer_entry(card.answer_kind).label}]
+    do: [{drawer_tone(drawer), Parts.state_entry(card).label}]
 
   defp drawer_chips(_drawer), do: []
 
@@ -1484,14 +1480,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # The card's side while its answer shows: the answer in the design's tone with its words, and
   # what comes next. The page opens the next card when `{:settle, id}` comes.
   defp settled_card(assigns) do
-    kind = assigns.settled.kind
-    entry = Parts.answer_entry(kind)
+    tone = Parts.settled_tone(assigns.settled.kind)
 
     assigns =
       assign(assigns,
-        tone: Parts.settled_tone(kind),
-        label: entry.label,
-        words: assigns.settled.words || entry.label <> "."
+        tone: tone,
+        words: assigns.settled.words || tone.label <> "."
       )
 
     ~H"""
@@ -1508,19 +1502,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-card={@id}
       data-kind={@settled.kind}
     >
-      <span class={[
-        "mk-tick flex h-12 w-12 flex-none items-center justify-center rounded-2xl",
-        @tone.soft,
-        @tone.fg
-      ]}>
-        <Components.glyph name="check" size={24} stroke="2.4" />
-      </span>
+      <Parts.state_square entry={@tone} size={:lg} lively testid="card-settled-icon" />
       <div class="min-w-0">
         <div
           class={["text-[19px] font-semibold", @tone.fg, Components.space_font()]}
           data-testid="card-settled-title"
         >
-          {@label}
+          {@tone.label}
         </div>
         <div class="mt-0.5 text-[12.5px] font-medium text-[#3a382f]" data-testid="card-settled-words">
           {@words}
@@ -1574,16 +1562,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-testid="phone-expired"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-5 py-4">
-        <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
-          <Components.glyph name="clock" size={18} />
-        </span>
+        <Parts.state_square entry={Parts.expired_entry()} />
         <div class="min-w-0 flex-[1_1_200px]">
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
-        <Parts.tag entry={Parts.answer_entry(nil)} />
+        <Parts.tag entry={Parts.expired_entry()} />
       </div>
       <div class="px-5 py-4">
         <.drawer_body drawer={{:card, @card}} me="" />
@@ -1729,6 +1715,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       assign(assigns,
         d: d,
         open: card.state == :open,
+        state: Parts.state_entry(card),
         question: d["kind"] == "question",
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
@@ -1743,9 +1730,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-testid="chosen-card"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-[22px] py-5">
-        <span class="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#fbf0e3] text-[#8a5a00]">
-          <Components.glyph name="user" size={20} />
-        </span>
+        <Parts.state_square entry={@state} />
         <div class="min-w-0 flex-[1_1_260px]">
           <h2
             class={["m-0 text-[19px] font-semibold text-[#17161a]", Components.space_font()]}
@@ -1807,10 +1792,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         />
         <span
           :if={@open}
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+          class={[
+            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
+            @state.bg,
+            @state.fg
+          ]}
           data-testid="chosen-status"
         >
-          <span class="mk-pulse-a h-1.5 w-1.5 rounded-full bg-[#e0a23a]"></span>
+          <span class={["mk-pulse-a h-1.5 w-1.5 rounded-full", @state.dot]}></span>
           <Parts.time_left
             :if={@card.until}
             id={"chosen-left-" <> @card.id}
