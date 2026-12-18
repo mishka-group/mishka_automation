@@ -170,7 +170,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :why,
             :calls_a_minute_each,
             :calls_a_minute,
+            :apps,
+            :tool_groups,
             :tools,
+            :excludes,
+            :master_tools,
             :reads_only,
             :list_mode,
             :people
@@ -242,13 +246,76 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
           end
         end
 
-        field :tools, MishkaAutomationWeb.Templates.ToolsPick do
-          required true
+        field :apps, MishkaAutomationWeb.Templates.SectionsPick do
+          visible &McpWindow.sections?/1
 
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Whole extensions") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Every tool of the extension, and a tool it adds later too."
+              )
+            end
+          end
+        end
+
+        field :tool_groups, MishkaAutomationWeb.Templates.SectionsPick do
+          visible &McpWindow.sections?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Whole groups") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Every tool of the group, whichever extension adds it."
+              )
+            end
+          end
+        end
+
+        field :tools, MishkaAutomationWeb.Templates.ToolsPick do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Tools") end
             description &McpWindow.tools_text/1
+          end
+        end
+
+        field :excludes, MishkaAutomationWeb.Templates.ToolsPick do
+          visible &McpWindow.leaves_out?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Leave out") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A tool or a pattern such as runtime:* that the MCP never holds, even from a whole extension."
+              )
+            end
+          end
+        end
+
+        field :master_tools, :toggle do
+          default false
+          visible &McpWindow.master_tools?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Include master-only tools") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Off, a whole extension or group never brings in a tool only a master may call."
+              )
+            end
           end
         end
 
@@ -421,6 +488,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :name,
             :summary,
             :tools,
+            :apps,
+            :tool_groups,
+            :excludes,
+            :master_tools,
+            :list_mode,
             :reads_only,
             :access,
             :calls_a_minute,
@@ -485,6 +557,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
               :name,
               :summary,
               :tools,
+              :apps,
+              :tool_groups,
+              :excludes,
+              :master_tools,
+              :list_mode,
               :reads_only,
               :access,
               :rules,

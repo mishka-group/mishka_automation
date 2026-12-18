@@ -69,7 +69,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   ## Test ids
 
   `tools-pick`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
-  `tools-pick-row` (with `data-tool` and `aria-checked`), `tools-pick-back`, `tools-pick-next`,
+  `tools-pick-row` (with `data-tool`, `aria-checked` and `data-in-section`: a whole extension or
+  group the form picked already holds it, so its row is greyed), `tools-pick-back`, `tools-pick-next`,
   `tools-pick-page`, `tools-pick-count`, `tools-pick-picked` (each `tools-pick-drop`),
   `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`, `tools-pick-open-held`,
   `tools-pick-taken-off`, `tools-pick-values`, and on a
@@ -83,22 +84,26 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.Hub.{Catalog, Open, Rule, Rules}
+  alias MishkaAutomation.Hub.{Catalog, Group, Open, Rule, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Pickers}
   alias MishkaAutomationWeb.Library.Page
+  alias MishkaAutomationWeb.Templates.SectionsPick
+  alias Phoenix.HTML.Form, as: HtmlForm
   alias Phoenix.LiveView.JS
 
   @page 10
 
   ## The field type
 
-  @doc "Draws the picker for the form's `tools` field: the live component of this module."
+  @doc "Draws the picker for the form's `tools` or `excludes` field: the live component of this module."
   @impl MishkaGervaz.Form.Behaviours.FieldType
-  def render(assigns, _config) do
+  def render(assigns, config) do
     assigns =
       assigns
+      |> assign(:field, field_of(config))
+      |> assign(:in_sections, in_sections(assigns.state))
       |> assign(:site_id, Pickers.site_id(assigns.state) || every_site(assigns.state))
       |> assign(:open?, MishkaAutomationWeb.FormState.value(assigns.state, :access, "") == "open")
       |> assign(:rules?, rules_form?(assigns.state))
@@ -109,8 +114,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     ~H"""
     <.live_component
       module={__MODULE__}
-      id={@form_id <> "-tools-pick"}
+      id={@form_id <> ((@field == :excludes && "-excludes-pick") || "-tools-pick")}
       form_id={@form_id}
+      field={@field}
+      in_sections={@in_sections}
       name={@name}
       site_id={@site_id}
       open?={@open?}
@@ -119,6 +126,44 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       viewer={@viewer}
     />
     """
+  end
+
+  defp field_of(%{name: :excludes}), do: :excludes
+  defp field_of(_tools), do: :tools
+
+  # The tools the form's whole extensions and groups already hold (`MishkaAutomation.Hub.Group`
+  # of `holds: :sections`, the catalogue in memory): their rows are greyed, as picking them adds
+  # nothing.
+  defp in_sections(%{form: %Phoenix.HTML.Form{} = form}) do
+    tools = Catalog.tools()
+
+    sections = %{
+      key: "form",
+      label: "form",
+      holds: :sections,
+      apps: form |> HtmlForm.input_value(:apps) |> section_apps(tools),
+      tool_groups: form |> HtmlForm.input_value(:tool_groups) |> picks(),
+      excludes: form |> HtmlForm.input_value(:excludes) |> picks(),
+      master_tools: HtmlForm.input_value(form, :master_tools) in [true, "true"]
+    }
+
+    with %{apps: apps, tool_groups: groups} when apps != [] or groups != [] <- sections,
+         {:ok, group} <- Group.builder(sections) do
+      for tool <- Catalog.held(tools, group), into: MapSet.new(), do: tool.name
+    else
+      _no_sections -> MapSet.new()
+    end
+  end
+
+  defp in_sections(_state), do: MapSet.new()
+
+  defp section_apps(value, tools) do
+    picked = value |> SectionsPick.picks() |> MapSet.new()
+
+    tools
+    |> Enum.map(& &1.app)
+    |> Enum.uniq()
+    |> Enum.filter(&(is_atom(&1) and MapSet.member?(picked, to_string(&1))))
   end
 
   # A rules form (`MishkaAutomation.Hub.RuleForm`) says so in its defaults (`rules: true`).
@@ -188,6 +233,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked, :viewer]))
+      |> assign(:field, Map.get(assigns, :field, :tools))
+      |> assign(:in_sections, Map.get(assigns, :in_sections, MapSet.new()))
       |> assign(:open?, Map.get(assigns, :open?, false))
       |> assign(:rules?, Map.get(assigns, :rules?, false))
       |> offered(assigns.site_id)
@@ -228,6 +275,17 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> Catalog.library()
       |> Catalog.seen_by(viewer)
       |> kept_out(site_id)
+      |> offer(socket, key)
+
+  # Leave out lists the hub's own tools only, in memory: an outside server's tools join an MCP by
+  # name alone, so there is nothing of them to leave out.
+  defp read(%{assigns: %{field: :excludes, viewer: viewer}} = socket, site_id, key),
+    do:
+      nil
+      |> Catalog.library()
+      |> Catalog.on_site(site_id)
+      |> Catalog.seen_by(viewer)
+      |> then(&{&1, []})
       |> offer(socket, key)
 
   defp read(%{assigns: %{viewer: viewer}} = socket, site_id, key),
@@ -331,7 +389,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp elem_or(_parsed, default), do: default
 
   defp put_picks(socket, picked) do
-    _sent = MishkaGervaz.Form.Web.Live.put_values(socket.assigns.form_id, %{tools: picked})
+    _sent =
+      MishkaGervaz.Form.Web.Live.put_values(socket.assigns.form_id, %{
+        socket.assigns.field => picked
+      })
+
     assign(socket, :picked, picked)
   end
 
@@ -413,7 +475,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:sources, sources(offer))
       |> assign(:listed, length(offer))
       |> assign(:summaries, Map.new(assigns.offer, &{&1.name, &1}))
-      |> assign(:pattern, pattern_of(assigns.rules?, assigns.q, length(found)))
+      |> assign(
+        :pattern,
+        pattern_of(assigns.rules? or assigns.field == :excludes, assigns.q, length(found))
+      )
       |> assign(:held_lines, held_lines(assigns.held, assigns.q))
       |> assign(:open_held_lines, open_held_lines(assigns.open_held, assigns.q))
       |> assign(:searching_id, assigns.id <> "-searching")
@@ -572,10 +637,18 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
           phx-click="tools_toggle"
           phx-value-tool={tool.name}
           phx-target={@myself}
-          class="mk-row flex w-full cursor-pointer items-start gap-3 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-2.5 text-left"
-          title={tool.summary}
+          class={[
+            "mk-row flex w-full cursor-pointer items-start gap-3 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-2.5 text-left",
+            @field == :tools && MapSet.member?(@in_sections, tool.name) && "opacity-55"
+          ]}
+          title={
+            (@field == :tools && MapSet.member?(@in_sections, tool.name) &&
+               gettext("A whole extension or group picked above already holds it.")) ||
+              tool.summary
+          }
           data-testid="tools-pick-row"
           data-tool={tool.name}
+          data-in-section={to_string(@field == :tools and MapSet.member?(@in_sections, tool.name))}
         >
           <span class={[
             "mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[5px] border",
@@ -784,11 +857,13 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     |> Enum.sort()
   end
 
-  defp chip_class(true),
+  @doc "The class of a chip of a picker, pressed (`true`) or not: the source chips here and the sections' (`MishkaAutomationWeb.Templates.SectionsPick`)."
+  @spec chip_class(boolean()) :: String.t()
+  def chip_class(true),
     do:
       "mk-b2 inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#c9c6f5] bg-[#f2f1fc] px-2 py-1 text-[11.5px] font-bold text-[#4f4bcc]"
 
-  defp chip_class(false),
+  def chip_class(false),
     do:
       "mk-b2 inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[#ecebe6] bg-white px-2 py-1 text-[11.5px] font-bold text-[#3a382f]"
 end

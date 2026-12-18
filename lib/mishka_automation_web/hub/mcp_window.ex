@@ -72,10 +72,9 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     count = state |> picked() |> length()
 
     gettext(
-      ".input {$count :number}\n.match $count\none {{Up to {$most} tools, an extension's and an outside server's alike. An agent sees up to {$at_once} at once and finds the rest by search. 1 picked.}}\n* {{Up to {$most} tools, an extension's and an outside server's alike. An agent sees up to {$at_once} at once and finds the rest by search. {$count} picked.}}",
+      ".input {$count :number}\n.match $count\none {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions and groups above. 1 picked.}}\n* {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions and groups above. {$count} picked.}}",
       count: count,
-      most: HubMcp.most_tools(),
-      at_once: HubMcp.listed_at_once()
+      most: HubMcp.most_tools()
     )
   end
 
@@ -228,6 +227,40 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   @doc ~s(Whether the form's "Who may use it" is Anyone: the why and the limits show, the people do not.)
   @spec open?(map()) :: boolean()
   def open?(state), do: FormState.value(state, :access, "staff") == "open"
+
+  @doc """
+  Whether the form offers whole extensions, whole groups and Leave out: not on an MCP open to
+  anyone, which holds tools by name only (`MishkaAutomation.Resources.Validations.HubMcpOpen`).
+  """
+  @spec sections?(map()) :: boolean()
+  def sections?(state), do: not open?(state)
+
+  @doc """
+  Whether the form offers Leave out: once it holds a whole extension or group (or already leaves
+  something out), as a tool picked by name is left out by unticking it.
+  """
+  @spec leaves_out?(map()) :: boolean()
+  def leaves_out?(state),
+    do:
+      sections?(state) and Enum.any?([:apps, :tool_groups, :excludes], &(listed(state, &1) != []))
+
+  defp listed(%{form: %Phoenix.HTML.Form{} = form}, field),
+    do:
+      form
+      |> Phoenix.HTML.Form.input_value(field)
+      |> MishkaAutomationWeb.Templates.SectionsPick.picks()
+
+  defp listed(_state, _field), do: []
+
+  @doc """
+  Whether the form offers "Include master-only tools": to a master only, on All sites or in one
+  site they picked (`MishkaCmsCore.Accounts.AdminSite.master?/1`), as only a master may set it
+  (`MishkaAutomation.Resources.Validations.HubMcpTools`); never on an open MCP.
+  """
+  @spec master_tools?(map()) :: boolean()
+  def master_tools?(state),
+    do:
+      MishkaCmsCore.Accounts.AdminSite.master?(Map.get(state, :current_user)) and sections?(state)
 
   @doc "What the two limits of an open MCP say under them: the most the master lets them be."
   @spec limits_text(map()) :: String.t()
