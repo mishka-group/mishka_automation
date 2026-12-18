@@ -158,4 +158,43 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
     assert keys.(:member) == []
     assert keys.(:other_staff) == []
   end
+
+  describe "a list" do
+    defp list(ctx, mcp, user, tenant \\ nil) do
+      MishkaAutomation.HubMcpPerson
+      |> Ash.Changeset.for_create(:add, %{mcp_id: mcp.id, user_id: user.id},
+        actor: ctx.people.admin,
+        tenant: tenant || ctx.site.id
+      )
+      |> Ash.create()
+    end
+
+    defp mcp(ctx, key), do: Enum.find(ctx.mcps, &(&1.key == key))
+
+    test "takes a person of the site on an MCP of listed people", ctx do
+      assert {:ok, _row} = list(ctx, mcp(ctx, "people"), ctx.people.member)
+    end
+
+    test "is refused on an MCP of staff, of everyone or open to anyone", ctx do
+      for key <- ~w(staff everyone open) do
+        assert {:error, error} = list(ctx, mcp(ctx, key), ctx.people.member)
+        assert Exception.message(error) =~ "Only an MCP of the people you list takes a list", key
+      end
+    end
+
+    test "is refused for another site's MCP, another site's person and a master", ctx do
+      other = create_site!()
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+      admin = create_user_with_permissions!([@manage], site_id: other.id)
+      theirs = mcp!(admin, other.id, "theirs", :people)
+
+      assert {:error, error} = list(ctx, theirs, ctx.people.member)
+      assert Exception.message(error) =~ "This site has no such MCP"
+
+      for who <- [:other_staff, :master] do
+        assert {:error, error} = list(ctx, mcp(ctx, "people"), ctx.people[who])
+        assert Exception.message(error) =~ "Pick a person of this site", "#{who}"
+      end
+    end
+  end
 end
