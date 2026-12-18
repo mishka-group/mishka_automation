@@ -125,6 +125,12 @@ development run PostgreSQL 18.
   at the door, before any Ash action, and count by address, MCP, site and node, where
   `ash_rate_limiter` limits one action per actor. A refused open call counts two against its
   address (`OpenLimits.refused/2`), so probing for tools runs out twice as fast.
+- **A key's bad sign-ins are counted at the door too** (2026-12-18, ADR 0034): `Hub.Auth` counts
+  only failures, ten a minute by address, and lets a good key through from a slowed address. It
+  also counts what never reaches an Ash action (no header, a malformed one, an unknown shape, the
+  OAuth JWT way). `ash_rate_limiter` hits on every run before the action, so at ten a minute it
+  would stop every agent, and it would lock a good key out behind a shared address. The keys
+  themselves are AshAuthentication's `api_key` strategy on `HubClient`; never mount its `ApiKey.Plug`.
 
 ## Still to check before we write our own
 
