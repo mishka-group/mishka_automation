@@ -6,8 +6,12 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
   @moduledoc """
   What opening an MCP to anyone (`MishkaAutomation.HubMcp`, `access` becoming `:open`, #188 stage
   7) does in the same transaction: every live key and agent sign-in of its address is revoked with
-  the reason (an open MCP takes none), and the opening is one line of the activity log with who
-  and why (`MishkaAutomation.ToolChange`, kind `:mcp_opened`, `MishkaAutomation.Activity.ToolChanges`).
+  the reason (an open MCP takes none), the opening is one line of the activity log with who
+  and why (`MishkaAutomation.ToolChange`, kind `:mcp_opened`, `MishkaAutomation.Activity.ToolChanges`),
+  and every master but the one who opened it gets one message in the bell
+  (`automation:hub:open_made`, a switch of `MishkaAutomation.Hooks.NoticeSettings`, through the
+  core's `MishkaCmsCore.Notify`) naming the site, the MCP and the why, linking the MCP: since a
+  site admin opens one with no master's word first (ADR 0032), the masters are told after.
   An MCP that was already open, or is not open, passes untouched.
 
   ## Telemetry
@@ -25,6 +29,8 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
   require Ash.Query
 
   alias MishkaAutomation.{HubClient, ToolChange}
+  alias MishkaCmsCore.Notify
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @event [:mishka_cms, :automation_hub, :open, :opened]
 
@@ -52,7 +58,8 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
     reason = plain("default", gettext_noop("Its MCP was opened to anyone: {$why}"), why: why)
 
     with %Ash.BulkResult{status: :success, records: records} <- revoked(mcp, reason),
-         {:ok, _line} <- line(mcp, why, context) do
+         {:ok, _line} <- line(mcp, why, context),
+         {:ok, _told} <- told(mcp, why, context.actor) do
       :telemetry.execute(@event, %{revoked: length(records || [])}, %{
         site_id: mcp.site_id,
         mcp_id: mcp.id,
@@ -76,6 +83,40 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
       return_records?: true,
       return_errors?: true
     )
+  end
+
+  # Every master in the bell, the one who opened it left out.
+  defp told(mcp, why, actor) do
+    Notify.deliver(
+      %{
+        type: "automation:hub:open_made",
+        title: gettext_noop("An MCP anyone can call was made"),
+        body:
+          plain(
+            "default",
+            gettext_noop("{$site} made an MCP anyone can call: {$name}. Why: {$why}"),
+            site: site_name(mcp.site_id),
+            name: mcp.name,
+            why: why || ""
+          ),
+        icon: "hero-globe-alt",
+        severity: :warn,
+        link: MishkaAutomationWeb.Routes.hub_mcp_path(mcp.key, site: mcp.site_id),
+        source: "mishka_automation",
+        metadata: %{"hub_mcp_id" => mcp.id, "site_id" => mcp.site_id}
+      },
+      masters: true,
+      site_id: mcp.site_id,
+      actor: actor,
+      except: List.wrap(actor && actor.id)
+    )
+  end
+
+  defp site_name(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} when is_binary(name) -> name
+      _unknown -> site_id
+    end
   end
 
   defp line(mcp, why, context) do

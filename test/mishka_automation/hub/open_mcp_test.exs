@@ -91,6 +91,13 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
   defp nobody(ctx), do: anyone(ctx.site.id, "board")
 
+  defp open_made(user, mcp),
+    do:
+      MishkaCmsCore.Notify.Notification
+      |> Ash.Query.filter(user_id == ^user.id and type == "automation:hub:open_made")
+      |> Ash.read!(authorize?: false)
+      |> Enum.filter(&(&1.metadata["hub_mcp_id"] == mcp.id))
+
   describe "the catalogue" do
     test "drops each tool opened that may not be, saying why" do
       handler = attach_dropped()
@@ -526,6 +533,52 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                ToolChange
                |> Ash.Query.filter(tool == "mcp:desk")
                |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "opening one tells every master but the one who did it, once; an Edit tells nobody",
+         ctx do
+      other_master = create_user_with_permissions!(["*"], [])
+
+      mcp =
+        hub_mcp!(
+          key: "docs",
+          name: "Docs",
+          access: :open,
+          tools: @open,
+          why: "So agents read our docs",
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      for master <- [ctx.master, other_master] do
+        assert [told] = open_made(master, mcp)
+        assert told.link =~ "/automation/hub/mcps/docs"
+        assert told.body =~ "Docs" and told.body =~ "So agents read our docs"
+      end
+
+      assert open_made(ctx.admin, mcp) == []
+
+      mcp
+      |> Ash.Changeset.for_update(:edit, %{name: "Our docs"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      assert length(open_made(ctx.master, mcp)) == 1
+
+      mine =
+        hub_mcp!(
+          key: "mine",
+          access: :open,
+          tools: @open,
+          why: "Mine",
+          actor: ctx.master,
+          tenant: ctx.site.id
+        )
+
+      assert open_made(ctx.master, mine) == []
+      assert [_told] = open_made(other_master, mine)
     end
 
     test "takes no key", ctx do
