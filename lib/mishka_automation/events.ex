@@ -68,6 +68,7 @@ defmodule MishkaAutomation.Events do
   | `hub_sections/0` | `"hub:sections"` | the hub's pages (stages 11 and 12, #181, #182) |
   | `hub_connect/0` | `"hub:connect"` | `MishkaAutomation.Hub.Connect`: the agents the Connect lines are written for (#188) |
   | `hub_open_gate/0` | `"hub:open_gate"` | `MishkaAutomation.Resources.Validations.HubMcpOpen`: whether a site may save an MCP open to anyone (ADR 0032) |
+  | `hub_person_actions/0` | `"hub:person_actions"` | `MishkaAutomationWeb.Hub.PersonAccess`: the buttons of "MCPs they may use" on a person's Agent access (ADR 0033) |
 
   ## Page keys
 
@@ -306,6 +307,17 @@ defmodule MishkaAutomation.Events do
   """
   @spec hub_open_gate() :: String.t()
   def hub_open_gate, do: "hub:open_gate"
+
+  @doc """
+  The buttons of "MCPs they may use" on a person's Agent access: `"hub:person_actions"`. A plugin
+  gets `%{actions: [...], person:, site_id:, actor:}`, the buttons the reader may press, in
+  order, and answers the list it wants: one dropped is hidden, one added is drawn. Each is a map
+  of `key`, `label` and `icon`, and for one a plugin adds either `navigate` (an address) or
+  `run: {module, function}`, called as `module.function(socket, person)` on the person page and
+  answering the socket (`MishkaAutomationWeb.Hub.PersonAccess.actions/2`).
+  """
+  @spec hub_person_actions() :: String.t()
+  def hub_person_actions, do: "hub:person_actions"
 
   @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
   @spec hub_mcp_page() :: String.t()

@@ -60,3 +60,37 @@ defmodule MishkaAutomation.Test.Hooks.PersonTabs do
 
   def call(data), do: {:reply, data}
 end
+
+defmodule MishkaAutomation.Test.Hooks.HubPersonActions do
+  @moduledoc """
+  A `"hub:person_actions"` plugin: it hides New MCP for them, adds a link and a button of its
+  own to "MCPs they may use", and tells the test when its button runs and on whom.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:person_actions", initial: %{priority: 50}
+
+  @impl true
+  def call(%{actions: actions} = data) do
+    kept = Enum.reject(actions, &(&1.key == "new_mcp"))
+
+    mine = [
+      %{key: "audit", label: "Audit their keys", icon: "shield", run: {__MODULE__, :audit}},
+      %{
+        key: "guide",
+        label: "Read the guide",
+        icon: "book",
+        navigate: "/admin/dashboard/automation/hub"
+      }
+    ]
+
+    {:reply, %{data | actions: kept ++ mine}}
+  end
+
+  @doc "The button it adds: tells the test, and leaves the page as it is."
+  @spec audit(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def audit(socket, person) do
+    with pid when is_pid(pid) <- :persistent_term.get({__MODULE__, :test}, nil),
+         do: send(pid, {:person_action, "audit", person.id})
+
+    socket
+  end
+end

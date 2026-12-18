@@ -503,4 +503,46 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       assert site_id == ctx.site.id
     end
   end
+
+  describe "the buttons" do
+    test "a plugin on hub:person_actions hides one, adds its own, and runs it for a shown person",
+         ctx do
+      hook = MishkaAutomation.Test.Hooks.HubPersonActions
+      :persistent_term.put({hook, :test}, self())
+      on_exit(fn -> :persistent_term.erase({hook, :test}) end)
+      :ok = MishkaAutomation.Test.Case.plug_in("hub:person_actions", hook)
+
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+
+      refute has_element?(view, "[data-testid=person-mcp-new-mcp]")
+      assert has_element?(view, "[data-testid=person-mcp-add]")
+      assert has_element?(view, "[data-testid=person-mcp-action][data-key=guide][href$='/hub']")
+
+      view |> element("[data-testid=person-mcp-action][data-key=audit]") |> render_click()
+      staff_id = ctx.staff.id
+      assert_receive {:person_action, "audit", ^staff_id}
+
+      render_click(view, "part_" <> @tab, %{"do" => "action", "key" => "new_mcp"})
+      refute has_element?(view, "#hub-mcp-window")
+    end
+
+    test "on a phone the buttons fold into one Manage access menu", ctx do
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+
+      assert view |> element("[data-testid=person-mcp-buttons]") |> render() =~
+               "max-[640px]:hidden"
+
+      assert has_element?(
+               view,
+               "[data-testid=person-mcp-menu] [data-testid=record-more]",
+               "Manage access"
+             )
+
+      for key <- ~w(new_key new_mcp add_to_mcp),
+          do: assert(has_element?(view, "[data-testid=person-mcp-menu-item][data-key=#{key}]"))
+
+      view |> element("[data-testid=person-mcp-menu-item][data-key=add_to_mcp]") |> render_click()
+      assert has_element?(view, "#person-mcp-window [data-testid=person-mcp-add-save]")
+    end
+  end
 end

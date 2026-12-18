@@ -27,6 +27,9 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       **New MCP for them** (`lists?/2`) opens the New MCP window
       (`MishkaAutomationWeb.Hub.McpWindow.for_person/1`) with "Only the people I list", read only,
       and its people starting with them.
+
+    The buttons are a plugin point, `"hub:person_actions"` (`actions/2`): a plugin hides one or
+    adds its own. On a phone they fold into one "Manage access" menu.
     * **Keys and agents**: the hub's Clients table (`MishkaAutomation.HubClient`'s
       `:hub_clients`) kept to the clients that act as them, each opening One client; one that
       still works has **Revoke**, which asks why first.
@@ -50,6 +53,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.Auth
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubSignIn}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -57,8 +61,9 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   alias MishkaAutomationWeb.Templates.PersonMcpRows
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.Toast
+  alias MishkaInstaller.Event.Hook
   alias Phoenix.LiveView.JS
 
   @mcps "person-agent-mcps-table"
@@ -89,6 +94,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       |> assign_new(:new_key, fn -> nil end)
       |> assign(:lists?, lists?(assigns.context.actor, assigns.record))
       |> assign(:keys?, keys?(assigns.context.actor, assigns.record))
+      |> buttons()
       |> built_in()
 
     {:ok, new_socket}
@@ -197,6 +203,68 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
 
   def keys?(reader, person), do: lists?(reader, person)
 
+  # The buttons, asked of the plugins once a person.
+  defp buttons(%{assigns: %{buttons_for: id}} = socket) when id == socket.assigns.record.id,
+    do: socket
+
+  defp buttons(%{assigns: %{context: %{actor: reader}, record: person}} = socket),
+    do: assign(socket, buttons: actions(reader, person), buttons_for: person.id)
+
+  @own ~w(new_key new_mcp add_to_mcp)
+
+  @doc """
+  The buttons of "MCPs they may use" `reader` may press on `person`'s page: New key (`keys?/2`),
+  New MCP for them and Add to an MCP (`lists?/2`), then what the plugins of
+  `"hub:person_actions"` answer (`MishkaAutomation.Events.hub_person_actions/0`): a list of maps
+  of `key`, `label`, `icon`, and for a plugin's own `navigate` or `run`. No query.
+  """
+  @spec actions(map() | nil, map()) :: [map()]
+  def actions(reader, person) do
+    keys? = keys?(reader, person)
+    lists? = lists?(reader, person)
+
+    own =
+      [
+        keys? && %{key: "new_key", label: gettext("New key"), icon: "key"},
+        lists? && %{key: "new_mcp", label: gettext("New MCP for them"), icon: "layers"},
+        lists? && %{key: "add_to_mcp", label: gettext("Add to an MCP"), icon: "plus"}
+      ]
+      |> Enum.filter(& &1)
+
+    data = %{actions: own, person: person, site_id: person.site_id, actor: reader}
+
+    case Hook.call(Events.hub_person_actions(), data) do
+      %{actions: actions} when is_list(actions) -> Enum.filter(actions, &drawable?/1)
+      _none -> own
+    end
+  end
+
+  defp drawable?(%{key: key, label: label}) when key in @own and is_binary(label), do: true
+
+  defp drawable?(%{key: key, label: label, navigate: to})
+       when is_binary(key) and is_binary(label) and is_binary(to), do: true
+
+  defp drawable?(%{key: key, label: label, run: {module, fun}})
+       when is_binary(key) and is_binary(label) and is_atom(module) and is_atom(fun), do: true
+
+  defp drawable?(_action), do: false
+
+  @doc """
+  Runs the plugin button `key` of `person`'s page for the page's reader
+  (`MishkaAutomationWeb.Hub.Actions.person_access/2`, `"do" => "action"`): the button is asked
+  for again, so only one the reader is shown runs.
+  """
+  @spec run(Phoenix.LiveView.Socket.t(), map(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def run(socket, person, key) do
+    socket.assigns.current_user
+    |> actions(person)
+    |> Enum.find(&(&1.key == key))
+    |> case do
+      %{run: {module, fun}} -> apply(module, fun, [socket, person])
+      _not_shown -> socket
+    end
+  end
+
   # The built-in MCPs, from the person's permissions: one read of them, once a person.
   defp built_in(%{assigns: %{built_in_for: id}} = socket) when id == socket.assigns.record.id,
     do: socket
@@ -273,6 +341,71 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
 
   defp part, do: @part
 
+  attr(:action, :map, required: true)
+  attr(:myself, :any, required: true)
+  attr(:item, :boolean, default: false)
+
+  defp button(%{action: %{navigate: to}} = assigns) do
+    assigns = assign(assigns, :to, to)
+
+    ~H"""
+    <.link
+      navigate={@to}
+      role={@item && "menuitem"}
+      class={
+        !@item &&
+          "inline-flex h-10 items-center gap-1.5 rounded-[11px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-bold text-[#3a382f] no-underline"
+      }
+      data-testid={test_id(@action, @item)}
+      data-key={@action.key}
+    >
+      {@action.label}
+    </.link>
+    """
+  end
+
+  defp button(%{item: true} = assigns) do
+    ~H"""
+    <button
+      type="button"
+      role="menuitem"
+      phx-click={press(@action, @myself)}
+      phx-target={own?(@action) && @myself}
+      data-testid={test_id(@action, true)}
+      data-key={@action.key}
+    >
+      {@action.label}
+    </button>
+    """
+  end
+
+  defp button(assigns) do
+    ~H"""
+    <Components.action_button
+      icon={@action[:icon]}
+      phx-click={press(@action, @myself)}
+      phx-target={own?(@action) && @myself}
+      data-testid={test_id(@action, false)}
+      data-key={@action.key}
+    >
+      {@action.label}
+    </Components.action_button>
+    """
+  end
+
+  defp own?(%{key: key}), do: key in @own
+
+  defp press(%{key: key}, _myself) when key in @own, do: key
+
+  defp press(%{key: key}, _myself),
+    do: JS.push("part_" <> @part, value: %{do: "action", key: key})
+
+  defp test_id(%{key: "new_key"}, false), do: "person-mcp-new-key"
+  defp test_id(%{key: "new_mcp"}, false), do: "person-mcp-new-mcp"
+  defp test_id(%{key: "add_to_mcp"}, false), do: "person-mcp-add"
+  defp test_id(_action, false), do: "person-mcp-action"
+  defp test_id(_action, true), do: "person-mcp-menu-item"
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -290,37 +423,16 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
             </p>
           </div>
           <div
-            :if={@lists? or @keys?}
-            class="flex flex-wrap gap-2"
+            :if={@buttons != []}
+            class="flex flex-wrap gap-2 max-[640px]:hidden"
             data-testid="person-mcp-buttons"
           >
-            <Components.action_button
-              :if={@keys?}
-              icon="key"
-              phx-click="new_key"
-              phx-target={@myself}
-              data-testid="person-mcp-new-key"
-            >
-              {gettext("New key")}
-            </Components.action_button>
-            <Components.action_button
-              :if={@lists?}
-              icon="layers"
-              phx-click="new_mcp"
-              phx-target={@myself}
-              data-testid="person-mcp-new-mcp"
-            >
-              {gettext("New MCP for them")}
-            </Components.action_button>
-            <Components.action_button
-              :if={@lists?}
-              icon="plus"
-              phx-click="add_to_mcp"
-              phx-target={@myself}
-              data-testid="person-mcp-add"
-            >
-              {gettext("Add to an MCP")}
-            </Components.action_button>
+            <.button :for={action <- @buttons} action={action} myself={@myself} />
+          </div>
+          <div :if={@buttons != []} class="hidden max-[640px]:block" data-testid="person-mcp-menu">
+            <RecordPage.more id="person-mcp-more" label={gettext("Manage access")}>
+              <.button :for={action <- @buttons} action={action} myself={@myself} item />
+            </RecordPage.more>
           </div>
         </div>
         <div

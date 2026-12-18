@@ -728,6 +728,13 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   def person_access(socket, %{"do" => "off", "id" => id}) when is_binary(id),
     do: person_off(socket, socket.assigns.current_user, id)
 
+  def person_access(%{assigns: %{found: %{person: %{id: _id} = person}}} = socket, %{
+        "do" => "action",
+        "key" => key
+      })
+      when is_binary(key),
+      do: MishkaAutomationWeb.Hub.PersonAccess.run(socket, person, key)
+
   def person_access(socket, _params), do: socket
 
   defp off_question(listed) do
