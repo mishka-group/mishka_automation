@@ -174,15 +174,41 @@ _Avoid_: join (a join waits for branches), merge, link
 **Pipe kind**:
 What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop,
 script_loop (a loop that goes round while a Lua expression says true), meet,
-or one an extension adds); its tone colours the drawn edge and its outcomes say which way out of
-a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind" first, each in its
-tone's colour) or in the Pipe tab.
+or one an extension adds); its tone is the line's default colour and its outcomes say which way
+out of a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind", each in its
+tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0032).
 _Avoid_: edge type, link type, line type, connector
+
+**Path**:
+A line out of a group that a run may take. The lines out of one group on one outcome of its last
+step are its paths: condition lines tried in order, the first that holds taken, then its
+Otherwise line. A run takes one path out of a group; several at once is a together group.
+_Avoid_: branch (a Branch is the engine's row of a together or for-each group), route, fork
+
+**Condition path**:
+A path with a condition (kind `condition`), numbered on its badge ("2. Rejected") when its group
+has more than one, the number being the order a run tries it in. Move earlier and Move later in
+the Pipe tab change the order.
+_Avoid_: if-line, rule line
+
+**Otherwise**:
+A group's one path with no condition (kind `always`): taken when none of the condition paths
+beside it holds, and always when there is none. Its badge reads "Otherwise" beside condition
+paths.
+_Avoid_: else, default path, fallback (a fallback is a step's)
+
+**Pipe colour**:
+The colour a person gives a line (`MishkaAutomation.PipeColour`, the `:pipe_colours` plugin kind):
+one of the palette (Grey, Green, Red, Blue, Purple, Teal, Pink) or a colour of its own as
+`#rrggbb`, stored as the pipe's `tone` only when it is not its kind's. Amber stays the loop's.
+_Avoid_: tone (that is the stored name), line type
 
 **Line menu**:
 The menu of one pipe on the canvas (`MishkaAutomation.Hooks.PipeMenu` and the builder's own
 items): it opens on a press on the line or its badge, a right press, Enter or Space on the
-focused line, a long press on a tablet, and by itself once a line is drawn by hand.
+focused line, a long press on a tablet, and by itself once a line is drawn by hand, the focus in
+"What is this path?" (its name with the quick picks Success, Reject and Otherwise, its colour
+dots and a colour of its own).
 _Avoid_: context menu (that is every part's right-press menu), edge menu
 
 **Script writer**:
