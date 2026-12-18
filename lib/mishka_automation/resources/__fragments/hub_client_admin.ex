@@ -204,7 +204,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           search_field :name
           mode :search
           restricted true
-          readonly &KeyWindow.group_fixed?/1
+          readonly &KeyWindow.site_fixed?/1
           required true
           show_on :create
 
@@ -239,6 +239,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           mode :search
           load_action :picker_read
           load &MishkaAutomationWeb.Pickers.key_people/2
+          readonly &KeyWindow.person_fixed?/1
           depends_on :site_id
           live_errors true
 
@@ -284,6 +285,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         end
 
         field :again, :hidden do
+          virtual true
+          show_on :create
+        end
+
+        field :fixed_person, :hidden do
           virtual true
           show_on :create
         end

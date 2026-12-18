@@ -12,10 +12,12 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
   use MishkaAutomation.Test.HubPageCase
 
   import MishkaAutomation.Test.Hub,
-    only: [hub_mcp!: 1, hub_mcp_person!: 3, close_to_site_users!: 1]
+    only: [hub_mcp!: 1, hub_mcp_person!: 3, close_to_site_users!: 1, open_to_site_users!: 2]
 
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.HubMcpPerson
+  require Ash.Query
+
+  alias MishkaAutomation.{HubClient, HubMcpPerson}
   alias MishkaCmsCore.Accounts.AdminSite
 
   @tab "automation.person.agent_access"
@@ -301,10 +303,12 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       project = create_project!(name: "Master's", actor: ctx.master, tenant: ctx.site.id)
       create_workflow!(project_id: project.id, actor: ctx.master, tenant: ctx.site.id)
 
-      for {conn, person} <- [{ctx.site_admin_conn, ctx.master}, {ctx.master_conn, ctx.master}] do
-        view = open_tab(conn, person)
-        refute has_element?(view, "[data-testid=person-mcp-buttons]")
-      end
+      view = open_tab(ctx.site_admin_conn, ctx.master)
+      refute has_element?(view, "[data-testid=person-mcp-buttons]")
+
+      own = open_tab(ctx.master_conn, ctx.master)
+      assert has_element?(own, "[data-testid=person-mcp-new-key]")
+      refute has_element?(own, "[data-testid=person-mcp-add]")
 
       hub_mcp_person!(ctx.mcps["shop"], ctx.staff, actor: ctx.site_admin)
 
@@ -353,6 +357,95 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       render_click(view, "part_" <> @tab, %{"do" => "off", "id" => far_row.id})
 
       assert [_kept] = Ash.read!(HubMcpPerson, tenant: other.id, authorize?: false)
+    end
+  end
+
+  describe "New key" do
+    defp key_of(ctx, name) do
+      HubClient
+      |> Ash.Query.filter(name == ^name)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp make_key(view, form) do
+      view
+      |> form("[id^=hub-key-form] form")
+      |> render_submit(%{"form" => Map.merge(%{"calls_a_minute" => "60"}, form)})
+
+      render_async(view)
+    end
+
+    test "acts as them, offers only the MCPs they may use, shows once, and a forged person is ignored",
+         ctx do
+      other = create_user_with_permissions!([], site_id: ctx.site.id)
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+
+      view |> element("[data-testid=person-mcp-new-key]") |> render_click()
+      assert view |> element("#hub-key-window") |> render() =~ to_string(ctx.staff.email)
+
+      mcps = "[id^=search-select-hub-key-form][id$=-group]"
+
+      render_hook(element(view, mcps), "relation_search", %{
+        "filter" => "group",
+        "value" => "desk"
+      })
+
+      assert has_element?(view, mcps, "Desk")
+
+      render_hook(element(view, mcps), "relation_search", %{
+        "filter" => "group",
+        "value" => "shop"
+      })
+
+      refute has_element?(view, mcps, "Shop")
+
+      view
+      |> element(mcps)
+      |> render_hook("relation_select", %{"filter" => "group", "id" => "desk", "label" => "Desk"})
+
+      make_key(view, %{"name" => "staff-ci", "user_id" => other.id})
+
+      assert %HubClient{user_id: user_id, group: "desk"} = key_of(ctx, "staff-ci")
+      assert user_id == ctx.staff.id
+      assert has_element?(view, "#hub-key-drawer [data-testid=hub-key-token]")
+
+      view |> element("[data-testid=hub-key-done]") |> render_click()
+      refute has_element?(view, "[data-testid=hub-key-token]")
+    end
+
+    test "a row's own New key fixes its MCP, and a forged MCP is ignored", ctx do
+      hub_mcp_person!(ctx.mcps["shop"], ctx.staff, actor: ctx.site_admin)
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+
+      view |> element(row("shop") <> " [data-testid=person-mcp-key]") |> render_click()
+
+      assert has_element?(view, "#hub-key-window [data-testid=hub-key-fixed-mcp][data-mcp=Shop]")
+
+      make_key(view, %{"name" => "shop-ci", "group" => "lobby"})
+
+      assert %HubClient{group: "shop", user_id: user_id} = key_of(ctx, "shop-ci")
+      assert user_id == ctx.staff.id
+    end
+
+    test "a site user's key is read only, and locked", ctx do
+      :ok = open_to_site_users!(ctx.site.id, ["account"])
+      hub_mcp_person!(ctx.mcps["shop"], ctx.member, actor: ctx.site_admin)
+      view = open_tab(ctx.site_admin_conn, ctx.member)
+
+      view |> element(row("shop") <> " [data-testid=person-mcp-key]") |> render_click()
+      make_key(view, %{"name" => "member-ci", "read_only" => "false"})
+
+      assert %HubClient{read_only: true, user_id: user_id} = key_of(ctx, "member-ci")
+      assert user_id == ctx.member.id
+    end
+
+    test "a row whose list waits has no New key", ctx do
+      :ok = close_to_site_users!(ctx.site.id)
+      hub_mcp_person!(ctx.mcps["shop"], ctx.member, actor: ctx.site_admin)
+      view = open_tab(ctx.site_admin_conn, ctx.member)
+
+      refute has_element?(view, row("shop") <> " [data-testid=person-mcp-key]")
+      assert has_element?(view, row("shop") <> " [data-testid=person-mcp-off]")
     end
   end
 end

@@ -20,7 +20,10 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       list form of `MishkaAutomation.HubMcpPerson` with the person handed and read only, and a
       row they are listed on has **Take off**, which asks first and has Undo
       (`MishkaAutomationWeb.Hub.Actions.person_off/3`). A master is never listed: their page
-      has no buttons.
+      has no buttons. **New key** (`keys?/2`: the same reader, or the person themselves with the
+      keys area) opens the "New access key" window for them
+      (`MishkaAutomationWeb.Hub.KeyWindow.for_person/2`): it acts as them, read only, on an MCP
+      they may use; a row's own New key fixes its MCP too. The key shows once, in the drawer.
     * **Keys and agents**: the hub's Clients table (`MishkaAutomation.HubClient`'s
       `:hub_clients`) kept to the clients that act as them, each opening One client; one that
       still works has **Revoke**, which asks why first.
@@ -47,8 +50,9 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   alias MishkaAutomation.Hub.Auth
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubSignIn}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, McpWindow}
+  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpWindow}
   alias MishkaAutomationWeb.Templates.PersonMcpRows
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -57,6 +61,13 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   @mcps "person-agent-mcps-table"
   @window "person-mcp-window"
   @part "automation.person.agent_access"
+  @root "person-agent-access"
+  @keys [
+    "admin:dashboard:automation:hub:keys",
+    "admin:api:automation:hub:keys",
+    "admin:dashboard:automation:hub:manage",
+    "admin:api:automation:hub:manage"
+  ]
   @square "mk-b2 inline-flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54] no-underline max-[640px]:size-11"
   @card "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
@@ -68,10 +79,13 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       socket
       |> assign(assigns)
       |> assign(clients: HubClient, sign_ins: HubSignIn, mcps: HubMcp, card: @card)
-      |> assign(mcps_table: @mcps, template: PersonMcpRows, window_id: @window)
+      |> assign(mcps_table: @mcps, template: PersonMcpRows, window_id: @window, root: @root)
       |> assign_new(:window, fn -> nil end)
       |> assign_new(:round, fn -> 0 end)
+      |> assign_new(:key_defaults, fn -> nil end)
+      |> assign_new(:new_key, fn -> nil end)
       |> assign(:lists?, lists?(assigns.context.actor, assigns.record))
+      |> assign(:keys?, keys?(assigns.context.actor, assigns.record))
       |> built_in()
 
     {:ok, new_socket}
@@ -81,20 +95,45 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   def handle_event("add_to_mcp", _params, %{assigns: %{lists?: true}} = socket),
     do: {:noreply, open(socket, :add)}
 
+  def handle_event("new_key", params, %{assigns: %{keys?: true}} = socket),
+    do: {:noreply, new_key(socket, params["id"])}
+
+  def handle_event("hub_key_done", _params, socket) do
+    send(self(), {:person_window, :close, "hub-key-drawer"})
+    {:noreply, assign(socket, :new_key, nil)}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  defp new_key(socket, nil),
+    do: socket |> assign(:key_defaults, KeyWindow.for_person(socket.assigns.record)) |> open(:key)
+
+  defp new_key(%{assigns: %{context: %{actor: reader}, record: person}} = socket, id) do
+    case Actions.read_mcp(reader, id) do
+      {:ok, %HubMcp{site_id: site_id} = mcp} when site_id == person.site_id ->
+        socket |> assign(:key_defaults, KeyWindow.for_person(person, mcp)) |> open(:key)
+
+      _not_here ->
+        Toast.send_toast(:error, gettext("This MCP could not be read."))
+        socket
+    end
+  end
+
   defp open(socket, window) do
-    send(self(), {:person_window, :open, @window})
+    send(self(), {:person_window, :open, window_id(window)})
 
     socket
     |> assign(:window, window)
     |> update(:round, &(&1 + 1))
   end
 
-  defp close(socket) do
-    send(self(), {:person_window, :close, @window})
+  defp close(%{assigns: %{window: window}} = socket) do
+    send(self(), {:person_window, :close, window_id(window)})
     assign(socket, :window, nil)
   end
+
+  defp window_id(:key), do: KeyWindow.id()
+  defp window_id(_add), do: @window
 
   defp heard(socket, {:form_saved, :create, %HubMcpPerson{}}) do
     Toast.send_toast(:ok, gettext("On the list. They may get a key on it now."))
@@ -102,6 +141,16 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   end
 
   defp heard(socket, {:form_cancelled, HubMcpPerson}), do: close(socket)
+
+  defp heard(socket, {:form_saved, :create, %HubClient{} = client}) do
+    send(self(), {:person_window, :open, "hub-key-drawer", :drawer})
+
+    socket
+    |> close()
+    |> assign(:new_key, KeyWindow.made(client))
+  end
+
+  defp heard(socket, {:form_cancelled, HubClient}), do: close(socket)
 
   defp heard(socket, {:toast_undo, {:hub_mcp_person_back, back}}) do
     {tone, text} = Actions.person_back(socket.assigns.context.actor, back)
@@ -123,6 +172,16 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
     do: McpWindow.manage?(reader)
 
   def lists?(_reader, _person), do: false
+
+  @doc """
+  Whether `reader` may make a key that acts as `person` from their page: as `lists?/2` (naming
+  another person needs the hub's manage area), or the person themselves with the keys area.
+  """
+  @spec keys?(map() | nil, map()) :: boolean()
+  def keys?(%{id: id} = reader, %{id: id}),
+    do: AccessPermissions.match?(reader, %{}, permissions: @keys)
+
+  def keys?(reader, person), do: lists?(reader, person)
 
   # The built-in MCPs, from the person's permissions: one read of them, once a person.
   defp built_in(%{assigns: %{built_in_for: id}} = socket) when id == socket.assigns.record.id,
@@ -156,13 +215,27 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   attr(:state, :map, required: true)
 
   def row_actions(assigns) do
+    manage? = McpWindow.manage?(assigns.state.current_user)
+
     assigns =
       assign(assigns,
         square: @square,
-        off?: is_binary(assigns.on.listed_id) and McpWindow.manage?(assigns.state.current_user)
+        root: "#" <> @root,
+        off?: is_binary(assigns.on.listed_id) and manage?,
+        key?: is_nil(assigns.on.refusal) and is_nil(assigns.mcp.paused_at) and manage?
       )
 
     ~H"""
+    <Components.action_button
+      :if={@key?}
+      variant={:secondary}
+      icon="key"
+      phx-click={JS.push("new_key", target: @root, value: %{id: @mcp.id})}
+      class="h-8 flex-none px-3 text-xs max-[640px]:h-11"
+      data-testid="person-mcp-key"
+    >
+      {gettext("New key")}
+    </Components.action_button>
     <Components.action_button
       :if={@off?}
       variant={:secondary}
@@ -189,7 +262,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="person-agent-access">
+    <div id={@root} class="flex flex-col gap-4" data-testid="person-agent-access">
       <section class={@card} data-testid="person-agent-mcps">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
@@ -202,8 +275,22 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
               )}
             </p>
           </div>
-          <div :if={@lists?} class="flex flex-wrap gap-2" data-testid="person-mcp-buttons">
+          <div
+            :if={@lists? or @keys?}
+            class="flex flex-wrap gap-2"
+            data-testid="person-mcp-buttons"
+          >
             <Components.action_button
+              :if={@keys?}
+              icon="key"
+              phx-click="new_key"
+              phx-target={@myself}
+              data-testid="person-mcp-new-key"
+            >
+              {gettext("New key")}
+            </Components.action_button>
+            <Components.action_button
+              :if={@lists?}
               icon="plus"
               phx-click="add_to_mcp"
               phx-target={@myself}
@@ -281,6 +368,13 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
           />
         </div>
       </section>
+      <KeyWindow.window
+        :if={@window == :key}
+        round={@round}
+        user={@context.actor}
+        defaults={@key_defaults}
+      />
+      <KeyWindow.drawer new_key={@new_key} target={@myself} />
       <.add_window
         :if={@window == :add}
         round={@round}
