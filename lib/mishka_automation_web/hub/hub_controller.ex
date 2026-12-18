@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   # An open MCP: nobody, whatever the request carries (see "An open MCP" in the moduledoc).
   defp open(conn, site_id, group, counted?) do
-    with true <- (Auth.open?(site_id) and Open.site?(site_id)) || :closed,
+    with true <- (Auth.open?(site_id) and not Open.closed?(site_id)) || :closed,
          :ok <- OpenLimits.room(conn, group, site_id, counted?) do
       Protocol.Open.handle(conn, Open.caller(site_id, group), group)
     else

@@ -23,6 +23,8 @@ risk, so a stranger needs its own path that can never reach anything a visitor c
      a real Ash `read` action, not `multitenancy :bypass`, a filter that does not name the actor,
      and, when the resource names its open actions (`agent_rules open [...]`), one of them;
    - a master opens the site (`automation.hub.open_sites`, a ToolChange line with a why);
+     amended by ADR 0032 (2026-12-18): every site may, unless a master closed it
+     (`automation.hub.closed_sites`);
    - an admin of the site puts the tool into a made MCP with `access: :open` (a why, read only
      forced, no people, every tool `:anyone` with the verdict Runs alone; its keys are revoked);
    - the read runs with `actor: nil`, under the action's own policy, so an Ash wall decides last.

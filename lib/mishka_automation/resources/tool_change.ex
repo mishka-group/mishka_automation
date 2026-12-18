@@ -19,8 +19,8 @@ defmodule MishkaAutomation.ToolChange do
 
   `:hub_open` keeps a line of an open MCP's (#188 stage 7, ADR 0024): an MCP opened to anyone
   (`:mcp_opened`, `tool` its `mcp:<key>`, written by `MishkaAutomation.Resources.Changes.HubMcpOpened`
-  in the MCP's own transaction), and a master's change of the sites opened to MCPs without sign-in
-  (`:open_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
+  in the MCP's own transaction), and a master's change of the sites closed to MCPs without sign-in
+  (`:closed_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
   `MishkaAutomation.Hub.OpenSwitch`. Only a master writes the last two.
 
   `:hub_group` turns a built-in MCP off or on for the site, or for every site by a master on All
@@ -155,18 +155,18 @@ defmodule MishkaAutomation.ToolChange do
     create :hub_open do
       description "Keeps a line of an open MCP's: one opened to anyone, or a change on All sites of the sites opened to MCPs without sign-in or of their ceilings."
       accept [:tool, :kind, :from, :to, :reason]
-      validate one_of(:kind, [:mcp_opened, :open_sites, :open_limits])
+      validate one_of(:kind, [:mcp_opened, :closed_sites, :open_limits])
       change relate_actor(:by, allow_nil?: true)
     end
 
-    create :open_sites do
-      description "Names the sites that may have MCPs without sign-in, on All sites for every site, kept as one line of the activity log; a why is needed when a site is added."
+    create :closed_sites do
+      description "Names the sites closed to MCPs without sign-in (every other site may have them), on All sites for every site, kept as one line of the activity log; a why is needed when a site is taken off."
       accept [:reason]
       argument :site_ids, {:array, :uuid}, allow_nil?: false, default: []
       change set_attribute(:tool, "hub:open")
-      change set_attribute(:kind, :open_sites)
+      change set_attribute(:kind, :closed_sites)
       change relate_actor(:by, allow_nil?: true)
-      change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :open_sites}
+      change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :closed_sites}
     end
 
     create :hub_group do
@@ -209,11 +209,11 @@ defmodule MishkaAutomation.ToolChange do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action([:hub_open, :open_sites, :open_limits, :hub_group]) do
+    policy action([:hub_open, :closed_sites, :open_limits, :hub_group]) do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action([:hub_open, :open_sites, :open_limits]) do
+    policy action([:hub_open, :closed_sites, :open_limits]) do
       authorize_if actor_attribute_equals(:site_id, nil)
     end
 
@@ -253,7 +253,7 @@ defmodule MishkaAutomation.ToolChange do
                     :rule_restored,
                     :rule_deleted,
                     :mcp_opened,
-                    :open_sites,
+                    :closed_sites,
                     :open_limits,
                     :group_off,
                     :group_on

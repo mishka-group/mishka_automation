@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Topics do
   |---|---|---|
   | `hub` | `hub/1` | `automation:hub_clients:<site>:created`, `…:updated`, `automation:hub_call:<site>:created`, `…:updated`, `automation:hub_servers:<site>:created`, `…:updated` |
   | `hub_mcps` | `hub_mcps/1` | `automation:hub_mcps:<site>:created`, `…:updated`, `…:destroyed` (the MCPs a site made, #188) |
-  | open sites | `hub_open_sites/0` | `automation:settings:all` (`{:automation_settings, nil, key}`; the sites a master opened to MCPs without sign-in, #188 stage 7) |
+  | open sites | `hub_open_sites/0` | `automation:settings:all` (`{:automation_settings, nil, key}`; the sites a master closed to MCPs without sign-in, #188 stage 7) |
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
@@ -64,8 +64,8 @@ defmodule MishkaAutomation.Topics do
   def hub_mcps(site_id), do: site(site_id, "automation:hub_mcps", ~w(created updated destroyed))
 
   @doc """
-  The sites a master opened to MCPs without sign-in (#188 stage 7,
-  `MishkaAutomation.Hub.Open.sites_key/0`), saved for every site: All sites' settings topic, on
+  The sites a master closed to MCPs without sign-in (#188 stage 7,
+  `MishkaAutomation.Hub.Open.closed_key/0`), saved for every site: All sites' settings topic, on
   which `MishkaAutomation.Settings.Store` announces `{:automation_settings, nil, key}`.
   """
   @spec hub_open_sites() :: [String.t()]

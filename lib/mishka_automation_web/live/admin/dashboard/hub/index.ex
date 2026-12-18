@@ -608,7 +608,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   # A master closed or opened sites to MCPs without sign-in: the rows of open MCPs say so at once.
   def handle_info({:automation_settings, nil, key}, socket) do
-    if key == MishkaAutomation.Hub.Open.sites_key(),
+    if key == MishkaAutomation.Hub.Open.closed_key(),
       do:
         send_update(MishkaGervaz.Table.Web.Live, id: Sections.mcps_table(), gervaz_refresh: true)
 

@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
                    hub_mcp_person:add hub_mcp_person:remove
                    hub_server:add hub_server:edit hub_server:limits hub_server:rotate_key
                    hub_server:resume hub_server:remove hub_sign_in:end_sign_in
-                   tool_change:record tool_change:rule tool_change:hub_open tool_change:open_sites
+                   tool_change:record tool_change:rule tool_change:hub_open tool_change:closed_sites
                    tool_change:hub_group tool_change:open_limits),
         do: assert(rule("automation:" <> name) == :person, name)
 

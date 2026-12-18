@@ -174,7 +174,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   answers 404 to everyone until a master opens the site again. No query (the settings memory).
   """
   @spec closed?(HubMcp.t() | map()) :: boolean()
-  def closed?(%{access: :open, site_id: site_id}), do: not Open.site?(site_id)
+  def closed?(%{access: :open, site_id: site_id}), do: Open.closed?(site_id)
   def closed?(_mcp), do: false
 
   defp read_made(%{site_id: nil} = user, key, site) do

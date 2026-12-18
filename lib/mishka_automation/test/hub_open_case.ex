@@ -19,8 +19,9 @@ defmodule MishkaAutomation.Test.HubOpenCase do
 
   The same `use` imports what proves a stranger's view in a few lines:
 
-    * `open_site!/2` lets a site have open MCPs (as a master) and `anyone/2` makes the nobody
-      caller of an open MCP made there (`hub_mcp!/1` with `access: :open`);
+    * every site may have open MCPs unless a master closed it (ADR 0032): `close_site!/2` closes
+      one and `open_site!/2` opens it again (as a master, with a why), and `anyone/2` makes the
+      nobody caller of an open MCP made there (`hub_mcp!/1` with `access: :open`);
     * `assert_open/2` and `refute_open/2`: a tool the stranger can, or cannot, call;
     * `assert_open_answers/3` runs it and answers the records, `assert_only_fields/2` checks a
       record shows only the tool's `open_fields`;
@@ -33,10 +34,10 @@ defmodule MishkaAutomation.Test.HubOpenCase do
       setup do
         :ok = plug_in("hub:tools", MyBlog.Hub.Tools)
         site = create_site!()
-        master = create_user_with_permissions!(["*"], [])
-        open_site!(site.id, master)
+        admin = create_user_with_permissions!(["admin:dashboard:automation:hub:manage"],
+                                              site_id: site.id)
         mcp = hub_mcp!(key: "blog", access: :open, tools: ["blog.posts"], why: "The blog is public",
-                       actor: master, tenant: site.id)
+                       actor: admin, tenant: site.id)
         %{site: site, nobody: anyone(site.id, mcp.key)}
       end
 
@@ -73,6 +74,7 @@ defmodule MishkaAutomation.Test.HubOpenCase do
       import MishkaAutomation.Test.HubOpenCase,
         only: [
           open_site!: 2,
+          close_site!: 2,
           anyone: 2,
           assert_open: 2,
           refute_open: 2,
@@ -113,16 +115,33 @@ defmodule MishkaAutomation.Test.HubOpenCase do
   end
 
   @doc """
-  Puts `site_id` on the sites that may have MCPs without sign-in, as `master` (a master holding
-  the hub's manage area), with a why, through the action a master's Settings page uses.
+  Takes `site_id` off the sites a master closed to MCPs without sign-in, as `master` (a master
+  holding the hub's manage area), with a why, through the action a master's Settings page uses.
+  A site no master closed is left as it is.
   """
   @spec open_site!(String.t(), map()) :: :ok
   def open_site!(site_id, master) do
-    ids = Enum.uniq([site_id | Open.sites()])
+    case site_id in Open.closed_sites() do
+      true -> closed!(List.delete(Open.closed_sites(), site_id), "Opened by a test", master)
+      false -> :ok
+    end
+  end
 
-    {:ok, _line} =
-      MishkaAutomation.open_hub_sites(ids, "Opened by a test", actor: master, authorize?: true)
+  @doc """
+  Puts `site_id` on the sites a master closed to MCPs without sign-in, as `master`, through the
+  action a master's Settings page uses: its open MCPs answer 404 from the next request.
+  """
+  @spec close_site!(String.t(), map()) :: :ok
+  def close_site!(site_id, master) do
+    ExUnit.Callbacks.on_exit(fn ->
+      MishkaCmsCore.Settings.put(Open.closed_key(), List.delete(Open.closed_sites(), site_id))
+    end)
 
+    [site_id | Open.closed_sites()] |> Enum.uniq() |> closed!(nil, master)
+  end
+
+  defp closed!(ids, reason, master) do
+    {:ok, _line} = MishkaAutomation.close_hub_sites(ids, reason, actor: master, authorize?: true)
     :ok
   end
 

@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         (`HubServer :rotate_key`), the open MCPs' ceilings (`ToolChange :open_limits`), a
         server's memory cap (`MemoryAction :control_node_cap`) and the master's lists of sites
         (`Settings.SitesForm`, saved through `ScriptSitesChange :record`, `MemoryAction
-        :control_sites` and `ToolChange :open_sites`);
+        :control_sites` and `ToolChange :closed_sites`);
       * the read of every form, which holds no rows.
     * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
       with `workflows.draft`, which holds the stamp it read and goes through the builder's session
@@ -255,7 +255,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
-     "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :open_sites"}
+     "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :closed_sites"}
   ]
 
   @own_forms [
@@ -475,7 +475,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {HubMcpPerson, [:add, :remove]},
     {HubServer, [:add, :edit, :limits, :rotate_key, :resume, :remove]},
     {HubSignIn, [:end_sign_in]},
-    {ToolChange, [:record, :rule, :hub_open, :open_sites, :hub_group, :open_limits]},
+    {ToolChange, [:record, :rule, :hub_open, :closed_sites, :hub_group, :open_limits]},
     {ProjectMember, [:add, :change_role, :remove]},
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},

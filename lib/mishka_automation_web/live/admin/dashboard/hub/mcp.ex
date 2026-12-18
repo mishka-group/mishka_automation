@@ -351,7 +351,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   # A master closed or opened sites to MCPs without sign-in: an open MCP's state follows at once.
   def handle_info({:automation_settings, nil, key}, socket) do
-    case key == Open.sites_key() do
+    case key == Open.closed_key() do
       true -> {:noreply, load(socket)}
       false -> {:noreply, socket}
     end

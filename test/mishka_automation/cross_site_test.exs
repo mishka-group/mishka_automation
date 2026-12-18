@@ -1111,7 +1111,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   # list), so a site admin is refused them and a master is the only one who may.
   @master_global [
     {MishkaAutomation.MemoryAction, :control_sites},
-    {MishkaAutomation.ToolChange, :open_sites}
+    {MishkaAutomation.ToolChange, :closed_sites}
   ]
 
   test "a site admin is refused the master's writes of no one site", ctx do

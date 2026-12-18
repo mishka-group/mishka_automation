@@ -32,10 +32,9 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
     [:ash, :hub_board, :update, :start]
   ]
 
-  setup ctx do
+  setup do
     :ok = plug_in("hub:tools", HubBoardTools)
     on_exit(fn -> Catalog.forget() end)
-    open_site!(ctx.site.id, ctx.master)
     %{ip: address()}
   end
 
@@ -281,7 +280,7 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
     end
 
     test "on a closed site answers 404", ctx do
-      MishkaAutomation.open_hub_sites([], nil, actor: ctx.master)
+      close_site!(ctx.site.id, ctx.master)
       assert {404, _missing} = ctx |> door("leak", "tools/list") |> hub_answer()
     end
   end

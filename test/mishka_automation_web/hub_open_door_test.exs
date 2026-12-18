@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
 
   import MishkaCmsCore.Test.Admin
   import MishkaAutomation.Test.Hub
-  import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2]
+  import MishkaAutomation.Test.HubOpenCase, only: [close_site!: 2]
 
   alias MishkaAutomation.Hub.{OpenLimits, OpenLog}
   alias MishkaAutomation.HubCall
@@ -36,7 +36,6 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
     master = create_user_with_permissions!(["*"], [])
     admin = create_user_with_permissions!([@manage, @keys], site_id: site.id)
-    open_site!(site.id, master)
 
     mcp =
       hub_mcp!(
@@ -290,7 +289,6 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert {404, _missing} =
                ctx |> open_post("tools/list", %{}, host: other.host) |> hub_answer()
 
-      open_site!(other.id, ctx.master)
       other_admin = create_user_with_permissions!([@manage], site_id: other.id)
 
       hub_mcp!(
@@ -316,7 +314,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
   describe "refused" do
     test "a site a master closed is 404, and says so in telemetry", ctx do
       ref = :telemetry_test.attach_event_handlers(self(), [HubController.closed_event()])
-      MishkaAutomation.open_hub_sites([], nil, actor: ctx.master)
+      close_site!(ctx.site.id, ctx.master)
 
       assert {404, _missing} = ctx |> open_post("tools/list") |> hub_answer()
       assert_receive {_event, ^ref, _measurements, %{group: "board"}}

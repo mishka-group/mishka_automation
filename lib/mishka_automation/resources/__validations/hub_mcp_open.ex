@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   What an MCP open to anyone (`MishkaAutomation.HubMcp`, `access: :open`, #188 stage 7, ADR 0024)
   must be, each refusal one plain sentence:
 
-    * its site is on the master's list of sites opened to MCPs without sign-in
-      (`MishkaAutomation.Hub.Open.site?/1`);
+    * its site is not on the master's list of sites closed to MCPs without sign-in
+      (`MishkaAutomation.Hub.Open.closed?/1`): a site admin of the site, or a master, makes one
+      on any other site (ADR 0032);
     * every picked tool is one the site offers to anyone (`MishkaAutomation.Hub.Open.offer/1`,
       the same list the New MCP picker draws): its extension opened it (`open_to: :anyone`), it
       is on there, and the hub's rules leave it alone for nobody (Ask first, a person's or Never
@@ -46,7 +47,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   defp open(changeset, site_id) do
     tools = changeset |> Changeset.get_attribute(:tools) |> List.wrap() |> Enum.uniq()
 
-    with :ok <- site_opened(site_id),
+    with :ok <- not_closed(site_id),
          :ok <- why(changeset),
          :ok <- reads_only(changeset),
          :ok <- counted(tools),
@@ -56,15 +57,14 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
     end
   end
 
-  defp site_opened(site_id) do
-    case Open.site?(site_id) do
+  defp not_closed(site_id) do
+    case Open.allowed?(site_id) do
       true ->
         :ok
 
       false ->
         {:error,
-         field: :access,
-         message: gettext("A master has not opened this site to MCPs without sign-in.")}
+         field: :access, message: gettext("A master closed this site to MCPs without sign-in.")}
     end
   end
 

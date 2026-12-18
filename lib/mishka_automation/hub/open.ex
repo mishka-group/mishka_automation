@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Hub.Open do
 
     1. **The tool's owner declared it**: `open_to: :anyone` on its `"hub:tools"` declaration, with
        the fields a stranger may read (`MishkaAutomation.Hub.Tool.open_problem/1`).
-    2. **A master opened the site**: the site is on `sites_key/0`, a list only a master keeps
-       (Settings, MCPs without sign-in). No site unless a master adds it.
+    2. **A master did not close the site**: every site may have open MCPs unless it is on
+       `closed_key/0`, a list only a master keeps (Settings, MCPs without sign-in), for one press
+       that shuts a site's open MCPs at once (ADR 0032).
     3. **An admin of that site picked the tool** into an MCP whose access is open, and the hub's
        rules still say `:alone` for nobody (`MishkaAutomation.Hub.Rules`: any other cap hides it).
     4. **The Ash action's own policy lets nobody in**: `run/3` runs the read with authorization
@@ -62,24 +63,32 @@ defmodule MishkaAutomation.Hub.Open do
     end
   end
 
-  @sites "automation.hub.open_sites"
+  @closed "automation.hub.closed_sites"
   @timeout 5_000
   @limit 20
   @deepest 500
   @biggest 65_536
 
-  @doc "The settings key of the sites a master opened to MCPs without sign-in: a list of site ids."
-  @spec sites_key() :: String.t()
-  def sites_key, do: @sites
+  @doc "The settings key of the sites a master closed to MCPs without sign-in: a list of site ids."
+  @spec closed_key() :: String.t()
+  def closed_key, do: @closed
 
-  @doc "The sites a master opened to MCPs without sign-in, by id. No query: the settings memory."
-  @spec sites() :: [String.t()]
-  def sites, do: @sites |> Settings.get([]) |> List.wrap() |> Enum.filter(&is_binary/1)
+  @doc "The sites a master closed to MCPs without sign-in, by id. No query: the settings memory."
+  @spec closed_sites() :: [String.t()]
+  def closed_sites, do: @closed |> Settings.get([]) |> List.wrap() |> Enum.filter(&is_binary/1)
 
-  @doc "Whether a master opened `site_id` to MCPs without sign-in. No query."
-  @spec site?(String.t() | nil) :: boolean()
-  def site?(site_id) when is_binary(site_id), do: site_id in sites()
-  def site?(_site_id), do: false
+  @doc "Whether a master closed `site_id` to MCPs without sign-in. No query."
+  @spec closed?(String.t() | nil) :: boolean()
+  def closed?(site_id) when is_binary(site_id), do: site_id in closed_sites()
+  def closed?(_site_id), do: false
+
+  @doc """
+  Whether `site_id` may have MCPs without sign-in: every site may, unless a master closed it
+  (`closed?/1`). No query.
+  """
+  @spec allowed?(String.t() | nil) :: boolean()
+  def allowed?(site_id) when is_binary(site_id), do: not closed?(site_id)
+  def allowed?(_site_id), do: false
 
   @typedoc "Why a tool open to anyone is held on a site: off there, or a rule's cap for nobody."
   @type held :: :off | :ask | :person | :never | :read_only

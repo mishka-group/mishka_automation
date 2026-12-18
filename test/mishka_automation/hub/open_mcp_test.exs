@@ -54,7 +54,6 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
     master = create_user_with_permissions!(["*"], [])
     admin = create_user_with_permissions!([@manage, @keys], site_id: site.id)
-    open_site!(site.id, master)
 
     mcp =
       hub_mcp!(
@@ -400,8 +399,39 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
   end
 
   describe "making an open MCP" do
-    test "is refused on a site a master did not open", ctx do
+    test "a site admin and a master make one on a site no master touched", ctx do
       admin = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+
+      assert {:ok, %{access: :open}} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{key: "mine", name: "Mine", tools: @open, access: :open, why: "Public"},
+                 actor: admin,
+                 tenant: ctx.other.id
+               )
+               |> Ash.create()
+
+      assert {:ok, %{access: :open}} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :master_add,
+                 %{
+                   site_id: ctx.other.id,
+                   key: "theirs",
+                   name: "Theirs",
+                   tools: @open,
+                   access: :open,
+                   why: "Public"
+                 },
+                 actor: ctx.master
+               )
+               |> Ash.create()
+    end
+
+    test "is refused on a site a master closed", ctx do
+      admin = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+      close_site!(ctx.other.id, ctx.master)
 
       assert {:error, error} =
                MishkaAutomation.HubMcp
@@ -413,7 +443,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                )
                |> Ash.create()
 
-      assert Exception.message(error) =~ "has not opened this site"
+      assert Exception.message(error) =~ "A master closed this site"
     end
 
     test "is refused with a tool not open to anyone, a change, people or no why", ctx do
@@ -620,30 +650,37 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
   end
 
   describe "the master's switch" do
-    test "only a master opens or closes a site, each change one line of the activity log", ctx do
-      assert {:error, %Ash.Error.Forbidden{}} =
-               MishkaAutomation.open_hub_sites([ctx.other.id], "Mine", actor: ctx.admin)
+    test "only a master closes or opens a site again, each change one line of the activity log",
+         ctx do
+      on_exit(fn -> MishkaCmsCore.Settings.put(Open.closed_key(), []) end)
 
-      refute Open.site?(ctx.other.id)
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.close_hub_sites([ctx.site.id], nil, actor: ctx.admin)
+
+      assert Open.allowed?(ctx.site.id)
+
+      assert {:ok, closed} =
+               MishkaAutomation.close_hub_sites([ctx.site.id, ctx.other.id], nil,
+                 actor: ctx.master
+               )
+
+      assert closed.kind == :closed_sites and Open.closed?(ctx.other.id)
+      refute Open.allowed?(ctx.site.id)
+      assert MishkaAutomation.Activity.ToolChanges.entry_from_row(row(closed)).severity != :warn
 
       assert {:error, _no_why} =
-               MishkaAutomation.open_hub_sites([ctx.site.id, ctx.other.id], nil,
+               MishkaAutomation.close_hub_sites([ctx.site.id], nil, actor: ctx.master)
+
+      assert Open.closed?(ctx.other.id)
+
+      assert {:ok, opened} =
+               MishkaAutomation.close_hub_sites([ctx.site.id], "Its docs are public",
                  actor: ctx.master
                )
 
-      assert {:ok, line} =
-               MishkaAutomation.open_hub_sites([ctx.site.id, ctx.other.id], "Its docs are public",
-                 actor: ctx.master
-               )
+      assert Open.allowed?(ctx.other.id) and Open.closed?(ctx.site.id)
 
-      assert line.kind == :open_sites and Open.site?(ctx.other.id)
-
-      assert {:ok, _closed} =
-               MishkaAutomation.open_hub_sites([ctx.site.id], nil, actor: ctx.master)
-
-      refute Open.site?(ctx.other.id)
-
-      entry = MishkaAutomation.Activity.ToolChanges.entry_from_row(row(line))
+      entry = MishkaAutomation.Activity.ToolChanges.entry_from_row(row(opened))
 
       assert entry.severity == :warn
       assert entry.message =~ "without sign-in"

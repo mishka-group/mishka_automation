@@ -89,12 +89,13 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
 
   @doc """
   Who may use an MCP, as the form's four cards for the form's site: the fourth, Anyone, with no
-  sign-in (#188 stage 7), is off with its sentence on a site a master did not open
-  (`MishkaAutomation.Hub.Open.site?/1`, the settings memory, no query).
+  sign-in (#188 stage 7), is on for a site admin and a master, and off with its sentence only on a
+  site a master closed (`MishkaAutomation.Hub.Open.allowed?/1`, the settings memory, no query);
+  a master on All sites picks the site first.
   """
   @spec access_options(map()) :: [keyword()]
   def access_options(state) do
-    opened? = MishkaAutomation.Hub.Open.site?(Pickers.site_id(state))
+    opened? = MishkaAutomation.Hub.Open.allowed?(Pickers.site_id(state))
 
     access_options() ++
       [
@@ -107,7 +108,7 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
                gettext(
                  "Any agent may call it with no key. Only reads of what the site's public pages show, always read only, within the limits below."
                )) ||
-              gettext("A master has not opened this site to MCPs without sign-in.")
+              gettext("A master closed this site to MCPs without sign-in.")
         ]
       ]
   end
