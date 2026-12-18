@@ -42,7 +42,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
   admin page of the site. It also follows the lists (`MishkaAutomation.HubMcpPerson`) and the keys
   (`MishkaAutomation.HubClient`, `HubMcpRows.of_client/1`): the MCP a change names is read again,
   so its counts move at once, and on a person's page an MCP they are put on slides in and one
-  they are taken off leaves.
+  they are taken off leaves. The person's view keeps its total (`show_total true`, one count a
+  load and a change), so their last MCP leaving draws the empty state: a `:load_more` table with
+  no count keeps the total of the rows it loaded.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -452,7 +454,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
       end
 
       view :person do
-        show_total false
+        show_total true
 
         empty_state message: dgettext_noop("mishka_gervaz", "No MCP is theirs yet"),
                     icon: "layers"

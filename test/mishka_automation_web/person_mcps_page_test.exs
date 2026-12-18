@@ -284,6 +284,8 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
       read_again([view], fn -> render_click(view, "question_confirm", %{}) end)
       assert keys(view) == []
+      render_async(view)
+      assert has_element?(view, "[data-testid=person-mcp-empty]")
 
       send(view.pid, :people_refresh)
       render_async(view)
