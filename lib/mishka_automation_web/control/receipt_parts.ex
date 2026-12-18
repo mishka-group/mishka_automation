@@ -237,7 +237,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
       type="button"
       phx-click="receipt_filter"
       phx-value-key={@key}
-      phx-value-value={@value}
+      phx-value-pick={@value}
       aria-pressed={to_string(@on?)}
       class={[
         "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-bold",

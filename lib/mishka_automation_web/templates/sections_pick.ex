@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
     {:noreply, assign(socket, :page, page)}
   end
 
-  def handle_event("sections_toggle", %{"value" => value}, socket) do
+  def handle_event("sections_toggle", %{"section" => value}, socket) do
     picked = socket.assigns.picked
 
     new =
@@ -252,7 +252,7 @@ defmodule MishkaAutomationWeb.Templates.SectionsPick do
           :for={chip <- @shown}
           type="button"
           phx-click="sections_toggle"
-          phx-value-value={chip.value}
+          phx-value-section={chip.value}
           phx-target={@myself}
           aria-pressed={to_string(chip.value in @picked)}
           class={ToolsPick.chip_class(chip.value in @picked)}

@@ -475,7 +475,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   def handle_event("forget_reminder", _params, socket), do: {:noreply, forget(socket)}
 
-  def handle_event("log", %{"value" => value}, socket) when value in ~w(all bad),
+  def handle_event("log", %{"filter" => value}, socket) when value in ~w(all bad),
     do: {:noreply, socket |> assign(:log_filter, value) |> read_calls()}
 
   def handle_event("calls_more", _params, socket) do
@@ -1515,7 +1515,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             :for={{value, label} <- [{"all", gettext("All")}, {"bad", gettext("Refused")}]}
             type="button"
             phx-click="log"
-            phx-value-value={value}
+            phx-value-filter={value}
             aria-pressed={to_string(@filter == value)}
             class={[
               "h-7 cursor-pointer rounded-lg border-0 px-3 text-xs font-bold",

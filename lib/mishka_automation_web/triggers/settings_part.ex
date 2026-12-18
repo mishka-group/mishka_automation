@@ -236,7 +236,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   ## Presses
 
   @impl true
-  def handle_event("shown", %{"value" => value}, socket) do
+  def handle_event("shown", %{"segment" => value}, socket) do
     new_socket =
       socket
       |> assign(:shown, Map.get(@shown, value, :all))
@@ -462,7 +462,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
               :for={segment <- segments()}
               type="button"
               phx-click="shown"
-              phx-value-value={segment.value}
+              phx-value-segment={segment.value}
               phx-target={@myself}
               aria-pressed={
                 to_string(

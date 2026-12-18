@@ -950,7 +950,7 @@ defmodule MishkaAutomationWeb.Components do
   attr(:options, :list, required: true)
   attr(:value, :any, required: true)
   attr(:event, :string, required: true)
-  attr(:param, :string, default: "value")
+  attr(:param, :string, default: "option")
   attr(:target, :any, default: nil)
   attr(:label, :string, required: true, doc: "what the control chooses, for the screen reader")
   attr(:testid, :string, default: "segmented")

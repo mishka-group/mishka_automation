@@ -911,7 +911,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     end
   end
 
-  def handle_event("receipt_filter", %{"key" => key, "value" => value}, socket)
+  def handle_event("receipt_filter", %{"key" => key, "pick" => value}, socket)
       when key in ["rstatus", "rsource"] do
     picked = Map.get(socket.assigns.filters, String.to_existing_atom(key))
     patch(socket, %{key => if(picked == value, do: nil, else: value)})
