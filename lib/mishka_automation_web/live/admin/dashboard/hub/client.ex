@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   `automation-hub-client-page`, `hub-client-head-<key>`, `hub-client-not-here`,
   `hub-scope-window`, `hub-scope-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-done`,
-  `hub-drawer-call` and `hub-call-refusal` (the sentence a refused call was answered); the
+  the call drawer's (`MishkaAutomationWeb.Hub.Calls`: `hub-drawer-call`, `hub-call-refusal`); the
   tabs' own in `MishkaAutomationWeb.Hub.ClientTabs`.
   """
 
@@ -51,9 +51,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   alias MishkaAutomation.Hub.{Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
-  alias MishkaAutomation.{HubCall, HubClient, Topics}
+  alias MishkaAutomation.{HubClient, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Cells, ClientTabs, KeyWindow, RowRules, RuleWindow}
+  alias MishkaAutomationWeb.Hub.{Calls, Cells, ClientTabs, KeyWindow, RowRules, RuleWindow}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -276,23 +276,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     {:noreply, new_socket}
   end
 
-  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id) do
-    user = socket.assigns.current_user
-
-    found =
-      case user.site_id do
-        nil -> Ash.get(HubCall, id, action: :master_get, actor: user, load: [client: [:name]])
-        site -> Ash.get(HubCall, id, actor: user, tenant: site, load: [client: [:name]])
-      end
-
-    new_socket =
-      case found do
-        {:ok, call} -> socket |> assign(:call, call) |> Windows.open("hub-call-drawer", :drawer)
-        _gone -> Toast.push(socket, :error, gettext("This call could not be read."))
-      end
-
-    {:noreply, new_socket}
-  end
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -509,41 +494,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         </:actions>
       </UIAdapter.drawer>
 
-      <Windows.drawer
-        id="hub-call-drawer"
-        title={gettext("A call through the hub")}
-        icon="data"
-        ui={UIAdapter}
-      >
-        <div :if={@call} class="flex flex-col gap-4" data-testid="hub-drawer-call">
-          <Components.drawer_rows
-            rows={[
-              {gettext("Tool"), @call.tool},
-              {gettext("How it ended"), Cells.outcome_text(@call)},
-              {gettext("Took"), Cells.ms_text(@call)},
-              {gettext("At"), Calendar.strftime(@call.inserted_at, "%-d %b %Y, %H:%M:%S UTC")}
-            ]}
-            mono={[gettext("Tool")]}
-          />
-          <Components.drawer_section
-            :if={HubCall.refusal(@call)}
-            title={gettext("What the hub answered")}
-            testid="hub-call-refusal"
-          >
-            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-              {HubCall.refusal(@call)}
-            </p>
-          </Components.drawer_section>
-        </div>
-        <:actions>
-          <Components.action_button
-            variant={:primary}
-            phx-click={Windows.ask_close("hub-call-drawer")}
-          >
-            {gettext("Close")}
-          </Components.action_button>
-        </:actions>
-      </Windows.drawer>
+      <Calls.drawer call={@call} />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

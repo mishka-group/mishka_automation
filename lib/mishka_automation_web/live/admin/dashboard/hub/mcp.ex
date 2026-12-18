@@ -27,6 +27,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       each agent's setup (`MishkaAutomationWeb.Hub.KeyWindow.drawer/1`).
     * Add people (an MCP of listed people) opens a form of one person of its site; Take off the
       list takes them off at once, with Undo.
+    * A line of the Calls tab opens the call's drawer (`MishkaAutomationWeb.Hub.Calls`), as the
+      hub page and One client do.
 
   A site admin opens their site's MCPs and every built-in one; a master any site's (`site=` names
   the site when two sites made the same key). Another site's MCP or an unknown key reads as "not
@@ -40,7 +42,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   ## Test ids
 
   `automation-hub-mcp-page`, `hub-mcp-head-<key>`, `hub-mcp-not-here`, `hub-mcp-state`,
-  `hub-mcp-access-chip`, `hub-mcp-people-window`; the tabs' own in
+  `hub-mcp-access-chip`, `hub-mcp-people-window`, the call drawer's (`MishkaAutomationWeb.Hub.Calls`); the tabs' own in
   `MishkaAutomationWeb.Hub.McpTabs`.
   """
 
@@ -57,7 +59,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpTabs, McpWindow, RowRules, RuleWindow}
+
+  alias MishkaAutomationWeb.Hub.{
+    Actions,
+    Calls,
+    KeyWindow,
+    McpTabs,
+    McpWindow,
+    RowRules,
+    RuleWindow
+  }
+
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -75,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       |> assign(reader: user, origin: nil, tab: nil)
       |> assign(mcp_form: nil, making_key?: false, adding_people?: false, form_round: 0)
       |> assign(rule_target: nil)
-      |> assign(new_key: nil)
+      |> assign(new_key: nil, call: nil)
       |> assign(registration?: MishkaAutomation.Hub.Settings.registration?(user.site_id))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -191,6 +203,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   def handle_event("hub_mcp_person_off", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, take_off(socket, id)}
+
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -485,6 +500,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       />
 
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
+      <Calls.drawer call={@call} />
 
       <.people_window
         :if={@adding_people? and @mcp}

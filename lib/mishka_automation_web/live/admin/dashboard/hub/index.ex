@@ -45,7 +45,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       sign-ins that wait; its card then stays, muted and Off, with Turn on (#198, ADR 0028). It
       is never deleted: it is code. A master on All sites turns it off or on for every site that
       does not set its own.
-    * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
+    * A call of the log opens its drawer (`MishkaAutomationWeb.Hub.Calls`): its tool, key, person,
+      site, outcome, rule, timing, run and what it kept, on All sites too.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
       Clients card's Connected now / All (`clients=all`): the card shows four clients of its tab,
       and "See all N clients" opens the Clients page on the same filter.
@@ -92,10 +93,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
-  alias MishkaAutomation.{HubCall, HubClient, HubMcp, HubServer, Topics}
+  alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, McpWindow, RuleWindow, Sections}
+  alias MishkaAutomationWeb.Hub.{Actions, Calls, KeyWindow, McpWindow, RuleWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -415,20 +416,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Actions.check_listed(socket, id)}
 
-  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id) do
-    new_socket =
-      case read_call(socket.assigns.current_user, id) do
-        {:ok, call} ->
-          socket
-          |> assign(drawer: {:call, id}, call: call)
-          |> Windows.open(@drawer, :drawer)
-
-        _gone ->
-          Toast.push(socket, :error, gettext("This call could not be read."))
-      end
-
-    {:noreply, new_socket}
-  end
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
 
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
@@ -440,12 +429,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
-
-  defp read_call(%{site_id: nil} = user, id),
-    do: Ash.get(HubCall, id, action: :master_get, actor: user, load: [client: [:name]])
-
-  defp read_call(user, id),
-    do: Ash.get(HubCall, id, actor: user, tenant: user.site_id, load: [client: [:name]])
 
   ## What the page hears
 
@@ -733,6 +716,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       />
 
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
+      <Calls.drawer call={@call} />
 
       <Windows.drawer
         id="hub-drawer"
@@ -745,7 +729,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         <.drawer_body
           drawer={@drawer}
           hub={@hub}
-          call={@call}
           origin={@origin}
           ways_in={@ways_in}
           actor={@current_user}
@@ -876,61 +859,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   attr(:drawer, :any, required: true)
   attr(:hub, AsyncResult, required: true)
-  attr(:call, :any, default: nil)
   attr(:origin, :string, default: nil)
   attr(:ways_in, AsyncResult, default: nil)
   attr(:actor, :map, default: nil)
-
-  defp drawer_body(%{drawer: {:call, _id}, call: %HubCall{}} = assigns) do
-    ~H"""
-    <div class="flex flex-col gap-4" data-testid="hub-drawer-call">
-      <Components.drawer_section title={gettext("The call")}>
-        <Components.drawer_rows
-          rows={[
-            {gettext("Tool"), @call.tool},
-            {gettext("Client"), Cells.client_name(@call)},
-            {gettext("Tool group"), Facts.group_label(@call.group)},
-            {gettext("How it ended"), Cells.outcome_text(@call)},
-            {gettext("Took"), Cells.ms_text(@call)},
-            {gettext("At"), Calendar.strftime(@call.inserted_at, "%-d %b %Y, %H:%M:%S UTC")}
-          ]}
-          mono={[gettext("Tool")]}
-        />
-      </Components.drawer_section>
-      <Components.drawer_section
-        :if={HubCall.refusal(@call)}
-        title={gettext("What the hub answered")}
-        testid="hub-call-refusal"
-      >
-        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-          {HubCall.refusal(@call)}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_section :if={@call.args != %{}} title={gettext("What it asked")}>
-        <Components.drawer_rows rows={kept_rows(@call.args)} />
-      </Components.drawer_section>
-      <Components.drawer_section
-        :if={@call.answer != %{} and !HubCall.refusal(@call)}
-        title={gettext("What it kept of the answer")}
-      >
-        <Components.drawer_rows rows={kept_rows(@call.answer)} />
-      </Components.drawer_section>
-      <Components.drawer_note tone={:mute}>
-        {gettext(
-          "The log keeps only short identifiers, never a title, a body or a secret. It is kept {$days} days.",
-          days: HubCall.keep_days()
-        )}
-      </Components.drawer_note>
-      <.link
-        :if={@call.card_id}
-        navigate={Routes.decisions_path(@call.card_id)}
-        class="text-xs font-extrabold text-[#4f4bcc] no-underline"
-      >
-        {gettext("Open its decision card")}
-      </.link>
-    </div>
-    """
-  end
 
   defp drawer_body(%{drawer: {:more, what}} = assigns) do
     assigns = assign(assigns, what: what, site?: is_binary(assigns.actor.site_id))
@@ -951,12 +882,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp drawer_body(assigns) do
     ~H"""
     """
-  end
-
-  defp kept_rows(map) do
-    map
-    |> Enum.sort()
-    |> Enum.map(fn {key, value} -> {to_string(key), to_string(value)} end)
   end
 
   defp more_text("oauth"),
@@ -1049,9 +974,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     </Components.drawer_section>
     """
   end
-
-  defp drawer_words({:call, _id}, _hub, _origin),
-    do: %{title: gettext("A call through the hub"), sub: nil, icon: "data"}
 
   defp drawer_words({:more, "oauth"}, _hub, _origin),
     do: %{title: gettext("OAuth clients"), sub: nil, icon: "lock"}
