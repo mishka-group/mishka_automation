@@ -64,3 +64,37 @@ site pick is back on local-store.
 - `TODO.md` MCP hub: whether Add a server and the setup lines go too on a closed site (owner).
 - The `MishkaFileSeller.SidebarCounts` crash at boot (`:mishka_sites` ETS table not there yet)
   belongs to File seller, seen once in the server log.
+
+## Second round: every site's numbers, a paused MCP, the person page, Archive (same day)
+
+From `_owner_answers/investigate-11-12.md` item 11 and `verify-haiku-e2e.md` rows 2, 4, 7a, 7c.
+
+- **Item 11.** `Hub.Numbers.scope/2` (a site's id, a master on All sites, or nil) feeds
+  `of/3`, `by_group/3`, `calls_today/5`, `inside/3`; a master's scope reads the new
+  `:master_numbers` action of `HubCall` and `HubClient` (`multitenancy :allow_global`,
+  `TenantContext require_master: true`). The hero, the MCP cards, an MCP's tiles and Tools tab
+  and the tool page's "On the MCP hub" count every site; "Pick a site to see its people and
+  calls" is gone (the ways-in drawers keep "Pick a site to see its address"). A master's call
+  that names another site with `site` is logged on that site (`Call.ran/6`). Content also holds
+  the core's derived `runtime:page`, layout, component, error page and media tools
+  (`Group.also`). A full group over `Full.budget/0` says search on the hub and the tool page
+  (`Facts.groups_of/2` and `read/3` report `Full.as_listed/2`). The All-sites tool count is the
+  union of what each active site offers.
+- **H2.** `McpPage.read/3` builds a made MCP's group from its row (`Catalog.made_group/1`), so a
+  paused MCP keeps its rules' verdicts; `what_gets/2` gives no tool while paused.
+- **H4.** `People.Show` starts each panel when its tab shows (`@tab_panel`, `started`); a part's
+  tab starts only the numbers.
+- **H5.** An MCP's head says Archive; `/hub/mcps/file-seller` opens the File seller MCP like
+  `/hub/mcps/file_seller` (`Catalog.group(key) || Catalog.at(nil, key)`).
+
+- **Item 18.** The Connect box and the consent page's tool list scroll with
+  `Components.thin_scroll/1` (no white track; the thumb shows on hover or focus).
+- **Deps.** ash 3.42.1, ash_phoenix 2.3.27, lazy_html 0.1.17, sobelow 0.20.0, postgrex 0.23.1
+  (0.23.0 retired), and `toml` named as a test dep; phoenix_live_view held at 1.2.16 (core 0.0.9
+  on Hex, mishka-group/mishka_cms_core#223). igniter 0.9.0 cannot come yet: igniter_css asks
+  for ~> 0.8.3.
+
+Queries: the numbers on All sites are one query per count, as on one site. The person page on
+an empty person: Agent access 39 to 34, Overview 33 to 29.
+
+Open: the Library tool page still asks a master on All sites to pick a site (TODO.md).

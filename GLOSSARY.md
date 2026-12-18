@@ -935,3 +935,11 @@ Why a site has no hub: `:not_installed` (Automation is not set up there), `:off`
 off) or `:switched_off` (its MCP hub switch is off); `nil` when the hub is open. The hub page
 says it in a notice with a link to Overview and offers no New key or New MCP.
 _Avoid_: hub disabled, hub status
+
+**Every site's numbers** (`Hub.Numbers.scope/2`):
+What the hub counts for a master on All sites: every site's calls, keys and people at once,
+through the master-only `:master_numbers` read of `HubCall` and `HubClient` (global, refused to
+anyone but a master), one query per count as on one site. A site admin's scope is their site;
+anyone else with no site counts nothing. The tool count on All sites is the tools at least one
+active site offers.
+_Avoid_: global totals, all-sites stats
