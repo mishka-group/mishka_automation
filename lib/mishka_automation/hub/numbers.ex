@@ -56,6 +56,8 @@ defmodule MishkaAutomation.Hub.Numbers do
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCore.Settings
 
+  @nobody_on %{keys: 0, agents: 0, last_used_at: nil, calls: 0}
+
   @typedoc "Where the numbers are counted: one site's id, or a master for every site at once."
   @type scope :: String.t() | %{required(:site_id) => nil, optional(atom()) => term()} | nil
 
@@ -300,6 +302,83 @@ defmodule MishkaAutomation.Hub.Numbers do
       {:error, error} -> {:error, error}
     end
   end
+
+  @doc """
+  What each person has on each MCP of `pairs` (`{key, user_id}`, the MCP by its key) on `site_id`:
+  their live keys and agent sign-ins there (not revoked, not ended), when one was last used and
+  their calls there today (the UTC day), as `%{{key, user_id} => %{keys:, agents:, last_used_at:,
+  calls:}}`, every pair answered. Two reads, whatever the count: the live clients of the pairs'
+  people on the pairs' MCPs, and one aggregate of the calls with a sum for each pair. One MCP's
+  People tab asks it for its list (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`),
+  a person's page for their MCPs (`MishkaAutomation.Resources.Calculations.HubMcpPersonOn`).
+
+      Hub.Numbers.person_on(site.id, [{"shop", ava.id}, {"support", ava.id}])
+      #=> {:ok, %{{"shop", ava_id} => %{keys: 1, agents: 0, last_used_at: ~U[...], calls: 14}, ...}}
+  """
+  @spec person_on(String.t() | nil, [{String.t(), String.t()}], DateTime.t()) ::
+          {:ok, %{{String.t(), String.t()} => map()}} | {:error, term()}
+  def person_on(site_id, pairs, now \\ DateTime.utc_now())
+  def person_on(nil, pairs, _now), do: {:ok, Map.new(pairs, &{&1, @nobody_on})}
+  def person_on(_site_id, [], _now), do: {:ok, %{}}
+
+  def person_on(site_id, pairs, now) do
+    pairs = Enum.uniq(pairs)
+    {keys, users} = pairs |> Enum.unzip() |> then(fn {k, u} -> {Enum.uniq(k), Enum.uniq(u)} end)
+
+    with {:ok, clients} <- clients_of(site_id, keys, users, now),
+         {:ok, calls} <- calls_of(site_id, pairs, today(now)) do
+      clients = Enum.group_by(clients, &{&1.group, &1.user_id})
+
+      {:ok,
+       Map.new(pairs, fn pair ->
+         mine = Map.get(clients, pair, [])
+         {agents, keys} = Enum.split_with(mine, &(&1.kind == :agent))
+
+         {pair,
+          %{
+            keys: length(keys),
+            agents: length(agents),
+            last_used_at:
+              mine |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1) |> latest(),
+            calls: Map.get(calls, pair, 0)
+          }}
+       end)}
+    end
+  end
+
+  defp clients_of(site_id, keys, users, now),
+    do:
+      HubClient
+      |> Ash.Query.filter(
+        group in ^keys and user_id in ^users and is_nil(revoked_at) and ends_at > ^now
+      )
+      |> Ash.Query.select([:group, :user_id, :kind, :last_used_at])
+      |> Ash.read(tenant: site_id, authorize?: false)
+
+  defp calls_of(site_id, pairs, today) do
+    pairs
+    |> Enum.with_index()
+    |> Enum.map(fn {{key, user_id}, index} ->
+      {{:calls, index}, :sum,
+       field: :calls, query: Ash.Query.filter(HubCall, group == ^key and user_id == ^user_id)}
+    end)
+    |> then(
+      &(HubCall
+        |> Ash.Query.filter(inserted_at >= ^today)
+        |> Ash.aggregate(&1, tenant: site_id, authorize?: false))
+    )
+    |> case do
+      {:ok, sums} ->
+        {:ok,
+         pairs |> Enum.with_index() |> Map.new(fn {pair, i} -> {pair, sums[{:calls, i}] || 0} end)}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp latest([]), do: nil
+  defp latest(times), do: Enum.max(times, DateTime)
 
   @doc """
   The steps of `site_id`'s workflows (archived ones left out) that call a tool of each outside

@@ -17,6 +17,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
   `MishkaAutomation.Resources.Calculations.HubMcpNumbers`) and how many people its list holds
   (`listed`, an aggregate in the read's own query).
 
+  `:for_person` reads the MCPs of one site that one person (`user_id`) may use, and those whose
+  list waits for them, for the person page's Agent access (owner item 5,
+  `MishkaAutomation.Resources.Preparations.HubMcpForPerson`); `:master_for_person` every site's,
+  for a master's own page. Each row loads `person_on`
+  (`MishkaAutomation.Resources.Calculations.HubMcpPersonOn`): how they may use it, their list
+  row, why they wait, their keys, agents and calls today. A page of 20 costs the same queries as
+  a page of one.
+
   ## The form
 
   New MCP runs `:master_add` for a master on All sites (who picks the site) and `:add` for everyone
@@ -68,6 +76,45 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
                  required?: false
     end
 
+    read :for_person do
+      description "The MCPs of one site that one person may use, and those whose list waits for them, by name, a page at a time: the person page's Agent access."
+
+      argument :user_id, :uuid do
+        allow_nil? false
+        description "The person whose MCPs are read."
+      end
+
+      validate {TenantContext, require_master: false}
+      prepare MishkaAutomation.Resources.Preparations.HubMcpForPerson
+      prepare build(sort: [name: :asc, id: :asc])
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+    end
+
+    read :master_for_person do
+      description "Every site's MCPs a master may use, by name, a page at a time: a master's own person page."
+      multitenancy :bypass
+
+      argument :user_id, :uuid do
+        allow_nil? false
+        description "The master whose MCPs are read."
+      end
+
+      validate {TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.HubMcpForPerson
+      prepare build(sort: [name: :asc, id: :asc], load: [:site])
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+    end
+
     read :master_get do
       description "One MCP of any site: a master's One MCP page and Edit on All sites."
       get? true
@@ -88,6 +135,17 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
     calculate :numbers, :map, MishkaAutomation.Resources.Calculations.HubMcpNumbers do
       public? true
       description "Its live keys and sign-ins, the people on them and its calls today."
+    end
+
+    calculate :person_on, :map, MishkaAutomation.Resources.Calculations.HubMcpPersonOn do
+      public? true
+
+      description "What one person has on it: how they may use it, their list row, why they wait, their keys, agents and calls today."
+
+      argument :person, :struct do
+        allow_nil? false
+        constraints instance_of: MishkaCmsCore.Accounts.User
+      end
     end
   end
 

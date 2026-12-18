@@ -197,4 +197,131 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
       end
     end
   end
+
+  describe "the MCPs of one person" do
+    defp for_person(ctx, who, opts \\ []) do
+      HubMcp
+      |> Ash.Query.for_read(:for_person, %{user_id: ctx.people[who].id},
+        actor: Keyword.get(opts, :actor, ctx.people.admin),
+        tenant: ctx.site.id
+      )
+      |> Ash.read!(page: [limit: Keyword.get(opts, :limit, 20)])
+      |> Map.fetch!(:results)
+    end
+
+    defp hows(rows), do: rows |> Map.new(&{&1.key, &1.person_on.how}) |> Enum.sort()
+
+    test "say how each may be used, the list row to take off, and their keys and calls", ctx do
+      hub_key!(
+        user_id: ctx.people.staff.id,
+        group: "people",
+        actor: ctx.people.admin,
+        tenant: ctx.site.id
+      )
+
+      rows = for_person(ctx, :staff)
+
+      assert hows(rows) == [
+               {"everyone", :everyone},
+               {"everyone-paused", :everyone},
+               {"people", :listed},
+               {"people-paused", :listed},
+               {"staff", :staff},
+               {"staff-paused", :staff}
+             ]
+
+      people = Enum.find(rows, &(&1.key == "people"))
+
+      assert %{keys: 1, agents: 0, calls: 0, refusal: nil, listed_id: listed_id} =
+               people.person_on
+
+      assert %{id: ^listed_id} =
+               Ash.get!(MishkaAutomation.HubMcpPerson, listed_id,
+                 authorize?: false,
+                 tenant: ctx.site.id
+               )
+
+      assert Enum.all?(rows, &(&1.person_on.how != :listed or &1.person_on.listed_id))
+    end
+
+    test "list a site user's MCPs only while the site lets them in, and what waits for them",
+         ctx do
+      :ok = close_to_site_users!(ctx.site.id)
+
+      assert [{"people", :listed}, {"people-paused", :listed}] =
+               hows(for_person(ctx, :listed_member))
+
+      assert Enum.all?(
+               for_person(ctx, :listed_member),
+               &(&1.person_on.refusal == :site_users_off)
+             )
+
+      assert for_person(ctx, :member) == []
+
+      :ok = open_to_site_users!(ctx.site.id)
+
+      assert hows(for_person(ctx, :listed_member)) == [
+               {"everyone", :everyone},
+               {"everyone-paused", :everyone},
+               {"people", :listed},
+               {"people-paused", :listed}
+             ]
+
+      assert Enum.all?(for_person(ctx, :listed_member), &is_nil(&1.person_on.refusal))
+    end
+
+    test "a master's page lists every site's MCPs but open ones, each with its site", ctx do
+      rows =
+        HubMcp
+        |> Ash.Query.for_read(:master_for_person, %{user_id: ctx.people.master.id},
+          actor: ctx.people.master
+        )
+        |> Ash.Query.filter(site_id == ^ctx.site.id)
+        |> Ash.read!(page: [limit: 20])
+        |> Map.fetch!(:results)
+
+      assert length(rows) == 6
+      assert Enum.all?(rows, &(&1.person_on.how == :master and &1.site.id == ctx.site.id))
+    end
+
+    test "find nothing for another site's person, and a site admin cannot read another site's",
+         ctx do
+      assert for_person(ctx, :other_staff) == []
+
+      other = create_site!()
+      stranger = create_user_with_permissions!([@manage], site_id: other.id)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               HubMcp
+               |> Ash.Query.for_read(:for_person, %{user_id: ctx.people.staff.id},
+                 actor: stranger,
+                 tenant: ctx.site.id
+               )
+               |> Ash.read()
+    end
+
+    test "cost the same queries for one MCP and for forty", ctx do
+      count = fn ->
+        {_rows, queries} =
+          MishkaAutomation.Test.Case.queries(fn -> for_person(ctx, :staff, limit: 40) end)
+
+        length(queries)
+      end
+
+      few = count.()
+
+      for n <- 1..34,
+          do:
+            mcp!(
+              ctx.people.admin,
+              ctx.site.id,
+              "more#{n}",
+              Enum.at([:staff, :everyone], rem(n, 2))
+            )
+
+      assert length(for_person(ctx, :staff, limit: 40)) == 40
+      assert count.() == few
+      assert few <= 6
+    end
+  end
 end

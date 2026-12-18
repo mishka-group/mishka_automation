@@ -215,21 +215,28 @@ defmodule MishkaAutomation.Hub.Auth do
   anyone of another site none. Paused ones are not left out: a list says they are paused. The
   person page's "MCPs they may use" reads it (`MishkaAutomation.HubMcp :for_person`).
   """
-  @spec mcps_for(Ash.Query.t(), map(), String.t()) :: Ash.Query.t()
-  def mcps_for(query, %{site_id: nil}, _site_id),
-    do: Ash.Query.filter(query, access != :open)
+  @spec mcps_for(Ash.Query.t(), map(), String.t() | nil) :: Ash.Query.t()
+  def mcps_for(query, user, site_id), do: Ash.Query.filter(query, ^mcps_filter(user, site_id))
 
-  def mcps_for(query, %{id: user_id, site_id: site_id} = user, site_id) do
+  @doc """
+  `mcps_for/3`'s filter as an expression on `MishkaAutomation.HubMcp`, for a read that adds its
+  own rows to it (`MishkaAutomation.Resources.Preparations.HubMcpForPerson` adds the lists a
+  person waits on).
+  """
+  @spec mcps_filter(map(), String.t() | nil) :: Ash.Expr.t()
+  def mcps_filter(%{site_id: nil}, _site_id), do: expr(access != :open)
+
+  def mcps_filter(%{id: user_id, site_id: site_id} = user, site_id) do
     listed = expr(access == :people and exists(people, user_id == ^user_id))
 
     case {Caller.staff_of?(user, site_id), Settings.site_users?(site_id)} do
-      {true, _site_users?} -> Ash.Query.filter(query, access in [:staff, :everyone] or ^listed)
-      {false, true} -> Ash.Query.filter(query, access == :everyone or ^listed)
-      {false, false} -> Ash.Query.filter(query, false)
+      {true, _site_users?} -> expr(access in [:staff, :everyone] or ^listed)
+      {false, true} -> expr(access == :everyone or ^listed)
+      {false, false} -> expr(false)
     end
   end
 
-  def mcps_for(query, _user, _site_id), do: Ash.Query.filter(query, false)
+  def mcps_filter(_user, _site_id), do: expr(false)
 
   @doc """
   The built-in MCPs (the groups in code, `MishkaAutomation.Hub.Catalog.groups/1`) that `user` may
