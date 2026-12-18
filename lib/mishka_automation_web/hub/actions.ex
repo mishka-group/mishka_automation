@@ -111,10 +111,16 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> Windows.open("hub-key-window")
   end
 
-  @doc "Pauses an MCP at once, with Undo: its address answers 404 and its keys wait."
+  @doc """
+  Pauses an MCP at once, with Undo: its address answers 404 and its keys wait. The MCP is read
+  fresh, so a second press, or a press in another tab, on one already paused does nothing.
+  """
   @spec pause_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def pause_mcp(socket, params) do
     case mcp_act(socket, params, :pause) do
+      :already ->
+        socket
+
       {:ok, mcp} ->
         Toast.push(
           socket,
@@ -128,10 +134,13 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     end
   end
 
-  @doc "Resumes a paused MCP: its keys work again."
+  @doc "Resumes a paused MCP: its keys work again. On one not paused, read fresh, it does nothing."
   @spec resume_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def resume_mcp(socket, params) do
     case mcp_act(socket, params, :resume) do
+      :already ->
+        socket
+
       {:ok, mcp} ->
         Toast.push(
           socket,
@@ -340,11 +349,19 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   defp mcp_act(socket, params, action) do
     user = socket.assigns.current_user
 
-    with {:ok, mcp} <- the_mcp(socket, params) do
-      mcp
-      |> Ash.Changeset.for_update(action, %{}, actor: user, tenant: mcp.site_id)
-      |> Ash.update()
+    with {:ok, %{id: id}} <- the_mcp(socket, params),
+         {:ok, mcp} <- read_mcp(user, id) do
+      act(mcp, action, user)
     end
+  end
+
+  defp act(%HubMcp{paused_at: nil}, :resume, _user), do: :already
+  defp act(%HubMcp{paused_at: %DateTime{}}, :pause, _user), do: :already
+
+  defp act(mcp, action, user) do
+    mcp
+    |> Ash.Changeset.for_update(action, %{}, actor: user, tenant: mcp.site_id)
+    |> Ash.update()
   end
 
   @doc """

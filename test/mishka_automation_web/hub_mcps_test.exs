@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import ExUnit.CaptureLog
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.Catalog
@@ -157,6 +159,34 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       send(view.pid, {:toast_undo, {:hub_mcp_resume, mcp.id}})
       render(view)
+      refute Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at
+    end
+
+    test "a second Pause, or a Resume of one not paused, does nothing: no error, one toast",
+         ctx do
+      mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      {:ok, other, _html} = open_hub(ctx.site_admin_conn)
+
+      log =
+        capture_log(fn ->
+          view |> element(row("shop") <> " [data-testid=hub-mcp-pause]") |> render_click()
+
+          assert %HubMcp{paused_at: %DateTime{} = paused} =
+                   Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
+
+          render_click(other, "hub_mcp_pause", %{"id" => mcp.id})
+          refute render(other) =~ "It could not be paused."
+
+          assert Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at ==
+                   paused
+
+          render_click(view, "hub_mcp_resume", %{"id" => mcp.id})
+          render_click(other, "hub_mcp_resume", %{"id" => mcp.id})
+          refute render(other) =~ "It could not be resumed."
+        end)
+
+      refute log =~ "[error]"
       refute Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at
     end
 
