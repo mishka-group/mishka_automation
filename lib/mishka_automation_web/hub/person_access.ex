@@ -330,11 +330,11 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
     <.link
       navigate={Routes.hub_mcp_path(@mcp.key, site: @mcp.site_id)}
       class={@square}
-      aria-label={gettext("Open")}
       title={gettext("Open")}
+      aria-label={gettext("Open \"{$name}\"", name: @mcp.name)}
       data-testid="person-mcp-open"
     >
-      <Components.glyph name="arrow-right" size={13} />
+      <Components.glyph name="ext" size={14} />
     </.link>
     """
   end

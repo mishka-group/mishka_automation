@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
                "through their permissions"
              )
 
-      assert has_element?(view, row("shop") <> " a[href*='/automation/hub/mcps/shop']")
+      assert has_element?(view, row("shop") <> " a[href*='/automation/hub/mcps/shop'] svg")
     end
   end
 
