@@ -102,6 +102,7 @@ defmodule MishkaAutomation.Plugins do
         StepType.Notify,
         StepType.Transform,
         StepType.SendEmail,
+        StepType.SendMessage,
         StepType.ToolCall
       ]
     },

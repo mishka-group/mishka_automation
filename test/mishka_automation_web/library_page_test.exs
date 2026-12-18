@@ -186,11 +186,12 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       end
     end
 
-    test "Send an email and Notify people are on the Messages shelf, after Actions", ctx do
+    test "Send an email, Send a message to a channel and Notify people are on the Messages shelf, after Actions",
+         ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert ~w(logic actions messages people engine) == shelves(view)
-      assert ~w(cms.notify cms.send_email) == shelf(view, "messages")
+      assert ~w(cms.notify cms.send_email cms.send_message) == shelf(view, "messages")
       refute "cms.notify" in shelf(view, "actions")
       assert "http" in shelf(view, "actions")
 
@@ -206,7 +207,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
              |> unmarked() =~ "on 5 shelves"
 
       {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
-      assert ["cms.send_email"] == shelf(outside, "messages")
+      assert ["cms.send_email", "cms.send_message"] == shelf(outside, "messages")
 
       {:ok, change, _html} = open(ctx.site_conn, @path <> "?risk=change")
       assert ["cms.notify"] == shelf(change, "messages")

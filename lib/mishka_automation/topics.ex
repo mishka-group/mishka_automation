@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Topics do
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
+  | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
   | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
   | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
   | block rules | `block_rules/1` | `automation:block_rule:<site>:changed` (a rule of the blocklist added or lifted) |
@@ -207,6 +208,10 @@ defmodule MishkaAutomation.Topics do
   @spec connections(String.t() | nil) :: [String.t()]
   def connections(site_id),
     do: site(site_id, "automation:connection", ~w(created updated destroyed))
+
+  @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."
+  @spec channels(String.t() | nil) :: [String.t()]
+  def channels(site_id), do: site(site_id, "automation:channel", ~w(created updated destroyed))
 
   @doc "The step runs of a site's runs: each made or changed. `nil` is every site's."
   @spec step_runs(String.t() | nil) :: [String.t()]

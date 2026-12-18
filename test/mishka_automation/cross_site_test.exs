@@ -238,6 +238,17 @@ defmodule MishkaAutomation.CrossSiteTest do
         run: run.id
       })
 
+    sent =
+      opts
+      |> Keyword.merge(name: "Shop API", kind: "bearer", base_url: "https://shop.example")
+      |> Generator.connection()
+      |> Generator.generate()
+
+    opts
+    |> Keyword.put(:connection, to_string(sent.name))
+    |> Generator.channel()
+    |> Generator.generate()
+
     opts |> Generator.block_rule() |> Generator.generate()
     {:ok, _off} = MishkaAutomation.turn_step_type_off("http", "Not here", opts)
 

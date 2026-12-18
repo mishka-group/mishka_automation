@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Dev.Generator do
 
   alias MishkaAutomation.{
     BlockRule,
+    Channel,
     Connection,
     ConnectionCall,
     HubClient,
@@ -416,6 +417,28 @@ defmodule MishkaAutomation.Dev.Generator do
   end
 
   ## Connections and rules
+
+  @doc """
+  A chat channel a site made (`MishkaAutomation.Channel`, `:create`): sent with POST to
+  `/messages` with a body that carries the text, through the connection named in `connection`,
+  which must be one of the site's that is sent.
+  """
+  @spec channel(keyword()) :: Ash.Generator.stream_data()
+  def channel(opts \\ []) do
+    changeset_generator(
+      Channel,
+      twin(Channel, :create, opts),
+      options(opts,
+        name: sequence(:automation_channel_name, &"Channel #{&1}"),
+        connection: nil,
+        method: :post,
+        path: "/messages",
+        body: ~s({"text": "{{text}}"}),
+        note: nil,
+        site_id: nil
+      )
+    )
+  end
 
   @doc """
   A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another

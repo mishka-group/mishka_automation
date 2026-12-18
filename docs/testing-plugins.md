@@ -325,7 +325,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
 | `"automation:alert:deliver"` | `%{alert:, target:, message:, delivered: false, targets: []}` | to list: `targets` with its `%{key:, label:}` (when `alert` is nil); to deliver: `delivered: true` for its own `target` | `alert_deliver_test.exs` |
-| `"automation:channels"` | `%{channel: nil, channels: []}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels | `settings_channels_test.exs` |
+| `"automation:channels"` | `%{channel: nil, channels: [], site_id:}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels; with a `site_id`, the site's own channels are added too (`custom: true`) | `settings_channels_test.exs`, `channel/channel_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
@@ -466,6 +466,16 @@ assert [%{key: "my_chat.room", plugin: "my_chat"}] = MishkaAutomation.Settings.C
 ```
 
 `settings_channels_test.exs` is the whole test.
+
+**What a site admin does without a plugin.** A channel that is a plain web API needs no code: on
+Settings, Chat channels, "Add a channel" saves a connection of the site, a path under its address
+and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}` (`MishkaAutomation.Channel`), and the
+Send a message step (`cms.send_message`, Messages) sends through it with the HTTP step's guards.
+`Channels.all(site_id)` lists those with the plugins' platforms (`custom: true`, key
+`custom.<slug>`, so a plugin's key never meets one). What needs a plugin: a kept connection (a
+gateway or a websocket), the platform's own sign-in (an OAuth app), signatures beyond a shared
+secret, rooms, teams, linking a chat account to a person, rich cards, files and buttons, and its
+own step types.
 
 An event the extension fires (`MishkaInstaller.Event.Hook.call("shop:order:paid", ...)`) starts
 workflows with no listener: Automation taps it while an active trigger names it

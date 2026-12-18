@@ -23,7 +23,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       (#72), each with when it last used it (`connection_calls`);
     * `tools` and `live_tools`, the Library tools its "Use a CMS tool" steps call (`cms.tool_call`,
       the step's `tool`), kept the same way, with `:holding_tool`, the workflows that call one: a
-      tool's "Used by" (`MishkaAutomation.Tools.Use`).
+      tool's "Used by" (`MishkaAutomation.Tools.Use`);
+    * `channels` and `live_channels`, the keys of the channels its Send a message steps send
+      through (`cms.send_message`, the step's `channel`), kept the same way, with
+      `:holding_channel`, the workflows that name one: a channel in use is not removed
+      (`MishkaAutomation.Resources.Validations.ChannelUnused`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshPostgres.DataLayer]
@@ -33,6 +37,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       index [:step_types], using: "GIN", all_tenants?: true
       index [:connections], using: "GIN", all_tenants?: true
       index [:tools], using: "GIN", all_tenants?: true
+      index [:channels], using: "GIN", all_tenants?: true
     end
   end
 
@@ -115,6 +120,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived)
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
+    read :holding_channel do
+      description "The workflows of the site whose Send a message steps send through a channel (its key), archived ones left out."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :key, :string do
+        allow_nil? false
+        constraints max_length: 80
+      end
+
+      filter expr(fragment("? @> ARRAY[?]::text[]", channels, ^arg(:key)) and state != :archived)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -245,6 +264,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       public? true
       default []
       description "The tools the steps of its live version call, each once."
+    end
+
+    attribute :channels, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The channel keys the Send a message steps of its draft and of its live version send through."
+    end
+
+    attribute :live_channels, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      description "The channel keys the Send a message steps of its live version send through."
     end
   end
 end

@@ -12,10 +12,15 @@ defmodule MishkaAutomation.Settings.Channels do
   removed is gone from the part at once; with none installed the part says so and names no
   platform.
 
+  Besides the plugins' platforms, a site has the channels its admin made without code
+  (`MishkaAutomation.Channel`), which Automation's own provider on the same event adds when the
+  event names a site (`all/1`, `MishkaAutomation.Hooks.CustomChannels`), each `custom: true`.
+
   ## A plugin's platform
 
-  The event is run with `%{channel: nil, channels: []}`; the hook adds its platform to
-  `channels`, one map with these keys (`MishkaAutomation.Settings.Channels.Channel`):
+  The event is run with `%{channel: nil, channels: [], site_id: site_id}` (`site_id` nil when no
+  site is named); the hook adds its platform to `channels`, one map with these keys
+  (`MishkaAutomation.Settings.Channels.Channel`):
 
     * `key` - unique, starting with the plugin's package and a dot (`"my_chat.room"`), so the
       part opens the plugin's page (`plugin` when it is not that package);
@@ -26,7 +31,8 @@ defmodule MishkaAutomation.Settings.Channels do
     * `connection` - the name of the site's connection that is its account: the part says
       "Connected" once a connection of that name is there, and the connections table calls it a
       chat channel (or an OAuth app, `service: :oauth_app`);
-    * `summary` - one line on what it hears.
+    * `summary` - one line on what it hears;
+    * `custom` - true only for a channel a site admin made (`MishkaAutomation.Hooks.CustomChannels`).
 
   ```elixir
   defmodule MyChat.AutomationChannel do
@@ -71,6 +77,7 @@ defmodule MishkaAutomation.Settings.Channels do
       field(:summary, String.t(), derives: "validate(string)")
       field(:plugin, String.t(), derives: "validate(string, not_empty)")
       field(:service, atom(), default: :chat, derives: "validate(enum=Atom[chat::oauth_app])")
+      field(:custom, boolean(), default: false, derives: "validate(boolean)")
     end
   end
 
@@ -80,12 +87,13 @@ defmodule MishkaAutomation.Settings.Channels do
 
   @doc """
   Every platform the installed plugins add, in the order of their hooks, each a `Channel` whose
-  `plugin` is its package (the key before its first dot) unless the plugin named it. One run of
-  the event, no query.
+  `plugin` is its package (the key before its first dot) unless the plugin named it, and with a
+  site `site_id` the channels its admin made too (`custom: true`). One run of the event: no query
+  without a site, one with it.
   """
-  @spec all() :: [Channel.t()]
-  def all do
-    case MishkaInstaller.Event.Hook.call(@event, %{channel: nil, channels: []}) do
+  @spec all(String.t() | nil) :: [Channel.t()]
+  def all(site_id \\ nil) do
+    case MishkaInstaller.Event.Hook.call(@event, %{channel: nil, channels: [], site_id: site_id}) do
       %{channels: channels} when is_list(channels) ->
         channels |> Enum.flat_map(&built/1) |> Enum.uniq_by(& &1.key)
 
@@ -102,6 +110,9 @@ defmodule MishkaAutomation.Settings.Channels do
     entry = if is_struct(channel), do: Map.from_struct(channel), else: channel
 
     case is_map(entry) && Channel.builder(entry) do
+      {:ok, %{custom: true} = built} ->
+        [built]
+
       {:ok, built} ->
         [%{built | plugin: built.plugin || package(built.key)}]
 

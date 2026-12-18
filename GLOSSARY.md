@@ -265,6 +265,13 @@ Which of the site's workflows may use a connection: everyone on the site (the de
 workflows of some projects, or only the person who added it; and whether runs that start by
 themselves may. It narrows a connection; it still belongs to the site.
 _Avoid_: owner, visibility, sharing
+
+**Channel** (a channel of your own, Custom):
+A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
+site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A
+Send a message step names it by its key, `custom.<slug>`. A **chat platform** is a plugin's
+(Telegram, Slack), with its own sign-in and steps; both are listed under Settings, Chat channels.
+_Avoid_: integration, webhook (an incoming address is a trigger), bot
 **Uses and gives**:
 A step's two chips on its Setup: "Uses from earlier steps", the paths it reads (each `{{path}}`
 in its settings, a rule's path, a for-each list), and "Gives to later steps", the paths of what

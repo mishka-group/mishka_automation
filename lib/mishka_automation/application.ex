@@ -57,8 +57,13 @@ defmodule MishkaAutomation.Application do
   @script_languages [MishkaAutomation.ElixirScript.Plugin]
 
   # The gate of every Automation setting, and a switch for each notice it sends
-  # (`settings:register`).
-  @settings [MishkaAutomation.Hooks.AutomationSettings, MishkaAutomation.Hooks.NoticeSettings]
+  # (`settings:register`); the channels a site admin made, among the chat platforms
+  # (`automation:channels`).
+  @settings [
+    MishkaAutomation.Hooks.AutomationSettings,
+    MishkaAutomation.Hooks.NoticeSettings,
+    MishkaAutomation.Hooks.CustomChannels
+  ]
 
   # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
   # page's own tabs (`dashboard:page_parts`).
