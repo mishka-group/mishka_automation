@@ -569,7 +569,8 @@ defmodule MishkaAutomation.Dev.Generator do
   @doc """
   An MCP made on the hub page (`MishkaAutomation.HubMcp`, `:add`; a master's `:master_add` names
   the site): read only, for the site's staff, holding the tools named in `tools`
-  (`["automation:workflow:read"]` unless given, a name that need not be a tool on the site):
+  (`["automation:workflow:read"]` unless given, a name that need not be a tool on the site),
+  sending them on Auto:
 
       generate(hub_mcp(key: "shop", tools: ["blog:blog_post:read"], actor: admin, tenant: site.id))
   """
@@ -588,6 +589,7 @@ defmodule MishkaAutomation.Dev.Generator do
         rules: [],
         calls_a_minute: nil,
         calls_a_minute_each: nil,
+        list_mode: :auto,
         people: [],
         why: nil,
         site_id: nil

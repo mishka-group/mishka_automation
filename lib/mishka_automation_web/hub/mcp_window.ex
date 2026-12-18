@@ -144,6 +144,53 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     ]
   end
 
+  @doc "How an MCP sends its tools, as the form's three cards (`MishkaAutomation.HubMcp`'s `list_mode`)."
+  @spec list_mode_options() :: [keyword()]
+  def list_mode_options do
+    [
+      [
+        label: gettext("Auto"),
+        value: "auto",
+        description:
+          gettext(
+            "Every tool at once while the list fits in the site's budget, else found by search. The default."
+          )
+      ],
+      [
+        label: gettext("Always search"),
+        value: "search",
+        description:
+          gettext("An agent gets a few fixed tools and finds the rest by search, however few.")
+      ],
+      [
+        label: gettext("Always the full list"),
+        value: "full",
+        description:
+          gettext(
+            "Every tool is sent at once, however many. A long list fills an agent's memory and costs more."
+          )
+      ]
+    ]
+  end
+
+  @doc """
+  What "How tools are sent" says under it: the site's list budget (`MishkaAutomation.Hub.Protocol.Full.budget/1`,
+  the settings memory, no query), or that it has none.
+  """
+  @spec list_mode_text(map()) :: String.t()
+  def list_mode_text(state) do
+    case MishkaAutomation.Hub.Protocol.Full.budget(Pickers.site_id(state)) do
+      nil ->
+        gettext("This site sets no budget: on Auto every tool is sent at once.")
+
+      budget ->
+        gettext(
+          "On Auto a list over {$budget} tokens is searched: the site's budget, on Automation's Settings page, Limits.",
+          budget: budget
+        )
+    end
+  end
+
   @doc "Who may use an MCP, as a person reads it on a chip."
   @spec access_text(atom(), non_neg_integer() | nil) :: String.t()
   def access_text(:people, count) when is_integer(count),

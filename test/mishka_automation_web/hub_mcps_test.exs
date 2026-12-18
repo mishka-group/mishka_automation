@@ -567,6 +567,33 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
                Ash.read_one!(HubMcp, tenant: ctx.site.id, authorize?: false)
     end
 
+    test "How tools are sent: a site admin and a master each pick Always search or Always the full list",
+         ctx do
+      for {conn, key, mode} <- [
+            {ctx.site_admin_conn, "by-admin", "search"},
+            {ctx.master_conn, "by-master", "full"}
+          ] do
+        {:ok, view, _html} = open_hub(conn)
+        html = view |> open_new() |> render()
+
+        for choice <- ~w(auto search full) do
+          assert html =~
+                   ~r/name="form\[list_mode\]"[^>]*value="#{choice}"|value="#{choice}"[^>]*name="form\[list_mode\]"/
+        end
+
+        tick(view, @tool)
+        save(view, %{"name" => key, "key" => key, "access" => "staff", "list_mode" => mode})
+        assert_redirect(view)
+      end
+
+      modes =
+        HubMcp
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Map.new(&{&1.key, &1.list_mode})
+
+      assert modes == %{"by-admin" => :search, "by-master" => :full}
+    end
+
     test "the access cards are staff, chosen people, everyone, and open unless a master closed the site",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)

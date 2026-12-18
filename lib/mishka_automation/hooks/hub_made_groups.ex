@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       `mcp_id` its id;
     * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone,
       `:anyone` for one open to anyone (#188 stage 7), with its two limits;
-    * `mode`: `:full` for 50 tools or fewer, else `:search` (`MishkaAutomation.HubMcp.mode/1`).
+    * `mode` and `list`: its `list_mode`; on `:auto`, `:full` for 50 tools or fewer, else
+      `:search` (`MishkaAutomation.HubMcp.mode/1`), and the site's budget decides the rest
+      (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`).
 
   Asked with no site (`site_id: nil`) it adds nothing. Asked with `only` (one key or address), it
   reads nothing when a group before it already answers that word, so a request on `/mcp/content`
@@ -50,7 +52,8 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
     :access,
     :rules,
     :calls_a_minute,
-    :calls_a_minute_each
+    :calls_a_minute_each,
+    :list_mode
   ]
 
   @doc "The telemetry event of each read, see the moduledoc."
@@ -82,7 +85,8 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       summary: mcp.summary,
       holds: :picked,
       tools: tools,
-      mode: HubMcp.mode(tools),
+      mode: mode(mcp.list_mode, tools),
+      list: mcp.list_mode,
       reads_only: mcp.reads_only or mcp.access == :open,
       rules: mcp.rules,
       access: mcp.access,
@@ -92,6 +96,9 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       calls_a_minute_each: mcp.calls_a_minute_each
     }
   end
+
+  defp mode(:auto, tools), do: HubMcp.mode(tools)
+  defp mode(list_mode, _tools), do: list_mode
 
   defp open_to(:staff), do: :staff
   defp open_to(:open), do: :anyone

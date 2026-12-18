@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search` mode
   find them with `find_tools`; in `:full` mode they are the ones `tools/list` names, read with
   `describe_tool`, or found with `find_tools` when the list over its budget
-  (`MishkaAutomation.Hub.Protocol.Full.budget/0`) names only the fixed tools, as `find_tools`
+  (`MishkaAutomation.Hub.Protocol.Full.budget/1`) names only the fixed tools, as `find_tools`
   says in a `"message"` beside the tools it found.
 
   A call that sends `site` from a site user is refused with code `site` (ADR 0027).
@@ -159,7 +159,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     tools = Catalog.for(caller, caller.group)
     answer = shown(Catalog.find(caller, caller.group, text, tools))
 
-    if tools == [] or Full.fits?(tools),
+    if tools == [] or Full.as_listed(caller.tool_group, tools, caller.site_id).mode == :full,
       do: answer,
       else: Map.put(answer, "message", over_budget(length(tools)))
   end

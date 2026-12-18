@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   A group's `mode` is how an agent gets its tools, as `tools/list` would hand them to the person
   on the page: `:search` (the fixed tools of the door, `MishkaAutomation.HubDoor`, and the agent
   finds the rest) or `:full` (every tool listed), after the list budget
-  (`MishkaAutomation.Hub.Protocol.Full.as_listed/2`); on All sites over every tool the group
+  (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`); on All sites over every tool the group
   holds. The full groups add one read of the site's outside servers for them all
   (`MishkaAutomation.Hub.Catalog.for_each/2`).
   """
@@ -347,7 +347,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
     for %Group{} = group <- Catalog.groups() do
       held = Catalog.held(tools, group)
-      mode = Full.as_listed(group, Map.get(listed, group.key, held)).mode
+      mode = Full.as_listed(group, Map.get(listed, group.key, held), site_id).mode
 
       %{
         key: group.key,
@@ -382,7 +382,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @doc """
   The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to, mode}`, in the
   catalogue's order: `[]` when no installed extension declares it. `mode` is how the group is
-  really handed on `site_id` (`MishkaAutomation.Hub.Protocol.Full.as_listed/2` over the tools the
+  really handed on `site_id` (`MishkaAutomation.Hub.Protocol.Full.as_listed/3` over the tools the
   site offers that it holds; on All sites those some active site offers): a group listed in full whose list
   is over the budget says `:search`, as an agent gets it. No query.
   """
@@ -403,7 +403,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
             label: words(group.label),
             path: Group.address(group),
             open_to: group.open_to,
-            mode: Full.as_listed(group, Catalog.held(offered, group)).mode
+            mode: Full.as_listed(group, Catalog.held(offered, group), site_id).mode
           }
         end
     end

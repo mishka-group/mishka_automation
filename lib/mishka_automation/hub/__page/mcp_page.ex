@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   defp built_in(group, %{site_id: site_id} = user) do
     held = site_id |> Catalog.site_tools(user) |> Catalog.held(group)
-    group = Full.as_listed(group, held)
+    group = Full.as_listed(group, held, site_id)
 
     tools =
       for tool <- held do
@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
              name: mcp.name,
              summary: mcp.summary,
              built_in?: false,
-             group: mcp |> Catalog.made_group() |> listed_as(mcp.tools),
+             group: mcp |> Catalog.made_group() |> listed_as(mcp.tools, mcp.site_id),
              record: mcp,
              site_id: mcp.site_id,
              access: mcp.access,
@@ -164,13 +164,13 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     end
   end
 
-  # A made MCP's group as it really lists its picks (`Full.as_listed/2`): over the budget a full
+  # A made MCP's group as it really lists its picks (`Full.as_listed/3`): over the budget a full
   # one names only the fixed tools, so its page draws it as searched. The CMS's own picks are
   # measured, no query; an outside server's are not read for it.
-  defp listed_as(nil, _picks), do: nil
+  defp listed_as(nil, _picks, _site_id), do: nil
 
-  defp listed_as(group, picks),
-    do: Full.as_listed(group, Enum.filter(Catalog.tools(), &(&1.name in picks)))
+  defp listed_as(group, picks, site_id),
+    do: Full.as_listed(group, Enum.filter(Catalog.tools(), &(&1.name in picks)), site_id)
 
   @doc """
   Whether `mcp` is open to anyone on a site a master closed to MCPs without sign-in: its address

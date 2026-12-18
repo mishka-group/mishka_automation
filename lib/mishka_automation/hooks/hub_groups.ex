@@ -17,9 +17,9 @@ defmodule MishkaAutomation.Hooks.HubGroups do
       ones that read (`reads_only`), so a buyer's key never changes anything; in search mode.
 
   A group listed in full is listed only while its tools fit what one list may cost a model
-  (`MishkaAutomation.Hub.Protocol.Full.budget/0`, a host option); over it, as Read only, Content
+  (`MishkaAutomation.Hub.Protocol.Full.budget/1`, a host option); over it, as Read only, Content
   and Automation are on a CMS with its extensions, it is searched like `all`
-  (`MishkaAutomation.Hub.Protocol.Full.as_listed/2`), and every page says search.
+  (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`), and every page says search.
 
   Their labels are translated where they are drawn.
   """

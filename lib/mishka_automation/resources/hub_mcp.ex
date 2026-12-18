@@ -48,8 +48,10 @@ defmodule MishkaAutomation.HubMcp do
       open MCPs are kept in its open index too (`MishkaAutomation.Resources.Changes.HubOpenIndex`),
       so the door reads none of them.
 
-  The way it lists its tools is not kept: 50 tools or fewer are listed at once (`:full`), more
-  are found (`:search`).
+  How it sends its tools to an agent is `list_mode`: `:auto` (the default: 50 tools or fewer are
+  listed at once, `:full`, unless the list is over the site's budget,
+  `MishkaAutomation.Hub.Protocol.Full.budget/1`; more are found, `:search`), `:search` (always
+  found by search) or `:full` (always the full list, whatever the budget).
 
   ## Who may do what
 
@@ -107,8 +109,10 @@ defmodule MishkaAutomation.HubMcp do
     :access,
     :rules,
     :calls_a_minute,
-    :calls_a_minute_each
+    :calls_a_minute_each,
+    :list_mode
   ]
+  @list_modes [:auto, :search, :full]
   @why_doc "Why it may be called with no sign-in: needed when it becomes open to anyone, kept on the activity log."
   @people_doc "On \"Only the people I list\": the people put on its list as it is made; none leaves it to masters until people are added."
   @longest_name 80
@@ -435,6 +439,15 @@ defmodule MishkaAutomation.HubMcp do
       description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do through this MCP; `reads_only` is read as one more."
     end
 
+    attribute :list_mode, :atom do
+      allow_nil? false
+      public? true
+      default :auto
+      constraints one_of: @list_modes
+
+      description "How its tools are sent to an agent: `auto` (by their count and the site's budget), `search` (always found by search) or `full` (always the full list)."
+    end
+
     attribute :paused_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at
@@ -481,6 +494,10 @@ defmodule MishkaAutomation.HubMcp do
   """
   @spec key_shape() :: Regex.t()
   def key_shape, do: @key_shape
+
+  @doc "How an MCP may send its tools: `auto`, `search` or `full` (see the moduledoc)."
+  @spec list_modes() :: [atom()]
+  def list_modes, do: @list_modes
 
   @doc "The most tools an MCP holds."
   @spec most_tools() :: pos_integer()

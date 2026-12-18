@@ -635,7 +635,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc """
   As `find/3`, among `tools`: the caller's tools of the group `key` as `for/2` answered them, so a
-  caller who also needs the whole list (`MishkaAutomation.Hub.Protocol.Full.fits?/1`) reads it
+  caller who also needs the whole list (`MishkaAutomation.Hub.Protocol.Full.fits?/2`) reads it
   once. No query.
   """
   @spec find(Caller.t(), String.t(), String.t() | nil, [Tool.t()]) :: [Tool.t()]

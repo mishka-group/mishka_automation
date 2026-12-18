@@ -57,7 +57,10 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
     case Auth.caller_of(client) do
       {:ok, caller} ->
         tools = Catalog.for(caller, caller.group)
-        listed = MishkaAutomation.Hub.Protocol.Full.as_listed(caller.tool_group, tools)
+
+        listed =
+          MishkaAutomation.Hub.Protocol.Full.as_listed(caller.tool_group, tools, caller.site_id)
+
         {:ok, %{tools: tools, full?: listed.mode == :full}}
 
       {:error, :unauthorized} ->

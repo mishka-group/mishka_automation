@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
 
   ## A list that stays bounded
 
-  A caller's list may not take more than `budget/0` tokens (#200): the CMS's derived tools
+  A caller's list may not take more than `budget/1` tokens of its site (#200): the CMS's derived tools
   (ADR 0026) can make a full group hold hundreds. A list over it is not added: `tools/list` names
   only the fixed tools, as search mode does (ADR 0021), and `find_tools` says why in its
   `"message"`, so the agent searches instead. The tokens are counted as the hub page counts them
@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   @fixed ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
   @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
   @budget 32_000
+  @budget_key "automation.hub.full_budget"
 
   @impl true
   def handle(conn, %Caller{} = caller, group) do
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
       %{"method" => "tools/list"} ->
         # TODO: drop this once Ash AI takes `tools:` as a function of the request (#185).
         conn
-        |> Plug.Conn.register_before_send(&listed(&1, caller))
+        |> Plug.Conn.register_before_send(&listed(&1, caller, group))
         |> AshAi.handle(caller, group)
 
       %{"method" => "tools/call", "params" => %{"name" => name} = params} = message
@@ -165,12 +166,31 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   end
 
   @doc """
-  The most tokens a caller's list of a full group may take: `config :mishka_automation,
-  :hub_full_budget`, #{@budget} unless set, the window of a small model, the tightest an agent is
-  likely to run in.
+  The most tokens a caller's list of a full group may take on `site_id`, nil for no limit: the
+  site's own value of `budget_key/0` (every site's when it sets none; `0` there is no limit), else
+  `config :mishka_automation, :hub_full_budget`, #{@budget} unless set (the window of a small
+  model, the tightest an agent is likely to run in; `nil` there is no limit). The settings cache,
+  no query.
   """
-  @spec budget() :: pos_integer()
-  def budget, do: Application.get_env(:mishka_automation, :hub_full_budget, @budget)
+  @spec budget(String.t() | nil) :: pos_integer() | nil
+  def budget(site_id \\ nil) do
+    case MishkaCmsCore.Settings.get(@budget_key, nil, site_id) do
+      0 -> nil
+      set when is_integer(set) and set > 0 -> set
+      _unset -> host_budget()
+    end
+  end
+
+  @doc """
+  The host's list budget: `config :mishka_automation, :hub_full_budget`, #{@budget} unless set,
+  nil for no limit. What a site's budget starts at (`budget/1`).
+  """
+  @spec host_budget() :: pos_integer() | nil
+  def host_budget, do: Application.get_env(:mishka_automation, :hub_full_budget, @budget)
+
+  @doc "The settings key of a site's list budget (`budget/1`), a row of the Limits page."
+  @spec budget_key() :: String.t()
+  def budget_key, do: @budget_key
 
   @doc "The tokens `definitions` take in a list: their JSON bytes over four, at least one."
   @spec tokens([map()]) :: pos_integer()
@@ -178,31 +198,44 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
     do: definitions |> JSON.encode!() |> byte_size() |> div(4) |> max(1)
 
   @doc """
-  `group` as it really lists `tools`, the tools a person there may use: a `:full` group whose
-  list does not fit in `budget/0` names only the fixed tools, so it reads as `:search`; any other
-  group as it is. The hub page and an MCP's page draw this mode, its words and its wire names.
-  No query.
+  `group` as it really lists `tools`, the tools a person there may use on `site_id`, chosen in
+  this order: the MCP's own choice (`MishkaAutomation.Hub.Group`'s `list`: `:search` always
+  searched, `:full` always the full list), then the site's budget and the host's
+  (`budget/1`): an `:auto` group of `:full` mode whose list does not fit names only the fixed
+  tools, so it reads as `:search`. The hub page, an MCP's page, `tools/list` and `find_tools`
+  read this mode. No query.
   """
-  @spec as_listed(Group.t(), [Tool.t()]) :: Group.t()
-  def as_listed(%Group{mode: :full} = group, tools) do
-    case fits?(tools) do
+  @spec as_listed(Group.t(), [Tool.t() | map()], String.t() | nil) :: Group.t()
+  def as_listed(group, tools, site_id \\ nil)
+  def as_listed(%Group{list: :search} = group, _tools, _site_id), do: %{group | mode: :search}
+  def as_listed(%Group{list: :full} = group, _tools, _site_id), do: %{group | mode: :full}
+
+  def as_listed(%Group{mode: :full} = group, tools, site_id) do
+    case fits?(tools, site_id) do
       true -> group
       false -> %{group | mode: :search}
     end
   end
 
-  def as_listed(group, _tools), do: group
+  def as_listed(group, _tools, _site_id), do: group
 
-  @doc "Whether the list of `tools` (or of their definitions) fits in `budget/0`. No query."
-  @spec fits?([Tool.t() | map()]) :: boolean()
-  def fits?([%Tool{} | _rest] = tools), do: tools |> definitions() |> fits?()
-  def fits?(definitions) when is_list(definitions), do: tokens(definitions) <= budget()
+  @doc "Whether the list of `tools` (or of their definitions) fits in `budget/1` of `site_id`. No query."
+  @spec fits?([Tool.t() | map()], String.t() | nil) :: boolean()
+  def fits?(tools, site_id \\ nil)
+  def fits?([%Tool{} | _rest] = tools, site_id), do: tools |> definitions() |> fits?(site_id)
 
-  defp listed(%Plug.Conn{status: 200} = conn, caller) do
+  def fits?(definitions, site_id) when is_list(definitions),
+    do: within?(tokens(definitions), budget(site_id))
+
+  defp within?(_tokens, nil), do: true
+  defp within?(tokens, budget), do: tokens <= budget
+
+  defp listed(%Plug.Conn{status: 200} = conn, caller, group) do
     case Jason.decode(IO.iodata_to_binary(conn.resp_body)) do
       {:ok, %{"result" => %{"tools" => fixed} = result} = answer} when is_list(fixed) ->
         own = definitions(caller, caller.group)
-        tools = Enum.sort_by(fixed ++ ((fits?(own) && own) || []), & &1["name"])
+        sent = (as_listed(group, own, caller.site_id).mode == :full && own) || []
+        tools = Enum.sort_by(fixed ++ sent, & &1["name"])
         %{conn | resp_body: Jason.encode!(%{answer | "result" => %{result | "tools" => tools}})}
 
       _not_a_list ->
@@ -210,5 +243,5 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
     end
   end
 
-  defp listed(conn, _caller), do: conn
+  defp listed(conn, _caller, _group), do: conn
 end

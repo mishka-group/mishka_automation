@@ -23,7 +23,11 @@ defmodule MishkaAutomation.Hub.Group do
     * `open_to`: `:staff`, `:site_user` for a group a site may open to its users (#176), or
       `:anyone` for an open MCP (#188 stage 7), which nobody signs in to;
     * `mode`: `:search` (the hub lists its fixed tools and the caller finds the rest) or `:full`
-      (every tool listed, #185);
+      (every tool listed, #185); a `:full` group whose list is over the site's budget is listed as
+      `:search` (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`);
+    * `list`: how an admin chose to send an MCP's tools (`MishkaAutomation.HubMcp`'s
+      `list_mode`): `:auto` (by `mode` and the budget, the default), `:search` (always searched)
+      or `:full` (always the full list, whatever the budget);
     * `holds`: `:all` (every tool), `:reads` (every tool that only reads), `:listed` (only
       the tools that name this group, those of the applications in `apps` that name no group,
       and those whose name starts with one of `also`) or `:picked` (only the tools named in
@@ -78,6 +82,7 @@ defmodule MishkaAutomation.Hub.Group do
       derives: "validate(enum=Atom[staff::site_user::anyone])"
 
     field :mode, atom(), default: :search, derives: "validate(enum=Atom[search::full])"
+    field :list, atom(), default: :auto, derives: "validate(enum=Atom[auto::search::full])"
 
     field :holds, atom(),
       default: :listed,

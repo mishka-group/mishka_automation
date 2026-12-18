@@ -383,7 +383,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp listing(%{tools: tools}), do: MishkaAutomation.HubMcp.mode(tools)
 
   # A built-in MCP says how it really lists (its group's mode, `:search` once over the budget,
-  # `MishkaAutomation.Hub.Protocol.Full.as_listed/2`), a made one by its count.
+  # `MishkaAutomation.Hub.Protocol.Full.as_listed/3`), a made one by its count.
   defp mode_words(view) do
     case listing(view) do
       :full ->

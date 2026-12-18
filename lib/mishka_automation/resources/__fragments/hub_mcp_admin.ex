@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
   New MCP runs `:master_add` for a master on All sites (who picks the site) and `:add` for everyone
   else; Edit runs `:master_edit` or `:edit`. Its fields: the site, a name, the address (only when
   it is made: it never changes), what it is for, the tools (searched and ticked,
-  `MishkaAutomationWeb.Templates.ToolsPick`), Read only, who may use it (four cards: the fourth,
+  `MishkaAutomationWeb.Templates.ToolsPick`), Read only, how tools are sent (Auto, Always search,
+  Always the full list), who may use it (four cards: the fourth,
   Anyone, off on a site a master did not open, #188 stage 7; with it, a why and the two limits a
   minute, and the picker lists only tools open to anyone) and, for "Only the people I list", the
   people (the site's own, found by name or address,
@@ -171,6 +172,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :calls_a_minute,
             :tools,
             :reads_only,
+            :list_mode,
             :people
           ]
 
@@ -263,6 +265,19 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
                 "Tools that change something are left out for every key, even a key that may change things."
               )
             end
+          end
+        end
+
+        field :list_mode, :choice_cards do
+          required true
+          default "auto"
+          options &McpWindow.list_mode_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How tools are sent") end
+
+            description &McpWindow.list_mode_text/1
           end
         end
 
