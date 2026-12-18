@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Test.HubBoard do
 
   resources do
     resource MishkaAutomation.Test.HubBoard.Notice
+    resource MishkaAutomation.Test.HubBoard.Plain
   end
 end
 
@@ -20,8 +21,8 @@ defmodule MishkaAutomation.Test.HubBoard.Notice do
   A notice of one site. `:public_list` and `:public_get` read the published ones for anyone (a
   bypass, as a public page's read is), and its `agent_rules` name only those two as open;
   `:everything` is open to all by a bypass too, so only that wall keeps it from a stranger on an
-  open MCP; the plain `:read`, `:mine` (the actor's own) and `:hide` (a
-  change) are never for a stranger; `:seed` makes one for a test. `secret` is a field a public
+  open MCP; the plain `:read`, `:mine` (the actor's own), `:members` (named open, but its policy
+  wants an actor) and `:hide` (a change) are never for a stranger; `:seed` makes one for a test. `secret` is a field a public
   page never shows.
   """
   use Ash.Resource,
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Test.HubBoard.Notice do
     extensions: [MishkaAutomation.Hub.AgentRules]
 
   agent_rules do
-    open [:public_list, :public_get]
+    open [:public_list, :public_get, :members]
   end
 
   actions do
@@ -57,6 +58,11 @@ defmodule MishkaAutomation.Test.HubBoard.Notice do
       filter expr(author_id == ^actor(:id))
     end
 
+    read :members do
+      description "The published notices for a signed-in reader: its policy refuses nobody."
+      filter expr(published == true)
+    end
+
     create :seed do
       accept [:site_id, :author_id, :title, :slug, :body, :language, :secret, :published]
     end
@@ -78,6 +84,10 @@ defmodule MishkaAutomation.Test.HubBoard.Notice do
     policy action([:mine, :hide]) do
       authorize_if expr(author_id == ^actor(:id))
     end
+
+    policy action(:members) do
+      authorize_if actor_present()
+    end
   end
 
   multitenancy do
@@ -98,13 +108,41 @@ defmodule MishkaAutomation.Test.HubBoard.Notice do
   end
 end
 
+defmodule MishkaAutomation.Test.HubBoard.Plain do
+  @moduledoc """
+  A note of one site on a resource with no policies at all: `authorize?: true` decides nothing
+  here, so the hub never opens its read to anyone (`MishkaAutomation.Hub.Tool.open_problem/1`,
+  `:no_policies`).
+  """
+  use Ash.Resource,
+    domain: MishkaAutomation.Test.HubBoard,
+    otp_app: :mishka_automation_hub_board,
+    data_layer: Ash.DataLayer.Ets
+
+  actions do
+    defaults [:read]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+    attribute :site_id, :uuid, allow_nil?: false, public?: true
+    attribute :title, :string, allow_nil?: false, public?: true
+  end
+end
+
 defmodule MishkaAutomation.Test.Hooks.HubBoardTools do
   @moduledoc """
   The test board's `"hub:tools"` plugin, plain maps as an extension that does not depend on
   Automation writes them: the published notices and one notice open to anyone, each with the
-  fields and inputs a stranger may see and send, a staff-only read, and five entries open to
+  fields and inputs a stranger may see and send, a staff-only read, and seven entries open to
   anyone that the hub drops (a change, a read of the actor's own, a read the resource did not
-  open, one with no fields, one naming a field the resource does not have).
+  open, one with no fields, one naming a field the resource does not have, a read of a resource
+  with no policies and one whose policy refuses nobody).
   """
   use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 50}
 
@@ -188,6 +226,24 @@ defmodule MishkaAutomation.Test.Hooks.HubBoardTools do
         open_to: :anyone,
         open_fields: [:title, :nope],
         summary: "Notices naming a field it lacks"
+      },
+      %{
+        name: "board.plain",
+        resource: MishkaAutomation.Test.HubBoard.Plain,
+        action: :read,
+        group: "content",
+        open_to: :anyone,
+        open_fields: [:title],
+        summary: "Notes of a resource with no policies"
+      },
+      %{
+        name: "board.members",
+        resource: Notice,
+        action: :members,
+        group: "content",
+        open_to: :anyone,
+        open_fields: [:title],
+        summary: "Notices for signed-in readers"
       }
     ]
 end

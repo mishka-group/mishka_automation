@@ -105,11 +105,15 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert reasons["board.everything"] == :not_open_here
       assert reasons["board.no_fields"] == :no_fields
       assert reasons["board.unknown_field"] == {:field, :nope}
+      assert reasons["board.plain"] == :no_policies
+      assert reasons["board.members"] == :refuses_nobody
       assert log =~ "board.mine"
+      assert log =~ "board.plain" and log =~ "board.members"
 
       names = Enum.map(Catalog.tools(), & &1.name)
       assert "board.notices" in names and "board.all_notices" in names
       refute "board.hide" in names or "board.mine" in names
+      refute "board.plain" in names or "board.members" in names
     end
 
     test "a tool that needs a permission or is an outside server's is never open" do
@@ -386,7 +390,12 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                )
 
       assert found.id == notice.id
-      assert MishkaAutomation.Hub.AgentRules.Info.open(Notice) == [:public_list, :public_get]
+
+      assert MishkaAutomation.Hub.AgentRules.Info.open(Notice) == [
+               :public_list,
+               :public_get,
+               :members
+             ]
     end
   end
 

@@ -92,9 +92,11 @@ defmodule MishkaAutomation.Hub.Tool do
   ## A tool anyone may call
 
   A tool that says `open_to: :anyone` builds only when `open_problem/1` finds nothing: it reads
-  (`risk: :read`), needs no permission, is no outside server's, runs a real Ash `read` action that
-  is not `multitenancy :bypass` and whose filter does not name the actor, and names its `open_fields` (each a public field) and only the
-  action's own arguments in `open_args`. Otherwise the catalogue drops it with one warning and the
+  (`risk: :read`), needs no permission, is no outside server's, runs a real Ash `read` action of a
+  resource with policies (`Ash.Policy.Authorizer`, so `actor: nil` is judged at all) that is not
+  `multitenancy :bypass`, whose filter does not name the actor and whose policies do not certainly
+  refuse nobody (`MishkaAutomation.Hub.Reach.refused?/2` with no user), and names its
+  `open_fields` (each a public field) and only the action's own arguments in `open_args`. Otherwise the catalogue drops it with one warning and the
   `[:mishka_cms, :automation_hub, :tool, :dropped]` event, and never offers it as something less
   (`MishkaAutomation.Hub.Catalog`). A new tool is not
   in the Library, so its `default` is what a site gets until it sets the tool's policy
@@ -105,7 +107,7 @@ defmodule MishkaAutomation.Hub.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Limits, Strict}
+  alias MishkaAutomation.Hub.{Caller, Limits, Reach, Strict}
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
 
@@ -247,7 +249,10 @@ defmodule MishkaAutomation.Hub.Tool do
   @doc """
   Why `tool` may not be open to anyone, or `:ok` (see "A tool anyone may call"). A tool that is
   not `:anyone` is `:ok`. No query: the compiled resource. `:not_open_here` is a read the
-  resource did not name in its `open [...]` (`MishkaAutomation.Hub.AgentRules`).
+  resource did not name in its `open [...]` (`MishkaAutomation.Hub.AgentRules`); `:no_policies` a
+  resource without `Ash.Policy.Authorizer`, where an unauthorised read would show every row of the
+  site; `:refuses_nobody` a read whose policies certainly forbid a caller with no user, so it could
+  never answer anything.
 
       Tool.open_problem(%Tool{open_to: :anyone, risk: :change})  #=> {:error, :not_a_read}
   """
@@ -258,9 +263,11 @@ defmodule MishkaAutomation.Hub.Tool do
              | :needs
              | :outside
              | :not_an_ash_read
+             | :no_policies
              | :bypass
              | :needs_actor
              | :not_open_here
+             | :refuses_nobody
              | :no_fields
              | {:field, atom()}
              | {:arg, atom()}}
@@ -278,15 +285,31 @@ defmodule MishkaAutomation.Hub.Tool do
 
   def open_problem(%__MODULE__{}), do: :ok
 
-  # What keeps a real Ash read from being open: it skips the tenant, it needs an actor, the
-  # resource did not name it, or it names no field or a field or argument that is not public.
+  # What keeps a real Ash read from being open: no policy judges it, it skips the tenant, it needs
+  # an actor, the resource did not name it, its policies refuse nobody, or it names no field or a
+  # field or argument that is not public.
   defp read_problem(tool, action) do
     cond do
-      Map.get(action, :multitenancy) == :bypass -> {:error, :bypass}
-      Ash.Expr.template_references_actor?(action.filter) -> {:error, :needs_actor}
-      walled?(tool) -> {:error, :not_open_here}
-      tool.open_fields == [] -> {:error, :no_fields}
-      true -> named(tool, action)
+      Ash.Policy.Authorizer not in Ash.Resource.Info.authorizers(tool.resource) ->
+        {:error, :no_policies}
+
+      Map.get(action, :multitenancy) == :bypass ->
+        {:error, :bypass}
+
+      Ash.Expr.template_references_actor?(action.filter) ->
+        {:error, :needs_actor}
+
+      walled?(tool) ->
+        {:error, :not_open_here}
+
+      tool.resource |> Reach.plan(tool.action) |> Reach.refused?(nil) ->
+        {:error, :refuses_nobody}
+
+      tool.open_fields == [] ->
+        {:error, :no_fields}
+
+      true ->
+        named(tool, action)
     end
   end
 
