@@ -72,6 +72,19 @@ defmodule MishkaAutomationWeb.HubPageTest do
     caller
   end
 
+  # The full-list budget for one test: the CMS's derived tools put a big group over the window,
+  # so a test of a list in full sets one it fits in.
+  defp budget(tokens) do
+    before = Application.get_env(:mishka_automation, :hub_full_budget)
+    Application.put_env(:mishka_automation, :hub_full_budget, tokens)
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+        else: Application.delete_env(:mishka_automation, :hub_full_budget)
+    end)
+  end
+
   describe "each site's own address" do
     defp site_on!(host) do
       site = create_site!(host: host, active: true)
@@ -161,7 +174,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       end
     end
 
-    test "a master on All sites sees every site's keys, each with its site, and no per-site number",
+    test "a master on All sites sees every site's keys, each with its site, and every site's numbers",
          ctx do
       other = create_site!()
 
@@ -178,7 +191,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-site]")
 
       {:ok, hub, _html} = open_hub(ctx.master_conn)
-      assert has_element?(hub, "[data-testid=hub-number-calls]", "—")
+      render_async(hub)
+      refute has_element?(hub, "[data-testid=hub-number-calls]", "—")
+      assert has_element?(hub, "[data-testid=hub-number-calls]", "0")
     end
 
     test "a master on All sites sees a person by name in the list and on the key, never the address",
@@ -862,7 +877,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(
                view,
                "[data-testid=hub-groups-scope][data-scope=all]",
-               "every site"
+               "at least one site"
              )
     end
 
@@ -878,6 +893,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       end)
 
       :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubStuckTools)
+      budget(10_000_000)
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 
       ExUnit.CaptureLog.capture_log(fn ->
@@ -903,6 +919,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
     end
 
     test "a full group's cost is counted from what tools/list answers the same person", ctx do
+      budget(10_000_000)
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 
       wire =
@@ -1071,6 +1088,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
     test "its third way and On the MCP hub name the groups that hold it, and count its calls",
          ctx do
+      budget(10_000_000)
       Call.run(caller(ctx.key, ctx.site_admin), "hub_test:project:read", %{})
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
@@ -1102,14 +1120,34 @@ defmodule MishkaAutomationWeb.HubPageTest do
              )
     end
 
-    test "a change tool is not in the read group; a master on All sites sees no numbers", ctx do
+    test "a group over the full-list budget says search on the tool's page, as an agent gets it",
+         ctx do
+      budget(1)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
+      assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
+
+      refute has_element?(
+               view,
+               "[data-testid=tool-hub] [data-testid=hub-tool-wire][data-wire=hub_test__project__read]"
+             )
+
+      assert Enum.all?(
+               Facts.groups_of("hub_test:project:read", ctx.site.id),
+               &(&1.mode == :search)
+             )
+    end
+
+    test "a change tool is not in the read group; a master on All sites sees every site's calls",
+         ctx do
+      Call.run(caller(ctx.key, ctx.site_admin), "hub_test:project:update", %{})
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
 
       {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:update")
+      render_async(view)
 
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
-      assert has_element?(view, "[data-testid=tool-hub-number-calls]", "—")
+      assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
     end
 
     test "its tiles count the hub's calls for the master's picked site, and on All sites ask for a site",

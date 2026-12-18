@@ -8,8 +8,8 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   tools, twenty a page, each with its source, its risk, what an agent on it may do (the hub's
   verdict with the MCP's own rules, #193: runs alone, asks first, only a person, never, off, or
   not offered when nothing offers it now) and its calls today on this MCP
-  (`MishkaAutomation.Hub.Numbers.calls_today/5`, one aggregate a page; "—" on All sites, where
-  calls are per site), each a link to the tool's page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
+  (`MishkaAutomation.Hub.Numbers.calls_today/5`, one aggregate a page; every site's together on
+  All sites), each a link to the tool's page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
   and read, tool by tool, whether they get it and why
   (`MishkaAutomation.Hub.Page.McpPage.what_gets/2`, as a key that may change things).
 
@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   ## Test ids
 
   `hub-mcp-tools`, `hub-mcp-tool` (with `data-tool`, `data-here`), `hub-mcp-tool-policy`,
-  `hub-mcp-tool-calls` (`data-calls`, empty until read and on All sites),
+  `hub-mcp-tool-calls` (`data-calls`, empty until read),
   `hub-mcp-tools-pages`, `hub-mcp-tools-next`, `hub-mcp-tools-prev`, `hub-mcp-gets`,
   `hub-mcp-gets-person` (each with `data-user`, `aria-checked`), `hub-mcp-got` (with `data-tool`,
   `data-gets`), `hub-mcp-gets-none`.
@@ -71,9 +71,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp read_calls(socket) do
     view = socket.assigns.record
     names = view.tools |> shown(socket.assigns.page) |> Enum.map(& &1.name)
+    scope = Numbers.scope(socket.assigns.context[:actor], view.site_id)
 
     MishkaGervaz.Messages.assign_async(socket, :calls, fn ->
-      with {:ok, calls} <- Numbers.calls_today(view.site_id, view.key, :tool, names),
+      with {:ok, calls} <- Numbers.calls_today(scope, view.key, :tool, names),
            do: {:ok, %{calls: calls}}
     end)
   end

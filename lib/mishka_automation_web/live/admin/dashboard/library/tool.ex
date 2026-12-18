@@ -164,7 +164,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       verdict: Rules.verdict(rules, tool, nil),
       context: context,
       parts: PageParts.all(Events.tool_page(), :panel, context),
-      hub_groups: Facts.groups_of(tool.name)
+      hub_groups: Facts.groups_of(tool.name, site_id)
     )
   end
 

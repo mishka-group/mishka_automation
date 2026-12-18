@@ -129,14 +129,20 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       refute Settings.group_off?("dev", nil)
     end
 
-    test "a master on All sites sees Pick a site, no invented numbers, and turns it off for every site",
+    test "a master on All sites sees every site's people and calls, and turns it off for every site",
          ctx do
       hub_key!(ctx, name: "dev-key", group: "dev")
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
       {:ok, view, _html} = open_hub(ctx.master_conn)
 
-      assert has_element?(view, card("dev") <> " [data-testid=hub-group-pick-site]")
-      refute has_element?(view, "[data-testid=hub-group-numbers]")
+      render_async(view)
+      refute has_element?(view, "[data-testid=hub-group-pick-site]")
+
+      assert has_element?(
+               view,
+               card("dev") <> " [data-testid=hub-group-numbers][data-people='1']"
+             )
+
       assert has_element?(view, "[data-testid=hub-group-tokens]", "-token window (estimated)")
 
       view |> element(card("dev") <> " [data-testid=hub-group-turn-off]") |> render_click()

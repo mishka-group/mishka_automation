@@ -20,8 +20,10 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   (`MishkaAutomation.Hub.Catalog.count/1`): the tools the site offers
   (`MishkaAutomation.Hub.Catalog.on_site/2`: its extension on there, not turned off, not Never),
   the site's outside servers' among them, and only those the reader may read of
-  (`MishkaAutomation.Hub.Catalog.seen_by/2`: a site user never counts a master's). A master on All sites (`site_id` nil) has no day's
-  numbers: they are per site, and every tool counts.
+  (`MishkaAutomation.Hub.Catalog.seen_by/2`: a site user never counts a master's). A master on
+  All sites (`site_id` nil) gets every site's numbers in the same queries
+  (`MishkaAutomation.Hub.Numbers.scope/2`), and the tools at least one active site offers,
+  together (in memory).
 
   ## Per site
 
@@ -113,10 +115,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def read(actor, site_id, origin) do
     every = Catalog.tools()
     tools = Catalog.seen_by(every, actor)
-    offered = Catalog.on_site(tools, site_id)
+    offered = offered(tools, site_id)
+    scope = Numbers.scope(actor, site_id)
 
-    with {:ok, numbers} <- Numbers.of(site_id),
-         {:ok, by_server} <- Numbers.inside(site_id, owners(every)),
+    with {:ok, numbers} <- Numbers.of(scope),
+         {:ok, by_server} <- Numbers.inside(scope, owners(every)),
          {:ok, clients} <- clients(actor, site_id),
          {:ok, {outside, servers}} <- outside_servers(actor, site_id) do
       outside_all = Enum.flat_map(servers, &Servers.hub_tools/1)
@@ -143,22 +146,33 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          clients: clients,
          outside: outside,
          per_person: Enum.count(servers, &Servers.per_person?(&1.auth)),
-         unreachable: unreachable(servers, site_id),
+         unreachable: unreachable(servers),
          site_id: site_id
        }}
     end
   end
 
+  # The tools some site offers: the site's own, or on All sites those of every active site
+  # together, so a count never holds a tool no site has (in memory, no query).
+  defp offered(tools, site_id) when is_binary(site_id), do: Catalog.on_site(tools, site_id)
+
+  defp offered(tools, nil) do
+    SiteState.get_active_sites()
+    |> Enum.flat_map(&Catalog.on_site(tools, &1.id))
+    |> Enum.uniq_by(& &1.name)
+  end
+
   # The outside servers that do not answer, for the banner: who, since when, how many tools are
-  # off the hub with it and how many workflow steps call them (one read, only when one is down).
-  defp unreachable(servers, site_id) do
+  # off the hub with it and how many workflow steps call them (one read of each down server's
+  # site's workflows, only when one is down: one site's on a site, each such site's on All sites).
+  defp unreachable(servers) do
     down = Enum.filter(servers, &(&1.health == :unreachable))
 
     waiting =
-      case Numbers.server_steps(site_id, Enum.map(down, & &1.prefix)) do
-        {:ok, waiting} -> waiting
-        {:error, _error} -> %{}
-      end
+      down
+      |> Enum.group_by(& &1.site_id, & &1.prefix)
+      |> Enum.flat_map(fn {site, prefixes} -> steps_on(site, prefixes) end)
+      |> Map.new()
 
     for server <- down do
       %{
@@ -166,8 +180,15 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         name: server.name,
         since: server.down_since,
         tools: length(server.tools || []),
-        waiting: Map.get(waiting, server.prefix)
+        waiting: Map.get(waiting, {server.site_id, server.prefix})
       }
+    end
+  end
+
+  defp steps_on(site_id, prefixes) do
+    case Numbers.server_steps(site_id, prefixes) do
+      {:ok, waiting} -> Enum.map(waiting, fn {prefix, steps} -> {{site_id, prefix}, steps} end)
+      {:error, _error} -> []
     end
   end
 
@@ -374,22 +395,29 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   @doc """
   The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to, mode}`, in the
-  catalogue's order: `[]` when no installed extension declares it. No query.
+  catalogue's order: `[]` when no installed extension declares it. `mode` is how the group is
+  really handed on `site_id` (`MishkaAutomation.Hub.Protocol.Full.as_listed/2` over the tools the
+  site offers that it holds; every tool in code with no site): a group listed in full whose list
+  is over the budget says `:search`, as an agent gets it. No query.
   """
-  @spec groups_of(String.t()) :: [map()]
-  def groups_of(name) when is_binary(name) do
-    case Enum.find(Catalog.tools(), &(&1.name == name)) do
+  @spec groups_of(String.t(), String.t() | nil) :: [map()]
+  def groups_of(name, site_id \\ nil) when is_binary(name) do
+    tools = Catalog.tools()
+
+    case Enum.find(tools, &(&1.name == name)) do
       nil ->
         []
 
       tool ->
+        offered = offered(tools, site_id)
+
         for %Group{} = group <- Catalog.groups(), Group.holds?(group, tool) do
           %{
             key: group.key,
             label: words(group.label),
             path: Group.address(group),
             open_to: group.open_to,
-            mode: group.mode
+            mode: Full.as_listed(group, Catalog.held(offered, group)).mode
           }
         end
     end

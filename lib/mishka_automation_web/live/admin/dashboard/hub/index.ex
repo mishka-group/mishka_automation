@@ -52,8 +52,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       and "See all N clients" opens the Clients page on the same filter.
 
   A site admin sees their site; a master the site picked, or on All sites every site's clients
-  and calls with each one's site (the day's numbers are per site, so the address card asks to pick
-  one). Another site's clients and calls are never read: the reads take the reader's site as the
+  and calls with each one's site, and the day's numbers of every site together
+  (`MishkaAutomation.Hub.Numbers.scope/2`, the same queries over every site). Another site's clients and calls are never read: the reads take the reader's site as the
   tenant, and the resources' policies keep a person who holds only the keys area to their own.
 
   Live: it follows the site's clients and calls (`MishkaAutomation.Topics.hub/1`): a new key or
@@ -227,13 +227,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
     socket
     |> Panel.read(:hub, fn -> Facts.read(user, user.site_id, origin) end)
-    |> Panel.read(:mcp_numbers, fn -> built_in_numbers(user.site_id) end)
+    |> Panel.read(:mcp_numbers, fn -> built_in_numbers(user) end)
   end
 
-  # The built-in MCPs' people and calls today: two reads for them all, none on All sites, where
-  # the cards ask to pick a site.
-  defp built_in_numbers(site_id),
-    do: Numbers.by_group(site_id, Enum.map(Catalog.groups(), & &1.key))
+  # The built-in MCPs' people and calls today: two reads for them all, every site's together for
+  # a master on All sites.
+  defp built_in_numbers(user),
+    do: Numbers.by_group(Numbers.scope(user, user.site_id), Enum.map(Catalog.groups(), & &1.key))
 
   defp read_soon(socket) do
     send_update(MishkaGervaz.Table.Web.Live,

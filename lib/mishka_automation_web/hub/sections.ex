@@ -172,21 +172,21 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         <.number
           key="calls"
           label={gettext("Calls today (UTC)")}
-          value={@facts && @one_site? && @facts.numbers.calls}
-          note={@facts && calls_note(@facts, @one_site?)}
+          value={@facts && @facts.numbers.calls}
+          note={@facts && calls_note(@facts)}
           tone="text-[#4fd39f]"
         />
         <.number
           key="clients"
           label={gettext("Clients")}
-          value={@facts && @one_site? && @facts.connected}
-          note={(@one_site? && gettext("connected now")) || gettext("pick a site")}
+          value={@facts && @facts.connected}
+          note={(@one_site? && gettext("connected now")) || gettext("connected now, every site")}
           tone="text-[#a5a1ff]"
         />
         <.number
           key="asked"
           label={gettext("Asked a person")}
-          value={@facts && @one_site? && @facts.numbers.asked}
+          value={@facts && @facts.numbers.asked}
           note={gettext("today (UTC), before a tool ran")}
           tone="text-[#f0b453]"
         />
@@ -226,10 +226,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     |> Enum.intersperse({:safe, "/<wbr>"})
   end
 
-  defp calls_note(_facts, false), do: gettext("per site")
-  defp calls_note(%{numbers: %{calls: 0}}, true), do: gettext("none yet")
+  defp calls_note(%{numbers: %{calls: 0}}), do: gettext("none yet")
 
-  defp calls_note(%{numbers: %{calls: calls, answered: answered}}, true),
+  defp calls_note(%{numbers: %{calls: calls, answered: answered}}),
     do: gettext("{$share}% answered", share: div(answered * 100, calls))
 
   # How many servers behind the hub answer: the inside ones always do, an outside one unless it
@@ -399,8 +398,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   live table of the MCPs the site's admins made (`MishkaAutomation.HubMcp`'s `:hub_mcps`), with
   New MCP for the hub's manage area (`context.manage?`). A line under the title says whose tools
   the cards count: the site's, or every site's for a master on All sites (`context.site_id` nil),
-  so a count that changes when a site is picked reads as it should. On All sites a card has no
-  people or calls (they are per site) and says "Pick a site" instead.
+  so a count that changes when a site is picked reads as it should. On All sites a card's people
+  and calls are every site's together.
 
   A card's bar is the estimated share of a #{MishkaAutomation.Hub.Page.Facts.context()}-token
   window its list takes, and says so. For the hub's manage area a card has Turn off (the page's
@@ -446,7 +445,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           >
             {(@all_sites? &&
                 gettext(
-                  "Each count is the tools of every site together. Pick a site to see what it offers."
+                  "Each count is the tools at least one site offers. Pick a site to see what it offers."
                 )) ||
               gettext("Each count is the tools this site offers, from its installed extensions.")}
           </p>
@@ -618,14 +617,6 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       {(@all_sites? &&
           gettext("Off on every site that does not set its own: its address answers 404.")) ||
         gettext("Off on this site: its address answers 404 and its keys wait.")}
-    </span>
-    """
-  end
-
-  defp mcp_numbers(%{all_sites?: true} = assigns) do
-    ~H"""
-    <span class="text-[#8a877f]" data-testid="hub-group-pick-site">
-      {gettext("Pick a site to see its people and calls")}
     </span>
     """
   end

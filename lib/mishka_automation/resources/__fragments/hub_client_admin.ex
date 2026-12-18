@@ -98,6 +98,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       prepare HubClientRows
     end
 
+    read :master_numbers do
+      description "Every site's clients at once, for the hub's numbers of a master on All sites (`MishkaAutomation.Hub.Numbers`)."
+      multitenancy :allow_global
+      validate {TenantContext, require_master: true}
+    end
+
     read :master_get do
       description "One client of any site: a master's One client page on All sites."
       get? true

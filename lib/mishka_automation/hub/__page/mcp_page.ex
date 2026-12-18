@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   tools the site offers that its group holds and the reader may read of
   (`MishkaAutomation.Hub.Catalog.site_tools/2` and `held/2`, one read of the outside servers), as
   the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
-  on All sites each is nil: the numbers are per site, so the page asks to pick one).
+  on All sites every site's together).
 
   `off?` is true for a built-in MCP the site turned off (`MishkaAutomation.Hub.Settings.group_off?/2`,
   ADR 0028; nil site: All sites' own value): its page still opens, so it can be turned on again.
@@ -104,24 +104,27 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         }
       end
 
-    view(%{
-      key: group.key,
-      path: Group.address(group),
-      name: words(group.label),
-      summary: group.summary && words(group.summary),
-      built_in?: true,
-      group: group,
-      record: nil,
-      site_id: site_id,
-      access: (group.open_to == :site_user && :everyone) || :staff,
-      reads_only: group.reads_only,
-      paused?: false,
-      closed?: false,
-      off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
-      starts_keys?: MishkaAutomation.Hub.Settings.key_defaults(site_id).group == group.key,
-      tools: tools,
-      listed: nil
-    })
+    view(
+      %{
+        key: group.key,
+        path: Group.address(group),
+        name: words(group.label),
+        summary: group.summary && words(group.summary),
+        built_in?: true,
+        group: group,
+        record: nil,
+        site_id: site_id,
+        access: (group.open_to == :site_user && :everyone) || :staff,
+        reads_only: group.reads_only,
+        paused?: false,
+        closed?: false,
+        off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
+        starts_keys?: MishkaAutomation.Hub.Settings.key_defaults(site_id).group == group.key,
+        tools: tools,
+        listed: nil
+      },
+      user
+    )
   end
 
   defp made(user, key, site) do
@@ -131,24 +134,27 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           mcp.site_id |> Catalog.library() |> Catalog.seen_by(user) |> Map.new(&{&1.name, &1})
 
         {:ok,
-         view(%{
-           key: mcp.key,
-           path: mcp.key,
-           name: mcp.name,
-           summary: mcp.summary,
-           built_in?: false,
-           group: mcp |> Catalog.made_group() |> listed_as(mcp.tools),
-           record: mcp,
-           site_id: mcp.site_id,
-           access: mcp.access,
-           reads_only: mcp.reads_only,
-           paused?: not is_nil(mcp.paused_at),
-           closed?: closed?(mcp),
-           off?: false,
-           starts_keys?: false,
-           tools: Enum.map(mcp.tools, &picked(&1, offered)),
-           listed: mcp.listed
-         })}
+         view(
+           %{
+             key: mcp.key,
+             path: mcp.key,
+             name: mcp.name,
+             summary: mcp.summary,
+             built_in?: false,
+             group: mcp |> Catalog.made_group() |> listed_as(mcp.tools),
+             record: mcp,
+             site_id: mcp.site_id,
+             access: mcp.access,
+             reads_only: mcp.reads_only,
+             paused?: not is_nil(mcp.paused_at),
+             closed?: closed?(mcp),
+             off?: false,
+             starts_keys?: false,
+             tools: Enum.map(mcp.tools, &picked(&1, offered)),
+             listed: mcp.listed
+           },
+           user
+         )}
 
       _not_here ->
         {:error, :not_found}
@@ -228,8 +234,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     end
   end
 
-  defp view(%{} = fields) do
-    {:ok, numbers} = Numbers.by_group(fields.site_id, [fields.key])
+  defp view(%{} = fields, user) do
+    {:ok, numbers} = user |> Numbers.scope(fields.site_id) |> Numbers.by_group([fields.key])
     Map.put(fields, :numbers, Map.get(numbers, fields.key, %{keys: nil, people: nil, calls: nil}))
   end
 

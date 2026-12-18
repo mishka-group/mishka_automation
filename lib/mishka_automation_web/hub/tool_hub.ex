@@ -9,10 +9,10 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
   this site, and how agents called it through the hub in the last 24 hours (calls, answered,
   waiting for a person, refused), with a link to the hub's call log and its Try it.
 
-  The groups come from the catalogue (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query);
+  The groups come from the catalogue (`MishkaAutomation.Hub.Page.Facts.groups_of/2`, no query);
   the numbers are one aggregate of the site's hub calls of this tool
-  (`MishkaAutomation.Hub.Numbers.of/2`), read after the page connects. A master on All sites sees
-  "—" for each number: a call is always one site's.
+  (`MishkaAutomation.Hub.Numbers.of/3`), read after the page connects. A master on All sites sees
+  every site's calls together (`MishkaAutomation.Hub.Numbers.scope/2`).
 
   Given the tool (`MishkaAutomation.Tools.of/1`) as `record` and `%{actor:, site_id:, origin:}` as
   its context.
@@ -46,11 +46,12 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
 
   defp read_once(%{assigns: %{record: %{name: name}, context: context}} = socket) do
     site_id = context[:site_id]
+    scope = Numbers.scope(context[:actor], site_id)
 
     socket
-    |> assign(groups: Facts.groups_of(name), origin: context[:origin] || "")
+    |> assign(groups: Facts.groups_of(name, site_id), origin: context[:origin] || "")
     |> MishkaGervaz.Messages.assign_async(:numbers, fn ->
-      case Numbers.of(site_id, tool: name) do
+      case Numbers.of(scope, tool: name) do
         {:ok, numbers} -> {:ok, %{numbers: numbers}}
         {:error, reason} -> {:error, reason}
       end
@@ -132,7 +133,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
           >
             <div class="text-[11px] font-semibold text-[#6f6d68]">{label}</div>
             <div class="mt-0.5 text-[18px] font-extrabold text-[#17161a]">
-              {number(@numbers, key, @all_sites?)}
+              {number(@numbers, key)}
             </div>
           </div>
         </div>
@@ -168,8 +169,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
     ]
   end
 
-  defp number(_read, _key, true), do: "—"
-  defp number(%{ok?: true, result: numbers}, key, _all), do: to_string(Map.fetch!(numbers, key))
-  defp number(%{failed: failed}, _key, _all) when failed not in [nil, false], do: "—"
-  defp number(_loading, _key, _all), do: "…"
+  defp number(%{ok?: true, result: numbers}, key), do: to_string(Map.fetch!(numbers, key))
+  defp number(%{failed: failed}, _key) when failed not in [nil, false], do: "—"
+  defp number(_loading, _key), do: "…"
 end

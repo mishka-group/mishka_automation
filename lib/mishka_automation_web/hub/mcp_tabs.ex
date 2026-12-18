@@ -171,7 +171,6 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       assigns
       |> assign(:risks, McpPage.risks(view))
       |> assign(:people, people_number(view))
-      |> assign(:one_site?, is_binary(view.site_id))
 
     ~H"""
     <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-mcp-numbers">
@@ -189,7 +188,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       />
       <Components.stat_tile
         label={gettext("People")}
-        value={(@one_site? && @people) || "—"}
+        value={@people || "—"}
         note={
           (@view.access == :people && gettext("on its list")) ||
             gettext("with a key or a sign-in")
@@ -198,13 +197,13 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       />
       <Components.stat_tile
         label={gettext("Keys and sign-ins")}
-        value={(@one_site? && @view.numbers.keys) || "—"}
-        note={(@one_site? && gettext("live now")) || gettext("pick a site")}
+        value={@view.numbers.keys || "—"}
+        note={gettext("live now")}
         testid="hub-mcp-number-keys"
       />
       <Components.stat_tile
         label={gettext("Calls today (UTC)")}
-        value={(@one_site? && @view.numbers.calls) || "—"}
+        value={@view.numbers.calls || "—"}
         note={gettext("across its keys")}
         testid="hub-mcp-number-calls"
       />
