@@ -29,8 +29,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   A site admin opens their site's clients (a person who holds only the keys area, their own); a
   master any site's. Another site's client, a wrong id or one removed reads as "not here".
 
-  Live: it follows the site's hub (`MishkaAutomation.Topics.hub/1`); a change of the client or a
-  new call reads the client and its numbers again, once for a burst.
+  Live: it follows the site's hub and its tool settings (`topics/1`); a change of the client or a
+  new call reads the client and its numbers again, once for a burst, and a tool the site turns
+  off or sets to Never leaves "What it may call" and its count at once.
 
   ## Test ids
 
@@ -52,8 +53,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Hub.{Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubClient, Topics}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Calls, Cells, ClientTabs, KeyWindow, RowRules, RuleWindow}
+
+  alias MishkaAutomationWeb.Hub.{
+    Calls,
+    Cells,
+    ClientTabs,
+    ClientTools,
+    KeyWindow,
+    RowRules,
+    RuleWindow
+  }
+
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -76,7 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> load()
-      |> MishkaAutomationWeb.Live.tables(&Topics.hub/1, &reload/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
 
     {:ok, new_socket}
   end
@@ -99,7 +111,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     end
   end
 
+  @doc """
+  What the page follows for `site_id`: the site's hub (`MishkaAutomation.Topics.hub/1`) and its
+  tool settings (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool turned off or set to
+  Never leaves "What it may call" at once.
+  """
+  @spec topics(String.t() | nil) :: [String.t()]
+  def topics(site_id), do: Topics.hub(site_id) ++ StandIns.topics(site_id)
+
   defp reload(socket), do: load(socket)
+
+  defp tools_changed(%{assigns: %{tab: %{key: "tools"}}} = socket) do
+    send_update(ClientTools, id: "hub-client-tab-tools", reread: true)
+    read_numbers(socket)
+  end
+
+  defp tools_changed(socket), do: read_numbers(socket)
 
   defp read(%{site_id: nil} = user, id) do
     Ash.get(HubClient, id,
@@ -338,6 +365,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &reload/1)}
+
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &tools_changed/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 

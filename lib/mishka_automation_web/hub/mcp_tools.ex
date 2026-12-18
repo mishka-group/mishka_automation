@@ -13,8 +13,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   and read, tool by tool, whether they get it and why
   (`MishkaAutomation.Hub.Page.McpPage.what_gets/2`, as a key that may change things).
 
-  The site's tool choices are read once (no query, the settings cache); the people after the tab
-  opens, one read; a person's list once a pick, one read of their permissions.
+  The site's tool choices are read once (no query, the settings cache), and again when the site
+  turns a tool off or sets its policy (the page sends `reread: true`, with the picked person's list
+  read again); the people after the tab opens, one read; a person's list once a pick, one read of
+  their permissions.
 
   ## Test ids
 
@@ -55,13 +57,22 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   end
 
   @impl true
+  def update(%{reread: true}, socket) do
+    new_socket =
+      socket
+      |> assign(:policies, choices(socket.assigns.record))
+      |> read_gets()
+
+    {:ok, new_socket}
+  end
+
   def update(assigns, socket) do
     view = assigns.record
 
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
-      |> assign(:policies, view.site_id |> policies() |> put_elem(3, view.group))
+      |> assign(:policies, choices(view))
       |> read_people(view)
       |> read_calls()
 
@@ -86,10 +97,26 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   defp pages(tools), do: max(1, ceil(length(tools) / @per))
 
+  defp choices(view), do: view.site_id |> policies() |> put_elem(3, view.group)
+
   defp policies(nil), do: {%{}, MapSet.new(), nil, nil}
 
   defp policies(site_id),
     do: {StandIns.tool_policies(site_id), StandIns.tools_off(site_id), Rules.of(site_id), nil}
+
+  # What the picked person gets, read again after a pick or a change of the site's tool choices;
+  # nothing while no one of the people read is picked.
+  defp read_gets(%{assigns: %{picked: id, people: people, record: view}} = socket) do
+    case Enum.find((people.ok? && people.result) || [], &(&1.id == id)) do
+      nil ->
+        assign(socket, :picked, nil)
+
+      person ->
+        MishkaGervaz.Messages.assign_async(socket, :gets, fn ->
+          {:ok, %{gets: McpPage.what_gets(view, person)}}
+        end)
+    end
+  end
 
   defp read_people(%{assigns: %{people_of: key}} = socket, %{key: key}), do: socket
 
@@ -110,22 +137,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   end
 
   def handle_event("pick", %{"user" => id}, socket) do
-    people = (socket.assigns.people.ok? && socket.assigns.people.result) || []
-
     new_socket =
-      case Enum.find(people, &(&1.id == id)) do
-        nil ->
-          socket
-
-        person ->
-          view = socket.assigns.record
-
-          socket
-          |> assign(:picked, person.id)
-          |> MishkaGervaz.Messages.assign_async(:gets, fn ->
-            {:ok, %{gets: McpPage.what_gets(view, person)}}
-          end)
-      end
+      socket
+      |> assign(:picked, id)
+      |> read_gets()
 
     {:noreply, new_socket}
   end

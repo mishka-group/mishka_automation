@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   here".
 
   Live: it follows the site's MCPs, their lists, the hub's clients and calls, and the site's and
-  All sites' settings; a change reads the MCP again, once for a burst, and a built-in MCP turned
+  All sites' settings; a change reads the MCP again, once for a burst, a tool the site turns off
+  or sets to Never says so on its Tools tab at once, and a built-in MCP turned
   off or on in another tab says so at once. An MCP open to anyone on a site a master closes says "Closed by a
   master", with no Pause or Resume, at once, and is on again once a master opens the site.
 
@@ -65,6 +66,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     Calls,
     KeyWindow,
     McpTabs,
+    McpTools,
     McpWindow,
     RowRules,
     RuleWindow
@@ -310,6 +312,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     end
   end
 
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &tools_changed/1)}
+
   # A master closed or opened sites to MCPs without sign-in: an open MCP's state follows at once.
   def handle_info({:automation_settings, nil, key}, socket) do
     case key == Open.closed_key() do
@@ -319,6 +324,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The site's tool choices changed: the open Tools tab reads them again (no query).
+  defp tools_changed(%{assigns: %{tab: %{key: "tools"}}} = socket) do
+    send_update(McpTools, id: "hub-mcp-tab-tools", reread: true)
+    socket
+  end
+
+  defp tools_changed(socket), do: socket
 
   ## Drawing
 

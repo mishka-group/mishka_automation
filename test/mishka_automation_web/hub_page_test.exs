@@ -1058,6 +1058,22 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-tools-none]", "zzzz-qqqq")
     end
 
+    test "a tool the site turns off while the tab is open leaves its list at once", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "tools")
+      view |> form("[data-testid=hub-client-tools] form") |> render_change(%{"q" => "hub_test"})
+      assert has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
+
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      {:ok, _} =
+        StandIns.set_tool(admin, ctx.site.id, Tools.of("hub_test:project:read"), false)
+
+      render(view)
+      render_async(view)
+      refute has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
+    end
+
     test "a key that acts as a master lists what the door lets it call, for a master and a site admin",
          ctx do
       key =

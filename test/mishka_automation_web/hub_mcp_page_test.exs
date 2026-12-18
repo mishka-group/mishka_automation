@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   alias MishkaAutomation.Hub.{Call, Caller}
   alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.Hub.Protocol.Full
-  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Tools}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hub
   alias MishkaAutomationWeb.Hub.McpTabs
   alias MishkaCmsCore.Accounts.AdminSite
@@ -31,6 +32,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
         attrs ++ [actor: actor, tenant: ctx.site.id]
     )
   end
+
+  defp tool, do: Tools.of(@tool)
 
   defp person!(ctx, permissions \\ ["admin:dashboard:automation:hub:keys"]),
     do: create_user_with_permissions!(permissions, site_id: ctx.site.id)
@@ -211,6 +214,29 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
              )
 
       assert has_element?(view, "[data-testid=hub-mcp-state][data-state=on]")
+    end
+
+    test "a tool the site turns off or sets to Never while the page is open says so at once",
+         ctx do
+      mcp = mcp!(ctx, [])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+      cap = "[data-testid=hub-mcp-tool][data-tool='#{@tool}'] [data-testid=hub-mcp-tool-policy]"
+      refute has_element?(view, cap <> "[data-cap=off]")
+
+      admin = person!(ctx, ["admin:dashboard:automation:*"])
+      {:ok, _} = StandIns.set_tool(admin, ctx.site.id, tool(), false)
+      render(view)
+      render_async(view)
+      assert has_element?(view, cap <> "[data-cap=off]")
+
+      {:ok, _} = StandIns.set_tool(admin, ctx.site.id, tool(), nil)
+
+      {:ok, _} =
+        StandIns.set_tool_policy(admin, ctx.site.id, tool(), :never)
+
+      render(view)
+      render_async(view)
+      assert has_element?(view, cap <> "[data-cap=never]")
     end
 
     test "Edit changes its name and tools, never its address", ctx do
