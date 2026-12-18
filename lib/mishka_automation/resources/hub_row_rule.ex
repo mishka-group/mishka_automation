@@ -217,6 +217,11 @@ defmodule MishkaAutomation.HubRowRule do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     attribute :id, :string, primary_key?: true, allow_nil?: false, public?: true
     attribute :rule_id, :string, public?: true

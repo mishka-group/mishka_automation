@@ -513,7 +513,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
       for name <- [
             "automation:memory_workflow:read",
             "automation:step_type_hook:read",
-            "automation:step_type_workflow:read"
+            "automation:step_type_workflow:read",
+            "automation:hub_site_rule:read"
           ],
           do: refute(match?({:refused, :not_found}, call_tool(hub(ctx.admin, ctx.site), name)))
     end
