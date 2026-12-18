@@ -15,8 +15,10 @@ defmodule MishkaAutomation.InternationalNamesTest do
 
   @moduletag :capture_log
 
+  alias MishkaAutomation.Connection
   alias MishkaAutomation.Hub.{Call, Caller, Servers}
   alias MishkaAutomation.HubServer
+  alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
   alias MishkaCmsCore.Install.Extensions
 
@@ -70,6 +72,32 @@ defmodule MishkaAutomation.InternationalNamesTest do
 
       assert_receive {:requested, "xn--bcher-kva.localhost"}
       assert_receive {:stopped, "xn--bcher-kva.localhost"}
+    end
+  end
+
+  describe "a connection's signed address" do
+    test "is the ACE host of a Unicode base_url, written either way" do
+      connection = %Connection{name: "Books", base_url: "https://bücher.example/api"}
+
+      assert {:ok, "https://#{@ace}/api/stock"} = Sign.address_of(connection, "/stock")
+      assert {:ok, "https://#{@ace}/api"} = Sign.address_of(connection, nil)
+
+      assert {:ok, "https://#{@ace}/api/x"} =
+               Sign.address_of(connection, "https://#{@ace}/api/x")
+
+      assert {:ok, "https://#{@ace}/api/y"} =
+               Sign.address_of(connection, "https://bücher.example/api/y")
+    end
+
+    test "an ACE base_url takes a Unicode request, and another host is refused" do
+      connection = %Connection{name: "Books", base_url: "https://#{@ace}"}
+
+      assert {:ok, "https://#{@ace}/z"} = Sign.address_of(connection, "https://bücher.example/z")
+
+      assert {:error, :other_host, sentence} =
+               Sign.address_of(connection, "https://bucher.example/z")
+
+      assert sentence =~ "bücher.example"
     end
   end
 
