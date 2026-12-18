@@ -206,7 +206,15 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
 
       say.(staff(ctx), ~S|cms.hub_ledger.entry.read{ fields = { "secret" } }|)
       |> assert_error_code("unknown_field")
-      |> then(&assert(&1["class"] == "invalid"))
+      |> then(&assert(%{"class" => "invalid", "errors" => [%{"fields" => ["fields"]}]} = &1))
+
+      say.(staff(ctx), ~S|cms.hub_ledger.entry.read{ limit = 500 }|)
+      |> assert_error_code("out_of_range")
+      |> then(&assert(%{"errors" => [%{"fields" => ["limit"]}]} = &1))
+
+      say.(staff(ctx), ~S|cms.hub_ledger.entry.read{ color = "red" }|)
+      |> assert_error_code("unknown_key")
+      |> then(&assert(%{"errors" => [%{"fields" => ["color"]}]} = &1))
 
       say.(staff(ctx), ~s|cms.hub_ledger.entry.read{ site = "#{ctx.other.id}" }|)
       |> assert_error_code("site")
@@ -221,6 +229,18 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
       say.(staff(ctx), ~S|cms.hub_ledger.entry.create{ input = { status = "draft" } }|)
       |> assert_error_code("required")
       |> then(&assert(%{"class" => "invalid", "errors" => [%{"fields" => ["title"]}]} = &1))
+    end
+
+    test "a script branches on the code and the key of the door's own refusal", ctx do
+      assert %{"result" => "limit is too big, ask for 20"} =
+               lua_eval(staff(ctx), ~S"""
+               local _, err = cms.hub_ledger.entry.read{ limit = 500 }
+               local first = err.errors[1]
+               if first.code == "out_of_range" and first.fields[1] == "limit" then
+                 return "limit is too big, ask for 20"
+               end
+               return first.code
+               """)
     end
 
     test "assert(...) raises a refusal, so the script fails there", ctx do
