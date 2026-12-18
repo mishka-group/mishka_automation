@@ -1269,6 +1269,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(view, "[data-testid=card-settled-pane][data-kind=approved]")
       assert has_element?(view, "[data-testid=card-settled-words]", "Approved. The run goes on.")
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=ok]")
 
       assert has_element?(
                view,
@@ -1331,6 +1332,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "#row-#{first_id}[data-settled=rejected]", "Rejected")
       assert has_element?(view, "#card-#{first_id}.bg-\\[\\#fbeef1\\]")
       assert has_element?(view, "[data-testid=card-settled-words]", "Rejected.")
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=error]")
+      refute has_element?(view, "[data-role=gervaz-toast][data-tone=ok]")
 
       assert has_element?(
                view,

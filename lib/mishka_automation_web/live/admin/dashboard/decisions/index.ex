@@ -776,7 +776,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Windows.close(@reject)
     |> Windows.close(@changes)
     |> assign(:choice, nil)
-    |> Toast.push(:ok, words, follow(done))
+    |> Toast.push(answer_tone(kind), words, follow(done))
     |> settling(id, %{kind: answer_atom(kind), words: words})
   end
 
@@ -784,6 +784,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp answer_atom("rejected"), do: :rejected
   defp answer_atom("changes"), do: :changes
   defp answer_atom(_answered), do: :answered
+
+  # The toast's tone follows the answer: approved green, rejected rose, changes indigo.
+  defp answer_tone("rejected"), do: :error
+  defp answer_tone("changes"), do: :info
+  defp answer_tone(_approved), do: :ok
 
   # Starts the moment a card shows its answer: the card of the list (when the deck lists it) and
   # the card's side take the answer's colour, and `{:settle, id}` comes after `settle_ms/0`. `at`
