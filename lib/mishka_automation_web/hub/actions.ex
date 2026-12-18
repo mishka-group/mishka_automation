@@ -56,6 +56,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubServer, HubSignIn}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaCmsCore.Accounts.AdminSite
@@ -454,20 +455,51 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> Windows.open("hub-scope-window")
   end
 
-  @doc "Asks before the client's key is rotated: the old key stops at once."
+  @doc """
+  Asks before the client's key is rotated: the old key stops at once, or keeps working for the
+  site's minutes (`MishkaAutomation.Hub.Settings.rotate_overlap_minutes/1`), which the question
+  says.
+  """
   @spec ask_rotate(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_rotate(%{assigns: %{client: client}} = socket, _params) do
     confirm = [
       title: gettext("Rotate the key of \"{$name}\"?", name: client.name),
-      body:
-        gettext(
-          "It gets a new key, shown once. The old key stops at once: whatever uses it must take the new one."
-        ),
+      body: rotate_body(HubSettings.rotate_overlap_minutes(client.site_id)),
       confirm_label: gettext("Rotate it")
     ]
 
     Ask.ask(socket, confirm, client, "hub_do_rotate", %{"id" => client.id})
   end
+
+  @doc """
+  Asks before the client's key is rotated with the old key stopped at once, whatever the site
+  keeps it for: the way for a key that leaked (`rotate_now`, shown while the site keeps old keys).
+  """
+  @spec ask_rotate_now(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_rotate_now(%{assigns: %{client: client}} = socket, _params) do
+    confirm = [
+      title:
+        gettext("Rotate the key of \"{$name}\" and stop the old one now?", name: client.name),
+      body: rotate_body(0),
+      tone: :danger,
+      confirm_label: gettext("Rotate and stop it")
+    ]
+
+    Ask.ask(socket, confirm, client, "hub_do_rotate", %{"id" => client.id, "overlap" => "0"})
+  end
+
+  defp rotate_body(0),
+    do:
+      gettext(
+        "It gets a new key, shown once. The old key stops at once: whatever uses it must take the new one."
+      )
+
+  defp rotate_body(minutes),
+    do:
+      gettext(
+        ".input {$minutes :number}\n.match $minutes\none {{It gets a new key, shown once. The old key keeps working for 1 more minute, then stops.}}\n* {{It gets a new key, shown once. The old key keeps working for {$minutes} more minutes, then stops.}}",
+        minutes: minutes
+      )
 
   @doc "Asks why before the client is revoked: it ends for good, never undone."
   @spec ask_revoke(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

@@ -394,7 +394,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
         |> Ash.Query.filter(name == "nightly-report")
         |> Ash.read_one!()
 
-      assert client.key_hash == Key.digest(token)
+      assert client.prefix == Key.prefix(token)
+      assert MishkaAutomation.Test.Hub.hub_key_client(token).id == client.id
       assert client.calls_a_minute == 30
 
       view |> element("[data-testid=hub-key-done]") |> render_click()
@@ -764,6 +765,36 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       view |> element("[data-testid=hub-key-done]") |> render_click()
       refute render(view) =~ new
+      refute has_element?(view, "[data-testid=hub-client-head-rotate_now]")
+    end
+
+    test "on a site that keeps old keys a while, Rotate keeps it and Stop the old key now does not",
+         ctx do
+      MishkaCmsCore.Settings.put("automation.hub.rotate_overlap_minutes", 30,
+        site_id: ctx.site.id
+      )
+
+      old = ctx.key.__metadata__.token
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+
+      view |> element("[data-testid=hub-client-head-rotate]") |> render_click()
+      assert render(view) =~ "30 more minutes"
+      render_submit(view, "question_confirm", %{})
+
+      kept = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()
+      assert {:ok, %Caller{}} = sign_in(ctx.site, old, "read")
+      view |> element("[data-testid=hub-key-done]") |> render_click()
+
+      view |> element("[data-testid=hub-client-head-rotate_now]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+
+      new = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()
+
+      for token <- [old, kept],
+          do: assert({:error, :unauthorized} = sign_in(ctx.site, token, "read"))
+
+      assert {:ok, %Caller{client_id: id}} = sign_in(ctx.site, new, "read")
+      assert id == ctx.key.id
     end
 
     test "a change of access is what the next call gets", ctx do

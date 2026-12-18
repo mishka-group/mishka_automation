@@ -43,6 +43,8 @@ defmodule MishkaAutomation.Hooks.HubPage do
       and `key` (30), each given the client as `record`
       and `%{actor:, site_id:, record:}` as its context;
     * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key),
+      `rotate_now` (21, a live key on a site whose rotate keeps the old key a while: rotate and
+      stop the old one at once),
       `revoke` (30, a live key), `end_sign_in` (30, a live agent) and `connect_again` (40, a
       revoked client), each shown only when it can run.
 
@@ -285,6 +287,14 @@ defmodule MishkaAutomation.Hooks.HubPage do
         handle: {Actions, :ask_rotate}
       },
       %{
+        key: "rotate_now",
+        label: gettext_noop("Stop the old key now"),
+        order: 21,
+        icon: "refresh",
+        shown?: {__MODULE__, :live_key_kept?},
+        handle: {Actions, :ask_rotate_now}
+      },
+      %{
         key: "revoke",
         label: gettext_noop("Revoke"),
         order: 30,
@@ -469,6 +479,17 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @spec live_key?(map()) :: boolean()
   def live_key?(%{record: %{kind: :key, revoked_at: nil}}), do: true
   def live_key?(_context), do: false
+
+  @doc """
+  Whether the page's client is a live key on a site whose rotate keeps the old key working for a
+  while (`MishkaAutomation.Hub.Settings.rotate_overlap_minutes/1` above 0): it can also be rotated
+  with the old key stopped at once. No query.
+  """
+  @spec live_key_kept?(map()) :: boolean()
+  def live_key_kept?(%{record: %{kind: :key, revoked_at: nil, site_id: site_id}}),
+    do: MishkaAutomation.Hub.Settings.rotate_overlap_minutes(site_id) > 0
+
+  def live_key_kept?(_context), do: false
 
   @doc "Whether the page's client is an agent's sign-in that is not ended: it can be ended."
   @spec live_agent?(map()) :: boolean()

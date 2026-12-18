@@ -205,14 +205,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   def handle_event(
         "hub_do_rotate",
-        _params,
+        params,
         %{assigns: %{client: %HubClient{} = client}} = socket
       ) do
     user = socket.assigns.current_user
 
     result =
       client
-      |> Ash.Changeset.for_update(:rotate, %{}, actor: user, tenant: client.site_id)
+      |> Ash.Changeset.for_update(:rotate, overlap(params), actor: user, tenant: client.site_id)
       |> Ash.update()
 
     new_socket =
@@ -632,4 +632,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     </UIAdapter.window>
     """
   end
+
+  # "Stop the old key now" names 0 minutes; Rotate names none, so the site's own count.
+  defp overlap(%{"overlap" => "0"}), do: %{overlap_minutes: 0}
+  defp overlap(_params), do: %{}
 end
