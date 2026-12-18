@@ -79,8 +79,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
 - [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link` (#29, #57)
 
-- [ ] **Seeded sample workflows on the dev site fail their start on every event they hear.** The verify of 2026-12-18 saw the samples started by a blog post's event (`01a258cb-...`, "Notify about release notes") refused at each `hear` with the `input_field` rule: their live version reads fields the event does not hand there. A start now says "Its live version can no longer be read" with one warning and a failed signal, not a crash; why the event lacks the fields on :4030 (the blog's fields plugin, or the seeds) is not found yet. Issue: to file. `dev/sample_workflows.ex`
-
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
 - [ ] **Finished Durable runs are deleted through a Jido internal.** `Engine.DurableCleanup` calls `Jido.Persistence.ContinuationStore`; Jido now ships a public `Jido.Durable.delete/2` (agentjido/jido#566, #597). Switch after the current hub and Localize work. Issue: [#187](https://github.com/mishka-group/mishka_automation/issues/187). `engine/durable_cleanup.ex`
