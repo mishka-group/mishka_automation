@@ -662,8 +662,11 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @doc """
   The presses of One person's Agent access (`MishkaAutomationWeb.Hub.PersonAccess`), by `"do"`:
   `"ask_revoke"` asks why before the client `"id"` is revoked, `"revoke"` (the question's answer,
-  with its `"reason"`) revokes it; `"ask_end"` asks before the sign-in `"id"` ends, `"end"` ends it.
-  Each reads its row as the person on the page, so their policies decide.
+  with its `"reason"`) revokes it; `"ask_end"` asks before the sign-in `"id"` ends, `"end"` ends it;
+  `"ask_off"` asks before the list row `"id"` goes, `"off"` takes them off it, and the page keeps
+  the person (`kept?`) though that was their only part in Automation, so its Undo stays on hand;
+  `"action"` runs a plugin's button (`"key"`). Each reads its row as the person on the page, so
+  their policies decide.
   """
   @spec person_access(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def person_access(socket, %{"do" => "ask_revoke", "id" => id}) when is_binary(id) do
@@ -725,8 +728,11 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     end
   end
 
-  def person_access(socket, %{"do" => "off", "id" => id}) when is_binary(id),
-    do: person_off(socket, socket.assigns.current_user, id)
+  def person_access(socket, %{"do" => "off", "id" => id}) when is_binary(id) do
+    socket
+    |> Phoenix.Component.assign(:kept?, true)
+    |> person_off(socket.assigns.current_user, id)
+  end
 
   def person_access(%{assigns: %{found: %{person: %{id: _id} = person}}} = socket, %{
         "do" => "action",

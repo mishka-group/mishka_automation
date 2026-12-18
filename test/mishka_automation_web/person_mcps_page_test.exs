@@ -275,6 +275,27 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       assert user_id == ctx.staff.id
     end
 
+    test "a site user taken off their only MCP stays on the page until Undo puts them back",
+         ctx do
+      listed_only = create_user_with_permissions!([], site_id: ctx.site.id)
+      hub_mcp_person!(ctx.mcps["shop"], listed_only, actor: ctx.site_admin)
+      view = open_tab(ctx.site_admin_conn, listed_only)
+
+      view |> element(row("shop") <> " [data-testid=person-mcp-off]") |> render_click()
+      read_again([view], fn -> render_click(view, "question_confirm", %{}) end)
+      assert keys(view) == []
+
+      send(view.pid, :people_refresh)
+      render_async(view)
+      assert has_element?(view, "[data-testid=person-agent-mcps]")
+
+      read_again([view], fn ->
+        view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      end)
+
+      assert keys(view) == ["shop"]
+    end
+
     test "a master on All sites puts a site's person on its MCP", ctx do
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
       view = open_tab(ctx.master_conn, ctx.staff)
