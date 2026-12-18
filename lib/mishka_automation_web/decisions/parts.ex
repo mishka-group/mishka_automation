@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         name={@entry.icon}
         size={@look.icon}
         stroke={@look.stroke}
-        class={@lively && "mk-tick"}
+        class={@lively && "mk-pop"}
       />
     </span>
     """

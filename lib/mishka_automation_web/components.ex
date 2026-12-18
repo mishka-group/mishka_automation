@@ -230,6 +230,7 @@ defmodule MishkaAutomationWeb.Components do
       @keyframes mk-stripes{0%{background-position:0 0}100%{background-position:24px 0}}
       @keyframes mk-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
       @keyframes mk-tick{from{transform:translateY(-40%);opacity:0}to{transform:none;opacity:1}}
+      @keyframes mk-pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
       @keyframes mk-new{0%{background:#f2f1fc}100%{background:transparent}}
       @keyframes mk-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
       @keyframes mk-blink{0%,100%{opacity:1}50%{opacity:.4}}
@@ -240,6 +241,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-skel{background:linear-gradient(90deg,#f0efea 0,#f7f6f3 50%,#f0efea 100%);background-size:480px 100%;animation:mk-shimmer 1.2s linear infinite}
       .mk-in{animation:mk-in .22s}
       .mk-tick{display:inline-block;animation:mk-tick .32s}
+      .mk-pop{display:inline-block;animation:mk-pop .24s ease-out}
       .mk-new{animation:mk-new 2.4s}
       @keyframes mk-stale{to{height:0;overflow:hidden;visibility:hidden}}
       .mk-late{opacity:0;animation:mk-in .2s .2s forwards}
@@ -252,7 +254,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-b2{transition:background .15s,border-color .15s}.mk-b2:hover{background:#f7f6f3;border-color:#dcdad3}
       .mk-field:focus,.mk-field:focus-visible{border-color:#8b87ea;box-shadow:0 0 0 3px rgba(109,105,230,.16)}
       @media (max-width: 640px){body:has([data-testid=automation-thumb-bar]) main{padding-bottom:66px}}
-      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
+      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-pop,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
     </style>
     """
   end
