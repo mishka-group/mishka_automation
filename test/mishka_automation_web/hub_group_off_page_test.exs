@@ -168,6 +168,13 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       |> hd()
     end
 
+    test "its page opens by its address as well as by its key", ctx do
+      for at <- ["shop_desk", "shop-desk"] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, at)
+        assert has_element?(view, "h1", "Shop desk")
+      end
+    end
+
     test "its Turn off names the card's address, on one site and on All sites", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       assert card_path(view) == "/mcp/shop-desk"

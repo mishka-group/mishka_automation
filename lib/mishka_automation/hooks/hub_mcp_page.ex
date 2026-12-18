@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       },
       %{
         key: "remove",
-        label: gettext_noop("Remove"),
+        label: gettext_noop("Archive"),
         order: 30,
         icon: "trash",
         tone: :danger,

@@ -221,7 +221,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
                Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
     end
 
-    test "Pause shows the paused banner and Resume, and Remove goes back to the hub", ctx do
+    test "Pause shows the paused banner and Resume, and Archive goes back to the hub", ctx do
       mcp = mcp!(ctx, [])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
 
@@ -231,6 +231,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       assert has_element?(view, "[data-testid=hub-mcp-banner][data-tone=paused]", "Resumed")
       refute render(view) =~ "Turn"
 
+      assert has_element?(view, "[data-testid=hub-mcp-head-remove]", "Archive")
+      refute has_element?(view, "[data-testid=hub-mcp-head-remove]", "Remove")
       view |> element("[data-testid=hub-mcp-head-remove]") |> render_click()
       render_submit(view, "question_confirm", %{"reason" => "Not needed"})
       {to, _flash} = assert_redirect(view)

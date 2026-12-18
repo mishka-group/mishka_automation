@@ -8,12 +8,12 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   shows of one MCP, built in or made on a site, as one map (`t:t/0`), so its tabs draw the two
   kinds the same way.
 
-  `read/3` finds the MCP of a key for a reader: a group in code by its key (no query), else the
-  MCP the reader's site made (one read, by its unique key), or for a master on All sites the
-  MCP of that key on the site `site` names (any site's when none is named), then its count of
-  listed people in that site's tenant (a second read; an aggregate over a bypassed read has no
-  tenant to count in). Another site's MCP,
-  or a key nobody declared, is `{:error, :not_found}`.
+  `read/3` finds the MCP of a key for a reader: a group in code by its key or its address
+  (`file_seller` or `file-seller`, no query), else the MCP the reader's site made (one read, by
+  its unique key), or for a master on All sites the MCP of that key on the site `site` names (any
+  site's when none is named), then its count of listed people in that site's tenant (a second
+  read; an aggregate over a bypassed read has no tenant to count in). Another site's MCP, or a key
+  nobody declared, is `{:error, :not_found}`.
 
   `closed?` is true for an MCP open to anyone on a site a master closed to MCPs without sign-in
   (`closed?/1`, from memory): nothing on its page can turn it on until a master opens the site.
@@ -77,9 +77,9 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   """
   @spec read(map(), String.t(), String.t() | nil) :: {:ok, t()} | {:error, :not_found}
   def read(user, key, site \\ nil) when is_binary(key) do
-    case Catalog.group(key) do
-      %Group{} = group -> {:ok, built_in(group, user)}
-      nil -> made(user, key, site)
+    case Catalog.group(key) || Catalog.at(nil, key) do
+      %Group{mcp_id: nil} = group -> {:ok, built_in(group, user)}
+      _made_or_none -> made(user, key, site)
     end
   end
 
