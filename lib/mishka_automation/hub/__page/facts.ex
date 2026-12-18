@@ -35,7 +35,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     * A group's `tools` count the tools the site offers that it holds, as its own page and the
       key form count them (`MishkaAutomation.Hub.Catalog.held/2`); its cost is of what the
       page's person would be handed on this site (`MishkaAutomation.Hub.Catalog.for_each/2`,
-      every group at once, one read of the outside servers); on All sites every tool it holds.
+      every group at once, one read of the outside servers); on All sites the tools some active
+      site offers that it holds, as the server rows and its own page count them
+      (`MishkaAutomation.Hub.Catalog.offered_on/2`).
     * `findable` is how many tools Try it finds: the tools of `all` the page's person may find
       read only, as Try it's caller is.
 
@@ -115,7 +117,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def read(actor, site_id, origin) do
     every = Catalog.tools()
     tools = Catalog.seen_by(every, actor)
-    offered = offered(tools, site_id)
+    offered = Catalog.offered_on(tools, site_id)
     scope = Numbers.scope(actor, site_id)
 
     with {:ok, numbers} <- Numbers.of(scope),
@@ -150,16 +152,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          site_id: site_id
        }}
     end
-  end
-
-  # The tools some site offers: the site's own, or on All sites those of every active site
-  # together, so a count never holds a tool no site has (in memory, no query).
-  defp offered(tools, site_id) when is_binary(site_id), do: Catalog.on_site(tools, site_id)
-
-  defp offered(tools, nil) do
-    SiteState.get_active_sites()
-    |> Enum.flat_map(&Catalog.on_site(tools, &1.id))
-    |> Enum.uniq_by(& &1.name)
   end
 
   # The outside servers that do not answer, for the banner: who, since when, how many tools are
@@ -397,7 +389,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to, mode}`, in the
   catalogue's order: `[]` when no installed extension declares it. `mode` is how the group is
   really handed on `site_id` (`MishkaAutomation.Hub.Protocol.Full.as_listed/2` over the tools the
-  site offers that it holds; every tool in code with no site): a group listed in full whose list
+  site offers that it holds; on All sites those some active site offers): a group listed in full whose list
   is over the budget says `:search`, as an agent gets it. No query.
   """
   @spec groups_of(String.t(), String.t() | nil) :: [map()]
@@ -409,7 +401,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         []
 
       tool ->
-        offered = offered(tools, site_id)
+        offered = Catalog.offered_on(tools, site_id)
 
         for %Group{} = group <- Catalog.groups(), Group.holds?(group, tool) do
           %{
@@ -503,11 +495,13 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   not, as in the Library. On `site_id`, `tools` counts the ones the site offers, `off` the ones it
   turned off or set to Never, `person` the ones a rule keeps for a person to run in the admin (a
   permanent removal, a payment, #201), and `health` says how the server stands there (see the
-  moduledoc; `numbered/2` adds the calls); on All sites (nil) every tool counts. No query.
+  moduledoc; `numbered/2` adds the calls). On All sites (nil) `tools` counts the ones some active
+  site offers and `off` the rest, as the card and a built-in MCP's page count them
+  (`MishkaAutomation.Hub.Catalog.offered_on/2`). No query.
   """
   @spec servers([MishkaAutomation.Hub.Tool.t()], String.t() | nil) :: [server()]
   def servers(tools \\ Catalog.tools(), site_id \\ nil) do
-    offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
+    offered = tools |> Catalog.offered_on(site_id) |> MapSet.new(& &1.name)
     person? = person_kept(site_id)
 
     tools

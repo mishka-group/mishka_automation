@@ -117,6 +117,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaInstaller.Event.{Hook, ModuleStateCompiler}
 
   @event [:mishka_cms, :automation_hub, :catalog]
@@ -185,11 +186,13 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc """
   The tools `site_id` offers, whoever asks: the CMS's own (`tools/0`) and those of its outside
   servers (`MishkaAutomation.Hub.Servers.site_tools/1`, one query; none on All sites), less those
-  `on_site/2` leaves out. Every count of a site's tools a person reads is of these: the hub page's
-  total and its MCP cards (`held/2`), a built-in MCP's page and the key form's choices.
+  `offered_on/2` leaves out. On All sites (nil) the tools some active site offers, so a count never
+  holds a tool no site has. Every count of a site's tools a person reads is of these: the hub
+  page's total and its MCP cards (`held/2`), a built-in MCP's page, its server rows and the key
+  form's choices.
   """
   @spec site_tools(String.t() | nil) :: [Tool.t()]
-  def site_tools(site_id), do: on_site(tools() ++ Servers.site_tools(site_id), site_id)
+  def site_tools(site_id), do: offered_on(tools() ++ Servers.site_tools(site_id), site_id)
 
   @doc """
   The tools of `site_tools/1` that `viewer` may read of (`seen_by/2`): the ones a page counts and
@@ -290,6 +293,24 @@ defmodule MishkaAutomation.Hub.Catalog do
       on_site?(tool.app, site_id, installable) and not MapSet.member?(off, tool.name) and
         rules |> Rules.verdict(tool, nil) |> Rules.open?()
     end)
+  end
+
+  @doc """
+  The tools of `tools` a count shows for `site_id`: those `on_site/2` keeps there, and on All sites
+  (nil) those some active site offers (`MishkaCmsCore.Runtime.States.SiteState`), in `tools`'
+  order. The hub page's card, a built-in MCP's page and the server rows count these, so the three
+  agree on All sites too. No query: the sites and the settings in memory.
+  """
+  @spec offered_on([Tool.t() | Tools.t()], String.t() | nil) :: [Tool.t() | Tools.t()]
+  def offered_on(tools, site_id) when is_binary(site_id), do: on_site(tools, site_id)
+
+  def offered_on(tools, nil) do
+    offered =
+      SiteState.get_active_sites()
+      |> Enum.flat_map(&on_site(tools, &1.id))
+      |> MapSet.new(& &1.name)
+
+    Enum.filter(tools, &MapSet.member?(offered, &1.name))
   end
 
   @doc """

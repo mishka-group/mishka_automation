@@ -15,8 +15,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
-  alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
+  alias MishkaAutomation.{HubCall, HubClient, Tools}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.Hub.Sections
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -881,6 +882,29 @@ defmodule MishkaAutomationWeb.HubPageTest do
              )
     end
 
+    test "on All sites the card, a built-in MCP's page and the server row count the same tools",
+         ctx do
+      [off | _rest] =
+        Catalog.tools()
+        |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
+        |> Enum.map(& &1.name)
+
+      {:ok, _set} = StandIns.set_tool(ctx.master, nil, Tools.of(off), false)
+
+      {:ok, %{groups: groups, server_rows: rows}} =
+        Facts.read(ctx.master, nil, "http://localhost")
+
+      {:ok, page} = McpPage.read(ctx.master, "all")
+      names = Enum.map(page.tools, & &1.name)
+      card = Enum.find(groups, &(&1.key == "all"))
+      row = Enum.find(rows, &(&1.key == "Mishka CMS"))
+
+      refute off in names
+      assert card.tools == length(page.tools)
+      assert row.tools == Enum.count(page.tools, &(&1.source == "Mishka CMS"))
+      assert row.off >= 1
+    end
+
     test "a tool whose input schema never builds leaves the page, its MCP cards and tools/list whole",
          ctx do
       before = Application.get_env(:mishka_automation, :hub_schema_timeout)
@@ -1107,6 +1131,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=account]")
+
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
 
       assert has_element?(
