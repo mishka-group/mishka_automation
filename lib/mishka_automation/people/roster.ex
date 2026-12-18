@@ -10,8 +10,9 @@ defmodule MishkaAutomation.People.Roster do
   A person of a site is a user of it who holds a part of Automation (a permission under
   `admin:dashboard:automation` or `admin:api:automation`, or one that covers it, such as
   `admin:dashboard:*`), holds a role in one of its projects (`MishkaAutomation.ProjectMember`), or
-  shows in its records: owns a workflow, started a run, answered a card, changed a level, or was
-  removed from Automation (`MishkaAutomation.Removal`). A master (a user of no site) is a person of
+  shows in its records: owns a workflow, started a run, answered a card, changed a level, is on
+  the list of one of its MCPs (`MishkaAutomation.HubMcpPerson`), or was removed from Automation
+  (`MishkaAutomation.Removal`). A master (a user of no site) is a person of
   the site only through its records. `site_id` nil is every site at once, for a master on All
   sites.
 
@@ -40,7 +41,18 @@ defmodule MishkaAutomation.People.Roster do
   import Ash.Expr
 
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.{LevelChange, ProjectMember, Removal, Run, Version, Wait, Workflow}
+
+  alias MishkaAutomation.{
+    HubMcpPerson,
+    LevelChange,
+    ProjectMember,
+    Removal,
+    Run,
+    Version,
+    Wait,
+    Workflow
+  }
+
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.Roles
   alias MishkaCmsCore.Accounts.AdminSite
@@ -453,6 +465,7 @@ defmodule MishkaAutomation.People.Roster do
       expr(exists(Run, started_by_id == parent(id))),
       expr(exists(Wait, answered_by_id == parent(id))),
       expr(exists(LevelChange, by_id == parent(id))),
+      expr(exists(HubMcpPerson, user_id == parent(id))),
       expr(exists(Removal, user_id == parent(id)))
     ]
     |> Enum.map(&in_site(&1, site_id))

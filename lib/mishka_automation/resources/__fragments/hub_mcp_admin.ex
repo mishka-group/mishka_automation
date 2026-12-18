@@ -17,13 +17,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
   `MishkaAutomation.Resources.Calculations.HubMcpNumbers`) and how many people its list holds
   (`listed`, an aggregate in the read's own query).
 
-  `:for_person` reads the MCPs of one site that one person (`user_id`) may use, and those whose
-  list waits for them, for the person page's Agent access (owner item 5,
-  `MishkaAutomation.Resources.Preparations.HubMcpForPerson`); `:master_for_person` every site's,
-  for a master's own page. Each row loads `person_on`
-  (`MishkaAutomation.Resources.Calculations.HubMcpPersonOn`): how they may use it, their list
-  row, why they wait, their keys, agents and calls today. A page of 20 costs the same queries as
-  a page of one.
+  Given `person` (the table's hidden `person` filter), each reads the MCPs that person may use
+  and those whose list waits for them instead, for the person page's Agent access (owner item 5,
+  `MishkaAutomation.Resources.Preparations.HubMcpForPerson`, the view `:person`), and each row
+  loads `person_on` (`MishkaAutomation.Resources.Calculations.HubMcpPersonOn`) in place of
+  `numbers` and `listed`: how they may use it, their list row, why they wait, their keys, agents
+  and calls today. A page of 20 costs the same queries as a page of one.
 
   ## The form
 
@@ -40,7 +39,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
 
   The table follows `automation:hub_mcps:<site_id>:created` (`…:updated`, `…:destroyed`), which the
   resource publishes: a new MCP slides in, a paused one turns grey, a removed one leaves, on every
-  admin page of the site.
+  admin page of the site. It also follows the lists (`MishkaAutomation.HubMcpPerson`) and the keys
+  (`MishkaAutomation.HubClient`, `HubMcpRows.of_client/1`): the MCP a change names is read again,
+  so its counts move at once, and on a person's page an MCP they are put on slides in and one
+  they are taken off leaves.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -53,8 +55,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
 
   actions do
     read :hub_list do
-      description "One site's MCPs, paused ones too, by name, a page at a time."
-      prepare build(sort: [name: :asc, id: :asc], load: [:numbers, :listed])
+      description "One site's MCPs, paused ones too, by name, a page at a time; with `person`, the MCPs that person may use and those whose list waits for them."
+
+      argument :person, :uuid do
+        description "The person whose MCPs are read: the person page's Agent access."
+      end
+
+      prepare build(sort: [name: :asc, id: :asc])
+      prepare {MishkaAutomation.Resources.Preparations.HubMcpForPerson, load: [:numbers, :listed]}
 
       pagination offset?: true,
                  keyset?: true,
@@ -66,47 +74,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
     read :master_hub_list do
       description "Every site's MCPs: a master on All sites."
       multitenancy :bypass
-      validate {TenantContext, require_master: true}
-      prepare build(sort: [name: :asc, id: :asc], load: [:numbers])
 
-      pagination offset?: true,
-                 keyset?: true,
-                 countable: true,
-                 default_limit: 20,
-                 required?: false
-    end
-
-    read :for_person do
-      description "The MCPs of one site that one person may use, and those whose list waits for them, by name, a page at a time: the person page's Agent access."
-
-      argument :user_id, :uuid do
-        allow_nil? false
-        description "The person whose MCPs are read."
+      argument :person, :uuid do
+        description "The person whose MCPs are read, on their own site or, for a master, every site."
       end
 
-      validate {TenantContext, require_master: false}
-      prepare MishkaAutomation.Resources.Preparations.HubMcpForPerson
+      validate {TenantContext, require_master: true}
       prepare build(sort: [name: :asc, id: :asc])
-
-      pagination offset?: true,
-                 keyset?: true,
-                 countable: true,
-                 default_limit: 20,
-                 required?: false
-    end
-
-    read :master_for_person do
-      description "Every site's MCPs a master may use, by name, a page at a time: a master's own person page."
-      multitenancy :bypass
-
-      argument :user_id, :uuid do
-        allow_nil? false
-        description "The master whose MCPs are read."
-      end
-
-      validate {TenantContext, require_master: true}
-      prepare MishkaAutomation.Resources.Preparations.HubMcpForPerson
-      prepare build(sort: [name: :asc, id: :asc], load: [:site])
+      prepare {MishkaAutomation.Resources.Preparations.HubMcpForPerson, load: [:numbers]}
 
       pagination offset?: true,
                  keyset?: true,
@@ -443,6 +418,51 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             label fn -> dgettext("mishka_gervaz", "Show") end
           end
         end
+
+        filter :person, :text do
+          visible false
+
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :person, value) end
+        end
+      end
+
+      view :person do
+        show_total false
+
+        empty_state message: dgettext_noop("mishka_gervaz", "No MCP is theirs yet"),
+                    icon: "layers"
+
+        columns do
+          column :name do
+            static true
+
+            requires [
+              :id,
+              :site_id,
+              :key,
+              :name,
+              :summary,
+              :tools,
+              :reads_only,
+              :access,
+              :rules,
+              :paused_at,
+              :archived_at,
+              :inserted_at
+            ]
+
+            label fn -> dgettext("mishka_gervaz", "MCP") end
+          end
+
+          column :site do
+            source {:site, :name}
+            label fn -> dgettext("mishka_gervaz", "Site") end
+
+            ui do
+              type :site
+            end
+          end
+        end
       end
 
       hooks do
@@ -453,6 +473,15 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
         pubsub MishkaCmsCore.PubSub
         prefix "automation:hub_mcps"
         events ["created", "updated", "destroyed"]
+
+        also MishkaAutomation.HubMcpPerson,
+          rows: fn notification -> notification.data.mcp_id end,
+          events: ["created", "destroyed"],
+          slide_in: true
+
+        also MishkaAutomation.HubClient,
+          rows: &HubMcpRows.of_client/1,
+          events: ["created", "updated"]
 
         visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
       end

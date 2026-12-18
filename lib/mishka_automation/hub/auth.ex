@@ -213,7 +213,7 @@ defmodule MishkaAutomation.Hub.Auth do
   of the site those of staff, of everyone and of `people` that list them; a user of the site
   those of everyone and of `people` that list them when the site lets its users in, else none;
   anyone of another site none. Paused ones are not left out: a list says they are paused. The
-  person page's "MCPs they may use" reads it (`MishkaAutomation.HubMcp :for_person`).
+  person page's "MCPs they may use" reads it (`MishkaAutomation.HubMcp` `:hub_list` with a `person`).
   """
   @spec mcps_for(Ash.Query.t(), map(), String.t() | nil) :: Ash.Query.t()
   def mcps_for(query, user, site_id), do: Ash.Query.filter(query, ^mcps_filter(user, site_id))

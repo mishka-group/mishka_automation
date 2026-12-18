@@ -4,15 +4,19 @@
 
 defmodule MishkaAutomation.Resources.Preparations.HubMcpForPerson do
   @moduledoc """
-  The person page's "MCPs they may use" (`MishkaAutomation.HubMcp :for_person` and
-  `:master_for_person`, owner item 5): reads the person of the `user_id` argument once, with their
-  permissions, and keeps the MCPs they may use (`MishkaAutomation.Hub.Auth.mcps_filter/2`, the
+  What `MishkaAutomation.HubMcp :hub_list` and `:master_hub_list` load: with no `person`
+  argument, the `load` option (the hub page's numbers). With one, the person page's "MCPs they may
+  use" (owner item 5): it reads that person once, with their permissions, and keeps the MCPs they
+  may use (`MishkaAutomation.Hub.Auth.mcps_filter/2`, the
   same rule as the door) and those of listed people that list them but they may not use yet (a
   site user while the site keeps its users out), so a list says what waits. Each row loads
   `person_on` with the person read here, so the calculation reads them no more.
 
-  A person of another site than the read's, or none, finds nothing. On a master's read with no
-  site (`:master_for_person`) only a master's list is read: every MCP of every site.
+  A person of another site than the read's, or none, finds nothing. On a master's read of every
+  site (`:master_hub_list`) a master's list is every MCP of every site, a site person's is their
+  own site's.
+
+      prepare {MishkaAutomation.Resources.Preparations.HubMcpForPerson, load: [:numbers, :listed]}
   """
 
   use Ash.Resource.Preparation
@@ -25,13 +29,19 @@ defmodule MishkaAutomation.Resources.Preparations.HubMcpForPerson do
   alias MishkaCmsCore.Accounts.User
 
   @impl true
-  def prepare(query, _opts, _context) do
-    query
-    |> Ash.Query.get_argument(:user_id)
-    |> person()
-    |> case do
-      {:ok, %User{} = person} -> kept(query, person, query.tenant)
-      _none -> Ash.Query.filter(query, false)
+  def init(opts), do: {:ok, opts}
+
+  @impl true
+  def prepare(query, opts, _context) do
+    case Ash.Query.get_argument(query, :person) do
+      nil ->
+        Ash.Query.load(query, Keyword.get(opts, :load, []))
+
+      user_id ->
+        case person(user_id) do
+          {:ok, %User{} = person} -> kept(query, person, query.tenant)
+          _none -> Ash.Query.filter(query, false)
+        end
     end
   end
 
@@ -47,6 +57,12 @@ defmodule MishkaAutomation.Resources.Preparations.HubMcpForPerson do
     query
     |> Ash.Query.filter(^Auth.mcps_filter(person, site_id) or ^waits)
     |> Ash.Query.load(person_on: %{person: person})
+  end
+
+  defp kept(query, %User{site_id: site_id} = person, nil) do
+    query
+    |> Ash.Query.filter(site_id == ^site_id)
+    |> kept(person, site_id)
   end
 
   defp kept(query, _person, _site_id), do: Ash.Query.filter(query, false)

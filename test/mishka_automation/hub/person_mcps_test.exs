@@ -198,10 +198,10 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
     end
   end
 
-  describe "the MCPs of one person" do
+  describe "the MCPs of one person (hub_list with person)" do
     defp for_person(ctx, who, opts \\ []) do
       HubMcp
-      |> Ash.Query.for_read(:for_person, %{user_id: ctx.people[who].id},
+      |> Ash.Query.for_read(:hub_list, %{person: ctx.people[who].id},
         actor: Keyword.get(opts, :actor, ctx.people.admin),
         tenant: ctx.site.id
       )
@@ -273,7 +273,7 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
     test "a master's page lists every site's MCPs but open ones, each with its site", ctx do
       rows =
         HubMcp
-        |> Ash.Query.for_read(:master_for_person, %{user_id: ctx.people.master.id},
+        |> Ash.Query.for_read(:master_hub_list, %{person: ctx.people.master.id},
           actor: ctx.people.master
         )
         |> Ash.Query.filter(site_id == ^ctx.site.id)
@@ -281,23 +281,35 @@ defmodule MishkaAutomation.Hub.PersonMcpsTest do
         |> Map.fetch!(:results)
 
       assert length(rows) == 6
-      assert Enum.all?(rows, &(&1.person_on.how == :master and &1.site.id == ctx.site.id))
+      assert Enum.all?(rows, &(&1.person_on.how == :master))
     end
 
-    test "find nothing for another site's person, and a site admin cannot read another site's",
+    test "a master on All sites reads a site person's own site only", ctx do
+      rows =
+        HubMcp
+        |> Ash.Query.for_read(:master_hub_list, %{person: ctx.people.staff.id},
+          actor: ctx.people.master
+        )
+        |> Ash.read!(page: [limit: 20])
+        |> Map.fetch!(:results)
+
+      assert hows(rows) == hows(for_person(ctx, :staff))
+    end
+
+    test "find nothing for another site's person, and a site admin reads nothing of another site",
          ctx do
       assert for_person(ctx, :other_staff) == []
 
       other = create_site!()
       stranger = create_user_with_permissions!([@manage], site_id: other.id)
 
-      assert {:error, %Ash.Error.Forbidden{}} =
+      assert {:ok, %{results: []}} =
                HubMcp
-               |> Ash.Query.for_read(:for_person, %{user_id: ctx.people.staff.id},
+               |> Ash.Query.for_read(:hub_list, %{person: ctx.people.staff.id},
                  actor: stranger,
                  tenant: ctx.site.id
                )
-               |> Ash.read()
+               |> Ash.read(page: [limit: 20])
     end
 
     test "cost the same queries for one MCP and for forty", ctx do

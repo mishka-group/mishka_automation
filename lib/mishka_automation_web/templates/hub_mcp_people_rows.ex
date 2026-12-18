@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
 
   ## Test ids
 
-  `hub-mcp-people-table`, `hub-mcp-person` (with `data-user`), `hub-mcp-person-name`,
+  `hub-mcp-people-table`, `hub-mcp-person` (with `data-user`), `hub-mcp-person-name` (a link to
+  the person's Agent access tab),
   `hub-mcp-person-keys`, `hub-mcp-person-used`, `hub-mcp-person-calls` (`data-calls`),
   `hub-mcp-person-off`, `hub-mcp-people-empty`.
   """
@@ -27,6 +28,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
 
   alias MishkaAutomation.People
   alias MishkaAutomationWeb.Hub.McpWindow
+  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Settings.ConnectionCells
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -133,12 +135,13 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
       data-user={@record.user_id}
     >
       <span class="min-w-0 max-[980px]:col-span-2">
-        <span
-          class="block truncate text-[13px] font-bold text-[#17161a]"
+        <.link
+          navigate={Routes.person_path(@record.user_id, "automation.person.agent_access")}
+          class="block truncate text-[13px] font-bold text-[#17161a] no-underline hover:underline"
           data-testid="hub-mcp-person-name"
         >
           {@who.name}
-        </span>
+        </.link>
         <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{@who.email}</span>
       </span>
       <span data-testid="hub-mcp-person-keys" data-keys={@numbers.keys}>

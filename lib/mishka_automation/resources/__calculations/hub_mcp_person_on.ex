@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonOn do
   @moduledoc """
-  What a person has on each MCP of the person page's list (`MishkaAutomation.HubMcp :for_person`,
+  What a person has on each MCP of the person page's list (`MishkaAutomation.HubMcp` `:hub_list` with a `person`,
   owner item 5), for the `person` argument (a `MishkaCmsCore.Accounts.User` with its permissions):
 
     * `how`: `:master` (a master may use every MCP), `:listed` (on its list), `:staff` or
@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonOn do
       Take off removes;
     * `refusal`: why they may not use it yet (`MishkaAutomation.Hub.Auth.refusal/3`, the door's
       rule), nil when they may: a listed site user while the site keeps its users out waits;
+    * `who`: the person's name as the page shows it, for the sentences of a row;
     * `keys`, `agents`, `last_used_at` and `calls`: their live keys and agent sign-ins there, the
       last use and their calls today (`MishkaAutomation.Hub.Numbers.person_on/3`).
 
@@ -30,7 +31,7 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonOn do
 
   alias MishkaAutomation.Hooks.HubMadeGroups
   alias MishkaAutomation.Hub.{Auth, Caller, Group, Numbers}
-  alias MishkaAutomation.HubMcpPerson
+  alias MishkaAutomation.{HubMcpPerson, People}
 
   @impl true
   def load(_query, _opts, _context),
@@ -54,6 +55,7 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonOn do
       {mcp.id,
        Map.merge(Map.fetch!(numbers, {mcp.key, person.id}), %{
          how: how(mcp, person, listed),
+         who: People.display(person),
          listed_id: Map.get(listed, mcp.id),
          refusal: refusal(mcp, person, site_id, listed)
        })}
