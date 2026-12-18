@@ -1191,4 +1191,56 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute Enum.any?(rows, &(&1 =~ name(viewer) and &1 =~ "1 waiting"))
     end
   end
+
+  describe "a person's usual answer time" do
+    @doc false
+    def rows(_event, _measurements, %{source: "mishka_automation_waits", result: result}, test)
+        when test == self(),
+        do: send(test, {:wait_rows, rows_of(result)})
+
+    def rows(_event, _measurements, _metadata, _test), do: :ok
+
+    defp rows_of({:ok, %{num_rows: rows}}), do: rows
+    defp rows_of(_error), do: nil
+
+    defp rows_read(fun) do
+      repo = Application.fetch_env!(:mishka_cms_core, :repo)
+      handler = "people-wait-rows-#{inspect(self())}"
+      event = repo.config()[:telemetry_prefix] ++ [:query]
+      :ok = :telemetry.attach(handler, event, &__MODULE__.rows/4, self())
+      result = fun.()
+      :telemetry.detach(handler)
+      {result, received_rows([])}
+    end
+
+    defp received_rows(rows) do
+      receive do
+        {:wait_rows, read} -> received_rows([read | rows])
+      after
+        0 -> Enum.reverse(rows)
+      end
+    end
+
+    defp answered!(ctx, seconds) do
+      ctx
+      |> card!(["user:" <> ctx.admin.id])
+      |> Ash.Seed.update!(%{
+        answered_by_id: ctx.admin.id,
+        answered_at: DateTime.utc_now(),
+        waited_seconds: seconds
+      })
+    end
+
+    test "is the median of the last 30 days, read by the database in one row", ctx do
+      assert {nil, [1]} = rows_read(fn -> Page.answer_time(ctx.admin, ctx.site.id) end)
+
+      for seconds <- [600, 30, 120, 60], do: answered!(ctx, seconds)
+
+      assert {90, [1]} = rows_read(fn -> Page.answer_time(ctx.admin, ctx.site.id) end)
+
+      answered!(ctx, 45)
+      assert Page.answer_time(ctx.admin, ctx.site.id) == 60
+      assert Page.answer_time(ctx.admin, nil) == 60
+    end
+  end
 end
