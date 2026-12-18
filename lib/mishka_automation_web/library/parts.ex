@@ -22,7 +22,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Library.{Page, Sample}
+  alias MishkaAutomationWeb.Library.{Page, Sample, Shelves}
+  alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -225,7 +226,25 @@ defmodule MishkaAutomationWeb.Library.Parts do
   attr(:q, :string, default: nil)
 
   def step_types(assigns) do
-    shelves =
+    ~H"""
+    <.live_component module={Shelves} id="library-step-types" library={@library} risk={@risk} q={@q} />
+    """
+  end
+
+  @doc """
+  The Step types card itself, as `MishkaAutomationWeb.Library.Shelves` draws it with the pages of
+  shelves and tiles it shows (`MishkaAutomationWeb.Library.Page.paged/3`): its "N more" tile and its
+  "N more categories" row press that component (`myself`).
+  """
+  attr(:library, :map, required: true)
+  attr(:risk, :string, default: "all")
+  attr(:q, :string, default: nil)
+  attr(:shelf_pages, :integer, default: 1)
+  attr(:tile_pages, :map, default: %{})
+  attr(:myself, :any, required: true)
+
+  def step_types_card(assigns) do
+    matching =
       for shelf <- assigns.library.shelves,
           items =
             Enum.filter(
@@ -236,8 +255,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
           items != [],
           do: Map.put(shelf, :items, items)
 
+    paged = Page.paged(matching, assigns.shelf_pages, assigns.tile_pages)
     all = length(assigns.library.types)
-    shown = Enum.sum_by(shelves, &length(&1.items))
+    shown = Enum.sum_by(matching, &length(&1.items))
 
     plugins =
       assigns.library.types |> Enum.reject(& &1.missing?) |> Enum.map(& &1.shelf) |> Enum.uniq()
@@ -246,7 +266,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
     assigns =
       assign(assigns,
-        shelves: shelves,
+        shelves: paged.shelves,
+        more_shelves: paged.more,
         all: all,
         shown: shown,
         families: length(plugins),
@@ -315,15 +336,20 @@ defmodule MishkaAutomationWeb.Library.Parts do
               <span class="block text-[10.5px] font-medium text-[#6f6d68]">
                 {gettext(
                   ".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
-                  count: shelf.count
+                  count: shelf.matched
                 )}
               </span>
             </span>
           </div>
-          <div class="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-1.5">
+          <div
+            class="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-1.5"
+            aria-live="polite"
+            data-testid="library-shelf-tiles"
+          >
             <.link
-              :for={type <- shelf.items}
+              :for={{type, at} <- Enum.with_index(shelf.items)}
               navigate={Routes.step_type_path(type.key)}
+              phx-mounted={at == shelf.first_new && JS.focus()}
               title={type.summary}
               class={[
                 "mk-card relative box-border block min-h-14 overflow-hidden rounded-[10px] border py-2 pr-2 pl-3 no-underline",
@@ -350,8 +376,52 @@ defmodule MishkaAutomationWeb.Library.Parts do
                 {type.label}
               </span>
             </.link>
+            <button
+              :if={shelf.more > 0}
+              type="button"
+              phx-click="more_tiles"
+              phx-value-shelf={shelf.key}
+              phx-target={@myself}
+              aria-label={
+                gettext("Show {$count} more steps of {$shelf}",
+                  count: min(shelf.more, Page.tiles_per()),
+                  shelf: shelf.label
+                )
+              }
+              class="mk-card relative box-border block min-h-14 cursor-pointer overflow-hidden rounded-[10px] border border-solid border-[#ecebe6] bg-white py-2 pr-2 pl-3 text-left"
+              data-testid="library-shelf-more"
+            >
+              <span class="absolute inset-y-0 left-0 w-1 bg-[#cfcdc6]"></span>
+              <span class={[
+                "block truncate text-[9.5px] font-semibold text-[#6f6d68]",
+                Components.mono_font()
+              ]}>
+                +
+              </span>
+              <span class="mt-[3px] block text-[11.5px] font-bold leading-[1.25] text-[#17161a]">
+                {gettext("{$count} more", count: shelf.more)}
+              </span>
+            </button>
           </div>
         </div>
+        <button
+          :if={@more_shelves > 0}
+          type="button"
+          phx-click="more_shelves"
+          phx-target={@myself}
+          class="mk-card box-border flex min-h-14 w-full cursor-pointer items-center gap-2 rounded-[10px] border border-solid border-[#ecebe6] bg-white px-3 py-2 text-left"
+          data-testid="library-shelves-more"
+        >
+          <span class="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-[#f2f1ec] text-[#5c5a54]">
+            <Components.glyph name="plus" size={14} />
+          </span>
+          <span class="text-xs font-bold text-[#17161a]">
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 more category}}\n* {{{$count} more categories}}",
+              count: @more_shelves
+            )}
+          </span>
+        </button>
         <div
           :if={@shown == 0}
           class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"

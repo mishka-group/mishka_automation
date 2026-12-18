@@ -34,6 +34,8 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   @per 10
   @top 6
+  @tiles_per 11
+  @shelves_per 4
 
   @doc "How many tools a page of the Tools table shows."
   @spec per() :: pos_integer()
@@ -193,6 +195,57 @@ defmodule MishkaAutomationWeb.Library.Page do
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> MapSet.new(& &1.key)
   end
+
+  @doc """
+  The shelves the Step types card draws (#192), from `shelves` that each hold the `items` that
+  match the chips and the search, in their order (empty shelves left out): the first
+  `shelf_pages` pages of 4 shelves, all of them once 6 or fewer remain, and on each shelf the
+  first pages of 11 tiles its key has in `tile_pages` (1 when not named), all of them once 12 or
+  fewer remain. Answers `%{shelves:, more:}`: `more` the shelves left out, and each shelf with
+  `items` cut, `more` its tiles left out, `matched` how many match and `first_new` the index of
+  the first tile its last page added (nil on its first page). No query: it slices what is read.
+  """
+  @spec paged([map()], pos_integer(), %{String.t() => pos_integer()}) :: %{
+          shelves: [map()],
+          more: non_neg_integer()
+        }
+  def paged(shelves, shelf_pages, tile_pages) do
+    shown = shown(length(shelves), shelf_pages, @shelves_per, @shelves_per + 2)
+
+    %{
+      shelves:
+        shelves |> Enum.take(shown) |> Enum.map(&tiles(&1, Map.get(tile_pages, &1.key, 1))),
+      more: length(shelves) - shown
+    }
+  end
+
+  defp tiles(%{items: items} = shelf, pages) do
+    matched = length(items)
+    shown = shown(matched, pages, @tiles_per, @tiles_per + 1)
+
+    Map.merge(shelf, %{
+      items: Enum.take(items, shown),
+      more: matched - shown,
+      matched: matched,
+      first_new: first_new(pages)
+    })
+  end
+
+  defp first_new(1), do: nil
+  defp first_new(pages), do: @tiles_per * (pages - 1)
+
+  # How many of `total` a list shows after `pages` pages of `per`: all of them once `all_within`
+  # or fewer remain before the last page.
+  defp shown(total, pages, per, all_within) do
+    case total - per * (pages - 1) <= all_within do
+      true -> total
+      false -> per * pages
+    end
+  end
+
+  @doc "How many tiles a page of a shelf adds."
+  @spec tiles_per() :: pos_integer()
+  def tiles_per, do: @tiles_per
 
   @doc "Whether `type` matches the words `q` (its key, its title or what it does)."
   @spec step_hit?(map(), String.t() | nil) :: boolean()
