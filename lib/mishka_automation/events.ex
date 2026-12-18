@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Events do
   | `trigger_types/0` | `"automation:trigger_types"` |
   | `templates/0` | `"automation:templates"` |
   | `pipe_kinds/0` | `"automation:pipe_kinds"` |
+  | `pipe_colours/0` | `"automation:pipe_colours"` |
   | `risk_classes/0` | `"automation:risk_classes"` |
   | `script_languages/0` | `"automation:script_languages"` |
 
@@ -139,6 +140,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:pipe_kinds` kind: `"automation:pipe_kinds"`.)
   @spec pipe_kinds() :: String.t()
   def pipe_kinds, do: "automation:pipe_kinds"
+
+  @doc ~s(The event of the `:pipe_colours` kind: `"automation:pipe_colours"`.)
+  @spec pipe_colours() :: String.t()
+  def pipe_colours, do: "automation:pipe_colours"
 
   @doc ~s(The event of the `:risk_classes` kind: `"automation:risk_classes"`.)
   @spec risk_classes() :: String.t()

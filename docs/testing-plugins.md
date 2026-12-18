@@ -317,6 +317,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:trigger_types"` | `%{modules: [...]}` | `MishkaAutomation.TriggerType` modules | `plugin_points_test.exs` |
 | `"automation:templates"` | `%{modules: [...], entries:, context:}` | `MishkaAutomation.Template` modules and entries | `templates_test.exs` |
 | `"automation:pipe_kinds"` | `%{modules: [...]}` | `MishkaAutomation.PipeKind` modules | `pipe_kinds_test.exs` |
+| `"automation:pipe_colours"` | `%{modules: [...]}` | `MishkaAutomation.PipeColour` modules, the palette of a line's colour | `pipe_colour_test.exs` |
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |

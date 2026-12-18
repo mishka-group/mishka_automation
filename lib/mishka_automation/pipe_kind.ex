@@ -7,7 +7,9 @@ defmodule MishkaAutomation.PipeKind do
   What a pipe of the Builder is: always taken, taken when a condition holds, the success or the
   failure path of its group's last step, a loop back, or the way one trigger's line joins
   another's. The pipe stores its kind's key
-  (`MishkaAutomation.Workflow.Draft.Pipe` `kind`) and its tone, which only the kind writes; every
+  (`MishkaAutomation.Workflow.Draft.Pipe` `kind`); its tone is the colour it is drawn in by
+  default, which a person may change (`MishkaAutomation.PipeColour`, ADR 0032), so a rule that
+  asks what a pipe means reads its kind, never its colour. Every
   kind compiles to the `on`, `condition` (or a Lua `script`), `max_visits` and `at_cap` the
   engine already runs, so the engine never sees a kind.
 
@@ -44,9 +46,11 @@ defmodule MishkaAutomation.PipeKind do
   and outcomes, the canvas, the draft's checks and the Audit's loop fix read these, never a core
   kind's key.
 
-  Its tone is how its pipe is drawn. One of the workflow's four (`plain`, `ok`, `no`, `loop`)
-  takes the workflow's colours, and `no` also marks a failure path (a group may still go on
-  beside it). Any other name is the kind's own tone, drawn in its `colours` (one CSS colour for
+  Its tone is its pipe's default colour. One of the workflow's four (`plain`, `ok`, `no`, `loop`)
+  takes the workflow's colours, and a kind of tone `no` also marks a failure path (a group may
+  still go on beside it). A colour of the palette (`blue`, `purple`, `teal`, `pink`,
+  `MishkaAutomation.PipeColour`) needs nothing more. Any other name is the kind's own tone, drawn
+  in its `colours` (one CSS colour for
   the line, the ports and the badge, or `line` with the badge's `fill`, `border` and `ink`), which
   the workflow kind hands the canvas each time it draws (`edge_colours/0`). A builder colour token
   (`var(--pb-…)`) follows dark mode; a plain colour stays as it is:
@@ -123,8 +127,8 @@ defmodule MishkaAutomation.PipeKind do
       enforce: true,
       derives: "validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)",
       doc: """
-      Its tone: one of the workflow's `plain`, `ok`, `no` and `loop`, or a name of its own drawn
-      in its `colours`.
+      Its default colour: one of the workflow's `plain`, `ok`, `no` and `loop`, a palette colour
+      (`blue`, `purple`, `teal`, `pink`), or a name of its own drawn in its `colours`.
       """
 
     sub_field :colours, struct(),
@@ -203,21 +207,23 @@ defmodule MishkaAutomation.PipeKind do
 
   @badge 28
   @tones ~w(plain ok no loop)
+  @palette ~w(blue purple teal pink)
 
   @doc false
   @spec check(map()) :: {:ok, map()} | {:error, map()}
   def check(attrs) do
     case {Map.get(attrs, :tone), Map.get(attrs, :colours)} do
-      {tone, nil} when tone not in @tones ->
+      {tone, nil} when tone not in @tones and tone not in @palette ->
         {:error,
          %{field: :colours, action: :colours, message: "A tone of its own needs its colours."}}
 
-      {tone, %{}} when tone in @tones ->
+      {tone, %{}} when tone in @tones or tone in @palette ->
         {:error,
          %{
            field: :colours,
            action: :colours,
-           message: "A workflow tone (plain, ok, no, loop) keeps the workflow's colours."
+           message:
+             "A workflow tone (plain, ok, no, loop) or a palette colour keeps its own colours."
          }}
 
       _fits ->

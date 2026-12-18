@@ -1149,6 +1149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:trigger_types), do: gettext("adds triggers")
   defp kind_text_of(:templates), do: gettext("adds templates")
   defp kind_text_of(:pipe_kinds), do: gettext("adds kinds of pipes")
+  defp kind_text_of(:pipe_colours), do: gettext("adds colours of pipes")
   defp kind_text_of(:risk_classes), do: gettext("adds risk classes")
 
   defp kind_text_of(:script_languages),

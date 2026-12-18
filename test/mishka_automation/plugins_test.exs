@@ -123,7 +123,7 @@ defmodule MishkaAutomation.PluginsTest do
 
       for module <- Plugins.all(:pipe_kinds) do
         info = module.info()
-        assert info.tone in ~w(plain ok no loop)
+        assert info.tone in ~w(plain ok no loop blue)
         assert is_binary(info.icon) and is_binary(info.label)
       end
     end
@@ -158,7 +158,7 @@ defmodule MishkaAutomation.PluginsTest do
     end
 
     test "a pipe is always unless it says, and its kind is a key" do
-      assert {:ok, %{kind: "always", tone: "plain"}} = Draft.Pipe.builder(%{from: "a", to: "b"})
+      assert {:ok, %{kind: "always", tone: nil}} = Draft.Pipe.builder(%{from: "a", to: "b"})
 
       assert {:ok, %{kind: "my_ext.otherwise"}} =
                Draft.Pipe.builder(%{from: "a", to: "b", kind: "my_ext.otherwise"})

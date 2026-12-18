@@ -29,6 +29,8 @@ defmodule MishkaAutomation.Test.PluginCase do
     * `:pipe_kinds`: `offered?/2` answers a boolean and `badge/2` text or nil for a pipe forwards
       and back, with and without outcomes; where it is offered, `apply/3` answers `{:ok, fields}`
       or `{:error, sentence}`, and `outcomes/1` (when given) is text.
+    * `:pipe_colours`: its tone is a name the canvas takes (at most 40 letters, digits and
+      underscores) and has a name a page shows.
     * `:card_classes`: `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
     * `:connection_kinds`: a kind that sends defines `attach/3`, which answers a `Req.Request` that
@@ -164,6 +166,13 @@ defmodule MishkaAutomation.Test.PluginCase do
       if function_exported?(plugin, :outcomes, 1),
         do: assert(Enum.all?(plugin.outcomes(ctx), &is_binary/1))
     end
+  end
+
+  def check!(:pipe_colours, plugin) do
+    tone = MishkaAutomation.PipeColour.tone(plugin)
+    assert Regex.match?(~r/^[a-z][a-z0-9_]{0,39}$/, tone)
+    assert is_boolean(plugin.info().pickable)
+    assert is_binary(MishkaAutomation.PipeColour.name(tone))
   end
 
   def check!(:card_classes, plugin) do

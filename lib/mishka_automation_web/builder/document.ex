@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
-  alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Workflow}
   alias MishkaAutomation.Resources.Changes.SaveDraft
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
@@ -1215,12 +1215,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
 
   @doc """
-  The tones of the installed pipe kinds that are their own, with their colours
-  (`MishkaAutomation.PipeKind.edge_colours/0`), so the canvas draws an extension's kind of pipe
-  in its own colour beside the workflow's four tones.
+  The palette's colours (`MishkaAutomation.PipeColour.edge_colours/0`), then the tones of the
+  installed pipe kinds that are their own (`MishkaAutomation.PipeKind.edge_colours/0`), so the
+  canvas draws every colour a person may pick, and an extension's kind of pipe in its own colour,
+  beside the workflow's four tones.
   """
   @impl true
-  defdelegate edge_colours(), to: PipeKind
+  def edge_colours, do: PipeColour.edge_colours() ++ PipeKind.edge_colours()
 
   @doc """
   Whether the group `container` goes with its last step when that step is deleted (the builder's
