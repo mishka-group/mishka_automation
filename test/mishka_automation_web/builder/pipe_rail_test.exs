@@ -548,7 +548,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert_push_event(view, "pb:graph-line-menu", %{id: id})
       assert edge_by_id(lines, id).tone == :plain
 
-      [heading | items] = menu(view, id)
+      [%{kind: "title"}, heading | items] = menu(view, id)
       assert heading == %{kind: "heading", label: "Pipe kind"}
       kinds = for %{kind: "item", key: "pipe_kind:" <> kind} = item <- items, do: {kind, item}
       assert Enum.map(kinds, &elem(&1, 0)) == ~w(always condition success failure)
@@ -562,9 +562,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       labels = for %{kind: "item", label: label} <- items, do: label
 
       assert Enum.take(labels, -4) == [
+               "Make it a loop",
                "Add a step here",
                "Edit settings",
-               "Reset the route",
                "Remove"
              ]
 
@@ -578,6 +578,55 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
       render_hook(view, "shortcut", %{"key" => "undo"})
       assert edge_by_id(lines, id).tone == :ok
+    end
+
+    test "Make it a loop makes a loop over a line in one press, back to the group picked, as one undo step",
+         %{conn: conn, lines: lines} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(lines.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "work", "to" => "done"})
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: id})
+
+      loop = Enum.find(menu(view, id), &(&1[:key] == "pipe_loop"))
+      assert {loop.label, loop.checked, loop.disabled} == {"Make it a loop", false, false}
+      assert Enum.map(loop.choices, & &1.label) == ["Work", "Start"]
+      assert loop.colour == Info.edge_tones(WorkflowKind).loop.line
+
+      press = fn choice ->
+        view
+        |> element("#pb-graph")
+        |> render_hook("ctx", %{
+          "action" => "pipe_loop",
+          "type" => "edge",
+          "id" => id,
+          "choice" => choice
+        })
+      end
+
+      press.("start")
+      back = Enum.find(session(lines).document.edges, &(&1.from == "done"))
+      assert {back.to, back.max_visits, back.data["name"]} == {"start", 3, "Redo"}
+      assert hd(session(lines).past).label == "Made it a loop"
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      refute Enum.any?(session(lines).document.edges, &(&1.from == "done"))
+
+      press.("work")
+
+      assert [%{to: "work", max_visits: 3}] =
+               Enum.filter(session(lines).document.edges, &(&1.from == "done"))
+
+      looped = Enum.find(session(lines).document.edges, &(&1.from == "done"))
+      on_loop = Enum.find(menu(view, looped.id), &(&1[:key] == "pipe_loop"))
+      assert {on_loop.checked, on_loop.disabled} == {true, false}
+
+      before = length(session(lines).past)
+      press.("work")
+      assert length(session(lines).past) == before
+      assert length(Enum.filter(session(lines).document.edges, &(&1.from == "done"))) == 1
     end
 
     test "a kind the line's block cannot give is not offered, and a press made up for it changes nothing",

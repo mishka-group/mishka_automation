@@ -468,11 +468,31 @@ defmodule MishkaAutomation.PipeKindsTest do
     end
   end
 
+  # A, B and C one after the other, with no steps.
+  @row %{
+    "meta" => %{"name" => "Row"},
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [
+      %{"key" => "a", "name" => "A", "x" => 40, "y" => 40},
+      %{"key" => "b", "name" => "B", "x" => 420, "y" => 40},
+      %{"key" => "c", "name" => "C", "x" => 800, "y" => 40}
+    ],
+    "steps" => [],
+    "pipes" => [%{"from" => "a", "to" => "b"}, %{"from" => "b", "to" => "c"}],
+    "metadata" => %{"placed" => true, "pipe_ids" => ["ab", "bc"]}
+  }
+
   describe "the line's menu" do
     test "one item per kind under Pipe kind, first in the menu, each in its kind's tone" do
-      entries = PipeMenu.entries()
+      {entries, after_kinds} =
+        Enum.split_with(PipeMenu.entries(), &Map.has_key?(&1.config, :pipe_kind))
 
       assert Enum.map(entries, & &1.config.pipe_kind) == ~w(always condition success failure)
+
+      assert Enum.map(after_kinds, & &1.key) ==
+               ~w(pipe_loop pipe_loop_taken pipe_loop_refused pipe_paths_hint)
+
+      assert Enum.all?(after_kinds, &(&1.group == "Pipe kind" and &1.priority < 10))
 
       assert Enum.take(Enum.map(entries, & &1.label), 4) == [
                "Make it always",
@@ -523,12 +543,88 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert shown(document, "go") == ~w(always condition success failure)
       assert shown(document, "back") == []
     end
+
+    test "Make it a loop adds a loop from the line's target back to its source, with the + Loop defaults" do
+      graph = graph()
+      press = %{action: "pipe_loop", target: {:edge, "go"}, document: Graph.dump(graph), ctx: %{}}
+
+      assert {:ops, [op], "Made it a loop"} = PipeMenu.run(press)
+      assert_received {:kind_flash, :info, said, :undo}
+      assert unmarked(said) =~ ~s(The loop "Redo" was added: at most 3 runs, no condition.)
+
+      {:ok, built} = Op.build(op)
+      {:ok, looped, _focus} = Op.apply_to(built, graph)
+      loop = Enum.find(looped.edges, &(&1.from == "ship" and &1.to == "ask"))
+
+      assert {loop.max_visits, loop.tone, loop.data["kind"], loop.data["name"]} ==
+               {3, :loop, "loop", "Redo"}
+
+      assert loop.data["condition"] == nil
+
+      assert {:ok, _definition} =
+               looped |> Graph.dump() |> Document.to_draft() |> Draft.definition()
+    end
+
+    test "Make it a loop offers the line's source first, then every earlier group, and goes back to the one picked" do
+      {:ok, graph} = @row |> Document.to_graph() |> Graph.builder()
+      document = Graph.dump(graph)
+      target = %{action: "pipe_loop", type: :edge, id: "bc", document: document, ctx: %{}}
+
+      assert PipeMenu.loop_choices(target) == [{"b", "B"}, {"a", "A"}]
+
+      press = %{action: "pipe_loop", target: {:edge, "bc"}, document: document, ctx: %{}}
+
+      assert {:ops, [%{"item" => %{"from" => "c", "to" => "a"}}], _label} =
+               PipeMenu.run(Map.put(press, :choice, "a"))
+
+      assert {:ops, [%{"item" => %{"from" => "c", "to" => "b"}}], _label} = PipeMenu.run(press)
+      assert {:error, _sentence} = PipeMenu.run(Map.put(press, :choice, "c"))
+    end
+
+    test "Make it a loop is off where the rules take no loop, checked on a loop, and says why" do
+      document = Graph.dump(graph())
+      at = fn id -> %{type: :edge, id: id, document: document, ctx: %{}} end
+
+      assert {PipeMenu.disabled?(at.("go")),
+              PipeMenu.checked?(Map.put(at.("go"), :action, "pipe_loop"))} ==
+               {false, false}
+
+      assert PipeMenu.disabled?(at.("redo"))
+      assert notes(document, "redo") == ["pipe_loop_taken"]
+      assert PipeMenu.loop_choices(at.("redo")) == []
+
+      press = %{action: "pipe_loop", target: {:edge, "redo"}, document: document, ctx: %{}}
+      assert {:error, sentence} = PipeMenu.run(press)
+      assert unmarked(sentence) =~ "take no loop"
+
+      assert PipeMenu.checked?(Map.put(at.("back"), :action, "pipe_loop"))
+      refute PipeMenu.disabled?(at.("back"))
+      assert :none = PipeMenu.run(%{press | target: {:edge, "back"}})
+      assert notes(document, "back") == []
+    end
+
+    test "a line out of a group with no step says why success and failure are missing" do
+      {:ok, graph} = @row |> Document.to_graph() |> Graph.builder()
+      document = Graph.dump(graph)
+
+      assert notes(document, "ab") == ["pipe_paths_hint"]
+      assert notes(Graph.dump(graph()), "go") == []
+    end
   end
 
   defp shown(document, id) do
     for entry <- PipeMenu.entries(),
+        Map.has_key?(entry.config, :pipe_kind),
         KindParts.shown_for?(entry, %{type: :edge, id: id, document: document, ctx: %{}}),
         do: entry.config.pipe_kind
+  end
+
+  # The muted rows that show on the line `id`.
+  defp notes(document, id) do
+    for entry <- PipeMenu.entries(),
+        entry.config[:disabled] == true,
+        KindParts.shown_for?(entry, %{type: :edge, id: id, document: document, ctx: %{}}),
+        do: entry.key
   end
 
   test "a menu item makes an extension's kind in the workflow's own site, a master's too" do

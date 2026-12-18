@@ -98,6 +98,13 @@ defmodule MishkaAutomation.Builder.Edits do
     }
   end
 
+  @doc """
+  What a new loop starts with, the "+ Loop" form's and the line menu's "Make it a loop" alike: its
+  name ("Redo") and its runs, the first counted (3).
+  """
+  @spec loop_defaults() :: %{name: String.t(), rounds: pos_integer()}
+  def loop_defaults, do: %{name: gettext("Redo"), rounds: 3}
+
   defp added(%{"label" => label}) when is_binary(label),
     do: gettext("The pipe \"{$name}\" was added to the draft.", name: label)
 

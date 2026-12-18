@@ -14,13 +14,31 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   Only the kinds the pipe may be where it stands show
   (`MishkaAutomationWeb.Builder.Document.pipe_kinds/3`, the same rule the Pipe tab offers by): a
   pipe out of a group whose last step has no outcomes is offered no success or failure path. A
-  loop is made with "Add a loop" and stays one, and a pipe that joins another line is made by
-  drawing it across lines and stays one, so the menu has no item for either
-  (`MishkaAutomation.PipeKind.back?/1`, `MishkaAutomation.PipeKind.meets?/1`), and a pipe back
-  shows none of the kinds. Each item's words are its kind's
+  pipe back stays a loop and a pipe that joins another line is made by drawing it across lines
+  and stays one, so neither kind has an item of its own (`MishkaAutomation.PipeKind.back?/1`,
+  `MishkaAutomation.PipeKind.meets?/1`), and a pipe back shows none of the kinds but "Make it a
+  loop", checked. Each item's words are its kind's
   (`MishkaAutomation.PipeKind.make_words/1`), and its `run` makes the pressed pipe that kind as
   one undo step (`MishkaAutomationWeb.Builder.Document.convert/5`), the same change the Pipe tab
   saves, or says the kind's sentence when the pipe cannot be it.
+
+  After them, "Make it a loop" (`pipe_loop`, in the loop's colour) makes a loop over the line in
+  one press, with no form: a new pipe from the line's target group back to its source group with
+  the "+ Loop" form's defaults ("Redo", at most 3 runs, no condition), the same op the form makes,
+  as one undo step, and a toast with Undo that says how to change it
+  (`MishkaAutomationWeb.Builder.Document.loop_back/4`). On a loop line it is checked and does
+  nothing, the builder's Edit settings and Remove beside it. Where the editor's rules take no loop
+  over the line it is off, and a muted row under it says why. When the line is offered no success
+  path or no failure path, a muted row that cannot be pressed says why too: "Success and failure
+  paths need a step before this line that can succeed or fail."
+
+  The groups a loop may go back to are a contract for a submenu ("Make it a loop ›"), which the
+  builder does not draw yet: `config.choices` is `{MishkaAutomation.Hooks.PipeMenu, :loop_choices}`,
+  asked as `config.shown` is (with `action`, `type`, `id`, `document` and `ctx`), and it answers
+  `[{group_id, name}]`, the line's source group first, only the groups the editor's rules take a
+  loop back to (`MishkaAutomationWeb.Builder.Document.loop_choices/3`). A press on one hands
+  `run/1` its id as `choice` (`%{action: "pipe_loop", choice: group_id, ...}`); with no `choice`,
+  the loop goes back to the first of them, the line's source group whenever a loop may go there.
 
   The core's kinds and an extension's on `automation:pipe_kinds` are offered alike: every item's
   `run` is `run/1`, its `config.shown` is `shown?/1` and its `config.checked` is `checked?/1`,
@@ -32,9 +50,16 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
 
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCore.Builder.Descriptor
 
   @menu_icons %{"loop" => "refresh", "flow" => "arrow_right"}
+
+  @taken_note gettext_noop("A loop already goes back over this line. Choose it to change it.")
+  @refused_note gettext_noop("The editor's rules take no loop over this line.")
+  @paths_note gettext_noop(
+                "Success and failure paths need a step before this line that can succeed or fail."
+              )
 
   @impl true
   def call(%{actions: actions} = payload),
@@ -48,11 +73,64 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   """
   @spec entries() :: [Descriptor.t()]
   def entries do
-    :pipe_kinds
-    |> Plugins.all()
-    |> Enum.reject(&(PipeKind.back?(&1) or PipeKind.meets?(&1)))
-    |> Enum.with_index(1)
-    |> Enum.map(fn {kind, index} -> entry(kind, index) end)
+    kinds =
+      :pipe_kinds
+      |> Plugins.all()
+      |> Enum.reject(&(PipeKind.back?(&1) or PipeKind.meets?(&1)))
+      |> Enum.with_index(1)
+      |> Enum.map(fn {kind, index} -> entry(kind, index) end)
+
+    at = length(kinds)
+
+    kinds ++
+      [
+        loop_entry(at + 1),
+        note_entry("pipe_loop_taken", at + 2, @taken_note),
+        note_entry("pipe_loop_refused", at + 3, @refused_note),
+        note_entry("pipe_paths_hint", at + 4, @paths_note)
+      ]
+  end
+
+  defp loop_entry(priority) do
+    {:ok, entry} =
+      Descriptor.builder(%{
+        kind: :context_action,
+        key: "pipe_loop",
+        label: gettext_noop("Make it a loop"),
+        icon: "refresh",
+        group: gettext_noop("Pipe kind"),
+        priority: priority,
+        run: {__MODULE__, :run},
+        config: %{
+          on: [:edge],
+          tone: "loop",
+          shown: {__MODULE__, :shown?},
+          checked: {__MODULE__, :checked?},
+          disabled: {__MODULE__, :disabled?},
+          choices: {__MODULE__, :loop_choices}
+        },
+        editors: [WorkflowKind.key()]
+      })
+
+    entry
+  end
+
+  # A muted row that cannot be pressed, under the kinds, saying why one is missing or off.
+  defp note_entry(key, priority, words) do
+    {:ok, entry} =
+      Descriptor.builder(%{
+        kind: :context_action,
+        key: key,
+        label: words,
+        icon: "info",
+        group: gettext_noop("Pipe kind"),
+        priority: priority,
+        run: {__MODULE__, :run},
+        config: %{on: [:edge], disabled: true, shown: {__MODULE__, :shown?}},
+        editors: [WorkflowKind.key()]
+      })
+
+    entry
   end
 
   defp entry(kind, index) do
@@ -81,36 +159,121 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   end
 
   @doc """
-  Whether a kind's item shows on the pressed pipe (`action`, `pipe_kind:<key>`): when the pipe
+  Whether an item shows on the pressed pipe (`action`): a kind's (`pipe_kind:<key>`) when the pipe
   may be that kind where it stands (`MishkaAutomationWeb.Builder.Document.pipe_kinds/3`), its own
-  kind among them.
+  kind among them; "Make it a loop" on every line; the row that says a loop is taken or refused
+  when "Make it a loop" is off for that reason; the row about the success and failure paths on a
+  line inside a trigger's line that is offered neither or only one of them.
   """
   @spec shown?(map()) :: boolean()
-  def shown?(%{action: "pipe_kind:" <> key} = target), do: key in kinds_here(target)
+  def shown?(%{action: "pipe_kind:" <> key} = target),
+    do: key in Enum.map(kinds_here(target), &Plugins.key/1)
+
+  def shown?(%{action: "pipe_loop_taken"} = target), do: loop_off(target) == :taken
+  def shown?(%{action: "pipe_loop_refused"} = target), do: loop_off(target) == :refused
+
+  def shown?(%{action: "pipe_paths_hint"} = target) do
+    kinds = kinds_here(target)
+    keys = Enum.map(kinds, &Plugins.key/1)
+
+    kinds != [] and not Enum.any?(kinds, &(PipeKind.back?(&1) or PipeKind.meets?(&1))) and
+      not ("success" in keys and "failure" in keys)
+  end
 
   def shown?(_target), do: true
 
-  @doc "Whether the pressed pipe is the kind its item names (`action`, `pipe_kind:<key>`) already."
+  @doc """
+  Whether the pressed pipe is the kind its item names (`action`, `pipe_kind:<key>`) already, or,
+  for "Make it a loop" (`pipe_loop`), a loop.
+  """
   @spec checked?(map()) :: boolean()
   def checked?(%{action: "pipe_kind:" <> key, type: :edge, id: id, document: %{} = document}),
     do: match?(%{"kind" => ^key}, Document.pipe_of(document, id))
 
+  def checked?(%{action: "pipe_loop"} = target), do: loop_line?(target)
+
   def checked?(_target), do: false
+
+  @doc """
+  Whether "Make it a loop" is off on the pressed pipe: on a line that is not a loop, when the
+  editor's rules take no loop back from its target group (`loop_choices/1` is empty).
+  """
+  @spec disabled?(map()) :: boolean()
+  def disabled?(target), do: loop_off(target) != :on
+
+  @doc """
+  The groups a loop made on the pressed pipe may go back to, `[{group_id, name}]`, the line's
+  source group first (`MishkaAutomationWeb.Builder.Document.loop_choices/3`); none on a loop line.
+  """
+  @spec loop_choices(map()) :: [{String.t(), String.t()}]
+  def loop_choices(%{type: :edge, id: id, document: %{} = document} = target) do
+    case loop_line?(target) do
+      true -> []
+      false -> Document.loop_choices(document, id, Map.get(target, :ctx) || %{})
+    end
+  end
+
+  def loop_choices(_target), do: []
+
+  defp loop_off(%{type: :edge, id: id, document: %{} = document} = target) do
+    cond do
+      loop_line?(target) -> :on
+      loop_choices(target) != [] -> :on
+      taken?(document, id) -> :taken
+      true -> :refused
+    end
+  end
+
+  defp loop_off(_target), do: :refused
+
+  # A pipe from the line's target back to its source is there already.
+  defp taken?(document, id) do
+    case Document.pipe_of(document, id) do
+      %{"from" => from, "to" => to} ->
+        Enum.any?(document.edges, fn edge ->
+          Map.take(Document.pipe_of(edge), ~w(from to)) == %{"from" => to, "to" => from}
+        end)
+
+      nil ->
+        false
+    end
+  end
 
   defp kinds_here(%{type: :edge, id: id, document: %{} = document} = target) do
     ctx = Map.get(target, :ctx) || %{}
-
-    document
-    |> Document.pipe_kinds(id, %{actor: ctx[:actor], site_id: Document.site_of(ctx)})
-    |> Enum.map(&Plugins.key/1)
+    Document.pipe_kinds(document, id, %{actor: ctx[:actor], site_id: Document.site_of(ctx)})
   end
 
   defp kinds_here(_target), do: []
 
-  @doc "Makes the pressed pipe the kind its item names (`action`, `pipe_kind:<key>`)."
+  # A loop line is one the kinds of a pipe back are offered for, its own among them.
+  defp loop_line?(target), do: target |> kinds_here() |> Enum.any?(&PipeKind.back?/1)
+
+  @doc """
+  Makes the pressed pipe the kind its item names (`action`, `pipe_kind:<key>`), or, for "Make it
+  a loop" (`pipe_loop`), adds the loop over it, back to `choice` when the payload names one.
+  """
   @spec run(map()) :: {:ops, [map()], String.t()} | :none | {:error, String.t()}
   def run(%{action: "pipe_kind:" <> key} = payload), do: make(payload, key)
+  def run(%{action: "pipe_loop", target: {:edge, id}} = payload), do: loop_back(payload, id)
   def run(_payload), do: :none
+
+  # "Make it a loop": the loop back from the line's target, to `choice` or to its source group,
+  # said with Undo once its ops are handed to the builder; nothing on a loop line.
+  defp loop_back(%{document: document} = payload, id) do
+    ctx = Map.get(payload, :ctx) || %{}
+    target = %{type: :edge, id: id, document: document, ctx: ctx}
+
+    with false <- loop_line?(target),
+         {:ok, %{ops: ops, label: label, said: said}} <-
+           Document.loop_back(document, id, Map.get(payload, :choice), ctx) do
+      KindHost.flash(:info, said, undo: true)
+      {:ops, ops, label}
+    else
+      true -> :none
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
 
   defp make(%{target: {:edge, id}, document: document} = payload, key) do
     ctx = Map.get(payload, :ctx) || %{}

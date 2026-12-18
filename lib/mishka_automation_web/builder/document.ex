@@ -2020,6 +2020,101 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @spec leads_to?(%{optional(String.t()) => [String.t()]}, String.t(), String.t()) :: boolean()
   def leads_to?(next, start, target), do: reaches?(next, [start], target, %{})
 
+  @doc """
+  The groups of `document` a run passes before the group `id`, along its pipes onwards (loops
+  left out), in the draft's order with those whose pipe enters `id` first: where a loop from `id`
+  may go back to.
+  """
+  @spec earlier_groups(map(), String.t()) :: [String.t()]
+  def earlier_groups(document, id) do
+    onwards = Enum.reject(document.edges, &loop?/1)
+    entering = for edge <- onwards, Helpers.field(edge, :to) == id, do: Helpers.field(edge, :from)
+
+    before =
+      onwards
+      |> Enum.map(&{Helpers.field(&1, :to), Helpers.field(&1, :from)})
+      |> Workflow.Definition.reach([id])
+      |> MapSet.delete(id)
+
+    document.containers
+    |> Enum.map(&Helpers.field(&1, :id))
+    |> Enum.filter(&MapSet.member?(before, &1))
+    |> Enum.sort_by(&(&1 not in entering))
+  end
+
+  @doc """
+  The groups a loop made on the line `id` ("Make it a loop" in its menu) may go back to, as `{id,
+  name}`: the line's source group first, then every other group a run passes before the line's
+  target (`earlier_groups/2`), each kept only when the editor's rules take a loop from the
+  target back to it (`check/3`, with the builder's `ctx`). None on a line no longer there.
+  """
+  @spec loop_choices(map(), String.t(), map()) :: [{String.t(), String.t()}]
+  def loop_choices(document, id, ctx) do
+    case pipe_of(document, id) do
+      %{"from" => from, "to" => to} when is_binary(from) and is_binary(to) ->
+        for back <- Enum.uniq([from | earlier_groups(document, to)]),
+            match?({:ok, _loop}, loop_op(document, to, back, ctx)),
+            do: {back, group_name(document, back) || back}
+
+      _gone ->
+        []
+    end
+  end
+
+  @doc """
+  "Make it a loop" on the line `id`: one new loop pipe from the line's target group back to
+  `back` (one of `loop_choices/3`; `nil` takes the first, the line's source group whenever a loop
+  may go back there), with the "+ Loop" form's defaults (`MishkaAutomation.Builder.Edits.loop_defaults/0`:
+  "Redo", at most 3 runs, no condition) and the same op the form makes
+  (`MishkaAutomation.Builder.Edits.made/2`), checked by the editor's rules (`check/3`): the ops
+  of one undo step, the History's words and the toast's sentence, or the sentence that says why
+  not.
+  """
+  @spec loop_back(map(), String.t(), String.t() | nil, map()) ::
+          {:ok, %{ops: [map()], label: String.t(), said: String.t()}} | {:error, String.t()}
+  def loop_back(document, id, back, ctx) do
+    with {:ok, %{"to" => to}} <- found_pipe(document, id),
+         {:ok, back} <- loop_target(loop_choices(document, id, ctx), back) do
+      loop_op(document, to, back, ctx)
+    end
+  end
+
+  defp loop_target([{first, _name} | _rest], nil), do: {:ok, first}
+
+  defp loop_target(choices, back) when is_binary(back) do
+    case List.keymember?(choices, back, 0) do
+      true -> {:ok, back}
+      false -> {:error, loop_refusal()}
+    end
+  end
+
+  defp loop_target(_none, _back), do: {:error, loop_refusal()}
+
+  defp loop_refusal,
+    do: gettext("The editor's rules take no loop back from this line's group to that one.")
+
+  defp loop_op(document, from, to, ctx) do
+    defaults = MishkaAutomation.Builder.Edits.loop_defaults()
+
+    %{op: op} =
+      MishkaAutomation.Builder.Edits.made(:add_loop, Map.merge(defaults, %{from: from, to: to}))
+
+    with {:ok, built} <- Graph.Op.build(op),
+         :ok <- check(built, document, ctx) do
+      {:ok,
+       %{
+         ops: [op],
+         label: gettext("Made it a loop"),
+         said:
+           gettext(
+             "The loop \"{$name}\" was added: at most {$runs} runs, no condition. Choose it and Edit settings to change them.",
+             name: defaults.name,
+             runs: defaults.rounds
+           )
+       }}
+    end
+  end
+
   defp reaches?(_next, [], _target, _seen), do: false
   defp reaches?(_next, [target | _rest], target, _seen), do: true
 

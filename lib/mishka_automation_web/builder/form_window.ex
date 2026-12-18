@@ -205,16 +205,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     }
 
   defp started(:add_loop, _item, home, _groups),
-    do: %{
-      loop: true,
-      from: home,
-      to: home,
-      while: "value",
-      language: ScriptLanguages.default(),
-      is: "eq",
-      name: gettext("Redo"),
-      rounds: 3
-    }
+    do:
+      Map.merge(MishkaAutomation.Builder.Edits.loop_defaults(), %{
+        loop: true,
+        from: home,
+        to: home,
+        while: "value",
+        language: ScriptLanguages.default(),
+        is: "eq"
+      })
 
   @doc """
   The settings of the step `node` that take a `{{path}}`, as `{label, key}`: those its Setup draws
