@@ -523,6 +523,7 @@ SPDX-License-Identifier: Apache-2.0
   <UIAdapter.window
     id={window_ids().reject}
     icon="x"
+    tone={:danger}
     title={gettext("Reject this card")}
     sub={reject_words(@window_card, &Card.reject_text/1)}
     request_close={Windows.ask_close(window_ids().reject)}
@@ -547,7 +548,7 @@ SPDX-License-Identifier: Apache-2.0
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
-        variant={:primary}
+        variant={:danger}
         type="submit"
         form={"reject-form-#{@round}-form"}
         class="px-[18px]!"

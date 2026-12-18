@@ -761,6 +761,25 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
   end
 
+  test "the Reject window draws in a rejection's rose and Ask for changes keeps the indigo",
+       ctx do
+    run!(ctx, "Toned", [check("first"), ask("ask", "Approve the draft")], [
+      %{"from" => "first", "to" => "ask", "on" => "false"}
+    ])
+
+    %{reject: reject, changes: changes} = Index.window_ids()
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    assert has_element?(view, "##{reject}-panel [data-tone=danger]")
+    refute has_element?(view, "##{reject}-panel [data-tone=info]")
+
+    view |> element("[data-testid=chosen-changes]") |> render_click()
+    assert has_element?(view, "##{changes}-panel [data-tone=info]")
+  end
+
   test "Ask for changes sends the run back to the step picked, with the words", ctx do
     run =
       run!(ctx, "Rounds", [check("first"), ask("ask", "Approve the draft")], [
@@ -1300,6 +1319,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=chosen-missing]", "Still missing: ")
       view |> element("[data-testid=chosen-approve-anyway]") |> render_click()
       assert has_element?(view, "[data-role=admin-question-reason]")
+      assert has_element?(view, "[data-role=admin-question][data-tone=danger]")
       assert render(view) =~ "The history keeps your reason and these lines."
 
       view |> form("[data-role=admin-question] form", %{"reason" => ""}) |> render_submit()

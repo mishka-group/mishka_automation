@@ -25,8 +25,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       the page (`MishkaAutomationWeb.Routes.link_to/1`), since the stock link navigates live only.
     * `window/1`: the design's window has a 42px icon tile, a larger title, a bordered close
       button, 20px corners and a footer bar on its own warm grey, and a tabs form's strip runs
-      across its whole width. It is the stock window with its class options; the stock one draws
-      the design icons through `icon/1`.
+      across its whole width. It is the stock window with its class options and its `tone`; the
+      stock one draws the design icons through `icon/1`.
     * `drawer/1`, for a page that asks for it: the design's drawer is 540px wide with square
       corners, a Space Grotesk title, round chips, a bordered close button and a footer bar on the
       warm grey. It is the stock drawer with its class options.
@@ -126,9 +126,15 @@ defmodule MishkaAutomationWeb.UIAdapter do
   `steady` keeps the body one height whatever it holds (it scrolls when a tab holds more), so a
   window whose form has tabs does not grow, shrink or move as the tabs change: its head, its tab
   strip and its footer stay where the pointer left them.
+
+  `tone` colours the icon tile as the answer the window gives: `:info` (the default, the indigo
+  primary), `:ok`, `:warn`, `:danger` (the rose of a rejection) or `:mute`, the stock window's
+  tones, read back from the tile's `data-tone`. Its submit button picks the matching variant of
+  `MishkaAutomationWeb.Components.action_button/1` (`:danger` for a rose window).
   """
   def window(assigns) do
     assigns
+    |> assign_new(:tone, fn -> :info end)
     |> assign(:class, [
       assigns[:class] || "sm:w-[min(560px,calc(100vw-48px))]",
       "max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:[&>div[aria-hidden=true]:not([tabindex])]:hidden"
