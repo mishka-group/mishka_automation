@@ -120,13 +120,23 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def state_entry(%{state: :expired}), do: expired_entry()
   def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
 
+  @doc """
+  The look of the pane with no card chosen: grey with an inbox on every tab and filter
+  (`:empty`, the deck just answered to its last card, is green with a check: "That was the last
+  card").
+  """
+  @spec none_entry(atom() | map() | nil) :: map()
+  def none_entry(:empty), do: entry(:ok, "checkc", gettext("Nothing waiting"))
+  def none_entry(_arrived), do: entry(:mute, "inbox", gettext("No card here"))
+
   defp entry(tone, icon, label),
     do: Map.merge(Design.tone(tone), %{tone: tone, icon: icon, label: label, pulse: nil})
 
   @doc """
   An icon in a square of its state's tone, the same shape on every card and answer: centred in
   its square at all three sizes. An entry with a `:soft` tint (`settled_tone/1`) uses it, so the
-  square shows on a pane of the tone's own background. `lively` slides the icon in once.
+  square shows on a pane of the tone's own background. `lively` pops the icon in once, scaled up
+  from where it stands (`mk-pop`), never sliding.
   """
   attr(:entry, :map, required: true)
   attr(:size, :atom, default: :md, values: [:sm, :md, :lg])

@@ -221,6 +221,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     render_async(empty)
     assert has_element?(empty, "[data-testid=deck-empty]", "Nothing waits for you")
     assert has_element?(empty, "[data-testid=card-none]", "The deck is empty")
+
+    assert has_element?(
+             empty,
+             "[data-testid=card-none] [data-testid=card-none-icon][data-tone=mute]"
+           )
   end
 
   test "every waiting card can be reached: Show more cards adds the next page", ctx do
@@ -1050,6 +1055,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(view, "[data-testid=deck-empty]", "Nothing assigned to you")
       assert has_element?(view, "[data-testid=card-none]", "Nothing assigned to you")
+      assert has_element?(view, "[data-testid=card-none-icon][data-tone=mute]")
       assert has_element?(view, "[data-testid=lately-empty]", "Nothing assigned to you")
 
       for unsaid <- ["Nothing waits for you", "Every card is answered", "No run is waiting"],
@@ -1403,6 +1409,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert deck_ids(view) == []
       assert has_element?(view, "[data-testid=card-none][data-arrived=empty]", "Nothing waiting")
+      assert has_element?(view, "[data-testid=card-none-icon][data-tone=ok]")
       assert has_element?(view, "[data-testid=card-none-switch]", "See what was answered")
       refute has_element?(view, "[data-testid=arrived-note]")
     end

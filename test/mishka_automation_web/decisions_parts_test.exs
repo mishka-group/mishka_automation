@@ -77,7 +77,15 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
 
         assert html =~ "grid flex-none place-items-center"
         refute html =~ ~r/class="[^"]*mk-tick[^"]*"[^>]*data-testid/
+        refute html =~ "mk-tick"
+        assert html =~ "mk-pop" == lively
       end
+    end
+
+    test "the pane with no card is grey with an inbox, green with a check only after the last card" do
+      assert %{tone: :mute, icon: "inbox"} = Parts.none_entry(nil)
+      assert %{tone: :mute, icon: "inbox"} = Parts.none_entry(%{id: "a card"})
+      assert %{tone: :ok, icon: "checkc"} = Parts.none_entry(:empty)
     end
 
     test "the box of an answer takes the tone of that answer" do

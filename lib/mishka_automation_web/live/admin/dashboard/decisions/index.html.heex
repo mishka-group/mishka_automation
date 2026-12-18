@@ -296,9 +296,11 @@ SPDX-License-Identifier: Apache-2.0
               data-arrived={@arrived == :empty && "empty"}
             >
               <div class="flex flex-col items-center gap-1.5 px-5 py-20 text-center">
-                <span class="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-[#edf7f1] text-[#177a53]">
-                  <Components.glyph name="checkc" size={26} />
-                </span>
+                <Parts.state_square
+                  entry={Parts.none_entry(@arrived)}
+                  size={:lg}
+                  testid="card-none-icon"
+                />
                 <div class={[
                   "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
                   Components.space_font()
