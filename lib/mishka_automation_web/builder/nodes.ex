@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name, the badge of its mode with its rules in words, and its dashed note;
     * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
       kind's badge, which the builder's router and layout also read to make room for the pill,
-      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none;
+      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Otherwise" on a chosen pipe with none;
     * `rule_text/1`: the rule those words leave out, which the builder's Layers row shows under
       them (`MishkaCmsBuilderWeb.Live.KindTree`).
   """
@@ -223,12 +223,13 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   @doc """
   The words on a pipe (`label_text/1`) after its mark: the diamond, or for a loop and an
-  extension's kind the kind's icon. A chosen pipe with no words (an `always` pipe) shows a quiet
-  "Always", so its badge is there to press (the builder draws the caret after it).
+  extension's kind the kind's icon. A chosen pipe with no words (an `always` pipe, the group's
+  Otherwise line) shows a quiet "Otherwise", so its badge is there to press (the builder draws the
+  caret after it).
   """
   def pipe_label(assigns) do
     kind = (Map.get(assigns.edge, :data) || %{})["kind"] || "always"
-    text = label_text(assigns.edge)
+    text = assigns.edge |> label_text() |> in_paths(kind, assigns)
 
     assigns =
       assign(assigns,
@@ -239,7 +240,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       )
 
     ~H"""
-    <span :if={@ghost?} data-testid="pipe-ghost" class="opacity-70">{gettext("Always")}</span>
+    <span :if={@ghost?} data-testid="pipe-ghost" class="opacity-70">{gettext("Otherwise")}</span>
     <span
       :if={not @ghost?}
       class="inline-flex items-center gap-1.5"
@@ -261,6 +262,23 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     </span>
     """
   end
+
+  # Beside condition lines out of its group (`siblings`, the lines leaving it, which the builder
+  # hands the badge), the plain line reads "Otherwise" and each condition line its place, the
+  # order a run tries them in: "2. Rejected". Read as the badge draws, so it never goes stale.
+  defp in_paths(text, kind, %{siblings: [_ | _] = siblings, edge: edge}) do
+    %{before: before, after: later} = Document.paths(%{edges: siblings}, edge)
+
+    case {kind, before + later, text} do
+      {"always", 0, text} -> text
+      {"always", _some, words} when words in [nil, ""] -> gettext("Otherwise")
+      {"condition", 0, text} -> text
+      {"condition", _some, words} when is_binary(words) -> PipeKind.fit("#{before + 1}. #{words}")
+      {_kind, _count, text} -> text
+    end
+  end
+
+  defp in_paths(text, _kind, _assigns), do: text
 
   # A meet's whole words ("Joins <group>") when its badge cut them, for the badge's title.
   defp full_words(edge, text) do
