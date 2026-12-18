@@ -75,12 +75,14 @@ end
 
 A tool may be offered in an MCP that needs no sign-in (an open MCP, #188 stage 7, ADR 0024) when
 it says `open_to: :anyone` and reads only what the site's public pages show. It names the fields a
-stranger may read and the action's arguments they may send; nothing else is answered or taken.
+stranger may read and the action's arguments they may send (a list that has an optional
+`language` argument names it, as the blog's and the documentation's lists do); nothing else is
+answered or taken.
 
 ```elixir
 %{name: "blog:blog_post:public_list", resource: MishkaBlog.BlogPost, action: :public_list,
   group: "content", open_to: :anyone, default: :alone,
-  open_fields: [:title, :slug, :excerpt, :published_at, :language], open_args: []},
+  open_fields: [:title, :slug, :excerpt, :published_at, :language], open_args: [:language]},
 %{name: "blog:blog_post:public_get", resource: MishkaBlog.BlogPost, action: :public_get,
   group: "content", open_to: :anyone, default: :alone, get_by: [:slug],
   open_fields: [:title, :slug, :content]}
