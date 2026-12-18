@@ -588,6 +588,8 @@ defmodule MishkaAutomation.Dev.Generator do
         rules: [],
         calls_a_minute: nil,
         calls_a_minute_each: nil,
+        people: [],
+        why: nil,
         site_id: nil
       )
     )
