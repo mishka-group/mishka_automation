@@ -39,6 +39,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
+      The kept rules' own rows (`HubRule :kept`, `:keep` and the rest) are the system's,
+      written behind `ToolChange :rule`; their policy refuses every person.
       `HubDoor` is the hub's own six tools (`find_tools`, `call_tool` and the rest), and
       `HubServer :call_tool` is the door to an outside server's tools, which the hub offers as
       that server's tools.
@@ -74,8 +76,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   The settings forms whose work is theirs alone are declared, each with its rule below:
   `Settings.LimitsForm`, `Settings.JobsForm`, `Settings.StandInForm`, `Decisions.RulesForm` and
   `Triggers.DefaultsForm`. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
-  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`) are declared: each reads as
-  its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
+  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, and the rules tables
+  `HubSiteRule` and `HubRowRule`) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
   `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
   that admin, and a master's on the site the call names; a form saves for the site
   `MishkaAutomation.Helpers.FormSite` picks. `MemoryNode`, the servers' own numbers, has none
@@ -155,6 +157,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     HubOAuthCode,
     HubOAuthConsent,
     HubOAuthToken,
+    HubRule,
     HubServer,
     HubSignIn,
     LedgerExport,
@@ -456,6 +459,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubMcp, [:read], @primary},
           {HubMcp, [:master_get], @one_row},
           {HubMcp, [:live], @every_site},
+          {HubRule, [:kept, :every_kept, :keep, :rewrite, :put_back, :take_away, :forget],
+           "the system's own reads and writes of the kept rules, behind ToolChange :rule; their policy refuses every person"},
           {HubMcpPerson, [:read], @primary},
           {HubMcpPerson, [:master_get], @one_row}
         ] ++
