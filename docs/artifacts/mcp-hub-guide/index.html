@@ -131,6 +131,7 @@ SPDX-License-Identifier: Apache-2.0
         <li><a href="#made-new">New MCP</a></li>
         <li><a href="#made-page">Its own page</a></li>
         <li><a href="#made-life">Pause, archive, restore, delete</a></li>
+        <li><a href="#made-person">From a person's page</a></li>
       </ul>
     </li>
     <li><a href="#clients">10. Clients</a></li>
@@ -709,6 +710,18 @@ claude mcp login mishka-all</code></pre>
   <img src="images/211-mcp-delete-permanently.webp" loading="lazy" alt="The last question. The calls stay in the log.">
   <figcaption>The last question. The calls stay in the log.</figcaption>
 </figure>
+
+<h3 id="made-person">From a person's page</h3>
+<p>You can also start from the person. Open <strong>People</strong>, open one person, and press the <strong>Agent access</strong> tab. Its first section, <strong>MCPs they may use</strong>, answers "what may an agent do as this person?" in one place:</p>
+<dl class="facts">
+  <dt>Built in</dt><dd>The built-in MCPs their permissions give them, as chips. A master's page says "A master may use every MCP."</dd>
+  <dt>The table</dt><dd>Every MCP made on their site that they may use, or whose list waits for them, with <strong>How</strong> (Listed, Staff, Everyone, or "Listed, waits" with the reason, for a site user while the site keeps its users out), their keys, agents, calls today and last use. It is live: put them on an MCP's list on its page, and the row slides in here.</dd>
+  <dt>Add to an MCP</dt><dd>Puts them on an MCP of "Only the people I list". The picker searches by name or key, and offers only MCPs that are on and that they are not on yet. With none, it says "This site has no MCP of listed people. Make one for them."</dd>
+  <dt>New key</dt><dd>The New access key window with "It acts as" fixed to them. You pick among the MCPs they may use. A row's own <strong>New key</strong> fixes its MCP too. A site user's key is read only, and locked. The key shows once, in its drawer.</dd>
+  <dt>New MCP for them</dt><dd>The New MCP window with "Only the people I list" fixed and them on its list.</dd>
+  <dt>Take off</dt><dd>On a row they are listed on. It asks first, and its toast has <strong>Undo</strong>. Their key on it stops on its next call.</dd>
+</dl>
+<div class="note">The buttons show for a holder of the hub's manage area on the person's site, and for a master. On a phone they fold into one <strong>Manage access</strong> menu. A plugin may hide one or add its own (<code>"hub:person_actions"</code>).</div>
 
 <!-- 10 -->
 <h2 id="clients">10. Clients</h2>

@@ -30,11 +30,36 @@ pushed: the coordinator cherry-picks. Built from the owner's items 4 and 5 and F
 - **"No longer open to anyone"** on an open MCP's Tools tab for a pick the offer no longer holds
   (`McpPage` `open?`).
 
+## Done: item 5, MCP access from the person page (ADR 0033)
+
+- **One rule, three shapes.** `Hub.Auth.refusal/3`, `mcps_for/3` (a filter on `HubMcp`) and
+  `groups_for/2` (the built-in MCPs); `test/mishka_automation/hub/person_mcps_test.exs` proves
+  they agree for every kind of person and MCP.
+- **A person is listed only on an MCP of listed people** (`HubMcpPersonOnSite`).
+- **"MCPs they may use"** is the first section of the Agent access tab
+  (`Hub.PersonAccess`, a LiveComponent that holds its own windows, `People.Show`): built-in
+  chips, then `HubMcp`'s table in its `:person` view (`:hub_list`/`:master_hub_list` with a
+  `person` argument, `Preparations.HubMcpForPerson`, `Calculations.HubMcpPersonOn`,
+  `Hub.Numbers.person_on/3`), drawn by `Templates.PersonMcpRows`. Live both ways: the MCP table
+  follows `HubMcpPerson` and `HubClient` (`also`).
+- **Add to an MCP**, **New key** (`KeyWindow.for_person/2`), **New MCP for them**
+  (`McpWindow.for_person/1`), **Take off** with Undo (`Actions.person_off/3`, `person_back/2`,
+  shared with One MCP's People tab). A fixed value is read only and filled from the page.
+- **`"hub:person_actions"`** (`Events.hub_person_actions/0`) hides or adds a button; on a phone
+  they fold into "Manage access".
+- A site user who is only on an MCP's list is a person of People (`People.Roster`), and the MCP
+  page's people link to their tab.
+
 ## Checks
 
 - Targeted tests of each commit, see the coordinator report (`_owner_answers/done-4-5.md`).
 
 ## Guessed
+
+- Take off has no tick "Revoke their keys on it too": neither gervaz's question nor core's `Ask`
+  has one (ADR 0033). Their key on the MCP stops on its next call anyway.
+- A master is never on a list, so a master's page has only New key, for themselves.
+- Being on an MCP's list makes a site user a person of People.
 
 - The why of a held tool is the site's cap for a caller with no user (FRICTION.md).
 - A pick of an open MCP that is gone from the catalogue reads "No longer open to anyone", not

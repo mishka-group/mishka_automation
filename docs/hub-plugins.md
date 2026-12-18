@@ -19,6 +19,7 @@ in ADR 0021.
 | `"dashboard:page_parts"`, `"hub:sections"` | a section, tab or button on the hub's pages; which are drawn | `MishkaAutomation.Hooks.HubPage` |
 | `"hub:connect"` | another agent in the Connect picker, with its setup for an address | `MishkaAutomation.Hub.Connect` |
 | `"hub:open_gate"` | a refusal of an MCP open to anyone before it is saved (a plan without them, a master-only rule) | `MishkaAutomation.Resources.Validations.HubMcpOpen` |
+| `"hub:person_actions"` | a button on a person's "MCPs they may use", or one hidden (ADR 0033) | `MishkaAutomationWeb.Hub.PersonAccess.actions/2` |
 
 What a hook adds never widens what a caller may do: every call still runs the Ash action as the
 caller's person on the caller's site, a read-only key gets only reads, and the site's Never
@@ -452,6 +453,31 @@ end
 A section reads as the person on the page, never with `authorize?: false`, and a master on All
 sites gets `site_id: nil`. Draw it for a master and a site admin with
 `MishkaAutomation.Test.HubPageCase` (see "A section of the MCP hub's pages" in the testing guide).
+
+### A button on a person's Agent access
+
+"MCPs they may use", the first section of a person's Agent access tab, draws its buttons from
+`"hub:person_actions"` (`MishkaAutomationWeb.Hub.PersonAccess.actions/2`, ADR 0033). A plugin gets
+`%{actions:, person:, site_id:, actor:}`, the buttons the reader may press (`new_key`, `new_mcp`,
+`add_to_mcp`), and answers the list to draw: drop one to hide it, add a map of `key`, `label`,
+`icon` and either `navigate` (an address) or `run: {module, function}`. A `run` button is asked
+for again when it is pressed, so it runs only for a reader it was shown to, as
+`module.function(socket, person)` on the person page, answering the socket.
+
+```elixir
+defmodule MyCompany.KeysByTicket do
+  use MishkaInstaller.Event.Hook, event: "hub:person_actions", initial: %{priority: 50}
+
+  @impl true
+  def call(%{actions: actions, person: person} = data) do
+    ask = %{key: "ticket", label: "Ask IT for a key", icon: "key", navigate: "/it/keys?for=#{person.id}"}
+    {:reply, %{data | actions: Enum.reject(actions, &(&1.key == "new_key")) ++ [ask]}}
+  end
+end
+```
+
+The stand-in `MishkaAutomation.Test.Hooks.HubPersonActions` (in the test support) hides one, adds
+a link and a button, and tells the test when its button runs.
 
 ## An agent in the Connect picker
 
