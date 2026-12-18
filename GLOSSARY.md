@@ -914,3 +914,24 @@ The tab of one person of People (`automation.person.agent_access`,
 the person, with Revoke, and their sign-ins at outside servers. Every key of every person is made
 and managed on the dashboard; there is no site page for it (owner, 2026-12-13).
 _Avoid_: Agent access page (the visitor page `/account/agent-access`, removed 2026-12-13), account settings
+
+**A master's tool** (`Catalog.master_only/0`, `Catalog.seen_by/2`):
+A hub tool with `open_to: :master` (a resource with no tenant, a settings form with no table).
+Only a master is offered it: the tools picker, the hub's and an MCP's counts, the Library and
+`Catalog.site_tools/2` leave it out for anyone else, and a save of an MCP that names one is
+refused with "Only a master may pick …" (`Validations.HubMcpTools`).
+_Avoid_: hidden tool, admin tool
+
+**The call drawer** (`MishkaAutomationWeb.Hub.Calls`):
+The one drawer a call log line opens, on the hub page, One client and an MCP's Calls tab: the
+tool, how it ended, how long it took, when, who it acted as, which key (with a link to its page),
+the site on All sites, the rule's word, the run and the card it raised. `Calls.read_one/2` reads
+the call (a master on All sites through `:master_get`); only a call the reader may not see or
+that is gone says "This call could not be read."; any other failure is logged.
+_Avoid_: call details, log popup
+
+**Closed reason** (`Hub.Auth.closed_reason/1`):
+Why a site has no hub: `:not_installed` (Automation is not set up there), `:off` (Automation is
+off) or `:switched_off` (its MCP hub switch is off); `nil` when the hub is open. The hub page
+says it in a notice with a link to Overview and offers no New key or New MCP.
+_Avoid_: hub disabled, hub status
