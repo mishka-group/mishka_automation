@@ -119,13 +119,13 @@ defmodule MishkaAutomation.Test.StepType.ProbeNowhere do
   def run(_params, _context), do: {:ok, %{outcome: "ok", output: %{}}}
 end
 
-defmodule MishkaAutomation.Test.Hooks.ProbeFamilies do
+defmodule MishkaAutomation.Test.Hooks.ProbeSeoFamilies do
   @moduledoc "A test extension on `\"automation:step_families\"` that adds its SEO family."
   def call(%{modules: modules} = data),
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Test.StepFamily.ProbeSeo]}}
 end
 
-defmodule MishkaAutomation.Test.Hooks.ProbeSteps do
+defmodule MishkaAutomation.Test.Hooks.ProbeSeoSteps do
   @moduledoc "A test extension on `\"automation:step_types\"` that adds the probe step types of #190."
   alias MishkaAutomation.Test.StepType.{ProbeMember, ProbeNowhere, ProbeOutline}
 

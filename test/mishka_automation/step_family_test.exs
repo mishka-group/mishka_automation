@@ -18,7 +18,7 @@ defmodule MishkaAutomation.StepFamilyTest do
 
   alias MishkaAutomation.{Plugins, StepFamily}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Test.Hooks.{ProbeFamilies, ProbePeopleDropped, ProbeSteps}
+  alias MishkaAutomation.Test.Hooks.{ProbePeopleDropped, ProbeSeoFamilies, ProbeSeoSteps}
   alias MishkaAutomation.Test.PluginCase
   alias MishkaAutomation.Test.StepFamily.ProbeSeo
   alias MishkaAutomation.Test.StepType.{ProbeMember, ProbeNowhere, ProbeOutline}
@@ -82,8 +82,8 @@ defmodule MishkaAutomation.StepFamilyTest do
 
   describe "the pages" do
     setup do
-      :ok = plug_in(:step_families, ProbeFamilies)
-      :ok = plug_in(:step_types, ProbeSteps, %{extension: :probe})
+      :ok = plug_in(:step_families, ProbeSeoFamilies)
+      :ok = plug_in(:step_types, ProbeSeoSteps, %{extension: :probe})
       :ok
     end
 
