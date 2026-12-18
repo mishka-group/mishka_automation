@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Triggers.TapsTest do
   # The taps, the compiled events and the settings cache are every test's.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   alias MishkaAutomation.Hooks.ResourceEvents
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.ProbeShop
@@ -402,6 +404,60 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert unmarked(message) =~ "input.nonsense"
       assert [] = ruled(draft(@media, "input.name"), "input_field")
       assert [] = ruled(draft("probe_shop:order:paid", "input.order.anything"), "input_field")
+    end
+
+    test "a run of a draft that reads a field the event does not hand is refused with a sentence",
+         ctx do
+      ctx = Map.merge(ctx, live_workflow())
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      workflow =
+        create_workflow!(
+          [name: "Reads a missing field", project_id: ctx.project.id] ++
+            [draft: draft(@media, "input.nonsense")],
+          opts
+        )
+
+      assert {:error, error} =
+               MishkaAutomation.start_run(%{workflow_id: workflow.id, sandbox: true}, opts)
+
+      assert unmarked(Exception.message(error)) =~ "Its draft has problems"
+    end
+
+    test "an event on a live version that reads a field the event no longer hands fails with one warning",
+         ctx do
+      ctx = Map.merge(ctx, live_workflow())
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      workflow =
+        published_workflow!(
+          [name: "Reads a gone field", project_id: ctx.project.id] ++
+            [draft: draft(@media, "input.name")],
+          opts
+        )
+
+      MishkaAutomation.Repo.query!(
+        "UPDATE mishka_automation_versions SET definition = " <>
+          "jsonb_set(definition, '{steps,0,settings,rules,0,path}', '\"input.nonsense\"') " <>
+          "WHERE id = $1",
+        [Ecto.UUID.dump!(workflow.live_version_id)]
+      )
+
+      [row] = MishkaAutomation.list_triggers!(workflow.id, opts)
+
+      {answer, log} =
+        with_log(fn ->
+          MishkaAutomation.fire_trigger(row, %{event_id: Ash.UUID.generate(), payload: %{}},
+            tenant: row.site_id,
+            context: %{private: %{ash_oban?: true}}
+          )
+        end)
+
+      assert {:ok, %{outcome: :failed, note: note}} = answer
+      assert unmarked(note) =~ "Its live version can no longer be read"
+      assert [_one] = Regex.scan(~r/\[warning\].*started nothing/, log)
+      refute log =~ "[error]"
+      assert runs(ctx) == []
     end
   end
 end

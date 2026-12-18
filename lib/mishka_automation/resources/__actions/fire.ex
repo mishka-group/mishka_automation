@@ -52,7 +52,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   run begins at that start's entry and walks its line (a row added on the Triggers tab starts the
   main one); the run's own checks
   (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins such as a budget) and the
-  workflow's input shape still hold, and their sentence is the signal's note (`failed`).
+  workflow's input shape still hold, and their sentence is the signal's note (`failed`). A start
+  refused so (a live version that no longer builds among them) does not roll back the fire's
+  transaction (`rollback_on_error?: false`), so the failed signal is kept and the event's job ends
+  well, with no error for each event heard.
 
   A run starts as the workflow's owner because a trigger never acts with more than a person of the
   project may: the owner's roles and permissions hold for every step, as for a run started by
@@ -359,6 +362,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     |> MishkaAutomation.start_run(
       actor: given[:actor] || actor,
       tenant: workflow.site_id,
+      rollback_on_error?: false,
       context: %{
         automation_trigger: %{
           started_by: started_by(module, given),

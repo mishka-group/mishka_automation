@@ -327,14 +327,18 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  # The first step a draft or a version names whose type no installed extension runs.
+  # The first step a draft or a version names whose type no installed extension runs; nil when
+  # every problem is of another rule (a read of a field the event does not hand, among others).
   defp missing_type(errors, stored) do
     steps = stored |> MishkaAutomation.Shapes.to_data() |> Map.get("steps") || []
 
     Enum.find_value(List.wrap(errors), fn error ->
       with "step_type" <- error[:rule],
-           id when is_binary(id) <- error[:step],
-           do: Enum.find(steps, &(is_map(&1) and &1["id"] == id))
+           id when is_binary(id) <- error[:step] do
+        Enum.find(steps, &(is_map(&1) and &1["id"] == id))
+      else
+        _other_rule -> nil
+      end
     end)
   end
 
