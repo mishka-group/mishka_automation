@@ -30,8 +30,15 @@ defmodule MishkaAutomation.Hub.Group do
       or `:full` (always the full list, whatever the budget);
     * `holds`: `:all` (every tool), `:reads` (every tool that only reads), `:listed` (only
       the tools that name this group, those of the applications in `apps` that name no group,
-      and those whose name starts with one of `also`) or `:picked` (only the tools named in
-      `tools`, whatever group they name);
+      and those whose name starts with one of `also`), `:picked` (only the tools named in
+      `tools`, whatever group they name) or `:sections` (an MCP an admin made of whole sections,
+      ADR 0035: every tool of the applications in `apps` and of the groups in `tool_groups`, now
+      and later, and the tools named in `tools`; a master's tool, `open_to: :master`, comes in by
+      a section only with `master_tools`, and by name as `:picked` takes it);
+    * `tool_groups` and `master_tools`: a `:sections` group's whole groups (the `group` tags its
+      tools carry, such as `content`) and whether its sections bring in a master's tools;
+    * `excludes`: tool names or patterns (`runtime:*`, `MishkaAutomation.Hub.Rule.names?/2`) a
+      group of any kind never holds, whatever else brings them in;
     * `also`: the `<prefix>:<resource>` starts of the names of other groups' tools a `:listed`
       group holds as well, for an extension whose tools name a group of their own: Content takes
       the core's pages, layouts, components, error pages and media (`runtime:page`) so;
@@ -86,12 +93,15 @@ defmodule MishkaAutomation.Hub.Group do
 
     field :holds, atom(),
       default: :listed,
-      derives: "validate(enum=Atom[all::reads::listed::picked])"
+      derives: "validate(enum=Atom[all::reads::listed::picked::sections])"
 
     field :apps, list(atom()), default: [], derives: "validate(list)"
     field :also, list(String.t()), default: [], derives: "validate(list)"
     field :reads_only, boolean(), default: false, derives: "validate(boolean)"
     field :tools, list(String.t()), default: [], derives: "validate(list)"
+    field :tool_groups, list(String.t()), default: [], derives: "validate(list)"
+    field :excludes, list(String.t()), default: [], derives: "validate(list)"
+    field :master_tools, boolean(), default: false, derives: "validate(boolean)"
 
     field :access, atom(),
       derives: "validate(optional=[enum=Atom[staff::people::everyone::open]])"
@@ -117,18 +127,44 @@ defmodule MishkaAutomation.Hub.Group do
   @spec made?(t()) :: boolean()
   def made?(%__MODULE__{mcp_id: mcp_id}), do: is_binary(mcp_id)
 
-  @doc "Whether `group` holds `tool` (a `MishkaAutomation.Hub.Tool`)."
+  @doc """
+  Whether `group` holds `tool` (a `MishkaAutomation.Hub.Tool`): never one its `excludes` name,
+  else as its `holds` says (see the moduledoc). No query.
+  """
   @spec holds?(t(), MishkaAutomation.Hub.Tool.t()) :: boolean()
-  def holds?(%__MODULE__{holds: :picked, tools: tools}, %{name: name}), do: name in tools
-  def holds?(%__MODULE__{holds: :picked}, _tool), do: false
-  def holds?(%__MODULE__{holds: :all}, _tool), do: true
-  def holds?(%__MODULE__{holds: :reads}, %{risk: :read}), do: true
-  def holds?(%__MODULE__{key: key}, %{group: key}), do: true
-  def holds?(%__MODULE__{holds: :listed, apps: apps}, %{app: app, group: nil}), do: app in apps
-
-  def holds?(%__MODULE__{holds: :listed, also: [_ | _] = also}, %{name: name})
+  def holds?(%__MODULE__{excludes: [_ | _] = excludes} = group, %{name: name} = tool)
       when is_binary(name),
-      do: String.starts_with?(name, Enum.map(also, &(&1 <> ":")))
+      do:
+        not Enum.any?(excludes, &MishkaAutomation.Hub.Rule.names?(&1, name)) and
+          held?(group, tool)
 
-  def holds?(_group, _tool), do: false
+  def holds?(group, tool), do: held?(group, tool)
+
+  defp held?(%__MODULE__{holds: :picked, tools: tools}, %{name: name}), do: name in tools
+  defp held?(%__MODULE__{holds: :picked}, _tool), do: false
+
+  defp held?(%__MODULE__{holds: :sections} = group, %{name: name} = tool),
+    do: name in group.tools or (in_section?(group, tool) and master_ok?(group, tool))
+
+  defp held?(%__MODULE__{holds: :all}, _tool), do: true
+  defp held?(%__MODULE__{holds: :reads}, %{risk: :read}), do: true
+  defp held?(%__MODULE__{key: key}, %{group: key}), do: true
+  defp held?(%__MODULE__{holds: :listed, apps: apps}, %{app: app, group: nil}), do: app in apps
+
+  defp held?(%__MODULE__{holds: :listed, also: [_ | _] = also}, %{name: name})
+       when is_binary(name),
+       do: String.starts_with?(name, Enum.map(also, &(&1 <> ":")))
+
+  defp held?(_group, _tool), do: false
+
+  defp in_section?(group, tool),
+    do:
+      Map.get(tool, :app) in group.apps or
+        in_tool_group?(group.tool_groups, Map.get(tool, :group))
+
+  defp in_tool_group?(_tool_groups, nil), do: false
+  defp in_tool_group?(tool_groups, tag), do: tag in tool_groups
+
+  defp master_ok?(%__MODULE__{master_tools: true}, _tool), do: true
+  defp master_ok?(_group, tool), do: Map.get(tool, :open_to) != :master
 end
