@@ -45,7 +45,8 @@ defmodule MishkaAutomation.Hub.Open do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.{Caller, Group, Strict, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Rules, Strict, Tool}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Settings
 
   defmodule Paging do
@@ -79,6 +80,67 @@ defmodule MishkaAutomation.Hub.Open do
   @spec site?(String.t() | nil) :: boolean()
   def site?(site_id) when is_binary(site_id), do: site_id in sites()
   def site?(_site_id), do: false
+
+  @typedoc "Why a tool open to anyone is held on a site: off there, or a rule's cap for nobody."
+  @type held :: :off | :ask | :person | :never | :read_only
+
+  @doc """
+  The tools `site_id` offers to an MCP open to anyone, and apart from them those it holds, each
+  with why: every tool whose extension declared it `open_to: :anyone` (and the catalogue kept,
+  `MishkaAutomation.Hub.Tool.open_problem/1`), whose application is on there and that the site
+  did not turn off (`:off`), and that the hub's rules leave alone for nobody; a tool a rule caps
+  for nobody is held with that cap (Ask first, a person's or Never all keep it from a stranger).
+
+  The New MCP picker lists the offered ones and says why of the held ones, and the save
+  (`MishkaAutomation.Resources.Validations.HubMcpOpen`) takes only the offered ones, so the two
+  never disagree. No query: the catalogue, the rules and the settings in memory.
+
+      {offered, held} = Open.offer(site_id)
+      Enum.map(offered, & &1.name)  #=> ["blog.posts", "blog.post"]
+      held                          #=> [{%Tool{name: "blog.tags"}, :ask}]
+  """
+  @spec offer(String.t() | nil) :: {[Tool.t()], [{Tool.t(), held()}]}
+  def offer(site_id) when is_binary(site_id) do
+    anyone = for %Tool{open_to: :anyone} = tool <- Catalog.tools(), do: tool
+    off = StandIns.tools_off(site_id)
+    set = Rules.of(site_id)
+
+    group = %Group{
+      key: "open",
+      label: "open",
+      access: :open,
+      open_to: :anyone,
+      holds: :picked,
+      tools: Enum.map(anyone, & &1.name),
+      reads_only: true,
+      mcp_id: Ash.UUID.generate()
+    }
+
+    nobody = caller(site_id, group)
+
+    anyone
+    |> Enum.map(&{&1, held(&1, site_id, off, set, nobody, group)})
+    |> Enum.split_with(&(elem(&1, 1) == nil))
+    |> then(fn {offered, held} -> {Enum.map(offered, &elem(&1, 0)), held} end)
+  end
+
+  def offer(_site_id), do: {[], []}
+
+  # Nobody's verdict turns Ask first and a person's into Never (`Rules`), so the why is the
+  # site's own cap; a rule for anyone alone leaves that one Never.
+  defp held(tool, site_id, off, set, nobody, group) do
+    with true <-
+           (Catalog.app_on?(tool.app, site_id) and not MapSet.member?(off, tool.name)) || :off,
+         %{cap: cap} when cap != :alone <- Rules.verdict(set, tool, nobody, group) do
+      case Rules.verdict(set, tool, nil, group).cap do
+        :alone -> :never
+        cap -> cap
+      end
+    else
+      :off -> :off
+      %{cap: :alone} -> nil
+    end
+  end
 
   @doc "The most records an open read hands back in one call."
   @spec limit() :: pos_integer()

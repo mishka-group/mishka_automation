@@ -83,6 +83,47 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     assert [%HubMcp{access: :open}] = Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false)
   end
 
+  test "the picker holds what the site holds, and Anyone takes off a pick that needs a sign-in",
+       ctx do
+    open_site!(ctx.site.id, ctx.master)
+
+    {:ok, _} =
+      MishkaAutomation.Settings.StandIns.set_tool_policy(
+        ctx.master,
+        ctx.site.id,
+        MishkaAutomation.Tools.of("board.notice"),
+        :ask
+      )
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_new(view)
+
+    view
+    |> element("[data-testid=tools-pick-search]")
+    |> render_change(%{"tools_q" => "every notice"})
+
+    view
+    |> element("[data-testid=tools-pick-row][data-tool='board.all_notices']")
+    |> render_click()
+
+    view
+    |> element("[data-testid=tools-pick-search]")
+    |> render_change(%{"tools_q" => ""})
+
+    choose_open(view)
+
+    assert has_element?(view, "[data-testid=tools-pick-taken-off]", "1 tool was taken off")
+    refute has_element?(view, "[data-testid=tools-pick-drop]", "board.all_notices")
+    assert has_element?(view, "[data-testid=tools-pick-row][data-tool='board.notices']")
+    refute has_element?(view, "[data-testid=tools-pick-row][data-tool='board.notice']")
+
+    assert has_element?(
+             view,
+             "[data-testid=tools-pick-open-held][data-tool='board.notice'][data-cap=ask]",
+             "asks a person first"
+           )
+  end
+
   test "its row says Open to anyone", ctx do
     open_mcp!(ctx)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)

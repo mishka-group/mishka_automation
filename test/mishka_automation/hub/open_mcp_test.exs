@@ -529,6 +529,96 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
     end
   end
 
+  describe "the offer" do
+    test "holds a tool the site turned off or set to Ask first, saying why", ctx do
+      {offered, []} = Open.offer(ctx.site.id)
+      assert offered |> Enum.map(& &1.name) |> Enum.sort() == Enum.sort(@open)
+
+      {:ok, _} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(
+          ctx.master,
+          ctx.site.id,
+          MishkaAutomation.Tools.of("board.notices"),
+          :ask
+        )
+
+      {:ok, _} =
+        MishkaAutomation.Settings.StandIns.set_tool(
+          ctx.master,
+          ctx.site.id,
+          MishkaAutomation.Tools.of("board.notice"),
+          false
+        )
+
+      {offered, held} = Open.offer(ctx.site.id)
+      assert offered == []
+
+      assert held |> Map.new(fn {tool, why} -> {tool.name, why} end) == %{
+               "board.notices" => :ask,
+               "board.notice" => :off
+             }
+
+      assert {[], []} = Open.offer(nil)
+    end
+
+    property "is exactly what the save takes", ctx do
+      tools = Enum.filter(Catalog.tools(), &(&1.open_to == :anyone))
+
+      check all(
+              policies <- list_of(member_of([nil, :alone, :ask, :never]), length: length(tools)),
+              max_runs: 8
+            ) do
+        for {tool, policy} <- Enum.zip(tools, policies) do
+          {:ok, _} =
+            MishkaAutomation.Settings.StandIns.set_tool_policy(
+              ctx.master,
+              ctx.site.id,
+              MishkaAutomation.Tools.of(tool.name),
+              policy
+            )
+        end
+
+        {offered, _held} = Open.offer(ctx.site.id)
+
+        taken =
+          for tool <- tools,
+              MishkaAutomation.HubMcp
+              |> Ash.Changeset.for_create(
+                :add,
+                %{key: "o", name: "Open", access: :open, why: "Public", tools: [tool.name]},
+                actor: ctx.admin,
+                tenant: ctx.site.id
+              )
+              |> Map.fetch!(:valid?),
+              do: tool.name
+
+        assert Enum.sort(taken) == offered |> Enum.map(& &1.name) |> Enum.sort()
+      end
+    end
+
+    test "a refusal names the held tools and how many", ctx do
+      assert {:error, error} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{
+                   key: "o",
+                   name: "Open",
+                   access: :open,
+                   why: "Public",
+                   tools: ["board.all_notices", "board.hide", "board.my_notices", "x.y"]
+                 },
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      message = error |> Exception.message() |> plain()
+      assert message =~ "4 tools are not open to anyone here"
+      assert message =~ "board.all_notices, board.hide, board.my_notices among them"
+    end
+  end
+
   describe "the master's switch" do
     test "only a master opens or closes a site, each change one line of the activity log", ctx do
       assert {:error, %Ash.Error.Forbidden{}} =

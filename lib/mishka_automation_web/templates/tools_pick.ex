@@ -43,8 +43,12 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       (`MishkaAutomation.Resources.Changes.HubRuleChanged`).
 
   A form whose "Who may use it" is Anyone (`access` `"open"`, #188 stage 7) lists only the tools
-  open to anyone (`MishkaAutomation.Hub.Tool`'s `open_to: :anyone`, from the catalogue in
-  memory), and says so above the list.
+  the site offers to anyone (`MishkaAutomation.Hub.Open.offer/1`, from the catalogue in memory:
+  the same list the save takes), and says so above the list. A tool its extension opened that the
+  site holds (off there, or a rule asks a person first) is not listed; a line under the list says
+  why (`tools-pick-open-held`, `data-tool` and `data-cap`, up to three, those a search finds).
+  Turning the form to Anyone takes off every pick the site does not offer to anyone and says how
+  many (`tools-pick-taken-off`).
 
   Each row has an id of its tool (`<picker id>-row-<name, Base64>`) and the list is keyed by
   name, so a tick patches the row in place: the rows keep their order and their nodes, and the
@@ -67,7 +71,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   `tools-pick`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
   `tools-pick-row` (with `data-tool` and `aria-checked`), `tools-pick-back`, `tools-pick-next`,
   `tools-pick-page`, `tools-pick-count`, `tools-pick-picked` (each `tools-pick-drop`),
-  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`, `tools-pick-values`, and on a
+  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`, `tools-pick-open-held`,
+  `tools-pick-taken-off`, `tools-pick-values`, and on a
   rules form `tools-pick-pattern` (`data-tool`, `aria-checked`) and `tools-pick-held` (`data-tool`,
   `data-cap`).
   """
@@ -78,7 +83,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
+  alias MishkaAutomation.Hub.{Catalog, Open, Rule, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Pickers}
@@ -169,7 +174,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         held: [],
         offer_site: :none,
         names: %{},
-        viewer: nil
+        viewer: nil,
+        open_names: MapSet.new(),
+        open_held: [],
+        taken_off: 0
       )
 
     {:ok, new_socket}
@@ -183,9 +191,30 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:open?, Map.get(assigns, :open?, false))
       |> assign(:rules?, Map.get(assigns, :rules?, false))
       |> offered(assigns.site_id)
+      |> opened()
 
     {:ok, new_socket}
   end
+
+  # An open form lists what the site offers to anyone (`Open.offer/1`, memory) and keeps only
+  # those of its picks, saying how many it took off.
+  defp opened(%{assigns: %{open?: true, site_id: site_id, picked: picked}} = socket)
+       when is_binary(site_id) do
+    {offered, held} = Open.offer(site_id)
+    names = MapSet.new(offered, & &1.name)
+    {kept, gone} = Enum.split_with(picked, &MapSet.member?(names, &1))
+
+    socket
+    |> assign(open_names: names, open_held: held)
+    |> taken_off(kept, length(gone))
+  end
+
+  defp opened(socket), do: assign(socket, open_names: MapSet.new(), open_held: [], taken_off: 0)
+
+  defp taken_off(socket, _kept, 0), do: socket
+
+  defp taken_off(socket, kept, gone),
+    do: socket |> put_picks(kept) |> assign(:taken_off, gone)
 
   defp offered(%{assigns: %{offer_site: site_id}} = socket, site_id), do: socket
 
@@ -333,11 +362,29 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     end
   end
 
-  # The tools open to anyone, by name, from the catalogue in memory.
-  defp open_only(offer) do
-    open = for %{open_to: :anyone, name: name} <- Catalog.tools(), into: MapSet.new(), do: name
-    Enum.filter(offer, &MapSet.member?(open, &1.name))
+  # The tools the site offers to anyone (`Open.offer/1`, read in `update/2`), by name.
+  defp open_only(offer, names), do: Enum.filter(offer, &MapSet.member?(names, &1.name))
+
+  # Why the tools of `Open.offer/1` the site holds are not listed: those the search finds, three.
+  defp open_held_lines(held, text) do
+    match = matcher(text)
+
+    held
+    |> Enum.filter(fn {tool, _cap} -> match.(tool) end)
+    |> Enum.take(3)
+    |> Enum.map(fn {tool, cap} -> {tool.name, cap, open_held_text(tool.name, cap)} end)
   end
+
+  defp open_held_text(tool, :off), do: gettext("{$tool} is off on this site.", tool: tool)
+
+  defp open_held_text(tool, :ask),
+    do: gettext("Held: a rule of this site asks a person first for {$tool}.", tool: tool)
+
+  defp open_held_text(tool, :person),
+    do: gettext("Held: a rule of this site keeps {$tool} for a person.", tool: tool)
+
+  defp open_held_text(tool, _never),
+    do: gettext("Held: a rule of this site keeps {$tool} from agents.", tool: tool)
 
   defp matches?(_tool, []), do: true
 
@@ -348,7 +395,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @impl Phoenix.LiveComponent
   def render(assigns) do
-    offer = if assigns.open?, do: open_only(assigns.offer), else: assigns.offer
+    offer =
+      if assigns.open?, do: open_only(assigns.offer, assigns.open_names), else: assigns.offer
+
     found = found(offer, assigns.q, assigns.source, assigns.reads?)
     pages = max(div(length(found) + @page - 1, @page), 1)
     page = min(assigns.page, pages)
@@ -366,6 +415,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:summaries, Map.new(assigns.offer, &{&1.name, &1}))
       |> assign(:pattern, pattern_of(assigns.rules?, assigns.q, length(found)))
       |> assign(:held_lines, held_lines(assigns.held, assigns.q))
+      |> assign(:open_held_lines, open_held_lines(assigns.open_held, assigns.q))
       |> assign(:searching_id, assigns.id <> "-searching")
 
     ~H"""
@@ -396,6 +446,16 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         >
           {gettext(
             "Only the tools their extension opened to anyone are listed: reads of what the site's public pages show."
+          )}
+        </p>
+        <p
+          :if={@open? and @taken_off > 0}
+          class="m-0 rounded-[9px] bg-[#fdf3dc] px-3 py-2 text-[11.5px] font-semibold text-[#8a5a00]"
+          data-testid="tools-pick-taken-off"
+        >
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 tool was taken off: it needs a sign-in.}}\n* {{{$count} tools were taken off: they need a sign-in.}}",
+            count: @taken_off
           )}
         </p>
         <div class="flex items-center gap-2">
@@ -566,7 +626,24 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
           </p>
         </div>
         <div
-          :if={@shown == [] and @held_lines == []}
+          :if={@open? and @open_held_lines != []}
+          class="flex flex-col gap-1 border-b border-[#f4f3ef] bg-[#faf9f6] px-3 py-2.5"
+        >
+          <p
+            :for={{tool, cap, text} <- @open_held_lines}
+            class="m-0 flex items-start gap-2 text-[11.5px] font-medium text-[#5c5a54]"
+            data-testid="tools-pick-open-held"
+            data-tool={tool}
+            data-cap={cap}
+          >
+            <span class="mt-px inline-flex flex-none text-[#8a877f]">
+              <Components.glyph name="lock" size={12} />
+            </span>
+            <span>{text}</span>
+          </p>
+        </div>
+        <div
+          :if={@shown == [] and @held_lines == [] and (not @open? or @open_held_lines == [])}
           class="px-4 py-6 text-center text-[12.5px] font-medium text-[#6f6d68]"
           data-testid="tools-pick-empty"
         >

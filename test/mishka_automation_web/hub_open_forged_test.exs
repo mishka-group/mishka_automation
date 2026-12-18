@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Call, Catalog, Open}
+  alias MishkaAutomation.Hub.{Catalog, Open}
   alias MishkaAutomation.{HubMcp, HubMcpPerson}
   alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubBoardToolsNeeds, HubBoardToolsStaffed}
   alias MishkaAutomation.Test.HubBoard.{Notice, Shut}

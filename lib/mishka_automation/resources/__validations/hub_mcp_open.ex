@@ -9,9 +9,10 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
 
     * its site is on the master's list of sites opened to MCPs without sign-in
       (`MishkaAutomation.Hub.Open.site?/1`);
-    * every picked tool is a tool of the hub open to anyone (`MishkaAutomation.Hub.Tool`'s
-      `open_to: :anyone`), and the hub's rules leave it alone for nobody on that site
-      (`MishkaAutomation.Hub.Rules.verdict/4`: Ask first, a person's or Never refuse it);
+    * every picked tool is one the site offers to anyone (`MishkaAutomation.Hub.Open.offer/1`,
+      the same list the New MCP picker draws): its extension opened it (`open_to: :anyone`), it
+      is on there, and the hub's rules leave it alone for nobody (Ask first, a person's or Never
+      hold it); a refusal names up to three of the tools it holds, and how many;
     * it reads only (`reads_only` on), holds #{50} tools at most, and has no people on its list
       (one read on an edit);
     * its two limits are within the master's ceilings (`MishkaAutomation.Hub.OpenLimits.ceilings/1`);
@@ -26,7 +27,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.Hub.{Catalog, Group, Open, OpenLimits, Rules}
+  alias MishkaAutomation.Hub.{Group, Open, OpenLimits}
   alias MishkaAutomation.{HubMcp, HubMcpPerson}
 
   @impl true
@@ -155,39 +156,23 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
     end
   end
 
-  defp anyone(changeset, tools, site_id) do
-    group = %Group{
-      key: Changeset.get_attribute(changeset, :key) || "open",
-      label: "open",
-      access: :open,
-      open_to: :anyone,
-      holds: :picked,
-      tools: tools,
-      reads_only: true,
-      mcp_id: Ash.UUID.generate()
-    }
+  defp anyone(_changeset, tools, site_id) do
+    {offered, _held} = Open.offer(site_id)
+    names = MapSet.new(offered, & &1.name)
 
-    nobody = Open.caller(site_id, group)
-    set = Rules.of(site_id)
-    known = Map.new(Catalog.tools(), &{&1.name, &1})
-
-    case Enum.reject(tools, &alone?(Map.get(known, &1), set, nobody, group)) do
+    case Enum.reject(tools, &MapSet.member?(names, &1)) do
       [] ->
         :ok
 
-      [first | _rest] ->
+      refused ->
         {:error,
          field: :tools,
          message:
            gettext(
-             "{$tool} is not open to anyone here: its extension did not open it, or a rule asks a person for it.",
-             tool: first
+             ".input {$count :number}\n.match $count\none {{{$tools} is not open to anyone here: its extension did not open it, it is off, or a rule asks a person for it.}}\n* {{{$count} tools are not open to anyone here, {$tools} among them: their extension did not open them, they are off, or a rule asks a person for them.}}",
+             count: length(refused),
+             tools: refused |> Enum.take(3) |> Enum.join(", ")
            )}
     end
   end
-
-  defp alone?(%{open_to: :anyone} = tool, set, nobody, group),
-    do: Rules.verdict(set, tool, nobody, group).cap == :alone
-
-  defp alone?(_tool, _set, _nobody, _group), do: false
 end
