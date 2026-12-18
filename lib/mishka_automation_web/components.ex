@@ -37,6 +37,21 @@ defmodule MishkaAutomationWeb.Components do
   def mono_font, do: @mono
 
   @doc """
+  The classes of a scrolling area's bar: thin, on a clear track, its thumb shown only while the
+  pointer is over the area or a control in it has the focus, in the card's own tone (`:dark` for
+  the hub's dark address card, `:light` on a white card). The standard `scrollbar-*` properties,
+  with the `::-webkit-scrollbar` ones for a browser that has no others.
+  """
+  @spec thin_scroll(:dark | :light) :: String.t()
+  def thin_scroll(:dark),
+    do:
+      "[scrollbar-width:thin] [scrollbar-color:transparent_transparent] hover:[scrollbar-color:#4a4852_transparent] focus-within:[scrollbar-color:#4a4852_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-[#4a4852]"
+
+  def thin_scroll(:light),
+    do:
+      "[scrollbar-width:thin] [scrollbar-color:transparent_transparent] hover:[scrollbar-color:#dcdad3_transparent] focus-within:[scrollbar-color:#dcdad3_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-[#dcdad3]"
+
+  @doc """
   The design's body text on a page's root: 13px, every line 1.45 times its size, also for the
   Tailwind sizes (`text-xs` and up) that would set their own, and a button's line as the browser
   draws it (`normal`), as the design's buttons and tabs are. A menu's items

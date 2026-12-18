@@ -191,7 +191,10 @@ defmodule MishkaAutomationWeb.Hub.Connect do
         id={@id <> "-panel"}
         role="tabpanel"
         aria-label={@shown && words(@shown.label)}
-        class="flex flex-col gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] p-3 sm:h-[17rem] sm:overflow-y-auto"
+        class={[
+          "flex flex-col gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] p-3 sm:h-[17rem] sm:overflow-y-auto",
+          Components.thin_scroll(:dark)
+        ]}
         data-testid="hub-connect-box"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
