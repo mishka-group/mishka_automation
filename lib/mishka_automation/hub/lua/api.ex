@@ -33,6 +33,11 @@ defmodule MishkaAutomation.Hub.Lua.Api do
 
   Each call is told to the process that started the script (`{ref, :call, map}`), in order, so
   the answer says which ran even when the script was stopped by a limit.
+
+  Each call runs in a task of `MishkaAutomation.Script.Tasks` that the script waits for but does
+  not own (not linked), so a script the sandbox stops in the middle of a call leaves that call to
+  end: what its tool changed is kept and its call log row is written, as for `call_tool`. A call
+  whose task crashes answers `failed`.
   """
 
   use Lua.API, scope: "hub"
@@ -86,13 +91,22 @@ defmodule MishkaAutomation.Hub.Lua.Api do
 
   defp called(name, args, lua, false) when is_binary(name) do
     %{hub: %{caller: caller, to: to, ref: ref}} = Script.given(lua)
-    answer = Call.run(caller, name, arguments(args, lua))
+    answer = kept_call(caller, name, arguments(args, lua))
     send(to, {ref, :call, told(name, answer)})
     answered(answer, lua)
   end
 
   defp called(_name, _args, _lua, false),
     do: runtime_exception!(gettext("hub.call needs a tool name."))
+
+  defp kept_call(caller, name, arguments) do
+    task = Task.Supervisor.async_nolink(Script.tasks(), Call, :run, [caller, name, arguments])
+
+    case Task.yield(task, :infinity) do
+      {:ok, answer} -> answer
+      {:exit, _reason} -> {:failed, gettext("The tool's call stopped before it answered.")}
+    end
+  end
 
   defp arguments(nil, _lua), do: %{}
 

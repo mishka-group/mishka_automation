@@ -229,6 +229,29 @@ defmodule MishkaAutomation.Hub.LuaTest do
              ctx |> rows() |> Enum.filter(&(&1.tool == "lua_eval"))
   end
 
+  test "a call whose tool wrote before the script's time ran out still leaves its log row",
+       ctx do
+    :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubSlowTools)
+    MishkaAutomation.Test.HubSlow.waiter(self())
+    {:ok, _} = Settings.put("automation.scripts.max_ms", 200, site_id: ctx.site.id)
+    ref = watch_telemetry([Call.event() ++ [:stop]])
+
+    stopped =
+      lua_eval(writer(ctx), ~S"""
+      hub.call("hub_test.slow_mark", { name = "kept" })
+      """)
+
+    assert %{"errors" => [%{"code" => "time"}]} = stopped
+    assert_receive {:marked, call}
+    send(call, :go)
+
+    assert_receive {[:mishka_cms, :automation_hub, :call, :stop], ^ref, _measurements,
+                    %{tool: "hub_test.slow_mark"}}
+
+    assert [%{outcome: :ok}] = ctx |> rows() |> Enum.filter(&(&1.tool == "hub_test.slow_mark"))
+    assert [%{name: "kept"}] = Ash.read!(MishkaAutomation.Test.HubSlow.Mark)
+  end
+
   test "no os, io, load or require, and no Automation action outside the door", ctx do
     for code <- [
           "return os.execute('ls')",
