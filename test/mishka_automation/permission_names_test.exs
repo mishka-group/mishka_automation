@@ -10,7 +10,9 @@ defmodule MishkaAutomation.PermissionNamesTest do
   `admin:<dashboard|api>:<area>[:<sub>]`, with `*` only as the whole last segment. A name the code
   asks for is created by the core's install or by `MishkaAutomation.Provision`, and a list asks
   only for the leaf names it means. A prefix is written as `{:under, prefix}`, never as a piece a
-  name is glued from.
+  name is glued from. The hub's default rules name tools, not permissions
+  (`MishkaAutomation.Hooks.HubDefaultRules`, `accounts:token:*` is every action of a resource), so
+  their patterns are not read as permission names.
   """
   use ExUnit.Case, async: true
 
@@ -19,6 +21,7 @@ defmodule MishkaAutomation.PermissionNamesTest do
   @looking ~r/^(admin:[a-z0-9_:*]*|[a-z0-9_:]+:\*|page:code:write)$/
   @grammar ~r/^(\*|admin:\*|admin:(dashboard|api)(:[a-z][a-z0-9_]*)*(:\*)?)$/
   @prefixes ~w(admin:dashboard admin:api)
+  @tool_patterns MapSet.new(MishkaAutomation.Hooks.HubDefaultRules.rules(), & &1.tool)
 
   test "every permission name in the code follows the grammar" do
     wrong =
@@ -68,6 +71,7 @@ defmodule MishkaAutomation.PermissionNamesTest do
     for file <- files(),
         name <- literals(Path.extname(file), File.read!(file)),
         looking?(name),
+        not MapSet.member?(@tool_patterns, name),
         do: {file, name}
   end
 
