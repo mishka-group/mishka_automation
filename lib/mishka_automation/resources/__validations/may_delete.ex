@@ -17,8 +17,10 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
       `admin:dashboard:automation:*`, or a CMS wildcard above it) through `:destroy`. The page
       asks them to type the workflow's name first. Everyone else keeps the wait.
 
-  The runs go with the workflow in the one `DELETE` of its row: each run, and what it owns (its
-  steps, journal, waits, branches and effects), references its parent with `on_delete: :delete`.
+  The runs go with the workflow: the delete first removes them through Run's `:drop_with_workflow`
+  (`MishkaAutomation.Resources.Changes.DropRuns`), so open pages hear each run go, and what each
+  run owns (its steps, journal, waits, branches and effects) references its parent with
+  `on_delete: :delete`.
 
   As an action runs, it counts every run of the workflow, also the ones the person may not see, so
   it reads without authorization: one query. `check/2` takes the count a list already loaded

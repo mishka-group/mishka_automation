@@ -409,6 +409,27 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     refute has_element?(view, "[data-state=run]")
   end
 
+  test "a deleted workflow's runs leave every open list, and the other workflows' runs stay",
+       ctx do
+    kept = start_run!(%{workflow_id: workflow(ctx, "Kept").id}, opts(ctx))
+    run(ctx)
+    run(ctx)
+    master = open(ctx.conn)
+    admin = open(log_in(build_conn_for_host(), ctx.admin))
+    assert length(numbers(master)) == 3 and length(numbers(admin)) == 3
+
+    :ok =
+      ctx.digest
+      |> Ash.Changeset.for_update(:archive, %{reason: "Done."}, opts(ctx))
+      |> Ash.update!()
+      |> MishkaAutomation.destroy_workflow(opts(ctx))
+
+    render_async(master)
+    render_async(admin)
+    assert numbers(master) == ["##{kept.number}"]
+    assert numbers(admin) == ["##{kept.number}"]
+  end
+
   test "Pause live holds the changes and Resume applies them", ctx do
     run(ctx)
     view = open(ctx.conn)

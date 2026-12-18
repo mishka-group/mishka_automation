@@ -78,7 +78,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent` (#29, #57)
 - [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
 - [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link` (#29, #57)
-- [ ] **Runs of a deleted workflow stay on an open Runs list until a reload.** Deleting a workflow removes its runs in the database's cascade (`on_delete: :delete`), which broadcasts no Run `destroyed`, so a Runs page open in another tab keeps their rows until it reads again. Issue: [#164](https://github.com/mishka-group/mishka_automation/issues/164). `resources/__validations/may_delete.ex`
 
 - [ ] **Seeded sample workflows on the dev site fail their start on every event they hear.** The verify of 2026-12-18 saw the samples started by a blog post's event (`01a258cb-...`, "Notify about release notes") refused at each `hear` with the `input_field` rule: their live version reads fields the event does not hand there. A start now says "Its live version can no longer be read" with one warning and a failed signal, not a crash; why the event lacks the fields on :4030 (the blog's fields plugin, or the seeds) is not found yet. Issue: to file. `dev/sample_workflows.ex`
 

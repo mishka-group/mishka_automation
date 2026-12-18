@@ -334,6 +334,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :spare_waiting,
              :forget_pieces,
              :forget_again,
+             :drop_with_workflow,
              :fail
            ], @engine},
           {StepRun, [:read], @primary},
