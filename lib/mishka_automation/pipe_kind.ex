@@ -75,7 +75,7 @@ defmodule MishkaAutomation.PipeKind do
   | Kind | Writes | Tone | Badge with no name |
   |---|---|---|---|
   | `always` | nothing | `plain` | none |
-  | `condition` | `condition` | `ok` | the condition's line, at most 28 letters |
+  | `condition` | `condition` | `blue`, its own | the condition's line, at most 28 letters |
   | `success` | `on`, a good outcome (the first by default) | `ok` | "If approved", "If it works" |
   | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
   | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |

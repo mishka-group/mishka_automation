@@ -188,7 +188,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
       assert {:ok, edit} = make(AddPipe, :add, @pipe)
       %{"kind" => "add_edge", "item" => item} = edit.op
 
-      assert %{"from" => "decide", "to" => "publish", "tone" => "ok", "label" => "If approved"} =
+      assert %{"from" => "decide", "to" => "publish", "tone" => "blue", "label" => "If approved"} =
                item
 
       assert item["data"]["condition"] == %{

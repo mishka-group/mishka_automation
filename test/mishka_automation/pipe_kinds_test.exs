@@ -481,7 +481,7 @@ defmodule MishkaAutomation.PipeKindsTest do
                "Make it the failure path"
              ]
 
-      assert Enum.map(entries, & &1.config.tone) == ~w(plain ok ok no)
+      assert Enum.map(entries, & &1.config.tone) == ~w(plain blue ok no)
       assert Enum.all?(entries, &(&1.group == "Pipe kind" and &1.priority < 10))
 
       assert Enum.all?(

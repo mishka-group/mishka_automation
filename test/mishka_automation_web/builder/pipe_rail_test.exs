@@ -699,7 +699,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert length(session(workflow).past) == before + 1
 
       saved = edge(workflow, "pause", "call")
-      assert {saved.tone, saved.data["kind"]} == {:ok, "condition"}
+      assert {saved.tone, saved.data["kind"]} == {"blue", "condition"}
       assert unmarked(saved.label) =~ "steps.wait.output.done"
 
       view
