@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Engine.DurableCleanupTest do
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   alias MishkaAutomation.Engine.DurableCleanup
   alias MishkaAutomation.{Repo, Run}
 
@@ -20,13 +22,107 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     count
   end
 
-  test "the Jido internals it calls are still there, with their arity" do
-    for {module, function, arity} <- DurableCleanup.internals() do
-      assert Code.ensure_loaded?(module)
+  defp work(id),
+    do: %{
+      "id" => id,
+      "group" => "main",
+      "type" => "test.work",
+      "name" => id,
+      "retry" => %{"max_attempts" => 1}
+    }
 
-      assert function_exported?(module, function, arity),
-             "#{inspect(module)}.#{function}/#{arity} is gone: swap DurableCleanup to Jido's public delete"
+  defp ended_run(ctx, name, steps) do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    draft = %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => steps
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
+    drain()
+    MishkaAutomation.get_run!(run.id, opts)
+  end
+
+  defp execution_ids(run) do
+    MishkaAutomation.StepRun
+    |> Ash.Query.for_read(:of_run, %{run_id: run.id},
+      tenant: run.site_id,
+      context: %{private: %{ash_oban?: true}}
+    )
+    |> Ash.read!(authorize?: false)
+    |> Enum.map(& &1.execution_id)
+  end
+
+  test "a 1-step and a 2-step run leave no Durable record, and a second delete does nothing",
+       ctx do
+    ref = watch_telemetry([[:mishka_cms, :automation_durable, :deleted]])
+    :ok = MishkaAutomation.Engine.ensure_started()
+    before = records()
+
+    one = ended_run(ctx, "One step", [work("check")])
+    two = ended_run(ctx, "Two steps", [work("check"), work("record")])
+    assert one.state == :succeeded and two.state == :succeeded
+    assert records() > before
+
+    AshOban.Test.schedule_and_run_triggers({Run, :forget_pieces}, with_recursion: true)
+    assert records() == before
+
+    for {run, pieces} <- [{one, 1}, {two, 2}] do
+      run_id = run.id
+
+      assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref,
+                       %{pieces: ^pieces, left: 0}, %{run_id: ^run_id}}
     end
+
+    assert :ok = DurableCleanup.delete(two, execution_ids(two))
+    two_id = two.id
+
+    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 2, left: 0},
+                     %{run_id: ^two_id}}
+
+    assert records() == before
+  end
+
+  test "a piece another job holds is kept, with one warning, and the next sweep deletes it",
+       ctx do
+    ref = watch_telemetry([[:mishka_cms, :automation_durable, :deleted]])
+    :ok = MishkaAutomation.Engine.ensure_started()
+    before = records()
+    run = ended_run(ctx, "Held", [work("check")])
+    [id] = execution_ids(run)
+    {:ok, durable} = Jido.Durable.ref(MishkaAutomation.Engine.instance(), id)
+    run_id = run.id
+
+    {_result, log} =
+      with_log(fn ->
+        :global.trans({{Jido.Durable.Operation, durable}, make_ref()}, fn ->
+          fn ->
+            AshOban.Test.schedule_and_run_triggers({Run, :forget_pieces}, with_recursion: true)
+          end
+          |> Task.async()
+          |> Task.await()
+        end)
+      end)
+
+    assert log =~ "1 of its Jido.Durable records"
+    assert records() > before
+
+    refute MishkaAutomation.get_run!(run.id, actor: ctx.admin, tenant: ctx.site.id).pieces_forgotten_at
+
+    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 0, left: 1},
+                     %{run_id: ^run_id}}
+
+    AshOban.Test.schedule_and_run_triggers({Run, :forget_pieces}, with_recursion: true)
+    assert records() == before
+
+    assert MishkaAutomation.get_run!(run.id, actor: ctx.admin, tenant: ctx.site.id).pieces_forgotten_at
+
+    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 1, left: 0},
+                     %{run_id: ^run_id}}
   end
 
   test "an ended run's Durable records are deleted once, by the scheduler", ctx do
@@ -68,7 +164,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     assert MishkaAutomation.get_run!(run.id, opts).pieces_forgotten_at
     run_id = run.id
 
-    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 1, failed: 0},
+    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 1, left: 0},
                      %{run_id: ^run_id}}
   end
 
@@ -101,7 +197,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     AshOban.Test.schedule_and_run_triggers({Run, :forget_pieces}, with_recursion: true)
     run_id = run.id
 
-    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 0, failed: 0},
+    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 0, left: 0},
                      %{run_id: ^run_id}}
   end
 

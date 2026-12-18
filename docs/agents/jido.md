@@ -61,6 +61,11 @@ Checked on main `14424fe4` with a PoC (2026-11-30). Read `lib/jido/durable.ex`,
 - `Jido.Persistence.Ecto` accepts only plain `:binary` columns; an Ash resource can own the table
   with an Ash type whose `ecto_type/0` is `:binary`, so `mix ash.codegen` makes it.
 - Long AI work is Jido's durable ReAct (tool review included), one AI step type (#18).
+- A finished piece is deleted with `Jido.Durable.delete/2` (agentjido/jido#597; pinned main
+  `f85e158f`, 2026-12-18; no Hex release has it yet). It answers `:ok`, `{:error, :not_found}`
+  (already gone), `:execution_busy` (another operation holds the lock) or `:not_finished`
+  (ready, waiting, uncertain); `Engine.DurableCleanup` counts the first two as done and leaves
+  the rest for the next `:forget_pieces` sweep.
 
 ## Ecosystem packages (checked 2026-11-30)
 

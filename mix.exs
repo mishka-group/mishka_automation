@@ -137,7 +137,7 @@ defmodule MishkaAutomation.MixProject do
       {:ash_lua, "~> 0.2.3"},
       {:opentelemetry_api, "~> 1.5 and >= 1.5.1"},
       {:jido,
-       github: "agentjido/jido", ref: "0436cbafc94057e0a6e94149ac30a3b9b9ca21b4", override: true},
+       github: "agentjido/jido", ref: "f85e158fb39e9148b38efe9d0baa947732d30cce", override: true},
       {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
       {:ash_ai, "~> 1.5.6"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},

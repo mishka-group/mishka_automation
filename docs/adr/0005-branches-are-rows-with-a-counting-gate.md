@@ -65,9 +65,9 @@ costs when there are a thousand.
 
 - Effectively once, as ADR 0003 and 0004: a step with an effect sends its stable key, which
   inside a branch is `run:g<gate visit>:<branch key>:<step>:<visit>`.
-- The delete of Durable records calls `Jido.Persistence.ContinuationStore.collect_committed/3`,
-  which Jido does not document; it is behind one module and checked at each Jido pin change. A
-  public delete call is asked upstream.
+- The delete of Durable records calls Jido's public `Jido.Durable.delete/2` (agentjido/jido#597,
+  amended 2026-12-18, #187), behind one module (`MishkaAutomation.Engine.DurableCleanup`); no
+  Jido internal is left.
 - One hot row per gate: every branch end takes its lock for one short transaction. A sharded
   counter is the next step if a group ever needs more.
 - The beat writes the Oban jobs table, which Oban OSS has no call for; it is one `UPDATE` by the

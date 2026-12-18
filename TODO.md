@@ -81,8 +81,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
-- [ ] **Finished Durable runs are deleted through a Jido internal.** `Engine.DurableCleanup` calls `Jido.Persistence.ContinuationStore`; Jido now ships a public `Jido.Durable.delete/2` (agentjido/jido#566, #597). Switch after the current hub and Localize work. Issue: [#187](https://github.com/mishka-group/mishka_automation/issues/187). `engine/durable_cleanup.ex`
-
 ## Templates
 
 - [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost` (#34)
