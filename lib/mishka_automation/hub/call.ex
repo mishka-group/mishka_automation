@@ -36,8 +36,9 @@ defmodule MishkaAutomation.Hub.Call do
     3. **The site.** A call acts on the address's site, unless a master sends the option `site`
        (ADR 0027): a site's lower-case id or its host, which must name a site of this CMS (the
        core's site state, no query), else `{:refused, {:invalid, sentence}}`. The tool is then
-       judged on that site too and the stricter verdict holds, and the row is written on the
-       address's site. A master twin's update or removal by `id` that names a site reads the
+       judged on that site too and the stricter verdict holds. A call that runs is logged on
+       that site, where it acted, so its numbers and call log show it; one that asks first keeps
+       its row and its card on the address's site, where the agent looks again. A master twin's update or removal by `id` that names a site reads the
        record first (one read, only for such a call) and is refused with a sentence when the
        record is of another site (#201); an id that is no id at all is left to the action, which
        answers it as it answers a site user (`invalid_input` on `id`). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
@@ -634,9 +635,18 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp ran(caller, tool, args, site_id, started, approved?) do
     {outcome, answer, kept} = executed(caller, tool, args, site_id, approved?)
-    log(caller, tool.name, outcome, %{args: args, answer: kept, started: started})
+
+    caller
+    |> logged_on(site_id)
+    |> log(tool.name, outcome, %{args: args, answer: kept, started: started})
+
     answer
   end
+
+  # The site a call that ran is logged on: the one it acted on. An outside server's tool has no
+  # site of its own, so its row stays on the address's.
+  defp logged_on(caller, site_id) when is_binary(site_id), do: %{caller | site_id: site_id}
+  defp logged_on(caller, _site_id), do: caller
 
   # The site a call acts on (ADR 0027): the caller's own, or the one a master names with `site`,
   # by its id or its host, read from the sites in memory (no query). A site user who sends it is

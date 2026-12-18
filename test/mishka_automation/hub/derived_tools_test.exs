@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.{Actions, Operation}
 
+  require Ash.Query
+
   @moduletag :capture_log
   @area "admin:dashboard:automation:project"
   @create "hub_ledger:entry:create"
@@ -221,7 +223,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert stored(ctx.mine.id).status == "archived"
     end
 
-    test "a master names another site by its id or its host", ctx do
+    test "a master names another site by its id or its host, and the call is logged there", ctx do
       hub = hub(ctx.master, ctx.site)
 
       %{"id" => id} =
@@ -230,6 +232,15 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
         |> assert_allowed()
 
       assert stored(id).site_id == ctx.other.id
+
+      logged = fn site ->
+        HubCall
+        |> Ash.Query.filter(tool == ^@create)
+        |> Ash.read!(tenant: site.id, authorize?: false)
+        |> length()
+      end
+
+      assert {logged.(ctx.other), logged.(ctx.site)} == {1, 0}
 
       for site <- [ctx.other.id, ctx.other.host] do
         read = hub |> call_tool(@read, on_site(%{}, site)) |> assert_allowed() |> record_ids()
