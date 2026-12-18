@@ -24,6 +24,9 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
       keys area) opens the "New access key" window for them
       (`MishkaAutomationWeb.Hub.KeyWindow.for_person/2`): it acts as them, read only, on an MCP
       they may use; a row's own New key fixes its MCP too. The key shows once, in the drawer.
+      **New MCP for them** (`lists?/2`) opens the New MCP window
+      (`MishkaAutomationWeb.Hub.McpWindow.for_person/1`) with "Only the people I list", read only,
+      and its people starting with them.
     * **Keys and agents**: the hub's Clients table (`MishkaAutomation.HubClient`'s
       `:hub_clients`) kept to the clients that act as them, each opening One client; one that
       still works has **Revoke**, which asks why first.
@@ -95,6 +98,9 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   def handle_event("add_to_mcp", _params, %{assigns: %{lists?: true}} = socket),
     do: {:noreply, open(socket, :add)}
 
+  def handle_event("new_mcp", _params, %{assigns: %{lists?: true}} = socket),
+    do: {:noreply, open(socket, :mcp)}
+
   def handle_event("new_key", params, %{assigns: %{keys?: true}} = socket),
     do: {:noreply, new_key(socket, params["id"])}
 
@@ -133,6 +139,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   end
 
   defp window_id(:key), do: KeyWindow.id()
+  defp window_id(:mcp), do: McpWindow.id()
   defp window_id(_add), do: @window
 
   defp heard(socket, {:form_saved, :create, %HubMcpPerson{}}) do
@@ -151,6 +158,13 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   end
 
   defp heard(socket, {:form_cancelled, HubClient}), do: close(socket)
+
+  defp heard(socket, {:form_saved, :create, %HubMcp{name: name}}) do
+    Toast.send_toast(:ok, gettext("\"{$name}\" is made, with them on its list.", name: name))
+    close(socket)
+  end
+
+  defp heard(socket, {:form_cancelled, HubMcp}), do: close(socket)
 
   defp heard(socket, {:toast_undo, {:hub_mcp_person_back, back}}) do
     {tone, text} = Actions.person_back(socket.assigns.context.actor, back)
@@ -291,6 +305,15 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
             </Components.action_button>
             <Components.action_button
               :if={@lists?}
+              icon="layers"
+              phx-click="new_mcp"
+              phx-target={@myself}
+              data-testid="person-mcp-new-mcp"
+            >
+              {gettext("New MCP for them")}
+            </Components.action_button>
+            <Components.action_button
+              :if={@lists?}
               icon="plus"
               phx-click="add_to_mcp"
               phx-target={@myself}
@@ -375,6 +398,12 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
         defaults={@key_defaults}
       />
       <KeyWindow.drawer new_key={@new_key} target={@myself} />
+      <McpWindow.window
+        :if={@window == :mcp}
+        round={@round}
+        user={@context.actor}
+        person={@record}
+      />
       <.add_window
         :if={@window == :add}
         round={@round}

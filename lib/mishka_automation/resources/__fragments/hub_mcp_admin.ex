@@ -184,6 +184,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
           search_field :name
           mode :search
           restricted true
+          readonly &McpWindow.person_fixed?/1
           required true
           show_on :create
 
@@ -267,6 +268,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
           required true
           default "staff"
           options &McpWindow.access_options/1
+          readonly &McpWindow.person_fixed?/1
 
           ui do
             span 2
@@ -321,6 +323,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             label fn -> dgettext("mishka_gervaz", "Calls a minute of every address") end
             placeholder "120"
           end
+        end
+
+        field :fixed_person, :hidden do
+          virtual true
+          show_on :create
         end
 
         field :people, :relation do

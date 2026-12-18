@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
   alias MishkaAutomation.Dev.Generator
   require Ash.Query
 
-  alias MishkaAutomation.{HubClient, HubMcpPerson}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
   alias MishkaCmsCore.Accounts.AdminSite
 
   @tab "automation.person.agent_access"
@@ -446,6 +446,61 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
 
       refute has_element?(view, row("shop") <> " [data-testid=person-mcp-key]")
       assert has_element?(view, row("shop") <> " [data-testid=person-mcp-off]")
+    end
+  end
+
+  describe "New MCP for them" do
+    defp tick(view, tool) do
+      view |> element("[data-testid=tools-pick-search]") |> render_change(%{"tools_q" => tool})
+      view |> element("[data-testid=tools-pick-row][data-tool='#{tool}']") |> render_click()
+    end
+
+    test "makes an MCP of listed people with them on it; a forged open access is not taken",
+         ctx do
+      view = open_tab(ctx.site_admin_conn, ctx.member)
+
+      view |> element("[data-testid=person-mcp-new-mcp]") |> render_click()
+      assert has_element?(view, "#hub-mcp-window [data-testid=hub-mcp-save]")
+      assert view |> element("#hub-mcp-window") |> render() =~ to_string(ctx.member.email)
+      tick(view, @tool)
+
+      read_again([view], fn ->
+        view
+        |> form("[id^=hub-mcp-form] form")
+        |> render_submit(%{
+          "form" => %{"name" => "Theirs", "key" => "theirs", "access" => "open", "why" => "x"}
+        })
+      end)
+
+      mcp =
+        HubMcp
+        |> Ash.Query.filter(key == "theirs")
+        |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+        |> Ash.load!(:people, authorize?: false)
+
+      assert mcp.access == :people
+      assert Enum.map(mcp.people, & &1.user_id) == [ctx.member.id]
+      assert "theirs" in keys(view)
+      refute has_element?(view, "#hub-mcp-window [data-testid=hub-mcp-save]")
+    end
+
+    test "a master on All sites makes it on the person's site", ctx do
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      view = open_tab(ctx.master_conn, ctx.staff)
+
+      view |> element("[data-testid=person-mcp-new-mcp]") |> render_click()
+      tick(view, @tool)
+
+      view
+      |> form("[id^=hub-mcp-form] form")
+      |> render_submit(%{"form" => %{"name" => "For staff", "key" => "for-staff"}})
+
+      assert %HubMcp{access: :people, site_id: site_id} =
+               HubMcp
+               |> Ash.Query.filter(key == "for-staff")
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+      assert site_id == ctx.site.id
     end
   end
 end

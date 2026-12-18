@@ -244,6 +244,19 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
 
   def listable_mcps(query, _state), do: Ash.Query.filter(query, false)
 
+  @doc """
+  Whether the New MCP form was opened for one person (New MCP for them, on their Agent access):
+  "Who may use it" is "Only the people I list", read only, and its people start with them.
+  """
+  @spec person_fixed?(map()) :: boolean()
+  def person_fixed?(%{defaults: %{fixed_person: id}}) when is_binary(id), do: true
+  def person_fixed?(_state), do: false
+
+  @doc "The New MCP form's values for `person` (their page's record), on their site."
+  @spec for_person(map()) :: map()
+  def for_person(%{id: id, site_id: site_id}),
+    do: %{site_id: site_id, access: "people", people: [id], fixed_person: id}
+
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
 
   @doc """
@@ -264,20 +277,24 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   attr(:user, :map, required: true)
   attr(:mcp, :any, default: nil)
   attr(:site_id, :string, default: nil)
+  attr(:person, :map, default: nil)
 
-  @doc "The window, its form new for every `round`: New MCP, or Edit of `mcp`."
+  @doc """
+  The window, its form new for every `round`: New MCP, Edit of `mcp`, or New MCP for `person`
+  (`for_person/1`).
+  """
   def window(assigns) do
     assigns =
       assigns
       |> assign(:form_id, "hub-mcp-form-#{assigns.round}")
       |> assign(:resource, HubMcp)
-      |> assign(:defaults, (assigns.site_id && %{site_id: assigns.site_id}) || %{})
+      |> assign(:defaults, new_defaults(assigns.person, assigns.site_id))
 
     ~H"""
     <UIAdapter.window
       id="hub-mcp-window"
       icon="layers"
-      title={(@mcp && gettext("Edit \"{$name}\"", name: @mcp.name)) || gettext("New MCP")}
+      title={title(@mcp, @person)}
       sub={gettext("A name, an address, the tools it holds and who may use it.")}
       request_close={Windows.ask_close("hub-mcp-window")}
       class="sm:w-[min(820px,calc(100vw-48px))]"
@@ -322,4 +339,15 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     </UIAdapter.window>
     """
   end
+
+  defp new_defaults(%{} = person, _site_id), do: for_person(person)
+  defp new_defaults(nil, nil), do: %{}
+  defp new_defaults(nil, site_id), do: %{site_id: site_id}
+
+  defp title(%HubMcp{name: name}, _person), do: gettext("Edit \"{$name}\"", name: name)
+
+  defp title(nil, %{} = person),
+    do: gettext("New MCP for {$name}", name: MishkaAutomation.People.display(person))
+
+  defp title(nil, nil), do: gettext("New MCP")
 end
