@@ -496,7 +496,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         :if={@making_key?}
         round={@form_round}
         user={@current_user}
-        defaults={KeyWindow.for_mcp(@view.site_id, @view.key, @view.name)}
+        defaults={KeyWindow.for_mcp(@view.site_id, @view.key, @view.name, length(@view.tools))}
       />
 
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />

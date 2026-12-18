@@ -10,8 +10,11 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   key is never brought back, so the person gets a fresh one with the same name, person, group,
   read only and calls a minute.
 
-  One MCP's page opens it for that MCP alone (`for_mcp/3`): the MCP is drawn read only and a
-  save keeps it, refused or not.
+  One MCP's page opens it for that MCP alone (`for_mcp/4`): instead of the MCP's select, a badge
+  names it, with its tool count and the way to make a key for another MCP (`fixed_mcp/2`, a gervaz
+  notice); the select is not drawn but kept, so a save, refused or not, keeps the MCP (gervaz
+  fills a field the form does not draw from its defaults). "Let it connect again" starts on the
+  old key's MCP and says it may be changed (`from/1`, `group_text/1`).
 
   The page hears `{:form_saved, :create, %HubClient{}}` with the new key's token in its
   `__metadata__`, and `{:form_cancelled, HubClient}`.
@@ -26,7 +29,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   ## Test ids
 
-  `hub-key-window`, `hub-key-save`.
+  `hub-key-window`, `hub-key-save`, `hub-key-fixed-mcp` (with `data-mcp`).
   """
 
   use Phoenix.Component
@@ -60,37 +63,79 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   defp form_values(defaults), do: Map.update!(defaults, :ends_in_days, &Integer.to_string/1)
 
   @doc """
-  An empty key's values on `site_id` for the MCP `key`, named `label`, as its own page opens the
-  window: the MCP is that one, shown read only ("For popon", `group_fixed?/1` and `group_text/1`),
-  and so is a master's Site, the MCP's own; a save, refused or not, never moves the key to another
-  MCP or another site. The MCP's name rides in the form's
-  hidden `fixed_group` field, so drawing it reads nothing.
+  An empty key's values on `site_id` for the MCP `key`, named `label`, holding `tools` tools, as
+  its own page opens the window: the MCP is that one, shown as a badge (`fixed_mcp/2`) instead of
+  its select, and a master's Site is read only, the MCP's own; a save, refused or not, never moves
+  the key to another MCP or another site. The MCP's name and tool count ride in the form's hidden
+  `fixed_group` and `fixed_tools` fields, so drawing them reads nothing.
   """
-  @spec for_mcp(String.t() | nil, String.t(), String.t()) :: map()
-  def for_mcp(site_id, key, label) do
+  @spec for_mcp(String.t() | nil, String.t(), String.t(), non_neg_integer()) :: map()
+  def for_mcp(site_id, key, label, tools) do
     site_id
     |> defaults()
-    |> Map.merge(%{group: key, fixed_group: label})
+    |> Map.merge(%{group: key, fixed_group: label, fixed_tools: Integer.to_string(tools)})
   end
 
-  @doc "Whether the key form's MCP is fixed: the window was opened from its page (`for_mcp/3`)."
+  @doc "Whether the key form's MCP is fixed: the window was opened from its page (`for_mcp/4`)."
   @spec group_fixed?(map()) :: boolean()
   def group_fixed?(state), do: FormState.value(state, :fixed_group, "") != ""
 
-  @doc "What the key form says under MCP: which one it is for, when fixed, or what to pick."
+  @doc "Whether the key form's MCP is a choice: the form draws its select (`group_fixed?/1` is false)."
+  @spec group_free?(map()) :: boolean()
+  def group_free?(state), do: not group_fixed?(state)
+
+  @doc """
+  What the key form says under MCP: that "Let it connect again" starts on the old key's MCP and
+  may be changed, or what to pick.
+  """
   @spec group_text(map()) :: String.t()
   def group_text(state) do
-    case FormState.value(state, :fixed_group, "") do
+    case FormState.value(state, :again, "") do
       "" ->
         gettext("The address it may call: one built in, or one this site made.")
 
-      label ->
-        gettext(
-          "For {$mcp}: the window was opened from its page. To make a key on another MCP, start from the hub.",
-          mcp: label
-        )
+      _again ->
+        gettext("It starts on the old key's MCP. You may pick another one.")
     end
   end
+
+  @doc """
+  The badge of a key form opened from an MCP's page (`for_mcp/4`, a gervaz notice drawn while
+  `group_fixed?/1`): the MCP's name and tool count, read only, and how to make a key for another
+  MCP. No query.
+  """
+  @spec fixed_mcp(map(), map()) :: Phoenix.LiveView.Rendered.t()
+  def fixed_mcp(assigns, state) do
+    assigns =
+      assigns
+      |> assign(:mcp, FormState.value(state, :fixed_group, ""))
+      |> assign(:tools, state |> FormState.value(:fixed_tools, "0") |> Integer.parse() |> count())
+
+    ~H"""
+    <div class="mb-3 flex flex-col gap-1.5" data-testid="hub-key-fixed-mcp" data-mcp={@mcp}>
+      <span class="text-[12px] font-bold text-[#3a382f]">{gettext("MCP")}</span>
+      <span class="inline-flex w-fit items-center gap-2 rounded-full border border-[#e4e2f7] bg-[#f4f3fd] px-3 py-1.5 text-[12.5px] font-bold text-[#4f4bcc]">
+        <Components.glyph name="key" size={13} />
+        {@mcp}
+        <span class="font-semibold text-[#6f6d68]">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+            count: @tools
+          )}
+        </span>
+      </span>
+      <span class="text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
+        {gettext(
+          "This key is for {$mcp} only. Start from the hub to make a key for another MCP.",
+          mcp: @mcp
+        )}
+      </span>
+    </div>
+    """
+  end
+
+  defp count({count, ""}), do: count
+  defp count(_none), do: 0
 
   @doc "A new key's values taken from the revoked `client`, on its own site."
   @spec from(HubClient.t()) :: map()
@@ -102,7 +147,8 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       user_id: client.user_id,
       group: client.group,
       read_only: client.read_only,
-      calls_a_minute: client.calls_a_minute
+      calls_a_minute: client.calls_a_minute,
+      again: "1"
     })
   end
 

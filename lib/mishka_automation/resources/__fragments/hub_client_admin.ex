@@ -256,6 +256,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           default "read"
           options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
           readonly &KeyWindow.group_fixed?/1
+          visible &KeyWindow.group_free?/1
 
           ui do
             span 2
@@ -267,6 +268,16 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         end
 
         field :fixed_group, :hidden do
+          virtual true
+          show_on :create
+        end
+
+        field :fixed_tools, :hidden do
+          virtual true
+          show_on :create
+        end
+
+        field :again, :hidden do
           virtual true
           show_on :create
         end
@@ -310,6 +321,15 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
               )
             end
           end
+        end
+      end
+
+      layout do
+        notice :fixed_mcp do
+          position {:before_group, :key}
+          type :neutral
+          render &KeyWindow.fixed_mcp/2
+          show_when &KeyWindow.group_fixed?/1
         end
       end
 

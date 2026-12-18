@@ -120,23 +120,24 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
     do: Ash.load!(person, [permissions: [:name]], tenant: nil, authorize?: false)
 
   describe "opened from an MCP's page" do
-    test "the MCP is that one, read only, and a refused save keeps it", ctx do
+    test "the MCP is that one, a badge instead of a select, and a refused save keeps it", ctx do
       mcp!(ctx, :staff)
       buyer = buyer!(ctx)
       staff = staff!(ctx)
       view = new_key(ctx.site_admin_conn, :mcp, "popon")
 
-      assert has_element?(view, @group_box <> " input[role=combobox][disabled]")
+      refute has_element?(view, @group_box)
+      assert has_element?(view, "[data-testid=hub-key-fixed-mcp][data-mcp=Popon]", "1 tool")
 
-      assert text(view, "[id^=hub-key-form][id$=-field-group]") =~
-               "For Popon: the window was opened from its page."
+      assert text(view, "[data-testid=hub-key-fixed-mcp]") =~
+               "This key is for Popon only. Start from the hub to make a key for another MCP."
 
       pick(view, buyer)
       save(view, "ooii", %{"group" => "all"})
 
       refute key_named(ctx, "ooii")
-      assert has_element?(view, @group_box <> " input[type=hidden][value=popon]")
-      assert has_element?(view, @group_box <> " input[role=combobox][disabled]")
+      refute has_element?(view, @group_box)
+      assert has_element?(view, "[data-testid=hub-key-fixed-mcp][data-mcp=Popon]")
 
       pick(view, staff)
       save(view, "ooii", %{"group" => "all"})

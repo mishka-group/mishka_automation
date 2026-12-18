@@ -70,6 +70,12 @@ defmodule MishkaAutomationWeb.HubClientEndTest do
         view |> element("[data-testid=hub-client-head-connect_again]") |> render_click()
         assert has_element?(view, "#hub-key-window input[value='#{old.name}']")
 
+        assert has_element?(
+                 view,
+                 "#hub-key-window",
+                 "It starts on the old key's MCP. You may pick another one."
+               )
+
         view |> element("#hub-key-window form") |> render_submit()
 
         assert "mhub_" <> _rest =
