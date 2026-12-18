@@ -975,12 +975,12 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  # A group has one Otherwise line (kind `always`) on each outcome: a run takes it when no
-  # condition line beside it holds, so a second could never be told apart.
-  defp otherwise_error(%{kind: "always"} = pipe, n, pipes, by_key) do
+  # A group has one Otherwise line (kind `always`, no condition) on each outcome: a run takes it
+  # when no condition line beside it holds, so a second could never be told apart.
+  defp otherwise_error(pipe, n, pipes, by_key) do
     earlier = Enum.take(pipes, n - 1)
 
-    case Enum.any?(earlier, &(path?(&1, pipe) and &1.kind == "always")) do
+    case otherwise?(pipe) and Enum.any?(earlier, &(path?(&1, pipe) and otherwise?(&1))) do
       true ->
         message =
           gettext("{$group} already has an Otherwise line. Give this one a condition.",
@@ -994,16 +994,14 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  defp otherwise_error(_pipe, _n, _pipes, _by_key), do: nil
-
   # At most `groups.max_paths` condition lines out of a group on one outcome, when a developer set
   # a limit (`MishkaAutomation.Settings.Defaults.max_paths/0`); none by default.
   defp paths_error(_pipe, _n, _pipes, nil), do: nil
 
-  defp paths_error(%{kind: "condition"} = pipe, n, pipes, max) do
-    count = pipes |> Enum.take(n) |> Enum.count(&(path?(&1, pipe) and &1.kind == "condition"))
+  defp paths_error(pipe, n, pipes, max) do
+    count = pipes |> Enum.take(n) |> Enum.count(&(path?(&1, pipe) and condition_path?(&1)))
 
-    if count > max,
+    if condition_path?(pipe) and count > max,
       do:
         error(
           :pipes,
@@ -1013,9 +1011,18 @@ defmodule MishkaAutomation.Workflow.Draft do
         )
   end
 
-  defp paths_error(_pipe, _n, _pipes, _max), do: nil
+  # A pipe that names no kind but holds a condition is a condition line, as the builder reads it.
+  defp otherwise?(pipe), do: pipe.kind in [nil, "always"] and not conditional?(pipe)
 
-  defp path?(other, pipe), do: other.from == pipe.from and other.on == pipe.on
+  defp condition_path?(pipe),
+    do: pipe.kind == "condition" or (pipe.kind in [nil, "always"] and conditional?(pipe))
+
+  # Two lines are paths of one group when they leave it on one outcome and neither goes back
+  # round: a loop is not a path, whatever its kind says.
+  defp path?(other, pipe),
+    do: other.from == pipe.from and other.on == pipe.on and not loop?(other) and not loop?(pipe)
+
+  defp loop?(pipe), do: is_integer(pipe.max_visits) or is_binary(pipe.script)
 
   defp child_error(pipe, n, by_key) do
     if child?(by_key[pipe.from]) or child?(by_key[pipe.to]) do

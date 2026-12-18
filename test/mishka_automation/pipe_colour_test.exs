@@ -324,6 +324,30 @@ defmodule MishkaAutomation.PipeColourTest do
                &(&1 =~ "Start already has an Otherwise line. Give this one a condition.")
              )
 
+      looped = %{
+        @two
+        | "pipes" => [
+            %{"from" => "start", "to" => "start", "max_visits" => 3, "label" => "Again"},
+            %{"from" => "start", "to" => "left"}
+          ]
+      }
+
+      refute Enum.any?(problems(looped), &(&1 =~ "already has an Otherwise line"))
+
+      unnamed = %{
+        @two
+        | "pipes" => [
+            %{
+              "from" => "start",
+              "to" => "left",
+              "condition" => %{"value" => "input.a", "is" => "eq", "compared_with" => "1"}
+            },
+            %{"from" => "start", "to" => "right"}
+          ]
+      }
+
+      refute Enum.any?(problems(unnamed), &(&1 =~ "already has an Otherwise line"))
+
       many =
         for to <- ~w(left right third),
             do: %{
