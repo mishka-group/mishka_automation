@@ -33,6 +33,4 @@ mix run -e 'MishkaCms.Repo.query!("DELETE FROM mishka_automation_hub_clients WHE
 
 ## Not done
 
-- The three cross-site failures `Wait :document_cards` (`document_id`), `HubRule :keep` and a
-  `HubMcp` row read in "a site reads its own rows…" were already there at `fc362edd`.
 - G2 (GitHub secret scanning) is the owner's step; `TODO.md`.
