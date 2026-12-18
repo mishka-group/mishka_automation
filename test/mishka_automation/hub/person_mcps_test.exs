@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.PersonMcpsTest do
+  @moduledoc """
+  One rule, three shapes (owner item 5): whether a person may use an MCP is asked for one pair
+  (`Hub.Auth.refusal/2`, and `refusal/3` with their lists known), as the people of one MCP
+  (`who_may_use/4`), and as the MCPs of one person (`mcps_for/3`, and `groups_for/2` for the
+  built-in ones). For every kind of person, every access of an MCP, on a list or not, paused or
+  not, and the site's users let in or not, the three give the same answer.
+  """
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+  import MishkaAutomation.Test.Hub
+
+  require Ash.Query
+
+  alias MishkaAutomation.Hooks.HubMadeGroups
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group}
+  alias MishkaAutomation.HubMcp
+  alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
+  alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+
+  @area "admin:dashboard:automation:project"
+  @keys "admin:dashboard:automation:hub:keys"
+  @manage "admin:dashboard:automation:hub:manage"
+  @picked ["hub_test:project:read", "hub_test.my_projects"]
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = plug_in("hub:tools", HubTools)
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    other = create_site!()
+    admin = create_user_with_permissions!([@manage, @keys, @area], site_id: site.id)
+
+    people = %{
+      master: create_user_with_permissions!(["*"], []),
+      admin: admin,
+      staff: create_user_with_permissions!([@area], site_id: site.id),
+      member: create_user_with_permissions!([], site_id: site.id),
+      listed_member: create_user_with_permissions!([], site_id: site.id),
+      other_staff: create_user_with_permissions!([@area], site_id: other.id)
+    }
+
+    mcps =
+      for access <- [:staff, :people, :everyone, :open], paused? <- [false, true] do
+        key = "#{access}#{if paused?, do: "-paused", else: ""}"
+        mcp = mcp!(admin, site.id, key, access)
+
+        if access == :people do
+          for who <- [:staff, :listed_member], do: hub_mcp_person!(mcp, people[who], actor: admin)
+        end
+
+        if paused?,
+          do: mcp |> Ash.Changeset.for_update(:pause, %{}, actor: admin) |> Ash.update!(),
+          else: mcp
+      end
+
+    %{people: Map.new(people, fn {who, user} -> {who, loaded(user)} end), mcps: mcps}
+  end
+
+  defp mcp!(admin, site_id, key, :open),
+    do:
+      [key: key, tools: @picked, actor: admin, tenant: site_id]
+      |> hub_mcp!()
+      |> Ash.Seed.update!(%{access: :open})
+
+  defp mcp!(admin, site_id, key, access),
+    do: hub_mcp!(key: key, tools: @picked, access: access, actor: admin, tenant: site_id)
+
+  defp loaded(user), do: Ash.load!(user, [permissions: [:name]], authorize?: false)
+
+  defp group(%HubMcp{} = mcp) do
+    {:ok, group} = mcp |> HubMadeGroups.group() |> Group.builder()
+    group
+  end
+
+  defp may?(user, site_id, group) do
+    {:ok, caller} = Caller.builder(%{user: user, site_id: site_id, group: group.key})
+    Caller.on_own_site?(caller) and is_nil(Auth.refusal(caller, group))
+  end
+
+  defp among_people?(user, site_id, group),
+    do:
+      User
+      |> Ash.Query.filter(id == ^user.id)
+      |> Auth.who_may_use(group, site_id, true)
+      |> Ash.exists?(authorize?: false)
+
+  defp among_mcps?(user, site_id, mcp),
+    do:
+      HubMcp
+      |> Ash.Query.filter(id == ^mcp.id)
+      |> Auth.mcps_for(user, site_id)
+      |> Ash.exists?(authorize?: false, tenant: site_id)
+
+  defp listed(user, site_id),
+    do:
+      MishkaAutomation.HubMcpPerson
+      |> Ash.Query.filter(user_id == ^user.id)
+      |> Ash.read!(authorize?: false, tenant: site_id)
+      |> MapSet.new(& &1.mcp_id)
+
+  for site_users? <- [false, true] do
+    @site_users site_users?
+    test "the three shapes agree on every person and every made MCP, site users let in: #{site_users?}",
+         ctx do
+      :ok =
+        if @site_users,
+          do: open_to_site_users!(ctx.site.id),
+          else: close_to_site_users!(ctx.site.id)
+
+      for {who, user} <- ctx.people, mcp <- ctx.mcps do
+        group = group(mcp)
+        may? = may?(user, ctx.site.id, group)
+        {:ok, caller} = Caller.builder(%{user: user, site_id: ctx.site.id, group: group.key})
+
+        assert among_mcps?(user, ctx.site.id, mcp) == may?, "mcps_for: #{who} on #{mcp.key}"
+
+        assert among_people?(user, ctx.site.id, group) == may?,
+               "who_may_use: #{who} on #{mcp.key}"
+
+        assert is_nil(Auth.refusal(caller, group, listed(user, ctx.site.id))) ==
+                 is_nil(Auth.refusal(caller, group)),
+               "refusal/3: #{who} on #{mcp.key}"
+      end
+
+      for {who, user} <- ctx.people, group <- Catalog.groups() do
+        built_in = Enum.map(Auth.groups_for(user, ctx.site.id), & &1.key)
+
+        assert group.key in built_in == may?(user, ctx.site.id, group),
+               "groups_for: #{who} on #{group.key}"
+      end
+    end
+  end
+
+  test "a person on no list, a listed one and a master get the MCPs the door lets them use",
+       ctx do
+    keys = fn who ->
+      HubMcp
+      |> Auth.mcps_for(ctx.people[who], ctx.site.id)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+      |> Enum.map(& &1.key)
+      |> Enum.sort()
+    end
+
+    assert keys.(:master) ==
+             ~w(everyone everyone-paused people people-paused staff staff-paused)
+
+    assert keys.(:staff) == ~w(everyone everyone-paused people people-paused staff staff-paused)
+    assert keys.(:admin) == ~w(everyone everyone-paused staff staff-paused)
+    assert keys.(:member) == []
+    assert keys.(:other_staff) == []
+  end
+end

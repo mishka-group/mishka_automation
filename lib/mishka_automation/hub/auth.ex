@@ -130,22 +130,32 @@ defmodule MishkaAutomation.Hub.Auth do
   (`MishkaAutomation.Resources.Validations.HubGroup`).
   """
   @spec refusal(Caller.t(), Group.t()) :: nil | :open | :not_staff | :not_listed | :site_users_off
-  def refusal(%Caller{}, %Group{access: :open}), do: :open
-  def refusal(%Caller{open: true}, %Group{}), do: :open
-  def refusal(%Caller{} = caller, %Group{access: :staff}), do: staff_only(caller)
-  def refusal(%Caller{user: %{site_id: nil}}, %Group{access: :people}), do: nil
+  def refusal(%Caller{} = caller, %Group{} = group), do: refusal(caller, group, :read)
 
-  def refusal(%Caller{} = caller, %Group{access: :people} = group) do
-    case listed?(caller, group) do
+  @doc """
+  `refusal/2` with the MCPs the caller's person is on already known: `listed` is a `MapSet` of
+  `MishkaAutomation.HubMcp` ids (one read of their `MishkaAutomation.HubMcpPerson` rows for a whole
+  list of MCPs), or `:read` to read the one row `refusal/2` reads. The person page asks it for each
+  MCP of its list (`MishkaAutomation.Hub.Numbers.person_on/3`).
+  """
+  @spec refusal(Caller.t(), Group.t(), MapSet.t() | :read) ::
+          nil | :open | :not_staff | :not_listed | :site_users_off
+  def refusal(%Caller{}, %Group{access: :open}, _listed), do: :open
+  def refusal(%Caller{open: true}, %Group{}, _listed), do: :open
+  def refusal(%Caller{} = caller, %Group{access: :staff}, _listed), do: staff_only(caller)
+  def refusal(%Caller{user: %{site_id: nil}}, %Group{access: :people}, _listed), do: nil
+
+  def refusal(%Caller{} = caller, %Group{access: :people} = group, listed) do
+    case listed?(caller, group, listed) do
       true -> site_user_refusal(caller, group)
       false -> :not_listed
     end
   end
 
-  def refusal(%Caller{} = caller, %Group{open_to: :site_user} = group),
+  def refusal(%Caller{} = caller, %Group{open_to: :site_user} = group, _listed),
     do: site_user_refusal(caller, group)
 
-  def refusal(%Caller{} = caller, %Group{}), do: staff_only(caller)
+  def refusal(%Caller{} = caller, %Group{}, _listed), do: staff_only(caller)
 
   defp staff_only(caller) do
     case Caller.staff?(caller) do
@@ -196,6 +206,47 @@ defmodule MishkaAutomation.Hub.Auth do
   def who_may_use(query, %Group{}, site_id, masters?),
     do: Ash.Query.filter(query, (^masters? and is_nil(site_id)) or ^staff_of(site_id))
 
+  @doc """
+  The MCPs of `query` (`MishkaAutomation.HubMcp`, read on `site_id`) that `user` may use, as
+  `refusal/2` answers for each: the inverse of `who_may_use/4`, in the query's own filter, so a
+  person's list of MCPs is one read. A master may use every one but those open to anyone; staff
+  of the site those of staff, of everyone and of `people` that list them; a user of the site
+  those of everyone and of `people` that list them when the site lets its users in, else none;
+  anyone of another site none. Paused ones are not left out: a list says they are paused. The
+  person page's "MCPs they may use" reads it (`MishkaAutomation.HubMcp :for_person`).
+  """
+  @spec mcps_for(Ash.Query.t(), map(), String.t()) :: Ash.Query.t()
+  def mcps_for(query, %{site_id: nil}, _site_id),
+    do: Ash.Query.filter(query, access != :open)
+
+  def mcps_for(query, %{id: user_id, site_id: site_id} = user, site_id) do
+    listed = expr(access == :people and exists(people, user_id == ^user_id))
+
+    case {Caller.staff_of?(user, site_id), Settings.site_users?(site_id)} do
+      {true, _site_users?} -> Ash.Query.filter(query, access in [:staff, :everyone] or ^listed)
+      {false, true} -> Ash.Query.filter(query, access == :everyone or ^listed)
+      {false, false} -> Ash.Query.filter(query, false)
+    end
+  end
+
+  def mcps_for(query, _user, _site_id), do: Ash.Query.filter(query, false)
+
+  @doc """
+  The built-in MCPs (the groups in code, `MishkaAutomation.Hub.Catalog.groups/1`) that `user` may
+  use on `site_id`, as `refusal/2` answers for each, those the site turned off left out
+  (`MishkaAutomation.Hub.Settings.group_off?/2`). No query: they come from permissions and the
+  site's switches, never from a list.
+  """
+  @spec groups_for(map(), String.t()) :: [Group.t()]
+  def groups_for(%{} = user, site_id) when is_binary(site_id) do
+    for %Group{mcp_id: nil, key: key} = group <- Catalog.groups(),
+        not Settings.group_off?(key, site_id),
+        {:ok, caller} <- [Caller.builder(%{user: user, site_id: site_id, group: key})],
+        Caller.on_own_site?(caller),
+        is_nil(refusal(caller, group, MapSet.new())),
+        do: group
+  end
+
   defp staff_of(site_id) do
     expr(
       site_id == ^site_id and
@@ -210,15 +261,19 @@ defmodule MishkaAutomation.Hub.Auth do
     end
   end
 
-  # One read: the caller's person on the made MCP's list (`MishkaAutomation.HubMcpPerson`).
-  defp listed?(%Caller{user: %{id: user_id}, site_id: site_id}, %Group{mcp_id: mcp_id})
+  # One read: the caller's person on the made MCP's list (`MishkaAutomation.HubMcpPerson`), or
+  # none when the MCPs they are on are known.
+  defp listed?(_caller, %Group{mcp_id: mcp_id}, %MapSet{} = listed) when is_binary(mcp_id),
+    do: MapSet.member?(listed, mcp_id)
+
+  defp listed?(%Caller{user: %{id: user_id}, site_id: site_id}, %Group{mcp_id: mcp_id}, :read)
        when is_binary(mcp_id) do
     HubMcpPerson
     |> Ash.Query.filter(mcp_id == ^mcp_id and user_id == ^user_id)
     |> Ash.exists?(authorize?: false, tenant: site_id)
   end
 
-  defp listed?(_caller, _group), do: false
+  defp listed?(_caller, _group, _listed), do: false
 
   @doc "How many failed sign-ins an address may have in a minute before it waits."
   @spec failures() :: pos_integer()
