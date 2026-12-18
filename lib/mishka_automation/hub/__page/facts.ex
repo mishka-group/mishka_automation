@@ -559,7 +559,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   made (#188), each with its count of tools. A group in code counts the tools the site offers that
   it holds (`MishkaAutomation.Hub.Catalog.site_tools/1`), as the hub page's card and its own page
   count them for `viewer` (`MishkaAutomation.Hub.Catalog.site_tools/2`: a site user never counts a
-  master's tool); a made MCP its picks, as its row does. Two reads, the site's MCPs and its
+  master's tool); a made MCP the tools it holds, its picks and its whole sections
+  (`MishkaAutomation.Hub.Catalog.made_names/2`), as its row does. Two reads, the site's MCPs and its
   outside servers, and the site's tool settings; none with no site.
   """
   @spec group_options(String.t() | nil, map() | nil) :: [keyword()]
@@ -573,7 +574,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     {label, summary, count} =
       case Group.made?(group) do
         true ->
-          {group.label, group.summary, length(group.tools)}
+          {group.label, group.summary, length(Catalog.made_names(group, tools))}
 
         false ->
           {words(group.label), group.summary && words(group.summary),

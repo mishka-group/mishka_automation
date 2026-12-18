@@ -136,6 +136,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         offered =
           mcp.site_id |> Catalog.library() |> Catalog.seen_by(user) |> Map.new(&{&1.name, &1})
 
+        {group, names} = held(mcp, user)
+
         {:ok,
          view(
            %{
@@ -144,7 +146,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
              name: mcp.name,
              summary: mcp.summary,
              built_in?: false,
-             group: mcp |> Catalog.made_group() |> listed_as(mcp.tools, mcp.site_id),
+             group: listed_as(group, names, mcp.site_id),
              record: mcp,
              site_id: mcp.site_id,
              access: mcp.access,
@@ -153,7 +155,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
              closed?: closed?(mcp),
              off?: false,
              starts_keys?: false,
-             tools: picks(mcp, offered),
+             tools: picks(%{mcp | tools: names}, offered),
              listed: mcp.listed
            },
            user
@@ -169,8 +171,44 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   # measured, no query; an outside server's are not read for it.
   defp listed_as(nil, _picks, _site_id), do: nil
 
-  defp listed_as(group, picks, site_id),
-    do: Full.as_listed(group, Enum.filter(Catalog.tools(), &(&1.name in picks)), site_id)
+  defp listed_as(group, picks, site_id) do
+    picks = MapSet.new(picks)
+    Full.as_listed(group, Enum.filter(Catalog.tools(), &MapSet.member?(picks, &1.name)), site_id)
+  end
+
+  @doc """
+  Answers `{group, names}` for a made MCP: its catalogue group, and every tool name its row, its
+  page and the key form count for `viewer` (`MishkaAutomation.Hub.Catalog.made_names/2`), so all
+  three agree with what an agent on it is offered. The catalogue in memory, no query.
+  """
+  @spec held(HubMcp.t(), map() | nil) :: {Group.t() | nil, [String.t()]}
+  def held(%HubMcp{} = mcp, viewer) do
+    case Catalog.made_group(mcp) do
+      nil ->
+        {nil, mcp.tools}
+
+      group ->
+        tools = Catalog.tools() |> Catalog.on_site(mcp.site_id) |> Catalog.seen_by(viewer)
+        {group, Catalog.made_names(group, tools)}
+    end
+  end
+
+  @doc """
+  What the "Made here" row of `mcp` says for `viewer`: how many tools it holds (`held/2`) and how
+  they are sent (`:search` or `:full`, `MishkaAutomation.Hub.Protocol.Full.as_listed/3`). No query.
+  """
+  @spec reach(HubMcp.t(), map() | nil) :: %{tools: non_neg_integer(), mode: :search | :full}
+  def reach(%HubMcp{} = mcp, viewer) do
+    {group, names} = held(mcp, viewer)
+
+    mode =
+      case listed_as(group, names, mcp.site_id) do
+        %Group{mode: mode} -> mode
+        nil -> HubMcp.mode(names)
+      end
+
+    %{tools: length(names), mode: mode}
+  end
 
   @doc """
   Whether `mcp` is open to anyone on a site a master closed to MCPs without sign-in: its address

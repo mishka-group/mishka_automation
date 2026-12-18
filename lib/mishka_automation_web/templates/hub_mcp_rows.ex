@@ -6,7 +6,9 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   @moduledoc """
   The rows of the hub page's "Made here" (#188, design board Hub), the template of
   `MishkaAutomation.HubMcp`'s `:hub_mcps` table: one row an MCP a site made, by name. Each row has
-  its name and what it is for, its address with Copy, its count of tools, who may use it (a chip:
+  its name and what it is for, its address with Copy, its count of tools and how they are sent
+  (Search or Full list, `MishkaAutomation.Hub.Page.McpPage.reach/2`, its picks and its whole
+  sections, from the catalogue in memory), who may use it (a chip:
   Staff, N people, Everyone), its live keys and sign-ins, its calls today and whether it is on or
   paused, or closed by a master (an MCP open to anyone on a site a master closed to MCPs without
   sign-in: no Pause or Resume until a master opens it again); for a master on All sites also its
@@ -19,7 +21,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   ## Test ids
 
   `hub-mcp-row` (with `data-key` and `data-state`: `on`, `paused` or `closed`), `hub-mcp-name`, `hub-mcp-address`,
-  `hub-mcp-copy`, `hub-mcp-tools`, `hub-mcp-access`, `hub-mcp-keys`, `hub-mcp-calls`,
+  `hub-mcp-copy`, `hub-mcp-tools` (`data-count`, `data-mode`) with `hub-mcp-mode`, `hub-mcp-access`, `hub-mcp-keys`, `hub-mcp-calls`,
   `hub-mcp-state`, `hub-mcp-open`, `hub-mcp-pause`, `hub-mcp-resume`, `hub-mcp-remove`,
   `hub-mcp-restore`, `hub-mcp-permanent-destroy`, `hub-mcp-segment-archived`, `hub-mcp-site`,
   `hub-mcp-skeleton`, `hub-mcp-empty`.
@@ -249,6 +251,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       |> assign(:archived?, not is_nil(mcp.archived_at))
       |> assign(:closed?, McpPage.closed?(mcp))
       |> assign(:numbers, numbers)
+      |> assign(:reach, McpPage.reach(mcp, assigns.state.current_user))
       |> assign(:path, "/mcp/" <> mcp.key)
       |> assign(:page, Routes.hub_mcp_path(mcp.key, site: mcp.site_id))
       |> assign(:access, McpWindow.access_text(mcp.access, listed(mcp), McpPage.closed?(mcp)))
@@ -309,8 +312,16 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           "text-right text-[14px] font-semibold text-[#17161a] max-[980px]:text-left"
         ]}
         data-testid="hub-mcp-tools"
+        data-count={@reach.tools}
+        data-mode={@reach.mode}
       >
-        {length(@record.tools)}
+        {@reach.tools}
+        <span
+          class="block text-[10.5px] font-bold text-[#6f6d68]"
+          data-testid="hub-mcp-mode"
+        >
+          {MishkaAutomationWeb.Hub.Sections.mode_text(@reach.mode)}
+        </span>
       </span>
       <span>
         <span

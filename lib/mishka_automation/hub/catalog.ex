@@ -261,6 +261,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   def held(tools, %Group{} = group), do: Enum.filter(tools, &Group.holds?(group, &1))
 
   @doc """
+  The names an MCP an admin made (`group`, `MishkaAutomation.Hub.Group.made?/1`) holds among
+  `tools`: its hand-picked names that no exclude names, a name no extension offers now kept
+  (its page says it is gone), and for one of sections every tool of `tools` it holds by them
+  (`held/2`), in that order. The count its row, its page and the key form show. No query.
+  """
+  @spec made_names(Group.t(), [Tool.t()]) :: [String.t()]
+  def made_names(%Group{} = group, tools) do
+    picked = Enum.reject(group.tools, &Group.excluded?(group, &1))
+    Enum.uniq(picked ++ for(tool <- held(tools, group), do: tool.name))
+  end
+
+  @doc """
   How many tools `tools` holds and how many sources they come from (their `source`, one per
   installed application and one per outside server): the numbers the hub page and the Library
   both show, so the two always agree. No query.

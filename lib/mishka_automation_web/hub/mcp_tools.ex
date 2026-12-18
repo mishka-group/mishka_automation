@@ -382,19 +382,12 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp listing(%{group: %{mode: mode}}), do: mode
   defp listing(%{tools: tools}), do: MishkaAutomation.HubMcp.mode(tools)
 
-  # A built-in MCP says how it really lists (its group's mode, `:search` once over the budget,
-  # `MishkaAutomation.Hub.Protocol.Full.as_listed/3`), a made one by its count.
+  # How it really lists (its group's mode after its own choice and the budget,
+  # `MishkaAutomation.Hub.Protocol.Full.as_listed/3`).
   defp mode_words(view) do
     case listing(view) do
-      :full ->
-        gettext("Up to {$most} tools: an agent sees them all at once.",
-          most: MishkaAutomation.HubMcp.listed_at_once()
-        )
-
-      :search ->
-        gettext("Past {$most} tools: an agent finds them by words.",
-          most: MishkaAutomation.HubMcp.listed_at_once()
-        )
+      :full -> gettext("An agent sees them all at once.")
+      :search -> gettext("An agent finds them by words.")
     end
   end
 

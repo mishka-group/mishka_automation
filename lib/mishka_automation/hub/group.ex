@@ -132,13 +132,15 @@ defmodule MishkaAutomation.Hub.Group do
   else as its `holds` says (see the moduledoc). No query.
   """
   @spec holds?(t(), MishkaAutomation.Hub.Tool.t()) :: boolean()
-  def holds?(%__MODULE__{excludes: [_ | _] = excludes} = group, %{name: name} = tool)
-      when is_binary(name),
-      do:
-        not Enum.any?(excludes, &MishkaAutomation.Hub.Rule.names?(&1, name)) and
-          held?(group, tool)
+  def holds?(%__MODULE__{excludes: [_ | _]} = group, %{name: name} = tool) when is_binary(name),
+    do: not excluded?(group, name) and held?(group, tool)
 
   def holds?(group, tool), do: held?(group, tool)
+
+  @doc "Whether one of `group`'s `excludes` (a name or a pattern) names the tool `name`. No query."
+  @spec excluded?(t(), String.t()) :: boolean()
+  def excluded?(%__MODULE__{excludes: excludes}, name) when is_binary(name),
+    do: Enum.any?(excludes, &MishkaAutomation.Hub.Rule.names?(&1, name))
 
   defp held?(%__MODULE__{holds: :picked, tools: tools}, %{name: name}), do: name in tools
   defp held?(%__MODULE__{holds: :picked}, _tool), do: false

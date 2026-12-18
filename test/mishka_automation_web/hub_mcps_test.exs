@@ -490,7 +490,13 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       save(view, %{"name" => "Shop", "key" => "Shop Helper!", "access" => "staff"})
       assert has_element?(view, "#hub-mcp-window", "Small letters, digits, _ and -")
-      assert has_element?(view, "#hub-mcp-window", "Pick at least one tool.")
+
+      assert has_element?(
+               view,
+               "#hub-mcp-window",
+               "Pick at least one tool, a whole extension or a group."
+             )
+
       assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
     end
 
