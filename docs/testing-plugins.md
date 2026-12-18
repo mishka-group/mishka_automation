@@ -558,6 +558,18 @@ changes any of them while the test runs. Each request it reads is sent to the te
 what the server got. `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
 One server. The hub's own tests use it: `test/mishka_automation/hub/servers_test.exs`.
 
+`oauth: true` also makes the port the server's authorization server, so a person's OAuth sign-in
+(`MishkaAutomation.Hub.Servers.OAuthSignIn`) runs end to end: its metadata, the client's own
+registration, an `/authorize` that approves at once and a `/token` that checks the PKCE verifier.
+`OutsideServer.approve!/1` opens the address `OAuthSignIn.start/3` gave, as the person's browser
+would, and answers what goes back to `OAuthSignIn.finish/2`:
+
+```elixir
+outside = OutsideServer.start!(oauth: true, tools: [OutsideServer.tool("list_orders", read: true)])
+{:ok, url} = OAuthSignIn.start(server, person, "http://localhost/back")
+{:ok, _server} = url |> OutsideServer.approve!() |> OAuthSignIn.finish(person)
+```
+
 ## Rules the kit keeps
 
 - No sleeps, retries or longer timeouts: a test waits on a message, a telemetry event

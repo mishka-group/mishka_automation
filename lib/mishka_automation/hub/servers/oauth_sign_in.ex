@@ -191,7 +191,10 @@ defmodule MishkaAutomation.Hub.Servers.OAuthSignIn do
          %{} = map <- opened(sign_in.sealed_pending),
          {:ok, _taken} <-
            sign_in
-           |> Ash.Changeset.for_update(:take_pending, %{}, authorize?: false)
+           |> Ash.Changeset.for_update(:take_pending, %{},
+             authorize?: false,
+             tenant: sign_in.site_id
+           )
            |> Ash.update() do
       {:ok, Pending.from_map(map)}
     else

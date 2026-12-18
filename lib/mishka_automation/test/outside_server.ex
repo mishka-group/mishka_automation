@@ -41,7 +41,27 @@ defmodule MishkaAutomation.Test.OutsideServer do
     * `bearer`: the token every request must carry as `Authorization: Bearer <token>`; without it
       the server answers 401 with a `WWW-Authenticate` challenge;
     * `status`: an HTTP status every request answers with, to stand for a server that fails
-      (`set!/3` changes it while the test runs).
+      (`set!/3` changes it while the test runs);
+    * `oauth`: `true` to stand for a server whose people sign in with OAuth (the hub's `oauth`
+      sign-in, `MishkaAutomation.Hub.Servers.OAuthSignIn`), see below.
+
+  ## A stand-in authorization server
+
+  With `oauth: true` the same port is also the server's authorization server, as the MCP
+  authorization spec reads it (revision `2026-07-28`): its protected resource metadata (RFC 9728)
+  names it, its own metadata (RFC 8414) lists `/authorize`, `/token` and `/register`, a client
+  registers itself (RFC 7591), and `/authorize` approves at once, as a person who said yes would,
+  sending the browser back with a one-use code. `/token` gives the code's tokens only for the
+  verifier of its PKCE `S256` challenge and the same `redirect_uri`, and a refresh token gives new
+  ones. Every MCP request then needs the access token it gave (`bearer` holds it from the start),
+  and one without answers 401 with a challenge that names the metadata.
+
+      outside = OutsideServer.start!(oauth: true, tools: [OutsideServer.tool("list_issues")])
+      {:ok, url} = OAuthSignIn.start(server, person, "http://localhost/back")
+      {:ok, _server} = url |> OutsideServer.approve!() |> OAuthSignIn.finish(person)
+
+  Each OAuth request is told to the test too, with its address as the method (`"oauth/token"`)
+  and its form or query as `params`.
   """
 
   @typedoc "A running stand-in."
@@ -52,11 +72,17 @@ defmodule MishkaAutomation.Test.OutsideServer do
   def start!(opts \\ []) do
     owner = self()
 
+    oauth? = Keyword.get(opts, :oauth, false)
+
     initial = %{
       tools: Keyword.get(opts, :tools, []),
       answer: Keyword.get(opts, :answer, fn _name, _args, _headers -> {:ok, "done"} end),
-      bearer: Keyword.get(opts, :bearer),
-      status: Keyword.get(opts, :status)
+      bearer: Keyword.get_lazy(opts, :bearer, fn -> first_bearer(oauth?) end),
+      status: Keyword.get(opts, :status),
+      oauth?: oauth?,
+      clients: MapSet.new(),
+      codes: %{},
+      refresh: nil
     }
 
     state =
@@ -97,6 +123,18 @@ defmodule MishkaAutomation.Test.OutsideServer do
     }
   end
 
+  @doc """
+  Opens `url`, an address of the stand-in's `/authorize` (`OAuthSignIn.start/3`'s), as a person's
+  browser would, and answers the query it sends them back with (`code` and `state`, or `error`),
+  to hand to `OAuthSignIn.finish/2`. The stand-in approves at once.
+  """
+  @spec approve!(String.t()) :: map()
+  def approve!(url) do
+    {:ok, response} = Req.get(url, redirect: false, retry: false)
+    [back] = Req.Response.get_header(response, "location")
+    back |> URI.parse() |> Map.get(:query) |> URI.decode_query()
+  end
+
   @doc "Changes one option of a running stand-in (`:tools`, `:answer`, `:bearer` or `:status`)."
   @spec set!(t(), atom(), term()) :: :ok
   def set!(%{state: state}, key, value) when key in [:tools, :answer, :bearer, :status],
@@ -123,10 +161,10 @@ defmodule MishkaAutomation.Test.OutsideServer do
   end
 
   defp requests(socket, state, owner, port) do
-    with {:ok, headers} <- head(socket),
+    with {:ok, method, path, headers} <- head(socket),
          {:ok, body} <- body(socket, headers) do
-      settings = Agent.get(state, & &1)
-      reply = answer(settings, headers, body, owner, port)
+      request = %{method: method, path: path, headers: headers, body: body, port: port}
+      reply = answer(Agent.get(state, & &1), request, state, owner)
       write(socket, reply)
       requests(socket, state, owner, port)
     else
@@ -138,8 +176,11 @@ defmodule MishkaAutomation.Test.OutsideServer do
     :ok = :inet.setopts(socket, packet: :http_bin)
 
     case :gen_tcp.recv(socket, 0) do
-      {:ok, {:http_request, _method, _path, _version}} -> headers(socket, %{})
-      _other -> :closed
+      {:ok, {:http_request, method, {:abs_path, path}, _version}} ->
+        with {:ok, headers} <- headers(socket, %{}), do: {:ok, to_string(method), path, headers}
+
+      _other ->
+        :closed
     end
   end
 
@@ -166,18 +207,162 @@ defmodule MishkaAutomation.Test.OutsideServer do
     end
   end
 
-  defp answer(%{status: status}, _headers, _body, _owner, _port) when is_integer(status),
+  defp answer(%{status: status}, _request, _state, _owner) when is_integer(status),
     do: {status, [], ~s({"error":"stand-in failure"})}
 
-  defp answer(settings, headers, body, owner, port) do
-    message = Jason.decode!(body)
-    send(owner, {:outside_server, port, seen(message, headers)})
+  defp answer(
+         %{oauth?: true} = settings,
+         %{path: "/.well-known/" <> _rest} = request,
+         _state,
+         owner
+       ),
+       do: settings |> metadata(request) |> told(request, %{}, owner)
 
-    case signed_in?(settings.bearer, headers) do
-      true -> rpc(message, settings, headers)
-      false -> {401, [{"www-authenticate", ~s(Bearer realm="stand-in")}], ""}
+  defp answer(%{oauth?: true}, %{path: "/register"} = request, state, owner) do
+    client_id = secret("client")
+    asked = JSON.decode!(request.body)
+    Agent.update(state, &%{&1 | clients: MapSet.put(&1.clients, client_id)})
+
+    registered =
+      JSON.encode!(%{
+        "client_id" => client_id,
+        "redirect_uris" => asked["redirect_uris"],
+        "token_endpoint_auth_method" => "none",
+        "grant_types" => ["authorization_code", "refresh_token"],
+        "response_types" => ["code"]
+      })
+
+    told({201, [{"content-type", "application/json"}], registered}, request, asked, owner)
+  end
+
+  defp answer(%{oauth?: true} = settings, %{path: "/authorize?" <> query} = request, state, owner) do
+    params = URI.decode_query(query)
+    code = secret("code")
+
+    reply =
+      case MapSet.member?(settings.clients, params["client_id"]) and
+             params["code_challenge_method"] == "S256" and params["response_type"] == "code" do
+        true ->
+          Agent.update(state, &%{&1 | codes: Map.put(&1.codes, code, params)})
+          back(params, %{"code" => code, "state" => params["state"]})
+
+        false ->
+          back(params, %{"error" => "invalid_request", "state" => params["state"]})
+      end
+
+    told(reply, request, params, owner)
+  end
+
+  defp answer(%{oauth?: true} = settings, %{path: "/token"} = request, state, owner) do
+    params = URI.decode_query(request.body)
+
+    settings
+    |> tokens(params, state)
+    |> told(request, params, owner)
+  end
+
+  defp answer(settings, request, _state, owner) do
+    message = JSON.decode!(request.body)
+    send(owner, {:outside_server, request.port, seen(message, request.headers)})
+
+    case signed_in?(settings.bearer, request.headers) do
+      true -> rpc(message, settings, request.headers)
+      false -> {401, [{"www-authenticate", challenge(settings, request)}], ""}
     end
   end
+
+  defp told(reply, request, params, owner) do
+    method = "oauth" <> (request.path |> String.split("?") |> hd())
+
+    send(
+      owner,
+      {:outside_server, request.port, %{method: method, headers: request.headers, params: params}}
+    )
+
+    reply
+  end
+
+  defp origin(%{port: port}), do: "http://localhost:#{port}"
+
+  defp metadata(_settings, %{path: "/.well-known/oauth-protected-resource" <> _rest} = request),
+    do:
+      json(%{
+        "resource" => origin(request) <> "/mcp",
+        "authorization_servers" => [origin(request)]
+      })
+
+  defp metadata(_settings, %{path: "/.well-known/oauth-authorization-server"} = request),
+    do:
+      json(%{
+        "issuer" => origin(request),
+        "authorization_endpoint" => origin(request) <> "/authorize",
+        "token_endpoint" => origin(request) <> "/token",
+        "registration_endpoint" => origin(request) <> "/register",
+        "code_challenge_methods_supported" => ["S256"],
+        "grant_types_supported" => ["authorization_code", "refresh_token"],
+        "response_types_supported" => ["code"],
+        "token_endpoint_auth_methods_supported" => ["none"]
+      })
+
+  defp metadata(_settings, _request), do: {404, [], ""}
+
+  defp back(params, query) do
+    location = params["redirect_uri"] <> "?" <> URI.encode_query(query)
+    {302, [{"location", location}], ""}
+  end
+
+  defp tokens(settings, %{"grant_type" => "authorization_code", "code" => code} = params, state) do
+    asked = Map.get(settings.codes, code)
+    Agent.update(state, &%{&1 | codes: Map.delete(&1.codes, code)})
+
+    case asked && pkce?(asked, params) && asked["redirect_uri"] == params["redirect_uri"] do
+      true -> issued(settings, state)
+      _wrong -> token_error("invalid_grant")
+    end
+  end
+
+  defp tokens(%{refresh: refresh} = settings, %{"grant_type" => "refresh_token"} = params, state)
+       when is_binary(refresh) do
+    case params["refresh_token"] == refresh do
+      true -> issued(%{settings | bearer: secret("access")}, state)
+      false -> token_error("invalid_grant")
+    end
+  end
+
+  defp tokens(_settings, _params, _state), do: token_error("unsupported_grant_type")
+
+  defp pkce?(asked, %{"code_verifier" => verifier}) when is_binary(verifier),
+    do:
+      Base.url_encode64(:crypto.hash(:sha256, verifier), padding: false) ==
+        asked["code_challenge"]
+
+  defp pkce?(_asked, _params), do: false
+
+  defp issued(settings, state) do
+    refresh = secret("refresh")
+    Agent.update(state, &%{&1 | bearer: settings.bearer, refresh: refresh})
+
+    json(%{
+      "access_token" => settings.bearer,
+      "token_type" => "Bearer",
+      "expires_in" => 3600,
+      "refresh_token" => refresh
+    })
+  end
+
+  defp token_error(code),
+    do: {400, [{"content-type", "application/json"}], JSON.encode!(%{"error" => code})}
+
+  defp challenge(%{oauth?: true}, request),
+    do: ~s(Bearer resource_metadata="#{origin(request)}/.well-known/oauth-protected-resource/mcp")
+
+  defp challenge(_settings, _request), do: ~s(Bearer realm="stand-in")
+
+  defp first_bearer(true), do: secret("access")
+  defp first_bearer(false), do: nil
+
+  defp secret(kind),
+    do: kind <> "-" <> Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
 
   defp seen(message, headers),
     do: %{method: message["method"], headers: headers, params: message["params"] || %{}}
@@ -225,7 +410,7 @@ defmodule MishkaAutomation.Test.OutsideServer do
   defp result(method, _params, _settings, _headers),
     do: {:error, -32_601, "Method not found: #{method}"}
 
-  defp json(message), do: {200, [{"content-type", "application/json"}], Jason.encode!(message)}
+  defp json(message), do: {200, [{"content-type", "application/json"}], JSON.encode!(message)}
 
   defp write(_socket, :hang) do
     receive do
@@ -244,7 +429,10 @@ defmodule MishkaAutomation.Test.OutsideServer do
   end
 
   defp reason(200), do: "OK"
+  defp reason(201), do: "Created"
   defp reason(202), do: "Accepted"
+  defp reason(302), do: "Found"
+  defp reason(400), do: "Bad Request"
   defp reason(401), do: "Unauthorized"
   defp reason(_status), do: "Error"
 end
