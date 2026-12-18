@@ -103,6 +103,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           off: non_neg_integer(),
           person: non_neg_integer(),
           reads: non_neg_integer(),
+          elsewhere: [%{key: String.t(), label: String.t(), tools: pos_integer()}],
           health: :healthy | :some_off | :failing | :off,
           numbers: MishkaAutomation.Hub.Numbers.server_numbers() | nil
         }
@@ -497,40 +498,77 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   permanent removal, a payment, #201), and `health` says how the server stands there (see the
   moduledoc; `numbered/2` adds the calls). On All sites (nil) `tools` counts the ones some active
   site offers and `off` the rest, as the card and a built-in MCP's page count them
-  (`MishkaAutomation.Hub.Catalog.offered_on/2`). No query.
+  (`MishkaAutomation.Hub.Catalog.offered_on/2`), but for those some active site's rules keep for a
+  person, which count in `person` there too: a tool no agent may run is not called turned off.
+
+  A server's tools may sit in more than one built-in MCP: its own, the one holding the most of
+  them, and others, such as an extension's tools of a person's own account in "My account".
+  `elsewhere` lists those others with how many of its counted tools each holds that its own does
+  not, so the row says "95 tools · 6 in My account" where its MCP's card counts 89. No query.
   """
   @spec servers([MishkaAutomation.Hub.Tool.t()], String.t() | nil) :: [server()]
   def servers(tools \\ Catalog.tools(), site_id \\ nil) do
     offered = tools |> Catalog.offered_on(site_id) |> MapSet.new(& &1.name)
     person? = person_kept(site_id)
+    built_in = Enum.filter(Catalog.groups(), &(&1.holds == :listed and not Group.made?(&1)))
 
     tools
     |> Enum.group_by(& &1.source)
     |> Enum.map(fn {source, held} ->
       app = Enum.find_value(held, & &1.app)
-      on? = Catalog.app_on?(app, site_id)
       {kept, held_back} = Enum.split_with(held, &MapSet.member?(offered, &1.name))
-      person = if on?, do: Enum.count(held_back, person?), else: 0
-      off = if on?, do: length(held_back) - person, else: 0
 
       %{
         app: app,
         key: source || :other,
         name: source || gettext("Other"),
         tools: length(kept),
-        off: off,
-        person: person,
         reads: Enum.count(kept, &(&1.risk == :read)),
-        health: (on? && ((off > 0 && :some_off) || :healthy)) || :off,
+        elsewhere: elsewhere(kept, built_in),
         numbers: nil
       }
+      |> Map.merge(standing(Catalog.app_on?(app, site_id), held_back, person?))
     end)
     |> Enum.sort_by(&{-&1.tools, &1.name})
   end
 
+  # How a server stands where its application is on or off: the tools it holds back turned off
+  # or kept for a person, and its health.
+  defp standing(false, _held_back, _person?), do: %{off: 0, person: 0, health: :off}
+
+  defp standing(true, held_back, person?) do
+    person = Enum.count(held_back, person?)
+    off = length(held_back) - person
+    %{off: off, person: person, health: (off > 0 && :some_off) || :healthy}
+  end
+
+  # The built-in MCPs other than a server's own that hold some of its `kept` tools, each with how
+  # many its own does not hold. Its own is the one holding the most of them.
+  defp elsewhere(kept, groups) do
+    holding =
+      groups
+      |> Enum.map(fn group -> {group, Enum.filter(kept, &Group.holds?(group, &1))} end)
+      |> Enum.reject(fn {_group, held} -> held == [] end)
+      |> Enum.sort_by(fn {group, held} -> {-length(held), group.key} end)
+
+    case holding do
+      [{own, _held} | others] ->
+        for {group, held} <- others,
+            count = Enum.count(held, &(not Group.holds?(own, &1))),
+            count > 0,
+            do: %{key: group.key, label: words(group.label), tools: count}
+
+      [] ->
+        []
+    end
+  end
+
   # Whether a tool the site does not offer is a person's there (`Catalog.person?/2`), from the
-  # rules in memory.
-  defp person_kept(nil), do: fn _tool -> false end
+  # rules in memory; on All sites, a person's on some active site.
+  defp person_kept(nil) do
+    sets = Enum.map(SiteState.get_active_sites(), &Rules.of(&1.id))
+    fn tool -> tool.risk == :person or Enum.any?(sets, &Catalog.person?(&1, tool)) end
+  end
 
   defp person_kept(site_id) do
     set = Rules.of(site_id)

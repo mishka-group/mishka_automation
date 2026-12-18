@@ -870,6 +870,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         tools={server.tools}
         held_back={server.off}
         persons={server.person}
+        elsewhere={server.elsewhere}
         numbers={server.numbers}
         health={server.health}
         health_text={ServerCells.inside_health_text(server)}

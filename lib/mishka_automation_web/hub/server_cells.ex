@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
 
   In each row `hub-server-name`, `hub-server-url`, `hub-server-see-tools` (an inside server),
   `hub-server-kind`, `hub-server-auth`,
-  `hub-server-tools`, `hub-server-bars` (with `data-calls`, the calls of the 24 hours, and its 24
+  `hub-server-tools`, `hub-server-elsewhere` (each MCP other than its own holding some of its
+  tools, with `data-mcp`), `hub-server-bars` (with `data-calls`, the calls of the 24 hours, and its 24
   `hub-server-bar`s, each with its `data-calls`), `hub-server-wait`, `hub-server-health` and
   `hub-server-retry`.
   """
@@ -109,6 +110,26 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
         count: count
       )
 
+  @doc """
+  How many of an inside server's tools a built-in MCP other than its own holds, in that MCP's
+  name ("6 in My account"), so a row and the MCP's card never read as two counts of one thing.
+  """
+  @spec elsewhere_text(%{label: String.t(), tools: pos_integer()}) :: String.t()
+  def elsewhere_text(%{label: label, tools: count}),
+    do: gettext("{$count :number} in {$mcp}", count: count, mcp: label)
+
+  @doc "A server row's count of tools as a sentence, with the MCPs other than its own: \"95 tools · 6 in My account\"."
+  @spec tools_title(non_neg_integer(), [map()]) :: String.t()
+  def tools_title(count, elsewhere) do
+    tools =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+        count: count
+      )
+
+    Enum.join([tools | Enum.map(elsewhere, &elsewhere_text/1)], " · ")
+  end
+
   @doc "How many of a server's tools a rule keeps for a person to run in the admin."
   @spec persons_text(pos_integer()) :: String.t()
   def persons_text(count),
@@ -188,6 +209,11 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     doc: "how many of its tools a rule keeps for a person to run in the admin"
   )
 
+  attr(:elsewhere, :list,
+    default: [],
+    doc: "the built-in MCPs other than its own that hold some of its tools, `%{label, tools}`"
+  )
+
   attr(:numbers, :map, default: nil, doc: "`MishkaAutomation.Hub.Numbers.server_numbers/0`")
   attr(:health, :atom, default: :healthy)
   attr(:health_text, :string, required: true)
@@ -265,12 +291,20 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
       <span class="text-xs font-semibold text-[#5c5a54]" data-testid="hub-server-auth">
         {@auth}
       </span>
-      <span class="text-right">
+      <span class="text-right" title={tools_title(@tools, @elsewhere)}>
         <span
           class={["block text-[13.5px] font-semibold", Components.space_font()]}
           data-testid="hub-server-tools"
         >
           {@tools}
+        </span>
+        <span
+          :for={group <- @elsewhere}
+          class="block text-[10.5px] font-semibold whitespace-nowrap text-[#6f6d68]"
+          data-testid="hub-server-elsewhere"
+          data-mcp={group.key}
+        >
+          {elsewhere_text(group)}
         </span>
         <span
           :if={@held_back > 0}

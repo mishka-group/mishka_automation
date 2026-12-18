@@ -137,5 +137,43 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
       assert server.person >= 1
       assert server.off == 0
     end
+
+    test "on All sites a tool the sites' rules keep for a person counts as a person's, not off",
+         ctx do
+      name = "hub_test:project:read"
+      source = tool(name).source
+
+      server = fn site_id ->
+        Enum.find(Facts.servers(Catalog.tools(), site_id), &(&1.name == source))
+      end
+
+      before = server.(nil)
+
+      for site <- MishkaCmsCore.Runtime.States.SiteState.get_active_sites() do
+        {:ok, _rule} = Rules.add(ctx.master, site.id, %{tool: name, cap: :person})
+      end
+
+      all = server.(nil)
+      assert all.tools == before.tools - 1
+      assert all.person == before.person + 1
+      assert all.off == before.off
+      assert server.(ctx.site.id).off == 0
+    end
+
+    test "a server's tools another built-in MCP holds are named beside its count, by that MCP" do
+      own = Enum.filter(Catalog.tools(), &(&1.source == "Mishka Automation"))
+      mine = own |> Catalog.offered_on(nil) |> Enum.take(2)
+      rest = own -- mine
+      regrouped = Enum.map(mine, &%{&1 | group: "account"}) ++ rest
+
+      [row] = Facts.servers(regrouped, nil)
+
+      assert [%{key: "account", tools: 2, label: label}] = row.elsewhere
+
+      assert unmarked(MishkaAutomationWeb.Hub.ServerCells.tools_title(row.tools, row.elsewhere)) ==
+               "#{row.tools} tools · 2 in #{label}"
+
+      assert [%{elsewhere: []}] = Facts.servers(rest, nil)
+    end
   end
 end
