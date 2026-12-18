@@ -46,6 +46,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     HubOAuthCode,
     HubOAuthConsent,
     HubOAuthToken,
+    HubRule,
     HubServer,
     HubSignIn,
     LevelChange,
@@ -1032,6 +1033,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubOAuthToken, :issue},
     {HubOAuthToken, :rotate},
     {HubOAuthConsent, :grant},
+    # A kept rule is written by the rule's own change (`Changes.HubRuleChanged`); every actor is
+    # refused `:keep`, so the site and the maker it names never come from a page.
+    {HubRule, :keep},
     # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
     {HubSignIn, :keep_token},
     {HubSignIn, :keep_pending}
