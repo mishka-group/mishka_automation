@@ -429,7 +429,11 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
           >
             <.button :for={action <- @buttons} action={action} myself={@myself} />
           </div>
-          <div :if={@buttons != []} class="hidden max-[640px]:block" data-testid="person-mcp-menu">
+          <div
+            :if={@buttons != []}
+            class="hidden w-full justify-end max-[640px]:flex"
+            data-testid="person-mcp-menu"
+          >
             <RecordPage.more id="person-mcp-more" label={gettext("Manage access")}>
               <.button :for={action <- @buttons} action={action} myself={@myself} item />
             </RecordPage.more>
