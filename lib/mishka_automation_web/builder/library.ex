@@ -9,9 +9,11 @@ defmodule MishkaAutomationWeb.Builder.Library do
   `"automation:step_types"` (`MishkaAutomation.Plugins`) is drawn from here, an extension's as
   well as the core's.
 
-  `steps/1` is the Steps tab of the library: every step type, in the section of the first step
-  family that claims it (`MishkaAutomation.StepFamily`, `MishkaAutomation.Plugins`), the families in
-  their order and the step types in theirs. A family that claims none is not shown. The Triggers
+  `steps/1` is the Steps tab of the library: every step type, in the section of the step family
+  that claims it (`MishkaAutomation.StepFamily.claim/2`), the families in their order and the step
+  types in theirs, then "Other steps" for the ones no family claims. A family that claims none is
+  not shown; the steps a group's rules make (`MishkaAutomation.StepFamily.made?/1`) are not
+  offered. The Triggers
   family also holds the ways a workflow starts (`MishkaAutomationWeb.Builder.TriggerPart`): a tile
   there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
   (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepType.usable/1`).
@@ -29,7 +31,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.{Plugins, StepFamily, StepType}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
@@ -66,35 +68,53 @@ defmodule MishkaAutomationWeb.Builder.Library do
   }
 
   @doc """
-  The Steps tab: one entry per step type a family claims, each `%{type, label, icon, section,
+  The Steps tab: one entry per step type offered, each `%{type, label, icon, section,
   section_label, tile, ink, line}`, where `section` is the family's key. The builder's palette
   (`MishkaCmsCore.Builder.Kind`, `palette`) calls it with the editor's ctx.
   """
   @spec steps(map()) :: [map()]
   def steps(ctx) do
     families = Plugins.all(:step_families)
-    claimers = Enum.reverse(families)
 
     by_family =
       ctx
       |> site()
       |> StepType.usable()
       |> Enum.map(& &1.info())
-      |> Enum.group_by(fn info -> Enum.find(claimers, & &1.member?(info)) end)
+      |> Enum.reject(&StepFamily.made?/1)
+      |> Enum.group_by(&StepFamily.claim(&1, families))
 
     writer? = ScriptWriter.writer?(ctx[:actor])
 
-    for family <- families,
+    for section <- families ++ [nil],
         entry <-
-          own(family) ++
-            Enum.map(Map.get(by_family, family, []), &(&1 |> step_entry() |> locked(writer?))) do
-      info = family.info()
-      {tile, ink} = Map.get(@colours, info.tone, @colours.action)
+          own(section) ++
+            Enum.map(
+              Map.get(by_family, section, []),
+              &(&1 |> step_entry() |> unclaimed(section, &1, families) |> locked(writer?))
+            ) do
+      {key, label, tone} = section_of(section)
+      {tile, ink} = Map.get(@colours, tone, @colours.action)
 
       entry
-      |> Map.merge(%{section: info.key, section_label: info.label, tile: tile, ink: ink})
+      |> Map.merge(%{section: key, section_label: label, tile: tile, ink: ink})
       |> muted()
     end
+  end
+
+  # An entry of Other steps says why it is there.
+  defp unclaimed(entry, nil, info, families),
+    do: %{entry | line: entry.line <> " " <> StepFamily.unclaimed_text(info, families)}
+
+  defp unclaimed(entry, _family, _info, _families), do: entry
+
+  # A family's section, or Other steps for the step types no family claims
+  # (`MishkaAutomation.StepFamily.claim/2`).
+  defp section_of(nil), do: {"other", gettext("Other steps"), :action}
+
+  defp section_of(family) do
+    info = family.info()
+    {info.key, info.label, info.tone}
   end
 
   # Run a Lua script, for a person who may not write Lua: pressed, never dragged, saying why.
@@ -130,6 +150,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
 
   # The Triggers family holds the ways a workflow starts, which set its trigger
   # (`MishkaAutomationWeb.Builder.TriggerPart`) rather than add a step.
+  defp own(nil), do: []
+
   defp own(family) do
     case Plugins.key(family) do
       "triggers" -> TriggerPart.entries()

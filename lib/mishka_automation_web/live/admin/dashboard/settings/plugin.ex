@@ -629,6 +629,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
                 </span>
               </span>
             </div>
+            <div
+              :for={line <- @plugin[:needs_family] || []}
+              class="flex items-start gap-3 rounded-xl border border-[#f0e1b8] bg-[#fffdf6] px-[13px] py-[11px]"
+              data-testid="plugin-needs-family"
+            >
+              <Frame.tile tone={:a} icon="layers" size={30} />
+              <span class="min-w-0 flex-auto">
+                <span class="block text-[12.5px] font-bold text-[#17161a]">
+                  {gettext("Needs a step family")}
+                </span>
+                <span class="mt-0.5 block text-xs leading-normal font-medium text-[#5c5a54]">
+                  {line}
+                </span>
+              </span>
+            </div>
           </div>
         </Frame.part>
         <Frame.part title={gettext("About it")}>

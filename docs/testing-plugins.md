@@ -76,8 +76,10 @@ for it. A step type with an effect (`effect: :undoable`, `:outside` or `:permane
 repeat of it does (`:ours`, `:keyed` or `:unsafe`), or it does not compile; see "When a step runs
 twice".
 
-Its contract is one line: its key, label and summary, its settings and the form the One step type
-page draws.
+Its contract is one line: its key, label and summary, its settings, the form the One step type
+page draws, and the family it names (`family:`), which some plugin must register on
+`"automation:step_families"`. A step type that names a family nobody registers fails here, and it
+shows on its plugin's page and once in the log as "needs a family".
 
 ```elixir
 defmodule MyExtension.PingContractTest do
@@ -373,6 +375,16 @@ assert %{section: "my_extension.waits"} =
 plug_in(:step_families, MyExtension.Test.DropMessages)
 assert %{section: "actions"} =
          Enum.find(MishkaAutomationWeb.Builder.Library.steps(%{}), &(&1.type == "cms.notify"))
+
+# A step type names its own family with `family: "my_extension.seo"`. The named family wins over
+# member?/1; a step type no family claims shows under "Other steps", in the Library and the
+# builder. The family's own contract checks it holds the step types it is for:
+defmodule MyExtension.SeoFamilyTest do
+  use MishkaAutomation.Test.PluginCase,
+    kind: :step_families,
+    module: MyExtension.StepFamily.Seo,
+    steps: [MyExtension.StepType.Outline]
+end
 
 # A risk class: it names the tools it claims.
 plug_in(:risk_classes, MyExtension.Test.RiskClasses)

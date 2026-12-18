@@ -18,8 +18,9 @@ defmodule MishkaAutomation.Test.StepTypeCase do
   type says what it hands on (`output/0`), its output shape must be a guarded_struct that names
   every value it holds, and the `output:` example, an output as a run of it gives one, must build
   with that shape. It checks that the context the engine hands its `run/2` names the run's site
-  and the person who started it (`:site_id`, `:actor`), and that a type that runs in memory
-  (`memory: true`) asks no person and writes no row of ours (`repeat: :ours`).
+  and the person who started it (`:site_id`, `:actor`), that a type that runs in memory
+  (`memory: true`) asks no person and writes no row of ours (`repeat: :ours`), and that the family
+  it names (`family:`) is registered on `"automation:step_families"` by some plugin.
 
   A test that calls the step type's `run/2` itself hands it `context/1`, the context the engine
   hands it, so the step reads and writes as it does in a run:
@@ -52,17 +53,22 @@ defmodule MishkaAutomation.Test.StepTypeCase do
       test "#{inspect(@step_type)} runs in memory only if it asks nobody and writes no row of ours" do
         unquote(__MODULE__).check_memory!(@step_type)
       end
+
+      test "#{inspect(@step_type)} names only a step family a plugin registers" do
+        unquote(__MODULE__).check_family!(@step_type)
+      end
     end
   end
 
   import ExUnit.Assertions
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.StepType.Page.Fields
 
   @doc false
   def check_names!(module) do
-    assert MishkaAutomation.Plugins.kind?(:step_types, module),
+    assert Plugins.kind?(:step_types, module),
            "#{inspect(module)} uses MishkaAutomation.StepType"
 
     info = module.info()
@@ -99,13 +105,29 @@ defmodule MishkaAutomation.Test.StepTypeCase do
 
   @doc false
   def check_memory!(module) do
-    values = MishkaAutomation.Plugins.values(module)
+    values = Plugins.values(module)
 
     if values.memory do
       refute values.kind == :human, "a step that asks a person does not run in memory"
 
       refute values.repeat == :ours,
              "a step whose effects are rows of ours does not run in memory"
+    end
+  end
+
+  @doc false
+  def check_family!(module) do
+    info = module.info()
+
+    case MishkaAutomation.StepFamily.unregistered(info, Plugins.all(:step_families)) do
+      nil ->
+        :ok
+
+      family ->
+        flunk(
+          MishkaAutomation.StepFamily.unregistered_text(info.key, family) <>
+            " Add a family module of that key and a hook on that event that adds it."
+        )
     end
   end
 

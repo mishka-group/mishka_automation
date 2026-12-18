@@ -217,8 +217,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
   ## Step types
 
   @doc """
-  The step types on their shelves (the step families, then the engine's own and the missing
-  ones), filtered by risk class and words, each tile opening its page.
+  The step types on their shelves (the step families, then Other steps, the engine's own and the
+  missing ones), filtered by risk class and words, each tile opening its page.
   """
   attr(:library, :map, required: true)
   attr(:risk, :string, default: "all")

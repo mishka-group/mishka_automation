@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Catalog, Rules}
-  alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
+  alias MishkaAutomation.{Plugins, StepFamily, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
 
@@ -56,7 +56,9 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc """
   The step types of `site_id` (nil: every site): `%{types: [step_type], shelves: [shelf],
   top: [step_type], missing: [step_type], workflows: count}`. A shelf is
-  `%{key:, label:, tone:, count:}`, a family's with its `summary` (the shelf's tooltip); `top` the
+  `%{key:, label:, tone:, count:}`, a family's with its `summary` (the shelf's tooltip), in the
+  families' order, then `other` (the step types no family claims, `MishkaAutomation.StepFamily.claim/2`),
+  `engine` (the steps a group's rules make) and `missing`; `top` the
   six held by the most workflows; `missing` the keys workflows hold that no plugin brings;
   `workflows` how many workflows were read (archived ones left out).
   """
@@ -65,19 +67,20 @@ defmodule MishkaAutomationWeb.Library.Page do
     held = workflows(site_id)
     used = held |> Enum.flat_map(& &1.step_types) |> Enum.frequencies()
     off = off(site_id)
-    families = families()
+    modules = Plugins.all(:step_families)
+    families = families(modules)
 
     installed =
       for module <- Plugins.all(:step_types) do
         info = module.info()
-        family = Enum.find(families, & &1.module.member?(info))
+        shelf = info |> StepFamily.claim(modules) |> shelf_of(info)
 
         %{
           key: info.key,
           label: info.label,
-          summary: info.summary,
+          summary: summary(shelf, info, modules),
           risk: risk(info),
-          shelf: (family && family.key) || "engine",
+          shelf: shelf,
           off?: MapSet.member?(off, info.key),
           missing?: false,
           used: Map.get(used, info.key, 0)
@@ -112,22 +115,41 @@ defmodule MishkaAutomationWeb.Library.Page do
     }
   end
 
-  defp families do
-    for module <- Plugins.all(:step_families) |> Enum.reverse() do
+  defp families(modules) do
+    for module <- modules do
       info = module.info()
-      %{module: module, key: info.key, label: info.label, summary: info.summary, tone: info.tone}
+      %{key: info.key, label: info.label, summary: info.summary, tone: info.tone}
     end
   end
+
+  # The shelf of a step type: its family's, the engine's for a step a group's rules make, else
+  # Other steps (`MishkaAutomation.StepFamily.claim/2`).
+  defp shelf_of(nil, info) do
+    case StepFamily.made?(info) do
+      true -> "engine"
+      false -> "other"
+    end
+  end
+
+  defp shelf_of(family, _info), do: Plugins.key(family)
+
+  # The tile's tooltip of an unclaimed step type says why it is on Other steps.
+  defp summary("other", info, modules),
+    do: info.summary <> " " <> StepFamily.unclaimed_text(info, modules)
+
+  defp summary(_shelf, info, _modules), do: info.summary
 
   defp shelves(families, types) do
     counts = Enum.frequencies_by(types, & &1.shelf)
 
-    ordered =
-      for family <- Enum.reverse(families),
-          do: Map.take(family, [:key, :label, :summary, :tone])
-
-    (ordered ++
+    (families ++
        [
+         %{
+           key: "other",
+           label: gettext("Other steps"),
+           summary: gettext("Step types no step family claims."),
+           tone: :engine
+         },
          %{key: "engine", label: gettext("Engine"), tone: :engine},
          %{key: "missing", label: gettext("Not installed"), tone: :missing}
        ])

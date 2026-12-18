@@ -73,8 +73,9 @@ _Avoid_: node, task, action (when meaning the node)
 **Step family** (a **shelf** on the Library page, a section of the builder's Steps tab):
 A plugin of the `:step_families` kind that names a set of step types through its `member?/1`. The
 core's six are Triggers, AI, Logic, Actions, Messages and People and checks; a step type sits in
-the first family, asked from the end of the list, that claims it, and one no family claims is the
-engine's own.
+the family it names (`family:`), else the first family, asked from the end of the list, that
+claims it, else on **Other steps** (`StepFamily.claim/2`). The steps a group's rules make
+(`caught`, `recover`) are the **Engine** shelf, never offered in the builder.
 _Avoid_: category, group (a group is part of a workflow)
 
 **CMS action**:

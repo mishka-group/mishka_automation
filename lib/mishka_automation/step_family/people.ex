@@ -10,9 +10,6 @@ defmodule MishkaAutomation.StepFamily.People do
     summary: "A person decides, or a check stops a bad result.",
     tone: :human
 
-  @made ~w(caught recover)
-
   @impl true
-  def member?(%{key: key}) when key in @made, do: false
   def member?(%{kind: kind}), do: kind in [:human, :check]
 end

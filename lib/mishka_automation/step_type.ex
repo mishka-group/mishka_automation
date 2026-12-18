@@ -81,6 +81,10 @@ defmodule MishkaAutomation.StepType do
       picks "Run it for real" in the step's Sandbox chip: a type that can reach a test place of
       its own (a test chat, a test key). `false` when not given: a step with an effect is only
       written down in the sandbox.
+    * `:family`: the key of the step family (`MishkaAutomation.StepFamily`) whose shelf it sits
+      on, such as `"my_extension.seo"`. It wins over the families' `member?/1`; a key no plugin
+      registers is a warning and a failing `MishkaAutomation.Test.StepTypeCase` test, and the
+      step falls back to `member?/1`, then to "Other steps". `nil` when not given.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
@@ -255,6 +259,12 @@ defmodule MishkaAutomation.StepType do
       derives:
         "validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
       doc: "The key of the `MishkaAutomation.RiskClass` a run of it falls in, or nil."
+
+    field :family, String.t(),
+      derives:
+        "validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
+      doc:
+        "The key of the `MishkaAutomation.StepFamily` it sits in, or nil to be claimed by `member?/1`."
 
     field :sandbox_runs, boolean(),
       default: false,
