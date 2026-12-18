@@ -15,11 +15,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
-  alias MishkaAutomationWeb.Builder.PipeRail
+  alias MishkaAutomationWeb.Builder.{PipeRail, WorkflowKind}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsCore.Builder.Kind.Info
 
   @draft %{
     "triggers" => [%{"type" => "manual"}],
@@ -62,7 +63,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
           do: DocumentSession.close(token)
     end)
 
-    %{workflow: workflow}
+    %{workflow: workflow, admin: admin}
   end
 
   defp edge(workflow, from, to),
@@ -441,7 +442,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     plain = edge(workflow, "pause", "call")
 
-    view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_ctx_menu", %{"type" => "edge", "id" => plain.id})
+
     assert_reply(view, %{items: items})
     assert "Make it the failure path" in for(%{label: label} <- items, do: label)
 
@@ -476,12 +480,133 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
     refute has_element?(view, "[data-testid=pipe-setup] select[name='form[on]'] option[value=ok]")
 
-    view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_ctx_menu", %{"type" => "edge", "id" => plain.id})
+
     assert_reply(view, %{items: items})
     labels = for %{label: label} <- items, do: label
     assert "Make it the late path" in labels
     refute "Make it: Redo" in labels
   end
+
+  describe "a line's menu" do
+    @lines %{
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{"key" => "start", "name" => "Start", "x" => 40, "y" => 40},
+        %{"key" => "work", "name" => "Work", "x" => 420, "y" => 40},
+        %{"key" => "done", "name" => "Done", "x" => 800, "y" => 40}
+      ],
+      "steps" => [
+        %{
+          "id" => "fetch",
+          "group" => "work",
+          "type" => "http",
+          "name" => "Fetch",
+          "settings" => %{"url" => "https://example.com"}
+        },
+        %{"id" => "wait", "group" => "done", "type" => "delay", "name" => "Wait"}
+      ],
+      "pipes" => [%{"from" => "start", "to" => "work"}],
+      "metadata" => %{"placed" => true}
+    }
+
+    setup %{site: site, workflow: workflow, admin: admin} do
+      lines =
+        create_workflow!(%{name: "Lines", project_id: workflow.project_id, draft: @lines},
+          actor: admin,
+          tenant: site.id
+        )
+
+      %{lines: lines}
+    end
+
+    defp menu(view, id) do
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_ctx_menu", %{"type" => "edge", "id" => id})
+
+      assert_reply(view, %{items: items})
+      items
+    end
+
+    defp make(view, id, key) do
+      view
+      |> element("#pb-graph")
+      |> render_hook("ctx", %{"action" => "pipe_kind:" <> key, "type" => "edge", "id" => id})
+    end
+
+    test "a line drawn between two groups opens its menu, where success and error are one press each",
+         %{conn: conn, lines: lines} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(lines.id))
+
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_connect", %{"from" => "work", "to" => "done"})
+
+      assert_push_event(view, "pb:graph-line-menu", %{id: id})
+      assert edge_by_id(lines, id).tone == :plain
+
+      [heading | items] = menu(view, id)
+      assert heading == %{kind: "heading", label: "Pipe kind"}
+      kinds = for %{kind: "item", key: "pipe_kind:" <> kind} = item <- items, do: {kind, item}
+      assert Enum.map(kinds, &elem(&1, 0)) == ~w(always condition success failure)
+
+      tones = Info.edge_tones(WorkflowKind)
+      by_kind = Map.new(kinds)
+      assert by_kind["success"].colour == tones.ok.line
+      assert by_kind["failure"].colour == tones.no.line
+      assert {by_kind["always"].checked, by_kind["success"].checked} == {true, false}
+
+      labels = for %{kind: "item", label: label} <- items, do: label
+
+      assert Enum.take(labels, -4) == [
+               "Add a step here",
+               "Edit settings",
+               "Reset the route",
+               "Remove"
+             ]
+
+      make(view, id, "success")
+      assert edge_by_id(lines, id).tone == :ok
+      assert has_element?(view, "#pb-graph-edge-label-#{id}", "If it works")
+
+      make(view, id, "failure")
+      assert {edge_by_id(lines, id).tone, edge_by_id(lines, id).on} == {:no, "error"}
+      assert hd(session(lines).past).label == "Made it the failure path"
+
+      render_hook(view, "shortcut", %{"key" => "undo"})
+      assert edge_by_id(lines, id).tone == :ok
+    end
+
+    test "a kind the line's block cannot give is not offered, and a press made up for it changes nothing",
+         %{conn: conn, lines: lines} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(lines.id))
+      start = Enum.find(session(lines).document.edges, &(&1.from == "start"))
+
+      shown = for %{kind: "item", key: "pipe_kind:" <> kind} <- menu(view, start.id), do: kind
+      assert shown == ~w(always condition)
+
+      before = length(session(lines).past)
+      make(view, start.id, "success")
+
+      assert edge_by_id(lines, start.id).tone == :plain
+      assert length(session(lines).past) == before
+
+      assert {:error, sentence} =
+               MishkaAutomation.Hooks.PipeMenu.run(%{
+                 action: "pipe_kind:success",
+                 target: {:edge, start.id},
+                 document: Graph.dump(session(lines).document),
+                 ctx: %{}
+               })
+
+      assert unmarked(sentence) =~ "The step before this pipe has no outcome for"
+    end
+  end
+
+  defp edge_by_id(workflow, id), do: Enum.find(session(workflow).document.edges, &(&1.id == id))
 
   describe "the pipe's rule as a line" do
     test "a line reads into the pipe's condition and back" do

@@ -468,20 +468,21 @@ defmodule MishkaAutomation.PipeKindsTest do
     end
   end
 
-  describe "the right-press menu" do
-    test "one item per kind but the loop, on a pipe of the workflow editor only" do
+  describe "the line's menu" do
+    test "one item per kind under Pipe kind, first in the menu, each in its kind's tone" do
       entries = PipeMenu.entries()
 
-      assert Enum.map(entries, & &1.key) ==
-               ~w(pipe_kind:always pipe_kind:condition pipe_kind:success pipe_kind:failure)
+      assert Enum.map(entries, & &1.config.pipe_kind) == ~w(always condition success failure)
 
-      assert Enum.map(entries, & &1.label) ==
-               [
-                 "Make it always",
-                 "Make it a condition",
-                 "Make it the success path",
-                 "Make it the failure path"
-               ]
+      assert Enum.take(Enum.map(entries, & &1.label), 4) == [
+               "Make it always",
+               "Make it a condition",
+               "Make it the success path",
+               "Make it the failure path"
+             ]
+
+      assert Enum.map(entries, & &1.config.tone) == ~w(plain ok ok no)
+      assert Enum.all?(entries, &(&1.group == "Pipe kind" and &1.priority < 10))
 
       assert Enum.all?(
                entries,
@@ -501,27 +502,33 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert Enum.all?(PipeMenu.entries(), &(&1.run == {PipeMenu, :run}))
     end
 
-    test "the item of the kind the pipe already is changes nothing and says so" do
+    test "the item of the kind the pipe already is is checked and changes nothing" do
       document = Graph.dump(graph())
       payload = %{target: {:edge, "go"}, document: document, ctx: %{}}
-
-      assert %{"kind" => kind} = Document.pipe_of(document, "go")
-      assert {:error, said} = PipeMenu.run(Map.put(payload, :action, "pipe_kind:" <> kind))
-      assert said =~ "already"
-    end
-
-    test "the item of the kind the pipe already is is hidden; the others show" do
-      document = Graph.dump(graph())
       %{"kind" => kind} = Document.pipe_of(document, "go")
-      target = %{type: :edge, id: "go", document: document, ctx: %{}}
 
-      shown =
+      assert :none = PipeMenu.run(Map.put(payload, :action, "pipe_kind:" <> kind))
+
+      checked =
         for entry <- PipeMenu.entries(),
-            KindParts.shown_for?(entry, target),
+            KindParts.flag?(entry, :checked, %{type: :edge, id: "go", document: document}),
             do: entry.config.pipe_kind
 
-      assert shown == ~w(always condition success failure) -- [kind]
+      assert checked == [kind]
     end
+
+    test "only the kinds the pipe may be where it stands show, and none on a pipe back" do
+      document = Graph.dump(graph())
+
+      assert shown(document, "go") == ~w(always condition success failure)
+      assert shown(document, "back") == []
+    end
+  end
+
+  defp shown(document, id) do
+    for entry <- PipeMenu.entries(),
+        KindParts.shown_for?(entry, %{type: :edge, id: id, document: document, ctx: %{}}),
+        do: entry.config.pipe_kind
   end
 
   test "a menu item makes an extension's kind in the workflow's own site, a master's too" do
@@ -602,9 +609,11 @@ defmodule MishkaAutomation.PipeKindsTest do
     target = %{type: :edge, id: "go", ctx: %{}}
 
     assert KindParts.shown_for?(item, Map.put(target, :document, Graph.dump(graph)))
+    refute KindParts.flag?(item, :checked, Map.put(target, :document, Graph.dump(graph)))
 
-    refute KindParts.shown_for?(
+    assert KindParts.flag?(
              item,
+             :checked,
              Map.put(target, :document, graph |> applied(answer) |> Graph.dump())
            )
 
