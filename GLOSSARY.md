@@ -175,8 +175,15 @@ _Avoid_: join (a join waits for branches), merge, link
 What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop,
 script_loop (a loop that goes round while a Lua expression says true), meet,
 or one an extension adds); its tone colours the drawn edge and its outcomes say which way out of
-a group it takes.
-_Avoid_: edge type, link type, connector
+a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind" first, each in its
+tone's colour) or in the Pipe tab.
+_Avoid_: edge type, link type, line type, connector
+
+**Line menu**:
+The menu of one pipe on the canvas (`MishkaAutomation.Hooks.PipeMenu` and the builder's own
+items): it opens on a press on the line or its badge, a right press, Enter or Space on the
+focused line, a long press on a tablet, and by itself once a line is drawn by hand.
+_Avoid_: context menu (that is every part's right-press menu), edge menu
 
 **Script writer**:
 A person who holds the Lua permission (`ScriptWriter.writer?/2`); only they may add a Lua step or
