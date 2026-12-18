@@ -109,6 +109,35 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
     assert Enum.all?(made(ctx), &(&1.master_tools == false))
   end
 
+  test "leave-outs that take out every tool it holds are refused, and nothing is made", ctx do
+    %{value: app} = first_chip(ctx, :apps, ctx.site_admin)
+
+    names =
+      for tool <-
+            Catalog.tools() |> Catalog.on_site(ctx.site.id) |> Catalog.seen_by(ctx.site_admin),
+          Atom.to_string(tool.app) == app,
+          do: tool.name
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_new(view)
+    press(view, :apps, app)
+
+    view
+    |> element("[id^=hub-mcp-form] form")
+    |> render_submit(%{
+      "form" => %{
+        "name" => "Emptied",
+        "key" => "emptied",
+        "access" => "staff",
+        "apps" => [app],
+        "excludes" => names
+      }
+    })
+
+    assert has_element?(view, "#hub-mcp-window", "These leave-outs take out every tool")
+    assert made(ctx) == []
+  end
+
   test "a tool the picked extension holds is greyed in the tool list", ctx do
     %{value: app} = first_chip(ctx, :apps, ctx.site_admin)
 

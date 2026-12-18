@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
       later stays, and offers nothing while it is off;
     * `tool_groups`: each a tag some tool carries (`MishkaAutomation.Hub.Tool`'s `group`);
     * `excludes`: each a tool's name or a pattern (`MishkaAutomation.Hub.Rule.tool_shape/2`);
+    * what it holds on its site now (`MishkaAutomation.Hub.Catalog.made_names/2`, for the actor)
+      is not left empty by its `excludes` or its `reads_only`: an MCP whose picks hold tools never
+      saves holding none of them;
     * `master_tools`: only a master turns it on or changes it.
 
   A site user may not pick a master's tool by name (`MishkaAutomation.Hub.Tool`'s
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.Hub.{Catalog, Rule}
+  alias MishkaAutomation.Hub.{Catalog, Group, Rule}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
 
@@ -53,6 +56,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
          :ok <- apps(apps, changeset, master?),
          :ok <- tool_groups(tool_groups),
          :ok <- excludes(list(changeset, :excludes)),
+         :ok <- not_emptied(changeset, tools, apps, tool_groups, actor),
          :ok <- master_tools(changeset, master?) do
       masters_only(tools, master?)
     end
@@ -141,6 +145,50 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpTools do
     do: match?({:ok, :tool, _}, Rule.tool_shape(:tool, text))
 
   defp exclude?(_text), do: false
+
+  # Picks that hold some of the site's tools, but none once the leave-outs and Read only count.
+  defp not_emptied(changeset, tools, apps, tool_groups, actor) do
+    site_id = site_id(changeset)
+    excludes = list(changeset, :excludes)
+
+    reads_only =
+      Changeset.get_attribute(changeset, :reads_only) == true or
+        Changeset.get_attribute(changeset, :access) == :open
+
+    picks = %{
+      key: "form",
+      label: "form",
+      holds: ((apps == [] and tool_groups == []) && :picked) || :sections,
+      tools: tools,
+      apps: apps,
+      tool_groups: tool_groups,
+      master_tools: Changeset.get_attribute(changeset, :master_tools) == true
+    }
+
+    with true <- is_binary(site_id) and (excludes != [] or reads_only),
+         {:ok, bare} <- Group.builder(picks),
+         {:ok, kept} <-
+           Group.builder(Map.merge(picks, %{excludes: excludes, reads_only: reads_only})),
+         offered = Catalog.tools() |> Catalog.on_site(site_id) |> Catalog.seen_by(actor),
+         [_ | _] <- Catalog.made_names(bare, offered),
+         [] <- Catalog.made_names(kept, offered) do
+      emptied(excludes)
+    else
+      _holds_some -> :ok
+    end
+  end
+
+  defp emptied([]),
+    do:
+      {:error,
+       field: :reads_only,
+       message: gettext("Every tool it holds changes something; Read only leaves it none.")}
+
+  defp emptied(_excludes),
+    do:
+      {:error,
+       field: :excludes,
+       message: gettext("These leave-outs take out every tool it holds. Leave fewer out.")}
 
   defp master_tools(_changeset, true), do: :ok
 
