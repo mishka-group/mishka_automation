@@ -2162,8 +2162,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
-  # Under a level card: what approving it does. Under a run's card: how many of its cards in a row
-  # were approved, and the rule its workflow earns the next level by.
+  # Under a level card still open: what approving it does; once answered, what came of it. Under
+  # a run's card: how many of its cards in a row were approved, and the rule its workflow earns the
+  # next level by.
+  defp tired(%{purpose: :level, state: :answered, answer_kind: :approved} = card, _streak),
+    do: gettext("Raised one level, to level {$to}.", to: (card.decision || %{})["to"])
+
+  defp tired(%{purpose: :level, state: state} = card, _streak) when state != :open,
+    do: gettext("Stayed at level {$level}.", level: (card.decision || %{})["from"])
+
   defp tired(%{purpose: :level} = card, _streak) do
     case Trust.until((card.decision || %{})["evidence"]) do
       %DateTime{} = until ->

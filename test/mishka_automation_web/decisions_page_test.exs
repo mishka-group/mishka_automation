@@ -1228,6 +1228,30 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
           authorize?: false
         ).level
 
+    test "says what approving does only while it waits; once refused it says the level stayed",
+         ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-trust]", "Approving raises it one level")
+
+      [card] =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(workflow_id == ^ctx.workflow.id and purpose == :level)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      answer = %{"answer" => "rejected", "note" => "Not yet", "reason_kind" => "other"}
+      {:ok, _refused} = MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, ctx.admin)
+
+      {:ok, view, _html} =
+        live(ctx.conn, Index.address(%{"tab" => "answered", "card" => card.id}))
+
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=chosen-trust]", words("Stayed at level 2."))
+      refute has_element?(view, "[data-testid=chosen-trust]", "Approving raises it")
+    end
+
     test "says what is missing, and Raise anyway raises it once a reason is given", ctx do
       ask_level!(ctx.workflow, ctx.admin)
       {:ok, view, _html} = live(ctx.conn, @path)
