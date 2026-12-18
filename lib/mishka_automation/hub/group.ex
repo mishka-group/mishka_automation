@@ -123,6 +123,18 @@ defmodule MishkaAutomation.Hub.Group do
   def address(%__MODULE__{path: path}) when is_binary(path) and path != "", do: path
   def address(%__MODULE__{key: key}), do: key
 
+  @doc """
+  `group` as a key sends it (`MishkaAutomation.HubClient`'s `list_mode`, ADR 0035 point 6): as it
+  is for nil, else always searched (`:search`) or always the full list (`:full`), whatever the
+  group or its MCP chose. `MishkaAutomation.Hub.Auth` hands a caller this group, so the protocol,
+  `tools/list` and `find_tools` follow the key. No query.
+  """
+  @spec listed_as(t(), :search | :full | nil) :: t()
+  def listed_as(%__MODULE__{} = group, nil), do: group
+
+  def listed_as(%__MODULE__{} = group, mode) when mode in [:search, :full],
+    do: %{group | list: mode, mode: mode}
+
   @doc "Whether `group` is an open MCP: anyone may call it, with no sign-in."
   @spec open?(t()) :: boolean()
   def open?(%__MODULE__{access: :open}), do: true

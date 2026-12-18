@@ -560,6 +560,7 @@ defmodule MishkaAutomation.Dev.Generator do
         user_id: nil,
         ends_in_days: 90,
         read_only: true,
+        list_mode: nil,
         site_id: nil
       )
     )

@@ -7,7 +7,9 @@ defmodule MishkaAutomation.HubClient do
   One thing that may connect to the MCP hub (#172): an access key (`kind: :key`) or an agent's
   OAuth sign-in (`:agent`, #175). Every client is **one user on one site**: `user_id` is whom it
   acts as, `site_id` the only site it may reach, `group` the only tool group
-  (`MishkaAutomation.Hub.Group`) it may use, at `calls_a_minute` at most.
+  (`MishkaAutomation.Hub.Group`) it may use, at `calls_a_minute` at most. `list_mode` is
+  how its tools are sent (ADR 0035 point 6): nil, the default, as its MCP says; `:search` or
+  `:full` always, whatever its MCP says (`MishkaAutomation.Hub.Group.listed_as/2`).
 
   ## An access key
 
@@ -101,7 +103,8 @@ defmodule MishkaAutomation.HubClient do
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
   @system [:by_digest, :by_sign_in, :sign_in, :touch, :note_app, :engine_read, :remind]
-  @fields [:name, :group, :calls_a_minute]
+  @fields [:name, :group, :calls_a_minute, :list_mode]
+  @list_modes [:search, :full]
 
   postgres do
     table "mishka_automation_hub_clients"
@@ -272,9 +275,9 @@ defmodule MishkaAutomation.HubClient do
     end
 
     update :change_scope do
-      description "Changes a client's group, read only and calls a minute, with a reason."
+      description "Changes a client's group, read only, calls a minute and how its tools are sent, with a reason."
       require_atomic? false
-      accept [:group, :read_only, :calls_a_minute]
+      accept [:group, :read_only, :calls_a_minute, :list_mode]
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
@@ -401,6 +404,13 @@ defmodule MishkaAutomation.HubClient do
       constraints min: 1, max: 600
     end
 
+    attribute :list_mode, :atom do
+      public? true
+      constraints one_of: @list_modes
+
+      description "How its tools are sent: nil as its MCP says, `search` (always found by search) or `full` (always the full list)."
+    end
+
     attribute :key_hash, :string do
       sensitive? true
       constraints max_length: 64
@@ -470,6 +480,10 @@ defmodule MishkaAutomation.HubClient do
       description "One live key of a name on a site; a revoked key and an agent's sign-in keep theirs."
     end
   end
+
+  @doc "How a key may choose to send its tools, beside nil (as its MCP says): `search` or `full`."
+  @spec list_modes() :: [atom()]
+  def list_modes, do: @list_modes
 
   @doc "When an agent's sign-in made now ends: in 90 days."
   @spec agent_ends_at() :: DateTime.t()

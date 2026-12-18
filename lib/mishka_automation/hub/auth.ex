@@ -479,7 +479,7 @@ defmodule MishkaAutomation.Hub.Auth do
       client_kind: client.kind,
       client_app: client.app,
       group: group.key,
-      tool_group: group,
+      tool_group: Group.listed_as(group, client.list_mode),
       read_only: client.read_only,
       rules: Kept.of_row({:key, client.id}),
       calls_a_minute: client.calls_a_minute

@@ -719,8 +719,9 @@ _Avoid_: scope, module, bundle
 
 **How tools are sent**:
 Search (the six-tool search kit, the real tools found by words) or Full list (every tool at once),
-what an agent on an MCP gets now and what its card says. Each MCP picks Auto, Always search or
-Always the full list (`list_mode`); Auto sends the full list when the tools fit the site's **tool
+what an agent on an MCP gets now and what its card says. A key may pick Always search or Always
+the full list for itself (`HubClient`'s `list_mode`; empty, as its MCP says). Each MCP picks Auto,
+Always search or Always the full list (`list_mode`); Auto sends the full list when the tools fit the site's **tool
 list budget** (`automation.hub.full_budget`, Settings, Limits; 0 is no limit), else the host's
 `:hub_full_budget` (`Hub.Protocol.Full.as_listed/3`).
 _Avoid_: token bar, context share, limit (the budget limits nothing a person does)

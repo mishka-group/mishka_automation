@@ -7,8 +7,8 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
   The New access key window on an MCP the site made: opened from the MCP's page it is for that MCP
   alone, and a refused save never moves the key to another; "It acts as" offers only the people
   who may use the MCP, by its access; a person who may not reads why and the way out as soon as
-  they are picked; and the MCP's People tab lists a master's key beside the site's, as its badge
-  counts them.
+  they are picked; the MCP's People tab lists a master's key beside the site's, as its badge
+  counts them; and the key form and "Change its access" choose how the key's tools are sent.
   """
   use MishkaAutomation.Test.HubPageCase
 
@@ -318,6 +318,51 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
         |> Enum.count()
 
       assert rows == 2
+    end
+  end
+
+  describe "how its tools are sent" do
+    @cards ~s(input[type=radio][name="form[list_mode]"])
+
+    test "the key form starts as its MCP says, and a pick is kept", ctx do
+      view = new_key(ctx.site_admin_conn, :hub, nil)
+
+      assert has_element?(view, @cards <> ~s([value=""][checked]))
+      assert has_element?(view, @cards <> ~s([value="search"]))
+      assert has_element?(view, @cards <> ~s([value="full"]))
+
+      save(view, "as-its-mcp", %{"group" => "read"})
+      assert %HubClient{list_mode: nil} = key_named(ctx, "as-its-mcp")
+
+      view = new_key(ctx.site_admin_conn, :hub, nil)
+      save(view, "always-full", %{"group" => "read", "list_mode" => "full"})
+      assert %HubClient{list_mode: :full} = key_named(ctx, "always-full")
+    end
+
+    test "Change its access opens with the key's choice and saves a new one", ctx do
+      key =
+        Hub.hub_key!(
+          name: "chosen",
+          group: "read",
+          list_mode: :full,
+          actor: ctx.site_admin,
+          tenant: ctx.site.id
+        )
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key)
+      view |> element("[data-testid=hub-client-head-change_scope]") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "[id^=hub-scope-form] " <> @cards <> ~s([value="full"][checked]))
+
+      view
+      |> form("[id^=hub-scope-form] form")
+      |> render_submit(%{"form" => %{"list_mode" => "search", "why" => "The list is too long"}})
+
+      assert %HubClient{list_mode: :search} = key_named(ctx, "chosen")
+
+      assert {:ok, %{tool_group: %{mode: :search}}} =
+               ctx |> key_named("chosen") |> Auth.caller_of()
     end
   end
 end

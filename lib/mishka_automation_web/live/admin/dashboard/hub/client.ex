@@ -528,7 +528,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         client_id: client.id,
         group: client.group,
         read_only: client.read_only,
-        calls_a_minute: client.calls_a_minute
+        calls_a_minute: client.calls_a_minute,
+        list_mode: client.list_mode
       })
 
     ~H"""

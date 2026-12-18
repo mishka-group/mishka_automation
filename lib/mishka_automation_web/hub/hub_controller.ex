@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
          true <- Message.fits?(conn, Message.biggest()) || :too_big,
          :ok <- Message.check(conn.body_params, version(conn)),
          :ok <- ClientApp.note(caller, conn.body_params) do
-      Protocol.for(group).handle(conn, caller, group)
+      Protocol.for(caller.tool_group).handle(conn, caller, caller.tool_group)
     else
       :too_big ->
         Strict.warn("MCP message", "too big", %{site_id: caller.site_id, group: group.key})

@@ -325,6 +325,36 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   def end_options(state),
     do: Facts.end_options(HubSettings.key_defaults(Pickers.site_id(state)).ends_in_days)
 
+  @doc """
+  How a key sends its tools, as the key form's and "Change its access"'s three cards
+  (`MishkaAutomation.HubClient`'s `list_mode`): as its MCP says (empty, the default), always
+  search or always the full list.
+  """
+  @spec list_mode_options() :: [keyword()]
+  def list_mode_options do
+    [
+      [
+        label: gettext("As its MCP says"),
+        value: "",
+        description: gettext("Search or the full list, as the MCP sends its tools. The default.")
+      ],
+      [
+        label: gettext("Always search"),
+        value: "search",
+        description:
+          gettext("This key gets a few fixed tools and finds the rest by search, however few.")
+      ],
+      [
+        label: gettext("Always the full list"),
+        value: "full",
+        description:
+          gettext(
+            "This key gets every tool at once, however many. A long list fills an agent's memory and costs more."
+          )
+      ]
+    ]
+  end
+
   @doc "Whether the key form's Read only is locked on: it acts as a site user (`person_picked/2`)."
   @spec writes_locked?(map()) :: boolean()
   def writes_locked?(state), do: FormState.value(state, :site_user, "false") == "true"

@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Hub.Page.ScopeForm do
   @moduledoc """
-  One client's "Change its access" (#67): its tool group, read only and calls a minute, with a
-  reason, saved through `MishkaAutomation.HubClient`'s `:change_scope` as the person on the page,
+  One client's "Change its access" (#67): its tool group, read only, calls a minute and how its
+  tools are sent (`list_mode`, ADR 0035 point 6), with a reason, saved through `MishkaAutomation.HubClient`'s `:change_scope` as the person on the page,
   so its policies decide (the hub's manage area; a master or staff of the site lets a client change
   things, `MishkaAutomation.Resources.Validations.HubWrites`). The next call of the client uses
   what was saved.
@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
 
       groups do
         group :scope do
-          fields [:group, :read_only, :calls_a_minute, :why]
+          fields [:group, :read_only, :calls_a_minute, :list_mode, :why]
         end
       end
 
@@ -80,6 +80,14 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
           end
         end
 
+        field :list_mode, :choice_cards do
+          options &MishkaAutomationWeb.Hub.KeyWindow.list_mode_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How tools are sent") end
+          end
+        end
+
         field :why, :textarea do
           required true
           max_length 300
@@ -105,7 +113,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
     defaults [:read]
 
     create :save do
-      accept [:client_id, :group, :read_only, :calls_a_minute, :why]
+      accept [:client_id, :group, :read_only, :calls_a_minute, :list_mode, :why]
       manual MishkaAutomation.Hub.Page.ScopeForm.Save
     end
   end
@@ -120,6 +128,10 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
       allow_nil?: false,
       public?: true,
       constraints: [min: 1, max: 600]
+
+    attribute :list_mode, :atom,
+      public?: true,
+      constraints: [one_of: MishkaAutomation.HubClient.list_modes()]
 
     attribute :why, :string,
       allow_nil?: false,
@@ -163,6 +175,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm.Save do
       group: Ash.Changeset.get_attribute(changeset, :group),
       read_only: Ash.Changeset.get_attribute(changeset, :read_only),
       calls_a_minute: Ash.Changeset.get_attribute(changeset, :calls_a_minute),
+      list_mode: Ash.Changeset.get_attribute(changeset, :list_mode),
       why: Ash.Changeset.get_attribute(changeset, :why)
     }
 

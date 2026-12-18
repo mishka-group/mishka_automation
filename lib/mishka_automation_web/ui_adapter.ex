@@ -263,7 +263,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   card with a radio ring, its label and its note. The chosen card has the indigo border and a
   faint indigo ground, its ring a thick indigo one. The radios are the stock ones (`:name`,
   `:value`, `:options`, `:id`, `:label_id`, `:disabled`, `:class` for the grid), so the form reads
-  them as it reads the stock cards.
+  them as it reads the stock cards. An empty value chooses the card of the value `""`, such as a
+  key's "As its MCP says".
   """
   def choice_cards(assigns) do
     assigns =
@@ -296,7 +297,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
           id={"#{@id}-#{index}"}
           name={@name}
           value={option.value}
-          checked={option.value == @value}
+          checked={option.value == (@value || "")}
           disabled={@disabled or option[:disabled] == true}
           class="peer absolute inset-0 z-[1] m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
         />

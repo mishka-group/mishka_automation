@@ -30,7 +30,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   for everyone else (`MishkaAutomation.HubClient`). Read only starts on; a master or staff of the
   site turns it off to let the key change what its person may change, unless the key acts as a
   site user: then it is locked on (`MishkaAutomationWeb.Hub.KeyWindow.person_picked/2`). Its name
-  is small letters, digits and `-`, starting with a letter. The clear key comes back once, in the
+  is small letters, digits and `-`, starting with a letter. "How tools are sent" starts as its MCP
+  says (empty `list_mode`); Always search or Always the full list is the key's own choice
+  (`MishkaAutomationWeb.Hub.KeyWindow.list_mode_options/0`). The clear key comes back once, in the
   saved record's `token` metadata, and the page shows it in a drawer.
 
   "It acts as" offers the site's people who may use the MCP picked
@@ -190,7 +192,16 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
       groups do
         group :key do
-          fields [:site_id, :name, :user_id, :group, :read_only, :ends_in_days, :calls_a_minute]
+          fields [
+            :site_id,
+            :name,
+            :user_id,
+            :group,
+            :read_only,
+            :ends_in_days,
+            :calls_a_minute,
+            :list_mode
+          ]
 
           ui do
             columns 2
@@ -332,6 +343,16 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
                 "1 to 600. Over it a call is refused and told when to try again."
               )
             end
+          end
+        end
+
+        field :list_mode, :choice_cards do
+          default ""
+          options &KeyWindow.list_mode_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How tools are sent") end
           end
         end
       end
