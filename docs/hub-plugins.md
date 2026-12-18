@@ -166,6 +166,22 @@ hub_mcp_person!(mcp, buyer, actor: admin)
 key = hub_key!(group: "shop", user_id: buyer.id, actor: admin, tenant: site.id)
 ```
 
+An admin's MCP may hold your whole extension instead of its tools by name (`apps: [:my_shop]`,
+ADR 0035): every tool of it, a tool you add in a later release too, less what the MCP leaves out
+(`excludes`). Your tools reach it by their `app`, and by their `group` tag for an MCP of a whole
+group (`tool_groups`). A tool only a master may call (`open_to: :master`) joins only when a master
+ticked "Include master-only tools". Prove your extension is in one MCP and not another with
+`sections_mcp!/2` of `HubToolCase` (or `MishkaAutomation.Test.HubLua.mcp!/2`):
+
+```elixir
+{_mcp, caller} = sections_mcp!(admin, site_id: site.id, apps: [:my_shop], reads_only: false)
+assert_allowed(call_tool(caller, "shop.my_orders"))
+```
+
+Each MCP says how it sends its tools: the full list or the search kit (`list_mode`: Auto, Always
+search, Always the full list). Auto sends the full list when the tools fit the site's tool list
+budget, which a site admin sets on Settings, Limits, else the host's `:hub_full_budget`.
+
 ## A check
 
 A check is handed `%{caller:, tool:, args:, refused: nil, rule:, ask:}` before Ask first and
@@ -508,7 +524,9 @@ given. An agent with a bad key is dropped with one warning; lines that are not a
 
 A site with Lua on gives agents `lua_eval`: one script whose only way to a tool is `hub.call`,
 which passes the same door. `MishkaAutomation.Test.HubLua` runs a script as a caller against your
-tools and asserts each inner call with `assert_ran/2` and `assert_refused/3`.
+tools and asserts each inner call with `assert_ran/2` and `assert_refused/3`. A script's `cms.*`
+tree holds exactly the tools of the caller's MCP: an MCP that holds your extension has
+`cms.<your prefix>`, one that does not has none, and a tool you plug in shows at once.
 
 ## What every plugin keeps
 

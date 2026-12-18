@@ -105,7 +105,8 @@ defmodule MishkaAutomation.Test.HubToolCase do
           assert_denied: 1,
           assert_site_refused: 1,
           on_site: 2,
-          record_ids: 1
+          record_ids: 1,
+          sections_mcp!: 2
         ]
 
       import MishkaAutomation.Test.HubLua, only: [caller: 2, caller: 3]
@@ -198,6 +199,16 @@ defmodule MishkaAutomation.Test.HubToolCase do
       stranger: Factory.create_user_with_permissions!(permissions, site_id: other.id)
     }
   end
+
+  @doc """
+  An MCP of whole sections and a caller on it, `{mcp, caller}`: your extension's tools in one MCP
+  and not in another, with no tool picked by name (`MishkaAutomation.Test.HubLua.mcp!/2`).
+
+      {_mcp, caller} = sections_mcp!(admin, site_id: site.id, apps: [:my_shop], reads_only: false)
+      assert_allowed(call_tool(caller, "shop.my_orders"))
+  """
+  @spec sections_mcp!(struct(), keyword()) :: {Ash.Resource.Record.t(), Caller.t()}
+  defdelegate sections_mcp!(user, attrs), to: MishkaAutomation.Test.HubLua, as: :mcp!
 
   @doc "Calls the tool `name` with `args` as `caller`, through the hub's door, as an agent does."
   @spec call_tool(Caller.t(), String.t(), map()) :: Call.answer()

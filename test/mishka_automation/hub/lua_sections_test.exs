@@ -108,6 +108,19 @@ defmodule MishkaAutomation.Hub.LuaSectionsTest do
     assert Enum.all?(core |> Catalog.for("core-read"), &(&1.risk == :read))
   end
 
+  test "the tool case's sections_mcp! calls a tool of the MCP and refuses one outside it", ctx do
+    {_core, core} =
+      MishkaAutomation.Test.HubToolCase.sections_mcp!(ctx.master,
+        site_id: ctx.site.id,
+        apps: [:mishka_cms_core],
+        reads_only: true
+      )
+
+    [outside | _] = for tool <- Catalog.tools(), tool.app == :mishka_automation, do: tool.name
+
+    assert {:error, :not_found} = Catalog.verdict_of(core, core.group, outside)
+  end
+
   defp lookup(path) do
     [root | keys] = String.split(path, ".")
     Enum.reduce(keys, root, fn key, read -> "(#{read} or {})[#{inspect(key)}]" end)

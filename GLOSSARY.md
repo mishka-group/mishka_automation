@@ -694,10 +694,26 @@ _Avoid_: deleted, disabled, removed (a made MCP is deleted; a built-in one only 
 
 **Made MCP**:
 A tool group an admin makes on one site (`MishkaAutomation.HubMcp`, #188): its own address
-`/mcp/<key>` and scope `mcp:<key>`, the tools picked by name, read only or not, and who may use
-it. The catalogue serves it as a `Hub.Group` with `holds: :picked` (`Hooks.HubMadeGroups`); a
-key's tools are its tools ∩ what the key's person may use now.
+`/mcp/<key>` and scope `mcp:<key>`, the tools picked by name and its whole sections, read only or
+not, and who may use it. The catalogue serves it as a `Hub.Group` with `holds: :picked`, or
+`holds: :sections` once it holds a section (`Hooks.HubMadeGroups`); a key's tools are its tools ∩
+what the key's person may use now.
 _Avoid_: custom MCP, virtual server, toolset
+
+**Whole extension, whole group** (an MCP's sections):
+What a made MCP holds besides its picks (ADR 0035): every tool of an extension (`apps`, by the
+tool's `app`) or of a group tag (`tool_groups`), now and later, less its **leave-outs**
+(`excludes`, a name or a pattern such as `runtime:*`). A master's tool joins through a section
+only with **Include master-only tools** (`master_tools`), which only a master sets.
+_Avoid_: scope, module, bundle
+
+**How tools are sent**:
+Search (the six-tool search kit, the real tools found by words) or Full list (every tool at once),
+what an agent on an MCP gets now and what its card says. Each MCP picks Auto, Always search or
+Always the full list (`list_mode`); Auto sends the full list when the tools fit the site's **tool
+list budget** (`automation.hub.full_budget`, Settings, Limits; 0 is no limit), else the host's
+`:hub_full_budget` (`Hub.Protocol.Full.as_listed/3`).
+_Avoid_: token bar, context share, limit (the budget limits nothing a person does)
 
 **MCP page**:
 One MCP's admin page (`/admin/dashboard/automation/hub/mcps/:key`,
