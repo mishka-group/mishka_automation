@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
   (`MishkaAutomation.Builder.Typed`). A row whose operator takes no value, "is empty" or "is not
   empty", draws no Compared with. Under the rules it says what `trigger.start` holds, each start
   of the workflow by its key and its name (`starts`, from the form's `defaults`,
-  `MishkaAutomationWeb.Builder.Document.start_names/1`), so a rule can choose a path by trigger.
+  `MishkaAutomationWeb.Builder.Document.start_names/1`), so a rule can choose a path by trigger;
+  when no step before it hands a value on (`readable?: false`), it first says to add one
+  (`rules_words/1`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -53,7 +55,7 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Rules") end
-            description &MishkaAutomation.Builder.ConditionSetup.starts_words/1
+            description &MishkaAutomation.Builder.ConditionSetup.rules_words/1
             add_label fn -> dgettext("mishka_gervaz", "+ Add a rule") end
             remove_label fn -> dgettext("mishka_gervaz", "Remove") end
           end
@@ -111,6 +113,25 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
   end
 
   def starts_words(_state), do: nil
+
+  @doc """
+  The words under the rules: to add a step before this one first when nothing before it hands a
+  value on (`readable?: false` in the form's `defaults`, so "When this value" has nothing to
+  read), then what `trigger.start` holds (`starts_words/1`).
+  """
+  @spec rules_words(map()) :: String.t() | nil
+  def rules_words(%{defaults: %{readable?: false}} = state) do
+    [
+      dgettext(
+        "mishka_gervaz",
+        "Add a step before this one first; a rule can read only what an earlier step hands on."
+      )
+      | List.wrap(starts_words(state))
+    ]
+    |> Enum.join(" ")
+  end
+
+  def rules_words(state), do: starts_words(state)
 
   actions do
     defaults [:read]

@@ -4,13 +4,15 @@
 
 defmodule MishkaAutomation.Builder.AddPipe do
   @moduledoc """
-  "Add a condition and a pipe" and "Add a loop" (#33), one form: a green pipe from one group to
+  "Add a condition and a pipe" and "Add a loop" (#33), one form: a blue condition pipe from one group to
   another, taken when a value an earlier step handed on fits; or, opened with `loop: true` in its
   defaults, an amber pipe back to an earlier group (or the same one) with a cap of 2 to 5 runs (the first counted),
   after which the run takes the group's next pipe, or its path ends there when there is none.
 
   "When this value" offers only what a rule may read where the pipe leaves (`values/1`), and
-  "Path in it" reads a key inside that value (`result.level` of a step's output).
+  "Path in it" reads a key inside that value (`result.level` of a step's output). When the From
+  group has nothing to read yet, the line under it says to add a step before the pipe first
+  (`value_words/1`).
 
   A loop goes round again when a value compares (`while` `"value"`, a `loop` pipe) or while an
   expression is true (`while` `"lua"`, a `script_loop` pipe with that `script`, which asks for no
@@ -115,12 +117,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
           ui do
             label fn -> dgettext("mishka_gervaz", "When this value") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "A value that a step before this pipe handed on: one in the From group or in a group that runs before it."
-              )
-            end
+            description &AddPipe.value_words/1
           end
         end
 
@@ -310,6 +307,34 @@ defmodule MishkaAutomation.Builder.AddPipe do
   end
 
   def values(_state), do: []
+
+  @doc """
+  The words under "When this value": what it offers, or, when the From group has nothing to read
+  yet (`no_values?/1`), to add a step before the pipe first.
+  """
+  @spec value_words(map()) :: String.t()
+  def value_words(state) do
+    case no_values?(state) do
+      true ->
+        dgettext(
+          "mishka_gervaz",
+          "Add a step before this pipe first; a rule can read only what an earlier step hands on."
+        )
+
+      false ->
+        dgettext(
+          "mishka_gervaz",
+          "A value that a step before this pipe handed on: one in the From group or in a group that runs before it."
+        )
+    end
+  end
+
+  @doc """
+  Whether "When this value" has nothing to offer (`values/1` is empty, as from a group with no
+  step yet) where it is asked, so the form says to add a step first.
+  """
+  @spec no_values?(map()) :: boolean()
+  def no_values?(state), do: not lua?(state) and values(state) == []
 
   @doc "Whether the loop being added goes round while an expression is true."
   @spec lua?(map()) :: boolean()
