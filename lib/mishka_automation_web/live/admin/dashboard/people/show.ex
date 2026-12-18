@@ -49,6 +49,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   page's own question window (`MishkaCmsCoreWeb.Live.Admin.Ask`) and answers with its toasts. The
   gervaz tables a part draws follow their own topics (`MishkaGervaz.Table.Realtime`).
 
+  A tab drawn by a LiveComponent holds its own windows, as a part of the Settings page does
+  (`MishkaAutomationWeb.Settings.Parts`): the page hands the tab it shows every message it hears
+  that is not its own (a gervaz form's `{:form_saved, ...}`, `{:form_cancelled, ...}` and
+  `{:form_dirty, ...}`, a broadcast the tab subscribed to, a toast's Undo) as
+  `send_update(component, id: "person-part-<key>", heard: message)`; it opens or closes a window
+  it draws with `{:person_window, :open | :close, id}` (`{:person_window, :open, id, :drawer}`
+  for a drawer, `MishkaCmsCoreWeb.Live.Admin.Windows`) and asks a question with
+  `{:person_ask, confirm, fun}` (`fun` answers the page's socket). So the page never learns a
+  tab's forms.
+
   The person is read after the page connects (`start_async/3`), with the head's skeleton while it
   reads; then their numbers and only the panel the shown tab draws (Has to answer on Overview, Made
   by them, Activity; none on a part's tab), each on its own, and another panel when its tab opens. When the person or a panel cannot be read, it says so with **Try again**
@@ -748,8 +758,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp refusal(_error), do: gettext("It could not be done.")
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    tell_tab(socket, message)
+    {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+  end
 
   def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
@@ -818,7 +830,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, give_back(socket, removal)}
   end
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  def handle_info({:person_window, :open, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id)}
+
+  def handle_info({:person_window, :open, id, :drawer}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id, :drawer)}
+
+  def handle_info({:person_window, :close, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.close(socket, id)}
+
+  def handle_info({:person_ask, confirm, fun}, socket) when is_function(fun, 1),
+    do: {:noreply, Ask.ask(socket, confirm, nil, fun)}
+
+  def handle_info(message, socket) do
+    tell_tab(socket, message)
+    {:noreply, socket}
+  end
+
+  defp tell_tab(%{assigns: %{part_tabs: tabs, tab: key}}, message) do
+    case Enum.find(tabs, &(&1.key == key)) do
+      %PageParts.Part{component: component} when component != nil ->
+        send_update(component, id: "person-part-" <> key, heard: message)
+
+      _own_or_drawn ->
+        :ok
+    end
+  end
+
+  defp tell_tab(_socket, _message), do: :ok
 
   ## The page
 

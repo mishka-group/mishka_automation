@@ -122,7 +122,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
       label: gettext_noop("Agent access"),
       order: 40,
       permissions: @manage,
-      render: {PersonAccess, :tab},
+      component: PersonAccess,
       handle: {Actions, :person_access}
     }
 

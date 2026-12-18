@@ -6,7 +6,10 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   @moduledoc """
   "Agent access" on One person (#176, #182), a `:tab` part of `automation.person`
   (`MishkaAutomation.Hooks.HubPage`) for a holder of the hub's manage area: what reaches the MCP
-  hub as this person, drawn with the person as `record` and `%{actor:, site_id:, record:}`.
+  hub as this person, a LiveComponent given the person as `record` and `%{actor:, site_id:,
+  record:}` as `context`. It holds its own windows: the person page hands it what it hears as
+  `heard:` and opens a window it draws on `{:person_window, ...}`
+  (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Show`).
 
     * **Keys and agents**: the hub's Clients table (`MishkaAutomation.HubClient`'s
       `:hub_clients`) kept to the clients that act as them, each opening One client; one that
@@ -23,7 +26,7 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   `MishkaAutomationWeb.Templates.HubClientRows` and `MishkaAutomationWeb.Templates.HubSignInRows`.
   """
 
-  use Phoenix.Component
+  use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{HubClient, HubSignIn}
@@ -31,14 +34,20 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
 
   @card "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
-  @doc "The Agent access tab."
-  def tab(assigns) do
-    assigns =
-      assigns
-      |> assign(:clients, HubClient)
-      |> assign(:sign_ins, HubSignIn)
-      |> assign(:card, @card)
+  @impl true
+  def update(%{heard: _message}, socket), do: {:ok, socket}
 
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign(clients: HubClient, sign_ins: HubSignIn, card: @card)
+
+    {:ok, new_socket}
+  end
+
+  @impl true
+  def render(assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="person-agent-access">
       <section class={@card} data-testid="person-agent-clients">

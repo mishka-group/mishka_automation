@@ -159,4 +159,41 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     refute has_element?(view, "[data-testid=person-tabs]", "Agent access")
     refute has_element?(view, "[data-testid=person-agent-access]")
   end
+
+  describe "a tab another extension adds" do
+    setup do
+      :persistent_term.put({MishkaAutomation.Test.PersonTab, :test}, self())
+      on_exit(fn -> :persistent_term.erase({MishkaAutomation.Test.PersonTab, :test}) end)
+      :ok = plug_in("dashboard:page_parts", MishkaAutomation.Test.Hooks.PersonTabs)
+    end
+
+    test "hears what the page hears while it shows, and opens its own window", ctx do
+      for key <- ["test_a.tab", "test_b.tab"] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn, :person, ctx.site_admin, tab: key)
+        render_async(view)
+
+        send(view.pid, {:form_saved, :create, {:for, key}})
+        assert_receive {:person_tab_heard, ^key, {:form_saved, :create, {:for, ^key}}}
+
+        assert has_element?(
+                 view,
+                 "[data-testid='person-test-tab-#{key}'] [data-testid=person-test-heard]",
+                 key
+               )
+
+        view
+        |> element("[data-testid='person-test-tab-#{key}'] [data-testid=person-test-open]")
+        |> render_click()
+
+        window = MishkaAutomation.Test.PersonTab.window(key)
+        assert_push_event(view, "gervaz:exec-js", %{target: ^window})
+      end
+    end
+
+    test "Agent access hears the page as a component too", ctx do
+      {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+      send(view.pid, {:form_cancelled, Nothing})
+      assert has_element?(view, "[data-testid=person-agent-clients]")
+    end
+  end
 end
