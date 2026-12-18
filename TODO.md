@@ -74,6 +74,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Runs list and one run
 
+- [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 - [ ] **Cost** of a run and of each step. Needs recorded spend. `workflow/sample.ex` `run_cost`, `step_costs` (#29, #57)
 - [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent` (#29, #57)
 - [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
