@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   |---|---|
   | the protocol's | a live key or token of this site and group (`MishkaAutomation.Hub.Protocol`) |
   | `401` | none or a bad one, with `WWW-Authenticate: Bearer resource_metadata="…", scope="mcp:<group>"` |
-  | `403` | an `Origin` that is not one of the site's own addresses |
+  | `403` | an `Origin` that is not one of the site's own addresses: a bare origin whose host is the site's `host`, its `frontend_domain` (with or without a scheme) or one of its `allowed_origins`, as `MishkaCmsCore.Runtime.OriginValidator.site_origins/1` reads them, an international name in its ACE form |
   | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
   | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong; a body that is not JSON is the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`) |
@@ -80,6 +80,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.Hub.{Protocol, Strict}
   alias MishkaAutomationWeb.Hub.BodyParser
+  alias MishkaCmsCore.Runtime.OriginValidator
 
   @closed [:mishka_cms, :automation_hub, :open, :closed]
 
@@ -215,10 +216,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   end
 
   defp own?(%{} = site, origin) do
-    host = URI.parse(origin).host
-    extra = Enum.map(Map.get(site, :allowed_origins) || [], &URI.parse(&1).host)
+    case OriginValidator.request_origin(origin) do
+      {:ok, {_scheme, host, _port}} ->
+        site |> OriginValidator.site_origins() |> Enum.any?(&match?({_, ^host, _}, &1))
 
-    is_binary(host) and host in [site.host, Map.get(site, :frontend_domain) | extra]
+      :error ->
+        false
+    end
   end
 
   defp own?(_no_site, _origin), do: false
