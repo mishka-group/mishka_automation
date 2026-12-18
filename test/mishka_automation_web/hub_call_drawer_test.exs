@@ -49,6 +49,14 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     view
   end
 
+  # A call's time as the log keeps it: nil for a call refused before it ran.
+  defp timed!(call, ms) do
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_hub_calls SET ms = $1 WHERE id = $2",
+      [ms, Ecto.UUID.dump!(call.id)]
+    )
+  end
+
   defp drawer(view), do: "#" <> Calls.id() <> " [data-testid=hub-drawer-call]"
 
   test "a master on All sites opens a call of another site, with its key, person and site", ctx do
@@ -94,6 +102,25 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     assert has_element?(view, "[data-testid=hub-call-key]", ctx.key.name)
     assert has_element?(view, "[data-testid=hub-call-who]")
     refute has_element?(view, "[data-testid=hub-call-site]")
+  end
+
+  test "a call refused before it ran shows no Took row; one that ran says how long it took",
+       ctx do
+    refused = call!(ctx.key, ctx.site_admin)
+    refute refused.outcome == :asked
+    timed!(refused, nil)
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_line(view, refused)
+
+    assert has_element?(view, drawer(view), @tool)
+    refute has_element?(view, drawer(view), "Took")
+
+    timed!(refused, 42)
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_line(view, refused)
+    assert unmarked(view |> element("[data-testid=hub-call-took]") |> render()) =~ "42 ms"
   end
 
   test "a line of an MCP's Calls tab and of One client opens the drawer", ctx do

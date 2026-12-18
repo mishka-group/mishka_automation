@@ -217,7 +217,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
       {gettext("Tool group"), Facts.group_label(call.group)},
       {gettext("How it ended"), Cells.outcome_text(call)},
       reason_row(call),
-      {gettext("Took"), Cells.ms_text(call)},
+      took_row(call),
       {gettext("At"), at(call.inserted_at)},
       ran_row(call),
       {gettext("Call id"), call.id, "hub-call-id"}
@@ -237,6 +237,15 @@ defmodule MishkaAutomationWeb.Hub.Calls do
     do: {gettext("The rule's word"), reason, "hub-call-reason"}
 
   defp reason_row(_call), do: nil
+
+  # How long it took, or that it waits: a call refused before it ran has no time, and no row.
+  defp took_row(%{outcome: :asked, ran_at: nil} = call),
+    do: {gettext("Took"), Cells.ms_text(call), "hub-call-took"}
+
+  defp took_row(%{ms: ms} = call) when is_integer(ms),
+    do: {gettext("Took"), Cells.ms_text(call), "hub-call-took"}
+
+  defp took_row(_call), do: nil
 
   defp ran_row(%{ran_at: %DateTime{} = ran_at}), do: {gettext("Ran at"), at(ran_at)}
   defp ran_row(_call), do: nil
