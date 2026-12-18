@@ -77,6 +77,29 @@ defmodule MishkaAutomation.Test.HubLua do
     caller
   end
 
+  @doc """
+  An MCP of whole sections on `site_id`, made by `user` (`MishkaAutomation.Test.Hub.hub_mcp!/1`),
+  and a caller on it: `{mcp, caller}`. `attrs` are the MCP's (`apps`, `tool_groups`, `excludes`,
+  `master_tools`, `tools`, `reads_only`, `key`), the caller read only as the MCP is. It proves
+  your extension is in one MCP's `cms.*` tree and not in another's:
+
+      {_mcp, caller} = mcp!(admin, site_id: site.id, key: "shop", apps: [:my_shop])
+      assert %{"namespaces" => spaces} = lua_docs(caller)
+      assert Enum.any?(spaces, &(&1["name"] == "cms.shop"))
+  """
+  @spec mcp!(struct(), keyword()) :: {Ash.Resource.Record.t(), Caller.t()}
+  def mcp!(user, attrs) do
+    {site_id, attrs} = Keyword.pop!(attrs, :site_id)
+
+    mcp =
+      [key: "mcp-#{System.unique_integer([:positive])}", tools: [], reads_only: true]
+      |> Keyword.merge(attrs)
+      |> Keyword.merge(actor: user, tenant: site_id)
+      |> MishkaAutomation.Test.Hub.hub_mcp!()
+
+    {mcp, caller(user, site_id, group: mcp.key, read_only: mcp.reads_only)}
+  end
+
   @doc "Runs `code` as `caller` through the hub's `lua_eval` and answers what an agent reads."
   @spec lua_eval(Caller.t(), String.t()) :: map()
   def lua_eval(%Caller{} = caller, code), do: door(caller, :lua_eval, %{script: code})

@@ -409,6 +409,15 @@ defmodule MishkaAutomation.Hub.Catalog do
     end
   end
 
+  @doc """
+  A number that changes when the tools change: a plugin that adds tools, risks or risk classes
+  started, stopped or recompiled. A cache of something built from the tools keys on it, so a tool
+  an extension adds shows at once (`MishkaAutomation.Hub.Lua.Docs.surface/1`). No query: the
+  installer's compiled modules.
+  """
+  @spec version() :: non_neg_integer()
+  def version, do: :erlang.phash2(stamp())
+
   # What the tools are built from: the module each event runs now and its plugins, as the
   # installer compiled them. A plugin started, stopped or recompiled changes it.
   defp stamp do
