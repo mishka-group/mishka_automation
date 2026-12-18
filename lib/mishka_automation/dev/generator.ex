@@ -590,6 +590,10 @@ defmodule MishkaAutomation.Dev.Generator do
         calls_a_minute: nil,
         calls_a_minute_each: nil,
         list_mode: :auto,
+        apps: [],
+        tool_groups: [],
+        excludes: [],
+        master_tools: false,
         people: [],
         why: nil,
         site_id: nil

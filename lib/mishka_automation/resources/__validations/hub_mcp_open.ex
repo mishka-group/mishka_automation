@@ -7,6 +7,8 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   What an MCP open to anyone (`MishkaAutomation.HubMcp`, `access: :open`, #188 stage 7, ADR 0024)
   must be, each refusal one plain sentence:
 
+    * its tools are picked by name: no whole extension, tool group or master's tools
+      (`apps`, `tool_groups`, `master_tools`, ADR 0035);
     * its site is not on the master's list of sites closed to MCPs without sign-in
       (`MishkaAutomation.Hub.Open.closed?/1`): a site admin of the site, or a master, makes one
       on any other site (ADR 0032);
@@ -66,7 +68,8 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   defp open(changeset, site_id, actor) do
     tools = changeset |> Changeset.get_attribute(:tools) |> List.wrap() |> Enum.uniq()
 
-    with :ok <- not_closed(site_id),
+    with :ok <- by_name(changeset),
+         :ok <- not_closed(site_id),
          :ok <- why(changeset),
          :ok <- reads_only(changeset),
          :ok <- counted(tools),
@@ -93,6 +96,26 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
 
   defp refusal(reason) when is_binary(reason) and reason != "", do: reason
   defp refusal(_none), do: gettext("This site may not have an MCP without sign-in.")
+
+  # An open MCP's tools are each checked against what the site offers to anyone, so it is picked
+  # by name only: no whole extension, group or master's tools (ADR 0035).
+  defp by_name(changeset) do
+    case MishkaAutomation.HubMcp.sections?(%{
+           apps: Changeset.get_attribute(changeset, :apps),
+           tool_groups: Changeset.get_attribute(changeset, :tool_groups)
+         }) or Changeset.get_attribute(changeset, :master_tools) == true do
+      true ->
+        {:error,
+         field: :apps,
+         message:
+           gettext(
+             "An MCP open to anyone holds tools picked by name, not whole extensions or groups."
+           )}
+
+      false ->
+        :ok
+    end
+  end
 
   defp not_closed(site_id) do
     case Open.allowed?(site_id) do

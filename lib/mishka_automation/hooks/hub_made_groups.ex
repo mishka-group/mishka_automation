@@ -9,12 +9,14 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   plain map that builds into a `MishkaAutomation.Hub.Group`, so the door, the catalogue, the call
   log and the OAuth scope serve it as they serve `content`.
 
-    * `holds: :picked` with its `tools`, `reads_only`, `rules` and `access` as the row says,
-      `mcp_id` its id;
+    * `holds: :sections` when it holds whole extensions or tool groups (`apps`, `tool_groups`,
+      ADR 0035), else `:picked`, with its `tools`, `excludes`, `master_tools`, `reads_only`,
+      `rules` and `access` as the row says, `mcp_id` its id;
     * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone,
       `:anyone` for one open to anyone (#188 stage 7), with its two limits;
-    * `mode` and `list`: its `list_mode`; on `:auto`, `:full` for 50 tools or fewer, else
-      `:search` (`MishkaAutomation.HubMcp.mode/1`), and the site's budget decides the rest
+    * `mode` and `list`: its `list_mode`; on `:auto`, a picked MCP is `:full` for 50 tools or
+      fewer, else `:search` (`MishkaAutomation.HubMcp.mode/1`), one of sections `:full`, and the
+      site's budget decides the rest
       (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`).
 
   Asked with no site (`site_id: nil`) it adds nothing. Asked with `only` (one key or address), it
@@ -48,6 +50,10 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
     :name,
     :summary,
     :tools,
+    :apps,
+    :tool_groups,
+    :excludes,
+    :master_tools,
     :reads_only,
     :access,
     :rules,
@@ -83,9 +89,13 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       key: mcp.key,
       label: mcp.name,
       summary: mcp.summary,
-      holds: :picked,
+      holds: holds(mcp),
       tools: tools,
-      mode: mode(mcp.list_mode, tools),
+      apps: mcp.apps,
+      tool_groups: mcp.tool_groups,
+      excludes: mcp.excludes,
+      master_tools: mcp.master_tools,
+      mode: mode(mcp.list_mode, mcp),
       list: mcp.list_mode,
       reads_only: mcp.reads_only or mcp.access == :open,
       rules: mcp.rules,
@@ -97,8 +107,12 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
     }
   end
 
-  defp mode(:auto, tools), do: HubMcp.mode(tools)
-  defp mode(list_mode, _tools), do: list_mode
+  defp holds(mcp), do: (HubMcp.sections?(mcp) && :sections) || :picked
+
+  # On Auto a picked MCP is listed by its count; one of whole sections, whose size moves as
+  # extensions grow, is offered in full and the budget decides (`Full.as_listed/3`).
+  defp mode(:auto, mcp), do: (HubMcp.sections?(mcp) && :full) || HubMcp.mode(Enum.uniq(mcp.tools))
+  defp mode(list_mode, _mcp), do: list_mode
 
   defp open_to(:staff), do: :staff
   defp open_to(:open), do: :anyone

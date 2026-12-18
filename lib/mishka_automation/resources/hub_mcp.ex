@@ -23,10 +23,22 @@ defmodule MishkaAutomation.HubMcp do
       the address of a group in code (`all`, `content`, …), and one site has one MCP of a key
       (`MishkaAutomation.Resources.Validations.HubMcpKey`, `:unique_key`).
     * `name` (80 letters at most) and `summary`: what people read.
-    * `tools`: the names of its tools, 1 to 200 (`MishkaAutomation.Resources.Validations.HubMcpTools`):
-      the Library's, those of `"hub:tools"` and the site's outside servers' (`outside:<prefix>:<tool>`).
-      A name that is gone later (an extension switched off, a server removed) is simply not
-      offered; nothing fails.
+    * `tools`: the names of its hand-picked tools, up to 200
+      (`MishkaAutomation.Resources.Validations.HubMcpTools`): the Library's, those of
+      `"hub:tools"` and the site's outside servers' (`outside:<prefix>:<tool>`). A name that is
+      gone later (an extension switched off, a server removed) is simply not offered; nothing
+      fails.
+    * `apps` and `tool_groups` (ADR 0035): whole extensions (`mishka_blog`, `mishka_cms_core`…)
+      and whole tool groups (the `group` tag tools carry, `content`…): every tool of them, now
+      and later, a tool an extension adds tomorrow too. "Blog, Document and Migration, not the
+      runtime" is `apps: [:mishka_blog, :mishka_document, :mishka_cms_migration]`. At least one
+      of `tools`, `apps` and `tool_groups` is filled.
+    * `excludes`: names or patterns (`runtime:*`, `blog:blog_post:permanent_destroy`) taken out
+      of all three, so "the core without its runtime" is `apps: [:mishka_cms_core], excludes:
+      ["runtime:*"]`.
+    * `master_tools` (off unless set): whether `apps` and `tool_groups` bring in a master's tools
+      (`open_to: :master`) too; only a master sets or changes it. A master's tool picked by name
+      is held as before.
     * `reads_only` (on unless set): on a read-only MCP even a key that may change things gets no
       tool that changes.
     * `rules`: its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, kept
@@ -105,6 +117,10 @@ defmodule MishkaAutomation.HubMcp do
     :name,
     :summary,
     :tools,
+    :apps,
+    :tool_groups,
+    :excludes,
+    :master_tools,
     :reads_only,
     :access,
     :rules,
@@ -397,7 +413,40 @@ defmodule MishkaAutomation.HubMcp do
       allow_nil? false
       public? true
       default []
-      description "The names of its tools, 1 to #{@most_tools}."
+      description "The names of its hand-picked tools, up to #{@most_tools}."
+    end
+
+    attribute :apps, {:array, :atom} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+      description "Whole extensions it holds: every tool of each, now and later (ADR 0035)."
+    end
+
+    attribute :tool_groups, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+
+      description "Whole tool groups it holds: every tool that carries one of these tags, now and later."
+    end
+
+    attribute :excludes, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 200
+      description "Tool names or patterns (`runtime:*`) it never holds, whatever brings them in."
+    end
+
+    attribute :master_tools, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether its extensions and groups bring in a master's tools too; only a master sets it."
     end
 
     attribute :reads_only, :boolean do
@@ -506,6 +555,12 @@ defmodule MishkaAutomation.HubMcp do
   @doc "The most tools an MCP lists to an agent at once; past it the agent finds them."
   @spec listed_at_once() :: pos_integer()
   def listed_at_once, do: @listed_at_once
+
+  @doc "Whether `mcp` holds whole sections (`apps` or `tool_groups`), not only picked tools."
+  @spec sections?(t() | map()) :: boolean()
+  def sections?(%{apps: [_ | _]}), do: true
+  def sections?(%{tool_groups: [_ | _]}), do: true
+  def sections?(_mcp), do: false
 
   @doc """
   How an MCP of `tools` lists them to an agent: every one at once (`:full`) when they are
