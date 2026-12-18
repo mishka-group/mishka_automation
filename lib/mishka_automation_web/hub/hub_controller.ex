@@ -48,11 +48,15 @@ defmodule MishkaAutomationWeb.Hub.HubController do
     1. the site from the host, with the hub on: else `404`;
     2. a request with no `Authorization` is counted by its address first, before anything is
        read (`MishkaAutomation.Hub.OpenLimits.address_room/1`): else `429`;
-    3. the MCP by its key (the site's open index, no query), live, and the site still on the
-       master's list: else `404`, never `403`, so a stranger learns nothing;
+    3. the MCP by its key (the site's open index, no query) and live: else `404`;
     4. `Origin`: none, or one of the site's own addresses: else `403`;
-    5. the MCP's five counters (`MishkaAutomation.Hub.OpenLimits.room/4`): else `429`;
-    6. `MishkaAutomation.Hub.Protocol.Open`: the body, the method and the tools.
+    5. a request with an `Authorization` is counted by its address now, so every request to an
+       open MCP is counted before it can be refused, and the site is not one a master closed
+       (`MishkaAutomation.Hub.Open.closed?/1`, ADR 0032): else `404`, never `403`, so a stranger
+       learns nothing;
+    6. the MCP's other four counters (`MishkaAutomation.Hub.OpenLimits.room/4`): else `429`;
+    7. `MishkaAutomation.Hub.Protocol.Open`: the body, the method and the tools; a call it
+       refuses counts two against the address (`MishkaAutomation.Hub.OpenLimits.refused/2`).
 
   No answer is ever `401`, and no answer carries `access-control-allow-origin`; the OAuth metadata
   of an open address is `404`.
@@ -154,8 +158,9 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   # An open MCP: nobody, whatever the request carries (see "An open MCP" in the moduledoc).
   defp open(conn, site_id, group, counted?) do
-    with true <- (Auth.open?(site_id) and not Open.closed?(site_id)) || :closed,
-         :ok <- OpenLimits.room(conn, group, site_id, counted?) do
+    with :ok <- if(counted?, do: :ok, else: OpenLimits.address_room(conn)),
+         true <- (Auth.open?(site_id) and not Open.closed?(site_id)) || :closed,
+         :ok <- OpenLimits.room(conn, group, site_id, true) do
       Protocol.Open.handle(conn, Open.caller(site_id, group), group)
     else
       :closed ->

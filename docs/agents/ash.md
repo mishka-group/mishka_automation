@@ -117,6 +117,15 @@ development run PostgreSQL 18.
   `encrypted` and `hmac` types (3.41; a connection's secret is sealed with the endpoint's `secret_key_base`),
   `JSON.Encoder` for `Ash.CiString` and `Ash.Union` (3.42).
 
+## Rate limits stay on Hammer
+
+- **The hub's counters are `MishkaCmsCore.Runtime.States.RateLimitState`, not
+  `ash_rate_limiter`** (2026-12-18, #188): the open MCPs' five counters
+  (`MishkaAutomation.Hub.OpenLimits`) and a key's minute (`MishkaAutomation.Hub.Call.room/2`) run
+  at the door, before any Ash action, and count by address, MCP, site and node, where
+  `ash_rate_limiter` limits one action per actor. A refused open call counts two against its
+  address (`OpenLimits.refused/2`), so probing for tools runs out twice as fast.
+
 ## Still to check before we write our own
 
 - **AshStateMachine** (0.3.1, 2026-12-12): **used on `Workflow`.** Its `state_machine` block is

@@ -53,9 +53,10 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
     tools |> Enum.map(& &1["name"]) |> Enum.sort()
   end
 
+  # Each call from its own address: a refused call counts two against its address.
   defp called(ctx, key, name, arguments \\ %{}) do
     {200, %{"content" => [%{"text" => text}]}} =
-      ctx
+      %{ctx | ip: address()}
       |> door(key, "tools/call", %{"name" => name, "arguments" => arguments})
       |> hub_answer()
 

@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
       tool's arguments are checked first (`MishkaAutomation.Hub.DoorInput.check/3`), and a key it
       does not take, a wrong type or a text over #{200} letters is a tool error (`isError: true`)
       counted in the MCP's minute as refused, and so is anything else the door does not run or
-      that fails: its text and its `structuredContent` the error table
+      that fails, and each such call counts two against the caller's address
+      (`MishkaAutomation.Hub.OpenLimits.refused/2`): its text and its `structuredContent` the error table
       (`MishkaAutomation.Hub.Error`, a code and the fields of each error, one sentence each);
       `decision_status`, `lua_docs` and `lua_eval` are not here, and a name that is no tool of the
       list goes to the door as it came, which refuses it as `not_found`;
@@ -36,7 +37,18 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Error, Message, Open, Strict}
+  alias MishkaAutomation.Hub.{
+    Call,
+    Caller,
+    Catalog,
+    DoorInput,
+    Error,
+    Message,
+    Open,
+    OpenLimits,
+    Strict
+  }
+
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.Hub.Strict.Refused
   alias MishkaAutomation.HubDoor
@@ -123,7 +135,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     result(conn, id, %{"tools" => fixed_tools() ++ own})
   end
 
-  defp answer(conn, %{"method" => "tools/call", "id" => id, "params" => params}, caller, _group)
+  defp answer(conn, %{"method" => "tools/call", "id" => id, "params" => params}, caller, group)
        when is_map(params) do
     name = params["name"]
     arguments = if is_map(params["arguments"]), do: params["arguments"], else: %{}
@@ -139,6 +151,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
           refused
       end
 
+    with %Refused{} <- answer, do: OpenLimits.refused(conn, group)
     result(conn, id, tool_result(answer))
   end
 
