@@ -55,6 +55,11 @@ defmodule MishkaAutomation.HubRule do
       reference :site, on_delete: :delete
       reference :made_by, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:site_id], all_tenants?: true
+      index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   archive do
