@@ -48,6 +48,25 @@ defmodule MishkaAutomationWeb.HubUiTest do
       end
     end
 
+    test "a Copy button copies, says Copied on itself for a moment and keeps the page's toast",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      doc = view |> element("[data-testid=hub-connect]") |> render() |> LazyHTML.from_fragment()
+      [button | _rest] = doc |> LazyHTML.query("[data-testid=hub-connect-copy]") |> Enum.to_list()
+      [click] = LazyHTML.attribute(button, "phx-click")
+
+      assert click =~ "mishka:copy"
+      assert click =~ "mishka_copied"
+      assert click =~ "mk-copied"
+
+      assert [copied] =
+               button |> LazyHTML.query("[data-testid=hub-connect-copied]") |> Enum.to_list()
+
+      assert LazyHTML.text(copied) =~ "Copied"
+      assert LazyHTML.attribute(copied, "class") |> hd() =~ "group-[.mk-copied]:inline"
+    end
+
     test "links back to the coding agents and names every agent's setup the same way", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 

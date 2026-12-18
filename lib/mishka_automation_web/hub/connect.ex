@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   `hub-connect-agent-<key>` (with `aria-selected`), each `hub-connect-way-<browser|key>` (with
   `aria-pressed`), the line saying any client may connect `hub-connect-any-client`, and each
   block `hub-connect-block` (with `data-note` for a note) holding `hub-connect-text` and
-  `hub-connect-copy`.
+  `hub-connect-copy`, whose `hub-connect-copied` reads "Copied" for a moment after a press.
   """
 
   use Phoenix.LiveComponent
@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   alias MishkaAutomation.Hub.Connect
   alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.JS
 
   @impl true
   def mount(socket) do
@@ -246,15 +247,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
               ]}
               data-testid="hub-connect-text"
             >{block.text}</pre>
-            <button
-              type="button"
-              phx-click={LivePage.copy(block.text)}
-              class={copy_class(:dark)}
-              data-testid="hub-connect-copy"
-            >
-              <Components.glyph name="copy" size={12} />
-              {gettext("Copy")}
-            </button>
+            <.copy_button text={block.text} look={:dark} />
           </div>
         </div>
         <details :if={@notes != []} class="group mt-auto" data-testid="hub-connect-notes">
@@ -302,16 +295,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
               <div class={title_class(@look)}>{block[:title]}</div>
               <div :if={block[:sub]} class={sub_class(@look)}>{block[:sub]}</div>
             </div>
-            <button
-              :if={!block[:note]}
-              type="button"
-              phx-click={LivePage.copy(block.text)}
-              class={copy_class(@look)}
-              data-testid="hub-connect-copy"
-            >
-              <Components.glyph name="copy" size={12} />
-              {gettext("Copy")}
-            </button>
+            <.copy_button :if={!block[:note]} text={block.text} look={@look} />
           </div>
           <p
             :if={block[:note]}
@@ -423,6 +407,33 @@ defmodule MishkaAutomationWeb.Hub.Connect do
     do: ["text-[15px] font-semibold text-[#17161a]", Components.space_font()]
 
   defp sub_class(_light), do: "mt-0.5 text-xs font-medium text-[#6f6d68]"
+
+  # A Copy button: the browser copies `text`, the page says "Copied." in a toast, and the button
+  # itself reads "Copied" for a moment and a half (`JS.transition/2` holds `mk-copied` on it).
+  attr(:text, :string, required: true)
+  attr(:look, :atom, required: true)
+
+  defp copy_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={@text |> LivePage.copy() |> JS.transition("mk-copied", time: 1500)}
+      class={["group", copy_class(@look)]}
+      data-testid="hub-connect-copy"
+    >
+      <Components.glyph name="copy" size={12} class="group-[.mk-copied]:hidden" />
+      <Components.glyph name="check" size={12} class="hidden group-[.mk-copied]:inline" />
+      <span class="group-[.mk-copied]:hidden">{gettext("Copy")}</span>
+      <span
+        class="hidden group-[.mk-copied]:inline"
+        aria-live="polite"
+        data-testid="hub-connect-copied"
+      >
+        {gettext("Copied")}
+      </span>
+    </button>
+    """
+  end
 
   defp copy_class(:dark),
     do:
