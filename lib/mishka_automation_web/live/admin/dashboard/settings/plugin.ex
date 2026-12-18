@@ -92,6 +92,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @hub_call_sinks Events.hub_call_sinks()
   @hub_sections Events.hub_sections()
   @hub_connect Events.hub_connect()
+  @hub_open_gate Events.hub_open_gate()
+  @hub_person_actions Events.hub_person_actions()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1218,6 +1220,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@hub_connect),
     do: gettext("adds an agent the MCP hub writes its Connect lines for")
+
+  defp other_event_text(@hub_open_gate),
+    do: gettext("decides whether a site may open an MCP to anyone")
+
+  defp other_event_text(@hub_person_actions),
+    do: gettext("hides or adds a button on a person's agent access")
 
   defp other_event_text(_event), do: gettext("an installer event")
 
