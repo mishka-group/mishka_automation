@@ -52,7 +52,18 @@ pushed: the coordinator cherry-picks. Built from the owner's items 4 and 5 and F
 
 ## Checks
 
-- Targeted tests of each commit, see the coordinator report (`_owner_answers/done-4-5.md`).
+- Targeted tests of each commit; then the hub, people, person and settings suites with the
+  events test: 1067 pass (5 properties). `test/mishka_automation_web/person_mcps_page_test.exs`
+  has 21.
+- `mix compile --warnings-as-errors` in dev and test, `mix format --check-formatted`,
+  `mix credo --strict` on the 60 touched files: clean.
+- In Chrome as a master, on a copy of the host that runs this branch: a site user's and a staff
+  person's "MCPs they may use", Add to an MCP (search, none left), New MCP for them (access
+  locked, the row slides in), Take off with its question and Undo, a row's New key (the MCP
+  fixed, the key shown once, then revoked), and a phone width. Four things found there are
+  fixed: the Open square drew no icon, Take off of a person's only MCP sent the page to People and
+  lost its Undo, the table drew no empty state when the last MCP left, and the phone menu opened
+  past the screen's left edge. Open ones are in TODO.md.
 
 ## Guessed
 
