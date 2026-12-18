@@ -237,19 +237,32 @@ defmodule MishkaAutomationWeb.HubServerTest do
 
         elsewhere = key!(ctx.staff, ctx.site, @other_group)
 
-        for {key, path} <- [
-              {nil, "/mcp/" <> @group},
-              {revoked, "/mcp/" <> @group},
-              {elsewhere, "/mcp/" <> @group}
+        for {key, error} <- [
+              {nil, ""},
+              {revoked, ~s(error="invalid_token", )},
+              {elsewhere, ~s(error="invalid_token", )}
             ] do
-          conn = mcp(key, path, rpc("tools/list"))
+          conn = mcp(key, "/mcp/" <> @group, rpc("tools/list"))
           assert conn.status == 401
 
           assert [
-                   ~s(Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/#{@group}", scope="mcp:#{@group}")
+                   ~s(Bearer #{error}resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/#{@group}", scope="mcp:#{@group}")
                  ] =
                    get_resp_header(conn, "www-authenticate")
         end
+      end
+
+      test "every answer of the door says no-store: a tool's answer, a 401, a 404 and a 405",
+           ctx do
+        answers = [
+          mcp(key!(ctx.staff, ctx.site, @group), "/mcp/" <> @group, rpc("tools/list")),
+          mcp(nil, "/mcp/" <> @group, rpc("tools/list")),
+          mcp(ctx.key, "/mcp/nowhere", rpc("tools/list")),
+          build_conn_for_host() |> get("/mcp/" <> @group)
+        ]
+
+        assert Enum.map(answers, & &1.status) == [200, 401, 404, 405]
+        for conn <- answers, do: assert(get_resp_header(conn, "cache-control") == ["no-store"])
       end
 
       test "every refused key gets the very same answer, so none tells which keys exist", ctx do

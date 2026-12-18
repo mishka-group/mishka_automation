@@ -18,13 +18,16 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   | Answer | When |
   |---|---|
   | the protocol's | a live key or token of this site and group (`MishkaAutomation.Hub.Protocol`) |
-  | `401` | none or a bad one, with `WWW-Authenticate: Bearer resource_metadata="…", scope="mcp:<group>"` |
+  | `401` | none or a bad one, with `WWW-Authenticate: Bearer resource_metadata="…", scope="mcp:<group>"`, and `error="invalid_token"` first when the request sent an `Authorization` (RFC 6750 §3.1) |
   | `403` | an `Origin` that is not one of the site's own addresses: a bare origin whose host is the site's `host`, its `frontend_domain` (with or without a scheme) or one of its `allowed_origins`, as `MishkaCmsCore.Runtime.OriginValidator.site_origins/1` reads them, an international name in its ACE form |
   | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
   | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong; a body that is not JSON is the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`) |
   | `413` | a body over #{1024} KiB |
   | `429` | too many failed sign-ins from this address, or too many calls of an open MCP; `retry-after` says how long |
+
+  Every answer carries `cache-control: no-store` (RFC 6750 §5.3, as the OAuth server's own
+  errors do), so no cache in between keeps a tool's answer or a refusal.
 
   ## The message
 
@@ -83,6 +86,8 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   alias MishkaCmsCore.Runtime.OriginValidator
 
   @closed [:mishka_cms, :automation_hub, :open, :closed]
+
+  plug(:no_store)
 
   @doc "The telemetry event of a request to an open MCP that is closed, see the moduledoc."
   @spec closed_event() :: [atom()]
@@ -227,21 +232,39 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   defp own?(_no_site, _origin), do: false
 
+  defp no_store(conn, _opts), do: put_resp_header(conn, "cache-control", "no-store")
+
   # The metadata of this group alone, so a client asks for this group's scopes and no others.
   defp unauthorized(conn, group) do
     metadata = base(conn) <> "/.well-known/oauth-protected-resource/mcp/" <> Group.address(group)
-    scope = OAuth.scope(group)
+    error = if get_req_header(conn, "authorization") == [], do: nil, else: "invalid_token"
+
+    challenge =
+      challenge([
+        {"error", error},
+        {"resource_metadata", metadata},
+        {"scope", OAuth.scope(group)}
+      ])
 
     new_conn =
       conn
-      |> put_resp_header(
-        "www-authenticate",
-        ~s(Bearer resource_metadata="#{metadata}", scope="#{scope}")
-      )
+      |> put_resp_header("www-authenticate", challenge)
       |> put_status(401)
 
     json(new_conn, %{error: "A valid access key or sign-in for this site and group is needed."})
   end
+
+  # `WWW-Authenticate: Bearer …` from ordered auth-params, each an RFC 7235 quoted-string with `"`
+  # and `\` escaped, nil ones left out: the shape of the OAuth server's own challenge
+  # (`AshAuthentication.Phoenix.Oauth2Server.Errors`, whose builder is not public).
+  defp challenge(params) do
+    params
+    |> Enum.reject(&is_nil(elem(&1, 1)))
+    |> Enum.map_join(", ", fn {key, value} -> ~s(#{key}="#{quoted(value)}") end)
+    |> then(&("Bearer " <> &1))
+  end
+
+  defp quoted(value), do: value |> String.replace("\\", "\\\\") |> String.replace(~s("), ~s(\\"))
 
   defp site_of(conn) do
     case conn.assigns[:current_site] do
