@@ -74,7 +74,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   hub page's cost of a group, `tools/list`, `describe_tool` and every call read it, building
   nothing. A tool one of whose schemas does not build in time, or crashes, is dropped with one
   warning and `dropped_event/0` (`:schema`): no agent could be told how to call it, and one such
-  tool never holds up the page or a list.
+  tool never holds up the page or a list. Each tool left out is kept with why (`dropped/0`), so
+  the hub page's server rows and the Library say how many are missing.
 
       Catalog.for(%Caller{user: buyer, site_id: site.id, group: "account", read_only: true}, "account")
       #=> [%Hub.Tool{name: "shop.my_orders", open_to: :site_user, risk: :read}, ...]
@@ -165,6 +166,15 @@ defmodule MishkaAutomation.Hub.Catalog do
   """
   @spec ash_schema(Tool.schema_key()) :: {:ok, map()} | :error
   def ash_schema(key), do: kept() |> elem(1) |> Map.fetch(key)
+
+  @doc """
+  The declared tools the last build left out, each with its `source` (as the Library names it)
+  and why (`:invalid`, `:schema` for one whose input schema did not build, or why it may not be
+  open to anyone), by name: the hub page's server rows and the Library say how many are missing
+  and why, beside the one warning each logged. No query: kept with the tools.
+  """
+  @spec dropped() :: [%{name: String.t(), source: String.t() | nil, reason: atom()}]
+  def dropped, do: kept() |> elem(2)
 
   @doc "Every tool of the hub, built, before any caller is asked about: by name."
   @spec tools() :: [Tool.t()]
@@ -414,7 +424,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     stamp = stamp()
 
     case :persistent_term.get(@kept, nil) do
-      {^stamp, offered, schemas} -> {offered, schemas}
+      {^stamp, offered, schemas, dropped} -> {offered, schemas, dropped}
       _stale -> kept(stamp)
     end
   end
@@ -440,23 +450,34 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp kept(stamp) do
-    {duration, {offered, schemas}} = :timer.tc(fn -> build() |> described() end, :native)
-    :persistent_term.put(@kept, {stamp, offered, schemas})
+    {duration, {offered, schemas, dropped}} =
+      :timer.tc(fn -> build() |> described() end, :native)
+
+    :persistent_term.put(@kept, {stamp, offered, schemas, dropped})
     :telemetry.execute(@built, %{count: length(offered), duration: duration}, %{})
-    {offered, schemas}
+    {offered, schemas, dropped}
   end
 
   # Each tool with the Ash AI part of its input schema, as it runs for anyone and as a master runs
   # it (`MishkaAutomation.Hub.Tool.ash_schemas/1`): a tool one of them did not build for is dropped,
   # since no agent could be told how to call it.
-  defp described(offered) do
+  defp described({offered, dropped}) do
     built =
       offered
       |> Enum.flat_map(&variants(elem(&1, 1)))
       |> Tool.ash_schemas()
 
-    {Enum.filter(offered, &described?(elem(&1, 1), built)),
-     for({key, {:ok, schema}} <- built, into: %{}, do: {key, schema})}
+    {kept, lost} =
+      offered
+      |> Enum.map(&{&1, schema_failure(elem(&1, 1), built)})
+      |> Enum.split_with(&is_nil(elem(&1, 1)))
+
+    {Enum.map(kept, &elem(&1, 0)),
+     for({key, {:ok, schema}} <- built, into: %{}, do: {key, schema}),
+     dropped ++
+       Enum.map(lost, fn {{_listed, tool}, reason} ->
+         drop(tool, :schema, "Ash AI did not build its input schema (#{inspect(reason)})")
+       end)}
   end
 
   defp variants(%Tool{input_schema: %{}}), do: []
@@ -468,17 +489,16 @@ defmodule MishkaAutomation.Hub.Catalog do
       |> Enum.uniq()
       |> Enum.map(&%{tool | action: &1})
 
-  defp described?(tool, built) do
+  # Why the first of `tool`'s variants whose schema did not build failed, or nil when all built.
+  defp schema_failure(tool, built) do
     tool
     |> variants()
-    |> Enum.all?(&(built |> Map.fetch!(Tool.schema_key(&1)) |> built?(tool)))
-  end
-
-  defp built?({:ok, _schema}, _tool), do: true
-
-  defp built?({:error, reason}, tool) do
-    drop(tool.name, :schema, "Ash AI did not build its input schema (#{inspect(reason)})")
-    false
+    |> Enum.find_value(fn variant ->
+      case Map.fetch!(built, Tool.schema_key(variant)) do
+        {:ok, _schema} -> nil
+        {:error, reason} -> reason
+      end
+    end)
   end
 
   defp build do
@@ -505,16 +525,23 @@ defmodule MishkaAutomation.Hub.Catalog do
         _name, own, rules -> Map.merge(own, rules)
       end)
 
-    (operations ++ Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
-    |> Enum.filter(&callable?(&1.resource, &1.action))
-    |> Tools.from()
-    |> Enum.flat_map(fn tool ->
-      tool
-      |> build(Map.get(by_name, tool.name, %{}))
-      |> Enum.map(&{%{tool | rule: &1.rule, rule_when: &1.rule_when, default: &1.default}, &1})
-    end)
-    |> Enum.uniq_by(&elem(&1, 1).name)
-    |> Enum.sort_by(&elem(&1, 1).name)
+    {built, dropped} =
+      (operations ++
+         Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
+      |> Enum.filter(&callable?(&1.resource, &1.action))
+      |> Tools.from()
+      |> Enum.map(&{&1, build(&1, Map.get(by_name, &1.name, %{}))})
+      |> Enum.split_with(&match?({_listed, %Tool{}}, &1))
+
+    offered =
+      built
+      |> Enum.map(fn {tool, hub} ->
+        {%{tool | rule: hub.rule, rule_when: hub.rule_when, default: hub.default}, hub}
+      end)
+      |> Enum.uniq_by(&elem(&1, 1).name)
+      |> Enum.sort_by(&elem(&1, 1).name)
+
+    {offered, Enum.map(dropped, &elem(&1, 1))}
   end
 
   # A derived action as the Library reads an operation: the action a site user runs, or the
@@ -917,13 +944,13 @@ defmodule MishkaAutomation.Hub.Catalog do
     with {:ok, built} <-
            tool |> Tool.fields() |> Map.merge(facts) |> said_when() |> Tool.builder(),
          :ok <- Tool.open_problem(built) do
-      [%{built | words: words_of(built)}]
+      %{built | words: words_of(built)}
     else
       {:error, errors} when is_list(errors) or is_map(errors) ->
-        drop(tool.name, :invalid, inspect(errors))
+        drop(tool, :invalid, inspect(errors))
 
       {:error, reason} ->
-        drop(tool.name, reason, "it may not be open to anyone (#{inspect(reason)})")
+        drop(tool, reason, "it may not be open to anyone (#{inspect(reason)})")
     end
   end
 
@@ -936,10 +963,10 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp said_when(fields), do: fields
 
-  defp drop(name, reason, why) do
+  defp drop(%{name: name, source: source}, reason, why) do
     Logger.warning("[MishkaAutomation.Hub] the tool #{inspect(name)} was dropped: #{why}")
     :telemetry.execute(@dropped, %{count: 1}, %{tool: name, reason: reason})
-    []
+    %{name: name, source: source, reason: reason}
   end
 
   defp group_of(map) do

@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, add_server?: add_server?(user))
       |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
-      |> assign(library: @no_library, tools: [], uncallable: 0, source_param: nil)
+      |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
       |> start_read()
       |> Ask.attach()
       |> Toast.attach()
@@ -153,7 +153,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
     PageRead.start(socket, :shelves, fn ->
       library = Page.step_types(site_id)
-      %{library: library, tools: Page.tools(site_id, user), uncallable: Catalog.uncallable()}
+
+      %{
+        library: library,
+        tools: Page.tools(site_id, user),
+        uncallable: Catalog.uncallable(),
+        dropped: Catalog.dropped()
+      }
     end)
   end
 
@@ -518,6 +524,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           site={@site}
           one_site?={not is_nil(@site_id)}
           uncallable={@uncallable}
+          dropped={@dropped}
         />
       </Components.read_state>
 

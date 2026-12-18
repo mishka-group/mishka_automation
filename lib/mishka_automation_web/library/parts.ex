@@ -576,6 +576,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
       "how many declared operations cannot be called (`MishkaAutomation.Hub.Catalog.uncallable/0`)"
   )
 
+  attr(:dropped, :list,
+    default: [],
+    doc:
+      "the declared tools the hub left out, with why (`MishkaAutomation.Hub.Catalog.dropped/0`)"
+  )
+
   def tools(assigns) do
     {items, pages} = Page.page(assigns.shown, assigns.page)
     page = assigns.page |> max(1) |> min(pages)
@@ -636,6 +642,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
               ".input {$count :number}\n.match $count\none {{1 more an extension declares cannot be called: the resource or action it names is missing.}}\n* {{{$count} more an extension declares cannot be called: the resource or action they name is missing.}}",
               count: @uncallable
             )}
+          </div>
+          <div
+            :if={@dropped != []}
+            class={["mt-[3px]", muted()]}
+            data-testid="library-tools-dropped"
+          >
+            {dropped_text(@dropped)}
           </div>
         </div>
         <div class="flex max-w-full flex-wrap items-center gap-2">
@@ -721,6 +734,17 @@ defmodule MishkaAutomationWeb.Library.Parts do
       </div>
     </section>
     """
+  end
+
+  # The tools the hub left out, by name (the first five), and why in one sentence.
+  defp dropped_text(dropped) do
+    {shown, more} = dropped |> Enum.map(& &1.name) |> Enum.split(5)
+
+    gettext(
+      ".input {$count :number}\n.match $count\none {{1 more an extension declares is left out of the hub, since its input schema did not build or its declaration is not valid: {$names}. The server log says why.}}\n* {{{$count} more an extension declares are left out of the hub, since their input schema did not build or their declaration is not valid: {$names}. The server log says why.}}",
+      count: length(dropped),
+      names: Enum.join(shown, ", ") <> ((more == [] && "") || ", …")
+    )
   end
 
   defp no_tools_text(nil, []), do: gettext("No installed extension declares a tool yet.")

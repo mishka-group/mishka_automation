@@ -969,6 +969,34 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert %{mode: :search} = Enum.find(groups, &(&1.key == "content"))
     end
 
+    @tag :capture_log
+    test "a tool the hub left out is counted with why on its server row and in the Library",
+         ctx do
+      before = Application.get_env(:mishka_automation, :hub_schema_timeout)
+      Application.put_env(:mishka_automation, :hub_schema_timeout, 100)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:mishka_automation, :hub_schema_timeout, before),
+          else: Application.delete_env(:mishka_automation, :hub_schema_timeout)
+      end)
+
+      :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubStuckTools)
+
+      assert [%{source: source}] =
+               Enum.filter(Catalog.dropped(), &(&1.name == "hub_test.stuck_notes"))
+
+      {:ok, hub, _html} = open_hub(ctx.master_conn)
+      row = ~s([data-testid=hub-server-row][data-server="#{source}"])
+      assert text_of(hub, row <> " [data-testid=hub-server-dropped]") =~ "1 left out"
+
+      {:ok, library, _html} = live(ctx.master_conn, "/admin/dashboard/automation/library")
+      render_async(library)
+      said = text_of(library, "[data-testid=library-tools-dropped]")
+      assert said =~ "hub_test.stuck_notes"
+      assert said =~ "input schema"
+    end
+
     test "the hub and the Library count the same tools that can be called, from the same sources",
          ctx do
       {:ok, hub, _html} = open_hub(ctx.master_conn)

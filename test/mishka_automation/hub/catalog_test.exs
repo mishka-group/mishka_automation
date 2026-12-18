@@ -88,6 +88,11 @@ defmodule MishkaAutomation.Hub.CatalogTest do
 
     assert length(String.split(log, "hub_test.stuck_notes")) == 2
 
+    assert [%{name: "hub_test.stuck_notes", reason: :schema, source: source}] =
+             Enum.filter(Catalog.dropped(), &String.starts_with?(&1.name, "hub_test"))
+
+    assert source == "Mishka Automation Hub Stuck"
+
     read = Enum.find(Catalog.tools(), &(&1.name == "hub_test:project:read"))
 
     assert {:ok, %{"properties" => %{"filter" => held}}} =

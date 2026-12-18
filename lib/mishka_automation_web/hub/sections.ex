@@ -851,6 +851,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         tools={server.tools}
         held_back={server.off}
         persons={server.person}
+        dropped={server.dropped}
         elsewhere={server.elsewhere}
         numbers={server.numbers}
         health={server.health}

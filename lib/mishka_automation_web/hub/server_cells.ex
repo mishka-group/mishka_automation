@@ -110,6 +110,15 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
         count: count
       )
 
+  @doc "How many of a server's declared tools the hub left out, as its row says."
+  @spec dropped_text(pos_integer()) :: String.t()
+  def dropped_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 left out}}\n* {{{$count} left out}}",
+        count: count
+      )
+
   @doc """
   How many of an inside server's tools a built-in MCP other than its own holds, in that MCP's
   name ("6 in My account"), so a row and the MCP's card never read as two counts of one thing.
@@ -207,6 +216,12 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:persons, :integer,
     default: 0,
     doc: "how many of its tools a rule keeps for a person to run in the admin"
+  )
+
+  attr(:dropped, :integer,
+    default: 0,
+    doc:
+      "how many of its declared tools the hub left out (`MishkaAutomation.Hub.Catalog.dropped/0`)"
   )
 
   attr(:elsewhere, :list,
@@ -319,6 +334,18 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
           data-testid="hub-server-persons"
         >
           {persons_text(@persons)}
+        </span>
+        <span
+          :if={@dropped > 0}
+          class="mt-0.5 inline-flex rounded-full bg-[#fbeef1] px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap text-[#a23a52]"
+          title={
+            gettext(
+              "Declared, but the hub could not describe them to an agent. The Library names them."
+            )
+          }
+          data-testid="hub-server-dropped"
+        >
+          {dropped_text(@dropped)}
         </span>
       </span>
       <.bars numbers={@numbers} off?={@off?} />

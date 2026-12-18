@@ -98,6 +98,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           tools: non_neg_integer(),
           off: non_neg_integer(),
           person: non_neg_integer(),
+          dropped: non_neg_integer(),
           reads: non_neg_integer(),
           elsewhere: [%{key: String.t(), label: String.t(), tools: pos_integer()}],
           health: :healthy | :some_off | :failing | :off,
@@ -465,6 +466,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   site offers and `off` the rest, as the card and a built-in MCP's page count them
   (`MishkaAutomation.Hub.Catalog.offered_on/2`), but for those some active site's rules keep for a
   person, which count in `person` there too: a tool no agent may run is not called turned off.
+  `dropped` counts its declared tools the hub left out, whose input schema did not build or whose
+  declaration is not valid (`MishkaAutomation.Hub.Catalog.dropped/0`); a source all of whose
+  tools were left out is a row of no tools, so its reason still shows.
 
   A server's tools may sit in more than one built-in MCP: its own, the one holding the most of
   them, and others, such as an extension's tools of a person's own account in "My account".
@@ -476,9 +480,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     offered = tools |> Catalog.offered_on(site_id) |> MapSet.new(& &1.name)
     person? = person_kept(site_id)
     built_in = Enum.filter(Catalog.groups(), &(&1.holds == :listed and not Group.made?(&1)))
+    lost = Enum.frequencies_by(Catalog.dropped(), & &1.source)
 
-    tools
-    |> Enum.group_by(& &1.source)
+    lost
+    |> Map.new(fn {source, _count} -> {source, []} end)
+    |> Map.merge(Enum.group_by(tools, & &1.source))
     |> Enum.map(fn {source, held} ->
       app = Enum.find_value(held, & &1.app)
       {kept, held_back} = Enum.split_with(held, &MapSet.member?(offered, &1.name))
@@ -490,6 +496,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         tools: length(kept),
         reads: Enum.count(kept, &(&1.risk == :read)),
         elsewhere: elsewhere(kept, built_in),
+        dropped: Map.get(lost, source, 0),
         numbers: nil
       }
       |> Map.merge(standing(Catalog.app_on?(app, site_id), held_back, person?))
