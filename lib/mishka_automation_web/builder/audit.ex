@@ -36,8 +36,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it; for a group inside another, into the group on the canvas holding it) |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
-  | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it always" |
-  | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
+  | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it Otherwise" |
+  | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it Otherwise" |
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.{PipeKind, Plugins, StepType}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
@@ -112,6 +112,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         ways_out(document, found, filled) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
+        paths(document) ++
         memory(draft, ctx) ++
         sandbox(ctx, draft)
 
@@ -1659,6 +1660,99 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp target(%{container: id}) when is_binary(id), do: {:container, id}
   defp target(%{edge: id}) when is_binary(id), do: {:edge, id}
   defp target(_found), do: nil
+
+  # The paths out of each group, by outcome: two lines with one name, condition lines with no
+  # Otherwise line (a run that fits none ends there), and a line in a colour of its own so close
+  # to the loop's amber that it may read as a loop. Warnings, never a stop.
+  defp paths(document) do
+    names = Map.new(document.containers, &{Helpers.field(&1, :id), Helpers.field(&1, :label)})
+
+    paths =
+      document.edges
+      |> Enum.reject(&(Document.meet?(&1) or looped?(&1)))
+      |> Enum.group_by(&{Helpers.field(&1, :from), Helpers.field(&1, :on)})
+
+    Enum.flat_map(paths, fn {{from, _on}, edges} ->
+      same_names(edges, names[from]) ++ no_otherwise(edges, names[from])
+    end) ++ amber(Enum.concat(Map.values(paths)))
+  end
+
+  defp looped?(edge),
+    do:
+      is_integer(Helpers.field(edge, :max_visits)) or
+        (stored(edge)["kind"] || "always") in ["loop", "script_loop"]
+
+  defp same_names(edges, group) do
+    edges
+    |> Enum.filter(&(is_binary(stored(&1)["name"]) and stored(&1)["name"] != ""))
+    |> Enum.group_by(&String.downcase(stored(&1)["name"]))
+    |> Enum.flat_map(fn
+      {_name, [_first, second | _rest]} ->
+        [
+          %{
+            rule: "paths",
+            level: :warning,
+            group: groups_group(),
+            edge: Helpers.field(second, :id),
+            message:
+              gettext("Two lines out of {$group} are both named {$name}.",
+                group: group,
+                name: stored(second)["name"]
+              ),
+            detail: gettext("A run tells them apart, a person reading the canvas may not."),
+            suggestion: gettext("Give one of them another name."),
+            fixes: []
+          }
+        ]
+
+      _one ->
+        []
+    end)
+  end
+
+  defp no_otherwise(edges, group) do
+    kinds = Enum.map(edges, &(stored(&1)["kind"] || "always"))
+
+    case "condition" in kinds and "always" not in kinds and
+           Enum.all?(kinds, &(&1 in ["condition", "always"])) do
+      true ->
+        [
+          %{
+            rule: "paths",
+            level: :note,
+            group: groups_group(),
+            edge: edges |> Enum.find(&(stored(&1)["kind"] == "condition")) |> Helpers.field(:id),
+            message:
+              gettext("When none of the conditions out of {$group} holds, the run ends there.",
+                group: group
+              ),
+            detail: gettext("Lines are tried in order; the first that holds is taken."),
+            suggestion: gettext("Add an Otherwise line if it should go on."),
+            fixes: []
+          }
+        ]
+
+      false ->
+        []
+    end
+  end
+
+  defp amber(edges) do
+    for edge <- edges, PipeColour.near_loop?(to_string(Helpers.field(edge, :tone))) do
+      %{
+        rule: "paths",
+        level: :warning,
+        group: groups_group(),
+        edge: Helpers.field(edge, :id),
+        message: gettext("This line's colour is close to the loop's amber"),
+        detail: gettext("Amber marks a loop on the canvas, so the line may read as one."),
+        suggestion: gettext("Pick another colour, unless it is what you want."),
+        fixes: []
+      }
+    end
+  end
+
+  defp stored(edge), do: Shapes.to_data(Helpers.field(edge, :data) || %{})
 
   defp steps_group, do: gettext("Steps")
   defp people_group, do: gettext("People")

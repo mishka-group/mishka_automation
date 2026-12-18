@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Settings.Defaults do
 
       config :mishka_automation,
         groups: [on_failure: "fail", join: "all", max_parallel: 10, max_items: 1000,
-                 max_depth: 3, max_branches: 5000, max_starts: 5],
+                 max_depth: 3, max_branches: 5000, max_starts: 5, max_paths: nil],
         loops: [default: 2, max: 5],
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64,
@@ -44,6 +44,10 @@ defmodule MishkaAutomation.Settings.Defaults do
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
   published) and `automation.groups.max_starts` (how many triggers, each with its own line, one
   workflow may have; `max_starts/1` never answers above its ceiling).
+
+  `groups.max_paths` is how many condition lines may leave one group on one outcome of its last
+  step (`max_paths/0`): no limit by default (`nil`), a positive whole number when a developer sets
+  one in the config or on `"automation:limits"`.
 
   A site's limit caps a workflow's own, never the other way: where a lower value is stricter, the
   lower of the two holds. A workflow's own run limit (`MishkaAutomation.Workflow`'s
@@ -107,7 +111,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_items: 1000,
     max_depth: 3,
     max_branches: 5000,
-    max_starts: 5
+    max_starts: 5,
+    max_paths: nil
   }
   @loops %{default: 2, max: 5}
   @ceilings %{
@@ -280,6 +285,18 @@ defmodule MishkaAutomation.Settings.Defaults do
        do: Map.put(part, key, value)
 
   defp put_set(part, _key, _unset), do: part
+
+  @doc """
+  How many condition lines may leave one group on one outcome (`groups.max_paths`): a positive
+  whole number, or nil for no limit, the default.
+  """
+  @spec max_paths() :: pos_integer() | nil
+  def max_paths do
+    case get().groups[:max_paths] do
+      max when is_integer(max) and max > 0 -> max
+      _none -> nil
+    end
+  end
 
   @doc """
   How many triggers, each starting its own line, one workflow of `site_id` may have: the site's
