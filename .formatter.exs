@@ -8,6 +8,7 @@ spark_locals_without_parens = [line: 1, open: 1, rule: 2, rule: 3]
 [
   import_deps: [
     :ash_ai,
+    :ash_authentication,
     :ash_lua,
     :ash_state_machine,
     :ash_postgres,

@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Test.Hub do
   and be served on the request's host (`MishkaCmsCore.Test.Admin.serve_localhost!/1`).
 
     * `hub_key!/1`: an access key, made through `MishkaAutomation.HubClient`'s own action
-      (`MishkaAutomation.Dev.Generator.hub_key/1`), its clear key in `__metadata__.token`;
+      (`MishkaAutomation.Dev.Generator.hub_key/1`), its clear key in `__metadata__.token`, and
+      `hub_key_client/1` the client a key signs in as, or nil (a rotated-away key once its time
+      passed, or one with a wrong letter);
     * `oauth_client!/2`: an agent registered on a site, as `POST /oauth/register` registers it;
     * `oauth_sign_in!/4`: what the browser sign-in ends with: the person's approval kept, a code
       issued and spent at the token address's own exchange, PKCE included, so the token is the
@@ -75,6 +77,17 @@ defmodule MishkaAutomation.Test.Hub do
   """
   @spec hub_key!(keyword()) :: Ash.Resource.Record.t()
   def hub_key!(opts), do: opts |> made(&Generator.hub_key/1, :key)
+
+  @doc """
+  The `MishkaAutomation.HubClient` the access key `token` signs in as, through the hub's own key
+  sign-in (`MishkaAutomation.Hooks.HubKeySignIn.client/1`), or nil. A revoked or ended client is
+  still answered: the door refuses it after (`MishkaAutomation.Hub.Auth`).
+
+      assert %HubClient{id: ^id} = hub_key_client(key.__metadata__.token)
+  """
+  @spec hub_key_client(String.t()) :: Ash.Resource.Record.t() | nil
+  def hub_key_client(token) when is_binary(token),
+    do: MishkaAutomation.Hooks.HubKeySignIn.client(token)
 
   @doc """
   An agent registered on `site_id`, public and PKCE only, going back to `#{@redirect}` unless

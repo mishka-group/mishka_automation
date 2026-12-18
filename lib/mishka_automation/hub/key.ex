@@ -4,32 +4,29 @@
 
 defmodule MishkaAutomation.Hub.Key do
   @moduledoc """
-  The MCP hub's access keys (#172): `mhub_` and 32 random bytes in URL-safe base64, 48 letters in
-  all. A row keeps only `digest/1` (SHA-256, in hex) and `prefix/1` (the first 12 letters), so a
-  stolen row rebuilds no key, and a key is found by its digest in one indexed read.
+  The MCP hub's access keys (#172, ADR 0034), made and checked by `ash_authentication`'s `api_key`
+  strategy (`MishkaAutomation.HubKey`): `mhub_`, the base62 of 32 random bytes and the key row's
+  id, `_`, and the base62 of their CRC32, about 78 letters. GitHub's secret scanning can find one
+  with `\\bmhub_[0-9A-Za-z]{60,70}_[0-9A-Za-z]{1,6}\\b`.
+
+  What is left here is what the hub's own code needs of a key: its lead, the first letters a page
+  shows (`prefix/1`), and whether a token is one at all (`key?/1`); the strategy checks the rest,
+  the checksum first, before anything is read.
   """
 
   @lead "mhub_"
-  @bytes 32
   @shown 12
 
-  @doc "A new key."
-  @spec new() :: String.t()
-  def new, do: @lead <> Base.url_encode64(:crypto.strong_rand_bytes(@bytes), padding: false)
-
-  @doc "The SHA-256 digest of `key`, in lower-case hex."
-  @spec digest(String.t()) :: String.t()
-  def digest(key) when is_binary(key),
-    do: :sha256 |> :crypto.hash(key) |> Base.encode16(case: :lower)
+  @doc "What every key starts with: `#{@lead}`."
+  @spec lead() :: String.t()
+  def lead, do: @lead
 
   @doc "The first #{@shown} letters of `key`, to tell keys apart on a page."
   @spec prefix(String.t()) :: String.t()
   def prefix(key) when is_binary(key), do: String.slice(key, 0, @shown)
 
-  @doc "Whether `text` has the shape of a key: `mhub_` and 43 URL-safe base64 letters."
+  @doc "Whether `text` is meant as a key: it starts with `#{@lead}`. The strategy checks the rest."
   @spec key?(term()) :: boolean()
-  def key?(@lead <> rest) when byte_size(rest) == 43,
-    do: String.match?(rest, ~r/\A[A-Za-z0-9_-]+\z/)
-
+  def key?(@lead <> _rest), do: true
   def key?(_text), do: false
 end

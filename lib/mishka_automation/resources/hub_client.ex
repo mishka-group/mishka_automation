@@ -13,15 +13,22 @@ defmodule MishkaAutomation.HubClient do
 
   ## An access key
 
-  `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`), shown once: `:issue` and
-  `:master_issue` answer it in the record's metadata, `token`. The row keeps only its SHA-256
-  digest (`key_hash`, private, unique over every site) and its first 12 letters (`prefix`), so no
-  key can be rebuilt from a stolen row. Its name is one live key's on its site (`:unique_name`):
+  A key of `ash_authentication`'s `api_key` strategy (ADR 0034): `mhub_`, then the base62 of 32
+  random bytes and its key row's id, then a checksum (`MishkaAutomation.Hub.Key`), shown once:
+  `:issue` and `:master_issue` answer it in the record's metadata, `token`. Its secret is its own
+  row, `MishkaAutomation.HubKey` (only a SHA-256, unique), and the client keeps the key's first 12
+  letters (`prefix`), so no key can be rebuilt from a stolen row. `HubClient` is the strategy's
+  subject (`subject_name :hub_client`, no tokens, no routes); its `keys` are the rows that still
+  sign in. Never mount `AshAuthentication.Strategy.ApiKey.Plug` on it: the only door is
+  `MishkaAutomation.Hub.Auth`, which also checks revoked, ended, the site and the MCP. Its name is one live key's on its site (`:unique_name`):
   a revoked key leaves its name free, and an agent's sign-in is named apart. It ends `ends_in_days` days after it is made (the site's
   days for a new key unless given, 90 unless set: `MishkaAutomation.Hub.Settings`; never more than
   180), and 14 days before that its maker is told in the bell (the
-  `:remind_end` trigger). `:rotate` gives it a new key and the old one stops at once; `:revoke`
-  ends it for good, with a reason, and is never undone.
+  `:remind_end` trigger). `:rotate` gives it a new key; the old one stops at once, or keeps
+  working for `overlap_minutes` (the site's own unless given, 0 unless set:
+  `MishkaAutomation.Hub.Settings.rotate_overlap_minutes/1`, at most 7 days). `:revoke` ends it for
+  good, with a reason, and is never undone; its key rows stay, so a later try is still named in
+  the call log.
 
       {:ok, client} =
         MishkaAutomation.HubClient
@@ -29,7 +36,7 @@ defmodule MishkaAutomation.HubClient do
           actor: user, tenant: site.id)
         |> Ash.create()
 
-      client.__metadata__.token  #=> "mhub_…" once; the row keeps its digest and "mhub_AbCdEfG"
+      client.__metadata__.token  #=> "mhub_…" once; the client keeps "mhub_AbCdEfG"
 
   ## Who may do what
 
@@ -67,8 +74,10 @@ defmodule MishkaAutomation.HubClient do
   family that the OAuth server ended (a refresh token used twice) stops it too, on its next call
   (`MishkaAutomation.Hooks.HubOAuthSignIn`).
 
-  `:by_digest`, `:by_sign_in`, `:sign_in` and `:touch` are the sign-in's own (`MishkaAutomation.Hub.Auth`), run by the system
-  before an actor exists; no actor may run them.
+  `:sign_in_with_api_key` (the strategy's read, `MishkaAutomation.Hooks.HubKeySignIn`),
+  `:by_sign_in`, `:sign_in`, `:touch` and `:note_prefix` are the sign-in's and the key's own
+  (`MishkaAutomation.Hub.Auth`), run by the system before an actor exists; no actor may run them,
+  nor the strategy's `:get_by_subject`.
 
   ## Live
 
@@ -81,7 +90,7 @@ defmodule MishkaAutomation.HubClient do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban, GuardedStruct.AshResource],
+    extensions: [AshOban, AshAuthentication, GuardedStruct.AshResource],
     # The MCP hub page: its Clients table, key form and reads (#181).
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
@@ -102,7 +111,18 @@ defmodule MishkaAutomation.HubClient do
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
-  @system [:by_digest, :by_sign_in, :sign_in, :touch, :note_app, :engine_read, :remind]
+  @system [
+    :sign_in_with_api_key,
+    :get_by_subject,
+    :note_prefix,
+    :by_sign_in,
+    :sign_in,
+    :touch,
+    :note_app,
+    :engine_read,
+    :remind
+  ]
+  @sign_in_loads [user: [permissions: [:name]]]
   @fields [:name, :group, :calls_a_minute, :list_mode]
   @list_modes [:search, :full]
 
@@ -160,6 +180,16 @@ defmodule MishkaAutomation.HubClient do
     end
   end
 
+  authentication do
+    subject_name :hub_client
+
+    strategies do
+      api_key do
+        api_key_relationship :keys
+      end
+    end
+  end
+
   guardedstruct do
     auto_wire true
 
@@ -176,12 +206,13 @@ defmodule MishkaAutomation.HubClient do
   actions do
     defaults [:read]
 
-    read :by_digest do
-      description "The sign-in's read: the client of a key's digest, on any site (`MishkaAutomation.Hub.Auth`)."
-      get? true
+    read :sign_in_with_api_key do
+      description "The sign-in's read: the key client of an access key, on any site, with its person and their permissions (`MishkaAutomation.Hooks.HubKeySignIn`)."
       multitenancy :bypass
-      argument :digest, :string, allow_nil?: false, sensitive?: true
-      filter expr(key_hash == ^arg(:digest))
+      argument :api_key, :string, allow_nil?: false, sensitive?: true
+      prepare AshAuthentication.Strategy.ApiKey.SignInPreparation
+      prepare build(load: @sign_in_loads)
+      filter expr(kind == :key)
     end
 
     read :by_sign_in do
@@ -253,8 +284,14 @@ defmodule MishkaAutomation.HubClient do
     end
 
     update :rotate do
-      description "Gives a key a new key; the old one stops at once. The new key comes back once in `token`."
+      description "Gives a key a new key; the old one stops at once, or after `overlap_minutes`. The new key comes back once in `token`."
       require_atomic? false
+
+      argument :overlap_minutes, :integer,
+        constraints: [min: 0, max: 10_080],
+        description:
+          "Minutes the old key keeps working, at most 10080 (7 days); the site's own unless given (0 unless set): 0 stops it at once."
+
       validate {TenantContext, require_master: false}
       validate attribute_equals(:kind, :key)
       validate attribute_equals(:revoked_at, nil), message: "A revoked key cannot be rotated."
@@ -286,6 +323,11 @@ defmodule MishkaAutomation.HubClient do
       change set_attribute(:scope_why, arg(:why))
     end
 
+    update :note_prefix do
+      description "Writes a new key's first 12 letters, right after `:issue` made its key (`MishkaAutomation.Resources.Changes.HubKey`)."
+      accept [:prefix]
+    end
+
     update :touch do
       description "Notes the time a client was last used; the sign-in calls it at most once a minute."
       accept []
@@ -307,6 +349,15 @@ defmodule MishkaAutomation.HubClient do
   end
 
   policies do
+    policy action(:sign_in_with_api_key) do
+      forbid_if actor_present()
+      authorize_if always()
+    end
+
+    bypass action(:sign_in_with_api_key) do
+      authorize_if AshAuthentication.Checks.AshAuthenticationInteraction
+    end
+
     bypass [action(:remind), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
@@ -411,12 +462,6 @@ defmodule MishkaAutomation.HubClient do
       description "How its tools are sent: nil as its MCP says, `search` (always found by search) or `full` (always the full list)."
     end
 
-    attribute :key_hash, :string do
-      sensitive? true
-      constraints max_length: 64
-      description "The SHA-256 digest of the key, in hex; the key itself is never kept."
-    end
-
     attribute :prefix, :string do
       public? true
       constraints max_length: 16
@@ -467,10 +512,16 @@ defmodule MishkaAutomation.HubClient do
       public? true
       description "Who made it."
     end
+
+    has_many :keys, MishkaAutomation.HubKey do
+      destination_attribute :client_id
+      filter expr(is_nil(retires_at) or retires_at > now())
+
+      description "The keys that sign in as this client: its current one, and a rotated-away one until it retires."
+    end
   end
 
   identities do
-    identity :unique_key_hash, [:key_hash], all_tenants?: true
     identity :unique_sign_in, [:sign_in]
 
     identity :unique_name, [:name] do
@@ -489,6 +540,10 @@ defmodule MishkaAutomation.HubClient do
   @spec agent_ends_at() :: DateTime.t()
   def agent_ends_at, do: DateTime.add(DateTime.utc_now(), 90, :day)
 
+  @doc "What the key sign-in loads on the client it answers: its person and their permissions' names."
+  @spec sign_in_loads() :: keyword()
+  def sign_in_loads, do: @sign_in_loads
+
   @doc "The permission names that make keys (`:issue`, `:master_issue`), on both surfaces."
   @spec keys() :: [String.t()]
   def keys, do: @keys
@@ -498,12 +553,13 @@ defmodule MishkaAutomation.HubClient do
   def manage, do: @manage
 
   @doc """
-  The PubSub message of a client: its notification with the key's digest and the clear key of a
-  new or rotated key taken out, so no page or plugin that follows the clients ever holds either.
+  The PubSub message of a client: its notification with the clear key of a new or rotated key
+  taken out, so no page or plugin that follows the clients ever holds it. The key's hash is in
+  `MishkaAutomation.HubKey`, which is never on a client's message.
   """
   @spec message(Ash.Notifier.Notification.t()) :: Ash.Notifier.Notification.t()
   def message(%{data: %__MODULE__{} = client} = notification) do
-    kept = %{client | key_hash: nil, __metadata__: Map.delete(client.__metadata__, :token)}
+    kept = %{client | __metadata__: Map.delete(client.__metadata__, :token)}
     %{notification | data: kept, changeset: nil}
   end
 end

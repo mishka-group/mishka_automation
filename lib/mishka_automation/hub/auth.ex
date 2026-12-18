@@ -55,15 +55,20 @@ defmodule MishkaAutomation.Hub.Auth do
       sent no good token now; it may try again in `ms` milliseconds. The server answers `429`. A
       good key or token from that address still signs in, so one agent with a bad key behind a
       shared address (an office, a CI network) never locks the others out; guessing a key of 32
-      random bytes is hopeless anyway, and every bad try is still refused and told to wait.
+      random bytes is hopeless anyway, and every bad try is still refused and told to wait. The
+      limit stays here rather than in `ash_rate_limiter`, which counts every run of an action,
+      good or bad, and refuses before it (ADR 0034).
 
   Each failure counts against the address (an IPv6 client by its /64) in the core's
   `MishkaCmsCore.Runtime.States.RateLimitState`, under `"hub:sign_in:<site id>:<address>"`.
 
   ## Cost
 
-  A refusal before the token's shape is right reads nothing. A good key is one read of the client
-  with its person and their permissions (`HubClient :by_digest`, by the unique digest); a good
+  A refusal before the token's shape is right reads nothing, and so does a key whose checksum is
+  wrong (`ash_authentication`'s `api_key` strategy checks its CRC32 first). A good key is four
+  reads, each by a key: its `MishkaAutomation.HubKey` row by primary key, its client, its person
+  and their permissions (`HubClient :sign_in_with_api_key`, ADR 0034); a well-formed key that
+  names no live row is one read. A good
   OAuth token the same one read by its sign-in (and on its first call one write more). Once a
   minute at most one write of `last_used_at`. A key or sign-in found by its token but refused
   (revoked, ended, its person no longer allowed) writes one refused row of the call log, at most
@@ -109,7 +114,7 @@ defmodule MishkaAutomation.Hub.Auth do
 
   @doc "What a way of signing in loads on the `MishkaAutomation.HubClient` it answers."
   @spec loads() :: list()
-  def loads, do: [user: [permissions: [:name]]]
+  def loads, do: HubClient.sign_in_loads()
 
   @doc """
   Whether `caller`'s person may use `group` on the caller's site, see the moduledoc. Asked on every

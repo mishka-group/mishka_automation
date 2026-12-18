@@ -18,9 +18,13 @@ defmodule MishkaAutomation.Hub.Settings do
   | A new key ends after, in days (1 to 180) | `automation.hub.key_days` | 90 |
   | A new key's calls a minute, at most (1 to 600) | `automation.hub.key_calls_a_minute` | 60 |
   | A new key's tool group | `automation.hub.key_group` | `read` |
+  | A rotated key's old key keeps working for, in minutes (0 to 10080) | `automation.hub.rotate_overlap_minutes` | 0 |
   | The built-in MCP `<key>` is turned off | `automation.hub.group_off.<key>` | off (it is on) |
 
-  The last three are what the new-key form starts with (`key_defaults/1`); a person may change
+  A rotate that names no overlap keeps the old key working for the site's minutes
+  (`rotate_overlap_minutes/1`); 0, the default, stops it at once.
+
+  The key's three are what the new-key form starts with (`key_defaults/1`); a person may change
   each before saving, and a key made without `ends_in_days` ends after the site's days. The
   calls a minute of a key sit under the site's own hub limit, "Hub calls each minute, per caller"
   (`MishkaAutomation.Settings.SiteLimits.hub_calls/1`, 120 unless set): the lower one counts. The
@@ -53,6 +57,8 @@ defmodule MishkaAutomation.Hub.Settings do
   @key_days "automation.hub.key_days"
   @key_calls "automation.hub.key_calls_a_minute"
   @key_group "automation.hub.key_group"
+  @rotate_overlap "automation.hub.rotate_overlap_minutes"
+  @longest_overlap 10_080
   @group_off "automation.hub.group_off."
   @shipped_key %{ends_in_days: 90, calls_a_minute: 60, group: "read"}
 
@@ -71,7 +77,8 @@ defmodule MishkaAutomation.Hub.Settings do
       site_users: @site_users,
       key_days: @key_days,
       key_calls: @key_calls,
-      key_group: @key_group
+      key_group: @key_group,
+      rotate_overlap: @rotate_overlap
     }
 
   @doc "The settings key of whether site users may use the group `key`."
@@ -133,6 +140,23 @@ defmodule MishkaAutomation.Hub.Settings do
   end
 
   defp key_group(_unset, _site_id), do: @shipped_key.group
+
+  @doc """
+  The minutes a rotated key's old key keeps working on `site_id` when the rotate names none (see
+  the moduledoc): the site's own (or every site's) when set and from 0 to #{@longest_overlap}
+  (7 days), else 0. No query (the settings memory).
+  """
+  @spec rotate_overlap_minutes(String.t() | nil) :: non_neg_integer()
+  def rotate_overlap_minutes(site_id) do
+    case Settings.get(@rotate_overlap, nil, site_id) do
+      minutes when is_integer(minutes) and minutes >= 0 and minutes <= @longest_overlap -> minutes
+      _unset -> 0
+    end
+  end
+
+  @doc "The most minutes a rotated key's old key may keep working: #{@longest_overlap} (7 days)."
+  @spec longest_overlap() :: pos_integer()
+  def longest_overlap, do: @longest_overlap
 
   @doc "Every hub setting of `site_id`, each its default unless set."
   @spec get(String.t() | nil) :: t()

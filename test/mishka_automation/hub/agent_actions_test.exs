@@ -257,7 +257,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
         JSON.encode!([connections, keys]) <>
           inspect(calls(ctx.site), limit: :infinity, printable_limit: :infinity)
 
-      for kept <- [ctx.secret, token, ctx.key.key_hash], do: refute(said =~ kept)
+      unshown = binary_part(token, 12, byte_size(token) - 12)
+      for kept <- [ctx.secret, token, unshown], do: refute(said =~ kept)
     end
 
     test "no part of a webhook's secret is in an answer or in the call log",

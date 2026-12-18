@@ -38,8 +38,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     Connection,
     ConnectionCall,
     ConnectionChange,
+    DurableRecord,
     HubCall,
     HubClient,
+    HubKey,
     HubMcp,
     HubMcpPerson,
     HubOAuthClient,
@@ -424,7 +426,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       removal: removal,
       workflow: workflow,
       run: run,
-      digest: MishkaAutomation.Hub.Key.digest(key.__metadata__.token),
+      api_key: key.__metadata__.token,
       sign_in: agent.sign_in,
       server: server,
       mcp: mcp,
@@ -452,7 +454,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
       version_id: hd(rows[MishkaAutomation.Version]).id,
       receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id,
-      digest: world.digest,
+      api_key: world.api_key,
       sign_in: world.sign_in,
       user_id: world.admin.id,
       server_ids: [world.server.id]
@@ -544,12 +546,15 @@ defmodule MishkaAutomation.CrossSiteTest do
           do: resource
 
     assert Enum.sort(others) ==
-             Enum.sort([MishkaAutomation.DurableRecord, MishkaAutomation.ScriptSitesChange]),
+             Enum.sort([
+               MishkaAutomation.DurableRecord,
+               MishkaAutomation.HubKey,
+               MishkaAutomation.ScriptSitesChange
+             ]),
            "a table with no site: say here who may read it, as DurableRecord does"
 
-    for actor <- [ctx.a.admin, ctx.master] do
-      assert {:error, %Ash.Error.Forbidden{}} =
-               Ash.read(MishkaAutomation.DurableRecord, actor: actor)
+    for actor <- [ctx.a.admin, ctx.master], resource <- [DurableRecord, HubKey] do
+      assert {:error, %Ash.Error.Forbidden{}} = Ash.read(resource, actor: actor)
     end
 
     change =

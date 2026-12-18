@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat` and `RefusedStreak`
       are the engine's whole.
     * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
-      `live`, `by_digest`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
+      `live`, `sign_in_with_api_key`, `get_by_subject`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
       master's All sites rows and the jobs read through them; a master reads a site through the
       tool's twin and the `site` option (ADR 0027).
     * **A master's one-row reads** (`master_get`, `master_of_calls`): a master's own page reads one
@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
+      `HubKey` is an access key's secret: a key never makes or reads a key.
       The kept rules' own rows (`HubRule :kept`, `:keep` and the rest) are the system's,
       written behind `ToolChange :rule`; their policy refuses every person.
       `HubDoor` is the hub's own six tools (`find_tools`, `call_tool` and the rest), and
@@ -156,6 +157,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     HubCall,
     HubClient,
     HubDoor,
+    HubKey,
     HubMcp,
     HubMcpPerson,
     HubOAuthClient,
@@ -294,6 +296,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubOAuthToken, :all, @sign_in},
           {HubOAuthConsent, :all, @sign_in},
           {HubOAuthClient, :all, @sign_in},
+          {HubKey, :all, "an access key's secret: a key never makes or reads a key"},
           {RunExport, :all, @download},
           {LedgerExport, :all, @download},
           {LogExport, :all, @download},
@@ -442,7 +445,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {TemplateFeature, [:read], @primary},
           {HubClient, [:read], @primary},
           {HubClient, [:master_get, :master_of_calls], @one_row},
-          {HubClient, [:by_digest, :by_sign_in, :engine_read, :remind], @engine},
+          {HubClient,
+           [:sign_in_with_api_key, :get_by_subject, :by_sign_in, :engine_read, :remind], @engine},
+          {HubClient, [:note_prefix],
+           "a new key's first letters, written by the key's own making"},
           {HubClient, [:sign_in, :touch], @sign_in},
           {HubCall, [:read], @primary},
           {HubCall, [:master_get], @one_row},

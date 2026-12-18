@@ -140,6 +140,7 @@ defmodule MishkaAutomation.MixProject do
        github: "agentjido/jido", ref: "f85e158fb39e9148b38efe9d0baa947732d30cce", override: true},
       {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
       {:ash_ai, "~> 1.5.6"},
+      {:ash_authentication, "~> 5.0.0-rc.22"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},
       {:ash, "~> 3.42"},
       {:ash_postgres, "~> 2.16"},

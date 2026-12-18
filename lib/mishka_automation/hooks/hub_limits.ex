@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Hooks.HubLimits do
       minute (60, 1 to 600);
     * the tool list budget of an MCP on Auto (`MishkaAutomation.Hub.Protocol.Full.budget/1`):
       the host's `:hub_full_budget` unless set, `0` for no limit; left empty, the site's own value
-      goes and the host's holds again.
+      goes and the host's holds again;
+    * how long a rotated key's old key keeps working (0 minutes, 0 to 10080).
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 20}
@@ -106,6 +107,21 @@ defmodule MishkaAutomation.Hooks.HubLimits do
         max: 600,
         default: shipped.calls_a_minute,
         order: 291
+      },
+      %{
+        name: "hub.rotate_overlap",
+        key: keys.rotate_overlap,
+        type: :integer,
+        label: gettext_noop("A rotated MCP hub key's old key keeps working for"),
+        note:
+          gettext_noop(
+            "0 stops it at once; Rotate names it, and Stop the old key now always stops it at once"
+          ),
+        unit: gettext_noop("minutes"),
+        min: 0,
+        max: Settings.longest_overlap(),
+        default: 0,
+        order: 293
       }
     ]
   end

@@ -4,17 +4,20 @@
 
 defmodule MishkaAutomation.HubClientTest do
   @moduledoc """
-  The MCP hub's access keys (#172): a key is shown once and kept only as a digest, ends within six
-  months, is one user on one site, and only a master or staff of its site lets one change things.
+  The MCP hub's access keys (#172, ADR 0034): a key is shown once and kept only as a hash in its
+  own row, rotates at once or after a window, ends within six months, is one user on one site, and only a master or staff of its site lets one change things.
   Who may make, read, rotate, revoke and rescope a key, and as whom it may act.
   """
   # The remind trigger drains the shared automation queue.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog
+  import MishkaAutomation.Test.Hub, only: [hub_key_client: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.Key
-  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.{HubClient, HubKey}
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Notify.Notification
 
@@ -60,13 +63,22 @@ defmodule MishkaAutomation.HubClientTest do
       |> Ash.Changeset.for_update(action, attrs, actor: actor, tenant: client.site_id)
       |> Ash.update()
 
+  defp keys(client_id),
+    do:
+      HubKey
+      |> Ash.Query.filter(client_id == ^client_id)
+      |> Ash.read!(authorize?: false)
+
   describe "a new key" do
-    test "comes back once in clear; the row keeps its digest and its first 12 letters", ctx do
+    test "comes back once in clear; its own row keeps a hash, the client its first 12 letters",
+         ctx do
       client = issue!(ctx.maker, ctx.site)
       token = client.__metadata__.token
+      id = client.id
 
-      assert Key.key?(token)
-      assert client.key_hash == Key.digest(token)
+      assert token =~ ~r/\Amhub_[0-9A-Za-z]{60,70}_[0-9A-Za-z]{1,6}\z/
+      assert [%HubKey{retires_at: nil}] = keys(client.id)
+      assert %HubClient{id: ^id} = hub_key_client(token)
       assert client.prefix == String.slice(token, 0, 12)
       assert client.read_only and client.kind == :key
       assert client.user_id == ctx.maker.id and client.made_by_id == ctx.maker.id
@@ -77,7 +89,7 @@ defmodule MishkaAutomation.HubClientTest do
       refute stored |> Map.from_struct() |> Map.values() |> Enum.member?(token)
     end
 
-    test "is never broadcast: the made and the rotated key leave no clear key or digest on PubSub",
+    test "is never broadcast: the made and the rotated key leave no clear key on PubSub",
          ctx do
       for event <- ~w(created updated),
           do:
@@ -95,8 +107,20 @@ defmodule MishkaAutomation.HubClientTest do
         refute inspect(payload, limit: :infinity, printable_limit: :infinity) =~
                  key.__metadata__.token
 
-        refute inspect(payload, limit: :infinity, printable_limit: :infinity) =~ key.key_hash
+        refute inspect(payload, limit: :infinity, printable_limit: :infinity) =~ "api_key_hash"
       end
+    end
+
+    test "is never written to the log when it is made or rotated", ctx do
+      log =
+        capture_log([level: :debug], fn ->
+          client = issue!(ctx.maker, ctx.site)
+          {:ok, rotated} = update(client, :rotate, %{}, ctx.maker)
+          send(self(), {:tokens, [client.__metadata__.token, rotated.__metadata__.token]})
+        end)
+
+      assert_received {:tokens, tokens}
+      for token <- tokens, do: refute(log =~ token)
     end
 
     test "ends within six months at most", ctx do
@@ -276,26 +300,106 @@ defmodule MishkaAutomation.HubClientTest do
       assert length(read(ctx.master, ctx.site)) == 2
     end
 
-    test "the sign-in's own read finds nothing and its touch is refused for every actor", ctx do
+    test "the sign-in's own reads find nothing and its writes are refused for every actor", ctx do
       client = issue!(ctx.maker, ctx.site)
+      token = client.__metadata__.token
 
-      assert {:ok, nil} =
-               HubClient
-               |> Ash.Query.for_read(:by_digest, %{digest: client.key_hash}, actor: ctx.master)
-               |> Ash.read_one()
+      for actor <- [ctx.master, ctx.maker] do
+        refute match?(
+                 {:ok, [_ | _]},
+                 HubClient
+                 |> Ash.Query.for_read(:sign_in_with_api_key, %{api_key: token},
+                   actor: actor,
+                   tenant: ctx.site.id
+                 )
+                 |> Ash.read()
+               )
 
-      assert {:error, %Ash.Error.Forbidden{}} = update(client, :touch, %{}, ctx.master)
+        refute match?(
+                 {:ok, [_ | _]},
+                 HubClient
+                 |> Ash.Query.for_read(:get_by_subject, %{subject: "hub_client?id=#{client.id}"},
+                   actor: actor,
+                   tenant: ctx.site.id
+                 )
+                 |> Ash.read()
+               )
+
+        assert {:error, %Ash.Error.Forbidden{}} = update(client, :touch, %{}, actor)
+
+        assert {:error, %Ash.Error.Forbidden{}} =
+                 update(client, :note_prefix, %{prefix: "x"}, actor)
+      end
+    end
+
+    test "the strategy is ash_authentication's api_key, with no routes and no tokens" do
+      strategy = AshAuthentication.Info.strategy!(HubClient, :api_key)
+
+      assert %AshAuthentication.Strategy.ApiKey{api_key_relationship: :keys} = strategy
+      assert AshAuthentication.Strategy.routes(strategy) == []
+      refute AshAuthentication.Info.authentication_tokens_enabled?(HubClient)
+      assert AshAuthentication.Info.authentication_subject_name!(HubClient) == :hub_client
     end
   end
 
   describe "rotate, revoke and rescope" do
-    test "rotate gives a new key and keeps none of the old", ctx do
+    test "rotate gives a new key and the old one stops at once, with none of it kept", ctx do
       client = issue!(ctx.maker, ctx.site)
       {:ok, rotated} = update(client, :rotate, %{}, ctx.maker)
+      id = client.id
 
       assert rotated.__metadata__.token != client.__metadata__.token
-      assert rotated.key_hash == Key.digest(rotated.__metadata__.token)
-      refute rotated.key_hash == client.key_hash
+      assert rotated.prefix == Key.prefix(rotated.__metadata__.token)
+      assert is_nil(hub_key_client(client.__metadata__.token))
+      assert %HubClient{id: ^id} = hub_key_client(rotated.__metadata__.token)
+      assert [%HubKey{retires_at: nil}] = keys(client.id)
+    end
+
+    test "rotate with an overlap keeps the old key working until its window ends", ctx do
+      client = issue!(ctx.maker, ctx.site)
+      {:ok, rotated} = update(client, :rotate, %{overlap_minutes: 30}, ctx.maker)
+      id = client.id
+
+      for token <- [client.__metadata__.token, rotated.__metadata__.token],
+          do: assert(%HubClient{id: ^id} = hub_key_client(token))
+
+      assert [%HubKey{retires_at: %DateTime{} = retires_at} = old] =
+               Enum.filter(keys(id), & &1.retires_at)
+
+      assert DateTime.diff(retires_at, DateTime.utc_now(), :minute) in 29..30
+
+      Ash.Seed.update!(old, %{retires_at: DateTime.add(DateTime.utc_now(), -1, :second)})
+
+      assert is_nil(hub_key_client(client.__metadata__.token))
+      assert %HubClient{id: ^id} = hub_key_client(rotated.__metadata__.token)
+
+      {:ok, again} = update(rotated, :rotate, %{overlap_minutes: 30}, ctx.maker)
+
+      assert keys(id) |> Enum.map(& &1.id) |> Enum.member?(old.id) == false,
+             "a key whose window passed is deleted on the next rotate"
+
+      assert %HubClient{id: ^id} = hub_key_client(again.__metadata__.token)
+    end
+
+    test "rotate takes the site's overlap when it names none, at most 7 days", ctx do
+      MishkaCmsCore.Settings.put("automation.hub.rotate_overlap_minutes", 45,
+        site_id: ctx.site.id
+      )
+
+      client = issue!(ctx.maker, ctx.site)
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               update(client, :rotate, %{overlap_minutes: 10_081}, ctx.maker)
+
+      {:ok, rotated} = update(client, :rotate, %{}, ctx.maker)
+      assert %HubClient{} = hub_key_client(client.__metadata__.token)
+
+      assert [%HubKey{retires_at: retires_at}] = Enum.filter(keys(client.id), & &1.retires_at)
+      assert DateTime.diff(retires_at, DateTime.utc_now(), :minute) in 44..45
+
+      {:ok, _stopped} = update(rotated, :rotate, %{overlap_minutes: 0}, ctx.maker)
+      assert is_nil(hub_key_client(client.__metadata__.token))
+      assert is_nil(hub_key_client(rotated.__metadata__.token))
     end
 
     test "revoke needs a reason, is for good, and a revoked key is not rotated", ctx do
@@ -305,6 +409,7 @@ defmodule MishkaAutomation.HubClientTest do
       {:ok, revoked} = update(client, :revoke, %{why: "laptop lost"}, ctx.maker)
 
       assert revoked.revoked_at && revoked.revoked_why == "laptop lost"
+      assert [%HubKey{}] = keys(client.id)
       assert {:error, %Ash.Error.Invalid{}} = update(revoked, :revoke, %{why: "again"}, ctx.maker)
       assert {:error, %Ash.Error.Invalid{}} = update(revoked, :rotate, %{}, ctx.maker)
     end

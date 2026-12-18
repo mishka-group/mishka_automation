@@ -352,6 +352,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Template.Page.UseForm
     resource MishkaAutomation.Template.Page.SiteForm
     resource MishkaAutomation.HubClient
+    resource MishkaAutomation.HubKey
     resource MishkaAutomation.HubCall
     resource MishkaAutomation.HubServer
     resource MishkaAutomation.HubSignIn

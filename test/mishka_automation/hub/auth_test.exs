@@ -68,12 +68,19 @@ defmodule MishkaAutomation.Hub.AuthTest do
     assert_receive {_event, ^ref, %{count: 1}, %{outcome: :ok, client_id: ^client_id}}
   end
 
-  test "costs one read, and notes its use at most once a minute", ctx do
+  test "a good key costs four reads, each by a key, and notes its use at most once a minute",
+       ctx do
     {_answer, first} = queries(fn -> Auth.caller(conn(ctx.site, ctx.token), "read") end)
     {_answer, again} = queries(fn -> Auth.caller(conn(ctx.site, ctx.token), "read") end)
 
     assert Enum.count(first, &(&1 == "mishka_automation_hub_clients")) == 2
-    assert again == ["mishka_automation_hub_clients", "users", "users"]
+
+    assert again == [
+             "mishka_automation_hub_keys",
+             "mishka_automation_hub_clients",
+             "users",
+             "users"
+           ]
 
     assert %{last_used_at: %DateTime{}} =
              Ash.get!(HubClient, ctx.client.id, authorize?: false, tenant: ctx.site.id)
@@ -112,6 +119,31 @@ defmodule MishkaAutomation.Hub.AuthTest do
       revoked = Ash.get!(HubClient, ctx.client.id, tenant: ctx.site.id, authorize?: false)
       assert {:error, :unauthorized} = Auth.caller_of(revoked)
     end
+  end
+
+  test "a key with one letter changed fails its checksum and reads nothing", ctx do
+    "mhub_" <> rest = ctx.token
+    <<first, tail::binary>> = rest
+    changed = "mhub_" <> <<if(first == ?A, do: ?B, else: ?A)>> <> tail
+
+    {answer, read} = queries(fn -> Auth.caller(conn(ctx.site, changed), "read") end)
+
+    assert {:error, :unauthorized} = answer
+    assert read == []
+  end
+
+  test "a well-formed key that names no row is one read of the key rows", ctx do
+    token = :crypto.strong_rand_bytes(32) <> Ecto.UUID.bingenerate()
+
+    unknown =
+      "mhub_" <>
+        AshAuthentication.Base.encode62(token) <>
+        "_" <> AshAuthentication.Base.encode62(:erlang.crc32(token))
+
+    {answer, read} = queries(fn -> Auth.caller(conn(ctx.site, unknown), "read") end)
+
+    assert {:error, :unauthorized} = answer
+    assert read == ["mishka_automation_hub_keys"]
   end
 
   test "no key, a malformed key and an unknown key get the same refusal", ctx do
@@ -330,7 +362,6 @@ defmodule MishkaAutomation.Hub.AuthTest do
       end)
 
     refute log =~ ctx.token
-    refute log =~ ctx.client.key_hash
 
     for _answer <- 1..2 do
       assert_receive {_event, ^ref, _measurements, metadata}
