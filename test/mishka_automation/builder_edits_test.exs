@@ -278,6 +278,18 @@ defmodule MishkaAutomation.Builder.EditsTest do
       assert Enum.any?(messages(odd), fn {field, _m} -> field == :while end)
     end
 
+    test "a pipe or a loop with no value chosen is refused, under When this value" do
+      for params <- [
+            %{@pipe | value: nil},
+            %{@pipe | value: " ", to: "decide"} |> Map.merge(%{rounds: 2})
+          ] do
+        assert {:value, message} =
+                 params |> then(&make(AddPipe, :add, &1)) |> messages() |> List.keyfind(:value, 0)
+
+        assert unmarked(message) =~ "Choose the value the rule reads."
+      end
+    end
+
     test "When this value says to add a step first when the From group has nothing to read" do
       empty = %{defaults: %{readable: %{"start" => []}, from: "start"}}
 

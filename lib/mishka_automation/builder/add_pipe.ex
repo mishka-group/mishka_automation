@@ -10,9 +10,9 @@ defmodule MishkaAutomation.Builder.AddPipe do
   after which the run takes the group's next pipe, or its path ends there when there is none.
 
   "When this value" offers only what a rule may read where the pipe leaves (`values/1`), and
-  "Path in it" reads a key inside that value (`result.level` of a step's output). When the From
-  group has nothing to read yet, the line under it says to add a step before the pipe first
-  (`value_words/1`).
+  "Path in it" reads a key inside that value (`result.level` of a step's output). It must be
+  chosen unless the loop goes round while an expression is true; when the From group has nothing
+  to read yet, the line under it says to add a step before the pipe first (`value_words/1`).
 
   A loop goes round again when a value compares (`while` `"value"`, a `loop` pipe) or while an
   expression is true (`while` `"lua"`, a `script_loop` pipe with that `script`, which asks for no
@@ -282,6 +282,10 @@ defmodule MishkaAutomation.Builder.AddPipe do
       validate present(:script),
         where: [argument_equals(:while, "lua")],
         message: dgettext_noop("mishka_gervaz", "Write the expression the loop goes round while.")
+
+      validate present(:value),
+        where: [argument_does_not_equal(:while, "lua")],
+        message: dgettext_noop("mishka_gervaz", "Choose the value the rule reads.")
 
       validate Compared, where: [argument_does_not_equal(:while, "lua")]
     end
