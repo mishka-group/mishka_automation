@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Decisions.Notices do
       (`role:`);
     * `automation:card:reminder` to the same people when it waited too long.
 
+  Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
+
   Each is a switch on the CMS's Settings page, for the site and for each person
   (`MishkaAutomation.Hooks.NoticeSettings`). Each links to the card on the Decisions page. The audience is read with no actor: who may
   answer is the card's own rule, not the reader's.
@@ -103,6 +105,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         title: title,
         body: wait.title,
         icon: "hero-hand-raised",
+        severity: :warn,
         link: card_path(wait),
         source: @source,
         metadata: %{"wait_id" => wait.id, "run_id" => wait.run_id}

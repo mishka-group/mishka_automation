@@ -383,6 +383,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       assert [notice] = told(ctx, ctx.publisher)
       assert notice.title == "Your request to go up was approved"
+      assert notice.severity == :success
       assert notice.body == ~s("Nightly check" now runs at level 3.)
       assert notice.link == MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id, "trust")
       assert told(ctx, ctx.admin) == []
@@ -464,6 +465,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert [notice] = told(ctx, ctx.publisher)
       assert notice.type == "automation:level:answered"
       assert notice.title == "Your request to go up was refused"
+      assert notice.severity == :error
       assert notice.body == ~s("Nightly check" stays at level 2. Why: No tested undo)
 
       card_id = card.id
