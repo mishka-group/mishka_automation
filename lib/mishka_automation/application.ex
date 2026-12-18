@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Application do
 
   # The MCP hub's own tool groups and the MCPs a site made (`hub:groups`, #171, #188), its pages'
   # parts (`dashboard:page_parts`, #181), its ways of signing in: an access key and an agent's
-  # OAuth token (`hub:sign_ins`, #175),
+  # OAuth token (`hub:sign_ins`, #175), what a key starts with, so no receipt or call log keeps
+  # one (`agent:secret_shapes`),
   # who besides staff may sign in, as rows of the Limits part (`automation:settings:limits`, #176),
   # and Automation's own tools (`hub:tools`, #177); One MCP's parts and the agents its Connect
   # lines are written for (`hub:connect`, #188); every Ash action an agent may call, or why not
@@ -44,6 +45,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubConnect,
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
+    MishkaAutomation.Hooks.HubSecretShapes,
     MishkaAutomation.Hooks.HubLimits,
     MishkaAutomation.Hooks.HubTools,
     MishkaAutomation.Hooks.AgentActions,
