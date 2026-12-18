@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Trigger do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshOban],
+    extensions: [AshOban, GuardedStruct.AshResource],
     notifiers: [
       Ash.Notifier.PubSub,
       MishkaAutomation.Resources.Notifiers.ListenedEvents,
@@ -149,6 +149,14 @@ defmodule MishkaAutomation.Trigger do
         worker_module_name(MishkaAutomation.Triggers.Workers.Hear)
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    dynamic_field :settings,
+      doc:
+        "Its type's settings, built and checked by the type's settings module (`MishkaAutomation.TriggerType`)."
   end
 
   actions do

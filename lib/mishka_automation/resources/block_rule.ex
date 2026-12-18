@@ -37,7 +37,7 @@ defmodule MishkaAutomation.BlockRule do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [MishkaGervaz.Resource]
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -242,6 +242,15 @@ defmodule MishkaAutomation.BlockRule do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :pattern, :string, derives: "validate(string, not_empty, max_len=120)"
+
+    field :why, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=300)"
   end
 
   actions do

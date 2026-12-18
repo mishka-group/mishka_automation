@@ -78,7 +78,7 @@ defmodule MishkaAutomation.HubClient do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban],
+    extensions: [AshOban, GuardedStruct.AshResource],
     # The MCP hub page: its Clients table, key form and reads (#181).
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
@@ -154,6 +154,19 @@ defmodule MishkaAutomation.HubClient do
         scheduler_module_name(MishkaAutomation.HubClient.Schedulers.RemindEnd)
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=80)"
+
+    field :revoked_why, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
+
+    field :scope_why, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
   end
 
   actions do

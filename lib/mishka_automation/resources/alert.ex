@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Alert do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshOban, MishkaGervaz.Resource],
+    extensions: [AshOban, MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -396,6 +396,22 @@ defmodule MishkaAutomation.Alert do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=60)"
+
+    field :contains, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
+
+    field :source, :string,
+      derives:
+        "validate(optional=[enum=String[run::step::model::tool::check::decision::channel::agent::system]])"
+
+    field :level, :string, derives: "validate(enum=String[warn::error])"
   end
 
   actions do

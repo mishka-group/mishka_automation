@@ -95,7 +95,7 @@ defmodule MishkaAutomation.HubMcp do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshArchival.Resource],
+    extensions: [AshArchival.Resource, GuardedStruct.AshResource],
     # The MCP hub pages' reads of the MCPs (#188).
     fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
 
@@ -155,6 +155,15 @@ defmodule MishkaAutomation.HubMcp do
   archive do
     exclude_read_actions([:archived, :master_archived, :master_get_archived])
     exclude_destroy_actions([:permanent_destroy, :master_permanent_destroy])
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string, derives: "sanitize(trim, squish) validate(string, not_empty)"
+
+    field :summary, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
   end
 
   actions do

@@ -59,7 +59,7 @@ defmodule MishkaAutomation.SavedTemplate do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [MishkaGervaz.Resource],
+    extensions: [MishkaGervaz.Resource, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -227,6 +227,22 @@ defmodule MishkaAutomation.SavedTemplate do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=80)"
+
+    field :description, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
+
+    dynamic_field :draft,
+      doc: "The Builder's draft as saved, keys kept; `MishkaAutomation.Workflow.Draft` checks it."
+
+    dynamic_field :sample_input,
+      doc: "The input of its sandbox try, checked by the workflow's input shape when it runs."
   end
 
   actions do

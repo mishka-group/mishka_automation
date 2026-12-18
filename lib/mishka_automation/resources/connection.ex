@@ -84,7 +84,7 @@ defmodule MishkaAutomation.Connection do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.MemoryNotices],
-    extensions: [AshOban],
+    extensions: [AshOban, GuardedStruct.AshResource],
     fragments: [MishkaAutomation.Resources.Fragments.ConnectionAdmin]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -155,6 +155,19 @@ defmodule MishkaAutomation.Connection do
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.RemindConnection)
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :description, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
+
+    dynamic_field :options,
+      doc:
+        "What its kind keeps beside the secret, checked by its `MishkaAutomation.ConnectionKind`; never a secret."
+
+    field :base_url, :string, derives: "sanitize(trim) validate(optional=[string, max_len=2048])"
   end
 
   actions do
