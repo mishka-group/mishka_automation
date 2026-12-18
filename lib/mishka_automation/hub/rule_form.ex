@@ -54,7 +54,6 @@ defmodule MishkaAutomation.Hub.RuleForm do
           visible &RuleWindow.adding?/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Every tool") end
 
             description fn ->
@@ -70,7 +69,6 @@ defmodule MishkaAutomation.Hub.RuleForm do
           visible &RuleWindow.picking?/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "The tools it covers") end
 
             description fn ->
@@ -85,7 +83,6 @@ defmodule MishkaAutomation.Hub.RuleForm do
           options &RuleWindow.cap_options/0
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "What it does") end
           end
         end
@@ -95,7 +92,6 @@ defmodule MishkaAutomation.Hub.RuleForm do
           visible &RuleWindow.person?/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "What a person does") end
             placeholder fn -> dgettext("mishka_gervaz", "Refund an order") end
 
@@ -113,7 +109,6 @@ defmodule MishkaAutomation.Hub.RuleForm do
           visible &RuleWindow.why?/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Why this rule") end
             placeholder fn -> dgettext("mishka_gervaz", "Projects change only by hand") end
 
@@ -131,7 +126,6 @@ defmodule MishkaAutomation.Hub.RuleForm do
           visible &RuleWindow.editing?/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Why the change") end
             placeholder fn -> dgettext("mishka_gervaz", "Agents may start runs again") end
 
