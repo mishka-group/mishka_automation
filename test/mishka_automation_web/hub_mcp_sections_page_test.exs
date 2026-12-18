@@ -52,6 +52,41 @@ defmodule MishkaAutomationWeb.HubMcpSectionsPageTest do
     assert MapSet.new(tools, & &1.name) == MapSet.new(offered, & &1.name)
   end
 
+  test "a read only one counts, lists and offers only the tools that read", ctx do
+    Hub.hub_mcp!(
+      key: "builder-reads",
+      tools: [],
+      apps: [:mishka_cms_builder],
+      reads_only: true,
+      actor: ctx.master,
+      tenant: ctx.site.id
+    )
+
+    offered =
+      ctx.master
+      |> caller(ctx.site.id, group: "builder-reads", read_only: false)
+      |> Catalog.for("builder-reads")
+
+    assert offered != []
+    assert Enum.all?(offered, &(&1.risk == :read))
+    assert length(offered) < length(offered(ctx, ctx.master))
+
+    {:ok, view, _html} = open_hub(ctx.master_conn)
+
+    assert has_element?(
+             view,
+             "[data-testid=hub-mcp-row][data-key=builder-reads] [data-testid=hub-mcp-tools][data-count='#{length(offered)}']"
+           )
+
+    assert {:ok, %{tools: tools}} = McpPage.read(ctx.master, "builder-reads")
+    assert MapSet.new(tools, & &1.name) == MapSet.new(offered, & &1.name)
+
+    [option] =
+      Enum.filter(Facts.group_options(ctx.site.id, ctx.master), &(&1[:value] == "builder-reads"))
+
+    assert MishkaCmsCore.Test.Text.unmarked(option[:label]) =~ "#{length(offered)} tools"
+  end
+
   test "the key form counts it the same", ctx do
     count = length(offered(ctx, ctx.master))
 

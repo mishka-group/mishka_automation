@@ -264,13 +264,23 @@ defmodule MishkaAutomation.Hub.Catalog do
   The names an MCP an admin made (`group`, `MishkaAutomation.Hub.Group.made?/1`) holds among
   `tools`: its hand-picked names that no exclude names, a name no extension offers now kept
   (its page says it is gone), and for one of sections every tool of `tools` it holds by them
-  (`held/2`), in that order. The count its row, its page and the key form show. No query.
+  (`held/2`), in that order. A `reads_only` MCP holds only the tools of `tools` that read, as a
+  key on it is offered them. The count its row, its page and the key form show. No query.
   """
   @spec made_names(Group.t(), [Tool.t()]) :: [String.t()]
   def made_names(%Group{} = group, tools) do
-    picked = Enum.reject(group.tools, &Group.excluded?(group, &1))
-    Enum.uniq(picked ++ for(tool <- held(tools, group), do: tool.name))
+    changes = for tool <- tools, change?(group, tool), into: MapSet.new(), do: tool.name
+
+    group.tools
+    |> Enum.reject(&(Group.excluded?(group, &1) or MapSet.member?(changes, &1)))
+    |> Enum.concat(
+      for tool <- held(tools, group), not MapSet.member?(changes, tool.name), do: tool.name
+    )
+    |> Enum.uniq()
   end
+
+  defp change?(%Group{reads_only: true}, %{risk: risk}), do: risk != :read
+  defp change?(_group, _tool), do: false
 
   @doc """
   How many tools `tools` holds and how many sources they come from (their `source`, one per
