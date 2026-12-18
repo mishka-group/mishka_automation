@@ -108,7 +108,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   require Logger
 
   alias Ash.Resource.Info, as: ResourceInfo
-  alias MishkaAutomation.{Events, Tools}
+  alias MishkaAutomation.{Events, HubMcp, Tools}
+  alias MishkaAutomation.Hooks.HubMadeGroups
   alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
@@ -530,6 +531,16 @@ defmodule MishkaAutomation.Hub.Catalog do
     do: site_id |> asked(key) |> Enum.find(&(&1.key == key))
 
   def group(_site_id, _key), do: nil
+
+  @doc """
+  The group of a made MCP's row, built as `"hub:groups"` builds it
+  (`MishkaAutomation.Hooks.HubMadeGroups.group/1`) with no read, paused or not: what the MCP's
+  page draws its rules and verdicts from. A paused MCP is no group of the site, so
+  `group/2` has none for it.
+  """
+  @spec made_group(HubMcp.t()) :: Group.t() | nil
+  def made_group(%HubMcp{} = mcp),
+    do: mcp |> HubMadeGroups.group() |> group_of() |> List.first()
 
   @doc "The group whose key is `key` among those every site has (`groups/1` with no site), or nil."
   @spec group(String.t()) :: Group.t() | nil

@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   its unique key), or for a master on All sites the MCP of that key on the site `site` names (any
   site's when none is named), then its count of listed people in that site's tenant (a second
   read; an aggregate over a bypassed read has no tenant to count in). Another site's MCP, or a key
-  nobody declared, is `{:error, :not_found}`.
+  nobody declared, is `{:error, :not_found}`. A made MCP's `group` is built from that row
+  (`MishkaAutomation.Hub.Catalog.made_group/1`, no read), paused or not, so a paused MCP keeps its
+  own rules and verdicts; nobody gets its tools while it is paused (`what_gets/2`).
 
   `closed?` is true for an MCP open to anyone on a site a master closed to MCPs without sign-in
   (`closed?/1`, from memory): nothing on its page can turn it on until a master opens the site.
@@ -135,7 +137,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
            name: mcp.name,
            summary: mcp.summary,
            built_in?: false,
-           group: listed_as(Catalog.group(mcp.site_id, mcp.key), mcp.tools),
+           group: mcp |> Catalog.made_group() |> listed_as(mcp.tools),
            record: mcp,
            site_id: mcp.site_id,
            access: mcp.access,
@@ -342,7 +344,9 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         read_only: false
       })
 
-    allowed? = is_struct(view.group, Group) and Auth.may_use?(caller, view.group)
+    allowed? =
+      is_struct(view.group, Group) and not view.paused? and Auth.may_use?(caller, view.group)
+
     got = (allowed? && MapSet.new(Catalog.for(caller, view.key), & &1.name)) || MapSet.new()
 
     choices = %{

@@ -72,6 +72,35 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert rules_of(mcp, ctx.site.id) == []
   end
 
+  test "a paused MCP keeps its own Never on its Tools tab, and nobody gets its tools", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    :ok = Rules.follow(ctx.site.id)
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    add(view, %{"tools" => [@draft], "cap" => "never"})
+    assert_receive {:hub_rules, _site, :mcp}
+
+    mcp
+    |> Ash.Changeset.for_update(:pause, %{}, actor: ctx.site_admin, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    {:ok, tools, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "tools")
+    assert has_element?(tools, "[data-testid=hub-mcp-state][data-state=paused]")
+
+    assert has_element?(
+             tools,
+             "[data-testid=hub-mcp-tool][data-tool='#{@draft}'] [data-testid=hub-mcp-tool-policy][data-cap=never]"
+           )
+
+    {:ok, page} = MishkaAutomation.Hub.Page.McpPage.read(ctx.site_admin, "shop")
+    assert page.paused? and page.group.key == "shop"
+
+    assert Enum.all?(
+             MishkaAutomation.Hub.Page.McpPage.what_gets(page, ctx.site_admin),
+             &(&1.gets == :no)
+           )
+  end
+
   test "an MCP's Take away says it removes the rule for good, and its tab offers no Archived",
        ctx do
     mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
