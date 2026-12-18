@@ -1128,6 +1128,14 @@ defmodule MishkaAutomationWeb.Components do
   event as `segmented/1`. The shown tab follows its `aria-selected`, so a page that switches its
   panes in the browser gives `js` (a function from an option's value to a `Phoenix.LiveView.JS`
   that shows that pane and moves `aria-selected`) instead of `event`, and nothing goes to the server.
+
+  With `keys` (an event name) the list answers the arrow keys the way a tab list does: only the
+  shown tab is in the tab order, and a key pressed on it sends `keys` with `key` (`ArrowLeft`,
+  `ArrowRight`) for the page to move the shown tab (`arrow_target/3` gives the new one). The page
+  then sets `focus` and the shown tab takes the keyboard focus, so a person keeps going with the
+  arrows; a press with the mouse leaves `focus` off. `panel` is the id of the pane the shown tab
+  controls. `list_class` and `tab_class` replace the underlined look, for a card that draws its
+  tabs as chips.
   """
   attr(:options, :list, required: true)
   attr(:value, :any, required: true)
@@ -1137,28 +1145,43 @@ defmodule MishkaAutomationWeb.Components do
   attr(:target, :any, default: nil)
   attr(:id, :string, default: nil)
   attr(:testid, :string, default: "tabs")
+  attr(:keys, :string, default: nil)
+  attr(:focus, :boolean, default: false)
+  attr(:panel, :string, default: nil)
+  attr(:label, :string, default: nil, doc: "what the tabs choose, for the screen reader")
+  attr(:list_class, :any, default: "flex flex-wrap gap-0.5 border-b border-[#ecebe6]")
+  attr(:tab_class, :any, default: nil)
 
   def tabs(assigns) do
     ~H"""
     <div
       id={@id}
       role="tablist"
-      class="flex flex-wrap gap-0.5 border-b border-[#ecebe6]"
+      aria-label={@label}
+      class={@list_class}
       data-testid={@testid}
     >
       <button
         :for={option <- @options}
+        id={@id && tab_id(@id, option.value, @focus && on?(option, @value))}
         type="button"
         role="tab"
         aria-selected={to_string(on?(option, @value))}
+        aria-controls={@panel && on?(option, @value) && @panel}
+        tabindex={@keys && ((on?(option, @value) && "0") || "-1")}
         phx-click={(@js && @js.(option.value)) || @event}
         phx-target={!@js && @target}
+        phx-keydown={@keys && on?(option, @value) && @keys}
+        phx-mounted={@focus && on?(option, @value) && Phoenix.LiveView.JS.focus()}
         {(@js && %{}) || %{"phx-value-#{@param}" => option.value}}
         data-testid={"#{@testid}-#{option.value}"}
-        class={[
-          "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] max-[640px]:min-h-11 text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
-          "border-transparent font-semibold text-[#6f6d68] aria-selected:border-[#5b57d6] aria-selected:font-extrabold aria-selected:text-[#17161a]"
-        ]}
+        class={
+          @tab_class ||
+            [
+              "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] max-[640px]:min-h-11 text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
+              "border-transparent font-semibold text-[#6f6d68] aria-selected:border-[#5b57d6] aria-selected:font-extrabold aria-selected:text-[#17161a]"
+            ]
+        }
       >
         {option.label}
         <.count :if={option[:count] != nil} value={option.count} on={on?(option, @value)} />
@@ -1166,6 +1189,26 @@ defmodule MishkaAutomationWeb.Components do
     </div>
     """
   end
+
+  # A tab that takes the focus after an arrow key is a new element, so the browser mounts it and
+  # `JS.focus/0` runs once; the id of every other press stays the same.
+  defp tab_id(id, value, true), do: "#{id}-#{value}-focus"
+  defp tab_id(id, value, _plain), do: "#{id}-#{value}"
+
+  @doc """
+  The value the arrow `key` moves a tab list to, from `value` among `values`, wrapping at both
+  ends: `ArrowRight` the next, `ArrowLeft` the previous. Any other key answers `nil`.
+  """
+  @spec arrow_target(String.t(), [String.t()], String.t()) :: String.t() | nil
+  def arrow_target(key, values, value) when key in ["ArrowRight", "ArrowLeft"] do
+    count = length(values)
+    at = Enum.find_index(values, &(&1 == value)) || 0
+    step = if key == "ArrowRight", do: 1, else: -1
+
+    Enum.at(values, Integer.mod(at + step, count))
+  end
+
+  def arrow_target(_key, _values, _value), do: nil
 
   @doc """
   Quick filter chips: each a filter that is on or off. On is black with white words. Each option is

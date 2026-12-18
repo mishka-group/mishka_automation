@@ -384,32 +384,96 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     end
   end
 
-  describe "the light agent picker" do
-    test "its agents are chips that wrap to another row, the dot and the name on one line, each 44 px tall",
+  describe "the agent tabs" do
+    test "the agents are a tab list, the shown one selected, with the line saying any client may connect",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
       doc = view |> render() |> LazyHTML.from_fragment()
 
-      [group] =
+      [list] =
         doc
-        |> LazyHTML.query(
-          ~s([data-testid=hub-connect] [role=radiogroup][aria-label="Your agent"])
-        )
+        |> LazyHTML.query(~s([data-testid=hub-connect] [role=tablist][aria-label="Your agent"]))
         |> Enum.to_list()
 
-      group_classes = group |> LazyHTML.attribute("class") |> hd() |> String.split()
-      assert "flex-wrap" in group_classes
-      refute Enum.any?(group_classes, &String.contains?(&1, "grid-cols"))
+      assert LazyHTML.attribute(list, "role") == ["tablist"]
 
-      chips = doc |> LazyHTML.query("[data-testid^=hub-connect-agent-]") |> Enum.to_list()
-      assert [_, _, _, _, _] = chips
+      tabs =
+        doc |> LazyHTML.query("[data-testid^=hub-connect-agent-][role=tab]") |> Enum.to_list()
 
-      for chip <- chips do
-        classes = chip |> LazyHTML.attribute("class") |> hd() |> String.split()
-        assert "min-h-11" in classes
-        assert "whitespace-nowrap" in classes
-        assert "flex-none" in classes
-      end
+      assert [_, _, _, _, _] = tabs
+
+      selected = for tab <- tabs, LazyHTML.attribute(tab, "aria-selected") == ["true"], do: tab
+      assert [one] = selected
+      assert LazyHTML.attribute(one, "tabindex") == ["0"]
+      assert LazyHTML.attribute(one, "data-testid") == ["hub-connect-agent-claude_code"]
+
+      for tab <- tabs -- selected, do: assert(LazyHTML.attribute(tab, "tabindex") == ["-1"])
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-connect-any-client]",
+               "Any MCP client may connect"
+             )
+
+      refute has_element?(view, "[role=radiogroup]")
+      refute has_element?(view, "[role=radio]")
+    end
+
+    test "the way in is a switch labelled Show setup for, and a press changes only the lines",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+
+      assert has_element?(view, ~s([role=group][aria-label="Show setup for"]))
+      assert has_element?(view, "[data-testid=hub-connect-way-browser][aria-pressed=true]")
+
+      view |> element("[data-testid=hub-connect-way-key]") |> render_click()
+
+      assert has_element?(view, "[data-testid=hub-connect-way-key][aria-pressed=true]")
+      assert has_element?(view, "[data-testid=hub-connect][data-way=key]")
+    end
+
+    test "the arrow keys move the shown agent and wrap, and the new tab takes the focus", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+      selected = "[data-testid=hub-connect-agent-claude_code][aria-selected=true]"
+
+      assert has_element?(view, selected)
+      refute has_element?(view, "[phx-mounted]")
+
+      view |> element(selected) |> render_keydown(%{"key" => "ArrowRight"})
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=codex]")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-connect-agent-codex][aria-selected=true][phx-mounted]"
+             )
+
+      view
+      |> element("[data-testid=hub-connect-agent-codex][aria-selected=true]")
+      |> render_keydown(%{"key" => "ArrowLeft"})
+
+      view
+      |> element("[data-testid=hub-connect-agent-claude_code][aria-selected=true]")
+      |> render_keydown(%{"key" => "ArrowLeft"})
+
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=any]")
+
+      view
+      |> element("[data-testid=hub-connect-agent-any][aria-selected=true]")
+      |> render_keydown(%{"key" => "a"})
+
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=any]")
+    end
+
+    test "a press with the mouse moves no focus", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+
+      view
+      |> element("[data-testid=hub-connect-agent-claude_code][aria-selected=true]")
+      |> render_keydown(%{"key" => "ArrowRight"})
+
+      view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-connect-agent-cursor][aria-selected=true]")
+      refute has_element?(view, "[phx-mounted]")
     end
   end
 
