@@ -529,7 +529,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     with %{} = card <- Page.card(run),
          {:ok, _answered} <-
            Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
-      words = Card.answered_text(card.decision, answered_kind(answer))
+      words = Card.answered_text(card, answered_kind(answer))
 
       socket
       |> Toast.push(:ok, words)

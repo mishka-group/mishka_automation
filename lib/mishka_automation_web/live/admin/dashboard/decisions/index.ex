@@ -504,7 +504,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     with_card(socket, id, fn card ->
       answered(socket, card, %{"answer" => "approved"}, %{anyway: anyway}, fn ->
-        Card.answered_text(card.decision, :approved)
+        Card.answered_text(card, :approved)
       end)
     end)
   end
@@ -596,7 +596,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: with_card(socket, id, &answer(socket, &1, form))
 
   def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
-    words = reject_words(socket.assigns.window_card, &Card.answered_text(&1, :rejected))
+    words = rejected_text(socket.assigns.window_card)
     {:noreply, after_answer(socket, done, "rejected", words)}
   end
 
@@ -719,7 +719,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp approve(socket, card) do
     answered(socket, card, %{"answer" => "approved"}, fn ->
-      Card.answered_text(card.decision, :approved)
+      Card.answered_text(card, :approved)
     end)
   end
 
@@ -1981,6 +1981,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 phx-value-card={@card.id}
                 disabled={@missing != []}
                 title={missing_title(@missing)}
+                aria-describedby={@missing != [] && "approve-why-#{@card.id}"}
                 data-testid="chosen-approve"
                 class={[
                   "mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] disabled:cursor-not-allowed disabled:opacity-55",
@@ -2028,6 +2029,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                   else: gettext("Give it to someone else")}
               </Components.action_button>
             </div>
+            <p
+              :if={@missing != [] && !(@question && @fields != [])}
+              id={"approve-why-" <> @card.id}
+              class="mt-2 text-[12px] font-semibold text-[#8a6d1f]"
+              data-testid="chosen-approve-why"
+            >
+              {missing_title(@missing)}
+            </p>
 
             <div
               :if={@card.given_to_id}
@@ -2207,7 +2216,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp missing_title([]), do: nil
 
-  defp missing_title(missing), do: Trust.missing_text(missing)
+  defp missing_title(missing), do: Trust.approve_text(missing)
 
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad
@@ -2227,6 +2236,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # like), from what the card already holds; a card that says nothing reads as one that stops.
   defp reject_words({_window, card}, words), do: words.(card.decision)
   defp reject_words(_none, words), do: words.(nil)
+
+  # The toast after the Reject window sent its answer: what came of the card it was opened for.
+  defp rejected_text({_window, card}), do: Card.answered_text(card, :rejected)
+  defp rejected_text(_none), do: Card.answered_text(nil, :rejected)
 
   # What "Ask for changes" opens with: the card, its steps it may go back to, the first chosen.
   defp changes_defaults(card) do

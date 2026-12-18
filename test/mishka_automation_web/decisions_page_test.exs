@@ -1252,6 +1252,46 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       refute has_element?(view, "[data-testid=chosen-trust]", "Approving raises it")
     end
 
+    test "a disabled Approve says which line to add before it can be pressed", ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      why =
+        ~s(Add "Scope, and what stays out", "Failure modes, and how each is caught" and "A tested undo" to approve.)
+
+      assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+      assert view |> element("[data-testid=chosen-approve]") |> render() =~ "approve-why-"
+
+      assert view
+             |> element("[data-testid=chosen-approve-why]")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> unmarked()
+             |> String.trim() == why
+
+      assert attribute_words(view, "[data-testid=phone-approve]", "title") == [why]
+    end
+
+    test "a refused level card's toast says the level stayed, never that a run stopped", ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      view |> element("[data-testid=chosen-reject]") |> render_click()
+
+      view
+      |> form("[id^=reject-form] form")
+      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => "Not yet"}})
+
+      assert unmarked(render(view)) =~
+               "Refused. It stays at level 2, and the reason is in the ledger."
+
+      refute unmarked(render(view)) =~ "The run was stopped"
+      assert level_of(ctx.workflow) == 2
+    end
+
     test "says what is missing, and Raise anyway raises it once a reason is given", ctx do
       ask_level!(ctx.workflow, ctx.admin)
       {:ok, view, _html} = live(ctx.conn, @path)
@@ -1271,6 +1311,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       |> render_submit()
 
       assert level_of(ctx.workflow) == 3
+      assert unmarked(render(view)) =~ "Approved. The workflow is raised to level 3."
+      refute unmarked(render(view)) =~ "The run goes on."
 
       assert [%{kind: :raised, anyway: "Watched by hand this week"}] =
                MishkaAutomation.LevelChange

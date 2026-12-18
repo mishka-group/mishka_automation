@@ -349,6 +349,25 @@ defmodule MishkaAutomation.Workflow.Trust do
     gettext("Still missing: {$lines}.", lines: joined(named))
   end
 
+  @doc """
+  Why a level card's Approve cannot be pressed yet, said on the button and beside it: the person
+  lines still missing, each by its name, to add. "Add "Scope, and what stays out" to approve."
+  When a measured line is missing too, which no one adds by hand: "Approve waits on
+  Representative runs."
+  """
+  @spec approve_text([String.t()]) :: String.t()
+  def approve_text(lines) do
+    case Enum.reject(lines, &(&1 in @person_lines)) do
+      [] ->
+        gettext("Add {$lines} to approve.",
+          lines: lines |> Enum.map(&~s("#{name(&1)}")) |> joined()
+        )
+
+      _measured ->
+        gettext("Approve waits on {$lines}.", lines: lines |> Enum.map(&name/1) |> joined())
+    end
+  end
+
   defp joined([one]), do: one
 
   defp joined(many) do
