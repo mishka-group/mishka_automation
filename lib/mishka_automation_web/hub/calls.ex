@@ -154,7 +154,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
         title={gettext("What the hub answered")}
         testid="hub-call-refusal"
       >
-        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+        <p class="m-0 min-w-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f] [overflow-wrap:anywhere]">
           {HubCall.refusal(@call)}
         </p>
       </Components.drawer_section>
