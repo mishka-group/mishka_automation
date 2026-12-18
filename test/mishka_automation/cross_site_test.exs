@@ -352,6 +352,29 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     MishkaAutomation.Test.Hub.hub_mcp_person!(mcp, helper, actor: admin)
 
+    # An agent's call waiting on the admin, about the site's workflow (`Wait :document_cards`).
+    Wait
+    |> Ash.Changeset.for_create(
+      :open_hub,
+      %{
+        decision: %{
+          "kind" => "approval",
+          "title" => "An agent asks to use automation:workflow:update",
+          "tool" => "automation:workflow:update",
+          "agent" => "Claude Code",
+          "about" => %{"id" => workflow.id},
+          "acts_as" => admin.id,
+          "answered_by" => ["user:" <> admin.id]
+        },
+        title: "An agent asks to use automation:workflow:update",
+        asked: ["user:" <> admin.id],
+        until: DateTime.add(DateTime.utc_now(), 3600, :second)
+      },
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+
     # An MCP deleted (archived), so the reads of archived MCPs have a row of each site.
     [key: "gone", access: :people, tools: ["automation:workflow:read"]]
     |> Keyword.merge(actor: admin, tenant: site.id)
@@ -408,6 +431,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       site_id: site.id,
       project_id: world.project.id,
       workflow_id: world.workflow.id,
+      document_id: world.workflow.id,
       run_id: world.run.id,
       gate_id: branch.gate_id,
       branch_id: branch.id,
@@ -1070,7 +1094,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   defp card(world) do
     Wait
-    |> Ash.Query.filter(purpose != :level and state == :open)
+    |> Ash.Query.filter(purpose not in [:level, :hub] and state == :open)
     |> Ash.read_one!(tenant: world.site.id, authorize?: false)
   end
 
