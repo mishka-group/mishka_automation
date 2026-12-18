@@ -111,6 +111,29 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     refute has_element?(view, "[data-testid=hub-client-revoke]")
   end
 
+  test "a key's row keeps one root, a box of its id, before and after it is revoked", ctx do
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+    before = row_roots(view)
+    assert [{"div", _id}] = before
+
+    view |> element("[data-testid=hub-client-revoke]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "The laptop was lost"})
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=hub-client-row][data-state=revoked]")
+    assert row_roots(view) == before
+  end
+
+  # Each row of the keys list as its stream draws it: the root's tag and its id. The browser
+  # patches a stream row by its id and tag together, so a root that changes tag stays twice.
+  defp row_roots(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("[data-testid=hub-client-rows] > [id]")
+    |> Enum.map(&{&1 |> LazyHTML.tag() |> hd(), &1 |> LazyHTML.attribute("id") |> hd()})
+  end
+
   test "End the sign-in asks first, then the sign-in is gone", ctx do
     {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
 
