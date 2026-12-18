@@ -637,6 +637,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=person-their-cards][phx-click*=their_cards]")
 
       render_patch(view, person_path)
+      render_async(view)
       assert has_element?(view, "#person-cards [data-testid=person-card]", "Send the newsletter")
     end
 
@@ -666,6 +667,9 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       render_async(view)
       assert has_element?(view, "[data-testid=person-head]", name(runner))
 
+      # Activity reads its entries once its tab opens.
+      view |> element("[data-testid=person-tabs-activity]") |> render_click()
+      render_async(view)
       rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
 
       capture_log(fn ->

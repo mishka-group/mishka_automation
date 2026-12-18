@@ -50,8 +50,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   gervaz tables a part draws follow their own topics (`MishkaGervaz.Table.Realtime`).
 
   The person is read after the page connects (`start_async/3`), with the head's skeleton while it
-  reads; their panels (Has to answer, Made by them, Activity and the numbers) after them, each on
-  its own. When the person or a panel cannot be read, it says so with **Try again**
+  reads; then their numbers and only the panel the shown tab draws (Has to answer on Overview, Made
+  by them, Activity; none on a part's tab), each on its own, and another panel when its tab opens. When the person or a panel cannot be read, it says so with **Try again**
   (`panel_retry`), which reads only that part again; the reason goes to the log, never to the
   page, and a panel never shows its empty text for a read that failed.
 
@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     acts_more: :acts,
     numbers: :numbers
   }
+  @tab_panel %{"overview" => :cards, "made" => :made, "activity" => :acts}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -123,7 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: nil)
       |> assign(acts_shown: 0, acts_more?: false, acts_loading?: true, acts: %{})
       |> assign(counts: %{"all" => 0, "card" => 0, "change" => 0, "run" => 0})
-      |> assign(answer_time: nil, drawer: nil, act_key: nil)
+      |> assign(answer_time: nil, drawer: nil, act_key: nil, started: MapSet.new())
       |> stream(:cards, [])
       |> stream(:made, [])
       |> stream(:entries, [])
@@ -155,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(tab: tab_param(params["tab"]))
       |> assign(act: Helpers.pick(params["act"], Page.kinds(), "all"))
       |> open_person(id)
-      |> read_acts()
+      |> read_tab()
 
     {:noreply, new_socket}
   end
@@ -233,10 +234,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   defp read_pages(socket) do
     socket
-    |> start_part(:cards)
-    |> start_part(:made)
+    |> assign(started: MapSet.new())
     |> start_part(:numbers)
+    |> read_tab()
   end
+
+  # The panel the shown tab draws, started once; a part's tab (Agent access) draws none of them.
+  defp read_tab(%{assigns: %{found: nil}} = socket), do: socket
+
+  defp read_tab(%{assigns: %{tab: tab, part_tabs: parts}} = socket),
+    do: read_panel(socket, Map.get(@tab_panel, shown_tab(tab, parts)))
+
+  defp read_panel(socket, nil), do: socket
+  defp read_panel(socket, :acts), do: read_acts(socket)
+
+  defp read_panel(socket, panel) do
+    case started?(socket, panel) do
+      true ->
+        socket
+
+      false ->
+        socket
+        |> assign(started: MapSet.put(socket.assigns.started, panel))
+        |> start_part(panel)
+    end
+  end
+
+  # Whether a panel's read has started: Activity's once it read a kind, the others once begun.
+  defp started?(socket, :acts), do: socket.assigns.act_key != nil
+  defp started?(socket, panel), do: MapSet.member?(socket.assigns.started, panel)
 
   defp read_acts(%{assigns: %{found: nil}} = socket), do: socket
   defp read_acts(%{assigns: %{act: act, act_key: act}} = socket), do: socket
@@ -298,14 +324,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   end
 
   @impl true
-  def handle_async(:person, {:ok, found}, socket) do
-    new_socket =
-      socket
-      |> put_person(found)
-      |> read_acts()
-
-    {:noreply, new_socket}
-  end
+  def handle_async(:person, {:ok, found}, socket), do: {:noreply, put_person(socket, found)}
 
   def handle_async(:person, {:exit, reason}, socket) do
     new_socket =
@@ -468,7 +487,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     |> moved(:acts, counts[act] != assigns.counts[act])
   end
 
-  defp moved(socket, part, true), do: start_part(socket, part)
+  defp moved(socket, part, true) do
+    case started?(socket, part) do
+      true -> start_part(socket, part)
+      false -> socket
+    end
+  end
+
   defp moved(socket, _part, false), do: socket
 
   ## What the person presses
@@ -1003,7 +1028,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         options={
           [
             %{value: "overview", label: gettext("Overview")},
-            %{value: "made", label: gettext("Made by them"), count: count_or_nil(@made_total)},
+            %{
+              value: "made",
+              label: gettext("Made by them"),
+              count: count_or_nil(@made_total || @person.made)
+            },
             %{value: "activity", label: gettext("Activity · 30 days"), count: @counts["all"]}
           ] ++ part_options(@part_tabs, @person)
         }

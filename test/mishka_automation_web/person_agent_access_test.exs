@@ -128,6 +128,25 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     refute has_element?(view, "[data-testid=hub-sign-in-row]")
   end
 
+  test "the tab reads none of the Overview's, Made by them's or Activity's panels; each reads when its tab opens",
+       ctx do
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+    assert has_element?(view, "[data-testid=person-agent-clients]")
+
+    for empty <- ~w(person-no-cards person-made-empty person-no-acts),
+        do: refute(has_element?(view, "[data-testid=#{empty}]"))
+
+    for {tab, empty} <- [
+          {"made", "person-made-empty"},
+          {"activity", "person-no-acts"},
+          {"overview", "person-no-cards"}
+        ] do
+      view |> element("[data-testid=person-tabs-#{tab}]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=#{empty}]")
+    end
+  end
+
   test "a reader without the hub's manage area has no Agent access tab", ctx do
     reader =
       create_user_with_permissions!(
