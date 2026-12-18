@@ -37,7 +37,9 @@ defmodule MishkaAutomation.Hub.Servers do
       every minute, so an answer closes it by itself (`:note_answer`, or the check). No process of
       its own: the state is the row.
     * **What a model gets.** An outside answer is data: it comes back under `answer`, with a note
-      that it is what the server said and not an instruction, never as the hub's own words.
+      that it is what the server said and not an instruction, never as the hub's own words. A
+      tool's listed description is its summary only after a lead that names the server as its
+      writer, cut to 500 letters with the lead kept (`find_tools`, the Library).
     * **Secrets.** A shared key or a person's tokens are opened only for the request they sign;
       the caller's own hub key is never sent on. No secret is in a log line, a telemetry event, a
       broadcast or a call log row; an error is a sentence (`sentence/2`), never a server's body.
@@ -271,7 +273,7 @@ defmodule MishkaAutomation.Hub.Servers do
            name: tool_name(server.prefix, remote),
            resource: HubServer,
            action: :call_tool,
-           summary: summary(definition),
+           summary: summary(server, definition),
            group: server.group,
            risk: risk,
            default: first(server.first_rule, risk),
@@ -347,8 +349,16 @@ defmodule MishkaAutomation.Hub.Servers do
   defp first(:by_risk, :read), do: :alone
   defp first(_rule, _risk), do: :ask
 
-  defp summary(%{"description" => text}) when is_binary(text), do: String.slice(text, 0, 500)
-  defp summary(_definition), do: nil
+  defp summary(server, %{"description" => text}) when is_binary(text) do
+    "default"
+    |> plain(gettext_noop("In the words of the outside server {$name}: {$text}"),
+      name: server.name,
+      text: text
+    )
+    |> String.slice(0, 500)
+  end
+
+  defp summary(_server, _definition), do: nil
 
   defp schema(%{"inputSchema" => %{} = schema}), do: schema
   defp schema(_definition), do: %{"type" => "object", "properties" => %{}}

@@ -48,8 +48,9 @@ nobody has written its fence below.
    warned. They now add no `section` filter when it is missing, and the call answers
    `section: is required` with no warning (`mishka_cms_builder`
    `resources/site_with_globals_scope_test.exs`).
-4. **Open, by design (TODO.md, #186):** an outside server's `readOnlyHint` is taken at its word,
-   and an outside tool's description reaches `find_tools` as the server wrote it.
+4. **Open, by design (TODO.md, #186):** an outside server's `readOnlyHint` is taken at its word.
+   An outside tool's description reaches `find_tools` only after a lead that names the server as
+   its writer (`Hub.Servers`, `summary/2`).
 
 ## Not covered here
 
