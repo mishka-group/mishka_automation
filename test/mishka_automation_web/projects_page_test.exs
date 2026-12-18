@@ -350,6 +350,31 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert rows(view)["Content"] == {"0 workflows", "2 people"}
   end
 
+  test "an open People drawer takes a person added elsewhere without a reload", ctx do
+    view = row_action(open(ctx.admin_conn), "project_people", ctx.project)
+    cara = create_user!(site_id: ctx.site.id, email: "cara@site.test")
+    cara_name = words(MishkaAutomation.People.display(cara.email))
+    refute has_element?(view, "[data-testid=project-member]", cara_name)
+
+    other = create_project!(%{name: "Shop"}, opts(ctx))
+
+    MishkaAutomation.add_member!(
+      %{project_id: other.id, user_id: cara.id, role: :viewer},
+      opts(ctx)
+    )
+
+    settle(view)
+    refute has_element?(view, "[data-testid=project-member]", cara_name)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: cara.id, role: :viewer},
+      opts(ctx)
+    )
+
+    settle(view)
+    assert has_element?(view, "[data-testid=project-member]", cara_name)
+  end
+
   test "a master on All sites sees a project made in a site arrive without a reload", ctx do
     view = open(ctx.conn)
 

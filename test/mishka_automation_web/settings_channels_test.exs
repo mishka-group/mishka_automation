@@ -121,6 +121,27 @@ defmodule MishkaAutomationWeb.SettingsChannelsTest do
     assert has_element?(plugins, "[data-testid=settings-plugin-test_chat-switch]")
   end
 
+  test "a platform's account connected elsewhere says Connected without a reload", ctx do
+    :ok = plug_in(Channels.event(), TestChannels, %{extension: :test_chat})
+    view = open(ctx.site_conn)
+    refute has_element?(view, "[data-testid=settings-channel-state]", "Connected")
+
+    MishkaAutomation.create_connection!(
+      %{
+        name: "Test chat bot",
+        kind: "bearer",
+        secret: "chat-secret-for-the-test",
+        base_url: "https://chat.example"
+      },
+      ctx.opts
+    )
+
+    render(view)
+    render(view)
+    render(view)
+    assert has_element?(view, "[data-testid=settings-channel-state]", "Connected")
+  end
+
   test "the Plugins part lists Automation's own and the installed plugins, never one to come",
        ctx do
     view = open(ctx.site_conn, "/admin/dashboard/automation/settings?section=plugins")

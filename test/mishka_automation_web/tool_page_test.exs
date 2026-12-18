@@ -463,6 +463,47 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute asked =~ "nobody"
   end
 
+  test "a master on All sites reads Calls today, Asked and Refused of every site", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    run!(ctx, workflow!(ctx, @create))
+    other = automation_site(%{})
+    run!(other, workflow!(other, @create))
+
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), master), Routes.tool_path(@create))
+    render_async(view)
+
+    assert unmarked(tile(view, "calls")) =~ ~r/Calls today\s*2\D/
+    refute unmarked(tile(view, "calls")) =~ "pick a site"
+    assert unmarked(tile(view, "refused")) =~ ~r/\d/
+    assert bars(view) |> Enum.sum() == 2
+  end
+
+  test "a block rule added or lifted elsewhere reaches the open page without a reload", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+    render_async(view)
+    refute has_element?(view, "[data-testid=tool-blocked]")
+
+    {:ok, rule} =
+      Ash.create(
+        MishkaAutomation.BlockRule,
+        %{pattern: "automation_test:*:create", why: "Not here"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    # the first render follows the broadcast, the second the read it asked for
+    render(view)
+    render(view)
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-blocked]", "Blocked by a rule")
+
+    :ok = Ash.destroy(rule, actor: ctx.admin, tenant: ctx.site.id)
+    render(view)
+    render(view)
+    render_async(view)
+    refute has_element?(view, "[data-testid=tool-blocked]")
+  end
+
   defp agent!(ctx, name),
     do:
       Ash.Seed.seed!(MishkaAutomation.HubClient, %{

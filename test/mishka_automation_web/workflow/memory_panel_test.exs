@@ -341,6 +341,25 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     assert has_element?(view, "[data-testid=memory-failures]", "Show the input")
   end
 
+  test "a failure kept while the page is open joins Last failures with the next numbers", ctx do
+    plan = Plan.cached(ctx.workflow.live_version_id)
+    id = ctx.workflow.id
+    view = open(ctx.admin, ctx.workflow)
+    refute has_element?(view, "[data-testid=memory-failures]", "The bank said no.")
+
+    Stats.failed(plan, :failed, %{step: "said", error: %{message: "The bank said no."}}, %{
+      key: "evt-10"
+    })
+
+    send(view.pid, {:memory_numbers, [workflow_id: id, in_flight: 0, counts: Stats.counts(id)]})
+    # the first render hands the numbers to the tab, the second the table's read it asked for
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=memory-failures]", "The bank said no.")
+  end
+
   test "a master reads and controls it on All sites", ctx do
     master = create_user_with_permissions!(["admin:dashboard:*"])
     view = open(master, ctx.workflow)

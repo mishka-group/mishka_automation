@@ -30,7 +30,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   Once connected it follows its run, its step runs, its branches and its lines
   (`MishkaAutomation.Topics.run/1`), its site's cards and runs (another workflow's runs are
-  dropped). A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
+  dropped), and its site's workflows, so a rename of the workflow it names (its own, the run that
+  started it, the runs it started) shows; another workflow's change is dropped. A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
   since the last one it holds (`RunEvent :after_seq`), so a missed or doubled message changes
   nothing. Pause live holds it all; Resume reads once. While it follows the newest run, a run of
   its workflow that starts moves the page to it.
@@ -52,7 +53,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics}
+  alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics, Workflow}
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
@@ -103,7 +104,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:ok, new_socket}
   end
 
-  defp site_topics(site_id), do: Topics.cards(site_id) ++ Topics.runs(site_id)
+  defp site_topics(site_id),
+    do: Topics.cards(site_id) ++ Topics.runs(site_id) ++ Topics.workflows(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -281,7 +283,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   defp ours?(_message, nil), do: false
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{workflow_id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _run), do: false
+  defp ours?(%{payload: %{data: %Workflow{id: id}}}, run), do: id in named_workflows(run)
   defp ours?(_message, _run), do: true
+
+  # The workflows the page names: the run's, the run that started it and the runs it started.
+  defp named_workflows(run) do
+    parent = if is_struct(run.parent_run, Run), do: [run.parent_run.workflow_id], else: []
+
+    children =
+      if is_list(run.child_runs), do: Enum.map(run.child_runs, & &1.workflow_id), else: []
+
+    [run.workflow_id | parent ++ children]
+  end
 
   @doc false
   def refresh(%{assigns: %{run: %Run{id: id}}} = socket) do

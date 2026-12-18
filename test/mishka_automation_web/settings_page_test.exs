@@ -622,6 +622,48 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              )
     end
 
+    test "a role given in a project elsewhere moves the role's count without a reload", ctx do
+      viewers = fn view ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=settings-role-viewer] > span.text-right")
+        |> LazyHTML.text()
+        |> String.trim()
+      end
+
+      project = create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+      view = open(ctx.site_conn, @path <> "?section=who")
+      assert viewers.(view) == "0"
+
+      cara = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      MishkaAutomation.add_member!(
+        %{project_id: project.id, user_id: cara.id, role: :viewer},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      settled(view)
+      assert viewers.(view) == "1"
+    end
+
+    test "a connection made elsewhere is counted beside Connections without a reload", ctx do
+      view = open(ctx.site_conn, @path)
+      count = "[data-testid=settings-menu-connections-count]"
+      refute has_element?(view, count, "1")
+
+      MishkaAutomation.create_connection!(
+        %{name: "Help desk", kind: "webhook_secret", secret: "wh-7d1e-secret-for-the-count"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      settled(view)
+      render_async(view)
+      assert has_element?(view, count, "1")
+    end
+
     test "a permission card names two people and counts the rest, so the cards keep one height",
          ctx do
       people =

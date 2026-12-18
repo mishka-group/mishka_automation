@@ -54,8 +54,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   else shows the same state and goes the same way (live, below). Under `prefers-reduced-motion`
   the state shows and the page moves on with no motion.
 
-  Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`). A change reads the deck
-  once for a burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
+  Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`) and the roles of its
+  people in its projects (`Topics.members/1`: a role given or taken moves who may answer a card,
+  so which cards the reader sees). A card keeps the workflow's name it was asked with
+  (`decision.workflow_name`), so a rename does not move it. A change reads the deck once for a
+  burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
   with "Open it"; one answered elsewhere leaves, and so does one that ended (its `:expire` job
   broadcasts on the same topic). The time left is said as the design says it ("54 min",
   "2 h 59 min") and counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`),
@@ -139,10 +142,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.cards/1)
+      |> LivePage.follow(&topics/1)
 
     {:ok, new_socket}
   end
+
+  defp topics(site_id), do: Topics.cards(site_id) ++ Topics.members(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do

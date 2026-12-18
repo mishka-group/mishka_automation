@@ -54,7 +54,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   through `MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`, every site's for a master on All sites):
   a template saved, renamed, updated, removed or featured (`MishkaAutomation.TemplateFeature`) in
   another tab reads the cards again once for a burst (`LivePage.soon/2`), and the chosen one is
-  read again only when it is the one that changed. The sandbox try follows that one run's topics (`MishkaAutomation.Topics.run/1`) once the panel
+  read again only when it is the one that changed. It follows the site's connections too
+  (`MishkaAutomation.Topics.connections/1`), which it hands to the setup panel, so a connection
+  made, changed or deleted in another tab moves the panel's "It needs these connections". The sandbox try follows that one run's topics (`MishkaAutomation.Topics.run/1`) once the panel
   asks (`{:templates_follow, run_id}`), and the page hands each of those messages to the panel, as
   it hands the panel's forms' messages.
 
@@ -119,11 +121,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.templates/1)
+      |> LivePage.follow(&topics/1)
       |> read_gallery()
 
     {:ok, new_socket}
   end
+
+  defp topics(site_id), do: Topics.templates(site_id) ++ Topics.connections(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do

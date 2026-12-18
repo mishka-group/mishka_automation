@@ -654,6 +654,62 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute "http" in StepType.off_keys(ctx.site.id)
   end
 
+  test "turned off in another tab, the open page says so without a reload", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+    render_async(view)
+    refute has_element?(view, "[data-testid=step-type-off]")
+
+    MishkaAutomation.turn_step_type_off!("delay", "Not this one", ctx.opts)
+    render(view)
+    render(view)
+    refute has_element?(view, "[data-testid=step-type-off]")
+
+    MishkaAutomation.turn_step_type_off!("http", "No outside calls", ctx.opts)
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=step-type-off]", words("No outside calls"))
+    assert has_element?(view, "[data-testid=step-type-state]", words("Turned off"))
+  end
+
+  test "a workflow that starts using it joins Used by without a reload", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=used")
+    render_async(view)
+    assert length(used(view)) == 1
+
+    create_workflow!(
+      %{
+        project_id: ctx.project.id,
+        draft: draft("Second digest", "http", %{"url" => "https://example.com"})
+      },
+      ctx.opts
+    )
+
+    render(view)
+    render(view)
+    render_async(view)
+    assert length(used(view)) == 2
+  end
+
+  test "a hook added for its runs joins Hooks without a reload", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=hooks")
+    render_async(view)
+    hook = ~s|[id^=step-type-hooks-] [data-role="gervaz-row-button"]|
+    refute has_element?(view, hook, "MishkaAutomation.Test.Hooks.Tools")
+
+    Installer.register!(
+      MishkaAutomation.Test.Hooks.Tools,
+      MishkaAutomation.Events.step_before_run()
+    )
+
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert has_element?(view, hook, "MishkaAutomation.Test.Hooks.Tools")
+  end
+
   test "a reason the switch refuses says its sentence in the toast, never \"Validation failed\"",
        ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")

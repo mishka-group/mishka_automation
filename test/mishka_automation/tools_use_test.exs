@@ -121,6 +121,23 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert {:ok, []} = Use.calls(@create, create_site!().id)
   end
 
+  test "a master counts every site's calls of the tool at once, in the same two queries", ctx do
+    policy!(ctx, @create, :alone)
+    run!(ctx, workflow!(ctx, "Makes projects", @create))
+    other = automation_site(%{})
+    policy!(other, @create, :alone)
+    run!(other, workflow!(other, "Makes projects too", @create))
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+
+    {{:ok, numbers}, tables} = queries(fn -> Use.numbers(@create, master) end)
+    assert tables == ["mishka_automation_step_runs", "mishka_automation_hub_calls"]
+    assert %{calls: 2, refused: 0} = numbers
+    assert Enum.sum(numbers.bars) == 2
+
+    assert {:ok, %{calls: 1}} = Use.numbers(@create, ctx.site.id)
+    assert {:ok, %{calls: 0}} = Use.numbers(@create, nil)
+  end
+
   test "a tool that may never run, or that the blocklist names, is refused, and counts so", ctx do
     policy!(ctx, @create, :never)
     workflow = workflow!(ctx, "Makes projects", @create)

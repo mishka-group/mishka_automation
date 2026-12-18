@@ -1191,7 +1191,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
     end
 
-    test "its tiles count the hub's calls for the master's picked site, and on All sites ask for a site",
+    test "its tiles count the hub's calls for the master's picked site, and every site's on All sites",
          ctx do
       Ash.Seed.seed!(HubCall, %{
         site_id: ctx.site.id,
@@ -1207,13 +1207,23 @@ defmodule MishkaAutomationWeb.HubPageTest do
       render_async(view)
       assert text_of(view, "[data-testid=tool-stat-calls]") =~ ~r/Calls today\s*1\D/
 
+      other = create_site!()
+
+      Ash.Seed.seed!(HubCall, %{
+        site_id: other.id,
+        client_id: ctx.key.id,
+        group: "read",
+        tool: "hub_test:project:read",
+        outcome: :ok,
+        ms: 30
+      })
+
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
       {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:read")
       render_async(view)
       calls = text_of(view, "[data-testid=tool-stat-calls]")
-      assert calls =~ "—"
-      assert calls =~ "pick a site"
-      refute calls =~ "nobody called it"
+      assert calls =~ ~r/Calls today\s*2\D/
+      refute calls =~ "—"
       refute render(view) =~ "Nobody called it in the last day."
     end
 

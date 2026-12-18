@@ -18,7 +18,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   `MishkaAutomation.Settings.Roles` table, the one every project policy reads, so a save changes
   what its people may do at once. A permission card names the first two people of the site who
   hold it and how many more (`MishkaAutomation.Settings.Roles.holders/3`, one query each), so the
-  cards keep one height, and "Change who has it" opens the
+  cards keep one height; the numbers are read again when the page hears the roles or the
+  permissions of the site's people move (`{:settings_moved, kinds}`), and "Change who has it" opens the
   CMS's Users page, where a permission is granted. "Give a role to a person" opens People and
   roles, "Open the bots" the same page.
   """
@@ -55,6 +56,14 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   end
 
   defp heard(socket, {:form_cancelled, StandInForm}), do: closed(socket)
+
+  defp heard(socket, {:settings_moved, kinds}) do
+    case MapSet.member?(kinds, :members) or MapSet.member?(kinds, :people) do
+      true -> fresh(socket)
+      false -> socket
+    end
+  end
+
   defp heard(socket, _message), do: socket
 
   defp closed(socket) do

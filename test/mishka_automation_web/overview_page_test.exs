@@ -440,6 +440,17 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
   end
 
+  test "a project renamed shows on the floor without a reload", ctx do
+    workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin)
+    ref = watch_telemetry([Index.read_event()])
+
+    MishkaAutomation.update_project!(ctx.project, %{name: "Warehouse"}, opts(ctx))
+
+    assert_receive {_event, ^ref, _measurements, _metadata}
+    assert render(view) =~ "Warehouse"
+  end
+
   test "a run that fails and a card that opens show live", ctx do
     workflow = workflow!(ctx, "Restock shelves")
     view = open(ctx.admin)

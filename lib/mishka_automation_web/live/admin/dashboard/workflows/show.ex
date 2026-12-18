@@ -41,7 +41,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   ## Live
 
   Once connected it follows its workflow and its versions, its site's runs (another workflow's
-  are dropped) and cards, and its newest run with its steps (`MishkaAutomation.Topics`). A burst
+  are dropped) and cards, its project (a rename; another project's change is dropped), and its
+  newest run with its steps (`MishkaAutomation.Topics`). A setting saved anywhere (the core's
+  `setting:updated` and `setting:destroyed`) goes only to the open tab, as `heard:`, so the
+  Settings tab reads the site's limits again and no other change reads the page. A burst
   of changes reads the page once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): the head, the
   banner and the lane, and the open tab is told (`changed: true`) to read its blocks again. A
   card's time left counts down in the browser (`LivePage.countdown/1`).
@@ -57,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Run, Scope, Topics}
+  alias MishkaAutomation.{Project, Run, Scope, Topics}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
@@ -176,7 +179,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     socket
     |> subscribe(:followed, workflow.id, fn ->
       Topics.workflow(workflow.id) ++
-        Topics.runs(workflow.site_id) ++ Topics.cards(workflow.site_id)
+        Topics.runs(workflow.site_id) ++
+        Topics.cards(workflow.site_id) ++
+        Topics.projects(workflow.site_id) ++ ["setting:updated", "setting:destroyed"]
     end)
     |> subscribe(:followed_run, run_id, fn -> Topics.run(run_id) end)
   end
@@ -200,6 +205,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   # A change of another workflow's run on the site is not this page's.
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _workflow), do: false
+  defp ours?(%{payload: %{data: %Project{id: id}}}, %{project_id: id}), do: true
+  defp ours?(%{payload: %{data: %Project{}}}, _workflow), do: false
   defp ours?(_message, _workflow), do: true
 
   @doc false
@@ -578,6 +585,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_info({:toast_undo, {action, ids}}, socket),
     do: {:noreply, socket |> Actions.undo(action, ids) |> reload()}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "setting:" <> _event} = message,
+        %{assigns: %{tab: %{component: tab, key: key}}} = socket
+      )
+      when tab != nil do
+    send_update(tab, id: "workflow-tab-" <> key, heard: message)
+    {:noreply, socket}
+  end
+
+  def handle_info(%Phoenix.Socket.Broadcast{topic: "setting:" <> _event}, socket),
+    do: {:noreply, socket}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{} = message,

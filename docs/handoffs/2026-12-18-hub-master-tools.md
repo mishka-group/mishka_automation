@@ -97,4 +97,4 @@ From `_owner_answers/investigate-11-12.md` item 11 and `verify-haiku-e2e.md` row
 Queries: the numbers on All sites are one query per count, as on one site. The person page on
 an empty person: Agent access 39 to 34, Overview 33 to 29.
 
-Open: the Library tool page still asks a master on All sites to pick a site (TODO.md).
+Since then the Library tool page counts every site for a master on All sites too (`2026-12-18-live-everywhere.md`).

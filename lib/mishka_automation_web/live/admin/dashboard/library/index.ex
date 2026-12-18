@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
     * **Step types**: every step type the installed plugins register, on their families' shelves,
       each with how many workflows of the site hold it, and the keys workflows hold that no plugin
-      brings (two queries, read again once for a burst of workflow changes);
+      brings (two queries, read again once for a burst of workflow changes, and of step types
+      turned off or on, `MishkaAutomation.Topics.step_type_switches/1`);
     * **Tools**: every operation the installed extensions declare (`MishkaAutomation.Tools`, no
       query), each with what it may do by default on the site. A press on Runs alone, Asks first
       or Never asks first, then sets it for the site (`MishkaAutomation.Settings.StandIns`, under
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.{Tools, Topics}
+  alias MishkaAutomation.{StepTypeSwitch, Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -89,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp library_topics(site_id),
     do:
       Topics.workflows(site_id) ++
+        Topics.step_type_switches(site_id) ++
         StandIns.topics(site_id) ++ Topics.tool_calls(site_id) ++ Topics.hub_rules(site_id)
 
   # Whether the person sees the hub's Add a server, by the hub's own header part and its rule.
@@ -365,6 +367,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       )
 
   @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: StepTypeSwitch}},
+        socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &read_library/1)}
+
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     new_socket =
       socket

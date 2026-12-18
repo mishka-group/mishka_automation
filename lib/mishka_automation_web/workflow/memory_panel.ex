@@ -273,7 +273,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         </p>
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
-          id={"memory-failures-#{@workflow.id}"}
+          id={failures_id(@workflow)}
           resource={MemoryFailure}
           current_user={@actor}
           url_state={@url_state}
@@ -282,6 +282,10 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     </section>
     """
   end
+
+  @doc "The id of the \"Last failures\" table of `workflow`."
+  @spec failures_id(map()) :: String.t()
+  def failures_id(workflow), do: "memory-failures-#{workflow.id}"
 
   defp head(true), do: gettext("How it runs: in memory")
   defp head(false), do: gettext("How it runs: durable until memory runs are on for this site")

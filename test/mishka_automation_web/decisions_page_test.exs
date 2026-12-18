@@ -974,6 +974,23 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "a role given elsewhere brings the cards it may answer without a reload", ctx do
+      person = person!(ctx.site.id, ["admin:dashboard:automation:decision"])
+      run!(ctx, "Role", [ask("ask", "For the publishers")])
+      view = open(log_in(build_conn_for_host(), person))
+      assert titles(view) == []
+      ref = watch_telemetry([LivePage.settled_event()])
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: person.id, role: :publisher},
+        ctx.opts
+      )
+
+      assert_receive {_event, ^ref, _measurements, %{page: Index}}
+      render_async(view)
+      assert titles(view) == ["For the publishers"]
+    end
+
     test "a site's full admin sees every card of their site with no Automation grant, and Assigned to me",
          ctx do
       full = person!(ctx.site.id, ["admin:dashboard:*"])

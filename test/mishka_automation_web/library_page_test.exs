@@ -276,6 +276,19 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert used(view, "delay") =~ "1 workflow"
     end
 
+    test "a step type turned off in another tab fades on its shelf without a reload", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      delay = ~s([data-testid=library-step-type][data-key="delay"])
+      refute view |> element(delay) |> render() =~ "opacity-45"
+
+      MishkaAutomation.turn_step_type_off!("delay", "Not here", ctx.opts)
+      # The change is a broadcast to the page; the read it asks for is a message to itself.
+      render(view)
+      render(view)
+
+      assert view |> element(delay) |> render() =~ "opacity-45"
+    end
+
     test "the risk chips keep one class, and a class with none says so with a way back", ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 

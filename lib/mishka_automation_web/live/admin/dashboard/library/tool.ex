@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   the activity log (`MishkaAutomationWeb.Library.ToolChanges`); a tool that deletes is locked to Never and says so. A master on All
   sites sets the default of every site. A tool a rule of the site's blocklist refuses
   (`MishkaAutomation.BlockRule.blocks_step?/2`, read once with the page) says "Blocked by a rule"
-  at its head and on its Used by rows instead of its policy, each a link to Trust's Never allowed.
+  at its head and on its Used by rows instead of its policy, each a link to Trust's Never allowed;
+  a rule added or lifted on the site reads it again in place (`MishkaAutomation.Topics.block_rules/1`).
 
   How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps and
   the MCP hub's call log (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton
@@ -33,8 +34,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   workflow steps' and the agents' through the MCP hub, newest first together
   (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the
   hub, reads them again in place, once for a burst (`MishkaAutomation.Topics.tool_calls/1`,
-  `MishkaAutomation.Topics.hub_calls/1`). A call is always one site's, so a master on All sites
-  sees "—" in the numbers and is asked to pick a site, never "nobody called it".
+  `MishkaAutomation.Topics.hub_calls/1`). A master on All sites reads the numbers and the bars of
+  every site at once (`MishkaAutomation.Hub.Numbers.scope/2`), as the hub page counts them; Used
+  by and Calls are one site's, so there they ask for a site, never "nobody uses it".
 
   Its place on the MCP hub is real: the third way names the addresses of the hub's groups that
   hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub. Try it of a
@@ -69,6 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{BlockRule, Events, Tools, Topics}
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Settings.StandIns
@@ -96,6 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     new_socket =
       socket
       |> assign(page_title: gettext("Tool"), site_id: user.site_id, site: site(user))
+      |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil)
@@ -112,7 +116,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp tool_topics(site_id),
     do:
       StandIns.topics(site_id) ++
-        Topics.tool_calls(site_id) ++ Topics.hub_calls(site_id) ++ Topics.hub_rules(site_id)
+        Topics.tool_calls(site_id) ++
+        Topics.hub_calls(site_id) ++ Topics.hub_rules(site_id) ++ Topics.block_rules(site_id)
 
   defp site_name(user) do
     with true <- AdminSite.master?(user),
@@ -197,15 +202,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp start_use(%{assigns: %{tool: %{name: name}, use_of: name}} = socket), do: socket
 
   defp start_use(socket) do
-    %{tool: %{name: name}, site_id: site_id} = socket.assigns
+    %{tool: %{name: name}, site_id: site_id, scope: scope} = socket.assigns
 
     socket
     |> assign(:use_of, name)
-    |> PageRead.start(:use_read, fn -> read_use(name, site_id) end)
+    |> PageRead.start(:use_read, fn -> read_use(name, site_id, scope) end)
   end
 
-  defp read_use(name, site_id) do
-    with {:ok, numbers} <- Use.numbers(name, site_id),
+  defp read_use(name, site_id, scope) do
+    with {:ok, numbers} <- Use.numbers(name, scope),
          {:ok, used} <- Use.used_by(name, site_id),
          {:ok, agents} <- Use.agents(name, site_id),
          {:ok, calls} <- Use.calls(name, site_id),
@@ -245,8 +250,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   # A call of this tool made or changed: read again in place, no skeleton.
   defp reread_use(socket) do
-    %{tool: %{name: name}, site_id: site_id} = socket.assigns
-    MishkaGervaz.Messages.start_async(socket, :use_read, fn -> read_use(name, site_id) end)
+    %{tool: %{name: name}, site_id: site_id, scope: scope} = socket.assigns
+    MishkaGervaz.Messages.start_async(socket, :use_read, fn -> read_use(name, site_id, scope) end)
   end
 
   @impl true
@@ -474,6 +479,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: {:noreply, LivePage.soon(socket, &reread/1)}
 
   def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: BlockRule}},
+        socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &reread/1)}
+
+  def handle_info(
         %Phoenix.Socket.Broadcast{payload: %{data: %{tool: name}}},
         %{assigns: %{tool: %{name: name}}} = socket
       ),
@@ -601,17 +612,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-calls"
             label={gettext("Calls today")}
-            value={(@site_id && Frame.number(@use.calls)) || "—"}
-            note={
-              (@site_id && calls_note(@off?, @policy, @use)) ||
-                gettext("a call is one site's: pick a site")
-            }
+            value={(@scope && Frame.number(@use.calls)) || "—"}
+            note={(@scope && calls_note(@off?, @policy, @use)) || "—"}
           />
           <Frame.stat
             compact
             testid="tool-stat-asked"
             label={gettext("Asked a person")}
-            value={(@site_id && @use.asked) || "—"}
+            value={(@scope && @use.asked) || "—"}
             note={
               if @policy == :ask,
                 do: gettext("before the call went out"),
@@ -622,7 +630,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-refused"
             label={gettext("Refused")}
-            value={(@site_id && @use.refused) || "—"}
+            value={(@scope && @use.refused) || "—"}
             note={
               if @policy == :never,
                 do: gettext("every call, by its default"),
@@ -641,6 +649,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         used={@used}
         off?={@off?}
         site_id={@site_id}
+        counted?={@scope != nil}
         read={@use_read}
         hub_groups={@hub_groups}
         origin={@origin}
@@ -654,7 +663,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         title={gettext("The calls of this tool could not be read")}
         testid="tool-list-read"
       >
-        <.calls :if={@tab == "calls"} calls={@calls} filter={@filter} use={@use} />
+        <.calls
+          :if={@tab == "calls"}
+          calls={@calls}
+          filter={@filter}
+          use={@use}
+          site_id={@site_id}
+        />
         <.used
           :if={@tab == "used"}
           site_id={@site_id}
@@ -872,6 +887,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
   attr(:site_id, :string, default: nil, doc: "nil for a master on All sites")
+  attr(:counted?, :boolean, default: true, doc: "whether its numbers were counted")
   attr(:read, Phoenix.LiveView.AsyncResult, required: true)
   attr(:hub_groups, :list, required: true)
   attr(:origin, :string, required: true)
@@ -915,7 +931,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         >
           <Frame.part
             title={gettext("Calls, last 24 hours")}
-            sub={bars_text(@off?, @use, @site_id)}
+            sub={bars_text(@off?, @use, @counted?)}
             testid="tool-bars"
           >
             <div class="mt-3.5 flex h-16 items-end gap-[3px] border-b border-[#ecebe6]">
@@ -1035,16 +1051,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp hub_where(groups, origin, _site_id),
     do: Enum.map_join(groups, " · ", &Facts.address(origin, &1.path))
 
-  defp bars_text(_off?, _use, nil),
-    do: gettext("A call is always one site's. Pick a site to see its calls of the last day.")
+  defp bars_text(_off?, _use, false), do: gettext("Its calls could not be counted.")
 
-  defp bars_text(true, %{bars: @no_bars}, _site_id),
+  defp bars_text(true, %{bars: @no_bars}, _counted?),
     do: gettext("It is off, so nothing calls it.")
 
-  defp bars_text(false, %{bars: @no_bars}, _site_id),
+  defp bars_text(false, %{bars: @no_bars}, _counted?),
     do: gettext("Nobody called it in the last day.")
 
-  defp bars_text(_off?, _use, _site_id),
+  defp bars_text(_off?, _use, _counted?),
     do: gettext("Each bar is one hour. The last one is this hour.")
 
   attr(:name, :string, required: true)
@@ -1133,6 +1148,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:calls, :list, required: true)
   attr(:filter, :string, required: true)
   attr(:use, :map, required: true)
+  attr(:site_id, :string, default: nil, doc: "the site, nil for a master on All sites")
+
+  defp calls(%{site_id: nil} = assigns) do
+    ~H"""
+    <Frame.part title={gettext("Calls, as they pass")} testid="tool-calls">
+      <div class="py-6 text-center" data-testid="tool-calls-pick-site">
+        <div class="text-sm font-bold text-[#17161a]">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 call today}}\n* {{{$count} calls today}}",
+            count: @use.calls
+          )}
+        </div>
+        <div class="mt-1 text-xs font-medium text-[#6f6d68]">
+          {gettext("A call is always one site's. Pick a site to see its calls.")}
+        </div>
+      </div>
+    </Frame.part>
+    """
+  end
 
   defp calls(assigns) do
     shown =

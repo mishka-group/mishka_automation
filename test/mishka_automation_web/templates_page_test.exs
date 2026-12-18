@@ -442,6 +442,30 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-needs-warning]")
   end
 
+  test "a connection made in another tab ticks the need off without a reload", ctx do
+    {view, _html} = open(ctx, "?template=call_after_approval&step=2")
+    assert has_element?(view, "[data-testid=template-needs-warning]", "One connection is missing")
+
+    MishkaAutomation.create_connection!(
+      %{
+        name: "The service",
+        kind: "bearer",
+        base_url: "https://service.example.com",
+        secret: "a-long-enough-secret"
+      },
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    # the first render hands the broadcast to the panel, the second its read
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=template-need-connected]")
+    refute has_element?(view, "[data-testid=template-needs-warning]")
+  end
+
   describe "Connect checks the connection when it is saved" do
     defp connect(ctx) do
       {view, _html} = open(ctx, "?template=call_after_approval&step=2")

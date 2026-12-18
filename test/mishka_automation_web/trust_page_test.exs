@@ -643,6 +643,77 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     end
   end
 
+  describe "live from the runs" do
+    defp step_run!(ctx, run, attrs) do
+      n = System.unique_integer([:positive])
+
+      MishkaAutomation.StepRun
+      |> Ash.Changeset.for_create(
+        :record,
+        Map.merge(
+          %{
+            run_id: run.id,
+            step_id: "s#{n}",
+            type: "http",
+            key: "#{run.id}:#{n}",
+            execution_id: "#{run.id}:#{n}"
+          },
+          attrs
+        ),
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+    end
+
+    test "a run that ends draws its workflow's request again with the run counted", ctx do
+      ctx.workflow |> earned!() |> ask!(ctx.admin)
+      run = start_run!(%{workflow_id: ctx.workflow.id}, ctx.opts)
+      view = open(as(ctx.admin))
+      need = Trust.rule(nil).runs
+      runs = "#trust-requests [data-testid=trust-request-runs]"
+      assert has_element?(view, runs, "#{need} runs")
+
+      run
+      |> Ash.Changeset.for_update(:fail, %{error: "boom"})
+      |> Ash.update!(authorize?: false, tenant: ctx.site.id)
+
+      settle(view)
+      render_async(view)
+
+      assert has_element?(view, runs, "#{need + 1} runs")
+    end
+
+    test "a step run moves this month's calls of its kind", ctx do
+      run = start_run!(%{workflow_id: ctx.workflow.id}, ctx.opts)
+      view = open(as(ctx.admin))
+      outside = "[data-testid=trust-kind][data-key=outside] [data-testid=trust-kind-month]"
+      assert has_element?(view, outside, "No calls this month yet")
+
+      step_run!(ctx, run, %{risk_kind: "outside", level_gate: :asked})
+      settle(view)
+
+      refute has_element?(view, outside, "No calls this month yet")
+    end
+
+    test "a step a rule refused counts on the rule's row of Never allowed", ctx do
+      [pattern: "http", why: "No calls out.", actor: ctx.admin, tenant: ctx.site.id]
+      |> MishkaAutomation.Dev.Generator.block_rule()
+      |> MishkaAutomation.Dev.Generator.generate()
+
+      run = start_run!(%{workflow_id: ctx.workflow.id}, ctx.opts)
+      view = open(as(ctx.admin), @path <> "?tab=never")
+      render_async(view)
+      refused = "#trust-rules [data-testid=trust-rule-refused]"
+      assert has_element?(view, refused, words("never tried this month"))
+
+      step_run!(ctx, run, %{level_gate: :blocked, blocked_by: "http"})
+      settle(view)
+
+      assert has_element?(view, refused, words("refused 1 time this month"))
+    end
+  end
+
   describe "the panel" do
     test "opens beside the list, the row marked, and Close puts it away", ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin)

@@ -20,7 +20,9 @@ defmodule MishkaAutomationWeb.Projects.People do
   site's people through the site's own.
 
   The page hands the part the project as `record` and `%{actor:, site_id:}` as `context`, and
-  `reload: true` after a form saved. Removing asks through the page:
+  `reload: true` after a form saved, which closes a role being changed; and `members_changed:
+  true` when the project's people changed in another tab, which reads them again and keeps a
+  form that is open. Removing asks through the page:
   `send(self(), {:projects_ask, confirm, fun})`.
   """
 
@@ -47,6 +49,8 @@ defmodule MishkaAutomationWeb.Projects.People do
   def mount(socket), do: {:ok, assign(socket, round: 0, members: [], editing: nil)}
 
   @impl true
+  def update(%{members_changed: true}, socket), do: {:ok, read(socket)}
+
   def update(%{reload: true}, socket) do
     new_socket =
       socket

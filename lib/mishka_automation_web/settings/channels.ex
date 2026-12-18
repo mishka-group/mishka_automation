@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   The Chat channels part of the Settings page (#31): where bot teams listen and answer. The
   platforms are the ones installed plugins add on `"automation:channels"`
   (`MishkaAutomation.Settings.Channels.all/0`), read once when the part opens; each opens its
-  plugin's page and says "Connected" once the site has the connection its account is. With no
+  plugin's page and says "Connected" once the site has the connection its account is, read again
+  when the page hears the site's connections move (`{:settings_moved, kinds}`). With no
   channel plugin installed the part says so and names no platform. "Add a platform" opens a
   drawer that says a platform is one plugin on that event; "The bots" opens People and roles.
   """
@@ -29,6 +30,13 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   def mount(socket), do: {:ok, assign(socket, channels: nil, connections: %{})}
 
   @impl true
+  def update(%{heard: {:settings_moved, kinds}}, %{assigns: %{channels: [_ | _]}} = socket) do
+    case MapSet.member?(kinds, :connections) do
+      true -> {:ok, fresh(socket)}
+      false -> {:ok, socket}
+    end
+  end
+
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
   def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :channels, &fresh/1)}

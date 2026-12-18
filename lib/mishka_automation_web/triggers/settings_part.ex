@@ -9,7 +9,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
     * **Kinds**: a tile for each installed trigger type (`MishkaAutomationWeb.Triggers.Words.kinds/0`)
       with how many workflows start that way
       (their builder trigger, `from_draft`), counted per kind in one read
-      (`kind_counts/2`); a tile opens a drawer with what it is, an
+      (`kind_counts/2`), read again when the page hears the site's workflows move
+      (`{:settings_moved, kinds}`: a publish keeps their triggers in the same transaction); a
+      tile opens a drawer with what it is, an
       example, the checks before any start, the latest signals of that kind, and "Defaults" and
       "Open Workflows".
     * **Defaults**: the site's trigger defaults (`MishkaAutomation.Triggers.Defaults`) in a gervaz
@@ -219,6 +221,14 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   end
 
   defp heard(socket, {:settings_changed, "automation.triggers." <> _}), do: socket
+
+  defp heard(socket, {:settings_moved, kinds}) do
+    case MapSet.member?(kinds, :workflows) do
+      true -> kinds(socket)
+      false -> socket
+    end
+  end
+
   defp heard(socket, _message), do: socket
 
   defp line(socket, signal) do

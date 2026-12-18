@@ -40,9 +40,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   signs and the map, the log, and "Show 40 more" each say what could not be read, with Try again,
   and one warning goes to the server log. A later read of the map that fails keeps the map shown.
 
-  Live: it follows the site's runs, workflows, cards and log lines (`MishkaAutomation.Topics`).
-  A burst of changes is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a
-  workflow or a card reads the vital signs and the map again, at most once every two seconds
+  Live: it follows the site's runs, workflows, cards and log lines, and what the map draws
+  beside them: its connections (their health), its projects (their names), the people of its
+  projects and the step types it turned off or on (`MishkaAutomation.Topics`). A burst of changes
+  is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a workflow, a card or any
+  of those reads the vital signs and the map again, at most once every two seconds
   (`refresh_every/0`; a change sooner waits for its turn, and the changes that wait with it are
   read with it), a log line reads the lines newer
   than the newest shown, which slide in on top (a stream), and an open trace is read again while
@@ -167,7 +169,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       Topics.runs(site_id) ++
         Topics.workflows(site_id) ++
         Topics.cards(site_id) ++
-        Topics.log(site_id) ++ Topics.events(site_id) ++ Topics.alerts(site_id)
+        Topics.log(site_id) ++
+        Topics.events(site_id) ++
+        Topics.alerts(site_id) ++
+        Topics.connections(site_id) ++
+        Topics.members(site_id) ++
+        Topics.projects(site_id) ++ Topics.step_type_switches(site_id)
 
   defp sites(%{all_sites: true}),
     do:

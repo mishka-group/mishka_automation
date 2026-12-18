@@ -668,6 +668,28 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-panel][data-panel=finished]")
   end
 
+  test "its workflow renamed shows without a reload; another workflow's change reads nothing",
+       ctx do
+    run = run!(ctx)
+    other = workflow!(ctx, ["a"])
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    render_async(view)
+    ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+
+    MishkaAutomation.update_workflow_settings!(other, %{name: "Somebody else"}, ctx.opts)
+    # the first render follows the broadcast, the second any read it asked for
+    render(view)
+    render(view)
+    refute_received {_event, ^ref, _measurements, %{page: Show}}
+
+    run.workflow_id
+    |> MishkaAutomation.get_workflow!(ctx.opts)
+    |> MishkaAutomation.update_workflow_settings!(%{name: "Restock shelves"}, ctx.opts)
+
+    assert_receive {_event, ^ref, _measurements, %{page: Show}}
+    assert render(view) =~ "Restock shelves"
+  end
+
   test "the builder's step log opens the run on that step's log", ctx do
     run = run!(ctx)
 

@@ -1205,6 +1205,33 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).card_wait_hours == nil
     end
 
+    test "a site default saved elsewhere shows in its choices without a reload", ctx do
+      ends_after = MishkaAutomation.Decisions.Settings.keys().ends_after
+      MishkaCmsCore.Settings.put(ends_after, 4, site_id: ctx.site.id)
+      view = settings(ctx.conn, live!(ctx))
+      wait = "[id^=workflow-settings][id$=-field-card_wait_hours] option[value='']"
+      assert has_element?(view, wait, words("The site default, 4 hours"))
+
+      MishkaCmsCore.Settings.put(ends_after, 6, site_id: ctx.site.id)
+      # the first render hands the broadcast to the tab, the second its read
+      render(view)
+      render(view)
+      render_async(view)
+
+      assert has_element?(view, wait, words("The site default, 6 hours"))
+    end
+
+    test "its project renamed shows in its head without a reload", ctx do
+      view = open(ctx.conn, live!(ctx))
+      render_async(view)
+      ref = watch_telemetry([LivePage.settled_event()])
+
+      MishkaAutomation.update_project!(ctx.project, %{name: "Newsroom"}, ctx.opts)
+
+      assert_receive {_event, ^ref, _measurements, _metadata}
+      assert render(view) =~ "Newsroom"
+    end
+
     test "the run limit says when the site's shorter limit ends runs first, and only then", ctx do
       MishkaCmsCore.Settings.put(
         MishkaAutomation.Settings.Defaults.setting_keys().max_seconds,
