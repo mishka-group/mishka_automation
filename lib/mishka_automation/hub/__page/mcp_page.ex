@@ -23,7 +23,9 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   Its `tools` are the MCP's own: a made MCP's picks by name, each resolved against what the site
   offers now (`MishkaAutomation.Hub.Catalog.library/1`, one read of the outside servers); a pick
   no extension or server offers any more, or a master's tool read by a site user
-  (`MishkaAutomation.Hub.Catalog.seen_by/2`), is kept with `here?: false`. A built-in MCP holds the
+  (`MishkaAutomation.Hub.Catalog.seen_by/2`), is kept with `here?: false`. An open MCP's pick a
+  stranger may no longer call (its declaration or a rule changed, `MishkaAutomation.Hub.Open.offer/1`)
+  is kept with `open?: false`, and its Tools tab says "No longer open to anyone". A built-in MCP holds the
   tools the site offers that its group holds and the reader may read of
   (`MishkaAutomation.Hub.Catalog.site_tools/2` and `held/2`, one read of the outside servers), as
   the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
@@ -49,7 +51,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           risk: atom() | nil,
           needs: [String.t()],
           default: atom(),
-          here?: boolean()
+          here?: boolean(),
+          open?: boolean()
         }
 
   @typedoc "One MCP as its page draws it."
@@ -150,7 +153,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
              closed?: closed?(mcp),
              off?: false,
              starts_keys?: false,
-             tools: Enum.map(mcp.tools, &picked(&1, offered)),
+             tools: picks(mcp, offered),
              listed: mcp.listed
            },
            user
@@ -205,6 +208,16 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     do: Ash.Query.filter(query, site_id == ^site)
 
   defp on_site(query, _site), do: query
+
+  # An open MCP's picks say whether a stranger may still call each (`Open.offer/1`, no query).
+  defp picks(%HubMcp{access: :open, site_id: site_id, tools: tools}, offered) do
+    {open, _held} = Open.offer(site_id)
+    open = MapSet.new(open, & &1.name)
+    Enum.map(tools, &(&1 |> picked(offered) |> Map.put(:open?, MapSet.member?(open, &1))))
+  end
+
+  defp picks(%HubMcp{tools: tools}, offered),
+    do: Enum.map(tools, &(&1 |> picked(offered) |> Map.put(:open?, true)))
 
   defp picked(name, offered) do
     case Map.get(offered, name) do

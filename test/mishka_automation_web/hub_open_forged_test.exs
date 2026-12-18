@@ -320,6 +320,27 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
                  authorize?: false,
                  tenant: ctx.site.id
                ).tools
+
+        {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "board")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-mcp-tool][data-tool='board.notices'][data-open=false]",
+                 "No longer open to anyone"
+               )
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-mcp-tool][data-tool='board.notice'][data-open=true]"
+               )
+
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "board")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-mcp-tool][data-tool='board.notices'][data-open=false]",
+                 "No longer open to anyone"
+               )
       end
     end
 

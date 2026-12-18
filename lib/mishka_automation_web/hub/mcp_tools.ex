@@ -173,6 +173,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           data-testid="hub-mcp-tool"
           data-tool={tool.name}
           data-here={to_string(tool.here?)}
+          data-open={to_string(Map.get(tool, :open?, true))}
         >
           <span class="min-w-0 max-[980px]:col-span-2">
             <span class={[
@@ -403,6 +404,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp none_text(%{site_id: nil}), do: gettext("Pick a site to see its people.")
   defp none_text(_view), do: gettext("Nobody has a key or a sign-in on it yet.")
 
+  defp policy(%{open?: false}, _policies), do: :no_longer_open
   defp policy(%{here?: false}, _policies), do: :gone
 
   # Off on the site, else the hub's verdict for an agent on this MCP (its own rules, the site's,
@@ -421,6 +423,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp policy_text(:person), do: gettext("Only a person")
   defp policy_text(:never), do: gettext("Never")
   defp policy_text(:off), do: gettext("Off on this site")
+  defp policy_text(:no_longer_open), do: gettext("No longer open to anyone")
   defp policy_text(_gone), do: gettext("Not offered")
 
   defp policy_class(:alone), do: "bg-[#edf7f1] text-[#177a53]"
