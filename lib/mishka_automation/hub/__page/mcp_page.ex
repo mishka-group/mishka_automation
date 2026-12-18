@@ -253,7 +253,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   @doc """
   The people "What I get" offers on `view`: those on its list for an MCP of listed people, else
-  the people on its live keys and sign-ins, at most `limit`, by email. One read, none on All sites.
+  the people on its live keys and sign-ins, at most `limit`, by email. The list, then its people
+  with no tenant, so a master on it is among them; none on All sites.
   """
   @spec people(t(), pos_integer()) :: [User.t()]
   def people(view, limit \\ 8)
@@ -262,11 +263,12 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   def people(%{access: :people, record: %HubMcp{id: id}, site_id: site_id}, limit) do
     HubMcpPerson
     |> Ash.Query.filter(mcp_id == ^id)
-    |> Ash.Query.load(:user)
+    |> Ash.Query.select([:user_id])
     |> Ash.Query.limit(limit)
     |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.map(& &1.user)
-    |> Enum.reject(&is_nil/1)
+    |> Enum.map(& &1.user_id)
+    |> people_of()
+    |> Map.values()
     |> Enum.sort_by(&to_string(&1.email))
   end
 
@@ -274,7 +276,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   @doc """
   Who has a live key or sign-in on `view` (not revoked, not ended), each once with how many they
-  hold and when one was last used, by email: one read of the live clients with their people,
+  hold and when one was last used, by email: one read of the live clients and one of their people
+  with no tenant (a master's key counts as the badge counts it, `MishkaAutomation.Hub.Numbers`),
   none on All sites.
   """
   @spec users(t()) :: [
@@ -285,22 +288,38 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   def users(%{key: key, site_id: site_id}) do
     now = DateTime.utc_now()
 
-    HubClient
-    |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > ^now)
-    |> Ash.Query.load(:user)
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.reject(&is_nil(&1.user))
-    |> Enum.group_by(& &1.user_id)
-    |> Enum.map(fn {_id, [first | _more] = clients} ->
+    by_person =
+      HubClient
+      |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > ^now)
+      |> Ash.Query.select([:user_id, :last_used_at])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.group_by(& &1.user_id)
+
+    people = by_person |> Map.keys() |> people_of()
+
+    by_person
+    |> Enum.filter(fn {user_id, _clients} -> Map.has_key?(people, user_id) end)
+    |> Enum.map(fn {user_id, clients} ->
       used = clients |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1)
 
       %{
-        user: first.user,
+        user: Map.fetch!(people, user_id),
         keys: length(clients),
         last_used_at: (used != [] && Enum.max(used, DateTime)) || nil
       }
     end)
     |> Enum.sort_by(&to_string(&1.user.email))
+  end
+
+  # One read of the people of `user_ids` with no tenant, by id: a master belongs to no site, so a
+  # read on the site's tenant would leave out a master's key and sign-in.
+  defp people_of([]), do: %{}
+
+  defp people_of(user_ids) do
+    User
+    |> Ash.Query.filter(id in ^Enum.uniq(user_ids))
+    |> Ash.read!(tenant: nil, authorize?: false)
+    |> Map.new(&{&1.id, &1})
   end
 
   @doc """
