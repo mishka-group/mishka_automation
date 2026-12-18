@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       `MishkaAutomationWeb.Hub.Connect`); an MCP open to anyone (#188 stage 7) has no `people`
       and no `keys` tab, and no `new_key`;
     * `:header_action`: `copy` (5, copied in the browser: the page draws it with
-      `MishkaCmsCoreWeb.Live.Admin.LivePage.copy/2`), `edit` (10), `pause` (20) or `resume` (20), `remove` (30),
+      `MishkaCmsCoreWeb.Live.Admin.LivePage.copy/2`), `edit` (10), `pause` (20) or `resume` (20), `remove` (50,
+      Archive, always last so the row's right end never moves when Pause turns into Resume),
       each for the hub's manage area on a made MCP only; `turn_off` (20) or `turn_on` (20) for
       the hub's manage area on a built-in MCP, which is never deleted (#198, ADR 0028); and
       `new_key` (40, the hub's keys area, while it is on).
@@ -145,7 +146,7 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       %{
         key: "remove",
         label: gettext_noop("Archive"),
-        order: 30,
+        order: 50,
         icon: "trash",
         tone: :danger,
         permissions: @manage,

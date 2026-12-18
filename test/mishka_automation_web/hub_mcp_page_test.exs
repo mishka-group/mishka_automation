@@ -49,6 +49,16 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     caller
   end
 
+  # The head's presses by key, in the order the page draws them.
+  defp head_presses(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid^=hub-mcp-head-]")
+    |> LazyHTML.attribute("data-testid")
+    |> Enum.map(&String.replace_prefix(&1, "hub-mcp-head-", ""))
+  end
+
   # The full-list budget for one test: the CMS's derived tools put `dev` over the window, so a
   # test of a list in its budget sets one it fits in.
   defp budget(tokens) do
@@ -224,8 +234,10 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     test "Pause shows the paused banner and Resume, and Archive goes back to the hub", ctx do
       mcp = mcp!(ctx, [])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+      assert view |> head_presses() |> List.last() == "remove"
 
       view |> element("[data-testid=hub-mcp-head-pause]") |> render_click()
+      assert view |> head_presses() |> List.last() == "remove"
       assert has_element?(view, "[data-testid=hub-mcp-state][data-state=paused]")
       assert has_element?(view, "[data-testid=hub-mcp-head-resume]", "Resume")
       assert has_element?(view, "[data-testid=hub-mcp-banner][data-tone=paused]", "Resumed")
