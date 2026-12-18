@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   """
 
   require Ash.Query
+  import Ash.Expr, only: [expr: 1]
 
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.{HubCall, HubClient, Workflow}
@@ -384,9 +385,11 @@ defmodule MishkaAutomation.Hub.Numbers do
   The steps of `site_id`'s workflows (archived ones left out) that call a tool of each outside
   server whose prefix is in `prefixes` (`outside:<prefix>:<tool>`), and how many workflows hold
   them: what fails while that server does not answer. `%{prefix => %{steps:, workflows:}}`, every
-  prefix asked answered. One read of the workflows whose tools name one of the servers, the
-  steps of each one's draft counted in memory (`MishkaAutomation.Tools.Use.tool_of/1`); nothing
-  with no site or no prefix.
+  prefix asked answered. A published workflow counts the steps of its live version, the one that
+  runs, whatever its draft holds since; one never published counts its draft, which only a try
+  runs. One read of the workflows whose tools (draft and live version) name one of the servers,
+  each with its live version's definition joined in the same query, the steps counted in memory
+  (`MishkaAutomation.Tools.Use.tool_of/1`); nothing with no site or no prefix.
   """
   @spec server_steps(String.t() | nil, [String.t()]) ::
           {:ok, %{String.t() => %{steps: non_neg_integer(), workflows: non_neg_integer()}}}
@@ -407,6 +410,7 @@ defmodule MishkaAutomation.Hub.Numbers do
         )
     )
     |> Ash.Query.select([:id, :draft])
+    |> Ash.Query.calculate(:live_definition, :map, expr(live_version.definition))
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
       {:ok, workflows} ->
@@ -421,14 +425,17 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   defp steps_of(workflows, start) do
-    steps = Enum.map(workflows, &server_steps_of(&1.draft, start))
+    steps = Enum.map(workflows, &(&1 |> running() |> server_steps_of(start)))
     %{steps: Enum.sum(steps), workflows: Enum.count(steps, &(&1 > 0))}
   end
 
   defp server_steps_of(%{"steps" => steps}, start) when is_list(steps),
     do: Enum.count(steps, &String.starts_with?(Use.tool_of(&1) || "", start))
 
-  defp server_steps_of(_draft, _start), do: 0
+  defp server_steps_of(_definition, _start), do: 0
+
+  defp running(%{calculations: %{live_definition: %{} = live}}), do: live
+  defp running(workflow), do: workflow.draft
 
   defp by(:tool, tool), do: Ash.Query.filter(HubCall, tool == ^tool)
   defp by(:user_id, user_id), do: Ash.Query.filter(HubCall, user_id == ^user_id)
