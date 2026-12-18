@@ -35,7 +35,8 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
   alias MishkaAutomation.{HubCall, HubClient, ToolChange}
   alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubOpenIndex}
-  alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubRefusingCheck}
+  alias MishkaAutomation.Resources.Validations.HubMcpOpen
+  alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubOpenGateShut, HubRefusingCheck}
   alias MishkaAutomation.Test.HubBoard.Notice
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Install.Extensions
@@ -579,6 +580,41 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
       assert open_made(ctx.master, mine) == []
       assert [_told] = open_made(other_master, mine)
+    end
+
+    test "a plugin on hub:open_gate refuses a save with its own sentence", ctx do
+      :persistent_term.put({HubOpenGateShut, :test}, self())
+      on_exit(fn -> :persistent_term.erase({HubOpenGateShut, :test}) end)
+      :ok = plug_in("hub:open_gate", HubOpenGateShut)
+      ref = :telemetry_test.attach_event_handlers(self(), [HubMcpOpen.gate_refused_event()])
+
+      assert {:error, error} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{key: "gated", name: "Gated", access: :open, why: "Public", tools: @open},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      assert Exception.message(error) =~ HubOpenGateShut.sentence()
+      site_id = ctx.site.id
+      admin_id = ctx.admin.id
+
+      assert_received {:open_gate,
+                       %{site_id: ^site_id, key: "gated", actor: %{id: ^admin_id}, tools: tools}}
+
+      assert Enum.sort(tools) == Enum.sort(@open)
+      assert_received {_event, ^ref, %{count: 1}, %{site_id: ^site_id, key: "gated"}}
+
+      assert {:ok, _staff} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(:add, %{key: "desk", name: "Desk", tools: @open},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
     end
 
     test "takes no key", ctx do

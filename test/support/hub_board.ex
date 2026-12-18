@@ -334,3 +334,23 @@ defmodule MishkaAutomation.Test.Hooks.HubBoardToolsNeeds do
 
   defp needs(tool), do: tool
 end
+
+defmodule MishkaAutomation.Test.Hooks.HubOpenGateShut do
+  @moduledoc """
+  A `"hub:open_gate"` plugin of a hosting plan without MCPs open to anyone: it refuses every one
+  with its own sentence and tells the test what it was asked.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:open_gate", initial: %{priority: 50}
+
+  @doc "The sentence it refuses with."
+  @spec sentence() :: String.t()
+  def sentence, do: "Your plan has no MCPs without sign-in."
+
+  @impl true
+  def call(data) do
+    with pid when is_pid(pid) <- :persistent_term.get({__MODULE__, :test}, nil),
+         do: send(pid, {:open_gate, Map.take(data, [:site_id, :actor, :key, :tools])})
+
+    {:reply, %{data | allowed: false, reason: sentence()}}
+  end
+end

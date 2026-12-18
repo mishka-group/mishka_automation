@@ -17,9 +17,20 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
     * it reads only (`reads_only` on), holds #{50} tools at most, and has no people on its list
       (one read on an edit);
     * its two limits are within the master's ceilings (`MishkaAutomation.Hub.OpenLimits.ceilings/1`);
-    * opening it needs a why (`why`, a loosening, kept on the activity log).
+    * opening it needs a why (`why`, a loosening, kept on the activity log);
+    * no plugin on `"hub:open_gate"` (`MishkaAutomation.Events.hub_open_gate/0`) refuses it: each
+      gets `%{site_id:, actor:, key:, tools:, allowed: true, reason: nil}` and may answer
+      `allowed: false` with a `reason`, the sentence the admin reads. It is asked last, only of an
+      MCP every check above passed, whenever the MCP is checked (the form's checks and the save);
+      the door never asks it, so a call stays free of plugins and queries.
 
   An MCP that is not open passes untouched.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_hub, :open, :gate_refused]` (`gate_refused_event/0`) when a plugin
+      refused one, with the metadata `:site_id` and `:key`.
+
   """
 
   use Ash.Resource.Validation
@@ -28,13 +39,21 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Group, Open, OpenLimits}
+  alias MishkaInstaller.Event.Hook
+
+  @gate_refused [:mishka_cms, :automation_hub, :open, :gate_refused]
+
+  @doc "The telemetry event of an open MCP a plugin on `\"hub:open_gate\"` refused."
+  @spec gate_refused_event() :: [atom()]
+  def gate_refused_event, do: @gate_refused
   alias MishkaAutomation.{HubMcp, HubMcpPerson}
 
   @impl true
-  def validate(changeset, _opts, _context) do
+  def validate(changeset, _opts, context) do
     case Changeset.get_attribute(changeset, :access) do
-      :open -> open(changeset, site_id(changeset))
+      :open -> open(changeset, site_id(changeset), context.actor)
       _other -> :ok
     end
   end
@@ -44,7 +63,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
       Changeset.get_attribute(changeset, :site_id) || changeset.tenant ||
         (changeset.data && changeset.data.site_id)
 
-  defp open(changeset, site_id) do
+  defp open(changeset, site_id, actor) do
     tools = changeset |> Changeset.get_attribute(:tools) |> List.wrap() |> Enum.uniq()
 
     with :ok <- not_closed(site_id),
@@ -52,10 +71,28 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
          :ok <- reads_only(changeset),
          :ok <- counted(tools),
          :ok <- no_people(changeset, site_id),
-         :ok <- limits(changeset, site_id) do
-      anyone(changeset, tools, site_id)
+         :ok <- limits(changeset, site_id),
+         :ok <- anyone(tools, site_id) do
+      gate(changeset, tools, site_id, actor)
     end
   end
+
+  defp gate(changeset, tools, site_id, actor) do
+    key = Changeset.get_attribute(changeset, :key)
+    data = %{site_id: site_id, actor: actor, key: key, tools: tools, allowed: true, reason: nil}
+
+    case Hook.call(Events.hub_open_gate(), data) do
+      %{allowed: false} = answer ->
+        :telemetry.execute(@gate_refused, %{count: 1}, %{site_id: site_id, key: key})
+        {:error, field: :access, message: refusal(answer[:reason])}
+
+      _allowed ->
+        :ok
+    end
+  end
+
+  defp refusal(reason) when is_binary(reason) and reason != "", do: reason
+  defp refusal(_none), do: gettext("This site may not have an MCP without sign-in.")
 
   defp not_closed(site_id) do
     case Open.allowed?(site_id) do
@@ -156,7 +193,7 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
     end
   end
 
-  defp anyone(_changeset, tools, site_id) do
+  defp anyone(tools, site_id) do
     {offered, _held} = Open.offer(site_id)
     names = MapSet.new(offered, & &1.name)
 

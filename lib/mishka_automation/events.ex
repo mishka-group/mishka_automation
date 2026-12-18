@@ -67,6 +67,7 @@ defmodule MishkaAutomation.Events do
   | `hub_call_sinks/0` | `"hub:call_sinks"` | `MishkaAutomation.Hub.Call` |
   | `hub_sections/0` | `"hub:sections"` | the hub's pages (stages 11 and 12, #181, #182) |
   | `hub_connect/0` | `"hub:connect"` | `MishkaAutomation.Hub.Connect`: the agents the Connect lines are written for (#188) |
+  | `hub_open_gate/0` | `"hub:open_gate"` | `MishkaAutomation.Resources.Validations.HubMcpOpen`: whether a site may save an MCP open to anyone (ADR 0032) |
 
   ## Page keys
 
@@ -296,6 +297,15 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The agents the hub writes its Connect lines for, each a name and its lines: `"hub:connect"`.)
   @spec hub_connect() :: String.t()
   def hub_connect, do: "hub:connect"
+
+  @doc """
+  Whether a site may save an MCP open to anyone, asked when one is made or edited open:
+  `"hub:open_gate"`. A plugin gets `%{site_id:, actor:, key:, tools:, allowed: true, reason: nil}`
+  and answers `allowed: false` with a `reason` sentence to refuse it (a hosting plan without open
+  MCPs, a company where only a master opens one, an approval step).
+  """
+  @spec hub_open_gate() :: String.t()
+  def hub_open_gate, do: "hub:open_gate"
 
   @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
   @spec hub_mcp_page() :: String.t()
