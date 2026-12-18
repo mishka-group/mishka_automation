@@ -77,6 +77,7 @@ defmodule MishkaAutomation.Hub.Auth do
   `:slow_down`), `:client_id` and `:user_id` (nil unless `:ok`).
   """
 
+  import Ash.Expr, only: [expr: 1]
   import Plug.Conn, only: [get_req_header: 2]
 
   require Ash.Query
@@ -96,6 +97,8 @@ defmodule MishkaAutomation.Hub.Auth do
   @window :timer.minutes(1)
   @touch_every 60
   @longest 8192
+  @staff_wildcards ["*", "admin:*"]
+  @staff_under "admin:dashboard:%"
 
   @type refusal :: :closed | :unauthorized | {:slow_down, pos_integer()}
 
@@ -112,22 +115,100 @@ defmodule MishkaAutomation.Hub.Auth do
   sign-in, and by the consent page before an agent is approved.
   """
   @spec may_use?(Caller.t(), Group.t()) :: boolean()
-  def may_use?(%Caller{}, %Group{access: :open}), do: false
-  def may_use?(%Caller{open: true}, %Group{}), do: false
-  def may_use?(%Caller{} = caller, %Group{access: :staff}), do: Caller.staff?(caller)
+  def may_use?(%Caller{} = caller, %Group{} = group), do: is_nil(refusal(caller, group))
 
-  def may_use?(%Caller{user: %{site_id: nil}}, %Group{access: :people}), do: true
+  @doc """
+  Why `caller`'s person may not use `group`, or nil when they may (`may_use?/2` asks this, with
+  the same reads):
 
-  def may_use?(%Caller{} = caller, %Group{access: :people} = group),
-    do: listed?(caller, group) and staff_or_site_user?(caller, group)
+    * `:open`: an open MCP, which takes no one's key or sign-in;
+    * `:not_staff`: the group is for staff and they are not;
+    * `:not_listed`: an MCP of `people` whose list does not hold them;
+    * `:site_users_off`: they are not staff and the site keeps its users out of the group.
 
-  def may_use?(%Caller{} = caller, %Group{open_to: :site_user} = group),
-    do: staff_or_site_user?(caller, group)
+  The key form names the cause and the way out from it
+  (`MishkaAutomation.Resources.Validations.HubGroup`).
+  """
+  @spec refusal(Caller.t(), Group.t()) :: nil | :open | :not_staff | :not_listed | :site_users_off
+  def refusal(%Caller{}, %Group{access: :open}), do: :open
+  def refusal(%Caller{open: true}, %Group{}), do: :open
+  def refusal(%Caller{} = caller, %Group{access: :staff}), do: staff_only(caller)
+  def refusal(%Caller{user: %{site_id: nil}}, %Group{access: :people}), do: nil
 
-  def may_use?(%Caller{} = caller, %Group{}), do: Caller.staff?(caller)
+  def refusal(%Caller{} = caller, %Group{access: :people} = group) do
+    case listed?(caller, group) do
+      true -> site_user_refusal(caller, group)
+      false -> :not_listed
+    end
+  end
 
-  defp staff_or_site_user?(caller, group),
-    do: Caller.staff?(caller) or Settings.open_to_site_users?(caller.site_id, group)
+  def refusal(%Caller{} = caller, %Group{open_to: :site_user} = group),
+    do: site_user_refusal(caller, group)
+
+  def refusal(%Caller{} = caller, %Group{}), do: staff_only(caller)
+
+  defp staff_only(caller) do
+    case Caller.staff?(caller) do
+      true -> nil
+      false -> :not_staff
+    end
+  end
+
+  defp site_user_refusal(caller, group) do
+    case Caller.staff?(caller) or Settings.open_to_site_users?(caller.site_id, group) do
+      true -> nil
+      false -> :site_users_off
+    end
+  end
+
+  @doc """
+  The people of `query` (`MishkaCmsCore.Accounts.User`, read with no tenant) who may use the MCP
+  `group` that `site_id` made, as `refusal/2` answers for each, in the query's own filter: one
+  read, the list of an MCP of `people` and the permissions inside it. Masters, who always may,
+  are among them only when `masters?` (a master names a master; a site admin never does). The key
+  form's "It acts as" offers them (`MishkaAutomationWeb.Pickers.key_people/2`).
+  """
+  @spec who_may_use(Ash.Query.t(), Group.t(), String.t(), boolean()) :: Ash.Query.t()
+  def who_may_use(query, %Group{access: :open}, _site_id, _masters?),
+    do: Ash.Query.filter(query, false)
+
+  def who_may_use(query, %Group{access: :staff}, site_id, masters?),
+    do: Ash.Query.filter(query, (^masters? and is_nil(site_id)) or ^staff_of(site_id))
+
+  def who_may_use(query, %Group{access: :people, mcp_id: mcp_id} = group, site_id, masters?) do
+    listed =
+      expr(
+        exists(
+          HubMcpPerson,
+          site_id == ^site_id and mcp_id == ^mcp_id and user_id == parent(id)
+        )
+      )
+
+    Ash.Query.filter(
+      query,
+      (^masters? and is_nil(site_id)) or (^listed and ^site_user_of(site_id, group))
+    )
+  end
+
+  def who_may_use(query, %Group{open_to: :site_user} = group, site_id, masters?),
+    do: Ash.Query.filter(query, (^masters? and is_nil(site_id)) or ^site_user_of(site_id, group))
+
+  def who_may_use(query, %Group{}, site_id, masters?),
+    do: Ash.Query.filter(query, (^masters? and is_nil(site_id)) or ^staff_of(site_id))
+
+  defp staff_of(site_id) do
+    expr(
+      site_id == ^site_id and
+        exists(permissions, name in ^@staff_wildcards or like(name, ^@staff_under))
+    )
+  end
+
+  defp site_user_of(site_id, group) do
+    case Settings.open_to_site_users?(site_id, group) do
+      true -> expr(site_id == ^site_id)
+      false -> staff_of(site_id)
+    end
+  end
 
   # One read: the caller's person on the made MCP's list (`MishkaAutomation.HubMcpPerson`).
   defp listed?(%Caller{user: %{id: user_id}, site_id: site_id}, %Group{mcp_id: mcp_id})

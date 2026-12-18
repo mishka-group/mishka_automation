@@ -1,0 +1,322 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubKeyWindowTest do
+  @moduledoc """
+  The New access key window on an MCP the site made: opened from the MCP's page it is for that MCP
+  alone, and a refused save never moves the key to another; "It acts as" offers only the people
+  who may use the MCP, by its access; a person who may not reads why and the way out as soon as
+  they are picked; and the MCP's People tab lists a master's key beside the site's, as its badge
+  counts them.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  require Ash.Query
+
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Numbers}
+  alias MishkaAutomation.Hub.Page.McpPage
+  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.Resources.Validations.HubGroup
+  alias MishkaAutomation.Test.Hub
+  alias MishkaAutomationWeb.Pickers
+  alias MishkaCmsCore.Accounts.User
+
+  @staff "admin:dashboard:automation:project"
+  @group_box "[id^=search-select-hub-key-form][id$=-group]"
+  @person_box "[id^=search-select-hub-key-form][id$=-user_id]"
+
+  defp mcp!(ctx, access),
+    do:
+      Hub.hub_mcp!(
+        key: "popon",
+        name: "Popon",
+        tools: ["workflows.read"],
+        access: access,
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+
+  defp access!(ctx, mcp, access) do
+    mcp
+    |> Ash.Changeset.for_update(:edit, %{access: access},
+      actor: ctx.site_admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+  end
+
+  defp staff!(ctx), do: create_user_with_permissions!([@staff], site_id: ctx.site.id)
+  defp buyer!(ctx), do: create_user_with_permissions!([], site_id: ctx.site.id)
+
+  defp new_key(conn, page, subject) do
+    {:ok, view, _html} = open_hub(conn, page, subject, (page == :mcp && [tab: "keys"]) || [])
+
+    press =
+      (page == :mcp && "[data-testid=hub-mcp-new-key]") ||
+        "[data-testid=hub-head-automation\\.hub\\.new_key]"
+
+    view |> element(press) |> render_click()
+    render_async(view)
+    view
+  end
+
+  defp pick(view, person) do
+    view
+    |> element(@person_box)
+    |> render_hook("relation_select", %{
+      "filter" => "user_id",
+      "id" => person.id,
+      "label" => to_string(person.email)
+    })
+  end
+
+  defp save(view, name, input) do
+    view
+    |> form("[id^=hub-key-form] form")
+    |> render_submit(%{"form" => Map.merge(%{"name" => name, "calls_a_minute" => "60"}, input)})
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> unmarked()
+  end
+
+  defp key_named(ctx, name) do
+    HubClient
+    |> Ash.Query.filter(name == ^name)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp offered(ctx, viewer, key) do
+    User
+    |> Ash.Query.new()
+    |> Pickers.key_people(%{
+      current_user: viewer,
+      defaults: %{site_id: ctx.site.id},
+      field_values: %{group: key}
+    })
+    |> Ash.read!(tenant: nil, authorize?: false)
+    |> MapSet.new(& &1.id)
+  end
+
+  defp may_use(ctx, people, key) do
+    group = Catalog.group(ctx.site.id, key)
+
+    for person <- people,
+        {:ok, caller} = Caller.builder(%{user: loaded(person), site_id: ctx.site.id, group: key}),
+        Auth.may_use?(caller, group),
+        into: MapSet.new(),
+        do: person.id
+  end
+
+  defp loaded(person),
+    do: Ash.load!(person, [permissions: [:name]], tenant: nil, authorize?: false)
+
+  describe "opened from an MCP's page" do
+    test "the MCP is that one, read only, and a refused save keeps it", ctx do
+      mcp!(ctx, :staff)
+      buyer = buyer!(ctx)
+      staff = staff!(ctx)
+      view = new_key(ctx.site_admin_conn, :mcp, "popon")
+
+      assert has_element?(view, @group_box <> " input[role=combobox][disabled]")
+
+      assert text(view, "[id^=hub-key-form][id$=-field-group]") =~
+               "For Popon: the window was opened from its page."
+
+      pick(view, buyer)
+      save(view, "ooii", %{"group" => "all"})
+
+      refute key_named(ctx, "ooii")
+      assert has_element?(view, @group_box <> " input[type=hidden][value=popon]")
+      assert has_element?(view, @group_box <> " input[role=combobox][disabled]")
+
+      pick(view, staff)
+      save(view, "ooii", %{"group" => "all"})
+
+      assert %HubClient{group: "popon", user_id: user_id} = key_named(ctx, "ooii")
+      assert user_id == staff.id
+    end
+
+    test "a master on All sites finds the Site the MCP's own, and a save keeps it", ctx do
+      mcp!(ctx, :staff)
+      other = create_site!()
+      master = MishkaCmsCore.Test.Admin.create_admin(unique_email("all-sites"))
+
+      conn =
+        MishkaCmsCore.Test.Admin.log_in(MishkaCmsCore.Test.Admin.build_conn_for_host(), master)
+
+      {:ok, view, _html} = open_hub(conn, :mcp, "popon", site: ctx.site.id, tab: "keys")
+      view |> element("[data-testid=hub-mcp-new-key]") |> render_click()
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[id^=search-select-hub-key-form][id$=-site_id] input[role=combobox][disabled]"
+             )
+
+      save(view, "master-popon", %{"site_id" => other.id, "group" => "all"})
+
+      assert %HubClient{group: "popon", site_id: site_id} = key_named(ctx, "master-popon")
+      assert site_id == ctx.site.id
+    end
+
+    test "on the hub the MCP stays a choice", ctx do
+      mcp!(ctx, :staff)
+      view = new_key(ctx.site_admin_conn, :hub, nil)
+
+      assert has_element?(view, @group_box <> " input[role=combobox]")
+      refute has_element?(view, @group_box <> " input[role=combobox][disabled]")
+    end
+  end
+
+  describe "a person who may not use the MCP" do
+    test "reads why and the way out as soon as they are picked, under It acts as", ctx do
+      mcp!(ctx, :staff)
+      buyer = buyer!(ctx)
+      view = new_key(ctx.site_admin_conn, :mcp, "popon")
+
+      pick(view, buyer)
+
+      words = text(view, "[id^=hub-key-form][id$=-field-user_id]")
+      assert words =~ "Popon is for staff;"
+      assert words =~ "Pick a person who is, or change Popon's access."
+
+      pick(view, staff!(ctx))
+      refute text(view, "[id^=hub-key-form][id$=-field-user_id]") =~ "Popon is for staff;"
+    end
+
+    test "a save names the cause by the MCP's access", ctx do
+      buyer = buyer!(ctx)
+      staff = staff!(ctx)
+
+      refused = fn person ->
+        {:error, %Ash.Error.Invalid{errors: errors}} =
+          HubClient
+          |> Ash.Changeset.for_create(
+            :issue,
+            %{name: "k#{System.unique_integer([:positive])}", group: "popon", user_id: person.id},
+            actor: ctx.site_admin,
+            tenant: ctx.site.id
+          )
+          |> Ash.create()
+
+        assert [%{field: :user_id, message: message}] = errors
+        unmarked(message)
+      end
+
+      mcp = mcp!(ctx, :staff)
+      assert refused.(buyer) =~ "Popon is for staff;"
+
+      mcp = access!(ctx, mcp, :people)
+      assert refused.(staff) =~ "is not on Popon's People list. Add them on its People tab."
+
+      access!(ctx, mcp, :everyone)
+      Hub.close_to_site_users!(ctx.site.id)
+      assert refused.(buyer) =~ "this site does not let its users into Popon."
+
+      for reason <- [:not_staff, :not_listed, :site_users_off] do
+        refute HubGroup.refused(reason, "Ann", "Popon") == HubGroup.refused(:gone, "Ann", "Popon")
+      end
+    end
+  end
+
+  describe "It acts as" do
+    test "offers, for each access, exactly those who may use the MCP", ctx do
+      buyer = buyer!(ctx)
+      staff = staff!(ctx)
+      listed_buyer = buyer!(ctx)
+      wildcard = create_user_with_permissions!(["admin:*"], site_id: ctx.site.id)
+      people = [buyer, staff, listed_buyer, wildcard, ctx.site_admin]
+      ids = MapSet.new(people, & &1.id)
+
+      mcp = mcp!(ctx, :staff)
+
+      check = fn ->
+        assert MapSet.intersection(offered(ctx, ctx.site_admin, "popon"), ids) ==
+                 may_use(ctx, people, "popon")
+      end
+
+      check.()
+      refute MapSet.member?(offered(ctx, ctx.site_admin, "popon"), buyer.id)
+      assert MapSet.member?(offered(ctx, ctx.site_admin, "popon"), wildcard.id)
+
+      mcp = access!(ctx, mcp, :people)
+      Hub.hub_mcp_person!(mcp, listed_buyer, actor: ctx.site_admin)
+      Hub.hub_mcp_person!(mcp, staff, actor: ctx.site_admin)
+
+      for switch <- [&Hub.close_to_site_users!/1, &Hub.open_to_site_users!/1] do
+        :ok = switch.(ctx.site.id)
+        check.()
+      end
+
+      assert MapSet.member?(offered(ctx, ctx.site_admin, "popon"), listed_buyer.id)
+      refute MapSet.member?(offered(ctx, ctx.site_admin, "popon"), buyer.id)
+
+      access!(ctx, mcp, :everyone)
+
+      for switch <- [&Hub.close_to_site_users!/1, &Hub.open_to_site_users!/1] do
+        :ok = switch.(ctx.site.id)
+        check.()
+      end
+
+      assert MapSet.member?(offered(ctx, ctx.site_admin, "popon"), buyer.id)
+    end
+
+    test "a master sees the masters, a site admin never; another site's people never", ctx do
+      mcp!(ctx, :staff)
+      other = create_site!()
+      elsewhere = create_user_with_permissions!([@staff], site_id: other.id)
+
+      refute MapSet.member?(offered(ctx, ctx.site_admin, "popon"), ctx.master.id)
+      assert MapSet.member?(offered(ctx, ctx.master, "popon"), ctx.master.id)
+      refute MapSet.member?(offered(ctx, ctx.master, "popon"), elsewhere.id)
+    end
+
+    test "a built-in MCP offers the site's people as before", ctx do
+      buyer = buyer!(ctx)
+      assert MapSet.member?(offered(ctx, ctx.site_admin, "read"), buyer.id)
+    end
+  end
+
+  describe "the People tab" do
+    test "lists a master's key beside the site's, as the badge counts them", ctx do
+      mcp!(ctx, :staff)
+      hub_key!(ctx, name: "admin-popon", group: "popon")
+
+      hub_key!(ctx,
+        actor: ctx.master,
+        name: "master-popon",
+        group: "popon",
+        site_id: ctx.site.id
+      )
+
+      {:ok, view} = McpPage.read(ctx.site_admin, "popon")
+      users = McpPage.users(view)
+
+      assert users |> Enum.map(& &1.user.id) |> Enum.sort() ==
+               Enum.sort([ctx.site_admin.id, ctx.master.id])
+
+      assert {:ok, %{"popon" => %{people: 2}}} = Numbers.by_group(ctx.site.id, ["popon"])
+
+      {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "popon", tab: "people")
+      render_async(page)
+
+      rows =
+        page
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=hub-mcp-user]")
+        |> Enum.count()
+
+      assert rows == 2
+    end
+  end
+end

@@ -10,6 +10,9 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   key is never brought back, so the person gets a fresh one with the same name, person, group,
   read only and calls a minute.
 
+  One MCP's page opens it for that MCP alone (`for_mcp/3`): the MCP is drawn read only and a
+  save keeps it, refused or not.
+
   The page hears `{:form_saved, :create, %HubClient{}}` with the new key's token in its
   `__metadata__`, and `{:form_cancelled, HubClient}`.
 
@@ -29,11 +32,11 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.Caller
+  alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.HubClient
-  alias MishkaAutomation.Resources.Validations.HubWrites
+  alias MishkaAutomation.Resources.Validations.{HubGroup, HubWrites}
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -56,6 +59,39 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   defp form_values(defaults), do: Map.update!(defaults, :ends_in_days, &Integer.to_string/1)
 
+  @doc """
+  An empty key's values on `site_id` for the MCP `key`, named `label`, as its own page opens the
+  window: the MCP is that one, shown read only ("For popon", `group_fixed?/1` and `group_text/1`),
+  and so is a master's Site, the MCP's own; a save, refused or not, never moves the key to another
+  MCP or another site. The MCP's name rides in the form's
+  hidden `fixed_group` field, so drawing it reads nothing.
+  """
+  @spec for_mcp(String.t() | nil, String.t(), String.t()) :: map()
+  def for_mcp(site_id, key, label) do
+    site_id
+    |> defaults()
+    |> Map.merge(%{group: key, fixed_group: label})
+  end
+
+  @doc "Whether the key form's MCP is fixed: the window was opened from its page (`for_mcp/3`)."
+  @spec group_fixed?(map()) :: boolean()
+  def group_fixed?(state), do: FormState.value(state, :fixed_group, "") != ""
+
+  @doc "What the key form says under MCP: which one it is for, when fixed, or what to pick."
+  @spec group_text(map()) :: String.t()
+  def group_text(state) do
+    case FormState.value(state, :fixed_group, "") do
+      "" ->
+        gettext("The address it may call: one built in, or one this site made.")
+
+      label ->
+        gettext(
+          "For {$mcp}: the window was opened from its page. To make a key on another MCP, start from the hub.",
+          mcp: label
+        )
+    end
+  end
+
   @doc "A new key's values taken from the revoked `client`, on its own site."
   @spec from(HubClient.t()) :: map()
   def from(%HubClient{} = client) do
@@ -74,9 +110,11 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   The key form's `on_validate` hook: on a pick of "It acts as" (or on the first change of a form
   that came filled in), whether that person is a site user of the form's site, kept as
   `site_user`; while they are, `read_only` stays on. No pick, the maker, is staff: they hold the
-  keys area.
+  keys area. On a pick of the person or the MCP before the first save, it also answers why that
+  person may not use that MCP, as the error under "It acts as", so the window says the cause
+  and the way out before Make the key is pressed.
   """
-  @spec person_picked(map(), map()) :: map()
+  @spec person_picked(map(), map()) :: map() | {map(), map()}
   def person_picked(%{"form" => %{} = form} = params, state) do
     site_user =
       case {params["_target"], form["site_user"]} do
@@ -86,10 +124,53 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       end
 
     picked = Map.put(form, "site_user", to_string(site_user))
-    %{params | "form" => (site_user && Map.put(picked, "read_only", "true")) || picked}
+
+    new_params = %{
+      params
+      | "form" => (site_user && Map.put(picked, "read_only", "true")) || picked
+    }
+
+    params["_target"]
+    |> refusal(form, state)
+    |> with_refusal(new_params)
   end
 
   def person_picked(params, _state), do: params
+
+  # A pick of the person or the MCP, before the first save, asks at once whether that person may
+  # use that MCP (`MishkaAutomation.Resources.Validations.HubGroup.refusal_for/3`), so the cause
+  # and the way out show under "It acts as" before Make the key is pressed. After a save the
+  # form's own errors carry it.
+  defp refusal(["form", field], form, state) when field in ["user_id", "group"] do
+    case submitted?(state) do
+      true ->
+        nil
+
+      false ->
+        site_id = Pickers.site_id(state)
+        person = present(form["user_id"]) || state |> Map.get(:current_user) |> person_id()
+
+        site_id
+        |> Catalog.group(form["group"])
+        |> HubGroup.refusal_for(site_id, person)
+    end
+  end
+
+  defp refusal(_target, _form, _state), do: nil
+
+  defp with_refusal(nil, params), do: params
+  defp with_refusal(message, params), do: {params, %{user_id: [message]}}
+
+  defp submitted?(%{form: %Phoenix.HTML.Form{source: %AshPhoenix.Form{submitted_once?: once?}}}),
+    do: once?
+
+  defp submitted?(_state), do: false
+
+  defp present(value) when is_binary(value) and value != "", do: value
+  defp present(_none), do: nil
+
+  defp person_id(%{id: id}), do: id
+  defp person_id(_nobody), do: nil
 
   defp site_user?(user_id, state) when is_binary(user_id) and user_id != "" do
     case Ash.get(User, user_id, load: [permissions: [:name]], authorize?: false) do
@@ -107,7 +188,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   """
   @spec group_options(map()) :: [{String.t(), [{String.t(), String.t()}]}]
   def group_options(state) do
-    built_in_keys = Enum.map(MishkaAutomation.Hub.Catalog.groups(), & &1.key)
+    built_in_keys = Enum.map(Catalog.groups(), & &1.key)
 
     {built_in, made} =
       state
@@ -219,7 +300,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   end
 
   defp path(group) do
-    case MishkaAutomation.Hub.Catalog.group(group) do
+    case Catalog.group(group) do
       %MishkaAutomation.Hub.Group{} = built_in -> MishkaAutomation.Hub.Group.address(built_in)
       nil -> group
     end
