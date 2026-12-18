@@ -33,8 +33,6 @@ the commits.
   would read the table, so it needs a migration and touches `hub/call.ex`.
 - #193 stage 6: the design board and its picture on the issue, then the Chrome check.
 - #205 part 3, the Chrome pass, and the owner's test guide with `http://localhost:4030` links.
-- The builder's `snippet:for_editor` and `page_comment:for_editor` compare `section == nil`
-  (finding 3 of the review).
 
 ## Gotchas
 

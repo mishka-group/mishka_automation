@@ -43,10 +43,11 @@ nobody has written its fence below.
 2. **Fixed: the settings forms and computed lists were master-only tools** (#203). That was not a
    leak, but a site admin's agent could not do what that admin's page does. The forms now carry a
    tenant. Each save refuses a tenant that is not the person's own (`Helpers.FormSite`).
-3. **Open, builder:** with no `section`, `builder:snippet:for_editor` and
-   `builder:page_comment:for_editor` compare `section == nil` in their preparations
-   (`mishka_cms_builder` `snippet.ex:377`, `page_comment.ex:531`). Ash warns, and the call answers
-   `section: is required`. It is safe, but it is a warning from our own code.
+3. **Fixed, builder:** with no `section`, `builder:snippet:for_editor` and
+   `builder:page_comment:for_editor` compared `section == nil` in their preparations, so Ash
+   warned. They now add no `section` filter when it is missing, and the call answers
+   `section: is required` with no warning (`mishka_cms_builder`
+   `resources/site_with_globals_scope_test.exs`).
 4. **Open, by design (TODO.md, #186):** an outside server's `readOnlyHint` is taken at its word,
    and an outside tool's description reaches `find_tools` as the server wrote it.
 
