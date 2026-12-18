@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   memory, from the installed extensions. `tools` and `sources` count what the Library counts
   (`MishkaAutomation.Hub.Catalog.count/1`): the tools the site offers
   (`MishkaAutomation.Hub.Catalog.on_site/2`: its extension on there, not turned off, not Never),
-  the site's outside servers' among them. A master on All sites (`site_id` nil) has no day's
+  the site's outside servers' among them, and only those the reader may read of
+  (`MishkaAutomation.Hub.Catalog.seen_by/2`: a site user never counts a master's). A master on All sites (`site_id` nil) has no day's
   numbers: they are per site, and every tool counts.
 
   ## Per site
@@ -110,11 +111,12 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   """
   @spec read(map(), String.t() | nil, String.t()) :: {:ok, map()} | {:error, term()}
   def read(actor, site_id, origin) do
-    tools = Catalog.tools()
+    every = Catalog.tools()
+    tools = Catalog.seen_by(every, actor)
     offered = Catalog.on_site(tools, site_id)
 
     with {:ok, numbers} <- Numbers.of(site_id),
-         {:ok, by_server} <- Numbers.inside(site_id, owners(tools)),
+         {:ok, by_server} <- Numbers.inside(site_id, owners(every)),
          {:ok, clients} <- clients(actor, site_id),
          {:ok, {outside, servers}} <- outside_servers(actor, site_id) do
       outside_all = Enum.flat_map(servers, &Servers.hub_tools/1)
@@ -531,12 +533,13 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   The tool groups of `site_id` as a key form's choices: the groups in code, then the MCPs the site
   made (#188), each with its count of tools. A group in code counts the tools the site offers that
   it holds (`MishkaAutomation.Hub.Catalog.site_tools/1`), as the hub page's card and its own page
-  count them; a made MCP its picks, as its row does. Two reads, the site's MCPs and its outside
-  servers, and the site's tool settings; none with no site.
+  count them for `viewer` (`MishkaAutomation.Hub.Catalog.site_tools/2`: a site user never counts a
+  master's tool); a made MCP its picks, as its row does. Two reads, the site's MCPs and its
+  outside servers, and the site's tool settings; none with no site.
   """
-  @spec group_options(String.t() | nil) :: [keyword()]
-  def group_options(site_id \\ nil) do
-    tools = Catalog.site_tools(site_id)
+  @spec group_options(String.t() | nil, map() | nil) :: [keyword()]
+  def group_options(site_id, viewer) do
+    tools = Catalog.site_tools(site_id, viewer)
 
     for group <- Catalog.groups(site_id), do: group_option(group, tools)
   end

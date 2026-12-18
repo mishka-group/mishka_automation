@@ -193,7 +193,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
     {built_in, made} =
       state
       |> Pickers.site_id()
-      |> Facts.group_options()
+      |> Facts.group_options(Map.get(state, :current_user))
       |> Enum.map(&{&1[:label], &1[:value]})
       |> Enum.split_with(fn {_label, key} -> key in built_in_keys end)
 

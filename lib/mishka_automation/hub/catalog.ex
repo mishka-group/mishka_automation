@@ -112,6 +112,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
@@ -190,6 +191,13 @@ defmodule MishkaAutomation.Hub.Catalog do
   def site_tools(site_id), do: on_site(tools() ++ Servers.site_tools(site_id), site_id)
 
   @doc """
+  The tools of `site_tools/1` that `viewer` may read of (`seen_by/2`): the ones a page counts and
+  lists for its person, so a site user never reads of a master's.
+  """
+  @spec site_tools(String.t() | nil, map() | nil) :: [Tool.t()]
+  def site_tools(site_id, viewer), do: site_id |> site_tools() |> seen_by(viewer)
+
+  @doc """
   The tools `site_id` has, whatever the site and the rules say of them: the hub's own of the
   applications on there and the site's outside servers'. A rule must cover one of them
   (`MishkaAutomation.Resources.Changes.HubRuleChanged`). One query for the servers; on All
@@ -207,6 +215,42 @@ defmodule MishkaAutomation.Hub.Catalog do
   """
   @spec site_library(String.t() | nil) :: [Tools.t()]
   def site_library(site_id), do: site_id |> library() |> on_site(site_id)
+
+  @doc """
+  The tools of `site_library/1` that `viewer` may read of (`seen_by/2`): the New MCP picker's list
+  for its person, the same names as `site_tools/2`.
+  """
+  @spec site_library(String.t() | nil, map() | nil) :: [Tools.t()]
+  def site_library(site_id, viewer), do: site_id |> site_library() |> seen_by(viewer)
+
+  @doc """
+  The tools of `tools` (hub tools or the Library's) that `viewer` may read of: every one for a
+  master (`MishkaCmsCore.Accounts.AdminSite.master?/1`), and for anyone else all but a master's
+  (`MishkaAutomation.Hub.Tool`'s `open_to: :master`, a resource with no tenant), which no key of
+  theirs could ever reach. The hub page, its counts, a built-in MCP's page, the key form's
+  choices, the New MCP picker and the Library list these, so a site admin is never offered what
+  the door refuses. No query: the catalogue in memory.
+  """
+  @spec seen_by([Tool.t() | Tools.t()], map() | nil) :: [Tool.t() | Tools.t()]
+  def seen_by(tools, viewer) do
+    case AdminSite.master?(viewer) do
+      true ->
+        tools
+
+      false ->
+        master = master_only()
+        Enum.reject(tools, &MapSet.member?(master, &1.name))
+    end
+  end
+
+  @doc """
+  The names of the tools only a master may be handed (`open_to: :master`): those `seen_by/2`
+  leaves out for anyone else, and that `MishkaAutomation.Resources.Validations.HubMcpTools`
+  refuses in a site user's MCP. No query.
+  """
+  @spec master_only() :: MapSet.t(String.t())
+  def master_only,
+    do: for(%Tool{open_to: :master, name: name} <- tools(), into: MapSet.new(), do: name)
 
   @doc "The tools of `tools` that `group` holds (`MishkaAutomation.Hub.Group.holds?/2`). No query."
   @spec held([Tool.t()], Group.t()) :: [Tool.t()]

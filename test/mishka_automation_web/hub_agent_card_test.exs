@@ -160,7 +160,7 @@ defmodule MishkaAutomationWeb.HubAgentCardTest do
 
     test "the tool count of a card is counted from the catalogue", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
-      counted = length(MishkaAutomation.Hub.Catalog.site_tools(ctx.site.id))
+      counted = length(MishkaAutomation.Hub.Catalog.site_tools(ctx.site.id, ctx.site_admin))
 
       assert has_element?(
                view,

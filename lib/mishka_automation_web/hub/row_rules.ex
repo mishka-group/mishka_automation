@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
       row: "mcp",
       scope: "mcp:" <> (view.site_id || "") <> ":" <> view.key,
       editable?: not view.built_in? and McpWindow.manage?(assigns.context[:actor]),
-      gets: gets(view.site_id, view.tools, view.group)
+      gets: gets(view.site_id, assigns.context[:actor], view.group)
     )
     |> tab()
   end
@@ -80,12 +80,12 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   end
 
   # How many of the MCP's tools an agent on it gets, from the verdict with no key's own rules.
-  defp gets(nil, _tools, _group), do: nil
-  defp gets(_site_id, _tools, nil), do: nil
+  defp gets(nil, _actor, _group), do: nil
+  defp gets(_site_id, _actor, nil), do: nil
 
-  defp gets(site_id, _tools, %Group{} = group) do
+  defp gets(site_id, actor, %Group{} = group) do
     set = Rules.of(site_id)
-    tools = site_id |> Catalog.site_tools() |> Catalog.held(group)
+    tools = site_id |> Catalog.site_tools(actor) |> Catalog.held(group)
     Enum.count(tools, &Rules.open?(Rules.verdict(set, &1, nil, group)))
   end
 

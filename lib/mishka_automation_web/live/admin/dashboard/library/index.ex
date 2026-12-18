@@ -147,11 +147,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   ## Reading
 
   defp start_read(socket) do
-    site_id = socket.assigns.site_id
+    %{site_id: site_id, current_user: user} = socket.assigns
 
     PageRead.start(socket, :shelves, fn ->
       library = Page.step_types(site_id)
-      %{library: library, tools: Page.tools(site_id), uncallable: Catalog.uncallable()}
+      %{library: library, tools: Page.tools(site_id, user), uncallable: Catalog.uncallable()}
     end)
   end
 
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
 
   defp read_tools(socket) do
-    assign(socket, :tools, Page.tools(socket.assigns.site_id))
+    assign(socket, :tools, Page.tools(socket.assigns.site_id, socket.assigns.current_user))
   end
 
   ## What the person presses

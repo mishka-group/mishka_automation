@@ -234,13 +234,14 @@ defmodule MishkaAutomationWeb.Library.Page do
   the agents that called it through the hub, `MishkaAutomation.Tools.Use.library/3`, four queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
   hub page counts) with the site's own choices, and the rule that caps each for every caller
-  (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil.
+  (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil. A site user `viewer` reads no
+  master's tool (`MishkaAutomation.Hub.Catalog.seen_by/2`), as on the hub page.
   """
-  @spec tools(String.t() | nil) :: [map()]
-  def tools(site_id) do
+  @spec tools(String.t() | nil, map() | nil) :: [map()]
+  def tools(site_id, viewer) do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
-    tools = Catalog.library(site_id)
+    tools = site_id |> Catalog.library() |> Catalog.seen_by(viewer)
     offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
     uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
     rules = Rules.of(site_id)

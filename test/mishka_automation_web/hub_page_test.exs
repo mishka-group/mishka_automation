@@ -138,10 +138,10 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
   describe "the hub page" do
     test "a master and a site admin both see the address and its counted numbers", ctx do
-      # What the site offers: a tool its own rule keeps for a person (ADR 0026) is offered nowhere.
-      tools = Catalog.count(Catalog.site_tools(ctx.site.id)).tools
-
-      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      # What the site offers: a tool its own rule keeps for a person (ADR 0026) is offered nowhere,
+      # and a master's tool is counted for a master only.
+      for {conn, user} <- [{ctx.master_conn, ctx.master}, {ctx.site_admin_conn, ctx.site_admin}] do
+        tools = Catalog.count(Catalog.site_tools(ctx.site.id, user)).tools
         {:ok, view, html} = open_hub(conn)
 
         assert html =~ hub_address(ctx.site, "all")

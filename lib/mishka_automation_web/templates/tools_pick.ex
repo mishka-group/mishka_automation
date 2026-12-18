@@ -6,7 +6,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   @moduledoc """
   The tools picker of the New MCP form (#188, design board Hub, "New MCP"): a mishka_gervaz field
   type of its own (`field :tools, MishkaAutomationWeb.Templates.ToolsPick`) over the tools of the
-  form's site, searched and ticked by name.
+  form's site, searched and ticked by name. A site user is never offered a master's tool
+  (`MishkaAutomation.Hub.Catalog.seen_by/2`, `open_to: :master`): no key of theirs could reach it,
+  and the save refuses it (`MishkaAutomation.Resources.Validations.HubMcpTools`).
 
   Its field type draws a live component of the same module, which reads the site's tools once
   (`MishkaAutomation.Hub.Catalog.site_library/1`: what the site offers, the tools the hub page
@@ -96,6 +98,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:open?, MishkaAutomationWeb.FormState.value(assigns.state, :access, "") == "open")
       |> assign(:rules?, rules_form?(assigns.state))
       |> assign(:picked, picks(assigns[:value]))
+      |> assign(:viewer, Map.get(assigns.state, :current_user))
       |> assign(:form_id, assigns.static.id)
 
     ~H"""
@@ -108,6 +111,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       open?={@open?}
       rules?={@rules?}
       picked={@picked}
+      viewer={@viewer}
     />
     """
   end
@@ -164,7 +168,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         offer: [],
         held: [],
         offer_site: :none,
-        names: %{}
+        names: %{},
+        viewer: nil
       )
 
     {:ok, new_socket}
@@ -174,7 +179,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked]))
+      |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked, :viewer]))
       |> assign(:open?, Map.get(assigns, :open?, false))
       |> assign(:rules?, Map.get(assigns, :rules?, false))
       |> offered(assigns.site_id)
@@ -188,11 +193,16 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp offered(socket, :all_sites), do: read(socket, nil, :all_sites)
   defp offered(socket, site_id), do: offer({[], []}, socket, site_id)
 
-  defp read(%{assigns: %{rules?: true}} = socket, site_id, key),
-    do: site_id |> Catalog.library() |> kept_out(site_id) |> offer(socket, key)
+  defp read(%{assigns: %{rules?: true, viewer: viewer}} = socket, site_id, key),
+    do:
+      site_id
+      |> Catalog.library()
+      |> Catalog.seen_by(viewer)
+      |> kept_out(site_id)
+      |> offer(socket, key)
 
-  defp read(socket, site_id, key),
-    do: site_id |> Catalog.site_library() |> then(&{&1, []}) |> offer(socket, key)
+  defp read(%{assigns: %{viewer: viewer}} = socket, site_id, key),
+    do: site_id |> Catalog.site_library(viewer) |> then(&{&1, []}) |> offer(socket, key)
 
   defp offer({tools, held}, socket, site_id),
     do:

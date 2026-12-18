@@ -20,9 +20,11 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   Its `tools` are the MCP's own: a made MCP's picks by name, each resolved against what the site
   offers now (`MishkaAutomation.Hub.Catalog.library/1`, one read of the outside servers); a pick
-  no extension or server offers any more is kept with `here?: false`. A built-in MCP holds the
-  tools the site offers that its group holds (`MishkaAutomation.Hub.Catalog.site_tools/1` and
-  `held/2`, one read of the outside servers), as the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
+  no extension or server offers any more, or a master's tool read by a site user
+  (`MishkaAutomation.Hub.Catalog.seen_by/2`), is kept with `here?: false`. A built-in MCP holds the
+  tools the site offers that its group holds and the reader may read of
+  (`MishkaAutomation.Hub.Catalog.site_tools/2` and `held/2`, one read of the outside servers), as
+  the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
   on All sites each is nil: the numbers are per site, so the page asks to pick one).
 
   `off?` is true for a built-in MCP the site turned off (`MishkaAutomation.Hub.Settings.group_off?/2`,
@@ -76,13 +78,13 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   @spec read(map(), String.t(), String.t() | nil) :: {:ok, t()} | {:error, :not_found}
   def read(user, key, site \\ nil) when is_binary(key) do
     case Catalog.group(key) do
-      %Group{} = group -> {:ok, built_in(group, user.site_id)}
+      %Group{} = group -> {:ok, built_in(group, user)}
       nil -> made(user, key, site)
     end
   end
 
-  defp built_in(group, site_id) do
-    held = site_id |> Catalog.site_tools() |> Catalog.held(group)
+  defp built_in(group, %{site_id: site_id} = user) do
+    held = site_id |> Catalog.site_tools(user) |> Catalog.held(group)
     group = Full.as_listed(group, held)
 
     tools =
@@ -123,7 +125,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   defp made(user, key, site) do
     case read_made(user, key, site) do
       {:ok, %HubMcp{} = mcp} ->
-        offered = Map.new(Catalog.library(mcp.site_id), &{&1.name, &1})
+        offered =
+          mcp.site_id |> Catalog.library() |> Catalog.seen_by(user) |> Map.new(&{&1.name, &1})
 
         {:ok,
          view(%{
