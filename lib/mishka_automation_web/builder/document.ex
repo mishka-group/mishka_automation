@@ -2383,11 +2383,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   may go back there), with the "+ Loop" form's defaults (`MishkaAutomation.Builder.Edits.loop_defaults/0`:
   "Redo", at most 3 runs, no condition) and the same op the form makes
   (`MishkaAutomation.Builder.Edits.made/2`), checked by the editor's rules (`check/3`): the ops
-  of one undo step, the History's words and the toast's sentence, or the sentence that says why
-  not.
+  of one undo step, the History's words, the toast's sentence and the new pipe's `id` (given to
+  its op, so the toast's Edit settings opens that pipe), or the sentence that says why not.
   """
   @spec loop_back(map(), String.t(), String.t() | nil, map()) ::
-          {:ok, %{ops: [map()], label: String.t(), said: String.t()}} | {:error, String.t()}
+          {:ok, %{ops: [map()], label: String.t(), said: String.t(), id: String.t()}}
+          | {:error, String.t()}
   def loop_back(document, id, back, ctx) do
     with {:ok, %{"to" => to}} <- found_pipe(document, id),
          {:ok, back} <- loop_target(loop_choices(document, id, ctx), back) do
@@ -2412,18 +2413,23 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp loop_op(document, from, to, ctx) do
     defaults = MishkaAutomation.Builder.Edits.loop_defaults()
 
+    id = Graph.Op.new_id("e")
+
     %{op: op} =
       MishkaAutomation.Builder.Edits.made(:add_loop, Map.merge(defaults, %{from: from, to: to}))
+
+    op = put_in(op, ["item", "id"], id)
 
     with {:ok, built} <- Graph.Op.build(op),
          :ok <- check(built, document, ctx) do
       {:ok,
        %{
          ops: [op],
+         id: id,
          label: gettext("Made it a loop"),
          said:
            gettext(
-             "The loop \"{$name}\" was added: at most {$runs} runs, no condition. Choose it and Edit settings to change them.",
+             "The loop \"{$name}\" was added: at most {$runs} runs, no condition. Edit settings changes them.",
              name: defaults.name,
              runs: defaults.rounds
            )

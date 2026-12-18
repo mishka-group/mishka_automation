@@ -49,8 +49,8 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   After them, "Make it a loop" (`pipe_loop`, in the loop's colour) makes a loop over the line in
   one press, with no form: a new pipe from the line's target group back to its source group with
   the "+ Loop" form's defaults ("Redo", at most 3 runs, no condition), the same op the form makes,
-  as one undo step, and a toast with Undo that says how to change it
-  (`MishkaAutomationWeb.Builder.Document.loop_back/4`). On a loop line it is checked and does
+  as one undo step, and a toast with Undo and Edit settings, which chooses the new loop and opens
+  its settings (`MishkaAutomationWeb.Builder.Document.loop_back/4`). On a loop line it is checked and does
   nothing, the builder's Edit settings and Remove beside it. Where the editor's rules take no loop
   over the line it is off, and a muted row under it says why. When the line is offered no success
   path or no failure path, a muted row that cannot be pressed says why too: "Success and failure
@@ -403,15 +403,19 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   def run(_payload), do: :none
 
   # "Make it a loop": the loop back from the line's target, to `choice` or to its source group,
-  # said with Undo once its ops are handed to the builder; nothing on a loop line.
+  # said with Undo and Edit settings once its ops are handed to the builder; nothing on a loop line.
   defp loop_back(%{document: document} = payload, id) do
     ctx = Map.get(payload, :ctx) || %{}
     target = %{type: :edge, id: id, document: document, ctx: ctx}
 
     with false <- loop_line?(target),
-         {:ok, %{ops: ops, label: label, said: said}} <-
+         {:ok, %{ops: ops, label: label, said: said, id: loop}} <-
            Document.loop_back(document, id, Map.get(payload, :choice), ctx) do
-      KindHost.flash(:info, said, undo: true)
+      KindHost.flash(:info, said,
+        undo: true,
+        action: {gettext("Edit settings"), {:inspect, {:edge, loop}, PipeRule.field_id(loop)}}
+      )
+
       {:ops, ops, label}
     else
       true -> :none

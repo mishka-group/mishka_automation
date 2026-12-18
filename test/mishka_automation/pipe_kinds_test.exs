@@ -41,6 +41,7 @@ defmodule MishkaAutomation.PipeKindsTest do
 
   import MishkaAutomation.Test.Case, only: [plug_in: 2]
 
+  alias MishkaAutomation.Builder.PipeRule
   alias MishkaAutomation.Hooks.PipeMenu
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Test.Hooks.ColouredPipes
@@ -558,12 +559,13 @@ defmodule MishkaAutomation.PipeKindsTest do
       press = %{action: "pipe_loop", target: {:edge, "go"}, document: Graph.dump(graph), ctx: %{}}
 
       assert {:ops, [op], "Made it a loop"} = PipeMenu.run(press)
-      assert_received {:kind_flash, :info, said, :undo}
+      assert_received {:kind_flash, :info, said, :undo, {"Edit settings", open}}
       assert unmarked(said) =~ ~s(The loop "Redo" was added: at most 3 runs, no condition.)
 
       {:ok, built} = Op.build(op)
       {:ok, looped, _focus} = Op.apply_to(built, graph)
       loop = Enum.find(looped.edges, &(&1.from == "ship" and &1.to == "ask"))
+      assert open == {:inspect, {:edge, loop.id}, PipeRule.field_id(loop.id)}
 
       assert {loop.max_visits, loop.tone, loop.data["kind"], loop.data["name"]} ==
                {3, :loop, "loop", "Redo"}

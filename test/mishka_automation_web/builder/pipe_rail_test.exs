@@ -643,6 +643,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert {back.to, back.max_visits, back.data["name"]} == {"start", 3, "Redo"}
       assert hd(session(lines).past).label == "Made it a loop"
 
+      assert has_element?(view, "#flash-info-undo")
+      view |> element("#flash-info-action", "Edit settings") |> render_click()
+      assert has_element?(view, "#pb-root[data-selection='edge:#{back.id}']")
+      assert has_element?(view, "[data-focus-to='#pipe-rule-#{back.id}-form_rule']")
+      refute has_element?(view, "#flash-info-action")
+
       render_hook(view, "shortcut", %{"key" => "undo"})
       refute Enum.any?(session(lines).document.edges, &(&1.from == "done"))
 
