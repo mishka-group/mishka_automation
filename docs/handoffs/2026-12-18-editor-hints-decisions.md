@@ -78,5 +78,5 @@ text field with chips, a colour field, hex tones on the canvas, `:move_edge`, `{
 
 ## Next
 
-- The three TODO lines (Editor) for the builder: toast action, Layers hex colour, badge placement.
+- Done in `2026-12-18-editor-wave-fixes.md`: the toast's Edit settings, the Layers hex colour and the badge placement (builder PR #86).
 - The `workflow_kind_test` flake (FRICTION, open).
