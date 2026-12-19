@@ -15,8 +15,9 @@ only by that person's policies and field policies, never with a sensitive field.
 
 1. **The JSON:API is the contract.** `MishkaAutomation.Hub.Parity.gaps/0` compares every JSON:API
    route, field and include path with the catalogue, and a relationship that reads another site
-   (multitenancy bypassed with no `site_id` filter). The parity test fails on a new gap; the ones
-   left in extensions are TODO lines.
+   (multitenancy bypassed with no `site_id` filter). The parity test fails on a new gap; Blog and
+   Document list their `master_*` include paths in their own `includes` (mishka_blog#99,
+   mishka_document#100).
 2. **Sensitive fields stay out at any depth.** `Call.unsecret/2` walks nested records and embedded
    values by the resource each key points to (`Limits.secrets/1`), and the related query of
    `include` selects only public attributes that are not sensitive.
