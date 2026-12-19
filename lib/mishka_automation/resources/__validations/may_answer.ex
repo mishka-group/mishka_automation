@@ -56,6 +56,28 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   defp refusal(_other, _actor), do: refuse()
 
   @doc """
+  Why `actor` may only read each of the open MCP hub cards among `waits`, as their `hub_lock`
+  says it (`lock_sentence/1`): their id to the sentence, those nothing locks left out. One query
+  of the hub cards, none when there is none.
+  """
+  @spec locks([map()], map()) :: %{String.t() => String.t()}
+  def locks(waits, actor) do
+    case for(%{purpose: :hub, state: :open, id: id} <- waits, do: id) do
+      [] ->
+        %{}
+
+      ids ->
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(id in ^ids)
+        |> Ash.Query.select([:id])
+        |> Ash.Query.load(hub_lock: Audience.args(actor))
+        |> Ash.read!(action: :engine_read, authorize?: false, tenant: nil)
+        |> Enum.reject(&(&1.hub_lock == :none))
+        |> Map.new(&{&1.id, lock_sentence(&1.hub_lock)})
+    end
+  end
+
+  @doc """
   The sentence an MCP hub card's lock (`MishkaAutomation.Wait`'s `hub_lock`) is shown with:
   nil for `:none`.
   """

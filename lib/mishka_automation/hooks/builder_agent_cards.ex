@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   (`MishkaAutomation.Hub.Asked`), `open` `%{href, label}` its own view on the Decisions page, and
   `locked` nil, or the sentence that says the person may only read it: its call acts as someone
   with more rights, such as a master
-  (`MishkaAutomation.Resources.Validations.MayAnswer.locked/3`); such a card is drawn with that
+  (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`); such a card is drawn with that
   line and no answer, and its answer is refused with it. A reason is `%{key, label}`.
   `MishkaAutomation.Hooks.BuilderAgentAnswer` answers them.
   """
@@ -93,26 +93,11 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
   def reasons, do: for({key, label, _sentence} <- Parts.reasons(), do: %{key: key, label: label})
 
   defp shown(waits, actor) do
-    acting = acting(waits, actor)
-    Enum.map(waits, &shown(&1, actor, acting))
+    locks = MayAnswer.locks(waits, actor)
+    Enum.map(waits, &row(&1, locks))
   end
 
-  # The people the cards act as, but the reader, in one query, by id.
-  defp acting(waits, %{id: me}) do
-    case for(%{decision: %{"acts_as" => id}} <- waits, id != me, uniq: true, do: id) do
-      [] ->
-        %{}
-
-      ids ->
-        MishkaCmsCore.Accounts.User
-        |> Ash.Query.filter(id in ^ids)
-        |> Ash.Query.load(permissions: [:name])
-        |> Ash.read!(authorize?: false, tenant: nil)
-        |> Map.new(&{&1.id, &1})
-    end
-  end
-
-  defp shown(%Wait{decision: decision} = wait, actor, acting) do
+  defp row(%Wait{decision: decision} = wait, locks) do
     decision = decision || %{}
 
     %{
@@ -126,7 +111,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
       asked_at: wait.inserted_at,
       ends_at: wait.until,
       open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")},
-      locked: MayAnswer.locked(wait, actor, acting[decision["acts_as"]])
+      locked: Map.get(locks, wait.id)
     }
   end
 end

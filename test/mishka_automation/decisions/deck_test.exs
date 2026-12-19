@@ -167,6 +167,19 @@ defmodule MishkaAutomation.Decisions.DeckTest do
       assert ids(ctx, api) == MapSet.new()
     end
 
+    test "who may answer a card is one query of the site's people, a role or a name", ctx do
+      card = card!(ctx, ["role:editor"])
+      {people, sources} = queries(fn -> MishkaAutomation.Decisions.People.may_answer(card) end)
+
+      assert ctx.people.editor.id in Enum.map(people, & &1.id)
+      refute ctx.people.runner.id in Enum.map(people, & &1.id)
+      assert length(sources) == 1
+
+      for _ <- 1..5, do: create_user_with_permissions!([@decision], site_id: ctx.site.id)
+      {_people, more} = queries(fn -> MishkaAutomation.Decisions.People.may_answer(card) end)
+      assert more == sources
+    end
+
     test "the deck is one query, and an answer reads its card once more to check it", ctx do
       card = card!(ctx, ["role:editor"])
 

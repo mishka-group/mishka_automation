@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Decisions.Notices do
 
     * `automation:card:given` to the person a card was given to;
     * `automation:card:new` when a card is made, to the people it names (`user:`), the holders of
-      the permission it names (`permission:`) and the members of the run's project it names
-      (`role:`);
+      the permission it names (`permission:`) and the members of the run's project its `role:`
+      names reach, as the card's own rule finds them
+      (`MishkaAutomation.Decisions.Audience.named_role/2`, one query);
     * `automation:card:reminder` to the same people when it waited too long.
 
   Each waits for the person it tells, so each is a `:warn` notice, amber in the bell.
@@ -40,6 +41,7 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Decisions.Settings
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -80,7 +82,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         wait,
         "automation:card:new",
         gettext_noop("A decision waits for you"),
-        audience(wait.asked, wait.site_id, wait.run_id),
+        card_audience(wait),
         nil
       )
 
@@ -92,7 +94,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         wait,
         "automation:card:reminder",
         gettext_noop("A decision still waits for you"),
-        audience(wait.asked, wait.site_id, wait.run_id),
+        card_audience(wait),
         nil
       )
 
@@ -172,23 +174,52 @@ defmodule MishkaAutomation.Decisions.Notices do
     )
   end
 
+  # A card's audience: who it names by id and by permission, and the people its `role:` names
+  # reach by the card's own rule, read in one query when it names a role.
+  defp card_audience(wait) do
+    {users, permissions, roles} = split(wait.asked)
+    ids = users ++ role_people(roles, wait)
+
+    Enum.reject(
+      [users: Enum.uniq(ids), tenant_permissions: permissions],
+      fn {_key, value} -> value == [] end
+    )
+  end
+
+  defp role_people([], _wait), do: []
+  defp role_people(_roles, %{run_id: nil}), do: []
+
+  defp role_people(_roles, %{id: wait_id, site_id: site_id}) do
+    named = Audience.named_role(Audience.parent_person(), {:site, site_id})
+
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(
+      site_id == ^site_id and exists(MishkaAutomation.Wait, id == ^wait_id and ^named)
+    )
+    |> Ash.Query.select([:id])
+    |> Ash.read!(authorize?: false, tenant: nil)
+    |> Enum.map(& &1.id)
+  end
+
+  defp split(asked) do
+    Enum.reduce(asked || [], {[], [], []}, fn
+      "user:" <> id, {users, permissions, roles} -> {[id | users], permissions, roles}
+      "permission:" <> name, {users, permissions, roles} -> {users, [name | permissions], roles}
+      "role:" <> role, {users, permissions, roles} -> {users, permissions, [role | roles]}
+      _other, acc -> acc
+    end)
+  end
+
   @doc """
-  The audience of `MishkaCmsCore.Notify.deliver/2` for the names `asked` (`user:<id>`,
-  `permission:<name>`, `role:<role>`, as a card's `asked` and a step's `answered_by` hold them) on
-  `site_id`: the users by id, the holders of the permissions on the site, and the members of the
-  project of the run `run_id` holding at least the role (one query, only when a role is named).
-  Empty when nobody is named.
+  The audience of `MishkaCmsCore.Notify.deliver/2` for the names `asked` of a Notify step
+  (`user:<id>`, `permission:<name>`, `role:<role>`, as a step's `to` holds them) on `site_id`: the
+  users by id, the holders of the permissions on the site, and the members of the project of the
+  run `run_id` holding at least the role (one query, only when a role is named). Empty when
+  nobody is named. A card's own audience follows the card's rule instead (`new_card/1`).
   """
   @spec audience([String.t()] | nil, String.t(), String.t() | nil) :: keyword()
   def audience(asked, site_id, run_id) do
-    {users, permissions, roles} =
-      Enum.reduce(asked || [], {[], [], []}, fn
-        "user:" <> id, {users, permissions, roles} -> {[id | users], permissions, roles}
-        "permission:" <> name, {users, permissions, roles} -> {users, [name | permissions], roles}
-        "role:" <> role, {users, permissions, roles} -> {users, permissions, [role | roles]}
-        _other, acc -> acc
-      end)
-
+    {users, permissions, roles} = split(asked)
     ids = users ++ members(roles, site_id, run_id)
 
     Enum.reject(

@@ -265,20 +265,29 @@ defmodule MishkaAutomation.Decisions.Audience do
     do: expr(^waits_for(person, false, sites) and ^hub_lock(person) == :none)
 
   @doc """
-  Whether the person `person_id` may answer the card `wait`, as the answer is checked: one query
-  of the person's account with the card in it, so a master and a person of the card's site are
-  read alike.
+  A filter of `MishkaCmsCore.Accounts.User`: the user row may answer the card `wait_id` of
+  `site_id` (`answers/2` with `parent_person/0`), so a read of accounts finds who may answer a
+  card in one query.
   """
-  @spec may?(map(), String.t() | nil) :: boolean()
-  def may?(%{id: wait_id, site_id: site_id}, person_id) when is_binary(person_id) do
-    MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(
-      id == ^person_id and
+  @spec answering(String.t(), String.t()) :: Ash.Expr.t()
+  def answering(wait_id, site_id),
+    do:
+      expr(
         exists(
           MishkaAutomation.Wait,
           id == ^wait_id and ^answers(parent_person(), {:site, site_id})
         )
-    )
+      )
+
+  @doc """
+  Whether the person `person_id` may answer the card `wait`, as the answer is checked: one query
+  of the person's account with the card in it (`answering/2`), so a master and a person of the
+  card's site are read alike.
+  """
+  @spec may?(map(), String.t() | nil) :: boolean()
+  def may?(%{id: wait_id, site_id: site_id}, person_id) when is_binary(person_id) do
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(id == ^person_id and ^answering(wait_id, site_id))
     |> Ash.exists?(authorize?: false, tenant: nil)
   end
 

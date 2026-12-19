@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   nothing waits, and "See every card" opens the same tab with no pick. An MCP hub card whose call
   acts as someone with more rights than the reader, such as a master's card on a site admin's
   deck, is shown to be read only: the line of
-  `MishkaAutomation.Resources.Validations.MayAnswer.locked/3` stands where its answers would be.
+  `MishkaAutomation.Resources.Validations.MayAnswer.locks/2` stands where its answers would be.
 
   The page is thin. A card is its wait (ADR 0007); the deck reads only the cards the person may
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
@@ -69,8 +69,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   One read of the deck (`deck/5`): the three tab counts, the tab's cards, the newest answered and
   ended cards for "Answered lately" (the tab's own cards when it is one of them), the names on
   all of them (one query, none when no card names anyone), and for the chosen card the people who
-  may answer it (`MishkaAutomation.Decisions.People.may_answer/2`, three queries however many
-  people the site has). The Answered tab with no card
+  may answer it (`MishkaAutomation.Decisions.People.may_answer/2`, one query however many people the
+  site has) and, for an open MCP hub card, what locks it for
+  the reader (one). The Answered tab with no card
   chosen also reads how every answer went (`answer_kind` and `waited_seconds` only), for its
   summary.
 
@@ -236,14 +237,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     named = named(cards ++ lately, opts[:actor])
     cards = Enum.map(cards, named)
     chosen = chosen(tab, cards, card_id, opts)
-    acting = acting(chosen, user)
 
     %{
       counts: counts,
       cards: cards,
       chosen: chosen,
-      locked: locked(chosen, user, acting),
-      people: people(chosen, acting),
+      locked: locked(chosen, user),
+      people: people(chosen),
       streak: streak(chosen, opts),
       missing: missing(chosen, opts),
       lately: Enum.map(lately, named),
@@ -341,21 +341,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp missing(_card, _opts), do: []
 
-  # The person an open MCP hub card acts as, read once for both who may answer it and whether the
-  # reader may (`MayAnswer.acting/1`); none for any other card or the reader's own.
-  defp acting(%{purpose: :hub, state: :open, decision: %{"acts_as" => id}}, %{id: id}), do: :read
-  defp acting(%{purpose: :hub, state: :open} = card, _user), do: Answers.acting(card)
-  defp acting(_card, _user), do: :read
+  # Why the reader may only read the chosen card: an open MCP hub card that acts as someone with
+  # more rights (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`).
+  defp locked(%{state: :open, purpose: :hub} = card, user),
+    do: Map.get(Answers.locks([card], user), card.id)
 
-  # Why the reader may only read the chosen card: a hub card that acts as someone with more rights
-  # (`MishkaAutomation.Resources.Validations.MayAnswer.locked/3`).
-  defp locked(%{state: :open} = card, user, acting), do: Answers.locked(card, user, acting)
-  defp locked(_card, _user, _acting), do: nil
+  defp locked(_card, _user), do: nil
 
-  defp people(nil, _acting), do: []
+  defp people(nil), do: []
 
-  defp people(card, acting) do
-    for user <- People.may_answer(card, nil, acting) do
+  defp people(card) do
+    for user <- People.may_answer(card) do
       name = MishkaAutomation.People.display(user)
       %{id: user.id, name: name}
     end
@@ -1713,7 +1709,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   attr(:locked, :string,
     default: nil,
-    doc: "why the reader may only read this card (`MayAnswer.locked/3`); no answer is offered"
+    doc: "why the reader may only read this card (`MayAnswer.locks/2`); no answer is offered"
   )
 
   defp chosen_card(assigns) do

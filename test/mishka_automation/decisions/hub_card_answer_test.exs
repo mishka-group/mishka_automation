@@ -75,7 +75,10 @@ defmodule MishkaAutomation.Decisions.HubCardAnswerTest do
       card = card!(ctx.site, ctx.master)
 
       for person <- [ctx.full, ctx.automation] do
-        assert MayAnswer.locked(card, person) == "Only a master can answer this one."
+        assert MayAnswer.locks([card], person) == %{
+                 card.id => "Only a master can answer this one."
+               }
+
         assert said(approve(card, person)) =~ "Only a master can answer this one."
       end
 
@@ -85,7 +88,7 @@ defmodule MishkaAutomation.Decisions.HubCardAnswerTest do
     test "the master it acts as answers it", ctx do
       card = card!(ctx.site, ctx.master)
 
-      assert MayAnswer.locked(card, ctx.master) == nil
+      assert MayAnswer.locks([card], ctx.master) == %{}
       assert {:ok, %Wait{state: :answered, answered_by_id: by}} = approve(card, ctx.master)
       assert by == ctx.master.id
     end

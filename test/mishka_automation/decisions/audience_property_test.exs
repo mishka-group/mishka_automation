@@ -9,11 +9,12 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.Test.{AudienceGen, AudienceReference}
   alias MishkaAutomation.Wait
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
 
   @runs "AUDIENCE_RUNS" |> System.get_env("30") |> String.to_integer()
@@ -222,5 +223,52 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
         end)
       end
     end
+
+    property "the people who may answer a card are those the reference lets answer it", ctx do
+      check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
+        AudienceGen.in_world(fn ->
+          world = AudienceGen.seed!(seed, ctx.sites)
+
+          for card <- world.cards do
+            expected =
+              for person <- world.people,
+                  person.site_id == card.site_id,
+                  candidate?(person, card, world),
+                  AudienceReference.answers?(card, person, world),
+                  into: MapSet.new(),
+                  do: person.id
+
+            found = card |> People.may_answer() |> MapSet.new(& &1.id)
+
+            assert found == expected,
+                   "world #{seed}: may answer #{inspect(card.asked)} #{card.purpose}"
+
+            for person <- world.people do
+              assert Audience.may?(card, person.id) ==
+                       AudienceReference.answers?(card, person, world),
+                     "world #{seed}: may? #{inspect(card.asked)} for #{person.id}"
+            end
+          end
+
+          AudienceGen.clean!(world)
+        end)
+      end
+    end
+  end
+
+  @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
+
+  # Whom "Give it to someone else" asks at all: a holder of the decision or the workflow area, or a
+  # member the project of the card's run sends its cards to.
+  defp candidate?(person, card, world) do
+    Enum.any?(
+      person.permissions,
+      &Enum.any?(@areas, fn area -> AccessPermissions.covers?(&1.name, area) end)
+    ) or
+      (is_binary(card.run_id) and
+         Enum.any?(
+           world.members,
+           &(&1.user_id == person.id and &1.project_id == card.project_id and &1.may_answer)
+         ))
   end
 end
