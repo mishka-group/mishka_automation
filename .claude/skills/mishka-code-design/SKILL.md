@@ -124,6 +124,12 @@ Details and examples, and how to keep a suite async and fast (own records per te
   - The heading is the plain version (`0.0.5`) while `mix.exs` carries the pre-release (`0.0.5-alpha.1`).
   - A first release lists only `- Initial version: [mishka.tools/cms](https://mishka.tools/cms)`.
 - **Dependencies are always the newest release.** A PR that touches `mix.exs` or `mix.lock` runs `mix deps.update --all` and `mix hex.outdated --all`.
+  - **How to update:** set each requirement to the newest minor on hex.pm (`curl -s https://hex.pm/api/packages/<name>`), then run `mix deps.update --all`. The lock then carries the newest patch, so the patch is never written in `mix.exs`.
+  - **How to write a requirement:** use the minor only, as in `{:jason, "~> 1.4"}` or `{:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false}`.
+  - **Never write `"~> 1.4 and >= 1.4.5"`.** `~> 1.4` already lets the lock take 1.4.5 or newer, so the `>=` part adds nothing and only makes the next bump harder.
+  - **A patch floor only when the code needs it:** if our code calls something that first shipped in a patch release, write `"~> 1.4.5"`. Remember that this also caps the dependency below 1.5.
+  - **`>=` only for a range that spans minors:** when we must keep working with an older minor for a long time, write for example `">= 1.3.0 and < 1.5.0"`.
+  - **Overrides:** `override: true` is used only when an upstream library blocks the newest release. The line carries `# TODO: drop override after <library> allows <version>` and is removed once upstream releases.
 - **Afterwards:** clean up worktrees, scratch clones and merged local branches. Never merge, release or push to production without the owner's word.
 
 Trailers, model choice, release order and cleanup: `references/workflow.md`.
