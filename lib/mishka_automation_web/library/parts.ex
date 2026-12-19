@@ -586,6 +586,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
     {items, pages} = Page.page(assigns.shown, assigns.page)
     page = assigns.page |> max(1) |> min(pages)
     total = length(assigns.shown)
+    offered = Enum.filter(assigns.tools, & &1.offered?)
 
     assigns =
       assign(assigns,
@@ -600,7 +601,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
         asks: Enum.count(assigns.tools, &(&1.policy == :ask)),
         nevers: Enum.count(assigns.tools, &(&1.policy == :never and not Page.person?(&1))),
         persons: Enum.count(assigns.tools, &Page.person?/1),
-        counted: assigns.tools |> Enum.filter(& &1.offered?) |> Catalog.count(),
+        counted: Catalog.count(offered),
+        sources: Tools.sources(offered),
         held_back: Enum.count(assigns.tools, &(not &1.offered? and not Page.person?(&1)))
       )
 
@@ -678,7 +680,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
               resource={MishkaAutomation.Library.SourcePick}
               current_user={@user}
               submit={:external}
-              defaults={%{source: @source}}
+              defaults={%{source: @source, sources: @sources}}
             />
           </div>
         </div>

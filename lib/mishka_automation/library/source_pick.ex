@@ -5,7 +5,10 @@
 defmodule MishkaAutomation.Library.SourcePick do
   @moduledoc """
   The source select of the Library's Tools (#35, "All sources"), as mishka_gervaz declares it: the
-  extensions that bring tools (`MishkaAutomation.Tools.sources/1`), each with its count.
+  sources of the tools the page offers, each with its count, the same tools the header counts
+  (derived actions and the site's outside servers too). The page hands them in the form's
+  `defaults` as `sources` (`MishkaAutomation.Tools.sources/1` of its offered tools), so the pick
+  reads nothing itself.
 
   It is never saved. The source picked is handed to the page as `{:library_source, source}`
   (`picked/2`, the form's `on_validate` hook), which keeps it in its address and goes back to the
@@ -14,8 +17,6 @@ defmodule MishkaAutomation.Library.SourcePick do
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
-
-  alias MishkaAutomation.Tools
 
   mishka_gervaz do
     form do
@@ -34,7 +35,7 @@ defmodule MishkaAutomation.Library.SourcePick do
 
       fields do
         field :source, :select do
-          options &MishkaAutomation.Library.SourcePick.options/0
+          options &MishkaAutomation.Library.SourcePick.options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Source") end
@@ -67,10 +68,17 @@ defmodule MishkaAutomation.Library.SourcePick do
     attribute :source, :string, public?: true, constraints: [max_length: 80]
   end
 
-  @doc "The choices: every source, then each source with how many tools it brings."
-  @spec options() :: [{String.t(), String.t()}]
-  def options do
-    sources = Tools.sources(Tools.all())
+  @doc """
+  The choices of the form `state`: every source, then each source the page handed in its
+  `defaults` (`sources`, `[{source, count}]`) with how many tools it brings.
+  """
+  @spec options(map()) :: [{String.t(), String.t()}]
+  def options(state) do
+    sources =
+      case state do
+        %{defaults: %{sources: sources}} when is_list(sources) -> sources
+        _none -> []
+      end
 
     [
       {dgettext("default", "All {$count} sources", count: length(sources)), "all"}

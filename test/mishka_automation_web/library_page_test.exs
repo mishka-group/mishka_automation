@@ -333,6 +333,64 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   end
 
   describe "tools" do
+    test "the source pick lists the sources the header counts, one only derived from actions too",
+         ctx do
+      # Automation brings only actions derived from its resources: its test operations go.
+      {:ok, _gone} =
+        MishkaInstaller.Event.Event.unregister(:name, MishkaAutomation.Test.Hooks.Tools, false)
+
+      :ok = plug_in("agent:actions", MishkaAutomation.Hooks.AgentActions)
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert length(sources) == header.sources
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      refute "Mishka Automation" in (Tools.all() |> Tools.sources() |> Enum.map(&elem(&1, 0)))
+      assert {"Mishka Automation", derived} = List.keyfind(sources, "Mishka Automation", 0)
+      assert derived > 0
+
+      view
+      |> form("[data-testid=library-source] form")
+      |> render_change(%{"form" => %{"source" => "Mishka Automation"}})
+
+      assert_patch(view, @path <> "?" <> URI.encode_query(source: "Mishka Automation"))
+      assert Enum.all?(tools(view), &String.starts_with?(&1, "automation:"))
+    end
+
+    test "the source pick lists a site's outside server, with the tools it brings", ctx do
+      outside =
+        MishkaAutomation.Test.OutsideServer.start!(
+          tools: [
+            MishkaAutomation.Test.OutsideServer.tool("list_issues", read: true),
+            MishkaAutomation.Test.OutsideServer.tool("close_issue")
+          ]
+        )
+
+      MishkaAutomation.HubServer
+      |> Ash.Changeset.for_create(
+        :add,
+        %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
+        opts(ctx)
+      )
+      |> Ash.create!()
+
+      :ok = MishkaAutomation.Test.Engine.drain()
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert length(sources) == header.sources
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+
+      [server] =
+        for tool <- MishkaAutomation.Hub.Servers.library(ctx.site.id), uniq: true, do: tool.source
+
+      assert {server, 2} in sources
+    end
+
     test "each tool's default follows what it does, and a delete it cannot undo asks first",
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
@@ -577,6 +635,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       }
     end
 
+    test "on All sites the source pick lists the sources the header counts", ctx do
+      {:ok, view, _html} = open(ctx.master_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert length(sources) == header.sources
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+    end
+
     test "on All sites counts every site, and a choice is the default of every site", ctx do
       {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
       assert unmarked(used(view, "http")) =~ "2 workflows"
@@ -726,6 +792,36 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     {:ok, view, _html} = live(conn, path)
     {:ok, view, render_async(view)}
   end
+
+  # The header's "N tools from M sources", and the source pick's choices but "All", as
+  # `{source, count}`, its "All M sources" checked against the pick's own number of choices.
+  defp source_pick(view) do
+    html = view |> render() |> LazyHTML.from_fragment()
+    sub = html |> LazyHTML.query("[data-testid=library-tools-sub]") |> LazyHTML.text()
+
+    [tools, sources] =
+      Regex.run(~r/([\d,]+) tools? from (\d+) sources/, unmarked(sub), capture: :all_but_first)
+
+    options = LazyHTML.query(html, "[data-testid=library-source] select option")
+    labels = Enum.map(options, &(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+
+    [all | picks] =
+      options
+      |> LazyHTML.attribute("value")
+      |> Enum.zip(labels)
+      |> Enum.reject(&(elem(&1, 0) == ""))
+
+    picked =
+      for {source, label} <- picks do
+        [count] = Regex.run(~r/· ([\d,]+)$/, label, capture: :all_but_first)
+        {source, number(count)}
+      end
+
+    assert all == {"all", "All #{length(picked)} sources"}
+    {%{tools: number(tools), sources: number(sources)}, picked}
+  end
+
+  defp number(text), do: text |> String.replace(",", "") |> String.to_integer()
 
   # A table renamed inside the test's transaction: every read of it fails until it is named back,
   # and the rollback at the end of the test undoes both.
