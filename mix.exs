@@ -152,7 +152,7 @@ defmodule MishkaAutomation.MixProject do
       {:req, "~> 0.7.5"},
       {:telemetry, "~> 1.4 and >= 1.4.3"},
       {:lazy_html, "~> 0.1.17", only: :test},
-      {:toml, "~> 0.7.0", only: :test},
+      {:toml, "~> 0.7.0"},
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       mishka_dep(:mishka_gervaz, "~> 0.0.15"),
