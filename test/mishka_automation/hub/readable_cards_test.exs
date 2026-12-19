@@ -312,5 +312,54 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
 
       assert Presence.editors(key) == []
     end
+
+    test "an MCP removed takes its keys' agents off every editor once it is kept, with no warning",
+         ctx do
+      admin =
+        create_user_with_permissions!(
+          [@area, "admin:dashboard:automation:hub:keys", "admin:dashboard:automation:hub:manage"],
+          site_id: ctx.site.id
+        )
+
+      mcp =
+        MishkaAutomation.Test.Hub.hub_mcp!(
+          key: "shop",
+          tools: ["hub_test:project:read"],
+          actor: admin,
+          tenant: ctx.site.id
+        )
+
+      client =
+        MishkaAutomation.Test.Hub.hub_key!(group: mcp.key, actor: admin, tenant: ctx.site.id)
+
+      key = Presence.record("page", Ecto.UUID.generate())
+      :ok = EditorSession.subscribe(key)
+
+      AgentPresence.did(key, client.name, ctx.staff, "shop", "Add hero", %{
+        app: "Claude Code",
+        client_id: client.id
+      })
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{joins: joins}}
+                     when map_size(joins) == 1
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          :ok =
+            mcp
+            |> Ash.Changeset.for_destroy(:remove, %{why: "Closed"},
+              actor: admin,
+              tenant: ctx.site.id
+            )
+            |> Ash.destroy()
+        end)
+
+      refute log =~ "after_transaction"
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "presence_diff", payload: %{leaves: leaves}}
+                     when map_size(leaves) == 1
+
+      assert Presence.editors(key) == []
+    end
   end
 end

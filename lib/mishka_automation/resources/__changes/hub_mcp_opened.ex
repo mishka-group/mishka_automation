@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
   @moduledoc """
   What opening an MCP to anyone (`MishkaAutomation.HubMcp`, `access` becoming `:open`, #188 stage
   7) does in the same transaction: every live key and agent sign-in of its address is revoked with
-  the reason (an open MCP takes none), the opening is one line of the activity log with who
+  the reason (an open MCP takes none; their agents leave every editor once it is kept,
+  `MishkaAutomation.Resources.Changes.HubLeaveEditors.after_commit/1`), the opening is one line of the activity log with who
   and why (`MishkaAutomation.ToolChange`, kind `:mcp_opened`, `MishkaAutomation.Activity.ToolChanges`),
   and every master but the one who opened it gets one message in the bell
   (`automation:hub:open_made`, a switch of `MishkaAutomation.Hooks.NoticeSettings`, through the
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
   require Ash.Query
 
   alias MishkaAutomation.{HubClient, ToolChange}
+  alias MishkaAutomation.Resources.Changes.HubLeaveEditors
   alias MishkaCmsCore.Notify
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -47,7 +49,10 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
     case opening? do
       true ->
         why = Ash.Changeset.get_argument(changeset, :why)
-        Ash.Changeset.after_action(changeset, fn _changeset, mcp -> opened(mcp, why, context) end)
+
+        changeset
+        |> Ash.Changeset.after_action(fn _changeset, mcp -> opened(mcp, why, context) end)
+        |> HubLeaveEditors.after_commit()
 
       false ->
         changeset
@@ -66,7 +71,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
         key: mcp.key
       })
 
-      {:ok, mcp}
+      {:ok, HubLeaveEditors.revoked(mcp, Enum.map(records || [], & &1.id))}
     else
       %Ash.BulkResult{errors: errors} -> {:error, errors}
       {:error, error} -> {:error, error}
@@ -79,6 +84,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
     |> Ash.bulk_update(:revoke, %{why: String.slice(reason, 0, 300)},
       authorize?: false,
       tenant: mcp.site_id,
+      context: HubLeaveEditors.by_caller(),
       strategy: [:stream],
       return_records?: true,
       return_errors?: true
