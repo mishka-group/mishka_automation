@@ -438,6 +438,103 @@ defmodule MishkaAutomation.Hub.Tool do
   end
 
   @doc """
+  The relationship paths a read of `tool` may load with `include`, as lists of relationship
+  names (`[[:tags], [:comments, :author]]`), for the caller it was set for (`for_caller/2`): a
+  master's twin (`twin?/1`) `:twin`, anyone else `:tenant`. See `include_paths/2`. No query.
+  """
+  @spec include_paths(t()) :: [[atom()]]
+  def include_paths(%__MODULE__{} = tool),
+    do: include_paths(tool, if(twin?(tool), do: :twin, else: :tenant))
+
+  @doc """
+  The relationship paths `tool`'s resource offers to `include`, read as `mode` reads them:
+
+    * the paths of the resource's JSON:API `includes` (`AshJsonApi.Resource.Info.includes/1`),
+      each prefix its own path; a resource without a `json_api` block offers its public
+      relationships whose destination has policies (`Ash.Policy.Authorizer`), one level deep;
+    * each name along a path is a public relationship;
+    * `:twin`, a master's call with no tenant, takes the `master_` relationship of a name that
+      has one and never a `tenant_` one; `:tenant`, a call on a site, never takes a `master_`
+      one, which only a master reads;
+    * at most `include_limits/0`'s `depth` names long.
+
+  No query.
+  """
+  @spec include_paths(t(), :twin | :tenant) :: [[atom()]]
+  def include_paths(%__MODULE__{server_id: server_id}, _mode) when is_binary(server_id), do: []
+
+  def include_paths(%__MODULE__{resource: resource}, mode) do
+    depth = include_limits()[:depth]
+
+    resource
+    |> listed_paths()
+    |> Enum.filter(&(length(&1) <= depth and taken_path?(resource, &1, mode)))
+  end
+
+  defp listed_paths(resource) do
+    case AshJsonApi.Resource in Spark.extensions(resource) do
+      true ->
+        resource |> AshJsonApi.Resource.Info.includes() |> MishkaAutomation.Hub.Parity.paths()
+
+      false ->
+        for %{name: name, destination: destination} <-
+              Ash.Resource.Info.public_relationships(resource),
+            Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(destination),
+            do: [name]
+    end
+  end
+
+  defp taken_path?(_resource, [], _mode), do: true
+
+  defp taken_path?(resource, [name | rest], mode) do
+    case Ash.Resource.Info.public_relationship(resource, name) do
+      nil ->
+        false
+
+      relationship ->
+        variant?(resource, name, mode) and taken_path?(relationship.destination, rest, mode)
+    end
+  end
+
+  defp variant?(resource, name, :twin) do
+    case Atom.to_string(name) do
+      "master_" <> _rest ->
+        true
+
+      "tenant_" <> _rest ->
+        false
+
+      plain ->
+        not Enum.any?(
+          Ash.Resource.Info.relationships(resource),
+          &(Atom.to_string(&1.name) == "master_" <> plain)
+        )
+    end
+  end
+
+  defp variant?(_resource, name, :tenant),
+    do: not String.starts_with?(Atom.to_string(name), "master_")
+
+  @doc """
+  How far `include` reaches, each a developer option under `config :mishka_automation,
+  :hub_include`: `paths`, the most paths one call names (10); `depth`, the most relationships
+  one path walks (2); `related`, the most related records loaded for each record on each path
+  (20).
+
+      config :mishka_automation, :hub_include, paths: 5, related: 50
+  """
+  @spec include_limits() :: [paths: pos_integer(), depth: pos_integer(), related: pos_integer()]
+  def include_limits do
+    given = Application.get_env(:mishka_automation, :hub_include, [])
+
+    [
+      paths: Keyword.get(given, :paths, 10),
+      depth: Keyword.get(given, :depth, 2),
+      related: Keyword.get(given, :related, 20)
+    ]
+  end
+
+  @doc """
   The action `caller` runs for `tool` (ADR 0027): a master its master twin when it has one, else
   its action; anyone else its action, which is nil for a tool only a master has, and the door
   refuses that call.

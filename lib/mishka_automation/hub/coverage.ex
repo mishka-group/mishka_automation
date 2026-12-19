@@ -40,14 +40,14 @@ defmodule MishkaAutomation.Hub.Coverage do
 
   @doc "The coverage of every installed application, by the application that holds each domain."
   @spec by_app() :: %{atom() => counts()}
-  def by_app do
-    plugins = plugins()
+  def by_app, do: of(domains(), plugins(), Catalog.tools())
 
-    plugins
-    |> Enum.flat_map(& &1.declaration().domains)
-    |> Kernel.++(configured())
-    |> of(plugins, Catalog.tools())
-  end
+  @doc """
+  The domains the hub should reach: those every running `"agent:actions"` plugin declares and
+  those an application lists in its `:ash_domains` config.
+  """
+  @spec domains() :: [module()]
+  def domains, do: Enum.flat_map(plugins(), & &1.declaration().domains) ++ configured()
 
   @doc """
   The coverage of `domains` by the skips of `plugins` (`"agent:actions"` plugin modules) and the
@@ -130,7 +130,9 @@ defmodule MishkaAutomation.Hub.Coverage do
     }
   end
 
-  defp plugins do
+  @doc "The running `\"agent:actions\"` plugin modules, in the installer's order."
+  @spec plugins() :: [module()]
+  def plugins do
     case ModuleStateCompiler.event_module(Actions.event()) do
       nil -> []
       module -> Enum.map(module.initialize().plugins, & &1.name)
