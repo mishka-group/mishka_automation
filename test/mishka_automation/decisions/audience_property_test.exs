@@ -103,29 +103,26 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
       end
     end
 
-    property "the People page's count reads the reference's cards", ctx do
+    property "the People rows count the reference's cards for each person", ctx do
       check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
         AudienceGen.in_world(fn ->
           world = AudienceGen.seed!(seed, ctx.sites)
 
-          for site_id <- world.sites do
-            members = Roster.members(site_id)
-            cards = Roster.waiting(site_id)
+          for site_id <- [nil | world.sites],
+              person <- Roster.page(site_id, %{}, 0, 500).people do
+            full = Enum.find(world.people, &(&1.id == person.id))
 
-            for card <- cards,
-                person <- world.people,
-                full = Enum.find(world.cards, &(&1.id == card.id)) do
-              shown = %{
-                id: person.id,
-                site_id: person.site_id,
-                owner?: Roster.owner?(person),
-                user: person
-              }
+            expected =
+              Enum.count(
+                world.cards,
+                &((is_nil(site_id) or &1.site_id == site_id) and
+                    AudienceReference.waits?(&1, full, world))
+              )
 
-              assert Roster.waits_for?(card, shown, members) ==
-                       AudienceReference.waits?(full, person, world),
-                     "world #{seed}: roster #{inspect(card.asked)} for #{person.id}"
-            end
+            assert person.waiting == expected,
+                   "world #{seed}: #{person.id} on #{inspect(site_id)} waits on #{person.waiting}"
+
+            assert Roster.one(site_id, person.id).waiting == expected
           end
 
           AudienceGen.clean!(world)

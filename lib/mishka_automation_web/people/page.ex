@@ -16,9 +16,10 @@ defmodule MishkaAutomationWeb.People.Page do
       "Waiting on people" and "What a role allows", and one for who asked a level card when one
       waits. Who each card waits for is found once from these rows
       (`MishkaAutomation.People.Roster.waits_for?/3`), with no query each.
-    * `table/4`: one page of the table (one query, one for their permissions).
-    * `person/2`: one person with their numbers (one query, one for their permissions), the roles
-      of their site (one) and how many cards wait for them, counted on the deck (two).
+    * `table/4`: one page of the table, each row's waiting cards counted in the database (one
+      query, one for their permissions).
+    * `person/2`: one person with their numbers and how many cards wait for them (one query, one
+      for their permissions) and the roles of their site (one).
     * `waiting/5`: one page of the cards waiting for a person, the deck of Decisions read as them
       (one query, and one count; one more for who asked a level card, when one is on the page).
     * `made/4`: one page of the workflows a person owns, as the reader reads them (one query and
@@ -278,15 +279,12 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp project_label(project, _site_id), do: project.name
 
-  @doc "How many of the cards of `top/2` wait for the person `id`."
-  @spec cards_for(map(), String.t()) :: non_neg_integer()
-  def cards_for(%{waiting: waiting}, id), do: Map.get(waiting, id, 0)
-
   ## The table
 
   @doc """
-  One page of the people `args` keeps (`q`, `project`, `kind`), each shaped for its row, with how
-  many cards wait for each from `top` (`top/2`), and how many people a narrowed read keeps on its
+  One page of the people `args` keeps (`q`, `project`, `kind`), each shaped for its row with the
+  roles of `top` (`top/2`) and how many cards wait for them (`waiting`, counted in the page's own
+  query), and how many people a narrowed read keeps on its
   first page (`matched`, nil otherwise): `%{rows: [...], more?: boolean(), matched:}`.
   """
   @spec table(map(), map(), map(), non_neg_integer(), DateTime.t()) ::
@@ -294,10 +292,7 @@ defmodule MishkaAutomationWeb.People.Page do
   def table(user, args, top, offset, now \\ DateTime.utc_now()) do
     page = Roster.page(site_id(user), args, offset, @per, now)
 
-    rows =
-      Enum.map(page.people, fn person ->
-        person |> shape(user, top.members, now) |> Map.put(:waiting, cards_for(top, person.id))
-      end)
+    rows = Enum.map(page.people, &shape(&1, user, top.members, now))
 
     matched =
       case page.matched do
@@ -535,8 +530,9 @@ defmodule MishkaAutomationWeb.People.Page do
   @doc """
   The person `id` as `user` reads them, with the roles of their site (`%{person:, members:,
   site_id:, waiting:}`), or nil when `user` may not read them (not a person of the reader's site).
-  `waiting` is how many cards wait for them: the deck of Decisions read as them, the same read
-  their "Has to answer" lists (`waiting/5`), so the two never disagree. With `kept?` a user of
+  `waiting` is how many cards wait for them, counted in the read of the person by the rule the
+  deck of Decisions their "Has to answer" lists (`waiting/5`) reads with, so the two never
+  disagree. With `kept?` a user of
   the reader's site with no part in Automation is read too (`MishkaAutomation.People.Roster.one/4`).
   """
   @spec person(map(), String.t(), DateTime.t(), boolean()) :: map() | nil
@@ -550,17 +546,7 @@ defmodule MishkaAutomationWeb.People.Page do
         members = Roster.members(site)
         person = shape(found, user, members, now)
 
-        %{person: person, members: members, site_id: site, waiting: waiting_count(person, site)}
-    end
-  end
-
-  defp waiting_count(person, site_id) do
-    person
-    |> deck(site_id)
-    |> Ash.read(page: [limit: 1, count: true], authorize?: false)
-    |> case do
-      {:ok, %{count: count}} when is_integer(count) -> count
-      _error -> 0
+        %{person: person, members: members, site_id: site, waiting: found.waiting}
     end
   end
 

@@ -22,8 +22,9 @@ defmodule MishkaAutomation.People.Roster do
   reader may not read accounts; the page itself is gated), whose filter and numbers are unrelated
   `exists` and aggregates over Automation's own tables, each held to the site: workflows owned
   (`made`, a template's try left out as the Workflows list leaves it out), runs started this month
-  (`runs`), cards answered in the last 7 days (`answered`), the last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`) and whether they are removed now
-  (`removed`). The database answers it in one query; their permissions are one more.
+  (`runs`), cards answered in the last 7 days (`answered`), the last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`),
+  whether they are removed now (`removed`) and how many open decision cards wait for them
+  (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`). The database answers it in one query; their permissions are one more.
 
   ## Who a card waits for
 
@@ -40,6 +41,7 @@ defmodule MishkaAutomation.People.Roster do
   require Ash.Query
   import Ash.Expr
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Helpers.Value
 
   alias MishkaAutomation.{
@@ -73,7 +75,8 @@ defmodule MishkaAutomation.People.Roster do
     :last_answer,
     :last_version,
     :last_level,
-    :removed
+    :removed,
+    :waiting
   ]
   @counted [:made, :runs, :removed]
 
@@ -172,6 +175,16 @@ defmodule MishkaAutomation.People.Roster do
         :removed,
         Removal,
         expr(user_id == parent(id) and is_nil(given_back_at)),
+        site_id
+      )
+
+  defp number(query, :waiting, _times, site_id),
+    do:
+      count(
+        query,
+        :waiting,
+        Wait,
+        expr(kind == :decision and state == :open and ^waits_for(site_id)),
         site_id
       )
 
@@ -326,6 +339,7 @@ defmodule MishkaAutomation.People.Roster do
       runs: numbers[:runs] || 0,
       answered: numbers[:answered] || 0,
       removed?: numbers[:removed] == true,
+      waiting: numbers[:waiting] || 0,
       owner?: owner?(user),
       full: full(user),
       opens?: opens?(user),
@@ -487,6 +501,13 @@ defmodule MishkaAutomation.People.Roster do
 
     expr(is_nil(site_id) or ^owners or ^answers)
   end
+
+  # The cards that wait for the person of the row, by the one rule (`Decisions.Audience`); the
+  # roles that answer are those of `site_id`'s table, or of each card's own site on All sites.
+  defp waits_for(nil), do: Audience.waits_for(Audience.parent_person(), false, :all)
+
+  defp waits_for(site_id),
+    do: Audience.waits_for(Audience.parent_person(), false, {:site, site_id})
 
   # An unrelated `exists` held to the site (when one is given): the filter of its target gets
   # `site_id == ^site_id` beside its own.

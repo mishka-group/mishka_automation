@@ -347,6 +347,24 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert length(many) <= 8
     end
 
+    test "a page of the table counts each row's cards in its own query, for few or many people",
+         ctx do
+      card!(ctx, ["role:runner"])
+      runners = for _ <- 1..2, do: person!(ctx, :runner, true)
+      top = Page.top(ctx.admin)
+
+      {_few_page, few} = queries(fn -> Page.table(ctx.admin, %{kind: "all"}, top, 0) end)
+      runners = runners ++ for _ <- 1..12, do: person!(ctx, :runner, true)
+      {page, many} = queries(fn -> Page.table(ctx.admin, %{kind: "all"}, top, 0) end)
+
+      assert many == few
+      refute "mishka_automation_waits" in many
+      ids = MapSet.new(runners, & &1.id)
+
+      assert [_ | _] = shown = Enum.filter(page.rows, &(&1.id in ids))
+      assert Enum.all?(shown, &(&1.waiting == 1))
+    end
+
     test "with nobody waited on says so", ctx do
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=people-waits-empty]")
