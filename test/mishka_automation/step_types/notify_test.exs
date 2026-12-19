@@ -105,6 +105,35 @@ defmodule MishkaAutomation.StepTypes.NotifyTest do
     assert site_id == ctx.site.id and run_id == run.id
   end
 
+  test "a role reaches the run's project members a card's role reaches", ctx do
+    member = fn role, may_answer ->
+      user = create_user!(site_id: ctx.site.id)
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: ctx.project.id,
+        user_id: user.id,
+        role: role,
+        may_answer: may_answer
+      })
+
+      user
+    end
+
+    editor = member.(:editor, true)
+    publisher = member.(:publisher, true)
+    viewer = member.(:viewer, true)
+    quiet = member.(:publisher, false)
+
+    run = run!(ctx, [notify_step(["role:editor"])], %{input: %{"order" => 1, "total" => "1"}})
+
+    assert run.state == :succeeded
+    assert [_one] = told(editor)
+    assert [_one] = told(publisher)
+    assert told(viewer) == []
+    assert told(quiet) == []
+  end
+
   test "in the sandbox it is written down and tells nobody", ctx do
     mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
     to = ["user:" <> mate.id]

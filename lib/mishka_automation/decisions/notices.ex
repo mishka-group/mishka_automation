@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Audience
@@ -214,8 +215,9 @@ defmodule MishkaAutomation.Decisions.Notices do
   The audience of `MishkaCmsCore.Notify.deliver/2` for the names `asked` of a Notify step
   (`user:<id>`, `permission:<name>`, `role:<role>`, as a step's `to` holds them) on `site_id`: the
   users by id, the holders of the permissions on the site, and the members of the project of the
-  run `run_id` holding at least the role (one query, only when a role is named). Empty when
-  nobody is named. A card's own audience follows the card's rule instead (`new_card/1`).
+  run `run_id` a role reaches as a card's `role:` does (`MishkaAutomation.Decisions.Audience.reaches/2`:
+  "May answer" on, the role answering at least that level; one query, only when a role is named).
+  Empty when nobody is named. A card's own audience follows the card's rule instead (`new_card/1`).
   """
   @spec audience([String.t()] | nil, String.t(), String.t() | nil) :: keyword()
   def audience(asked, site_id, run_id) do
@@ -232,20 +234,19 @@ defmodule MishkaAutomation.Decisions.Notices do
   defp members(_roles, _site_id, nil), do: []
 
   defp members(roles, site_id, run_id) do
-    held =
+    reach =
       roles
       |> Enum.flat_map(fn role ->
-        case Enum.find(ProjectRole.roles(), &(Atom.to_string(&1) == role)) do
-          nil -> []
-          known -> ProjectRole.answering(known, site_id)
-        end
+        Enum.filter(ProjectRole.roles(), &(Atom.to_string(&1) == role))
       end)
-      |> Enum.uniq()
+      |> Enum.map(&Audience.reaches(&1, {:site, site_id}))
+      |> Enum.reduce(Ash.Expr.expr(false), &Ash.Expr.expr(^&2 or ^&1))
 
     MishkaAutomation.ProjectMember
-    |> Ash.Query.filter(role in ^held and exists(project.workflows, exists(runs, id == ^run_id)))
+    |> Ash.Query.filter(^reach and exists(project.workflows, exists(runs, id == ^run_id)))
     |> Ash.Query.select([:user_id])
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(& &1.user_id)
+    |> Enum.uniq()
   end
 end
