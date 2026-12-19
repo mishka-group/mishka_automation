@@ -583,6 +583,17 @@ _Avoid_: irreversible tool, one-way change
 
 ## The MCP hub
 
+**Rules** (of a tool):
+The sentences `describe_tool` adds beside a tool's arguments for what its input schema cannot
+say: a validation's message or a database check over two fields or the clock, named by the field
+(`Hub.Hints`, ADR 0038).
+_Avoid_: constraints, notes
+
+**Drift** (guarded_struct and Ash):
+A field whose guarded_struct line and Ash attribute state a different length, other choices or a
+different required-ness (`Hub.Limits.drift/1`). A suite fails on it.
+_Avoid_: mismatch, conflict
+
 **Open to agents**:
 A document whose agent switch is on (`MishkaCmsBuilder.AgentAccess`): a page, a layout, an error
 page, a component or a workflow an agent may read and change through its editor's session. The

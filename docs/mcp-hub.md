@@ -42,6 +42,22 @@ Or with no key: the client signs in by OAuth (`/.well-known/oauth-authorization-
 person approves it on the consent page. The MCP page's **Connect** tab shows the lines for each
 client.
 
+## What `describe_tool` says of the inputs
+
+Each input says what its resource declares, read from the compiled resource with no query
+(`Hub.Limits`, ADR 0038): its type, whether it is required, its bounds and choices, an Ash
+`match` as `pattern`, a default, a guarded_struct `uuid`/`regex`/time rule, and one sentence for
+what a save does to it ("On save: HTML tags removed.", "Made URL-safe on save; read the saved slug
+from the answer."). `tools/list` carries the same input schema.
+
+`describe_tool` and a tool's page in `lua_docs` add two keys beside `arguments` (`Hub.Hints`):
+
+- **`rules`**: what the schema cannot say, named by its field: "status: Published posts must have
+  published_at, scheduled posts must have scheduled_publish_at." At most 5.
+- **`example`**: one call the schema takes, from the required inputs, their defaults and first
+  choices: `{"input": {"title": "A title", "slug": "my-first-post", "content": "<p>Hello.</p>"}}`.
+  An id is `"<id from a read>"`; an update shows the record's `id` and one field.
+
 ## What a tool answers: the same as JSON:API
 
 A tool of a resource answers what the resource's JSON:API answers the same person, and takes the
