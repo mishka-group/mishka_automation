@@ -536,7 +536,8 @@ defmodule MishkaAutomation.Hub.Catalog do
     offered =
       built
       |> Enum.map(fn {tool, hub} ->
-        {%{tool | rule: hub.rule, rule_when: hub.rule_when, default: hub.default}, hub}
+        {%{tool | rule: hub.rule, rule_when: hub.rule_when, risk: hub.risk, default: hub.default},
+         hub}
       end)
       |> Enum.uniq_by(&elem(&1, 1).name)
       |> Enum.sort_by(&elem(&1, 1).name)
@@ -562,16 +563,19 @@ defmodule MishkaAutomation.Hub.Catalog do
     do:
       map
       |> derived_reach()
-      |> Map.merge(read_facts(map))
+      |> Map.merge(generic_facts(map))
 
-  defp read_facts(%{type: :read, resource: resource, action: action, master_action: master}) do
+  # A generic action its extension declares a read (`reads`) or a plain change (`changes`, its
+  # map's type `:update`) is that, and runs alone, never scored by its name as permanent.
+  defp generic_facts(%{type: type, resource: resource, action: action, master_action: master})
+       when type in [:read, :update] do
     case Ash.Resource.Info.action(resource, action || master) do
-      %{type: :action} -> %{risk: :read, default: :alone}
-      _read -> %{}
+      %{type: :action} -> %{risk: (type == :read && :read) || :change, default: :alone}
+      _own_type -> %{}
     end
   end
 
-  defp read_facts(_map), do: %{}
+  defp generic_facts(_map), do: %{}
 
   defp derived_reach(map),
     do: %{

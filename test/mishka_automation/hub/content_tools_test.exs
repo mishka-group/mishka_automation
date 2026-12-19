@@ -149,6 +149,26 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
     end
   end
 
+  test "marking one's own notifications read is a change that runs alone, and a read-only key is refused",
+       ctx do
+    name = "notify:notification:mark_all_read"
+
+    assert %Tool{risk: :change, default: :alone} =
+             Enum.find(Catalog.tools(), &(&1.name == name))
+
+    assert %{risk: :change, default: :alone} =
+             Enum.find(Catalog.library(ctx.site.id), &(&1.name == name))
+
+    for user <- [ctx.admin, ctx.master] do
+      assert {:ok, %{"result" => true}} = Call.run(caller(user, ctx.site.id, "all"), name, %{})
+
+      {:ok, read_only} =
+        Caller.builder(%{user: user, site_id: ctx.site.id, group: "all", read_only: true})
+
+      assert {:refused, :not_found} = Call.run(read_only, name, %{})
+    end
+  end
+
   test "a tool that writes a page in one language takes the language and says so", ctx do
     caller = caller(ctx.master, ctx.site.id)
 
