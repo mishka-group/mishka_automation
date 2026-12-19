@@ -121,7 +121,9 @@ defmodule MishkaAutomation.Hub.Tool do
     and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
     `result_type` a text up to #{64} letters or a small object, `fields` a list of at most
     #{100} names (a read's own check is `MishkaAutomation.Hub.Tool.arranged/2`: each a public
-    attribute of the resource), and `site` the site a master acts
+    attribute of the resource), `include` a list of at most #{100} relationship paths (a read's own
+    check is `MishkaAutomation.Hub.Tool.arranged/2`: each a path `include_names/1` lists, at
+    most `include_limits/0`'s `paths`), and `site` the site a master acts
     on (ADR 0027): a site's id (a UUID) or its host, nothing else (a host written in Unicode is
     read in its ACE form, `MishkaCmsCore.Runtime.Idna.host/1`); the door refuses it for anyone
     who is not a master (`MishkaAutomation.Hub.Call`). A record's `id` and a tool's `get_by` fields
@@ -143,6 +145,7 @@ defmodule MishkaAutomation.Hub.Tool do
       field :before, String.t(), derives: "validate(optional=[string, max_len=2048])"
       field :result_type, term(), validator: {__MODULE__, :result_type}
       field :fields, list(), derives: "validate(optional=[list, max_len=100])"
+      field :include, list(), derives: "validate(optional=[list, max_len=100])"
       field :site, String.t(), validator: {__MODULE__, :site}
     end
 
@@ -535,6 +538,37 @@ defmodule MishkaAutomation.Hub.Tool do
   end
 
   @doc """
+  The paths `tool` takes in `include`, as a call names them (`"tags"`, `"comments.author"`): its
+  `include_paths/1` when it reads, none otherwise. No query.
+  """
+  @spec include_names(t()) :: [String.t()]
+  def include_names(%__MODULE__{} = tool) do
+    case includable?(tool) do
+      true -> tool |> include_paths() |> Enum.map(&Enum.join(&1, "."))
+      false -> []
+    end
+  end
+
+  defp includable?(%__MODULE__{server_id: server_id}) when is_binary(server_id), do: false
+
+  defp includable?(%__MODULE__{resource: resource, action: action}),
+    do: match?(%{type: :read}, Ash.Resource.Info.action(resource, action))
+
+  @doc """
+  The relationship paths of `names`, the `include` a call sent and `arranged/2` checked, as
+  `MishkaAutomation.Hub.Include.into/4` loads them; a name `tool` does not take is left out. No
+  query.
+  """
+  @spec included(t(), [String.t()] | nil) :: [[atom()]]
+  def included(_tool, nil), do: []
+  def included(_tool, []), do: []
+
+  def included(%__MODULE__{} = tool, names) do
+    paths = Map.new(include_paths(tool), &{Enum.join(&1, "."), &1})
+    for name <- names, {:ok, path} <- [Map.fetch(paths, name)], do: path
+  end
+
+  @doc """
   The action `caller` runs for `tool` (ADR 0027): a master its master twin when it has one, else
   its action; anyone else its action, which is nil for a tool only a master has, and the door
   refuses that call.
@@ -669,6 +703,7 @@ defmodule MishkaAutomation.Hub.Tool do
     |> Limits.put(tool.resource, tool.action)
     |> with_page()
     |> with_fields(tool)
+    |> with_include(tool)
     |> with_site(tool)
     |> optional_input()
   end
@@ -722,6 +757,22 @@ defmodule MishkaAutomation.Hub.Tool do
           "items" => %{"type" => "string", "enum" => Enum.map(names, &Atom.to_string/1)},
           "description" =>
             "The fields to answer, beside the id. Without it, every attribute; a calculation or a count is answered only when named here. A field you may not read is left out."
+        })
+    end
+  end
+
+  defp with_include(schema, tool) do
+    case include_names(tool) do
+      [] ->
+        schema
+
+      names ->
+        put_in(schema, ["properties", "include"], %{
+          "type" => "array",
+          "maxItems" => include_limits()[:paths],
+          "items" => %{"type" => "string", "enum" => names},
+          "description" =>
+            "Related records to answer with each record, as JSON:API's include: a relationship, or a path of them joined by a dot. At most #{include_limits()[:related]} related records each; a related record or field you may not read is left out."
         })
     end
   end
@@ -860,7 +911,7 @@ defmodule MishkaAutomation.Hub.Tool do
       properties["properties"]
       |> Map.delete("input")
       |> names()
-      |> MapSet.union(MapSet.new(["_meta", "site" | fields_option(tool)]))
+      |> MapSet.union(MapSet.new(["_meta", "site" | fields_option(tool) ++ include_option(tool)]))
 
     arranged =
       case {args["input"], MapSet.member?(own, "input")} do
@@ -872,8 +923,71 @@ defmodule MishkaAutomation.Hub.Tool do
 
     with {:ok, arranged} <- arranged,
          {:ok, arranged} <- Options.check(arranged),
-         do: fielded(tool, arranged)
+         {:ok, arranged} <- fielded(tool, arranged),
+         do: with_included(tool, arranged)
   end
+
+  defp include_option(tool) do
+    case include_names(tool) do
+      [] -> []
+      _names -> ["include"]
+    end
+  end
+
+  defp with_included(_tool, %{"include" => nil} = arranged),
+    do: {:ok, Map.delete(arranged, "include")}
+
+  defp with_included(tool, %{"include" => include} = arranged) do
+    allowed = include_names(tool)
+    most = include_limits()[:paths]
+    asked = Enum.uniq(include)
+
+    case {Enum.reject(asked, &(is_binary(&1) and &1 in allowed)), length(asked)} do
+      {[], count} when count <= most ->
+        {:ok, Map.put(arranged, "include", asked)}
+
+      {[], _count} ->
+        {:invalid, :long,
+         Error.invalid(
+           "too_long",
+           plain(
+             "default",
+             gettext_noop("{$key} names at most {$most} paths in one call."),
+             key: "include",
+             most: Integer.to_string(most)
+           ),
+           ["include"]
+         )}
+
+      {unknown, _count} ->
+        {:invalid, :value,
+         Error.invalid("unknown_include", unknown_includes(unknown, allowed), ["include"])}
+    end
+  end
+
+  defp with_included(_tool, arranged), do: {:ok, arranged}
+
+  defp unknown_includes(unknown, allowed) do
+    {rest, bindings} = cut(allowed)
+
+    plain(
+      "default",
+      unknown_includes_line(rest),
+      [{:unknown, unknown |> Enum.map(&field_word/1) |> Strict.names()} | bindings]
+    )
+  end
+
+  defp unknown_includes_line([]),
+    do:
+      gettext_noop(
+        "include names {$unknown}, which this tool does not include. It includes {$fields}."
+      )
+
+  defp unknown_includes_line(_rest),
+    do:
+      gettext_noop(
+        "include names {$unknown}, which this tool does not include. It includes {$fields} and {$more} more, which describe_tool lists."
+      )
 
   defp fields_option(tool) do
     case field_names(tool) do

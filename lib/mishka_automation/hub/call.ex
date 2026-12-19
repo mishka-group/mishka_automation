@@ -186,6 +186,7 @@ defmodule MishkaAutomation.Hub.Call do
     DoorInput,
     DryRun,
     Error,
+    Include,
     Limits,
     Open,
     OpenLog,
@@ -912,7 +913,11 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp run_action(caller, tool, args, site_id, approved?) do
     {tenant, sited} =
-      Tool.on_site(tool, site_id, tool |> Tool.args(args) |> Map.drop(["site", "fields"]))
+      Tool.on_site(
+        tool,
+        site_id,
+        tool |> Tool.args(args) |> Map.drop(["site", "fields", "include"])
+      )
 
     context = %{
       actor: actor(caller, tenant),
@@ -925,7 +930,9 @@ defmodule MishkaAutomation.Hub.Call do
     tool
     |> Tool.ash_tool(args["fields"])
     |> AshAi.Tools.execute(bounded(action, sited), context)
-    |> decoded(answered(action, tool.resource))
+    |> decoded()
+    |> Include.into(tool.resource, Tool.included(tool, args["include"]), context)
+    |> unsecreted(answered(action, tool.resource))
     |> shaped(action, tool, args)
   end
 
@@ -1091,12 +1098,13 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  # The answer as data, with no sensitive field in it at any depth, however the action answered
-  # it.
-  defp decoded({:ok, json, raw}, resource) when is_binary(json),
-    do: {:ok, json |> JSON.decode!() |> unsecret(resource), raw}
+  defp decoded({:ok, json, raw}) when is_binary(json), do: {:ok, JSON.decode!(json), raw}
+  defp decoded(other), do: other
 
-  defp decoded(other, _resource), do: other
+  # The answer as data, with no sensitive field in it at any depth, however the action answered
+  # it and whatever it included.
+  defp unsecreted({:ok, answer, raw}, resource), do: {:ok, unsecret(answer, resource), raw}
+  defp unsecreted(other, _resource), do: other
 
   # The resource an action's answer holds records of: a generic action's own return type when it
   # is a resource, else the tool's.

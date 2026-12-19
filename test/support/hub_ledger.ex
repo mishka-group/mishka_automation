@@ -186,8 +186,10 @@ end
 
 defmodule MishkaAutomation.Test.HubLedger.Book do
   @moduledoc """
-  A book every site shares: a resource with no tenant, so only a master reaches it. Its
-  `entries` are the entries of the site a call acts on, each with its sensitive `secret`.
+  A book every site shares: a resource with no tenant, so only a master reaches it (as itself, or
+  acting in a site). Its
+  `entries` are the entries of the site a call acts on, each with its sensitive `secret`, and
+  `master_entries` every site's, the master twin's relationship.
   """
   use Ash.Resource,
     domain: MishkaAutomation.Test.HubLedger,
@@ -202,6 +204,9 @@ defmodule MishkaAutomation.Test.HubLedger.Book do
   policies do
     policy always() do
       authorize_if actor_attribute_equals(:site_id, nil)
+
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: ["admin:dashboard:automation:project"]}
     end
   end
 
@@ -212,6 +217,11 @@ defmodule MishkaAutomation.Test.HubLedger.Book do
 
   relationships do
     has_many :entries, MishkaAutomation.Test.HubLedger.Entry, public?: true
+
+    has_many :master_entries, MishkaAutomation.Test.HubLedger.Entry do
+      public? true
+      read_action :master_read
+    end
   end
 end
 

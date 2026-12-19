@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
     * **`name`** (`named/2`): one tool, by its name (`blog:blog_post:read`) or its namespace
       (`cms.blog.blog_post.read`), with its arguments; one namespace (`cms.blog`), with the
       namespaces and tools right under it; or one topic: `filters`, `pagination`, `fields`,
-      `errors`, `sites`;
+      `include`, `errors`, `sites`;
     * **`search`** (`searched/2`): the best #{20} tools for the words, ranked as `find_tools`
       ranks them (`MishkaAutomation.Hub.Catalog.find/4`).
 
@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
   @ttl_ms 60_000
   @root "cms"
   @listed 100
-  @topics ~w(filters pagination fields errors sites)
+  @topics ~w(filters pagination fields include errors sites)
 
   @typedoc "A branch of the namespaces: a key to a deeper branch or to a tool's name."
   @type branch :: %{String.t() => branch() | String.t()}
@@ -320,6 +320,16 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
         "default",
         gettext_noop("""
         A read takes fields, the names of the fields to answer: \\{ fields = \\{ "title", "slug" \\} \\} answers each record's id, title and slug only. The names a read takes are its arguments' fields list. Without fields a read answers every attribute; a calculation or a count, such as latest_version or version_count, is answered only when fields names it. A field you may not read is left out. A name it does not take refuses the call with the code invalid_input.
+        """),
+        []
+      )
+
+  defp topic("include", _master?),
+    do:
+      plain(
+        "default",
+        gettext_noop("""
+        A read takes include, the related records to answer with each record, as JSON:API's include: \\{ include = \\{ "tags", "comments.author" \\} \\} answers each record's tags and its comments, each comment with its author. The names a read takes are its arguments' include list; a path joins relationships with a dot. Each relationship answers its related records you may read, a few at a time (the list says how many), never a password or a secret. A name it does not take refuses the call with the code invalid_input and the names it takes.
         """),
         []
       )
