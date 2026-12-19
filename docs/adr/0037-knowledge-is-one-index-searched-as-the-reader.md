@@ -1,7 +1,7 @@
 # 37. Knowledge is one index every source ends in, searched as the reader
 
-2026-12-19. #228 (the plan), #23, #39, #68. Status: accepted as the plan; stage 0 (#229) proves
-point 6 from running code before a resource is written.
+2026-12-19. #228 (the plan), #23, #39, #68. Status: accepted; point 6 proven from running code by
+stage 0 (#229, 2026-12-20), with what it costs below.
 
 ## Why
 
@@ -45,6 +45,13 @@ with, each one writing its own permission check.
    vectors in hash partitions by `site_id`, all written by `mix ash.codegen`. **If stage 0 shows
    the generator cannot write partitions**, the tables stay whole with a b-tree on (`site_id`,
    `space_id`), iterative scans do the filtered search, and this point is amended.
+   **Proven 2026-12-20 (#229):** the generator writes all of it (`docs/agents/ash.md`,
+   "Knowledge's tables"). Two costs came with it: the primary key is (`id`, `site_id`), and
+   AshPostgres can neither upsert on a partitioned table nor name the key a row took, so only
+   the system writes pieces and vectors, by their hashes, with no upsert. The weighted
+   `tsvector` is kept by a trigger, since AshPostgres writes no generated column. pgvector is
+   installed through the host's repo from the extension's application env
+   (`BootHandler.postgres_extensions/2`), and a server without it stops with one sentence.
 7. **A change of embedder model builds a new space beside the live one**, and swaps in one update
    once it is whole, its eval passed and no plugin held it. An edit embeds only the pieces whose
    hash changed.

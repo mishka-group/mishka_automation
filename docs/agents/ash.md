@@ -132,6 +132,52 @@ development run PostgreSQL 18.
   would stop every agent, and it would lock a good key out behind a shared address. The keys
   themselves are AshAuthentication's `api_key` strategy on `HubClient`; never mount its `ApiKey.Plug`.
 
+## Knowledge's tables, answered from running code (#229, 2026-12-20)
+
+Ash 3.42.1, AshPostgres 2.16.0, Postgres 18.7, pgvector 0.8.7 locally and 1.0.0 on CI
+(`pgvector/pgvector:1.0.0-pg18`). Each line is held by `test/mishka_automation/knowledge/spike_test.exs`
+(stage 0), then by the pieces' own tests once #231 lands them.
+
+- **Hash partitions by site are generated.** `create_table_options "PARTITION BY HASH (site_id)"`
+  and one `custom_statements` entry with a `DO` loop that makes the partitions; the generator
+  writes the table, its indexes on the parent, then the statements, and Postgres puts every
+  index on each partition. A `site_id` filter reads one partition.
+- **The primary key is (`id`, `site_id`)**: Postgres requires every unique key of a partitioned
+  table to hold the partition key, so the `site` belongs_to is `primary_key? true`. Ash then
+  wants `site_id` before the tenant is written, so the create carries
+  `MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant`.
+- **Identities hold, but AshPostgres cannot name a taken key or upsert.** Postgres reports a
+  taken key under the partition's own index (`<table>_p3_site_id_heading_idx`), which
+  `unique_index_names` (exact strings only) cannot match, so it is an unknown error; and every
+  upsert returns `xmax`, which Postgres refuses on a partitioned table ("cannot retrieve a system
+  column in this context"; `repo.include_upsert_action?/0` would turn it off for the whole host
+  repo). So the system writes pieces and vectors by reading the hashes first and inserting,
+  updating and deleting what changed (#231), never by upsert, and no person's input meets an
+  identity there. Both are pinned by the spike test, so an AshPostgres fix shows.
+- **A `vector` column with no size** is `attribute :embedding, :vector` (no `dimensions`
+  constraint). The repo needs `types:` with `AshPostgres.Extensions.Vector`
+  (`MishkaAutomation.Test.PostgrexTypes`; the host's `MishkaCms.PostgrexTypes`).
+- **A partial `halfvec` HNSW index per size** is a `custom_indexes` entry:
+  `index ["(embedding::halfvec(1024)) halfvec_cosine_ops"], using: "hnsw", where: "dimensions = 1024", all_tenants?: true`.
+  A query uses it only when it names the same expression: `ORDER BY (embedding::halfvec(N)) <=>
+  ($1::vector::halfvec(N))` with `dimensions = N`; the parameter goes through `::vector`, since
+  Postgrex has no `halfvec` type. The planner takes the HNSW index for a large site and sorts a
+  small one exactly.
+- **The weighted `tsvector` is a plain column the database keeps.** AshPostgres writes no
+  generated column, so the generator writes `search tsvector` and its GIN index
+  (`index [:search], using: "gin", all_tenants?: true`), and two custom statements add a
+  `BEFORE INSERT OR UPDATE` trigger that weighs the heading path `A` and the text `D` in the
+  row's own config. A bulk create writes it too. Postgrex has no `tsquery` type either: a query
+  passes text to `to_tsquery(config, ?)`, never a `?::tsquery` parameter.
+- **pgvector is installed through the host's repo**: Automation declares
+  `postgres_extensions: [MishkaAutomation.Knowledge.Pgvector]` in its application env, and the
+  host's `installed_extensions/0` is `BootHandler.postgres_extensions(["ash-functions", "citext"])`
+  (mishka_cms_core). A server without pgvector stops the migration with one sentence.
+- **`ReqLLM.embed/3` with `return_usage: true`** answers `%{embedding: [[float]], usage: %{input_tokens, total_cost, ...}}`;
+  the cost of a small batch rounds to `0.0`, so an embedder works its cost out from the tokens and
+  llm_db's `cost.input` (dollars per million tokens), and the size from
+  `capabilities.embeddings.default_dimensions`.
+
 ## Still to check before we write our own
 
 - **AshStateMachine** (0.3.1, 2026-12-12): **used on `Workflow`.** Its `state_machine` block is

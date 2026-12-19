@@ -198,9 +198,8 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-Nothing of Knowledge is built yet. The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+The ground work is done (#229: the tables' shape, pgvector through the host's repo). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
-- [ ] **Ground work:** the spikes (partitions, vectors of several sizes, the `tsvector` column through `mix ash.codegen`) and the host's `vector` extension. Issue: [#229](https://github.com/mishka-group/mishka_automation/issues/229) (with #194).
 - [ ] **Memories, notes and versions** as rows with their policies. Issue: [#230](https://github.com/mishka-group/mishka_automation/issues/230).
 - [ ] **The index** (parse, cut, pieces) with no model. Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
 - [ ] **Search**, full text, filtered before it ranks. Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
@@ -223,5 +222,4 @@ Nothing of Knowledge is built yet. The plan is [#228](https://github.com/mishka-
 
 ## Later version
 
-- [ ] **The `vector` Postgres extension is not installed by the CMS host:** Knowledge needs it, and the host's `Repo.installed_extensions/0` lists only `ash-functions` and `citext`. The first step of #229, through a generic hook (no extension named in the host). mishka_cms `lib/mishka_cms/repo.ex` (#194, #229)
 - [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, the Jizoku engine, Python and C++ script steps (#129, #130), bulk processing with Broadway (#143). The design boards show them; the pages show them as Sample rows or leave them out. (#157)
