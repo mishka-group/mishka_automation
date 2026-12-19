@@ -23,15 +23,31 @@ defmodule MishkaAutomation.HubMcp do
       the address of a group in code (`all`, `content`, …), and one site has one MCP of a key
       (`MishkaAutomation.Resources.Validations.HubMcpKey`, `:unique_key`).
     * `name` (80 letters at most) and `summary`: what people read.
-    * `tools`: the names of its tools, 1 to 200 (`MishkaAutomation.Resources.Validations.HubMcpTools`):
-      the Library's, those of `"hub:tools"` and the site's outside servers' (`outside:<prefix>:<tool>`).
-      A name that is gone later (an extension switched off, a server removed) is simply not
-      offered; nothing fails.
+    * `tools`: the names of its hand-picked tools, up to 200
+      (`MishkaAutomation.Resources.Validations.HubMcpTools`): the Library's, those of
+      `"hub:tools"` and the site's outside servers' (`outside:<prefix>:<tool>`). A name that is
+      gone later (an extension switched off, a server removed) is simply not offered; nothing
+      fails.
+    * `apps` and `tool_groups` (ADR 0035): whole extensions (`mishka_blog`, `mishka_cms_core`…)
+      and whole tool groups (the `group` tag tools carry, `content`…): every tool of them, now
+      and later, a tool an extension adds tomorrow too. "Blog, Document and Migration, not the
+      runtime" is `apps: [:mishka_blog, :mishka_document, :mishka_cms_migration]`. At least one
+      of `tools`, `apps`, `tool_groups` and `servers` is filled.
+    * `servers` (ADR 0035): whole outside servers of its site, by id (`MishkaAutomation.HubServer`):
+      every tool a server lists, a tool it lists later too. A server removed later stays here and
+      offers nothing.
+    * `excludes`: names or patterns (`runtime:*`, `blog:blog_post:permanent_destroy`) taken out
+      of all four, so "the core without its runtime" is `apps: [:mishka_cms_core], excludes:
+      ["runtime:*"]`.
+    * `master_tools` (off unless set): whether `apps` and `tool_groups` bring in a master's tools
+      (`open_to: :master`) too; only a master sets or changes it. A master's tool picked by name
+      is held as before.
     * `reads_only` (on unless set): on a read-only MCP even a key that may change things gets no
       tool that changes.
-    * `rules`: its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, kept
-      with an id each (`MishkaAutomation.Resources.Changes.HubRowRules`); `reads_only` is read
-      as one more.
+    * its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, are rows of
+      `MishkaAutomation.HubRule` with its id (`MishkaAutomation.Hub.Rules.Row`), read from memory
+      with the site's (`MishkaAutomation.Hub.Rules.Kept.of_row/1`); `reads_only` is read as one
+      more. Removed for good, it takes them with it.
     * `access`: who may use it: `staff` (the default: a master, or anyone who holds something under
       `admin:dashboard`), `people` (only the people on its list, `MishkaAutomation.HubMcpPerson`,
       and a master) or `everyone` (every signed-in person of the site). Whoever it is, a call runs
@@ -48,8 +64,10 @@ defmodule MishkaAutomation.HubMcp do
       open MCPs are kept in its open index too (`MishkaAutomation.Resources.Changes.HubOpenIndex`),
       so the door reads none of them.
 
-  The way it lists its tools is not kept: 50 tools or fewer are listed at once (`:full`), more
-  are found (`:search`).
+  How it sends its tools to an agent is `list_mode`: `:auto` (the default: 50 tools or fewer are
+  listed at once, `:full`, unless the list is over the site's budget,
+  `MishkaAutomation.Hub.Protocol.Full.budget/1`; more are found, `:search`), `:search` (always
+  found by search) or `:full` (always the full list, whatever the budget).
 
   ## Who may do what
 
@@ -81,7 +99,7 @@ defmodule MishkaAutomation.HubMcp do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshArchival.Resource],
+    extensions: [AshArchival.Resource, GuardedStruct.AshResource],
     # The MCP hub pages' reads of the MCPs (#188).
     fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
 
@@ -103,12 +121,18 @@ defmodule MishkaAutomation.HubMcp do
     :name,
     :summary,
     :tools,
+    :apps,
+    :tool_groups,
+    :servers,
+    :excludes,
+    :master_tools,
     :reads_only,
     :access,
-    :rules,
     :calls_a_minute,
-    :calls_a_minute_each
+    :calls_a_minute_each,
+    :list_mode
   ]
+  @list_modes [:auto, :search, :full]
   @why_doc "Why it may be called with no sign-in: needed when it becomes open to anyone, kept on the activity log."
   @people_doc "On \"Only the people I list\": the people put on its list as it is made; none leaves it to masters until people are added."
   @longest_name 80
@@ -135,6 +159,15 @@ defmodule MishkaAutomation.HubMcp do
   archive do
     exclude_read_actions([:archived, :master_archived, :master_get_archived])
     exclude_destroy_actions([:permanent_destroy, :master_permanent_destroy])
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string, derives: "sanitize(trim, squish) validate(string, not_empty)"
+
+    field :summary, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
   end
 
   actions do
@@ -344,9 +377,6 @@ defmodule MishkaAutomation.HubMcp do
   end
 
   changes do
-    change {MishkaAutomation.Resources.Changes.HubRowRules, source: :mcp},
-      on: [:create, :update]
-
     change HubOpenIndex, on: [:create, :update, :destroy]
   end
 
@@ -393,7 +423,49 @@ defmodule MishkaAutomation.HubMcp do
       allow_nil? false
       public? true
       default []
-      description "The names of its tools, 1 to #{@most_tools}."
+      description "The names of its hand-picked tools, up to #{@most_tools}."
+    end
+
+    attribute :apps, {:array, :atom} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+      description "Whole extensions it holds: every tool of each, now and later (ADR 0035)."
+    end
+
+    attribute :tool_groups, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+
+      description "Whole tool groups it holds: every tool that carries one of these tags, now and later."
+    end
+
+    attribute :servers, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+
+      description "Whole outside servers of its site it holds, by id: every tool each lists, now and later."
+    end
+
+    attribute :excludes, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 200
+      description "Tool names or patterns (`runtime:*`) it never holds, whatever brings them in."
+    end
+
+    attribute :master_tools, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether its extensions and groups bring in a master's tools too; only a master sets it."
     end
 
     attribute :reads_only, :boolean do
@@ -426,13 +498,13 @@ defmodule MishkaAutomation.HubMcp do
       description "An open MCP's calls a minute of one address; empty: #{20}. Never past the master's ceiling (`MishkaAutomation.Hub.OpenLimits`)."
     end
 
-    attribute :rules, {:array, :map} do
+    attribute :list_mode, :atom do
       allow_nil? false
       public? true
-      default []
-      constraints max_length: 50
+      default :auto
+      constraints one_of: @list_modes
 
-      description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do through this MCP; `reads_only` is read as one more."
+      description "How its tools are sent to an agent: `auto` (by their count and the site's budget), `search` (always found by search) or `full` (always the full list)."
     end
 
     attribute :paused_at, :utc_datetime_usec, public?: true
@@ -482,6 +554,10 @@ defmodule MishkaAutomation.HubMcp do
   @spec key_shape() :: Regex.t()
   def key_shape, do: @key_shape
 
+  @doc "How an MCP may send its tools: `auto`, `search` or `full` (see the moduledoc)."
+  @spec list_modes() :: [atom()]
+  def list_modes, do: @list_modes
+
   @doc "The most tools an MCP holds."
   @spec most_tools() :: pos_integer()
   def most_tools, do: @most_tools
@@ -489,6 +565,13 @@ defmodule MishkaAutomation.HubMcp do
   @doc "The most tools an MCP lists to an agent at once; past it the agent finds them."
   @spec listed_at_once() :: pos_integer()
   def listed_at_once, do: @listed_at_once
+
+  @doc "Whether `mcp` holds whole sections (`apps`, `tool_groups` or `servers`), not only picked tools."
+  @spec sections?(t() | map()) :: boolean()
+  def sections?(%{apps: [_ | _]}), do: true
+  def sections?(%{tool_groups: [_ | _]}), do: true
+  def sections?(%{servers: [_ | _]}), do: true
+  def sections?(_mcp), do: false
 
   @doc """
   How an MCP of `tools` lists them to an agent: every one at once (`:full`) when they are

@@ -19,11 +19,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   `hub-address` (with `hub-address-url` (`data-known`: false while the site's address is not
   known, when it says "Pick a site to see its address"), `hub-address-copy`, `hub-address-health` (`data-answer`,
-  `data-servers`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
+  `data-servers`; "Not reachable" with `data-answer` 0 on a site without the hub, the context's
+  `closed`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
   `hub-mcps` (with `hub-mcp-new`, `hub-groups-scope` (`data-scope` `site` or `all`), `hub-groups`
   and its cards, each `hub-group-<key>` (`data-state` `on` or `off`) with `hub-group-open` (the
-  link to its page), `hub-group-tokens`, `hub-group-footer` (the row of its numbers and its button),
+  link to its page), `hub-group-mode` (`data-mode` `search` or `full`), `hub-group-footer` (the row of its numbers and its button),
   `hub-group-numbers` (`data-people`, `data-calls`) or
   `hub-group-pick-site` on All sites or `hub-group-off-note`, `hub-group-off`, and for the hub's
   manage area `hub-group-turn-off` or `hub-group-turn-on` and `hub-group-built-in-note`), and
@@ -55,7 +56,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## The address card
 
-  @doc "The dark card with the hub's address, the command, three steps and four numbers."
+  @doc """
+  The dark card with the hub's address, the command, three steps and four numbers. On a site
+  without the hub (`context.closed`) it has no command, no steps and no tool total, since no agent
+  can reach the address.
+  """
   def address(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || nil
     origin = assigns.context[:origin] || ""
@@ -65,10 +70,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:facts, facts)
       |> assign(:url, url)
-      |> assign(:health, health(facts))
+      |> assign(:health, health(facts, assigns.context[:closed]))
       |> assign(:steps, steps())
       |> assign(:one_site?, is_binary(assigns.context[:site_id]))
       |> assign(:known?, origin != "")
+      |> assign(:closed?, not is_nil(assigns.context[:closed]))
 
     ~H"""
     <Components.dark_block
@@ -110,10 +116,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             "mk-blink h-1.5 w-1.5 rounded-full",
             (@health.all? && "bg-[#4fd39f]") || "bg-[#f0b453]"
           ]}></span>
-          {gettext("{$answer} of {$servers} servers answer",
-            answer: @health.answer,
-            servers: @health.servers
-          )}
+          {(@health.closed? && gettext("Not reachable: Automation is not on")) ||
+            gettext("{$answer} of {$servers} servers answer",
+              answer: @health.answer,
+              servers: @health.servers
+            )}
         </span>
         <button
           :if={@known?}
@@ -126,7 +133,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("Copy")}
         </button>
       </div>
-      <div :if={@known?} class="mt-3">
+      <div :if={@known? and not @closed?} class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Hub.Connect}
           id="hub-address-connect"
@@ -137,7 +144,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           more={Routes.plugin_path("mishka_automation_coding")}
         />
       </div>
-      <div class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
+      <div :if={not @closed?} class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
         <div
           :for={step <- @steps}
           class="rounded-xl border border-[#2c2a31] bg-[#1f1e24] px-3 py-[11px]"
@@ -157,9 +164,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         <.number
           key="tools"
           label={gettext("Tools")}
-          value={@facts && @facts.tools}
+          value={@facts && not @closed? && @facts.tools}
           note={
-            @facts &&
+            @facts && not @closed? &&
               gettext(
                 ".input {$count :number}\n.match $count\none {{from 1 source}}\n* {{from {$count} sources}}",
                 count: @facts.sources
@@ -170,21 +177,21 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         <.number
           key="calls"
           label={gettext("Calls today (UTC)")}
-          value={@facts && @one_site? && @facts.numbers.calls}
-          note={@facts && calls_note(@facts, @one_site?)}
+          value={@facts && @facts.numbers.calls}
+          note={@facts && calls_note(@facts)}
           tone="text-[#4fd39f]"
         />
         <.number
           key="clients"
           label={gettext("Clients")}
-          value={@facts && @one_site? && @facts.connected}
-          note={(@one_site? && gettext("connected now")) || gettext("pick a site")}
+          value={@facts && @facts.connected}
+          note={(@one_site? && gettext("connected now")) || gettext("connected now, every site")}
           tone="text-[#a5a1ff]"
         />
         <.number
           key="asked"
           label={gettext("Asked a person")}
-          value={@facts && @one_site? && @facts.numbers.asked}
+          value={@facts && @facts.numbers.asked}
           note={gettext("today (UTC), before a tool ran")}
           tone="text-[#f0b453]"
         />
@@ -224,21 +231,29 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     |> Enum.intersperse({:safe, "/<wbr>"})
   end
 
-  defp calls_note(_facts, false), do: gettext("per site")
-  defp calls_note(%{numbers: %{calls: 0}}, true), do: gettext("none yet")
+  defp calls_note(%{numbers: %{calls: 0}}), do: gettext("none yet")
 
-  defp calls_note(%{numbers: %{calls: calls, answered: answered}}, true),
+  defp calls_note(%{numbers: %{calls: calls, answered: answered}}),
     do: gettext("{$share}% answered", share: div(answered * 100, calls))
 
   # How many servers behind the hub answer: the inside ones always do, an outside one unless it
   # is unreachable. Nil before the facts are read.
-  defp health(nil), do: nil
+  defp health(nil, _closed), do: nil
 
-  defp health(facts) do
+  defp health(facts, nil) do
     servers = length(facts.server_rows) + facts.outside
     answer = servers - length(facts.unreachable)
-    %{servers: servers, answer: answer, all?: answer == servers}
+    %{servers: servers, answer: answer, all?: answer == servers, closed?: false}
   end
+
+  # A site without the hub: its door answers 404, so no server answers an agent there.
+  defp health(facts, _closed),
+    do: %{
+      servers: length(facts.server_rows) + facts.outside,
+      answer: 0,
+      all?: false,
+      closed?: true
+    }
 
   defp steps do
     [
@@ -386,13 +401,14 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   its calls today (`context.mcp_numbers`, an `AsyncResult` of
   `MishkaAutomation.Hub.Numbers.by_group/3`), pressed to open its page; then "Made here", the
   live table of the MCPs the site's admins made (`MishkaAutomation.HubMcp`'s `:hub_mcps`), with
-  New MCP for the hub's manage area (`context.manage?`). A line under the title says whose tools
+  New MCP for the hub's manage area (`context.manage?`); on a site without the hub
+  (`context.closed`) the cards stay, read only, with no New MCP and no Turn off. A line under the title says whose tools
   the cards count: the site's, or every site's for a master on All sites (`context.site_id` nil),
-  so a count that changes when a site is picked reads as it should. On All sites a card has no
-  people or calls (they are per site) and says "Pick a site" instead.
+  so a count that changes when a site is picked reads as it should. On All sites a card's people
+  and calls are every site's together.
 
-  A card's bar is the estimated share of a #{MishkaAutomation.Hub.Page.Facts.context()}-token
-  window its list takes, and says so. For the hub's manage area a card has Turn off (the page's
+  A card says in one word how an agent gets its tools: Search (the agent finds them) or Full list
+  (every tool sent at once), as `tools/list` really hands them. For the hub's manage area a card has Turn off (the page's
   `hub_group_ask_off`) or, turned off, Turn on (`hub_group_on`): an off card stays, muted and
   "Off", so it can be turned on again (#198, ADR 0028). The card of the MCP new keys start on has
   a line in place of Turn off, as it stays on. A built-in MCP has no Delete.
@@ -408,7 +424,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:groups, groups)
       |> assign(:numbers, numbers_of(assigns.context[:mcp_numbers]))
-      |> assign(:manage?, assigns.context[:manage?] == true)
+      |> assign(:manage?, assigns.context[:manage?] == true and is_nil(assigns.context[:closed]))
+      |> assign(:makes?, assigns.context[:manage?] == true and is_nil(assigns.context[:closed]))
       |> assign(:all_sites?, is_nil(assigns.context[:site_id]))
       |> assign(:resource, MishkaAutomation.HubMcp)
 
@@ -434,13 +451,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           >
             {(@all_sites? &&
                 gettext(
-                  "Each count is the tools of every site together. Pick a site to see what it offers."
+                  "Each count is the tools at least one site offers. Pick a site to see what it offers."
                 )) ||
               gettext("Each count is the tools this site offers, from its installed extensions.")}
           </p>
         </div>
         <Components.action_button
-          :if={@manage?}
+          :if={@makes?}
           variant={:primary}
           icon="plus"
           phx-click="hub_mcp_new"
@@ -505,22 +522,17 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
               /mcp/{group.path} · {gettext("built in")}
             </span>
-            <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-              {gettext("What the tool list costs a model")}
-            </span>
-            <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
-              <span
-                class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
-                style={"flex: #{max(group.share, 1)} 1 0"}
-              ></span>
-              <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
-            </span>
             <span
-              class="mt-[5px] block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]"
-              data-testid="hub-group-tokens"
+              class="mt-3 inline-flex w-fit items-center gap-1.5 rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11.5px] font-bold text-[#3a382f]"
+              title={mode_note(group.mode)}
+              data-testid="hub-group-mode"
               data-mode={group.mode}
             >
-              {tokens_text(group)}
+              <span class={[
+                "h-2 w-2 rounded-full",
+                (group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"
+              ]}></span>
+              {mode_text(group.mode)}
             </span>
             <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
               {group.summary}
@@ -610,14 +622,6 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     """
   end
 
-  defp mcp_numbers(%{all_sites?: true} = assigns) do
-    ~H"""
-    <span class="text-[#8a877f]" data-testid="hub-group-pick-site">
-      {gettext("Pick a site to see its people and calls")}
-    </span>
-    """
-  end
-
   defp mcp_numbers(%{numbers: nil} = assigns) do
     ~H"""
     <span class="mk-skel h-3 w-[120px] rounded-md" data-testid="hub-group-numbers-skeleton"></span>
@@ -645,31 +649,17 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   end
 
   @doc """
-  What a group's tool list costs a model, in one sentence: listed in full or searched, its
-  estimated tokens (one token is "1 token") and their share of the window the page scales by.
+  How a group's tools reach an agent, in one word: "Search" (the agent finds them) or "Full list"
+  (every tool sent at once).
   """
-  @spec tokens_text(%{mode: atom(), tokens: non_neg_integer(), share: non_neg_integer()}) ::
-          String.t()
-  def tokens_text(%{mode: :search} = group),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{An agent searches these tools, so the list costs about 1 token, {$share}% of a {$window}-token window (estimated).}}\n* {{An agent searches these tools, so the list costs about {$count} tokens, {$share}% of a {$window}-token window (estimated).}}",
-        count: group.tokens,
-        share: share_text(group.share),
-        window: Facts.context()
-      )
+  @spec mode_text(:search | :full) :: String.t()
+  def mode_text(:search), do: gettext("Search")
+  def mode_text(_full), do: gettext("Full list")
 
-  def tokens_text(group),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{Every tool is listed in full: about 1 token, {$share}% of a {$window}-token window (estimated).}}\n* {{Every tool is listed in full: about {$count} tokens, {$share}% of a {$window}-token window (estimated).}}",
-        count: group.tokens,
-        share: share_text(group.share),
-        window: Facts.context()
-      )
+  defp mode_note(:search),
+    do: gettext("An agent gets a few fixed tools and finds the rest by search.")
 
-  defp share_text(0), do: gettext("under 1")
-  defp share_text(share), do: share
+  defp mode_note(_full), do: gettext("Every tool is sent to an agent at once.")
 
   ## A server that does not answer
 
@@ -860,7 +850,10 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         auth={gettext("As the person")}
         tools={server.tools}
         held_back={server.off}
+        off_tools={server.off_tools}
         persons={server.person}
+        dropped={server.dropped}
+        elsewhere={server.elsewhere}
         numbers={server.numbers}
         health={server.health}
         health_text={ServerCells.inside_health_text(server)}

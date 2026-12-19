@@ -27,10 +27,11 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
   left out of the tree, the first by name kept: a script still calls it with `hub.call`.
 
   It is kept per caller (its site, group, key or person, read only or not, the open door or not,
-  and its MCP's tools and rules) for #{60}
-  seconds in this module's table, so `lua_docs` and the start of a script read no query and
-  build nothing while it is kept; a tool turned off, a rule or a permission changed shows here
-  within that time. The door judges every call as it stands then, so a tool still named here
+  its MCP's tools, whole sections, leave-outs and rules, and the catalogue's version,
+  `MishkaAutomation.Hub.Catalog.version/0`) for #{60} seconds in this module's table, so
+  `lua_docs` and the start of a script read no query and build nothing while it is kept. A tool an
+  extension adds, or an MCP's edit, shows at once, as either changes the key; a tool turned off, a
+  rule or a permission changed shows here within that time. The door judges every call as it stands then, so a tool still named here
   after it was hidden answers `not_found`. The table is owned by this module's process
   (`start_link/1`); with no table (a test that runs without the application), every read builds
   the surface again.
@@ -83,7 +84,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
   def surface(%Caller{} = caller) do
     key =
       {caller.site_id, caller.group, caller.client_id || Caller.user_id(caller), caller.read_only,
-       caller.open, :erlang.phash2({caller.tool_group, caller.rules})}
+       caller.open, :erlang.phash2({caller.tool_group, caller.rules}), Catalog.version()}
 
     now = System.monotonic_time(:millisecond)
 

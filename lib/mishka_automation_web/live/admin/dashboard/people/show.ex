@@ -21,6 +21,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       **Undo**; a role that replaces another in the same project says which it replaced. Add a
       role is not offered on a master's page (a master is no site's user and holds every role)
       nor on the reader's own (a person never gives themselves a role).
+    * A role's **Take this role away** asks first, then takes that one role through
+      `MishkaAutomation.ProjectMember`'s `:remove` (`:master_remove` for a master), as the
+      Projects page's People does, with **Undo** (`:add`, the role as it was). The other roles
+      stay, and the page stays when it was the last one. Three queries: the member read by its
+      id, the check of the delete's policy and the delete; Undo costs what `:add` does (its checks
+      of the project, the person and the site, then the insert).
     * A person who holds all of Automation has a first row that says which CMS permission gives
       it. When it is Automation's own (`admin:dashboard:automation:*`), its **Edit** opens "Access
       of X in Automation", whose **Take all of Automation away** takes it through the core's
@@ -49,9 +55,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   page's own question window (`MishkaCmsCoreWeb.Live.Admin.Ask`) and answers with its toasts. The
   gervaz tables a part draws follow their own topics (`MishkaGervaz.Table.Realtime`).
 
+  A tab drawn by a LiveComponent holds its own windows, as a part of the Settings page does
+  (`MishkaAutomationWeb.Settings.Parts`): the page hands the tab it shows every message it hears
+  that is not its own (a gervaz form's `{:form_saved, ...}`, `{:form_cancelled, ...}` and
+  `{:form_dirty, ...}`, a broadcast the tab subscribed to, a toast's Undo) as
+  `send_update(component, id: "person-part-<key>", heard: message)`; it opens or closes a window
+  it draws with `{:person_window, :open | :close, id}` (`{:person_window, :open, id, :drawer}`
+  for a drawer, `MishkaCmsCoreWeb.Live.Admin.Windows`) and asks a question with
+  `{:person_ask, confirm, fun}` (`fun` answers the page's socket). So the page never learns a
+  tab's forms.
+
   The person is read after the page connects (`start_async/3`), with the head's skeleton while it
-  reads; their panels (Has to answer, Made by them, Activity and the numbers) after them, each on
-  its own. When the person or a panel cannot be read, it says so with **Try again**
+  reads; then their numbers and only the panel the shown tab draws (Has to answer on Overview, Made
+  by them, Activity; none on a part's tab), each on its own, and another panel when its tab opens. When the person or a panel cannot be read, it says so with **Try again**
   (`panel_retry`), which reads only that part again; the reason goes to the log, never to the
   page, and a panel never shows its empty text for a read that failed.
 
@@ -86,8 +102,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, Removal, Scope, Topics}
+  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
@@ -111,6 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     acts_more: :acts,
     numbers: :numbers
   }
+  @tab_panel %{"overview" => :cards, "made" => :made, "activity" => :acts}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -123,7 +141,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: nil)
       |> assign(acts_shown: 0, acts_more?: false, acts_loading?: true, acts: %{})
       |> assign(counts: %{"all" => 0, "card" => 0, "change" => 0, "run" => 0})
-      |> assign(answer_time: nil, drawer: nil, act_key: nil)
+      |> assign(answer_time: nil, drawer: nil, act_key: nil, started: MapSet.new())
       |> stream(:cards, [])
       |> stream(:made, [])
       |> stream(:entries, [])
@@ -155,7 +173,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(tab: tab_param(params["tab"]))
       |> assign(act: Helpers.pick(params["act"], Page.kinds(), "all"))
       |> open_person(id)
-      |> read_acts()
+      |> read_tab()
 
     {:noreply, new_socket}
   end
@@ -233,10 +251,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   defp read_pages(socket) do
     socket
-    |> start_part(:cards)
-    |> start_part(:made)
+    |> assign(started: MapSet.new())
     |> start_part(:numbers)
+    |> read_tab()
   end
+
+  # The panel the shown tab draws, started once; a part's tab (Agent access) draws none of them.
+  defp read_tab(%{assigns: %{found: nil}} = socket), do: socket
+
+  defp read_tab(%{assigns: %{tab: tab, part_tabs: parts}} = socket),
+    do: read_panel(socket, Map.get(@tab_panel, shown_tab(tab, parts)))
+
+  defp read_panel(socket, nil), do: socket
+  defp read_panel(socket, :acts), do: read_acts(socket)
+
+  defp read_panel(socket, panel) do
+    case started?(socket, panel) do
+      true ->
+        socket
+
+      false ->
+        socket
+        |> assign(started: MapSet.put(socket.assigns.started, panel))
+        |> start_part(panel)
+    end
+  end
+
+  # Whether a panel's read has started: Activity's once it read a kind, the others once begun.
+  defp started?(socket, :acts), do: socket.assigns.act_key != nil
+  defp started?(socket, panel), do: MapSet.member?(socket.assigns.started, panel)
 
   defp read_acts(%{assigns: %{found: nil}} = socket), do: socket
   defp read_acts(%{assigns: %{act: act, act_key: act}} = socket), do: socket
@@ -298,14 +341,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   end
 
   @impl true
-  def handle_async(:person, {:ok, found}, socket) do
-    new_socket =
-      socket
-      |> put_person(found)
-      |> read_acts()
-
-    {:noreply, new_socket}
-  end
+  def handle_async(:person, {:ok, found}, socket), do: {:noreply, put_person(socket, found)}
 
   def handle_async(:person, {:exit, reason}, socket) do
     new_socket =
@@ -468,7 +504,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     |> moved(:acts, counts[act] != assigns.counts[act])
   end
 
-  defp moved(socket, part, true), do: start_part(socket, part)
+  defp moved(socket, part, true) do
+    case started?(socket, part) do
+      true -> start_part(socket, part)
+      false -> socket
+    end
+  end
+
   defp moved(socket, _part, false), do: socket
 
   ## What the person presses
@@ -565,6 +607,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             )
 
           open_form(socket, %{title: title, defaults: defaults})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("remove_role", %{"id" => id}, %{assigns: %{found: %{person: person}}} = socket) do
+    new_socket =
+      case Enum.find(person.roles, &(&1.id == id)) do
+        nil -> socket
+        member -> ask_take_role(socket, person, member)
       end
 
     {:noreply, new_socket}
@@ -669,6 +721,60 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  defp ask_take_role(socket, person, member) do
+    project = member.project || gettext("a project")
+
+    confirm = [
+      title: gettext("Take {$name} out of {$project}?", name: person.name, project: project),
+      body: gettext("They lose what this role gave them in it at once. What they made stays."),
+      tone: :danger,
+      confirm_label: gettext("Take this role away")
+    ]
+
+    Ask.ask(socket, confirm, member, &take_role(&1, person.name, member))
+  end
+
+  defp take_role(socket, name, member) do
+    user = socket.assigns.current_user
+    project = member.project || gettext("a project")
+
+    ProjectMember
+    |> Ash.get(member.id, tenant: member.site_id, authorize?: false, not_found_error?: false)
+    |> case do
+      {:ok, %ProjectMember{} = record} -> Scope.destroy(record, :remove, user)
+      {:ok, nil} -> :gone
+      {:error, error} -> {:error, error}
+    end
+    |> case do
+      :ok ->
+        socket
+        |> assign(:kept?, true)
+        |> Toast.push(
+          :ok,
+          gettext("{$name} has no role in {$project} now.", name: name, project: project),
+          undo: {:role_back, name, member}
+        )
+        |> refresh(now: true)
+
+      :gone ->
+        Toast.push(socket, :warn, gettext("This role is not there any more."))
+
+      {:error, error} ->
+        Toast.push(socket, :error, refusal(error), ms: 8000)
+    end
+  end
+
+  # The role as it was, for `:add`. Its ceiling goes back only from someone who may give one
+  # (`MishkaAutomation.Resources.Changes.RaiseCeiling`); anyone else gives the role without it.
+  defp role_back(member, user) do
+    params = Map.take(member, [:project_id, :user_id, :role, :may_answer])
+
+    case member.raise_to != nil and Trust.raiser?(user) do
+      true -> Map.put(params, :raise_to, member.raise_to)
+      false -> params
+    end
+  end
+
   defp open_add_role(%{assigns: %{found: found}} = socket) do
     defaults = %{
       site_id: found.site_id,
@@ -723,8 +829,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp refusal(_error), do: gettext("It could not be done.")
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    tell_tab(socket, message)
+    {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+  end
 
   def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
@@ -781,6 +889,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
+  def handle_info({:toast_undo, {:role_back, name, member}}, socket) do
+    user = socket.assigns.current_user
+    project = member.project || gettext("a project")
+
+    new_socket =
+      case Scope.create(ProjectMember, :add, role_back(member, user), user, member.site_id) do
+        {:ok, _member} ->
+          socket
+          |> Toast.push(
+            :info,
+            gettext("Given back. {$name} has the role in {$project} again.",
+              name: name,
+              project: project
+            )
+          )
+          |> refresh(now: true)
+
+        {:error, _error} ->
+          Toast.push(socket, :warn, gettext("It could not be given back."))
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:toast_undo, {:give_back, id}}, socket) do
     removal =
       Removal
@@ -793,7 +925,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, give_back(socket, removal)}
   end
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  def handle_info({:person_window, :open, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id)}
+
+  def handle_info({:person_window, :open, id, :drawer}, socket) when is_binary(id),
+    do: {:noreply, Windows.open(socket, id, :drawer)}
+
+  def handle_info({:person_window, :close, id}, socket) when is_binary(id),
+    do: {:noreply, Windows.close(socket, id)}
+
+  def handle_info({:person_ask, confirm, fun}, socket) when is_function(fun, 1),
+    do: {:noreply, Ask.ask(socket, confirm, nil, fun)}
+
+  def handle_info(message, socket) do
+    tell_tab(socket, message)
+    {:noreply, socket}
+  end
+
+  defp tell_tab(%{assigns: %{part_tabs: tabs, tab: key}}, message) do
+    case Enum.find(tabs, &(&1.key == key)) do
+      %PageParts.Part{component: component} when component != nil ->
+        send_update(component, id: "person-part-" <> key, heard: message)
+
+      _own_or_drawn ->
+        :ok
+    end
+  end
+
+  defp tell_tab(_socket, _message), do: :ok
 
   ## The page
 
@@ -1003,7 +1162,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         options={
           [
             %{value: "overview", label: gettext("Overview")},
-            %{value: "made", label: gettext("Made by them"), count: count_or_nil(@made_total)},
+            %{
+              value: "made",
+              label: gettext("Made by them"),
+              count: count_or_nil(@made_total || @person.made)
+            },
             %{value: "activity", label: gettext("Activity · 30 days"), count: @counts["all"]}
           ] ++ part_options(@part_tabs, @person)
         }

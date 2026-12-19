@@ -8,13 +8,13 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
   names `filter`, `sort`, `limit`, `offset` and `result_type` (a read of one record, its `get_by`
   fields instead), and a call with each of them answers; an action's inputs travel under `"input"` and a record to change by its `"id"`. A
   failed call answers a short sentence, never the error's text with its stack. Input a tool does
-  not take is refused (`{:refused, {:invalid, sentence}}`), one `refused` row that keeps the
+  not take is refused (`{:refused, {:invalid, sentence, table}}`, the table naming the code and the key), one `refused` row that keeps the
   sentence, worded for what the tool takes.
   """
   # The test's tools are plugins on global events, and the settings cache is the node's.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
@@ -116,7 +116,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     refute sentence =~ ~r/Elixir\.|\.ex:|deps\/|lib\/|Bread Crumbs|\*\* \(/
     assert String.length(sentence) < 300
 
-    assert {:refused, {:invalid, unknown}} =
+    assert {:refused, {:invalid, unknown, _table}} =
              Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"nope" => 1}})
 
     refute unknown =~ ~r/Elixir\.|\.ex:|deps\/|lib\//
@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
 
     @tag :capture_log
     test "its own arguments name the required ones first, then the rest by name", ctx do
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"nope" => 1}})
 
       assert sentence =~ "Send its own arguments (name, description)"
@@ -154,7 +154,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     test "a read of one record by its id, sent under input, is told plainly that id goes at the top level",
          ctx do
       for name <- ["runs.read", "workflows.read"] do
-        assert {:refused, {:invalid, sentence}} =
+        assert {:refused, {:invalid, sentence, _table}} =
                  Call.run(ctx.caller, name, %{"input" => %{"id" => Ecto.UUID.generate()}})
 
         assert sentence ==
@@ -175,7 +175,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     @tag :capture_log
     test "a read with no own arguments says it takes only its options, and its row is refused",
          ctx do
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                Call.run(ctx.caller, "runtime:page:read", %{"zz" => 1})
 
       assert sentence =~ "runtime:page:read does not take zz; the call sent zz."
@@ -205,7 +205,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
           ] do
         {answer, read} = queries(fn -> Call.run(ctx.caller, "runtime:page:read", args) end)
 
-        assert {:refused, {:invalid, sentence}} = answer
+        assert {:refused, {:invalid, sentence, _table}} = answer
         assert sentence == "#{named} was sent beside input. Put every argument inside input."
         refute "pages" in read
       end
@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
             {"offset", 1_000_000, "0 to 10000"},
             {"offset", "x", "0 to 10000"}
           ] do
-        assert {:refused, {:invalid, sentence}} =
+        assert {:refused, {:invalid, sentence, _table}} =
                  Call.run(ctx.caller, "runtime:page:read", %{key => value})
 
         assert sentence == "#{key} must be a whole number from #{bounds}."
@@ -258,8 +258,35 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
              "sort holds at most 20 items."},
             {%{"result_type" => String.duplicate("x", 65)}, "result_type"}
           ] do
-        assert {:refused, {:invalid, sentence}} = Call.run(ctx.caller, "runtime:page:read", args)
+        assert {:refused, {:invalid, sentence, _table}} =
+                 Call.run(ctx.caller, "runtime:page:read", args)
+
         assert sentence =~ named
+      end
+    end
+
+    @tag :capture_log
+    test "each of the door's own argument refusals keeps its code and the key it is about",
+         ctx do
+      for {name, args, code, fields} <- [
+            {"hub_test:project:create", %{"input" => %{"nope" => 1}}, "unknown_key",
+             ["input.nope"]},
+            {"hub_test:project:read", %{"input" => %{}, "status" => "draft"}, "unknown_key",
+             ["status"]},
+            {"runtime:page:read", %{"limit" => 21}, "out_of_range", ["limit"]},
+            {"runtime:page:read", %{"sort" => List.duplicate(%{"field" => "title"}, 21)},
+             "too_long", ["sort"]},
+            {"runtime:page:read", %{"fields" => ["title", "nope"]}, "unknown_field", ["fields"]},
+            {"runtime:page:read", %{"site" => "nowhere.example.com"}, "not_found", ["site"]}
+          ] do
+        answer = Call.run(ctx.caller, name, args)
+
+        assert %{"class" => "invalid", "errors" => [%{"code" => ^code, "fields" => ^fields}]} =
+                 Error.of(answer),
+               "#{name} #{inspect(args)}"
+
+        assert {:refused, {:invalid, sentence, _table}} = answer
+        assert Error.sentence_of(Error.of(answer)) == sentence
       end
     end
 

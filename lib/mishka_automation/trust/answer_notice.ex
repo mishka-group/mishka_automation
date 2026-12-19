@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Trust.AnswerNotice do
   What the person who asked a workflow to go up hears when the request is answered, through the
   core's notifications (`MishkaCmsCore.Notify`, the bell), as Automation's other notices:
   `automation:level:answered`, to the request's `asked_by_id`, with the workflow's name and the
-  move, and for a refusal the reason the person who refused wrote. It links to the workflow's
+  move, and for a refusal the reason the person who refused wrote; an approval is a `:success`
+  notice (green in the bell), a refusal an `:error` one (red). It links to the workflow's
   Trust tab, where the ledger keeps the answer.
 
   Sent by `MishkaAutomation.Resources.Changes.LevelAnswered` in the answer's own transaction, so
@@ -87,7 +88,7 @@ defmodule MishkaAutomation.Trust.AnswerNotice do
     do: {gettext_noop("Your request to go up was approved"), :success, "hero-arrow-trending-up"}
 
   defp looks(:rejected),
-    do: {gettext_noop("Your request to go up was refused"), :warn, "hero-shield-exclamation"}
+    do: {gettext_noop("Your request to go up was refused"), :error, "hero-shield-exclamation"}
 
   defp body(:approved, workflow, decision, _answer),
     do:

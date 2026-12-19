@@ -328,6 +328,20 @@ defmodule MishkaAutomation.Decisions.CardTest do
     refute wait.decision["why"] =~ "outside"
   end
 
+  test "a level card's answer says what came of the workflow, never of a run" do
+    level = %{purpose: :level, decision: %{"from" => 2, "to" => 3}}
+
+    assert unmarked(Card.answered_text(level, :approved)) ==
+             "Approved. The workflow is raised to level 3."
+
+    assert unmarked(Card.answered_text(level, :rejected)) ==
+             "Refused. It stays at level 2, and the reason is in the ledger."
+
+    run_card = %{purpose: :approval, decision: %{}}
+    assert unmarked(Card.answered_text(run_card, :approved)) == "Approved. The run goes on."
+    assert unmarked(Card.answered_text(nil, :rejected)) =~ "The run was stopped"
+  end
+
   describe "what a rejection does" do
     defp teams!(ctx) do
       draft = %{

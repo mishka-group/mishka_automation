@@ -92,6 +92,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @hub_call_sinks Events.hub_call_sinks()
   @hub_sections Events.hub_sections()
   @hub_connect Events.hub_connect()
+  @hub_open_gate Events.hub_open_gate()
+  @hub_person_actions Events.hub_person_actions()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -629,6 +631,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
                 </span>
               </span>
             </div>
+            <div
+              :for={line <- @plugin[:needs_family] || []}
+              class="flex items-start gap-3 rounded-xl border border-[#f0e1b8] bg-[#fffdf6] px-[13px] py-[11px]"
+              data-testid="plugin-needs-family"
+            >
+              <Frame.tile tone={:a} icon="layers" size={30} />
+              <span class="min-w-0 flex-auto">
+                <span class="block text-[12.5px] font-bold text-[#17161a]">
+                  {gettext("Needs a step family")}
+                </span>
+                <span class="mt-0.5 block text-xs leading-normal font-medium text-[#5c5a54]">
+                  {line}
+                </span>
+              </span>
+            </div>
           </div>
         </Frame.part>
         <Frame.part title={gettext("About it")}>
@@ -1149,6 +1166,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:trigger_types), do: gettext("adds triggers")
   defp kind_text_of(:templates), do: gettext("adds templates")
   defp kind_text_of(:pipe_kinds), do: gettext("adds kinds of pipes")
+  defp kind_text_of(:pipe_colours), do: gettext("adds colours of pipes")
   defp kind_text_of(:risk_classes), do: gettext("adds risk classes")
 
   defp kind_text_of(:script_languages),
@@ -1202,6 +1220,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@hub_connect),
     do: gettext("adds an agent the MCP hub writes its Connect lines for")
+
+  defp other_event_text(@hub_open_gate),
+    do: gettext("decides whether a site may open an MCP to anyone")
+
+  defp other_event_text(@hub_person_actions),
+    do: gettext("hides or adds a button on a person's agent access")
 
   defp other_event_text(_event), do: gettext("an installer event")
 

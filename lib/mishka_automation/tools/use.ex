@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Tools.Use do
 
   A call is one step's visit: a call that waited for a person or was tried again goes on in a new
   row of the same piece (`MishkaAutomation.StepRun` `superseded?`), and only its last row counts.
-  The day is UTC. A site of nil (a master on All sites) has nothing to count. AI steps and bots do
+  The day is UTC. `numbers/3` counts every site at once for a master on All sites; the others
+  read one site, and a site of nil has nothing to count there. AI steps and bots do
   not call tools yet; their calls will join these once they do.
 
   ## Telemetry
@@ -171,12 +172,17 @@ defmodule MishkaAutomation.Tools.Use do
     end
   end
 
-  @doc "The numbers of the tool `name` on `site_id`, see the moduledoc. Two queries."
-  @spec numbers(String.t(), String.t() | nil, DateTime.t()) :: {:ok, numbers()} | {:error, term()}
-  def numbers(name, site_id, now \\ DateTime.utc_now())
+  @doc """
+  The numbers of the tool `name` in `scope`, see the moduledoc: one site's id, or a master for
+  every site at once (`MishkaAutomation.Hub.Numbers.scope/2`, through the logs' reads held to
+  masters); nil counts nothing. Two queries.
+  """
+  @spec numbers(String.t(), MishkaAutomation.Hub.Numbers.scope(), DateTime.t()) ::
+          {:ok, numbers()} | {:error, term()}
+  def numbers(name, scope, now \\ DateTime.utc_now())
   def numbers(_name, nil, _now), do: {:ok, none()}
 
-  def numbers(name, site_id, now) do
+  def numbers(name, scope, now) do
     first = now |> hour_start() |> DateTime.add(-23, :hour)
     week = DateTime.add(now, -7, :day)
 
@@ -185,23 +191,20 @@ defmodule MishkaAutomation.Tools.Use do
 
     steps =
       StepRun
+      |> scoped(:every_site, scope)
       |> Ash.Query.filter(tool == ^name and inserted_at >= ^from and not superseded?)
-      |> Ash.aggregate(aggregates(StepRun, today, week, first),
-        tenant: site_id,
-        authorize?: false
-      )
+      |> Ash.aggregate(aggregates(StepRun, today, week, first), counted_as(scope))
 
     hub =
       HubCall
+      |> scoped(:master_numbers, scope)
       |> Ash.Query.filter(tool == ^name and inserted_at >= ^from and is_nil(run_id))
-      |> Ash.aggregate(aggregates(HubCall, today, week, first),
-        tenant: site_id,
-        authorize?: false
-      )
+      |> Ash.aggregate(aggregates(HubCall, today, week, first), counted_as(scope))
 
     case {steps, hub} do
       {{:ok, steps}, {:ok, hub}} ->
         numbers = numbers_of(steps, hub)
+        site_id = if is_binary(scope), do: scope
         :telemetry.execute(@event, %{calls: numbers.calls}, %{tool: name, site_id: site_id})
         {:ok, numbers}
 
@@ -212,6 +215,17 @@ defmodule MishkaAutomation.Tools.Use do
         {:error, error}
     end
   end
+
+  # A site's rows on its tenant; a master's every site's rows, through the log's read held to
+  # masters.
+  defp scoped(resource, _master_read, site_id) when is_binary(site_id),
+    do: Ash.Query.new(resource)
+
+  defp scoped(resource, master_read, master),
+    do: Ash.Query.for_read(resource, master_read, %{}, actor: master, authorize?: false)
+
+  defp counted_as(site_id) when is_binary(site_id), do: [tenant: site_id, authorize?: false]
+  defp counted_as(master), do: [actor: master, authorize?: false]
 
   # The same numbers of each log: a step that failed or was cancelled is refused, as a hub call
   # refused or failed; a step answered when it succeeded, a hub call when it ran.

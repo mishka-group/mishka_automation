@@ -37,8 +37,12 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   page's `hub_do_revoke`).
 
   One person's Agent access (#176, #182): `person_access/2` answers the part's presses, asking
-  why before a client is revoked and asking before a sign-in at an outside server ends; the
-  question's answer comes back to it through the page's `part_<key>` event.
+  why before a client is revoked, asking before a sign-in at an outside server ends, and asking
+  before the person is taken off an MCP's list (owner item 5); the question's answer comes back
+  to it through the page's `part_<key>` event.
+
+  An MCP's list, from One MCP's People tab and from a person's Agent access: `person_off/3`
+  takes a person off with Undo, `person_back/3` puts them back, as the reader.
 
   One outside server (#66): `sign_in/2` sends the person to sign in there, `check_server/2` and
   `refresh_server/2` ask the server now, `edit_server/2` opens the server's form, `ask_pause/2`
@@ -52,7 +56,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.{HubClient, HubMcp, HubServer, HubSignIn}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, HubServer, HubSignIn}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -107,10 +111,16 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> Windows.open("hub-key-window")
   end
 
-  @doc "Pauses an MCP at once, with Undo: its address answers 404 and its keys wait."
+  @doc """
+  Pauses an MCP at once, with Undo: its address answers 404 and its keys wait. The MCP is read
+  fresh, so a second press, or a press in another tab, on one already paused does nothing.
+  """
   @spec pause_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def pause_mcp(socket, params) do
     case mcp_act(socket, params, :pause) do
+      :already ->
+        socket
+
       {:ok, mcp} ->
         Toast.push(
           socket,
@@ -124,10 +134,13 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     end
   end
 
-  @doc "Resumes a paused MCP: its keys work again."
+  @doc "Resumes a paused MCP: its keys work again. On one not paused, read fresh, it does nothing."
   @spec resume_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def resume_mcp(socket, params) do
     case mcp_act(socket, params, :resume) do
+      :already ->
+        socket
+
       {:ok, mcp} ->
         Toast.push(
           socket,
@@ -336,11 +349,19 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   defp mcp_act(socket, params, action) do
     user = socket.assigns.current_user
 
-    with {:ok, mcp} <- the_mcp(socket, params) do
-      mcp
-      |> Ash.Changeset.for_update(action, %{}, actor: user, tenant: mcp.site_id)
-      |> Ash.update()
+    with {:ok, %{id: id}} <- the_mcp(socket, params),
+         {:ok, mcp} <- read_mcp(user, id) do
+      act(mcp, action, user)
     end
+  end
+
+  defp act(%HubMcp{paused_at: nil}, :resume, _user), do: :already
+  defp act(%HubMcp{paused_at: %DateTime{}}, :pause, _user), do: :already
+
+  defp act(mcp, action, user) do
+    mcp
+    |> Ash.Changeset.for_update(action, %{}, actor: user, tenant: mcp.site_id)
+    |> Ash.update()
   end
 
   @doc """
@@ -658,8 +679,11 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @doc """
   The presses of One person's Agent access (`MishkaAutomationWeb.Hub.PersonAccess`), by `"do"`:
   `"ask_revoke"` asks why before the client `"id"` is revoked, `"revoke"` (the question's answer,
-  with its `"reason"`) revokes it; `"ask_end"` asks before the sign-in `"id"` ends, `"end"` ends it.
-  Each reads its row as the person on the page, so their policies decide.
+  with its `"reason"`) revokes it; `"ask_end"` asks before the sign-in `"id"` ends, `"end"` ends it;
+  `"ask_off"` asks before the list row `"id"` goes, `"off"` takes them off it, and the page keeps
+  the person (`kept?`) though that was their only part in Automation, so its Undo stays on hand;
+  `"action"` runs a plugin's button (`"key"`). Each reads its row as the person on the page, so
+  their policies decide.
   """
   @spec person_access(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def person_access(socket, %{"do" => "ask_revoke", "id" => id}) when is_binary(id) do
@@ -708,7 +732,101 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   def person_access(socket, %{"do" => "end", "id" => id}) when is_binary(id),
     do: end_sign_in(socket, id)
 
+  def person_access(socket, %{"do" => "ask_off", "id" => id}) when is_binary(id) do
+    case read_listed(socket.assigns.current_user, id) do
+      {:ok, listed} ->
+        Ask.ask(socket, off_question(listed), listed, "part_" <> @person_part, %{
+          "do" => "off",
+          "id" => listed.id
+        })
+
+      _not_here ->
+        Toast.push(socket, :error, gettext("They could not be taken off the list."))
+    end
+  end
+
+  def person_access(socket, %{"do" => "off", "id" => id}) when is_binary(id) do
+    socket
+    |> Phoenix.Component.assign(:kept?, true)
+    |> person_off(socket.assigns.current_user, id)
+  end
+
+  def person_access(%{assigns: %{found: %{person: %{id: _id} = person}}} = socket, %{
+        "do" => "action",
+        "key" => key
+      })
+      when is_binary(key),
+      do: MishkaAutomationWeb.Hub.PersonAccess.run(socket, person, key)
+
   def person_access(socket, _params), do: socket
+
+  defp off_question(listed) do
+    [
+      title: gettext("Take them off \"{$name}\"?", name: listed.mcp.name),
+      body:
+        gettext(
+          "Their key on it stops on its next call, and their agents there sign in again to use it. Undo puts them back."
+        ),
+      tone: :warn,
+      confirm_label: gettext("Take off")
+    ]
+  end
+
+  @doc """
+  Takes the person of the list row `id` (`MishkaAutomation.HubMcpPerson`) off their MCP as
+  `user`, read as them so their policies decide, with a toast whose Undo sends the page
+  `{:toast_undo, {:hub_mcp_person_back, back}}` (`back` for `person_back/3`).
+  """
+  @spec person_off(Phoenix.LiveView.Socket.t(), map(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def person_off(socket, user, id) do
+    result =
+      with {:ok, listed} <- read_listed(user, id) do
+        listed
+        |> Ash.Changeset.for_destroy(:remove, %{}, actor: user, tenant: listed.site_id)
+        |> Ash.destroy(return_destroyed?: true)
+      end
+
+    case result do
+      {:ok, listed} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("Taken off the list. Their key on it stops on its next call."),
+          undo: {:hub_mcp_person_back, Map.take(listed, [:site_id, :mcp_id, :user_id])}
+        )
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("They could not be taken off the list."))
+    end
+  end
+
+  @doc """
+  Puts a person back on an MCP's list as `user` (`back`: its `site_id`, `mcp_id` and `user_id`,
+  as `person_off/3` hands the Undo): `:add` on their site, `:master_add` for a master. Answers
+  the toast to show, as `{tone, text}`, so a page and a part of a page say the same.
+  """
+  @spec person_back(map(), map()) :: {:ok | :error, String.t()}
+  def person_back(user, %{site_id: site_id, mcp_id: mcp_id, user_id: user_id}) do
+    {action, input} =
+      case user.site_id do
+        nil -> {:master_add, %{site_id: site_id, mcp_id: mcp_id, user_id: user_id}}
+        _own -> {:add, %{mcp_id: mcp_id, user_id: user_id}}
+      end
+
+    HubMcpPerson
+    |> Ash.Changeset.for_create(action, input, actor: user, tenant: site_id)
+    |> Ash.create()
+    |> case do
+      {:ok, _listed} -> {:ok, gettext("They are on the list again.")}
+      {:error, _error} -> {:error, gettext("They could not be put back.")}
+    end
+  end
+
+  defp read_listed(%{site_id: nil} = user, id),
+    do: Ash.get(HubMcpPerson, id, action: :master_get, actor: user, load: [:mcp])
+
+  defp read_listed(user, id),
+    do: Ash.get(HubMcpPerson, id, actor: user, tenant: user.site_id, load: [:mcp])
 
   defp revoke_question(client) do
     [

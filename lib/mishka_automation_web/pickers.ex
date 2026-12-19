@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Pickers do
       field `site_id`, restricted to masters), else the one the page put in `defaults`
       (`site_id`), else the person's own site. No site reads nothing;
     * `people/2`: the accounts of that site, the person on the page, and for a master the masters;
+      `key_people/2` those of them who may use the MCP a new hub key is for;
       `person_label/2` says each as `Name - email - site name` (or `- master`), and
       `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
@@ -91,6 +92,30 @@ defmodule MishkaAutomationWeb.Pickers do
       end
 
     Ash.Query.sort(filtered, email: :asc, id: :asc)
+  end
+
+  @doc """
+  A picker of the person a new MCP hub key acts as: `people/2`, narrowed for an MCP the site made
+  to those who may use the MCP the form holds now (`MishkaAutomation.Hub.Auth.who_may_use/4`):
+  its staff for `staff`, the people on its list for `people`, the site's people for `everyone`
+  while the site lets its users in (its staff while it does not). One read of the MCP and the
+  people's one read, a page at a time; a built-in MCP keeps `people/2`. The picker reads it again
+  each time it opens, so a new MCP pick is followed.
+  """
+  @spec key_people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def key_people(query, state) do
+    site_id = site_id(state)
+    key = MishkaAutomationWeb.FormState.value(state, :group, "")
+
+    case is_binary(site_id) and MishkaAutomation.Hub.Catalog.group(site_id, key) do
+      %MishkaAutomation.Hub.Group{mcp_id: mcp_id} = group when is_binary(mcp_id) ->
+        query
+        |> MishkaAutomation.Hub.Auth.who_may_use(group, site_id, master?(state))
+        |> Ash.Query.sort(email: :asc, id: :asc)
+
+      _built_in_or_none ->
+        people(query, state)
+    end
   end
 
   @doc """

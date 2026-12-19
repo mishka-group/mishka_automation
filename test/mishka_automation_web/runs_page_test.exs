@@ -139,6 +139,27 @@ defmodule MishkaAutomationWeb.RunsPageTest do
         do: assert(unmarked(row) =~ label)
   end
 
+  test "a run of an archived workflow says Archived beside its workflow's name", ctx do
+    run(ctx)
+    other = workflow(ctx, "Nightly report")
+    start_run!(%{workflow_id: other.id}, opts(ctx))
+    MishkaAutomation.archive_workflow!(ctx.digest, opts(ctx))
+
+    view = open(ctx.conn)
+
+    assert has_element?(
+             view,
+             "[data-testid=run-row]:has([data-testid=run-archived])",
+             "Weekly digest"
+           )
+
+    refute has_element?(
+             view,
+             "[data-testid=run-row]:has([data-testid=run-archived])",
+             "Nightly report"
+           )
+  end
+
   test "a sampled memory run says memory on its row and its page; a durable one does not", ctx do
     durable = run(ctx)
     memory = run(ctx, %{mode: :memory})
@@ -407,6 +428,27 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     render_async(view)
     assert has_element?(view, "[data-state=fail]")
     refute has_element?(view, "[data-state=run]")
+  end
+
+  test "a deleted workflow's runs leave every open list, and the other workflows' runs stay",
+       ctx do
+    kept = start_run!(%{workflow_id: workflow(ctx, "Kept").id}, opts(ctx))
+    run(ctx)
+    run(ctx)
+    master = open(ctx.conn)
+    admin = open(log_in(build_conn_for_host(), ctx.admin))
+    assert length(numbers(master)) == 3 and length(numbers(admin)) == 3
+
+    :ok =
+      ctx.digest
+      |> Ash.Changeset.for_update(:archive, %{reason: "Done."}, opts(ctx))
+      |> Ash.update!()
+      |> MishkaAutomation.destroy_workflow(opts(ctx))
+
+    render_async(master)
+    render_async(admin)
+    assert numbers(master) == ["##{kept.number}"]
+    assert numbers(admin) == ["##{kept.number}"]
   end
 
   test "Pause live holds the changes and Resume applies them", ctx do

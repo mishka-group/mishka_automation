@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
     * **Step types**: every step type the installed plugins register, on their families' shelves,
       each with how many workflows of the site hold it, and the keys workflows hold that no plugin
-      brings (two queries, read again once for a burst of workflow changes);
+      brings (two queries, read again once for a burst of workflow changes, and of step types
+      turned off or on, `MishkaAutomation.Topics.step_type_switches/1`);
     * **Tools**: every operation the installed extensions declare (`MishkaAutomation.Tools`, no
       query), each with what it may do by default on the site. A press on Runs alone, Asks first
       or Never asks first, then sets it for the site (`MishkaAutomation.Settings.StandIns`, under
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.{Tools, Topics}
+  alias MishkaAutomation.{StepTypeSwitch, Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -73,7 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, add_server?: add_server?(user))
       |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
-      |> assign(library: @no_library, tools: [], uncallable: 0, source_param: nil)
+      |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
       |> start_read()
       |> Ask.attach()
       |> Toast.attach()
@@ -89,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp library_topics(site_id),
     do:
       Topics.workflows(site_id) ++
+        Topics.step_type_switches(site_id) ++
         StandIns.topics(site_id) ++ Topics.tool_calls(site_id) ++ Topics.hub_rules(site_id)
 
   # Whether the person sees the hub's Add a server, by the hub's own header part and its rule.
@@ -144,14 +146,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   defp go(socket, changes), do: push_patch(socket, to: page_path(socket, changes), replace: true)
 
+  # A way back that drops the words also empties the search box: the box is a gervaz form, and
+  # once something was typed into it new defaults no longer reach it, so the empty value is put
+  # into it (`MishkaGervaz.Form.Web.Live.put_values/2`), which keeps it free of changes.
+  defp cleared(socket, changes) do
+    MishkaGervaz.Form.Web.Live.put_values("library-search-form", %{q: nil})
+    go(socket, Map.put(changes, "q", nil))
+  end
+
   ## Reading
 
   defp start_read(socket) do
-    site_id = socket.assigns.site_id
+    %{site_id: site_id, current_user: user} = socket.assigns
 
     PageRead.start(socket, :shelves, fn ->
       library = Page.step_types(site_id)
-      %{library: library, tools: Page.tools(site_id), uncallable: Catalog.uncallable()}
+
+      %{
+        library: library,
+        tools: Page.tools(site_id, user),
+        uncallable: Catalog.uncallable(),
+        dropped: Catalog.dropped()
+      }
     end)
   end
 
@@ -172,7 +188,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
 
   defp read_tools(socket) do
-    assign(socket, :tools, Page.tools(socket.assigns.site_id))
+    assign(socket, :tools, Page.tools(socket.assigns.site_id, socket.assigns.current_user))
   end
 
   ## What the person presses
@@ -206,19 +222,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     {:noreply, new_socket}
   end
 
-  def handle_event("clear_q", _params, socket), do: {:noreply, go(socket, %{"q" => nil})}
+  def handle_event("clear_q", _params, socket), do: {:noreply, cleared(socket, %{})}
 
   def handle_event("clear_steps", _params, socket),
-    do: {:noreply, go(socket, %{"q" => nil, "risk" => nil})}
+    do: {:noreply, cleared(socket, %{"risk" => nil})}
 
   def handle_event("read_retry", %{"key" => "shelves"}, socket),
     do: {:noreply, start_read(socket)}
 
   def handle_event("clear_tools", _params, socket),
-    do: {:noreply, go(socket, %{"q" => nil, "pol" => nil, "source" => nil, "page" => nil})}
+    do: {:noreply, cleared(socket, %{"pol" => nil, "source" => nil, "page" => nil})}
 
   def handle_event("clear_skills", _params, socket),
-    do: {:noreply, go(socket, %{"q" => nil, "cat" => nil})}
+    do: {:noreply, cleared(socket, %{"cat" => nil})}
 
   def handle_event("all_skills", _params, socket),
     do: {:noreply, go(socket, %{"all" => if(socket.assigns.all?, do: nil, else: "yes")})}
@@ -365,6 +381,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       )
 
   @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: StepTypeSwitch}},
+        socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &read_library/1)}
+
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     new_socket =
       socket
@@ -510,6 +532,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           site={@site}
           one_site?={not is_nil(@site_id)}
           uncallable={@uncallable}
+          dropped={@dropped}
         />
       </Components.read_state>
 

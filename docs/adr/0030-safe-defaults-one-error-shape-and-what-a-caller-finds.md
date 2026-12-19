@@ -64,6 +64,11 @@ guarded_struct's `__derive_ops__`.
    - The door's own input checked by guarded_struct (`Hub.Strict.errors/3`) gives
      `unknown_key`, `required`, `too_long`, `too_short`, `out_of_range` or `invalid_value`, with
      the keys.
+   - The door's other checks of a call's arguments give theirs too (`Hub.Error.invalid/3`): a key
+     the tool does not take is `unknown_key` (named as sent, `input.<key>` inside the wrapper), a
+     `fields` name it does not answer is `unknown_field` on `fields`, and a `site` that names no
+     site or a twin's record of another site is `not_found` on `site` or `id`. `Hub.Call.run/4`
+     answers them `{:refused, {:invalid, sentence, table}}`, so the table reaches the agent whole.
    - `Hub.Call.run/4` keeps its answers (Lua, the `tool_call` step and the tryout read them).
      The table is built at the door and protocol.
 7. **`describe_tool` shows the limits, and no sensitive field reaches an agent.** `Hub.Limits`

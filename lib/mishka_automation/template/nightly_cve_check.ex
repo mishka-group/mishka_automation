@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
       "triggers" => [%{"type" => "schedule", "settings" => Questions.schedule(answers)}],
       "groups" => [
         %{"key" => "ask", "name" => gettext("Ask the feed"), "x" => 0, "y" => 0},
-        %{"key" => "tell", "name" => gettext("Tell a person"), "x" => 360, "y" => 0}
+        %{"key" => "notify", "name" => gettext("Tell a person"), "x" => 360, "y" => 0}
       ],
       "steps" => [
         %{
@@ -157,7 +157,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
         },
         %{
           "id" => "tell",
-          "group" => "tell",
+          "group" => "notify",
           "type" => "cms.notify",
           "name" => gettext("Tell a person"),
           "settings" => %{
@@ -173,7 +173,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
       "pipes" => [
         %{
           "from" => "ask",
-          "to" => "tell",
+          "to" => "notify",
           "on" => "true",
           "label" => gettext("Listed"),
           "tone" => "no"

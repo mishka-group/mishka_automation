@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomationWeb.HubOpenPagesTest do
   @moduledoc """
-  The hub pages of an MCP open to anyone (#188 stage 7): New MCP's fourth card is off with its
-  sentence on a site a master did not open; on an opened site the picker lists only tools open to
+  The hub pages of an MCP open to anyone (#188 stage 7, ADR 0032): New MCP's fourth card is on for
+  a site admin and a master, and off with its sentence only on a site a master closed; the picker lists only tools open to
   anyone and the MCP saves only with a why; its row says Open; its page has no People and no Keys
   tab and no New key, and its Connect lines carry no key and parse.
   """
@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubBoardTools)
   end
 
-  import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2]
+  import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2, close_site!: 2]
 
   alias MishkaAutomation.HubMcp
   alias MishkaAutomation.Test.Hub
@@ -37,8 +37,6 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
   end
 
   defp open_mcp!(ctx) do
-    open_site!(ctx.site.id, ctx.master)
-
     Hub.hub_mcp!(
       key: "board",
       name: "Board",
@@ -50,16 +48,26 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     )
   end
 
+  test "the Open card is on for a site admin and a master on a site no master touched", ctx do
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      {:ok, view, _html} = open_hub(conn)
+      open_new(view)
+
+      assert has_element?(view, "input[value=open]")
+      refute has_element?(view, "input[value=open][disabled]")
+    end
+  end
+
   test "on a closed site the Open card is off with its sentence", ctx do
+    close_site!(ctx.site.id, ctx.master)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     open_new(view)
 
     assert has_element?(view, "input[value=open][disabled]")
-    assert render(view) =~ "A master has not opened this site to MCPs without sign-in."
+    assert render(view) =~ "A master closed this site to MCPs without sign-in."
   end
 
-  test "on an opened site the picker lists only open tools, and it saves only with a why", ctx do
-    open_site!(ctx.site.id, ctx.master)
+  test "the picker lists only open tools, and it saves only with a why", ctx do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     view |> open_new() |> choose_open()
 
@@ -83,6 +91,45 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     assert [%HubMcp{access: :open}] = Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false)
   end
 
+  test "the picker holds what the site holds, and Anyone takes off a pick that needs a sign-in",
+       ctx do
+    {:ok, _} =
+      MishkaAutomation.Settings.StandIns.set_tool_policy(
+        ctx.master,
+        ctx.site.id,
+        MishkaAutomation.Tools.of("board.notice"),
+        :ask
+      )
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_new(view)
+
+    view
+    |> element("[data-testid=tools-pick-search]")
+    |> render_change(%{"tools_q" => "every notice"})
+
+    view
+    |> element("[data-testid=tools-pick-row][data-tool='board.all_notices']")
+    |> render_click()
+
+    view
+    |> element("[data-testid=tools-pick-search]")
+    |> render_change(%{"tools_q" => ""})
+
+    choose_open(view)
+
+    assert has_element?(view, "[data-testid=tools-pick-taken-off]", "1 tool was taken off")
+    refute has_element?(view, "[data-testid=tools-pick-drop]", "board.all_notices")
+    assert has_element?(view, "[data-testid=tools-pick-row][data-tool='board.notices']")
+    refute has_element?(view, "[data-testid=tools-pick-row][data-tool='board.notice']")
+
+    assert has_element?(
+             view,
+             "[data-testid=tools-pick-open-held][data-tool='board.notice'][data-cap=ask]",
+             "asks a person first"
+           )
+  end
+
   test "its row says Open to anyone", ctx do
     open_mcp!(ctx)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
@@ -98,7 +145,7 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     assert has_element?(page, "[data-testid=hub-mcp-head-pause]")
     assert has_element?(hub, "[data-testid=hub-mcp-row][data-key=board][data-state=on]")
 
-    assert {:ok, _line} = MishkaAutomation.open_hub_sites([], nil, actor: ctx.master)
+    close_site!(ctx.site.id, ctx.master)
     render_async(hub)
 
     assert has_element?(
@@ -131,7 +178,6 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
   end
 
   test "the picker keeps its rows, by id and in order, when a tool is ticked", ctx do
-    open_site!(ctx.site.id, ctx.master)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     view |> open_new() |> choose_open()
 

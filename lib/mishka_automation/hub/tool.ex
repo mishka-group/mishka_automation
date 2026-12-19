@@ -92,9 +92,11 @@ defmodule MishkaAutomation.Hub.Tool do
   ## A tool anyone may call
 
   A tool that says `open_to: :anyone` builds only when `open_problem/1` finds nothing: it reads
-  (`risk: :read`), needs no permission, is no outside server's, runs a real Ash `read` action that
-  is not `multitenancy :bypass` and whose filter does not name the actor, and names its `open_fields` (each a public field) and only the
-  action's own arguments in `open_args`. Otherwise the catalogue drops it with one warning and the
+  (`risk: :read`), needs no permission, is no outside server's, runs a real Ash `read` action of a
+  resource with policies (`Ash.Policy.Authorizer`, so `actor: nil` is judged at all) that is not
+  `multitenancy :bypass`, whose filter does not name the actor and whose policies do not certainly
+  refuse nobody (`MishkaAutomation.Hub.Reach.refused?/2` with no user), and names its
+  `open_fields` (each a public field) and only the action's own arguments in `open_args`. Otherwise the catalogue drops it with one warning and the
   `[:mishka_cms, :automation_hub, :tool, :dropped]` event, and never offers it as something less
   (`MishkaAutomation.Hub.Catalog`). A new tool is not
   in the Library, so its `default` is what a site gets until it sets the tool's policy
@@ -105,7 +107,7 @@ defmodule MishkaAutomation.Hub.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Limits, Strict}
+  alias MishkaAutomation.Hub.{Caller, Error, Limits, Reach, Strict}
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
 
@@ -119,7 +121,8 @@ defmodule MishkaAutomation.Hub.Tool do
     `result_type` a text up to #{64} letters or a small object, `fields` a list of at most
     #{100} names (a read's own check is `MishkaAutomation.Hub.Tool.arranged/2`: each a public
     attribute of the resource), and `site` the site a master acts
-    on (ADR 0027): a site's id (a UUID) or its host, nothing else; the door refuses it for anyone
+    on (ADR 0027): a site's id (a UUID) or its host, nothing else (a host written in Unicode is
+    read in its ACE form, `MishkaCmsCore.Runtime.Idna.host/1`); the door refuses it for anyone
     who is not a master (`MishkaAutomation.Hub.Call`). A record's `id` and a tool's `get_by` fields
     are the action's own, which Ash checks.
     """
@@ -127,7 +130,8 @@ defmodule MishkaAutomation.Hub.Tool do
     use Gettext, backend: MishkaCmsCore.Gettext
     import MishkaCmsCore.Localized, only: [plain: 3]
 
-    alias MishkaAutomation.Hub.Strict
+    alias MishkaAutomation.Hub.{Error, Strict}
+    alias MishkaCmsCore.Runtime.Idna
 
     guardedstruct do
       field :limit, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20])"
@@ -143,13 +147,13 @@ defmodule MishkaAutomation.Hub.Tool do
 
     @doc """
     `arranged`, a call's arguments in the tool's shape, when its options are taken, else
-    `{:invalid, kind, sentence}` (`MishkaAutomation.Hub.Strict.kind/2` and `sentence/3`).
+    `{:invalid, kind, table}` (`MishkaAutomation.Hub.Error.refusal/2`).
     """
-    @spec check(map()) :: {:ok, map()} | {:invalid, Strict.kind(), String.t()}
+    @spec check(map()) :: {:ok, map()} | {:invalid, Strict.kind(), Error.t()}
     def check(arranged) do
       case arranged |> Map.drop(["input", "_meta"]) |> builder() do
         {:ok, _options} -> {:ok, arranged}
-        {:error, errors} -> Strict.invalid(__MODULE__, errors)
+        {:error, errors} -> Error.refusal(__MODULE__, errors)
       end
     end
 
@@ -167,11 +171,9 @@ defmodule MishkaAutomation.Hub.Tool do
 
     def result_type(:result_type, _value), do: {:error, :result_type, result_type_sentence()}
 
-    @host ~r/\A[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?\z/
-
     @doc false
     def site(:site, value) when is_binary(value) and byte_size(value) <= 253 do
-      case Ecto.UUID.cast(value) == {:ok, value} or Regex.match?(@host, value) do
+      case Ecto.UUID.cast(value) == {:ok, value} or match?({:ok, _ace}, Idna.host(value)) do
         true -> {:ok, :site, value}
         false -> {:error, :site, site_sentence()}
       end
@@ -247,7 +249,10 @@ defmodule MishkaAutomation.Hub.Tool do
   @doc """
   Why `tool` may not be open to anyone, or `:ok` (see "A tool anyone may call"). A tool that is
   not `:anyone` is `:ok`. No query: the compiled resource. `:not_open_here` is a read the
-  resource did not name in its `open [...]` (`MishkaAutomation.Hub.AgentRules`).
+  resource did not name in its `open [...]` (`MishkaAutomation.Hub.AgentRules`); `:no_policies` a
+  resource without `Ash.Policy.Authorizer`, where an unauthorised read would show every row of the
+  site; `:refuses_nobody` a read whose policies certainly forbid a caller with no user, so it could
+  never answer anything.
 
       Tool.open_problem(%Tool{open_to: :anyone, risk: :change})  #=> {:error, :not_a_read}
   """
@@ -258,9 +263,11 @@ defmodule MishkaAutomation.Hub.Tool do
              | :needs
              | :outside
              | :not_an_ash_read
+             | :no_policies
              | :bypass
              | :needs_actor
              | :not_open_here
+             | :refuses_nobody
              | :no_fields
              | {:field, atom()}
              | {:arg, atom()}}
@@ -278,15 +285,31 @@ defmodule MishkaAutomation.Hub.Tool do
 
   def open_problem(%__MODULE__{}), do: :ok
 
-  # What keeps a real Ash read from being open: it skips the tenant, it needs an actor, the
-  # resource did not name it, or it names no field or a field or argument that is not public.
+  # What keeps a real Ash read from being open: no policy judges it, it skips the tenant, it needs
+  # an actor, the resource did not name it, its policies refuse nobody, or it names no field or a
+  # field or argument that is not public.
   defp read_problem(tool, action) do
     cond do
-      Map.get(action, :multitenancy) == :bypass -> {:error, :bypass}
-      Ash.Expr.template_references_actor?(action.filter) -> {:error, :needs_actor}
-      walled?(tool) -> {:error, :not_open_here}
-      tool.open_fields == [] -> {:error, :no_fields}
-      true -> named(tool, action)
+      Ash.Policy.Authorizer not in Ash.Resource.Info.authorizers(tool.resource) ->
+        {:error, :no_policies}
+
+      Map.get(action, :multitenancy) == :bypass ->
+        {:error, :bypass}
+
+      Ash.Expr.template_references_actor?(action.filter) ->
+        {:error, :needs_actor}
+
+      walled?(tool) ->
+        {:error, :not_open_here}
+
+      tool.resource |> Reach.plan(tool.action) |> Reach.refused?(nil) ->
+        {:error, :refuses_nobody}
+
+      tool.open_fields == [] ->
+        {:error, :no_fields}
+
+      true ->
+        named(tool, action)
     end
   end
 
@@ -659,11 +682,11 @@ defmodule MishkaAutomation.Hub.Tool do
     * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
       `limit` that is not a whole number from 1 to #{20}, an `offset` not one from 0 to
       #{10_000}, a `filter` that is not
-      an object or a list, or is too big or deep) answers `{:invalid, kind, sentence}`
-      (`MishkaAutomation.Hub.Strict.kind/2`);
+      an object or a list, or is too big or deep) answers `{:invalid, kind, table}`
+      (`MishkaAutomation.Hub.Error.refusal/2`), each error naming its option;
     * a read's `fields` that names anything but its public attributes (`field_names/1`) answers
-      `{:invalid, :value, sentence}`, the sentence naming what it does not take; a tool that does
-      not read takes no `fields`.
+      `{:invalid, :value, table}`, code `unknown_field` on `fields`, the sentence naming what it
+      does not take; a tool that does not read takes no `fields`.
 
   A tool of an outside server takes `args` as they came. No query.
   """
@@ -671,7 +694,7 @@ defmodule MishkaAutomation.Hub.Tool do
           {:ok, map()}
           | {:unknown, [String.t()], [String.t()]}
           | {:beside, [String.t()]}
-          | {:invalid, MishkaAutomation.Hub.Strict.kind(), String.t()}
+          | {:invalid, Strict.kind(), Error.t()}
   def arranged(%__MODULE__{server_id: server_id}, args) when is_binary(server_id),
     do: {:ok, args}
 
@@ -716,8 +739,11 @@ defmodule MishkaAutomation.Hub.Tool do
     allowed = tool |> field_names() |> Enum.map(&Atom.to_string/1)
 
     case Enum.reject(fields, &(is_binary(&1) and &1 in allowed)) do
-      [] -> {:ok, Map.put(arranged, "fields", Enum.uniq(fields))}
-      unknown -> {:invalid, :value, unknown_fields(unknown)}
+      [] ->
+        {:ok, Map.put(arranged, "fields", Enum.uniq(fields))}
+
+      unknown ->
+        {:invalid, :value, Error.invalid("unknown_field", unknown_fields(unknown), ["fields"])}
     end
   end
 

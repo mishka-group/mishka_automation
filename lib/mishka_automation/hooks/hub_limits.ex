@@ -14,7 +14,10 @@ defmodule MishkaAutomation.Hooks.HubLimits do
     * one switch per group open to site users, "site users may use My account" (on for
       `account`, off for the rest), so a group an extension adds is a row at once;
     * what the new-key form starts with: the days a key ends after (90, 1 to 180) and its calls a
-      minute (60, 1 to 600).
+      minute (60, 1 to 600);
+    * the tool list budget of an MCP on Auto (`MishkaAutomation.Hub.Protocol.Full.budget/1`):
+      the host's `:hub_full_budget` unless set, `0` for no limit; left empty, the site's own value
+      goes and the host's holds again.
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 20}
@@ -54,8 +57,26 @@ defmodule MishkaAutomation.Hooks.HubLimits do
         order: 301
       }
       | group_rows()
-    ] ++ key_rows(keys)
+    ] ++ key_rows(keys) ++ [budget_row()]
   end
+
+  defp budget_row,
+    do: %{
+      name: "hub.full_budget",
+      key: MishkaAutomation.Hub.Protocol.Full.budget_key(),
+      type: :integer,
+      label: gettext_noop("Tool list budget of an MCP"),
+      note:
+        gettext_noop(
+          "an MCP on Auto sends every tool at once while its list fits, else the agent searches; 0: no limit"
+        ),
+      unit: gettext_noop("tokens"),
+      min: 0,
+      max: 10_000_000,
+      default: MishkaAutomation.Hub.Protocol.Full.host_budget() || 0,
+      clearable: true,
+      order: 292
+    }
 
   defp key_rows(keys) do
     shipped = Settings.shipped_key()

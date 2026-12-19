@@ -13,12 +13,17 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   The page tells it when the form holds changes (`send_update/2` with `dirty:`), and hands it what
   it hears (`heard:`): "How it runs" takes its workflow's numbers each second (`{:memory_numbers,
   row}`, from `MishkaAutomationWeb.Control.Memory`) and is drawn again when its site's memory runs
-  are turned on or off or its site's memory state changes (`{:automation_settings, site, key}`).
+  are turned on or off or its site's memory state changes (`{:automation_settings, site, key}`);
+  its "Last failures" reads this node's ring again when a failure was kept since it was drawn
+  (`MishkaAutomation.Memory.Stats.failure_count/1`, read with each second's numbers). The site's
+  limits and card times it names (`choices`) are read again when one of them is saved for the site
+  or for every site (the core's `setting:updated` and `setting:destroyed`, which the page follows).
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Memory.Stats
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Components
@@ -27,14 +32,43 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
+  @choice_keys Enum.map(
+                 [:max_seconds, :count_waiting, :refused_before_skip],
+                 &Map.fetch!(Defaults.setting_keys(), &1)
+               ) ++
+                 Enum.map(
+                   [:ends_after, :remind_after],
+                   &Map.fetch!(MishkaAutomation.Decisions.Settings.keys(), &1)
+                 )
+
   @impl true
   def update(%{heard: {:memory_numbers, row}}, socket) do
     case row[:workflow_id] == socket.assigns.workflow.id do
       true ->
-        {:ok, assign(socket, :memory_numbers, Map.new(Keyword.take(row, [:in_flight, :counts])))}
+        new_socket =
+          socket
+          |> assign(:memory_numbers, Map.new(Keyword.take(row, [:in_flight, :counts])))
+          |> failures_seen()
+
+        {:ok, new_socket}
 
       false ->
         {:ok, socket}
+    end
+  end
+
+  def update(
+        %{
+          heard: %Phoenix.Socket.Broadcast{
+            topic: "setting:" <> _event,
+            payload: %{data: %{key: key, site_id: site_id}}
+          }
+        },
+        socket
+      ) do
+    case key in @choice_keys and site_id in [nil, socket.assigns.workflow.site_id] do
+      true -> {:ok, read(socket)}
+      false -> {:ok, socket}
     end
   end
 
@@ -58,9 +92,27 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       |> assign_new(:round, fn -> 0 end)
       |> assign_new(:memory_seen, fn -> 0 end)
       |> assign_new(:memory_numbers, fn -> nil end)
+      |> assign_new(:failures, fn -> Stats.failure_count(assigns.record.id) end)
       |> read_once()
 
     {:ok, new_socket}
+  end
+
+  # "Last failures" reads this node's ring again when a failure was kept since it was drawn: the
+  # ring's counter is read with each second's numbers, so a failure costs no broadcast.
+  defp failures_seen(%{assigns: %{workflow: workflow, failures: seen}} = socket) do
+    case Stats.failure_count(workflow.id) do
+      ^seen ->
+        socket
+
+      count ->
+        send_update(MishkaGervaz.Table.Web.Live,
+          id: MemoryPanel.failures_id(workflow),
+          gervaz_refresh: true
+        )
+
+        assign(socket, :failures, count)
+    end
   end
 
   defp read_once(%{assigns: %{choices: _read}} = socket), do: socket

@@ -61,7 +61,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   Below 640px it is the phone design: no page head (the admin's menu bar names the page), the
   band's four tiles with their short words, then the rest one under another.
 
-  Live: it follows the site's runs, workflows and cards (`MishkaAutomation.Topics`); a burst of
+  Live: it follows the site's runs, workflows, cards and projects (a rename shows on the floors,
+  `MishkaAutomation.Topics`); a burst of
   changes reads the page once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the process
   (`start_async/3`). The Live pill of the pulse holds the page and lets it go
   (`LivePage.hold/1`). The time left of the cards waiting and of the band's soonest one counts
@@ -140,7 +141,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   end
 
   defp topics(site_id),
-    do: Topics.runs(site_id) ++ Topics.workflows(site_id) ++ Topics.cards(site_id)
+    do:
+      Topics.runs(site_id) ++
+        Topics.workflows(site_id) ++ Topics.cards(site_id) ++ Topics.projects(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do

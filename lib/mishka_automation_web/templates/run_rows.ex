@@ -8,7 +8,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   design's board draws them: one row per run with its number, its workflow and project, its state
   with a dot that pulses while it moves, its steps as segments and the line under them, who started
   it, when, how long it took and what it cost. A row opens One run (#57). A run that arrives over realtime
-  glows once (lavender, 2.4 s); a master on All sites sees each row's site.
+  glows once (lavender, 2.4 s); a master on All sites sees each row's site. A run of a workflow
+  that was archived since keeps its row and says "Archived" beside the project (`run-archived`),
+  read from the workflow the row loads already; it shows on the next read, since archiving sends
+  the Runs table nothing.
 
   The page's filter row is drawn above the card (the table's `filter_actions` slot, whose `parts`
   are the page's `MishkaAutomationWeb.Run.Table.parts/2`; the slot is handed the table for its
@@ -522,6 +525,13 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
             testid="run-site"
             class="mr-1.5"
           />
+          <Components.chip
+            :if={@workflow && @workflow.state == :archived}
+            class="mr-1.5"
+            testid="run-archived"
+          >
+            {gettext("Archived")}
+          </Components.chip>
           {@workflow && @workflow.project && @workflow.project.name}
         </span>
       </span>

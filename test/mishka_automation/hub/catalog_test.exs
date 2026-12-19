@@ -88,6 +88,11 @@ defmodule MishkaAutomation.Hub.CatalogTest do
 
     assert length(String.split(log, "hub_test.stuck_notes")) == 2
 
+    assert [%{name: "hub_test.stuck_notes", reason: :schema, source: source}] =
+             Enum.filter(Catalog.dropped(), &String.starts_with?(&1.name, "hub_test"))
+
+    assert source == "Mishka Automation Hub Stuck"
+
     read = Enum.find(Catalog.tools(), &(&1.name == "hub_test:project:read"))
 
     assert {:ok, %{"properties" => %{"filter" => held}}} =
@@ -199,6 +204,9 @@ defmodule MishkaAutomation.Hub.CatalogTest do
     ref = watch_telemetry([Catalog.event()])
     staff = caller(ctx.staff, ctx.site)
 
+    # The site's hub rules are read into memory once (`Rules.Kept`), on the first call after
+    # another test changed them; the call measured here is the next one.
+    Catalog.for(staff, "dev")
     {found, queried} = queries(fn -> Catalog.for(staff, "dev") end)
 
     assert queried == ["mishka_automation_hub_servers"]

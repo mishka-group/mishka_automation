@@ -131,6 +131,7 @@ SPDX-License-Identifier: Apache-2.0
         <li><a href="#made-new">New MCP</a></li>
         <li><a href="#made-page">Its own page</a></li>
         <li><a href="#made-life">Pause, archive, restore, delete</a></li>
+        <li><a href="#made-person">From a person's page</a></li>
       </ul>
     </li>
     <li><a href="#clients">10. Clients</a></li>
@@ -280,7 +281,7 @@ SPDX-License-Identifier: Apache-2.0
 <h4>You want</h4>
 <p>Claude Code on your laptop to talk to your site.</p>
 <h4>You do</h4>
-<p>On the address card, "Works with" has a chip for each agent: <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>OpenCode</strong>, <strong>Cursor</strong> and <strong>Any client</strong>. Press yours. Two choices sit on the right of the box: <strong>Sign in with the browser</strong> and <strong>With a key</strong>.</p>
+<p>On the address card, "Works with" is a row of tabs, one for each agent: <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>OpenCode</strong>, <strong>Cursor</strong> and <strong>Any client</strong>. Press yours, or move along them with the left and right arrow keys. Under "Show setup for", on the right of the box, pick <strong>Sign in with the browser</strong> or <strong>With a key</strong>. Neither limits who may connect: any MCP client may use the address, and a pick only changes the instructions shown.</p>
 </div>
 <p class="meta">In an editor you can do the same without leaving it: the page builder's "Connect an agent" dialog walks the four steps, and can make the key for you (section 15).</p>
 <h3>Way one: sign in with the browser</h3>
@@ -604,7 +605,7 @@ claude mcp login mishka-all</code></pre>
   <dt>Name</dt><dd>"Guide demo support desk". What people will see.</dd>
   <dt>Address</dt><dd><code>guide-demo</code>. It becomes <code>/mcp/guide-demo</code> and never changes once made.</dd>
   <dt>What it is for</dt><dd>One line, shown on its card and page.</dd>
-  <dt>Who may use it</dt><dd><strong>Staff of this site</strong> (the default), <strong>Only the people I list</strong>, <strong>Everyone of this site</strong>, or <strong>Anyone, with no sign-in</strong>. The last is switched off until a master opens the site to such MCPs: "A master has not opened this site to MCPs without sign-in." An open MCP runs as nobody and can offer only what a visitor already sees.</dd>
+  <dt>Who may use it</dt><dd><strong>Staff of this site</strong> (the default), <strong>Only the people I list</strong>, <strong>Everyone of this site</strong>, or <strong>Anyone, with no sign-in</strong>. A site admin and a master may pick the last on any site a master did not close; on a closed one it is switched off with "A master closed this site to MCPs without sign-in." An open MCP runs as nobody and can offer only what a visitor already sees: the picker lists only those tools, says why of the ones it holds, and takes off a pick that needs a sign-in. Masters get a message in the bell for each one a site makes, and an open MCP's Tools tab marks a pick that is no longer open to anyone.</dd>
   <dt>Tools</dt><dd>Pick them, up to 200. "An agent sees up to 50 at once and finds the rest by search."</dd>
   <dt>Read only</dt><dd>A switch, on by default: "Tools that change something are left out for every key."</dd>
 </dl>
@@ -663,7 +664,7 @@ claude mcp login mishka-all</code></pre>
   <figcaption>Calls of this MCP.</figcaption>
 </figure>
 <h4>Connect</h4>
-<p>The same box as on the hub page, with this MCP's address, its own agent chips and the ready commands. For a made MCP the client is named <code>mishka-guide-demo</code>.</p>
+<p>The same box as on the hub page, with this MCP's address, its own agent tabs and the ready commands. For a made MCP the client is named <code>mishka-guide-demo</code>.</p>
 <figure>
   <img src="images/74-mcp-connect.webp" loading="lazy" alt="Connect: the address, the agent, the way in.">
   <figcaption>Connect: the address, the agent, the way in.</figcaption>
@@ -709,6 +710,18 @@ claude mcp login mishka-all</code></pre>
   <img src="images/211-mcp-delete-permanently.webp" loading="lazy" alt="The last question. The calls stay in the log.">
   <figcaption>The last question. The calls stay in the log.</figcaption>
 </figure>
+
+<h3 id="made-person">From a person's page</h3>
+<p>You can also start from the person. Open <strong>People</strong>, open one person, and press the <strong>Agent access</strong> tab. Its first section, <strong>MCPs they may use</strong>, answers "what may an agent do as this person?" in one place:</p>
+<dl class="facts">
+  <dt>Built in</dt><dd>The built-in MCPs their permissions give them, as chips. A master's page says "A master may use every MCP."</dd>
+  <dt>The table</dt><dd>Every MCP made on their site that they may use, or whose list waits for them, with <strong>How</strong> (Listed, Staff, Everyone, or "Listed, waits" with the reason, for a site user while the site keeps its users out), their keys, agents, calls today and last use. It is live: put them on an MCP's list on its page, and the row slides in here.</dd>
+  <dt>Add to an MCP</dt><dd>Puts them on an MCP of "Only the people I list". The picker searches by name or key, and offers only MCPs that are on and that they are not on yet. With none, it says "This site has no MCP of listed people. Make one for them."</dd>
+  <dt>New key</dt><dd>The New access key window with "It acts as" fixed to them. You pick among the MCPs they may use. A row's own <strong>New key</strong> fixes its MCP too. A site user's key is read only, and locked. The key shows once, in its drawer.</dd>
+  <dt>New MCP for them</dt><dd>The New MCP window with "Only the people I list" fixed and them on its list.</dd>
+  <dt>Take off</dt><dd>On a row they are listed on. It asks first, and its toast has <strong>Undo</strong>. Their key on it stops on its next call.</dd>
+</dl>
+<div class="note">The buttons show for a holder of the hub's manage area on the person's site, and for a master. On a phone they fold into one <strong>Manage access</strong> menu. A plugin may hide one or add its own (<code>"hub:person_actions"</code>).</div>
 
 <!-- 10 -->
 <h2 id="clients">10. Clients</h2>

@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -684,34 +685,31 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   The usual time `person` took to answer a card over the last 30 days (the median of how long
-  each waited), in seconds; nil when they answered none. One query.
+  each waited, Postgres' `percentile_cont(0.5)`), in whole seconds; nil when they answered none.
+  One query, answered in one row however many cards they answered.
   """
   @spec answer_time(map(), String.t() | nil, DateTime.t()) :: non_neg_integer() | nil
   def answer_time(person, site_id, now \\ DateTime.utc_now()) do
     since = DateTime.add(now, -30, :day)
     id = person.id
+    opts = [authorize?: false, tenant: site_id]
+
+    median = [
+      {:usual, :custom,
+       field: :waited_seconds, type: :float, implementation: {Median, field: :waited_seconds}}
+    ]
 
     Wait
+    |> Ash.Query.for_read(:cards, %{}, opts)
     |> Ash.Query.filter(
       answered_by_id == ^id and answered_at >= ^since and not is_nil(waited_seconds)
     )
-    |> Ash.Query.select([:waited_seconds])
-    |> Ash.read!(read(site_id, :cards))
-    |> Enum.map(& &1.waited_seconds)
-    |> median()
+    |> Ash.aggregate!(median, opts)
+    |> seconds()
   end
 
-  defp median([]), do: nil
-
-  defp median(values) do
-    sorted = Enum.sort(values)
-    count = length(sorted)
-    middle = div(count, 2)
-
-    if rem(count, 2) == 1,
-      do: Enum.at(sorted, middle),
-      else: div(Enum.at(sorted, middle - 1) + Enum.at(sorted, middle), 2)
-  end
+  defp seconds(%{usual: nil}), do: nil
+  defp seconds(%{usual: usual}), do: round(usual)
 
   defp read(nil, action), do: [action: action, authorize?: false, tenant: nil]
   defp read(site_id, _action), do: [authorize?: false, tenant: site_id]

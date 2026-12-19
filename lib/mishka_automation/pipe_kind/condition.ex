@@ -6,13 +6,15 @@ defmodule MishkaAutomation.PipeKind.Condition do
   @moduledoc """
   The core pipe kind `condition`: a run takes it when its condition holds. It keeps the
   condition the pipe already had, or takes `params["condition"]` (a condition map, or `nil` to
-  write it later); its badge is the condition's line.
+  write it later); its badge is the condition's line. It is drawn blue by default (the palette's
+  `blue`, `MishkaAutomation.PipeColour.Blue`), so a condition never reads as the green success
+  path; a person may give it any other colour.
   """
   use MishkaAutomation.PipeKind,
     key: "condition",
     label: "Condition",
     summary: "A run takes it when its condition holds.",
-    tone: "ok",
+    tone: "blue",
     icon: "split",
     make_words: "Make it a condition",
     made_words: "Made it a condition"

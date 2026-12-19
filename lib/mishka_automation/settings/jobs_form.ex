@@ -58,6 +58,11 @@ defmodule MishkaAutomation.Settings.JobsForm do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     uuid_primary_key :id
     attribute :jobs, :map, public?: true
@@ -65,23 +70,24 @@ defmodule MishkaAutomation.Settings.JobsForm do
 end
 
 defmodule MishkaAutomation.Settings.JobsForm.Save do
-  @moduledoc "Saves `MishkaAutomation.Settings.JobsForm` for the actor's site."
+  @moduledoc "Saves `MishkaAutomation.Settings.JobsForm` for its site (`MishkaAutomation.Helpers.FormSite`)."
   use Ash.Resource.ManualCreate
 
+  alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Settings.StandIns
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     typed = Ash.Changeset.get_attribute(changeset, :jobs) || %{}
 
-    case StandIns.save_jobs(actor, actor.site_id, typed) do
-      {:ok, _jobs} ->
-        {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed})}
-
+    with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
+         {:ok, _jobs} <- StandIns.save_jobs(actor, site_id, typed) do
+      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed})}
+    else
       {:error, sentence} when is_binary(sentence) ->
         {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :jobs, message: sentence)}
 
-      {:error, _refused} ->
+      _refused ->
         {:error, Ash.Error.Forbidden.exception([])}
     end
   end

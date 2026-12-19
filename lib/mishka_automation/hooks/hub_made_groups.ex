@@ -9,11 +9,16 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   plain map that builds into a `MishkaAutomation.Hub.Group`, so the door, the catalogue, the call
   log and the OAuth scope serve it as they serve `content`.
 
-    * `holds: :picked` with its `tools`, `reads_only`, `rules` and `access` as the row says,
-      `mcp_id` its id;
+    * `holds: :sections` when it holds whole extensions, tool groups or outside servers (`apps`,
+      `tool_groups`, `servers`, ADR 0035), else `:picked`, with its `tools`, `excludes`, `master_tools`, `reads_only` and
+      `access` as the row says, `mcp_id` its id, and its `rules` from the rules kept in memory
+      (`MishkaAutomation.Hub.Rules.Kept.of_row/1`, no query);
     * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone,
       `:anyone` for one open to anyone (#188 stage 7), with its two limits;
-    * `mode`: `:full` for 50 tools or fewer, else `:search` (`MishkaAutomation.HubMcp.mode/1`).
+    * `mode` and `list`: its `list_mode`; on `:auto`, a picked MCP is `:full` for 50 tools or
+      fewer, else `:search` (`MishkaAutomation.HubMcp.mode/1`), one of sections `:full`, and the
+      site's budget decides the rest
+      (`MishkaAutomation.Hub.Protocol.Full.as_listed/3`).
 
   Asked with no site (`site_id: nil`) it adds nothing. Asked with `only` (one key or address), it
   reads nothing when a group before it already answers that word, so a request on `/mcp/content`
@@ -35,6 +40,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubMcp
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
   alias MishkaCmsCore.Settings
@@ -46,11 +52,16 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
     :name,
     :summary,
     :tools,
+    :apps,
+    :tool_groups,
+    :servers,
+    :excludes,
+    :master_tools,
     :reads_only,
     :access,
-    :rules,
     :calls_a_minute,
-    :calls_a_minute_each
+    :calls_a_minute_each,
+    :list_mode
   ]
 
   @doc "The telemetry event of each read, see the moduledoc."
@@ -80,11 +91,17 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       key: mcp.key,
       label: mcp.name,
       summary: mcp.summary,
-      holds: :picked,
+      holds: holds(mcp),
       tools: tools,
-      mode: HubMcp.mode(tools),
+      apps: mcp.apps,
+      tool_groups: mcp.tool_groups,
+      servers: mcp.servers,
+      excludes: mcp.excludes,
+      master_tools: mcp.master_tools,
+      mode: mode(mcp.list_mode, mcp),
+      list: mcp.list_mode,
       reads_only: mcp.reads_only or mcp.access == :open,
-      rules: mcp.rules,
+      rules: Kept.of_row({:mcp, mcp.id}),
       access: mcp.access,
       open_to: open_to(mcp.access),
       mcp_id: mcp.id,
@@ -92,6 +109,13 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       calls_a_minute_each: mcp.calls_a_minute_each
     }
   end
+
+  defp holds(mcp), do: (HubMcp.sections?(mcp) && :sections) || :picked
+
+  # On Auto a picked MCP is listed by its count; one of whole sections, whose size moves as
+  # extensions grow, is offered in full and the budget decides (`Full.as_listed/3`).
+  defp mode(:auto, mcp), do: (HubMcp.sections?(mcp) && :full) || HubMcp.mode(Enum.uniq(mcp.tools))
+  defp mode(list_mode, _mcp), do: list_mode
 
   defp open_to(:staff), do: :staff
   defp open_to(:open), do: :anyone
@@ -113,7 +137,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
           tools: tools,
           mode: HubMcp.mode(tools),
           reads_only: true,
-          rules: entry["rules"] || [],
+          rules: Kept.of_row({:mcp, id}),
           access: :open,
           open_to: :anyone,
           mcp_id: id,

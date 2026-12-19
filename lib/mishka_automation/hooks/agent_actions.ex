@@ -39,6 +39,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
+      The kept rules' own rows (`HubRule :kept`, `:keep` and the rest) are the system's,
+      written behind `ToolChange :rule`; their policy refuses every person.
       `HubDoor` is the hub's own six tools (`find_tools`, `call_tool` and the rest), and
       `HubServer :call_tool` is the door to an outside server's tools, which the hub offers as
       that server's tools.
@@ -63,7 +65,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         (`HubServer :rotate_key`), the open MCPs' ceilings (`ToolChange :open_limits`), a
         server's memory cap (`MemoryAction :control_node_cap`) and the master's lists of sites
         (`Settings.SitesForm`, saved through `ScriptSitesChange :record`, `MemoryAction
-        :control_sites` and `ToolChange :open_sites`);
+        :control_sites` and `ToolChange :closed_sites`);
       * the read of every form, which holds no rows.
     * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
       with `workflows.draft`, which holds the stamp it read and goes through the builder's session
@@ -74,8 +76,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   The settings forms whose work is theirs alone are declared, each with its rule below:
   `Settings.LimitsForm`, `Settings.JobsForm`, `Settings.StandInForm`, `Decisions.RulesForm` and
   `Triggers.DefaultsForm`. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
-  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`) are declared: each reads as
-  its actor. With no tenant on their resource, only a master finds them.
+  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, and the rules tables
+  `HubSiteRule` and `HubRowRule`) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
+  `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
+  that admin, and a master's on the site the call names; a form saves for the site
+  `MishkaAutomation.Helpers.FormSite` picks. `MemoryNode`, the servers' own numbers, has none
+  and stays a master's.
 
   ## Rules
 
@@ -105,16 +111,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
       (`Trigger :new_secret`).
     * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
-      template, a connection. A removal with no undo is permanent in the Library (it asks first,
-      ADR 0030 point 1); the rule keeps it for a person, and the Library counts it as a
-      person's.
+      template, a connection, a chat channel. A removal with no undo is permanent in the Library
+      (it asks first, ADR 0030 point 1); the rule keeps it for a person, and the Library counts it
+      as a person's.
     * `:ask`: starting a workflow for real (`Run :start` when `sandbox` is false, as a call that
       leaves it out runs, so a sandbox run of stand-ins runs alone; `:start_from` always) and
       every change to what runs on its own: a workflow paused, resumed, archived, brought back,
       moved or set to run another way, its memory runs controlled, a try dropped; a trigger
       added, changed, switched, removed or brought back; a run stopped; an alert muted; a site's
       or a server's memory runs controlled; a step type turned off; an MCP or a server paused;
-      the models of the jobs and the cards' reminders.
+      the models of the jobs and the cards' reminders; a chat channel made or changed
+      (`Channel :create`, `:update`), which says where a connection's signed messages go.
 
   A try in the sandbox reaches nothing outside: `workflows.dry_run` runs it alone, and the derived
   `Trigger :send_test` and `Workflow :create_step_type_try` run as the site sets them. Everything
@@ -137,6 +144,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     Alert,
     BlockRule,
     Branch,
+    Channel,
     Connection,
     ConnectionCall,
     ConnectionChange,
@@ -151,6 +159,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     HubOAuthCode,
     HubOAuthConsent,
     HubOAuthToken,
+    HubRule,
     HubServer,
     HubSignIn,
     LedgerExport,
@@ -255,7 +264,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
-     "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :open_sites"}
+     "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :closed_sites"}
   ]
 
   @own_forms [
@@ -327,6 +336,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :spare_waiting,
              :forget_pieces,
              :forget_again,
+             :drop_with_workflow,
              :fail
            ], @engine},
           {StepRun, [:read], @primary},
@@ -385,6 +395,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {RunEvent, [:after_seq], "what a page that reconnects has not read yet"},
           {Alert, [:read], @primary},
           {Alert, [:engine_read, :check], @engine},
+          {Channel, [:master_get], @one_row},
           {Connection, [:master_get], @one_row},
           {Connection, [:engine_read, :sign, :remind, :try_again, :skipping, :working, :used],
            @engine},
@@ -452,6 +463,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubMcp, [:read], @primary},
           {HubMcp, [:master_get], @one_row},
           {HubMcp, [:live], @every_site},
+          {HubRule, [:kept, :every_kept, :keep, :rewrite, :put_back, :take_away, :forget],
+           "the system's own reads and writes of the kept rules, behind ToolChange :rule; their policy refuses every person"},
           {HubMcpPerson, [:read], @primary},
           {HubMcpPerson, [:master_get], @one_row}
         ] ++
@@ -475,7 +488,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {HubMcpPerson, [:add, :remove]},
     {HubServer, [:add, :edit, :limits, :rotate_key, :resume, :remove]},
     {HubSignIn, [:end_sign_in]},
-    {ToolChange, [:record, :rule, :hub_open, :open_sites, :hub_group, :open_limits]},
+    {ToolChange, [:record, :rule, :hub_open, :closed_sites, :hub_group, :open_limits]},
     {ProjectMember, [:add, :change_role, :remove]},
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
@@ -488,6 +501,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {StepTypeSwitch, [:turn_on]},
     {BlockRule, [:destroy]},
     {Connection, [:create, :update, :destroy]},
+    {Channel, [:destroy]},
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
     {WorkflowDraft, [:destroy]},
@@ -509,6 +523,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :drop_template_try
      ]},
     {Trigger, [:add, :edit, :switch, :remove, :bring_back]},
+    {Channel, [:create, :update]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},
     {StepTypeSwitch, [:turn_off]},

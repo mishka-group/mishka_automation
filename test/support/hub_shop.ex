@@ -102,3 +102,28 @@ defmodule MishkaAutomation.Test.Hooks.HubShopTools do
       }
     ]
 end
+
+defmodule MishkaAutomation.Test.Hooks.HubShopLateTools do
+  @moduledoc """
+  A tool the test shop adds later, after an MCP that holds the whole shop was made: the MCP
+  offers it with no edit (ADR 0035).
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 55}
+
+  @impl true
+  def call(%{tools: tools} = data), do: {:reply, %{data | tools: tools ++ tools()}}
+
+  @doc "What it declares."
+  @spec tools() :: [map()]
+  def tools,
+    do: [
+      %{
+        name: "hub_shop.my_receipts",
+        resource: MishkaAutomation.Test.HubShop.Purchase,
+        action: :mine,
+        group: "account",
+        open_to: :site_user,
+        summary: "The receipts of what you bought"
+      }
+    ]
+end

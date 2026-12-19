@@ -23,11 +23,25 @@ defmodule MishkaAutomation.Hub.OAuth.Request do
   | `:authorize` | `response_type`, `client_id`, `redirect_uri`, `scope`, `state`, `code_challenge` (at most #{128}: a missing or short one is the library's `invalid_request`, sent back to the agent), `code_challenge_method`, `resource` |
 
   An address or an id is at most #{2048} letters, a scope #{1024}, a code or a token #{512}.
+
+  ## Calls a minute
+
+  The consent page (`GET` and `POST /oauth/authorize`) and the token address are counted per
+  caller's address and site (`left/3`, `MishkaCmsCore.Runtime.States.RateLimitState`, under
+  `"hub:oauth:<kind>:<site id>:<address>"`): #{30} a minute each, then `429` with the time to
+  wait. A developer sets each:
+
+      config :mishka_automation, MishkaAutomation.Hub.OAuth.Request,
+        authorize_a_minute: 30,
+        token_a_minute: 30
   """
 
   alias MishkaAutomation.Hub.Strict
+  alias MishkaCmsCore.Runtime.States.RateLimitState
 
   @biggest 16 * 1024
+  @a_minute 30
+  @options %{authorize: :authorize_a_minute, token: :token_a_minute}
 
   defmodule Token do
     @moduledoc "A `POST /oauth/token`, see `MishkaAutomation.Hub.OAuth.Request`."
@@ -118,6 +132,29 @@ defmodule MishkaAutomation.Hub.OAuth.Request do
   @doc "The largest body a `POST` to the OAuth server may send, in bytes."
   @spec biggest() :: pos_integer()
   def biggest, do: @biggest
+
+  @doc """
+  Counts one `kind` request (`:authorize` or `:token`) from `address` (`MishkaAutomation.Hub.Auth.address/1`)
+  on `site_id`: `:ok` while the address has calls left this minute, else `{:slow_down, ms}`, the
+  time until it has. No query.
+  """
+  @spec left(:authorize | :token, String.t(), String.t()) :: :ok | {:slow_down, pos_integer()}
+  def left(kind, site_id, address) when is_map_key(@options, kind) do
+    case RateLimitState.hit("hub:oauth:#{kind}:#{site_id}:#{address}", 60_000, a_minute(kind)) do
+      {:allow, _count} -> :ok
+      {:deny, wait} -> {:slow_down, max(wait, 1)}
+    end
+  end
+
+  @doc "How many `kind` requests one address may make on a site in a minute (see the moduledoc)."
+  @spec a_minute(:authorize | :token) :: pos_integer()
+  def a_minute(kind) when is_map_key(@options, kind),
+    do:
+      Keyword.get(
+        Application.get_env(:mishka_automation, __MODULE__, []),
+        @options[kind],
+        @a_minute
+      )
 
   @doc """
   Checks `params`, the request `kind` (`:token`, `:revoke`, `:register` or `:authorize`): `:ok`

@@ -25,8 +25,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       the page (`MishkaAutomationWeb.Routes.link_to/1`), since the stock link navigates live only.
     * `window/1`: the design's window has a 42px icon tile, a larger title, a bordered close
       button, 20px corners and a footer bar on its own warm grey, and a tabs form's strip runs
-      across its whole width. It is the stock window with its class options; the stock one draws
-      the design icons through `icon/1`.
+      across its whole width. It is the stock window with its class options and its `tone`; the
+      stock one draws the design icons through `icon/1`.
     * `drawer/1`, for a page that asks for it: the design's drawer is 540px wide with square
       corners, a Space Grotesk title, round chips, a bordered close button and a footer bar on the
       warm grey. It is the stock drawer with its class options.
@@ -126,9 +126,15 @@ defmodule MishkaAutomationWeb.UIAdapter do
   `steady` keeps the body one height whatever it holds (it scrolls when a tab holds more), so a
   window whose form has tabs does not grow, shrink or move as the tabs change: its head, its tab
   strip and its footer stay where the pointer left them.
+
+  `tone` colours the icon tile as the answer the window gives: `:info` (the default, the indigo
+  primary), `:ok`, `:warn`, `:danger` (the rose of a rejection) or `:mute`, the stock window's
+  tones, read back from the tile's `data-tone`. Its submit button picks the matching variant of
+  `MishkaAutomationWeb.Components.action_button/1` (`:danger` for a rose window).
   """
   def window(assigns) do
     assigns
+    |> assign_new(:tone, fn -> :info end)
     |> assign(:class, [
       assigns[:class] || "sm:w-[min(560px,calc(100vw-48px))]",
       "max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:[&>div[aria-hidden=true]:not([tabindex])]:hidden"
@@ -229,6 +235,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   own heading (`MishkaAutomationWeb.FieldTypes.TemplateCards`), as do the Settings page's limits
   and jobs (`MishkaAutomationWeb.FieldTypes.LimitRows`, `MishkaAutomationWeb.FieldTypes.JobRows`),
   so the one above them is not drawn; the boxes of a `:multi_select` lie in a wrapping row of chips (`checkbox/1`).
+  The tall tools picker draws its field's errors at its own top
+  (`MishkaAutomationWeb.Templates.ToolsPick`), so the stock copy under it is hidden.
   A unit of an input (its `ui` `prefix` or `suffix`) is gervaz's addon joined to it in one white
   box with one border, the whole box red while the field is in error.
   """
@@ -236,7 +244,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
     assigns
     |> assign_new(:class, fn ->
       [
-        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden",
+        "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden [&:has([data-role=automation-tools-pick])>[data-invalid]~div]:hidden",
         "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0",
         "[&_[data-role=gervaz-input-units]]:bg-white [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]"
       ]
@@ -255,7 +263,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   card with a radio ring, its label and its note. The chosen card has the indigo border and a
   faint indigo ground, its ring a thick indigo one. The radios are the stock ones (`:name`,
   `:value`, `:options`, `:id`, `:label_id`, `:disabled`, `:class` for the grid), so the form reads
-  them as it reads the stock cards.
+  them as it reads the stock cards. An empty value chooses the card of the value `""`, such as a
+  key's "As its MCP says".
   """
   def choice_cards(assigns) do
     assigns =
@@ -288,7 +297,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
           id={"#{@id}-#{index}"}
           name={@name}
           value={option.value}
-          checked={option.value == @value}
+          checked={option.value == (@value || "")}
           disabled={@disabled or option[:disabled] == true}
           class="peer absolute inset-0 z-[1] m-0 size-full cursor-pointer appearance-none rounded-[13px] opacity-0 disabled:cursor-not-allowed"
         />
@@ -343,8 +352,27 @@ defmodule MishkaAutomationWeb.UIAdapter do
   @doc """
   A text box in the design's field: 42px high on white, a warmer border and 13px padding. A search
   box keeps the stock look.
+
+  A field whose `ui` `extra` says `saves: :on_leave` sends its value only when the person leaves
+  the box or presses Enter (`phx-debounce="blur"`, and Enter blurs it with `JS.dispatch/2`), so a
+  value typed on is never saved one prefix at a time.
   """
   def text_input(%{search: true} = assigns), do: super(assigns)
+
+  def text_input(%{extra: %{saves: :on_leave} = extra} = assigns) do
+    assigns =
+      assigns
+      |> assign(phx_debounce: "blur", extra: Map.delete(extra, :saves))
+      |> assign_new(:class, fn -> @field <> " h-[42px] px-[13px] font-medium" end)
+
+    assigns = assign(assigns, :input, super(assigns))
+
+    ~H"""
+    <div phx-keydown={JS.dispatch("blur", to: "#" <> @id)} phx-key="Enter" data-saves="on-leave">
+      {@input}
+    </div>
+    """
+  end
 
   def text_input(assigns) do
     assigns

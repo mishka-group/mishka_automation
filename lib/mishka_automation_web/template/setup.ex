@@ -21,7 +21,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
       check passed: "Connect" saves with `check: true`, so a refused or failed check keeps the form
       open with "The check failed: " and what the service said under the secret, and saves
       nothing (`MishkaAutomation.Resources.Changes.TestConnection`);
-    * a broadcast of the try's run or its step runs (`MishkaAutomation.Topics.run/1`).
+    * a broadcast of the try's run or its step runs (`MishkaAutomation.Topics.run/1`);
+    * a broadcast of the site's connections (`MishkaAutomation.Topics.connections/1`): the needs
+      are read again, so a connection made or deleted elsewhere shows at once.
 
   It asks the page to put a step in the address with `{:templates_step, key, step}`, to open or
   close its windows with `{:templates_window, :open | :close, id}` and to follow a run with
@@ -218,6 +220,16 @@ defmodule MishkaAutomationWeb.Template.Setup do
     send(self(), {:templates_window, :close, @connect})
     assign(socket, :connecting, nil)
   end
+
+  defp heard(%{assigns: %{entry: %{}}} = socket, %Phoenix.Socket.Broadcast{
+         payload: %Ash.Notifier.Notification{resource: Connection}
+       }),
+       do: assign(socket, :needs, needs(socket, socket.assigns.answers))
+
+  defp heard(socket, %Phoenix.Socket.Broadcast{
+         payload: %Ash.Notifier.Notification{resource: Connection}
+       }),
+       do: socket
 
   defp heard(%{assigns: %{run: %{id: id}}} = socket, %Phoenix.Socket.Broadcast{}),
     do: read_try(socket, id)

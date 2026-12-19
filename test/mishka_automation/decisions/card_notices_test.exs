@@ -87,6 +87,14 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
     |> Ash.update!()
   end
 
+  # The bell's tones of the notices about `card` of one type.
+  defp tones(ctx, card, type) do
+    Notification
+    |> Ash.Query.filter(type == ^type and metadata["wait_id"] == ^card.id)
+    |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    |> MapSet.new(& &1.severity)
+  end
+
   # Who the bell told about `card`, by the type of the notice.
   defp told(ctx, card, type) do
     Notification
@@ -97,7 +105,8 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
   defp ids(people), do: MapSet.new(people, & &1.id)
 
-  test "a new card and its reminder tell every person it names, and nobody else", ctx do
+  test "a new card and its reminder tell every person it names, and nobody else, in amber",
+       ctx do
     card = card!(ctx)
     asked = ids([ctx.named, ctx.publisher, ctx.admin, ctx.auditor])
 
@@ -113,6 +122,9 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
 
     remind!(ctx, card)
     assert told(ctx, card, "automation:card:reminder") == asked
+
+    for type <- ~w(automation:card:new automation:card:reminder),
+        do: assert(tones(ctx, card, type) == MapSet.new([:warn]))
 
     for nobody <- [ctx.outsider, ctx.stranger] do
       refute Notification
@@ -133,6 +145,7 @@ defmodule MishkaAutomation.Decisions.CardNoticesTest do
       )
 
     assert told(ctx, card, "automation:card:given") == ids([ctx.publisher])
+    assert tones(ctx, card, "automation:card:given") == MapSet.new([:warn])
   end
 
   test "a type the site turned off tells nobody; a person who turned it off is skipped", ctx do

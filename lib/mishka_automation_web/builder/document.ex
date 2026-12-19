@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
-  alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Workflow}
   alias MishkaAutomation.Resources.Changes.SaveDraft
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
@@ -523,8 +523,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  # A pipe opens with its kind (read from what it holds when it names none), drawn in its kind's
-  # tone, its words its name or else its kind's badge.
+  # A pipe opens with its kind (read from what it holds when it names none), drawn in the colour a
+  # person picked for it or else its kind's tone, its words its name or else its kind's badge.
   defp edge(pipe, id, places) do
     pipe = Value.string_keys(pipe)
     place = Map.get(places, pipe["from"], place(nil, nil))
@@ -538,7 +538,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       to: pipe["to"],
       on: pipe["on"],
       label: pipe_words(pipe, place |> labelled() |> Map.put(:target, target)),
-      tone: kind_tone(kind, pipe["tone"]),
+      tone: drawn_tone(kind, pipe["tone"]),
       max_visits: pipe["max_visits"],
       data: %{
         "kind" => kind,
@@ -593,6 +593,34 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  # The colour a pipe is drawn in: the one a person picked (`MishkaAutomation.PipeColour`), kept
+  # on a pipe forwards only, else its kind's tone.
+  defp drawn_tone(kind, stored) do
+    case colourable?(kind) and PipeColour.pickable?(stored) do
+      true -> stored
+      false -> kind_tone(kind, stored)
+    end
+  end
+
+  # A loop keeps its amber and a pipe that joins another line its kind's colour.
+  defp colourable?(kind) do
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, module} -> not (PipeKind.back?(module) or PipeKind.meets?(module))
+      :error -> false
+    end
+  end
+
+  # The tone a pipe of `kind` stores: the picked colour `tone` when it is not the kind's own, so
+  # a draft keeps only what a person chose.
+  defp stored_tone(kind, tone) do
+    tone = tone && to_string(tone)
+
+    case tone == kind_tone(kind, nil) do
+      true -> nil
+      false -> tone
+    end
+  end
+
   @doc """
   The words on a pipe's badge (`pipe` as the draft keeps it, its `kind` set): its name, a loop's
   name or "Go back" with its cap ("Redo, max 2"); a pipe with no name shows its kind's badge
@@ -600,6 +628,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec pipe_words(map(), map()) :: String.t() | nil
   def pipe_words(%{"max_visits" => cap} = pipe, _ctx) when is_integer(cap), do: pipe_label(pipe)
+
   def pipe_words(%{"label" => name}, _ctx) when is_binary(name) and name != "", do: name
 
   def pipe_words(pipe, ctx) do
@@ -628,11 +657,48 @@ defmodule MishkaAutomationWeb.Builder.Document do
       target: group_name(document, Helpers.field(edge, :to)),
       back?: back?(document, edge),
       meets?: meets?(document, edge),
+      paths: paths(document, edge),
       document: document,
       step_ids: Enum.map(document.nodes, &Helpers.field(&1, :id))
     })
     |> Map.merge(extra)
   end
+
+  @doc """
+  The paths beside the edge `edge` out of its group, on the same outcome (`MishkaAutomation.PipeKind`
+  ctx `:paths`): how many condition lines come before it and after it in the draft's order, the
+  order a run tries them in, and whether another of them is the group's Otherwise line (kind
+  `always`). Loops and lines that join another line are no paths.
+  """
+  @spec paths(map(), map()) :: %{
+          before: non_neg_integer(),
+          after: non_neg_integer(),
+          otherwise?: boolean()
+        }
+  def paths(_document, edge) when edge == %{}, do: %{before: 0, after: 0, otherwise?: false}
+
+  def paths(document, edge) do
+    id = Helpers.field(edge, :id)
+    {from, on} = {Helpers.field(edge, :from), Helpers.field(edge, :on)}
+
+    siblings =
+      Enum.filter(document.edges, fn other ->
+        Helpers.field(other, :from) == from and Helpers.field(other, :on) == on and
+          not loop?(other) and not meet?(other)
+      end)
+
+    {before, rest} = Enum.split_while(siblings, &(Helpers.field(&1, :id) != id))
+    later = Enum.drop(rest, 1)
+
+    %{
+      before: Enum.count(before, &condition?/1),
+      after: Enum.count(later, &condition?/1),
+      otherwise?: Enum.any?(before ++ later, &(path_kind(&1) == "always"))
+    }
+  end
+
+  defp condition?(edge), do: path_kind(edge) == "condition"
+  defp path_kind(edge), do: stored(Helpers.field(edge, :data))["kind"] || "always"
 
   # The name of the group a pipe that joins another line enters, kept on the edge so its badge can
   # show the whole words when it cuts them; `nil` for any other kind.
@@ -814,7 +880,230 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "keep_rounds" => fields[:keep_rounds]
         })
 
-      {:ops, edge_ops(id, next, kind, ctx), made_words(pipe["kind"], kind)}
+      tone = kept_tone(document, id, pipe["kind"], kind)
+      {:ops, edge_ops(id, next, tone, ctx), made_words(pipe["kind"], kind)}
+    end
+  end
+
+  @quick %{
+    "success" => gettext_noop("Success"),
+    "reject" => gettext_noop("Reject"),
+    "otherwise" => gettext_noop("Otherwise")
+  }
+
+  @doc """
+  The quick picks of the line menu's "What is this path?" field, `[{id, words, tone}]`: Success
+  (green), Reject (red) and Otherwise (grey), each one press that names the line, sets its kind
+  and its colour together (`name_path/4`).
+  """
+  @spec quick_picks() :: [{String.t(), String.t(), String.t()}]
+  def quick_picks do
+    [
+      {"success", Gettext.gettext(MishkaCmsCore.Gettext, @quick["success"]), "ok"},
+      {"reject", Gettext.gettext(MishkaCmsCore.Gettext, @quick["reject"]), "no"},
+      {"otherwise", Gettext.gettext(MishkaCmsCore.Gettext, @quick["otherwise"]), "plain"}
+    ]
+  end
+
+  @doc """
+  Names the pipe `id` of `document` with `words`, typed in the line menu's field or a quick pick
+  pressed there (`quick_picks/0`), as one undo step:
+
+    * "Success": the success path where the step before it has outcomes, else a condition line,
+      green;
+    * "Reject": the failure path where the step before it has outcomes, else the group's Otherwise
+      line while it has none, else a condition line, red;
+    * "Otherwise": the group's Otherwise line, grey, with no name of its own (refused when another
+      line out of the group already is);
+    * any other words: the line's name, its kind and colour kept.
+
+  Answers the ops and the History's words, `:none` when nothing changes, or the sentence that
+  says why not.
+  """
+  @spec name_path(map(), String.t(), String.t(), map()) ::
+          {:ops, [map()], String.t()} | :none | {:error, String.t()}
+  def name_path(document, id, words, extra \\ %{}) do
+    words = String.trim(words)
+
+    with {:ok, pipe} <- found_pipe(document, id),
+         :ok <- at_most(words, @pipe_name) do
+      keys = document |> pipe_kinds(id, extra) |> Enum.map(&Plugins.key/1)
+      picked(quick(words), document, id, {pipe, keys, words}, extra)
+    end
+  end
+
+  defp quick(words) do
+    said = String.downcase(words)
+
+    Enum.find_value(quick_picks(), fn {key, shown, _tone} ->
+      if said in [String.downcase(shown), String.downcase(Map.fetch!(@quick, key))], do: key
+    end)
+  end
+
+  defp picked("success", document, id, {_pipe, keys, words}, extra),
+    do: retoned(document, id, outcome_or("success", keys), %{"name" => words}, "ok", extra)
+
+  defp picked("reject", document, id, {pipe, keys, words}, extra) do
+    kind =
+      cond do
+        "failure" in keys ->
+          "failure"
+
+        pipe["kind"] == "always" or not paths(document, the_edge(document, id)).otherwise? ->
+          "always"
+
+        true ->
+          "condition"
+      end
+
+    retoned(document, id, kind, %{"name" => words}, "no", extra)
+  end
+
+  defp picked("otherwise", document, id, {pipe, _keys, _words}, extra) do
+    case pipe["kind"] != "always" and paths(document, the_edge(document, id)).otherwise? do
+      true ->
+        {:error,
+         gettext("{$group} already has an Otherwise line. Give this one a condition.",
+           group: group_name(document, pipe["from"])
+         )}
+
+      false ->
+        retoned(document, id, "always", %{"name" => ""}, "plain", extra)
+    end
+  end
+
+  defp picked(nil, document, id, {pipe, _keys, words}, extra) do
+    case pipe["label"] == words do
+      true -> :none
+      false -> convert(document, id, pipe["kind"], %{"name" => words}, extra) |> named()
+    end
+  end
+
+  defp outcome_or(kind, keys) do
+    case kind in keys do
+      true -> kind
+      false -> "condition"
+    end
+  end
+
+  # A pick sets the colour too, over the one the kind keeps.
+  defp retoned(document, id, kind, params, tone, extra) do
+    case convert(document, id, kind, params, extra) do
+      {:ops, [%{"item" => item} = edge | ops], _said} ->
+        {:ops, [%{edge | "item" => Map.put(item, "tone", tone)} | ops], gettext("Named the path")}
+
+      other ->
+        other
+    end
+  end
+
+  defp named({:ops, ops, _said}), do: {:ops, ops, gettext("Named the path")}
+  defp named(other), do: other
+
+  @doc """
+  Moves the condition line `id` of `document` one place earlier (`:earlier`) or later (`:later`)
+  in the order a run tries the condition lines out of its group, past the condition line beside
+  it on the same outcome: one `move_edge` op (`index` among the lines leaving the group), one
+  undo step; `:none` when it is first or last already, or the sentence that says why not.
+  """
+  @spec move_path(map(), String.t(), :earlier | :later) ::
+          {:ops, [map()], String.t()} | :none | {:error, String.t()}
+  def move_path(document, id, direction) do
+    with {:ok, pipe} <- found_pipe(document, id),
+         :ok <- condition_line(pipe) do
+      on = document |> the_edge(id) |> Helpers.field(:on)
+      out = Enum.filter(document.edges, &(Helpers.field(&1, :from) == pipe["from"]))
+
+      paths =
+        Enum.filter(out, &(Helpers.field(&1, :on) == on and condition?(&1) and not loop?(&1)))
+
+      at = Enum.find_index(paths, &(Helpers.field(&1, :id) == id))
+
+      case {direction, at} do
+        {:earlier, 0} -> :none
+        {:earlier, at} -> moved(out, id, Enum.at(paths, at - 1))
+        {:later, at} -> moved(out, id, Enum.at(paths, at + 1))
+      end
+    end
+  end
+
+  defp moved(_out, _id, nil), do: :none
+
+  defp moved(out, id, beside) do
+    index = Enum.find_index(out, &(Helpers.field(&1, :id) == Helpers.field(beside, :id)))
+
+    {:ops, [%{"kind" => "move_edge", "id" => id, "index" => index}],
+     gettext("Changed the order of the paths")}
+  end
+
+  defp condition_line(%{"kind" => "condition"}), do: :ok
+
+  defp condition_line(_pipe),
+    do: {:error, gettext("Only a condition line has a place in its group's order.")}
+
+  defp the_edge(document, id),
+    do: Enum.find(document.edges, %{}, &(Helpers.field(&1, :id) == id))
+
+  # A picked colour stays through a change of kind; a pipe in its kind's colour takes the new
+  # kind's, as does a loop or a pipe that joins another line.
+  defp kept_tone(document, id, was, kind) do
+    tone = document |> edge_tone(id) |> to_string()
+    key = Plugins.key(kind)
+
+    case colourable?(key) and tone != kind_tone(was, nil) and PipeColour.pickable?(tone) do
+      true -> tone
+      false -> kind.info().tone
+    end
+  end
+
+  defp edge_tone(document, id) do
+    Enum.find_value(document.edges, fn edge ->
+      if Helpers.field(edge, :id) == id, do: Helpers.field(edge, :tone)
+    end)
+  end
+
+  @doc """
+  Gives the pipe `id` of `document` the colour `tone`: a pickable colour of the palette
+  (`MishkaAutomation.PipeColour.palette/0`) or a `"#rrggbb"` value of its own. One `set_edge`, one
+  undo step, the History's "Changed the pipe's colour"; or the sentence that says why not (a loop
+  keeps its amber, a line that joins another line its kind's colour). The line menu's dots, its
+  custom colour and the Pipe tab's Colour field all save it.
+  """
+  @spec recolour(map(), String.t(), String.t() | nil, map()) ::
+          {:ops, [map()], String.t()} | :none | {:error, String.t()}
+  def recolour(document, id, tone, _extra \\ %{}) do
+    tone = tone && String.downcase(String.trim(tone))
+
+    with {:ok, pipe} <- found_pipe(document, id),
+         :ok <- colour_rule(pipe["kind"], tone) do
+      case to_string(edge_tone(document, id)) == tone do
+        true ->
+          :none
+
+        false ->
+          {:ops, [%{"kind" => "set_edge", "id" => id, "item" => %{"tone" => tone}}], recoloured()}
+      end
+    end
+  end
+
+  @doc "The History's words for a change of a pipe's colour (`recolour/4`)."
+  @spec recoloured() :: String.t()
+  def recoloured, do: gettext("Changed the pipe's colour")
+
+  defp colour_rule(kind, tone) do
+    cond do
+      not colourable?(kind) and back_kind?(kind) ->
+        {:error, gettext("A loop keeps its amber, so it never reads as a line forwards.")}
+
+      not colourable?(kind) ->
+        {:error, gettext("A line that joins another line keeps its own colour.")}
+
+      PipeColour.pickable?(tone) ->
+        :ok
+
+      true ->
+        {:error,
+         gettext("Choose a colour of the row, or a colour of its own written as #rrggbb.")}
     end
   end
 
@@ -871,14 +1160,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp pipe_name(_params, pipe), do: {:ok, pipe["label"]}
 
-  defp edge_ops(id, next, kind, ctx) do
+  defp edge_ops(id, next, tone, ctx) do
     [
       %{
         "kind" => "set_edge",
         "id" => id,
         "item" => %{
           "on" => next["on"],
-          "tone" => kind.info().tone,
+          "tone" => tone,
           "max_visits" => next["max_visits"],
           "label" => pipe_words(next, ctx)
         }
@@ -1158,7 +1447,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "on" => Helpers.field(edge, :on),
       "label" => data["name"],
       "kind" => data["kind"] || "always",
-      "tone" => edge |> Helpers.field(:tone) |> to_string(),
+      "tone" => stored_tone(data["kind"] || "always", Helpers.field(edge, :tone)),
       "max_visits" => Helpers.field(edge, :max_visits),
       "at_cap" => data["at_cap"],
       "keep_rounds" => data["keep_rounds"],
@@ -1215,12 +1504,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
 
   @doc """
-  The tones of the installed pipe kinds that are their own, with their colours
-  (`MishkaAutomation.PipeKind.edge_colours/0`), so the canvas draws an extension's kind of pipe
-  in its own colour beside the workflow's four tones.
+  The palette's colours (`MishkaAutomation.PipeColour.edge_colours/0`), then the tones of the
+  installed pipe kinds that are their own (`MishkaAutomation.PipeKind.edge_colours/0`), so the
+  canvas draws every colour a person may pick, and an extension's kind of pipe in its own colour,
+  beside the workflow's four tones.
   """
   @impl true
-  defdelegate edge_colours(), to: PipeKind
+  def edge_colours, do: PipeColour.edge_colours() ++ PipeKind.edge_colours()
 
   @doc """
   Whether the group `container` goes with its last step when that step is deleted (the builder's
@@ -1990,8 +2280,34 @@ defmodule MishkaAutomationWeb.Builder.Document do
         meet_edge(kind, from, to, document)
 
       _inside ->
-        pipe = %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}
+        pipe = path_edge(from, to, document)
         with :ok <- last_rule(pipe, nil, document), do: {:ok, pipe}
+    end
+  end
+
+  @free ~w(blue purple teal pink ok no)
+
+  # A line drawn out of a group is its Otherwise line, plain, while it has none; beside one it is
+  # a condition line in the first colour no line out of the group has yet.
+  defp path_edge(from, to, document) do
+    siblings = Enum.filter(document.edges, &(Helpers.field(&1, :from) == from and not loop?(&1)))
+
+    case Enum.any?(siblings, &(path_kind(&1) == "always" and is_nil(Helpers.field(&1, :on)))) do
+      false ->
+        %{"from" => from, "to" => to, "tone" => "plain", "data" => %{"kind" => "always"}}
+
+      true ->
+        used = Enum.map(siblings, &to_string(Helpers.field(&1, :tone)))
+        tone = Enum.find(@free, "blue", &(&1 not in used))
+        label = PipeKind.Condition.badge(%{}, %{})
+
+        %{
+          "from" => from,
+          "to" => to,
+          "tone" => tone,
+          "label" => label,
+          "data" => %{"kind" => "condition"}
+        }
     end
   end
 
@@ -2019,6 +2335,107 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec leads_to?(%{optional(String.t()) => [String.t()]}, String.t(), String.t()) :: boolean()
   def leads_to?(next, start, target), do: reaches?(next, [start], target, %{})
+
+  @doc """
+  The groups of `document` a run passes before the group `id`, along its pipes onwards (loops
+  left out), in the draft's order with those whose pipe enters `id` first: where a loop from `id`
+  may go back to.
+  """
+  @spec earlier_groups(map(), String.t()) :: [String.t()]
+  def earlier_groups(document, id) do
+    onwards = Enum.reject(document.edges, &loop?/1)
+    entering = for edge <- onwards, Helpers.field(edge, :to) == id, do: Helpers.field(edge, :from)
+
+    before =
+      onwards
+      |> Enum.map(&{Helpers.field(&1, :to), Helpers.field(&1, :from)})
+      |> Workflow.Definition.reach([id])
+      |> MapSet.delete(id)
+
+    document.containers
+    |> Enum.map(&Helpers.field(&1, :id))
+    |> Enum.filter(&MapSet.member?(before, &1))
+    |> Enum.sort_by(&(&1 not in entering))
+  end
+
+  @doc """
+  The groups a loop made on the line `id` ("Make it a loop" in its menu) may go back to, as `{id,
+  name}`: the line's source group first, then every other group a run passes before the line's
+  target (`earlier_groups/2`), each kept only when the editor's rules take a loop from the
+  target back to it (`check/3`, with the builder's `ctx`). None on a line no longer there.
+  """
+  @spec loop_choices(map(), String.t(), map()) :: [{String.t(), String.t()}]
+  def loop_choices(document, id, ctx) do
+    case pipe_of(document, id) do
+      %{"from" => from, "to" => to} when is_binary(from) and is_binary(to) ->
+        for back <- Enum.uniq([from | earlier_groups(document, to)]),
+            match?({:ok, _loop}, loop_op(document, to, back, ctx)),
+            do: {back, group_name(document, back) || back}
+
+      _gone ->
+        []
+    end
+  end
+
+  @doc """
+  "Make it a loop" on the line `id`: one new loop pipe from the line's target group back to
+  `back` (one of `loop_choices/3`; `nil` takes the first, the line's source group whenever a loop
+  may go back there), with the "+ Loop" form's defaults (`MishkaAutomation.Builder.Edits.loop_defaults/0`:
+  "Redo", at most 3 runs, no condition) and the same op the form makes
+  (`MishkaAutomation.Builder.Edits.made/2`), checked by the editor's rules (`check/3`): the ops
+  of one undo step, the History's words, the toast's sentence and the new pipe's `id` (given to
+  its op, so the toast's Edit settings opens that pipe), or the sentence that says why not.
+  """
+  @spec loop_back(map(), String.t(), String.t() | nil, map()) ::
+          {:ok, %{ops: [map()], label: String.t(), said: String.t(), id: String.t()}}
+          | {:error, String.t()}
+  def loop_back(document, id, back, ctx) do
+    with {:ok, %{"to" => to}} <- found_pipe(document, id),
+         {:ok, back} <- loop_target(loop_choices(document, id, ctx), back) do
+      loop_op(document, to, back, ctx)
+    end
+  end
+
+  defp loop_target([{first, _name} | _rest], nil), do: {:ok, first}
+
+  defp loop_target(choices, back) when is_binary(back) do
+    case List.keymember?(choices, back, 0) do
+      true -> {:ok, back}
+      false -> {:error, loop_refusal()}
+    end
+  end
+
+  defp loop_target(_none, _back), do: {:error, loop_refusal()}
+
+  defp loop_refusal,
+    do: gettext("The editor's rules take no loop back from this line's group to that one.")
+
+  defp loop_op(document, from, to, ctx) do
+    defaults = MishkaAutomation.Builder.Edits.loop_defaults()
+
+    id = Graph.Op.new_id("e")
+
+    %{op: op} =
+      MishkaAutomation.Builder.Edits.made(:add_loop, Map.merge(defaults, %{from: from, to: to}))
+
+    op = put_in(op, ["item", "id"], id)
+
+    with {:ok, built} <- Graph.Op.build(op),
+         :ok <- check(built, document, ctx) do
+      {:ok,
+       %{
+         ops: [op],
+         id: id,
+         label: gettext("Made it a loop"),
+         said:
+           gettext(
+             "The loop \"{$name}\" was added: at most {$runs} runs, no condition. Edit settings changes them.",
+             name: defaults.name,
+             runs: defaults.rounds
+           )
+       }}
+    end
+  end
 
   defp reaches?(_next, [], _target, _seen), do: false
   defp reaches?(_next, [target | _rest], target, _seen), do: true

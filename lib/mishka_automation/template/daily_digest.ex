@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
       "triggers" => [%{"type" => "schedule", "settings" => Questions.schedule(answers)}],
       "groups" => [
         %{"key" => "gather", "name" => gettext("Gather the records"), "x" => 0, "y" => 0},
-        %{"key" => "send", "name" => gettext("Send the digest"), "x" => 360, "y" => 0}
+        %{"key" => "send_digest", "name" => gettext("Send the digest"), "x" => 360, "y" => 0}
       ],
       "steps" => [
         %{
@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
         },
         %{
           "id" => "send",
-          "group" => "send",
+          "group" => "send_digest",
           "type" => "cms.send_email",
           "name" => gettext("Send the digest"),
           "settings" => %{
@@ -156,7 +156,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
           }
         }
       ],
-      "pipes" => [%{"from" => "gather", "to" => "send"}]
+      "pipes" => [%{"from" => "gather", "to" => "send_digest"}]
     }
   end
 end

@@ -11,13 +11,17 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   MCP really gets once every rule is read (`MishkaAutomation.Hub.Rules.verdict/4`, the same
   answer the door gives).
 
-  For the hub's manage area on a made MCP or a live key: **Add a rule** (`hub_row_rule_new`, the
-  page opens `MishkaAutomationWeb.Hub.RuleWindow` for the row) and **Take away** on a row of its
-  own (`hub_row_rule_ask_remove`, the page asks why and says the rule is removed for good: a
-  row's rules are still a list on the row, with no Archived tab and no Edit until they move to
-  `MishkaAutomation.HubRule`, TODO #193). A built-in MCP is read only: its rules come
-  with the site (`MishkaAutomation.Hub.Group`). Adding never loosens; taking away asks why, kept
-  on the row's announcement (a key's `scope_why`). After either, the page reads the table again.
+  For the hub's manage area on a made MCP or a live key, as on the hub page's own table: **Add a
+  rule** (`hub_row_rule_new`, the page opens `MishkaAutomationWeb.Hub.RuleWindow` for the row),
+  and on a rule of its own **Edit** (`hub_row_rule_edit`), **Take away** (`hub_row_rule_ask_remove`,
+  the page asks why; the rule waits under Archived), and under Archived **Restore**
+  (`hub_row_rule_restore`) and **Delete permanently** (`hub_row_rule_ask_permanent_destroy`). The
+  rules are rows of `MishkaAutomation.HubRule` (`MishkaAutomation.Hub.Rules.Row`), so each
+  change keeps a line of the activity log with why. A built-in MCP is read only: its rules come
+  with the site (`MishkaAutomation.Hub.Group`). After a change, the page reads the table again.
+
+  A page hands each press to `act/4` (the table's row actions) or to `remove/4` and
+  `permanent_destroy/3` (the answers of their questions), with the row's `target/1`.
 
   ## Test ids
 
@@ -29,12 +33,12 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Catalog, Group, Rules}
-  alias MishkaAutomation.Hub.Rules.Row
+  alias MishkaAutomation.Hub.Rules.{Kept, Row}
   alias MishkaAutomation.{HubClient, HubRowRule}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{McpWindow, RuleWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
-  alias MishkaGervaz.Toast
+  alias MishkaGervaz.{Errors, Toast}
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
@@ -47,7 +51,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
       row: "mcp",
       scope: "mcp:" <> (view.site_id || "") <> ":" <> view.key,
       editable?: not view.built_in? and McpWindow.manage?(assigns.context[:actor]),
-      gets: gets(view.site_id, view.tools, view.group)
+      gets: gets(view.site_id, assigns.context[:actor], view.group)
     )
     |> tab()
   end
@@ -80,12 +84,12 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   end
 
   # How many of the MCP's tools an agent on it gets, from the verdict with no key's own rules.
-  defp gets(nil, _tools, _group), do: nil
-  defp gets(_site_id, _tools, nil), do: nil
+  defp gets(nil, _actor, _group), do: nil
+  defp gets(_site_id, _actor, nil), do: nil
 
-  defp gets(site_id, _tools, %Group{} = group) do
+  defp gets(site_id, actor, %Group{} = group) do
     set = Rules.of(site_id)
-    tools = site_id |> Catalog.site_tools() |> Catalog.held(group)
+    tools = site_id |> Catalog.site_tools(actor) |> Catalog.held(group)
     Enum.count(tools, &Rules.open?(Rules.verdict(set, &1, nil, group)))
   end
 
@@ -137,7 +141,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
           id={table_id()}
           resource={HubRowRule}
           current_user={@context[:actor]}
-          filters={%{scope: @scope}}
+          fixed_filters={%{scope: @scope}}
         />
       </div>
     </section>
@@ -152,11 +156,13 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   @spec open(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
   def open(socket, nil), do: socket
 
-  def open(socket, target) do
+  def open(socket, target), do: opened(socket, target, nil)
+
+  defp opened(socket, target, rule) do
     case McpWindow.manage?(socket.assigns.current_user) do
       true ->
         socket
-        |> assign(:rule_target, target)
+        |> assign(rule_target: target, rule_edit: rule)
         |> update(:form_round, &(&1 + 1))
         |> Windows.open(RuleWindow.id())
 
@@ -165,19 +171,65 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
     end
   end
 
+  @doc """
+  Answers a press on a row of the Rules table (`{:row_action, event, %{"id" => id}}`) for the
+  page's row `target`: Edit opens the window on the rule, Take away and Delete permanently ask
+  first, Restore puts it back.
+  """
+  @spec act(Phoenix.LiveView.Socket.t(), String.t() | nil, String.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def act(socket, nil, _event, _id), do: socket
+  def act(socket, _target, "hub_row_rule_ask_remove", id), do: ask_remove(socket, id)
+
+  def act(socket, _target, "hub_row_rule_ask_permanent_destroy", id),
+    do: ask_permanent_destroy(socket, id)
+
+  def act(socket, target, "hub_row_rule_edit", id) do
+    case Kept.find(row(target), id, elem(row(target), 0)) do
+      {:ok, rule} ->
+        opened(socket, "rule:" <> id <> ":" <> target, rule)
+
+      :error ->
+        Toast.push(socket, :error, gettext("This rule cannot be changed here."))
+    end
+  end
+
+  def act(socket, target, "hub_row_rule_restore", id) do
+    case Row.restore(socket.assigns.current_user, row(target), id) do
+      :ok ->
+        socket
+        |> refreshed()
+        |> Toast.push(:ok, gettext("The rule is back. Agents read it on their next call."))
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("It could not be put back."))
+    end
+  end
+
+  def act(socket, _target, _event, _id), do: socket
+
+  defp row("mcp:" <> id), do: {:mcp, id}
+  defp row("key:" <> id), do: {:key, id}
+
   @doc "Closes the Rules window, after a save (with its toast) or a cancel."
   @spec closed(Phoenix.LiveView.Socket.t(), :saved | :cancelled) :: Phoenix.LiveView.Socket.t()
   def closed(socket, outcome) do
+    said =
+      case socket.assigns[:rule_edit] do
+        nil -> gettext("The rule was added. It holds from the next call.")
+        _rule -> gettext("The rule was changed. It holds from the next call.")
+      end
+
     new_socket =
       socket
       |> Windows.close(RuleWindow.id())
-      |> assign(:rule_target, nil)
+      |> assign(rule_target: nil, rule_edit: nil)
 
     case outcome do
       :saved ->
         new_socket
         |> refreshed()
-        |> Toast.push(:ok, gettext("The rule was added. It holds from the next call."))
+        |> Toast.push(:ok, said)
 
       :cancelled ->
         new_socket
@@ -191,10 +243,10 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
       title: gettext("Take this rule away?"),
       body:
         gettext(
-          "It is removed for good: the rules of one MCP or one key have no Archived list yet, so to bring it back, add it again. Agents on it get more freedom with what it covers, from their next call. Why is kept with the change."
+          "Agents on it get more freedom with what it covers, from their next call. It waits under Archived, where it can be restored. The activity log keeps who took it away and why."
         ),
       tone: :danger,
-      confirm_label: gettext("Remove it for good"),
+      confirm_label: gettext("Take it away"),
       reason: [
         label: gettext("Why"),
         placeholder: gettext("It may start runs again"),
@@ -205,32 +257,97 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
     Ask.ask(socket, confirm, nil, "hub_row_rule_remove", %{"id" => id})
   end
 
-  @doc "Takes the rule `id` away from the page's row `target`, with `reason`, and says how it went."
+  @doc """
+  Takes the rule `id` away from the page's row `target`, with `reason`, and says how it went. A
+  why the activity line refuses (over 500 characters) asks again with the typed text and the
+  sentence under it, as the Add window says it.
+  """
   @spec remove(Phoenix.LiveView.Socket.t(), String.t() | nil, String.t(), String.t() | nil) ::
           Phoenix.LiveView.Socket.t()
-  def remove(socket, target, id, reason) do
-    result =
-      case target do
-        "mcp:" <> row -> Row.remove(socket.assigns.current_user, {:mcp, row}, id, reason)
-        "key:" <> row -> Row.remove(socket.assigns.current_user, {:key, row}, id, reason)
-        nil -> {:error, :no_row}
-      end
+  def remove(socket, nil, _id, _reason), do: socket
 
-    case result do
-      {:ok, _row} ->
+  def remove(socket, target, id, reason) do
+    case Row.remove(socket.assigns.current_user, row(target), id, reason) do
+      :ok ->
         socket
         |> refreshed()
         |> Toast.push(
           :ok,
-          gettext("The rule was taken away. It no longer holds from the next call.")
+          gettext(
+            "The rule was taken away. Agents read it on their next call. It waits under Archived, where it can be restored."
+          )
         )
 
+      {:error, error} ->
+        case why_refused(error) do
+          nil ->
+            Toast.push(
+              socket,
+              :error,
+              gettext("It could not be taken away. Say why, then try again.")
+            )
+
+          message ->
+            socket
+            |> ask_remove(id)
+            |> update(:question, &%{&1 | typed: reason, error: message})
+        end
+    end
+  end
+
+  # A why the line refuses (too long), in the words the Add window uses under its field; nil for
+  # any other refusal.
+  defp why_refused(%Ash.Error.Invalid{errors: errors}) do
+    case Enum.find(errors, &(Map.get(&1, :field) == :reason)) do
+      nil ->
+        nil
+
+      %{vars: vars} = error ->
+        case vars[:max] do
+          max when is_integer(max) ->
+            "must be %{count} characters or fewer"
+            |> Errors.translate_error(count: max)
+            |> Errors.label_message(gettext("Why"))
+
+          nil ->
+            Errors.extract_error_message(error)
+        end
+    end
+  end
+
+  defp why_refused(_error), do: nil
+
+  @doc "Asks before the archived rule `id` is deleted for good; the answer comes back as `hub_row_rule_permanent_destroy`."
+  @spec ask_permanent_destroy(Phoenix.LiveView.Socket.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def ask_permanent_destroy(socket, id) do
+    confirm = [
+      title: gettext("Permanently delete this rule?"),
+      body:
+        gettext(
+          "This cannot be undone. It is archived, so no agent reads it now; the activity log keeps its lines."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Delete permanently")
+    ]
+
+    Ask.ask(socket, confirm, nil, "hub_row_rule_permanent_destroy", %{"id" => id})
+  end
+
+  @doc "Deletes the archived rule `id` of the page's row `target` for good, and says how it went."
+  @spec permanent_destroy(Phoenix.LiveView.Socket.t(), String.t() | nil, String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def permanent_destroy(socket, nil, _id), do: socket
+
+  def permanent_destroy(socket, target, id) do
+    case Row.permanent_destroy(socket.assigns.current_user, row(target), id) do
+      :ok ->
+        socket
+        |> refreshed()
+        |> Toast.push(:ok, gettext("The archived rule is deleted permanently."))
+
       {:error, _error} ->
-        Toast.push(
-          socket,
-          :error,
-          gettext("It could not be taken away. Say why, then try again.")
-        )
+        Toast.push(socket, :error, gettext("It could not be deleted permanently."))
     end
   end
 

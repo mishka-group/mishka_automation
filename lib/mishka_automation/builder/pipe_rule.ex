@@ -92,6 +92,13 @@ defmodule MishkaAutomation.Builder.PipeRule do
   end
 
   @doc """
+  The DOM id of the When line of the pipe `id`'s Pipe tab, for a menu press that opens the
+  Inspector with the focus there (`{:inspect, {:edge, id}, field}`).
+  """
+  @spec field_id(String.t()) :: String.t()
+  def field_id(id), do: "pipe-rule-#{id}-form_rule"
+
+  @doc """
   The words under the "When" line: how a condition is written, then what `trigger.start` holds
   for the starts the form's `defaults` name (`MishkaAutomation.Builder.ConditionSetup.starts_words/1`).
   """

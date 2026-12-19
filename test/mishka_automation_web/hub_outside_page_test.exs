@@ -117,6 +117,26 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     assert Ash.read!(HubServer, authorize?: false, tenant: ctx.site.id) == []
   end
 
+  test "a server's address shows in Unicode, and a look-alike stays in its xn-- form", ctx do
+    books =
+      add!(ctx, %{name: "Books", url: "https://xn--bcher-kva.localhost/mcp", prefix: "books"})
+
+    apple =
+      add!(ctx, %{name: "Apple", url: "https://xn--80ak6aa92e.localhost/mcp", prefix: "apple"})
+
+    {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, books.id)
+    assert render(page) =~ "https://bücher.localhost/mcp"
+    refute render(page) =~ "xn--bcher-kva"
+
+    {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, apple.id)
+    assert render(page) =~ "https://xn--80ak6aa92e.localhost/mcp"
+
+    {:ok, list, _html} = open_hub(ctx.site_admin_conn)
+    html = render_async(list)
+    assert html =~ "https://bücher.localhost/mcp"
+    assert html =~ "https://xn--80ak6aa92e.localhost/mcp"
+  end
+
   test "an outside server's row has its calls in the bar of their hour and its usual wait", ctx do
     add!(ctx)
     other = create_site!()

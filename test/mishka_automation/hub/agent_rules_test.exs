@@ -157,12 +157,12 @@ defmodule MishkaAutomation.Hub.AgentRulesTest do
         "approved" => true
       }
 
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                Call.run(caller(ctx), "hub_desk:ticket:escalate", forged)
 
       assert sentence =~ "approved, context"
 
-      assert {:refused, {:invalid, beside}} =
+      assert {:refused, {:invalid, beside, _table}} =
                Call.run(caller(ctx), "hub_desk:ticket:escalate", Map.put(forged, "input", %{}))
 
       assert beside =~ "approved, context was sent beside input"
@@ -177,6 +177,35 @@ defmodule MishkaAutomation.Hub.AgentRulesTest do
                Ash.get!(Ticket, ctx.ticket.id, tenant: ctx.site.id, authorize?: false)
     end
   end
+
+  test "every line a resource declares is marked for the catalogue, so mix gettext.extract finds it" do
+    lines =
+      for path <- Path.wildcard("lib/**/*.ex"),
+          {:agent_rules, _meta, [[do: block]]} <- path |> File.read!() |> blocks(),
+          {:rule, _rule, [_actions, _cap, options]} <- List.wrap(unblock(block)),
+          {:line, line} <- options,
+          do: {path, line}
+
+    assert length(lines) >= 7
+
+    for {path, line} <- lines,
+        do: assert(match?({:gettext_noop, _meta, [text]} when is_binary(text), line), path)
+  end
+
+  defp blocks(source) do
+    {_quoted, found} =
+      source
+      |> Code.string_to_quoted!()
+      |> Macro.prewalk([], fn
+        {:agent_rules, _meta, [[do: _block]]} = node, found -> {node, [node | found]}
+        node, found -> {node, found}
+      end)
+
+    found
+  end
+
+  defp unblock({:__block__, _meta, rules}), do: rules
+  defp unblock(rule), do: rule
 
   test "the verifier refuses a rule no policy of the resource covers" do
     source = """

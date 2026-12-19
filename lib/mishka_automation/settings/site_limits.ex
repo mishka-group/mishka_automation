@@ -103,6 +103,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       * `scale` - what one of `unit` is in the stored value (`3600` for hours kept as seconds)
       * `min`, `max` - the range a person may type, in `unit`
       * `default` - the value the engine ships with, in `unit`
+      * `clearable` - true when the box may be left empty: empty removes the site's own value, so
+        it reads every site's, or what the engine ships with, again; else empty is refused
       * `order` - where it sits, low first
     """
     use GuardedStruct
@@ -123,6 +125,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       field(:min, integer())
       field(:max, integer())
       field(:default, any())
+      field(:clearable, boolean(), default: false, derives: "validate(boolean)")
       field(:order, integer(), default: 100, derives: "validate(integer)")
     end
   end
@@ -540,6 +543,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   end
 
   defp checked(%Row{type: :boolean}, value), do: {:ok, value in [true, "true", "on"]}
+  defp checked(%Row{clearable: true}, value) when value in [nil, ""], do: {:ok, nil}
 
   defp checked(%Row{} = row, value) do
     with {:ok, number} <- whole(value),
@@ -579,7 +583,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   @doc """
   Saves `typed` (by row name) for `site_id` (nil: every site's) as `actor`, after `check/2`. Only
-  the rows whose value changed are written. Answers `{:ok, values}`, `{:error, refused}` with a
+  the rows whose value changed are written; a `clearable` row left empty loses the site's own
+  value, as `reset/3` removes it. Answers `{:ok, values}`, `{:error, refused}` with a
   sentence per refused row, or the settings' own error when the actor may not write them.
   """
   @spec save(map(), String.t() | nil, [Row.t()], map()) ::
@@ -587,9 +592,13 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   def save(actor, site_id, rows, typed) do
     case check(rows, typed) do
       {:ok, values} ->
-        written = changed(rows, values, values(rows, site_id))
-        outcome = write(actor, site_id, written)
-        announce(site_id, actor, written, outcome(outcome, :saved))
+        {cleared, written} =
+          rows
+          |> changed(values, values(rows, site_id))
+          |> Enum.split_with(&match?({_row, nil}, &1))
+
+        outcome = with :ok <- clear(actor, site_id, cleared), do: write(actor, site_id, written)
+        announce(site_id, actor, cleared ++ written, outcome(outcome, :saved))
         with :ok <- outcome, do: {:ok, values}
 
       {:error, refused} ->
@@ -663,6 +672,15 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     result
   end
 
+  defp clear(_actor, _site_id, []), do: :ok
+
+  defp clear(actor, site_id, cleared) do
+    with {:ok, _removed} <-
+           forget(actor, site_id, Enum.map(cleared, fn {row, nil} -> row.key end)),
+         do: :ok
+  end
+
+  defp stored(_row, nil), do: nil
   defp stored(%Row{type: :boolean}, value), do: value
   defp stored(%Row{scale: scale}, value), do: value * scale
 

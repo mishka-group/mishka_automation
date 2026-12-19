@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
       )
 
   @impl true
-  def handle_event("filter", %{"value" => value}, socket) when value in ~w(all on off),
+  def handle_event("filter", %{"option" => value}, socket) when value in ~w(all on off),
     do: {:noreply, assign(socket, :filter, value)}
 
   def handle_event("flip", %{"id" => id}, socket) do

@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCore.Settings
 
   @area "admin:dashboard:automation:project"
@@ -569,6 +570,52 @@ defmodule MishkaAutomationWeb.HubServerTest do
 
     own = put_req_header(build_conn_for_host(), "origin", "http://localhost:4030")
     assert mcp(ctx.key, "/mcp/dev", rpc("tools/list"), own).status == 200
+  end
+
+  describe "the Origin check reads the site's addresses as the core does" do
+    setup ctx do
+      site = ctx.site
+
+      SiteState.save(%{
+        id: site.id,
+        name: site.name,
+        host: site.host,
+        priority: site.priority,
+        active: site.active,
+        master: site.master,
+        frontend_domain: "app.example.com:3000",
+        allowed_origins: ["https://xn--bcher-kva.example/"]
+      })
+
+      :ok
+    end
+
+    defp status(ctx, origin) do
+      conn = put_req_header(build_conn_for_host(), "origin", origin)
+      mcp(ctx.key, "/mcp/dev", rpc("tools/list"), conn).status
+    end
+
+    test "a frontend domain written with no scheme allows its origin", ctx do
+      assert status(ctx, "https://app.example.com:3000") == 200
+      assert status(ctx, "https://other.example.com:3000") == 403
+    end
+
+    test "an international allowed origin is the ACE origin a browser sends, in any case", ctx do
+      assert status(ctx, "https://xn--bcher-kva.example") == 200
+      assert status(ctx, "https://XN--BCHER-KVA.EXAMPLE") == 200
+      assert status(ctx, "https://bücher.example") == 403
+    end
+
+    test "an origin that is more than a scheme, a host and a port is refused", ctx do
+      assert status(ctx, "https://app.example.com:3000") == 200
+
+      for origin <- [
+            "https://app.example.com:3000/path",
+            "https://user@app.example.com:3000",
+            "null"
+          ],
+          do: assert(status(ctx, origin) == 403, origin)
+    end
   end
 
   test "GET is 405, and the resource's metadata names the hub and the site as its server", ctx do

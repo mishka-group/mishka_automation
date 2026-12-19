@@ -131,7 +131,7 @@ defmodule MishkaAutomation.Template.CallAfterApproval do
       },
       "groups" => [
         %{"key" => "ask", "name" => gettext("Ask first"), "x" => 0, "y" => 0},
-        %{"key" => "call", "name" => gettext("Call the service"), "x" => 360, "y" => 0}
+        %{"key" => "call_service", "name" => gettext("Call the service"), "x" => 360, "y" => 0}
       ],
       "steps" => [
         %{
@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Template.CallAfterApproval do
         },
         %{
           "id" => "call",
-          "group" => "call",
+          "group" => "call_service",
           "type" => "http",
           "name" => gettext("Send the message"),
           "settings" => %{
@@ -157,10 +157,9 @@ defmodule MishkaAutomation.Template.CallAfterApproval do
       "pipes" => [
         %{
           "from" => "ask",
-          "to" => "call",
+          "to" => "call_service",
           "on" => "approved",
-          "label" => gettext("Approved"),
-          "tone" => "ok"
+          "label" => gettext("Approved")
         }
       ]
     }

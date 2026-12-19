@@ -76,8 +76,10 @@ for it. A step type with an effect (`effect: :undoable`, `:outside` or `:permane
 repeat of it does (`:ours`, `:keyed` or `:unsafe`), or it does not compile; see "When a step runs
 twice".
 
-Its contract is one line: its key, label and summary, its settings and the form the One step type
-page draws.
+Its contract is one line: its key, label and summary, its settings, the form the One step type
+page draws, and the family it names (`family:`), which some plugin must register on
+`"automation:step_families"`. A step type that names a family nobody registers fails here, and it
+shows on its plugin's page and once in the log as "needs a family".
 
 ```elixir
 defmodule MyExtension.PingContractTest do
@@ -317,12 +319,13 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:trigger_types"` | `%{modules: [...]}` | `MishkaAutomation.TriggerType` modules | `plugin_points_test.exs` |
 | `"automation:templates"` | `%{modules: [...], entries:, context:}` | `MishkaAutomation.Template` modules and entries | `templates_test.exs` |
 | `"automation:pipe_kinds"` | `%{modules: [...]}` | `MishkaAutomation.PipeKind` modules | `pipe_kinds_test.exs` |
+| `"automation:pipe_colours"` | `%{modules: [...]}` | `MishkaAutomation.PipeColour` modules, the palette of a line's colour | `pipe_colour_test.exs` |
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
 | `"automation:alert:deliver"` | `%{alert:, target:, message:, delivered: false, targets: []}` | to list: `targets` with its `%{key:, label:}` (when `alert` is nil); to deliver: `delivered: true` for its own `target` | `alert_deliver_test.exs` |
-| `"automation:channels"` | `%{channel: nil, channels: []}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels | `settings_channels_test.exs` |
+| `"automation:channels"` | `%{channel: nil, channels: [], site_id:}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels; with a `site_id`, the site's own channels are added too (`custom: true`) | `settings_channels_test.exs`, `channel/channel_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
@@ -372,6 +375,16 @@ assert %{section: "my_extension.waits"} =
 plug_in(:step_families, MyExtension.Test.DropMessages)
 assert %{section: "actions"} =
          Enum.find(MishkaAutomationWeb.Builder.Library.steps(%{}), &(&1.type == "cms.notify"))
+
+# A step type names its own family with `family: "my_extension.seo"`. The named family wins over
+# member?/1; a step type no family claims shows under "Other steps", in the Library and the
+# builder. The family's own contract checks it holds the step types it is for:
+defmodule MyExtension.SeoFamilyTest do
+  use MishkaAutomation.Test.PluginCase,
+    kind: :step_families,
+    module: MyExtension.StepFamily.Seo,
+    steps: [MyExtension.StepType.Outline]
+end
 
 # A risk class: it names the tools it claims.
 plug_in(:risk_classes, MyExtension.Test.RiskClasses)
@@ -454,6 +467,16 @@ assert [%{key: "my_chat.room", plugin: "my_chat"}] = MishkaAutomation.Settings.C
 
 `settings_channels_test.exs` is the whole test.
 
+**What a site admin does without a plugin.** A channel that is a plain web API needs no code: on
+Settings, Chat channels, "Add a channel" saves a connection of the site, a path under its address
+and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}` (`MishkaAutomation.Channel`), and the
+Send a message step (`cms.send_message`, Messages) sends through it with the HTTP step's guards.
+`Channels.all(site_id)` lists those with the plugins' platforms (`custom: true`, key
+`custom.<slug>`, so a plugin's key never meets one). What needs a plugin: a kept connection (a
+gateway or a websocket), the platform's own sign-in (an OAuth app), signatures beyond a shared
+secret, rooms, teams, linking a chat account to a person, rich cards, files and buttons, and its
+own step types.
+
 An event the extension fires (`MishkaInstaller.Event.Hook.call("shop:order:paid", ...)`) starts
 workflows with no listener: Automation taps it while an active trigger names it
 (`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
@@ -534,6 +557,18 @@ token, `status:` makes every request fail, `answer` returning `:hang` never answ
 changes any of them while the test runs. Each request it reads is sent to the test, so it waits on
 what the server got. `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
 One server. The hub's own tests use it: `test/mishka_automation/hub/servers_test.exs`.
+
+`oauth: true` also makes the port the server's authorization server, so a person's OAuth sign-in
+(`MishkaAutomation.Hub.Servers.OAuthSignIn`) runs end to end: its metadata, the client's own
+registration, an `/authorize` that approves at once and a `/token` that checks the PKCE verifier.
+`OutsideServer.approve!/1` opens the address `OAuthSignIn.start/3` gave, as the person's browser
+would, and answers what goes back to `OAuthSignIn.finish/2`:
+
+```elixir
+outside = OutsideServer.start!(oauth: true, tools: [OutsideServer.tool("list_orders", read: true)])
+{:ok, url} = OAuthSignIn.start(server, person, "http://localhost/back")
+{:ok, _server} = url |> OutsideServer.approve!() |> OAuthSignIn.finish(person)
+```
 
 ## Rules the kit keeps
 

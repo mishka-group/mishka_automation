@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   import MishkaCmsCore.Localized, only: [plain: 3]
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
-  alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
@@ -245,10 +245,9 @@ defmodule MishkaAutomation.Workflow.Draft do
           "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet`, or an extension's. The kind writes its `on`, `condition` or `script`, `max_visits`, `at_cap` and `tone`."
 
       field :tone, String.t(),
-        default: "plain",
-        derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)",
+        derives: "sanitize(trim, downcase) validate(optional=[string, max_len=40])",
         doc:
-          "How it is drawn, as its kind says (`MishkaAutomation.PipeKind` `tone`): `plain`, `ok`, `no`, `loop`, or the kind's own tone."
+          "The colour a person picked for it (`MishkaAutomation.PipeColour`): a palette tone such as `blue`, or a colour of its own as `#rrggbb`; left out, it is drawn in its kind's tone (`MishkaAutomation.PipeKind` `tone`). Its meaning is always its kind's, never its colour."
 
       field :max_visits, integer(),
         derives: "validate(optional=[integer])",
@@ -887,9 +886,12 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp top_key(%{"key" => key, "parent" => nil}), do: key
   defp top_key(_group), do: nil
 
-  defp pipe_errors(pipe, n, by_key, filled) do
+  defp pipe_errors(pipe, n, by_key, {_filled, _starts, pipes} = filled) do
     [
       kind_error(pipe, n),
+      tone_error(pipe, n),
+      otherwise_error(pipe, n, pipes, by_key),
+      paths_error(pipe, n, pipes, Defaults.max_paths()),
       loop_error(pipe, n, Defaults.loop_ceiling()),
       child_error(pipe, n, by_key) || joins_error(pipe, n, by_key, filled)
     ]
@@ -936,6 +938,91 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp fields_error(_kind, _module, _pipe, _n), do: nil
 
   defp pipe_kind_error(message, n), do: error(:pipes, message, pipe: n, rule: "pipe_kind")
+
+  # A pipe's colour is its kind's, a colour of the palette (`MishkaAutomation.PipeColour`) or one
+  # of its own (`#rrggbb`); a pipe forwards never takes the loop's amber, which the canvas routes
+  # as a loop.
+  defp tone_error(%{max_visits: cap}, _n) when is_integer(cap), do: nil
+  defp tone_error(%{script: script}, _n) when is_binary(script), do: nil
+
+  defp tone_error(%{tone: tone, kind: kind}, n) do
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, module} ->
+        own = module.info().tone
+
+        cond do
+          tone in [nil, "", own] ->
+            nil
+
+          tone == "loop" ->
+            pipe_kind_error(gettext("Amber is the loop's colour. Give this line another one."), n)
+
+          PipeColour.pickable?(tone) ->
+            nil
+
+          true ->
+            pipe_kind_error(
+              gettext(
+                "This pipe's colour \"{$tone}\" is not one of the row, nor a #rrggbb colour.",
+                tone: tone
+              ),
+              n
+            )
+        end
+
+      :error ->
+        nil
+    end
+  end
+
+  # A group has one Otherwise line (kind `always`, no condition) on each outcome: a run takes it
+  # when no condition line beside it holds, so a second could never be told apart.
+  defp otherwise_error(pipe, n, pipes, by_key) do
+    earlier = Enum.take(pipes, n - 1)
+
+    case otherwise?(pipe) and Enum.any?(earlier, &(path?(&1, pipe) and otherwise?(&1))) do
+      true ->
+        message =
+          gettext("{$group} already has an Otherwise line. Give this one a condition.",
+            group: group_name(by_key[pipe.from], pipe.from)
+          )
+
+        error(:pipes, message, pipe: n, rule: "paths")
+
+      false ->
+        nil
+    end
+  end
+
+  # At most `groups.max_paths` condition lines out of a group on one outcome, when a developer set
+  # a limit (`MishkaAutomation.Settings.Defaults.max_paths/0`); none by default.
+  defp paths_error(_pipe, _n, _pipes, nil), do: nil
+
+  defp paths_error(pipe, n, pipes, max) do
+    count = pipes |> Enum.take(n) |> Enum.count(&(path?(&1, pipe) and condition_path?(&1)))
+
+    if condition_path?(pipe) and count > max,
+      do:
+        error(
+          :pipes,
+          gettext("A group has at most {$max} condition lines on one result.", max: max),
+          pipe: n,
+          rule: "paths"
+        )
+  end
+
+  # A pipe that names no kind but holds a condition is a condition line, as the builder reads it.
+  defp otherwise?(pipe), do: pipe.kind in [nil, "always"] and not conditional?(pipe)
+
+  defp condition_path?(pipe),
+    do: pipe.kind == "condition" or (pipe.kind in [nil, "always"] and conditional?(pipe))
+
+  # Two lines are paths of one group when they leave it on one outcome and neither goes back
+  # round: a loop is not a path, whatever its kind says.
+  defp path?(other, pipe),
+    do: other.from == pipe.from and other.on == pipe.on and not loop?(other) and not loop?(pipe)
+
+  defp loop?(pipe), do: is_integer(pipe.max_visits) or is_binary(pipe.script)
 
   defp child_error(pipe, n, by_key) do
     if child?(by_key[pipe.from]) or child?(by_key[pipe.to]) do

@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Dev.Generator do
 
   alias MishkaAutomation.{
     BlockRule,
+    Channel,
     Connection,
     ConnectionCall,
     HubClient,
@@ -418,6 +419,28 @@ defmodule MishkaAutomation.Dev.Generator do
   ## Connections and rules
 
   @doc """
+  A chat channel a site made (`MishkaAutomation.Channel`, `:create`): sent with POST to
+  `/messages` with a body that carries the text, through the connection named in `connection`,
+  which must be one of the site's that is sent.
+  """
+  @spec channel(keyword()) :: Ash.Generator.stream_data()
+  def channel(opts \\ []) do
+    changeset_generator(
+      Channel,
+      twin(Channel, :create, opts),
+      options(opts,
+        name: sequence(:automation_channel_name, &"Channel #{&1}"),
+        connection: nil,
+        method: :post,
+        path: "/messages",
+        body: ~s({"text": "{{text}}"}),
+        note: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
   A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another
   `kind` is named, which needs no address, a secret that never ends, no check on save, and
   everyone on the site may use it unless `who` says otherwise; runs that start by themselves may
@@ -560,7 +583,7 @@ defmodule MishkaAutomation.Dev.Generator do
         user_id: nil,
         ends_in_days: 90,
         read_only: true,
-        rules: [],
+        list_mode: nil,
         site_id: nil
       )
     )
@@ -569,7 +592,8 @@ defmodule MishkaAutomation.Dev.Generator do
   @doc """
   An MCP made on the hub page (`MishkaAutomation.HubMcp`, `:add`; a master's `:master_add` names
   the site): read only, for the site's staff, holding the tools named in `tools`
-  (`["automation:workflow:read"]` unless given, a name that need not be a tool on the site):
+  (`["automation:workflow:read"]` unless given, a name that need not be a tool on the site),
+  sending them on Auto:
 
       generate(hub_mcp(key: "shop", tools: ["blog:blog_post:read"], actor: admin, tenant: site.id))
   """
@@ -585,9 +609,16 @@ defmodule MishkaAutomation.Dev.Generator do
         tools: ["automation:workflow:read"],
         reads_only: true,
         access: :staff,
-        rules: [],
         calls_a_minute: nil,
         calls_a_minute_each: nil,
+        list_mode: :auto,
+        apps: [],
+        tool_groups: [],
+        servers: [],
+        excludes: [],
+        master_tools: false,
+        people: [],
+        why: nil,
         site_id: nil
       )
     )

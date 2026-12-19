@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.{Actions, Operation}
 
+  require Ash.Query
+
   @moduletag :capture_log
   @area "admin:dashboard:automation:project"
   @create "hub_ledger:entry:create"
@@ -221,7 +223,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert stored(ctx.mine.id).status == "archived"
     end
 
-    test "a master names another site by its id or its host", ctx do
+    test "a master names another site by its id or its host, and the call is logged there", ctx do
       hub = hub(ctx.master, ctx.site)
 
       %{"id" => id} =
@@ -230,6 +232,15 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
         |> assert_allowed()
 
       assert stored(id).site_id == ctx.other.id
+
+      logged = fn site ->
+        HubCall
+        |> Ash.Query.filter(tool == ^@create)
+        |> Ash.read!(tenant: site.id, authorize?: false)
+        |> length()
+      end
+
+      assert {logged.(ctx.other), logged.(ctx.site)} == {1, 0}
 
       for site <- [ctx.other.id, ctx.other.host] do
         read = hub |> call_tool(@read, on_site(%{}, site)) |> assert_allowed() |> record_ids()
@@ -242,7 +253,8 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
          ctx do
       hub = hub(ctx.master, ctx.site)
 
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
+               moved =
                call_tool(
                  hub,
                  @update,
@@ -250,6 +262,10 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
                )
 
       assert sentence =~ ~s(No record with this "id" is on the site that "site" names.)
+
+      assert %{"class" => "invalid", "errors" => [%{"code" => "not_found", "fields" => ["id"]}]} =
+               Error.of(moved)
+
       assert stored(ctx.theirs.id).title == "Theirs"
 
       hub
@@ -342,7 +358,9 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
             "nowhere.example.com",
             String.upcase(ctx.other.id)
           ] do
-        assert {:refused, {:invalid, sentence}} = call_tool(hub, @read, on_site(%{}, site))
+        assert {:refused, {:invalid, sentence, _table}} =
+                 call_tool(hub, @read, on_site(%{}, site))
+
         assert sentence =~ "site"
       end
     end
@@ -574,7 +592,9 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert length(records) == most
 
       for limit <- [0, most + 1, 100] do
-        assert {:refused, {:invalid, sentence}} = call_tool(hub, @read, %{"limit" => limit})
+        assert {:refused, {:invalid, sentence, _table}} =
+                 call_tool(hub, @read, %{"limit" => limit})
+
         assert sentence == "limit must be a whole number from 1 to #{most}."
       end
     end

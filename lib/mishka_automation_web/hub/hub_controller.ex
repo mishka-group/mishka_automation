@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   |---|---|
   | the protocol's | a live key or token of this site and group (`MishkaAutomation.Hub.Protocol`) |
   | `401` | none or a bad one, with `WWW-Authenticate: Bearer resource_metadata="…", scope="mcp:<group>"` |
-  | `403` | an `Origin` that is not one of the site's own addresses |
+  | `403` | an `Origin` that is not one of the site's own addresses: a bare origin whose host is the site's `host`, its `frontend_domain` (with or without a scheme) or one of its `allowed_origins`, as `MishkaCmsCore.Runtime.OriginValidator.site_origins/1` reads them, an international name in its ACE form |
   | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
   | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong; a body that is not JSON is the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`) |
@@ -48,11 +48,15 @@ defmodule MishkaAutomationWeb.Hub.HubController do
     1. the site from the host, with the hub on: else `404`;
     2. a request with no `Authorization` is counted by its address first, before anything is
        read (`MishkaAutomation.Hub.OpenLimits.address_room/1`): else `429`;
-    3. the MCP by its key (the site's open index, no query), live, and the site still on the
-       master's list: else `404`, never `403`, so a stranger learns nothing;
+    3. the MCP by its key (the site's open index, no query) and live: else `404`;
     4. `Origin`: none, or one of the site's own addresses: else `403`;
-    5. the MCP's five counters (`MishkaAutomation.Hub.OpenLimits.room/4`): else `429`;
-    6. `MishkaAutomation.Hub.Protocol.Open`: the body, the method and the tools.
+    5. a request with an `Authorization` is counted by its address now, so every request to an
+       open MCP is counted before it can be refused, and the site is not one a master closed
+       (`MishkaAutomation.Hub.Open.closed?/1`, ADR 0032): else `404`, never `403`, so a stranger
+       learns nothing;
+    6. the MCP's other four counters (`MishkaAutomation.Hub.OpenLimits.room/4`): else `429`;
+    7. `MishkaAutomation.Hub.Protocol.Open`: the body, the method and the tools; a call it
+       refuses counts two against the address (`MishkaAutomation.Hub.OpenLimits.refused/2`).
 
   No answer is ever `401`, and no answer carries `access-control-allow-origin`; the OAuth metadata
   of an open address is `404`.
@@ -76,6 +80,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.Hub.{Protocol, Strict}
   alias MishkaAutomationWeb.Hub.BodyParser
+  alias MishkaCmsCore.Runtime.OriginValidator
 
   @closed [:mishka_cms, :automation_hub, :open, :closed]
 
@@ -124,7 +129,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
          true <- Message.fits?(conn, Message.biggest()) || :too_big,
          :ok <- Message.check(conn.body_params, version(conn)),
          :ok <- ClientApp.note(caller, conn.body_params) do
-      Protocol.for(group).handle(conn, caller, group)
+      Protocol.for(caller.tool_group).handle(conn, caller, caller.tool_group)
     else
       :too_big ->
         Strict.warn("MCP message", "too big", %{site_id: caller.site_id, group: group.key})
@@ -154,8 +159,9 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   # An open MCP: nobody, whatever the request carries (see "An open MCP" in the moduledoc).
   defp open(conn, site_id, group, counted?) do
-    with true <- (Auth.open?(site_id) and Open.site?(site_id)) || :closed,
-         :ok <- OpenLimits.room(conn, group, site_id, counted?) do
+    with :ok <- if(counted?, do: :ok, else: OpenLimits.address_room(conn)),
+         true <- (Auth.open?(site_id) and not Open.closed?(site_id)) || :closed,
+         :ok <- OpenLimits.room(conn, group, site_id, true) do
       Protocol.Open.handle(conn, Open.caller(site_id, group), group)
     else
       :closed ->
@@ -210,10 +216,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   end
 
   defp own?(%{} = site, origin) do
-    host = URI.parse(origin).host
-    extra = Enum.map(Map.get(site, :allowed_origins) || [], &URI.parse(&1).host)
+    case OriginValidator.request_origin(origin) do
+      {:ok, {_scheme, host, _port}} ->
+        site |> OriginValidator.site_origins() |> Enum.any?(&match?({_, ^host, _}, &1))
 
-    is_binary(host) and host in [site.host, Map.get(site, :frontend_domain) | extra]
+      :error ->
+        false
+    end
   end
 
   defp own?(_no_site, _origin), do: false

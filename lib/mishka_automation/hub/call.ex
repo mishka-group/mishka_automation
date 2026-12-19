@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Hub.Call do
       #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
       #=> {:refused, :not_found}                               not a tool this caller may use
       #=> {:refused, {:person, "Only a person …"}}              a rule keeps it for a person
-      #=> {:refused, {:invalid, "status was sent beside …"}}    it sent what the tool does not take
+      #=> {:refused, {:invalid, "status was sent beside …", table}}  it sent what the tool does not take
       #=> {:refused, :site}                                    a site user named a site
       #=> {:failed, "name: is required"}                       the action answered an error
 
@@ -34,12 +34,13 @@ defmodule MishkaAutomation.Hub.Call do
        convenience, never the wall: the action's own policies still decide, and an action that
        declares its rule (`MishkaAutomation.Hub.AgentRules`) forbids it again there.
     3. **The site.** A call acts on the address's site, unless a master sends the option `site`
-       (ADR 0027): a site's lower-case id or its host, which must name a site of this CMS (the
-       core's site state, no query), else `{:refused, {:invalid, sentence}}`. The tool is then
-       judged on that site too and the stricter verdict holds, and the row is written on the
-       address's site. A master twin's update or removal by `id` that names a site reads the
+       (ADR 0027): a site's lower-case id or its host (written in Unicode or ACE, read as its ACE form), which
+       must name a site of this CMS (the core's site state, no query), else `{:refused, {:invalid, sentence, table}}` (`not_found` on `site`). The tool is then
+       judged on that site too and the stricter verdict holds. A call that runs is logged on
+       that site, where it acted, so its numbers and call log show it; one that asks first keeps
+       its row and its card on the address's site, where the agent looks again. A master twin's update or removal by `id` that names a site reads the
        record first (one read, only for such a call) and is refused with a sentence when the
-       record is of another site (#201); an id that is no id at all is left to the action, which
+       record is of another site (`not_found` on `id`, #201); an id that is no id at all is left to the action, which
        answers it as it answers a site user (`invalid_input` on `id`). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
        the log and a `refused` row (reason `site`), and runs nothing. A master runs the tool's
        `master_action` twin (`MishkaAutomation.Hub.Tool.for_caller/2`) with no tenant; a tool
@@ -98,7 +99,9 @@ defmodule MishkaAutomation.Hub.Call do
        the shape `describe_tool` shows, a key beside a proper `"input"` that is no option is
        refused with "… was sent beside input", and an option of the wrong type or out of range
        (`limit`, `offset`, `filter`…, `MishkaAutomation.Hub.Tool.Options`) with what it takes:
-       each is `{:refused, {:invalid, sentence}}`, runs nothing, is logged once as a warning and
+       each is `{:refused, {:invalid, sentence, table}}`, the table naming the code and the key
+       (`MishkaAutomation.Hub.Error.invalid/3`: `unknown_key`, `unknown_field`, `out_of_range`,
+       `too_long`…), runs nothing, is logged once as a warning and
        leaves a `refused` row (reason `invalid`) that keeps the sentence and what it did wrong in
        a word, an unknown key, a wrong value or one too long (`MishkaAutomation.Hub.Strict.kind/2`,
        `MishkaAutomation.HubCall.said/2`; `refused_input/4` writes the same row for a fixed tool's
@@ -197,6 +200,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Prechecks, Redactor}
+  alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.{RateLimitState, SiteState}
   alias MishkaCmsCore.Settings
   alias MishkaInstaller.Event.Hook
@@ -218,7 +222,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :expired
           | :call_not_found
           | {:check, String.t()}
-          | {:invalid, String.t()}
+          | {:invalid, String.t(), Error.t()}
           | :site
           | {:slow_down, pos_integer()}
   @type answer ::
@@ -282,7 +286,7 @@ defmodule MishkaAutomation.Hub.Call do
           )
           |> ruled_by(verdict)
         else
-          {:refused, {:invalid, _kind, sentence}} -> {:invalid, sentence}
+          {:refused, {:invalid, _kind, table}} -> {:invalid, Error.sentence_of(table)}
           {:refused, reason, _verdict} -> {:refused, reason}
           refused -> refused
         end
@@ -326,7 +330,9 @@ defmodule MishkaAutomation.Hub.Call do
       {:refused, {:slow_down, _ms}} = refused ->
         refused
 
-      {:refused, {:invalid, kind, sentence}} ->
+      {:refused, {:invalid, kind, table}} ->
+        sentence = Error.sentence_of(table)
+
         log(caller, name, :refused, %{
           reason: "invalid",
           said: sentence,
@@ -334,7 +340,7 @@ defmodule MishkaAutomation.Hub.Call do
           started: started
         })
 
-        {:refused, {:invalid, sentence}}
+        {:refused, {:invalid, sentence, table}}
 
       {:refused, reason, verdict} ->
         log(caller, name, :refused, %{
@@ -634,9 +640,18 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp ran(caller, tool, args, site_id, started, approved?) do
     {outcome, answer, kept} = executed(caller, tool, args, site_id, approved?)
-    log(caller, tool.name, outcome, %{args: args, answer: kept, started: started})
+
+    caller
+    |> logged_on(site_id)
+    |> log(tool.name, outcome, %{args: args, answer: kept, started: started})
+
     answer
   end
+
+  # The site a call that ran is logged on: the one it acted on. An outside server's tool has no
+  # site of its own, so its row stays on the address's.
+  defp logged_on(caller, site_id) when is_binary(site_id), do: %{caller | site_id: site_id}
+  defp logged_on(caller, _site_id), do: caller
 
   # The site a call acts on (ADR 0027): the caller's own, or the one a master names with `site`,
   # by its id or its host, read from the sites in memory (no query). A site user who sends it is
@@ -676,8 +691,11 @@ defmodule MishkaAutomation.Hub.Call do
              actor: caller.user,
              context: %{shared: shared(caller, false)}
            ) do
-        {:ok, %{^attribute => ^site_id}} -> :ok
-        _elsewhere -> {:refused, {:invalid, :value, not_there()}}
+        {:ok, %{^attribute => ^site_id}} ->
+          :ok
+
+        _elsewhere ->
+          {:refused, {:invalid, :value, Error.invalid("not_found", not_there(), ["id"])}}
       end
     else
       _not_by_id -> :ok
@@ -747,13 +765,18 @@ defmodule MishkaAutomation.Hub.Call do
   defp site_of(site) do
     found =
       case Ecto.UUID.cast(site) do
-        {:ok, ^site} -> if SiteState.exists?(site), do: {:ok, site}
-        _host -> with {:ok, %{id: id}} <- SiteState.get_by_host(site), do: {:ok, id}
+        {:ok, ^site} ->
+          if SiteState.exists?(site), do: {:ok, site}
+
+        _host ->
+          with {:ok, ace} <- Idna.host(site),
+               {:ok, %{id: id}} <- SiteState.get_by_host(ace),
+               do: {:ok, id}
       end
 
     case found do
       {:ok, site_id} -> {:ok, site_id}
-      _unknown -> {:refused, {:invalid, :value, no_site()}}
+      _unknown -> {:refused, {:invalid, :value, Error.invalid("not_found", no_site(), ["site"])}}
     end
   end
 
@@ -892,8 +915,12 @@ defmodule MishkaAutomation.Hub.Call do
   defp arranged(caller, tool, args),
     do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil) |> warned(caller, tool)
 
-  defp warned({:refused, {:invalid, _kind, sentence}} = refused, caller, tool) do
-    Strict.warn(tool.name, sentence, %{site_id: caller.site_id, group: caller.group})
+  defp warned({:refused, {:invalid, _kind, table}} = refused, caller, tool) do
+    Strict.warn(tool.name, Error.sentence_of(table), %{
+      site_id: caller.site_id,
+      group: caller.group
+    })
+
     refused
   end
 
@@ -905,18 +932,27 @@ defmodule MishkaAutomation.Hub.Call do
         {:ok, arranged}
 
       {:beside, keys} ->
-        {:refused, {:invalid, :unknown, DoorInput.beside(keys)}}
+        {:refused,
+         {:invalid, :unknown, Error.invalid("unknown_key", DoorInput.beside(keys), named(keys))}}
 
-      {:invalid, kind, sentence} ->
-        {:refused, {:invalid, kind, sentence}}
+      {:invalid, kind, table} ->
+        {:refused, {:invalid, kind, table}}
 
       {:unknown, unknown, sent} ->
         schema = schema || Tool.schema(tool)
         own = schema |> get_in(["properties", "input"]) |> required_first()
         options = schema["properties"] |> Map.delete("input") |> keys() |> Enum.sort()
-        {:refused, {:invalid, :unknown, unknown(tool.name, unknown, sent, own, options)}}
+        sentence = unknown(tool.name, unknown, sent, own, options)
+        fields = unknown |> Enum.map(&as_sent(&1, sent)) |> named()
+        {:refused, {:invalid, :unknown, Error.invalid("unknown_key", sentence, fields)}}
     end
   end
+
+  # A key the door refused as the call sent it (`input.<key>` inside the wrapper), and at most
+  # as many keys as a sentence names, each as it may be said and logged.
+  defp as_sent(key, sent), do: if(key in sent, do: key, else: "input." <> key)
+
+  defp named(keys), do: keys |> Enum.take(10) |> Enum.map(&Strict.name/1)
 
   # The options a call sent under `"input"` and nothing else it did not take: said as such.
   defp under_input(unknown, sent, options) do
@@ -1157,9 +1193,9 @@ defmodule MishkaAutomation.Hub.Call do
       settle(claimed, outcome, nil, kept, started)
       answer
     else
-      {:refused, {:invalid, _kind, sentence}} ->
+      {:refused, {:invalid, _kind, table}} ->
         settle(call, :refused, "invalid", %{}, started)
-        {:refused, {:invalid, sentence}}
+        {:refused, {:invalid, Error.sentence_of(table), table}}
 
       {:refused, reason, verdict} ->
         settle(call, :refused, ruled(verdict, reason), %{}, started)
@@ -1369,7 +1405,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp own?(_rule), do: false
 
   defp reason({:check, _sentence}), do: "check"
-  defp reason({:invalid, _sentence}), do: "invalid"
+  defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:person, _sentence}), do: "person"
   defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)

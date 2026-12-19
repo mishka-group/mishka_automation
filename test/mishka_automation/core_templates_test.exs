@@ -71,6 +71,22 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     end
   end
 
+  test "no core template gives a group the id of a step or a start, so opening it renames nothing",
+       ctx do
+    for module <- MishkaAutomation.Template.Core.templates() do
+      key = Plugins.key(module)
+      draft = make(ctx, key, %{}).draft
+
+      starts =
+        for start <- MishkaAutomation.Workflow.Draft.starts(draft), start.key, do: start.key
+
+      ids = MapSet.new(starts ++ Enum.map(draft["steps"], & &1["id"]))
+      clashes = for %{"key" => group} <- draft["groups"], group in ids, do: group
+
+      assert clashes == [], "#{key}: group keys #{inspect(clashes)} are also step or start ids"
+    end
+  end
+
   test "watching a site checks it in the sandbox and asks nobody while it is well", ctx do
     stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
     workflow = make(ctx, "watch_site", %{"address" => @public, "approver" => "role:publisher"})

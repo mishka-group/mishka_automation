@@ -37,6 +37,21 @@ defmodule MishkaAutomationWeb.Components do
   def mono_font, do: @mono
 
   @doc """
+  The classes of a scrolling area's bar: thin, on a clear track, its thumb shown only while the
+  pointer is over the area or a control in it has the focus, in the card's own tone (`:dark` for
+  the hub's dark address card, `:light` on a white card). The standard `scrollbar-*` properties,
+  with the `::-webkit-scrollbar` ones for a browser that has no others.
+  """
+  @spec thin_scroll(:dark | :light) :: String.t()
+  def thin_scroll(:dark),
+    do:
+      "[scrollbar-width:thin] [scrollbar-color:transparent_transparent] hover:[scrollbar-color:#4a4852_transparent] focus-within:[scrollbar-color:#4a4852_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-[#4a4852]"
+
+  def thin_scroll(:light),
+    do:
+      "[scrollbar-width:thin] [scrollbar-color:transparent_transparent] hover:[scrollbar-color:#dcdad3_transparent] focus-within:[scrollbar-color:#dcdad3_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-[#dcdad3]"
+
+  @doc """
   The design's body text on a page's root: 13px, every line 1.45 times its size, also for the
   Tailwind sizes (`text-xs` and up) that would set their own, and a button's line as the browser
   draws it (`normal`), as the design's buttons and tabs are. A menu's items
@@ -215,6 +230,7 @@ defmodule MishkaAutomationWeb.Components do
       @keyframes mk-stripes{0%{background-position:0 0}100%{background-position:24px 0}}
       @keyframes mk-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
       @keyframes mk-tick{from{transform:translateY(-40%);opacity:0}to{transform:none;opacity:1}}
+      @keyframes mk-pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
       @keyframes mk-new{0%{background:#f2f1fc}100%{background:transparent}}
       @keyframes mk-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
       @keyframes mk-blink{0%,100%{opacity:1}50%{opacity:.4}}
@@ -225,6 +241,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-skel{background:linear-gradient(90deg,#f0efea 0,#f7f6f3 50%,#f0efea 100%);background-size:480px 100%;animation:mk-shimmer 1.2s linear infinite}
       .mk-in{animation:mk-in .22s}
       .mk-tick{display:inline-block;animation:mk-tick .32s}
+      .mk-pop{display:inline-block;animation:mk-pop .24s ease-out}
       .mk-new{animation:mk-new 2.4s}
       @keyframes mk-stale{to{height:0;overflow:hidden;visibility:hidden}}
       .mk-late{opacity:0;animation:mk-in .2s .2s forwards}
@@ -237,7 +254,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-b2{transition:background .15s,border-color .15s}.mk-b2:hover{background:#f7f6f3;border-color:#dcdad3}
       .mk-field:focus,.mk-field:focus-visible{border-color:#8b87ea;box-shadow:0 0 0 3px rgba(109,105,230,.16)}
       @media (max-width: 640px){body:has([data-testid=automation-thumb-bar]) main{padding-bottom:66px}}
-      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
+      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-pop,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
     </style>
     """
   end
@@ -933,7 +950,7 @@ defmodule MishkaAutomationWeb.Components do
   attr(:options, :list, required: true)
   attr(:value, :any, required: true)
   attr(:event, :string, required: true)
-  attr(:param, :string, default: "value")
+  attr(:param, :string, default: "option")
   attr(:target, :any, default: nil)
   attr(:label, :string, required: true, doc: "what the control chooses, for the screen reader")
   attr(:testid, :string, default: "segmented")
@@ -1128,6 +1145,14 @@ defmodule MishkaAutomationWeb.Components do
   event as `segmented/1`. The shown tab follows its `aria-selected`, so a page that switches its
   panes in the browser gives `js` (a function from an option's value to a `Phoenix.LiveView.JS`
   that shows that pane and moves `aria-selected`) instead of `event`, and nothing goes to the server.
+
+  With `keys` (an event name) the list answers the arrow keys the way a tab list does: only the
+  shown tab is in the tab order, and a key pressed on it sends `keys` with `key` (`ArrowLeft`,
+  `ArrowRight`) for the page to move the shown tab (`arrow_target/3` gives the new one). The page
+  then sets `focus` and the shown tab takes the keyboard focus, so a person keeps going with the
+  arrows; a press with the mouse leaves `focus` off. `panel` is the id of the pane the shown tab
+  controls. `list_class` and `tab_class` replace the underlined look, for a card that draws its
+  tabs as chips.
   """
   attr(:options, :list, required: true)
   attr(:value, :any, required: true)
@@ -1137,28 +1162,43 @@ defmodule MishkaAutomationWeb.Components do
   attr(:target, :any, default: nil)
   attr(:id, :string, default: nil)
   attr(:testid, :string, default: "tabs")
+  attr(:keys, :string, default: nil)
+  attr(:focus, :boolean, default: false)
+  attr(:panel, :string, default: nil)
+  attr(:label, :string, default: nil, doc: "what the tabs choose, for the screen reader")
+  attr(:list_class, :any, default: "flex flex-wrap gap-0.5 border-b border-[#ecebe6]")
+  attr(:tab_class, :any, default: nil)
 
   def tabs(assigns) do
     ~H"""
     <div
       id={@id}
       role="tablist"
-      class="flex flex-wrap gap-0.5 border-b border-[#ecebe6]"
+      aria-label={@label}
+      class={@list_class}
       data-testid={@testid}
     >
       <button
         :for={option <- @options}
+        id={@id && tab_id(@id, option.value, @focus && on?(option, @value))}
         type="button"
         role="tab"
         aria-selected={to_string(on?(option, @value))}
+        aria-controls={@panel && on?(option, @value) && @panel}
+        tabindex={@keys && ((on?(option, @value) && "0") || "-1")}
         phx-click={(@js && @js.(option.value)) || @event}
         phx-target={!@js && @target}
+        phx-keydown={@keys && on?(option, @value) && @keys}
+        phx-mounted={@focus && on?(option, @value) && Phoenix.LiveView.JS.focus()}
         {(@js && %{}) || %{"phx-value-#{@param}" => option.value}}
         data-testid={"#{@testid}-#{option.value}"}
-        class={[
-          "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] max-[640px]:min-h-11 text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
-          "border-transparent font-semibold text-[#6f6d68] aria-selected:border-[#5b57d6] aria-selected:font-extrabold aria-selected:text-[#17161a]"
-        ]}
+        class={
+          @tab_class ||
+            [
+              "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] max-[640px]:min-h-11 text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
+              "border-transparent font-semibold text-[#6f6d68] aria-selected:border-[#5b57d6] aria-selected:font-extrabold aria-selected:text-[#17161a]"
+            ]
+        }
       >
         {option.label}
         <.count :if={option[:count] != nil} value={option.count} on={on?(option, @value)} />
@@ -1166,6 +1206,26 @@ defmodule MishkaAutomationWeb.Components do
     </div>
     """
   end
+
+  # A tab that takes the focus after an arrow key is a new element, so the browser mounts it and
+  # `JS.focus/0` runs once; the id of every other press stays the same.
+  defp tab_id(id, value, true), do: "#{id}-#{value}-focus"
+  defp tab_id(id, value, _plain), do: "#{id}-#{value}"
+
+  @doc """
+  The value the arrow `key` moves a tab list to, from `value` among `values`, wrapping at both
+  ends: `ArrowRight` the next, `ArrowLeft` the previous. Any other key answers `nil`.
+  """
+  @spec arrow_target(String.t(), [String.t()], String.t()) :: String.t() | nil
+  def arrow_target(key, values, value) when key in ["ArrowRight", "ArrowLeft"] do
+    count = length(values)
+    at = Enum.find_index(values, &(&1 == value)) || 0
+    step = if key == "ArrowRight", do: 1, else: -1
+
+    Enum.at(values, Integer.mod(at + step, count))
+  end
+
+  def arrow_target(_key, _values, _value), do: nil
 
   @doc """
   Quick filter chips: each a filter that is on or off. On is black with white words. Each option is

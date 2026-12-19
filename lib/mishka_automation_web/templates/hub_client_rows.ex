@@ -17,7 +17,9 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   On One person's Agent access tab (the table kept to a person, its `person` filter) a client
   that is not revoked carries **Revoke** beside its card, the Agent access part's own press
   (`part_automation.person.agent_access` with `do: "ask_revoke"`), which asks why first
-  (`MishkaAutomationWeb.Hub.Actions.person_access/2`).
+  (`MishkaAutomationWeb.Hub.Actions.person_access/2`). Every row is one box of its stream id,
+  with or without Revoke: the browser patches a stream row by its id and its tag together, so a
+  row whose root changed tag when it was revoked would stay on the list twice.
 
   While a read that starts the list afresh runs, the rows fade and three grey rows take their
   place; more than a page ends with "Show more clients".
@@ -154,9 +156,10 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       |> assign(:revoke?, revoke?(assigns.state, state))
 
     ~H"""
-    <div :if={@revoke?} id={@id} class="flex items-center gap-2">
+    <div id={@id} class="flex items-center gap-2">
       <.card record={@record} client_state={@client_state} dot={@dot} site={@site} new?={@new?} />
       <Components.action_button
+        :if={@revoke?}
         variant={:danger}
         icon="stop"
         phx-click={revoke_press(@record)}
@@ -166,15 +169,6 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
         {gettext("Revoke")}
       </Components.action_button>
     </div>
-    <.card
-      :if={!@revoke?}
-      id={@id}
-      record={@record}
-      client_state={@client_state}
-      dot={@dot}
-      site={@site}
-      new?={@new?}
-    />
     """
   end
 
@@ -184,7 +178,6 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   defp revoke?(%{fixed_filters: %{person: _person}}, state), do: state not in [:revoked, :ended]
   defp revoke?(_table_state, _state), do: false
 
-  attr(:id, :string, default: nil)
   attr(:record, :map, required: true)
   attr(:client_state, :atom, required: true)
   attr(:dot, :string, required: true)
@@ -194,7 +187,6 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   defp card(assigns) do
     ~H"""
     <.link
-      id={@id}
       navigate={Routes.hub_client_path(@record.id)}
       role="row"
       data-testid="hub-client-row"

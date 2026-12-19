@@ -15,8 +15,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
-  alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
+  alias MishkaAutomation.{HubCall, HubClient, Tools}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.Hub.Sections
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -70,6 +71,19 @@ defmodule MishkaAutomationWeb.HubPageTest do
       })
 
     caller
+  end
+
+  # The full-list budget for one test: the CMS's derived tools put a big group over the window,
+  # so a test of a list in full sets one it fits in.
+  defp budget(tokens) do
+    before = Application.get_env(:mishka_automation, :hub_full_budget)
+    Application.put_env(:mishka_automation, :hub_full_budget, tokens)
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+        else: Application.delete_env(:mishka_automation, :hub_full_budget)
+    end)
   end
 
   describe "each site's own address" do
@@ -138,10 +152,10 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
   describe "the hub page" do
     test "a master and a site admin both see the address and its counted numbers", ctx do
-      # What the site offers: a tool its own rule keeps for a person (ADR 0026) is offered nowhere.
-      tools = Catalog.count(Catalog.site_tools(ctx.site.id)).tools
-
-      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      # What the site offers: a tool its own rule keeps for a person (ADR 0026) is offered nowhere,
+      # and a master's tool is counted for a master only.
+      for {conn, user} <- [{ctx.master_conn, ctx.master}, {ctx.site_admin_conn, ctx.site_admin}] do
+        tools = Catalog.count(Catalog.site_tools(ctx.site.id, user)).tools
         {:ok, view, html} = open_hub(conn)
 
         assert html =~ hub_address(ctx.site, "all")
@@ -161,7 +175,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       end
     end
 
-    test "a master on All sites sees every site's keys, each with its site, and no per-site number",
+    test "a master on All sites sees every site's keys, each with its site, and every site's numbers",
          ctx do
       other = create_site!()
 
@@ -178,7 +192,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-site]")
 
       {:ok, hub, _html} = open_hub(ctx.master_conn)
-      assert has_element?(hub, "[data-testid=hub-number-calls]", "—")
+      render_async(hub)
+      refute has_element?(hub, "[data-testid=hub-number-calls]", "—")
+      assert has_element?(hub, "[data-testid=hub-number-calls]", "0")
     end
 
     test "a master on All sites sees a person by name in the list and on the key, never the address",
@@ -862,8 +878,31 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(
                view,
                "[data-testid=hub-groups-scope][data-scope=all]",
-               "every site"
+               "at least one site"
              )
+    end
+
+    test "on All sites the card, a built-in MCP's page and the server row count the same tools",
+         ctx do
+      [off | _rest] =
+        Catalog.tools()
+        |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
+        |> Enum.map(& &1.name)
+
+      {:ok, _set} = StandIns.set_tool(ctx.master, nil, Tools.of(off), false)
+
+      {:ok, %{groups: groups, server_rows: rows}} =
+        Facts.read(ctx.master, nil, "http://localhost")
+
+      {:ok, page} = McpPage.read(ctx.master, "all")
+      names = Enum.map(page.tools, & &1.name)
+      card = Enum.find(groups, &(&1.key == "all"))
+      row = Enum.find(rows, &(&1.key == "Mishka CMS"))
+
+      refute off in names
+      assert card.tools == length(page.tools)
+      assert row.tools == Enum.count(page.tools, &(&1.source == "Mishka CMS"))
+      assert row.off >= 1
     end
 
     test "a tool whose input schema never builds leaves the page, its MCP cards and tools/list whole",
@@ -878,6 +917,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       end)
 
       :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubStuckTools)
+      budget(10_000_000)
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 
       ExUnit.CaptureLog.capture_log(fn ->
@@ -902,7 +942,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
       refute "hub_test-stuck_notes" in names
     end
 
-    test "a full group's cost is counted from what tools/list answers the same person", ctx do
+    test "a full group's card says Full list while tools/list hands the same person every tool, and Search past the budget",
+         ctx do
+      budget(10_000_000)
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 
       wire =
@@ -920,7 +962,39 @@ defmodule MishkaAutomationWeb.HubPageTest do
       content = Enum.find(groups, &(&1.key == "content"))
 
       assert content.mode == :full
-      assert content.tokens == max(div(byte_size(JSON.encode!(wire)), 4), 1)
+      refute Map.has_key?(content, :tokens)
+
+      budget(1)
+      {:ok, %{groups: groups}} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      assert %{mode: :search} = Enum.find(groups, &(&1.key == "content"))
+    end
+
+    @tag :capture_log
+    test "a tool the hub left out is counted with why on its server row and in the Library",
+         ctx do
+      before = Application.get_env(:mishka_automation, :hub_schema_timeout)
+      Application.put_env(:mishka_automation, :hub_schema_timeout, 100)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:mishka_automation, :hub_schema_timeout, before),
+          else: Application.delete_env(:mishka_automation, :hub_schema_timeout)
+      end)
+
+      :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubStuckTools)
+
+      assert [%{source: source}] =
+               Enum.filter(Catalog.dropped(), &(&1.name == "hub_test.stuck_notes"))
+
+      {:ok, hub, _html} = open_hub(ctx.master_conn)
+      row = ~s([data-testid=hub-server-row][data-server="#{source}"])
+      assert text_of(hub, row <> " [data-testid=hub-server-dropped]") =~ "1 left out"
+
+      {:ok, library, _html} = live(ctx.master_conn, "/admin/dashboard/automation/library")
+      render_async(library)
+      said = text_of(library, "[data-testid=library-tools-dropped]")
+      assert said =~ "hub_test.stuck_notes"
+      assert said =~ "input schema"
     end
 
     test "the hub and the Library count the same tools that can be called, from the same sources",
@@ -1012,6 +1086,22 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-tools-none]", "zzzz-qqqq")
     end
 
+    test "a tool the site turns off while the tab is open leaves its list at once", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "tools")
+      view |> form("[data-testid=hub-client-tools] form") |> render_change(%{"q" => "hub_test"})
+      assert has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
+
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      {:ok, _} =
+        StandIns.set_tool(admin, ctx.site.id, Tools.of("hub_test:project:read"), false)
+
+      render(view)
+      render_async(view)
+      refute has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
+    end
+
     test "a key that acts as a master lists what the door lets it call, for a master and a site admin",
          ctx do
       key =
@@ -1071,6 +1161,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
     test "its third way and On the MCP hub name the groups that hold it, and count its calls",
          ctx do
+      budget(10_000_000)
       Call.run(caller(ctx.key, ctx.site_admin), "hub_test:project:read", %{})
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
@@ -1089,6 +1180,12 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=account]")
+
+      refute has_element?(
+               view,
+               "[data-testid=tool-hub-group][data-key=read] [data-testid=tool-hub-group-search]"
+             )
+
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
 
       assert has_element?(
@@ -1102,17 +1199,43 @@ defmodule MishkaAutomationWeb.HubPageTest do
              )
     end
 
-    test "a change tool is not in the read group; a master on All sites sees no numbers", ctx do
+    test "a group over the full-list budget says search on the tool's page, as an agent gets it",
+         ctx do
+      budget(1)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
+      assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-hub-group][data-key=read] [data-testid=tool-hub-group-search]",
+               "found by search"
+             )
+
+      refute has_element?(
+               view,
+               "[data-testid=tool-hub] [data-testid=hub-tool-wire][data-wire=hub_test__project__read]"
+             )
+
+      assert Enum.all?(
+               Facts.groups_of("hub_test:project:read", ctx.site.id),
+               &(&1.mode == :search)
+             )
+    end
+
+    test "a change tool is not in the read group; a master on All sites sees every site's calls",
+         ctx do
+      Call.run(caller(ctx.key, ctx.site_admin), "hub_test:project:update", %{})
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
 
       {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:update")
+      render_async(view)
 
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
-      assert has_element?(view, "[data-testid=tool-hub-number-calls]", "—")
+      assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
     end
 
-    test "its tiles count the hub's calls for the master's picked site, and on All sites ask for a site",
+    test "its tiles count the hub's calls for the master's picked site, and every site's on All sites",
          ctx do
       Ash.Seed.seed!(HubCall, %{
         site_id: ctx.site.id,
@@ -1128,13 +1251,23 @@ defmodule MishkaAutomationWeb.HubPageTest do
       render_async(view)
       assert text_of(view, "[data-testid=tool-stat-calls]") =~ ~r/Calls today\s*1\D/
 
+      other = create_site!()
+
+      Ash.Seed.seed!(HubCall, %{
+        site_id: other.id,
+        client_id: ctx.key.id,
+        group: "read",
+        tool: "hub_test:project:read",
+        outcome: :ok,
+        ms: 30
+      })
+
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
       {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:read")
       render_async(view)
       calls = text_of(view, "[data-testid=tool-stat-calls]")
-      assert calls =~ "—"
-      assert calls =~ "pick a site"
-      refute calls =~ "nobody called it"
+      assert calls =~ ~r/Calls today\s*2\D/
+      refute calls =~ "—"
       refute render(view) =~ "Nobody called it in the last day."
     end
 

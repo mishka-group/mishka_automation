@@ -68,6 +68,11 @@ defmodule MishkaAutomation.Settings.StandInForm do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     uuid_primary_key :id
     attribute :setting, :string, public?: true
@@ -77,12 +82,14 @@ end
 
 defmodule MishkaAutomation.Settings.StandInForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Settings.StandInForm` by its `setting` for the actor's site. A checkbox
+  Saves `MishkaAutomation.Settings.StandInForm` by its `setting` for its site
+  (`MishkaAutomation.Helpers.FormSite`). A checkbox
   left off is not posted, so the chosen ones are the keys posted as on.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Settings.{Roles, StandIns}
 
   @impl true
@@ -90,35 +97,35 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
     setting = Ash.Changeset.get_attribute(changeset, :setting) || ""
     values = Ash.Changeset.get_attribute(changeset, :values) || %{}
 
-    case save(actor, setting, values) do
-      {:ok, _saved} ->
-        {:ok,
-         struct(changeset.resource, %{
-           id: Ash.UUID.generate(),
-           setting: setting,
-           values: values
-         })}
-
+    with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
+         {:ok, _saved} <- save(actor, site_id, setting, values) do
+      {:ok,
+       struct(changeset.resource, %{
+         id: Ash.UUID.generate(),
+         setting: setting,
+         values: values
+       })}
+    else
       {:error, sentence} when is_binary(sentence) ->
         {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :values, message: sentence)}
 
-      {:error, _refused} ->
+      _refused ->
         {:error, Ash.Error.Forbidden.exception([])}
     end
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp save(actor, "role:" <> role, values),
-    do: Roles.save(actor, actor.site_id, role, chosen(values))
+  defp save(actor, site_id, "role:" <> role, values),
+    do: Roles.save(actor, site_id, role, chosen(values))
 
-  defp save(actor, "plugin:" <> id, values),
-    do: StandIns.save_plugin_settings(actor, actor.site_id, id, values)
+  defp save(actor, site_id, "plugin:" <> id, values),
+    do: StandIns.save_plugin_settings(actor, site_id, id, values)
 
-  defp save(actor, "provider:" <> id, values),
-    do: StandIns.save_provider_limits(actor, actor.site_id, id, values)
+  defp save(actor, site_id, "provider:" <> id, values),
+    do: StandIns.save_provider_limits(actor, site_id, id, values)
 
-  defp save(_actor, _setting, _values), do: {:error, :refused}
+  defp save(_actor, _site_id, _setting, _values), do: {:error, :refused}
 
   defp chosen(values), do: for({name, on} <- values, on in [true, "true", "on"], do: name)
 end

@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
 
   import MishkaCmsCore.Test.Admin
   import MishkaAutomation.Test.Hub
-  import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2]
+  import MishkaAutomation.Test.HubOpenCase, only: [close_site!: 2]
 
   alias MishkaAutomation.Hub.{OpenLimits, OpenLog}
   alias MishkaAutomation.HubCall
@@ -36,7 +36,6 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
     master = create_user_with_permissions!(["*"], [])
     admin = create_user_with_permissions!([@manage, @keys], site_id: site.id)
-    open_site!(site.id, master)
 
     mcp =
       hub_mcp!(
@@ -290,7 +289,6 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert {404, _missing} =
                ctx |> open_post("tools/list", %{}, host: other.host) |> hub_answer()
 
-      open_site!(other.id, ctx.master)
       other_admin = create_user_with_permissions!([@manage], site_id: other.id)
 
       hub_mcp!(
@@ -316,7 +314,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
   describe "refused" do
     test "a site a master closed is 404, and says so in telemetry", ctx do
       ref = :telemetry_test.attach_event_handlers(self(), [HubController.closed_event()])
-      MishkaAutomation.open_hub_sites([], nil, actor: ctx.master)
+      close_site!(ctx.site.id, ctx.master)
 
       assert {404, _missing} = ctx |> open_post("tools/list") |> hub_answer()
       assert_receive {_event, ^ref, _measurements, %{group: "board"}}
@@ -347,6 +345,34 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       refute hash =~ "203.0"
 
       assert open_post(%{ctx | ip: address()}, "tools/list").status == 200
+    end
+
+    test "a refused call counts two against its address", ctx do
+      for _n <- 1..10 do
+        conn = open_post(ctx, "tools/call", %{"name" => "no-such-tool", "arguments" => %{}})
+        assert {200, %{"isError" => true}} = hub_answer(conn)
+      end
+
+      assert open_post(ctx, "tools/list").status == 429
+      assert open_post(%{ctx | ip: address()}, "tools/list").status == 200
+      assert OpenLimits.this_minute(ctx.mcp.id) == 11
+    end
+
+    test "a closed site's request is counted by its address before it is refused", ctx do
+      key = OpenLimits.keys().node_address
+      MishkaCmsCore.Settings.put(key, 2)
+      on_exit(fn -> MishkaCmsCore.Settings.put(key, nil) end)
+      close_site!(ctx.site.id, ctx.master)
+
+      for opts <- [[], [token: "garbage"]] do
+        ctx = %{ctx | ip: address()}
+
+        for _n <- 1..2,
+            do:
+              assert({404, _missing} = ctx |> open_post("tools/list", %{}, opts) |> hub_answer())
+
+        assert open_post(ctx, "tools/list", %{}, opts).status == 429
+      end
     end
 
     test "the MCP's own limit holds across many addresses", ctx do

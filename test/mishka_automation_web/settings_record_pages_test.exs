@@ -62,6 +62,38 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute html =~ @secret
     end
 
+    test "a workflow that starts using it joins Used by without a reload", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, tab: "used"))
+      render_async(view)
+      refute render(view) =~ "Calls the desk"
+
+      project = create_project!(%{name: "Desk"}, ctx.opts)
+
+      create_workflow!(
+        %{
+          project_id: project.id,
+          draft: %{
+            "meta" => %{"name" => "Calls the desk"},
+            "triggers" => [%{"type" => "manual"}],
+            "groups" => [%{"key" => "g", "name" => "g"}],
+            "steps" => [
+              %{
+                "id" => "call",
+                "group" => "g",
+                "type" => "http",
+                "name" => "Call",
+                "settings" => %{"url" => "/ping", "connection" => "Help desk"}
+              }
+            ]
+          }
+        },
+        ctx.opts
+      )
+
+      settled(view)
+      assert render(view) =~ "Calls the desk"
+    end
+
     test "its settings are changed in place and the secret is kept", ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, tab: "settings"))
 

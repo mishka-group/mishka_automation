@@ -47,14 +47,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   ## Live and reads
 
-  The page itself follows only what its head shows: the workflows of its sites (a workflow made,
+  The page itself follows what its head shows: the workflows of its sites (a workflow made,
   deleted, or whose level or state changed), the level cards and the level history
-  (`MishkaAutomation.Topics`). Everything else is its tables' own (gervaz `realtime`); a change of
+  (`MishkaAutomation.Topics`). It follows the runs and the step runs of its sites too: a run that
+  ends moves what its workflow's request measured, so the open requests of the workflows whose
+  runs ended in a burst are drawn again in place (one read of their ids,
+  `MishkaGervaz.Table.Web.Live.touch/3`), their chips counted again, the head read again and the
+  opened request's panel read again when it is one of them; a step run moves this month's numbers
+  of How levels work (the calls, the asks of each risk class, the refusals), read again at most
+  once every 2 s as the head is, and a step the blocklist refused draws its rule's refusals again
+  in Never allowed. Everything else is its tables' own (gervaz `realtime`); a change of
   a workflow also asks Requests to count its chips again (`MishkaGervaz.Table.Web.Live.recount/1`).
   A burst of changes reads the head (three aggregate reads) once, in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
   (`head_every`, in milliseconds, in this module's config); a read that fails shows Try again in
-  its part, never a crash. This month's numbers of How levels work are read once, after the page
-  connects. While a part reads for the first time it shows one grey shape. When the opened
+  its part, never a crash. This month's numbers of How levels work are read after the page
+  connects, then as the step runs move. While a part reads for the first time it shows one grey shape. When the opened
   request changes elsewhere, its panel reads it again.
 
   ## Telemetry
@@ -85,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   require Ash.Query
 
-  alias MishkaAutomation.{BlockRule, LevelChange, Scope, Topics, Wait}
+  alias MishkaAutomation.{BlockRule, LevelChange, Run, Scope, StepRun, Topics, Wait}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
@@ -127,7 +134,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(tab: nil, params: %{}, history_state: nil, history_filters: %{})
       |> assign(request_state: nil, rule: Trust.rule(user.site_id))
       |> assign(head: AsyncResult.loading())
-      |> assign(head_at: nil, head_timer: nil)
+      |> assign(head_at: nil, head_timer: nil, month_at: nil, month_timer: nil)
+      |> assign(ended_in: MapSet.new(), blocked: MapSet.new())
       |> assign(month: AsyncResult.loading(), kinds: Rules.kinds(), risks: Rules.risks())
       |> assign(drawer: nil, rule_read: AsyncResult.loading(), form_round: 0, blocking?: false)
       |> assign(writing: nil, download: nil, drawn?: false, land: nil)
@@ -144,7 +152,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   defp head_topics(site_id),
-    do: Topics.workflows(site_id) ++ Topics.level_cards(site_id) ++ Topics.level_changes(site_id)
+    do:
+      Topics.workflows(site_id) ++
+        Topics.level_cards(site_id) ++
+        Topics.level_changes(site_id) ++ Topics.runs(site_id) ++ Topics.step_runs(site_id)
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -195,12 +206,97 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     case connected?(socket) do
       true ->
-        Panel.read(socket, :month, fn -> Rules.month(user, Trust.month_start(user.site_id)) end)
+        socket
+        |> assign(month_at: System.monotonic_time(:millisecond), month_timer: nil)
+        |> Panel.read(:month, fn -> Rules.month(user, Trust.month_start(user.site_id)) end)
 
       false ->
         socket
     end
   end
+
+  # A burst of step runs reads this month's numbers again at most once every `head_every`, as the
+  # head, and draws again the rules of the blocklist that refused one of them.
+  defp steps_moved(socket) do
+    socket
+    |> month_soon()
+    |> rules_refused()
+  end
+
+  defp month_soon(%{assigns: %{month_timer: timer}} = socket) when is_reference(timer),
+    do: socket
+
+  defp month_soon(socket) do
+    case head_wait(socket.assigns.month_at) do
+      0 -> read_month(socket)
+      wait -> assign(socket, :month_timer, Process.send_after(self(), :trust_month, wait))
+    end
+  end
+
+  # The rules whose pattern refused a step since the last burst, by site: one read of their ids
+  # a site, for the Never allowed table to draw their refusals again.
+  defp rules_refused(%{assigns: %{blocked: blocked}} = socket) do
+    blocked
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.flat_map(fn {site_id, patterns} ->
+      BlockRule
+      |> Ash.Query.filter(pattern in ^patterns)
+      |> Ash.Query.select([:id])
+      |> ids_of(tenant: site_id, authorize?: false)
+    end)
+    |> touch("trust-rules")
+
+    assign(socket, :blocked, MapSet.new())
+  end
+
+  # The workflows whose runs ended since the last burst: their open requests are drawn again (what
+  # we measured, where they stand), the chips counted again, the head read again, and the opened
+  # request's panel read again when it is one of them. One read of the requests' ids.
+  defp runs_ended(%{assigns: %{ended_in: ended_in, current_user: user}} = socket) do
+    Wait
+    |> Ash.Query.for_read(:cards, %{}, Reads.reader(user) ++ [authorize?: false])
+    |> Ash.Query.filter(
+      purpose == :level and state == :open and workflow_id in ^MapSet.to_list(ended_in)
+    )
+    |> Ash.Query.select([:id])
+    |> ids_of([])
+    |> touch("trust-requests")
+
+    MishkaGervaz.Table.Web.Live.recount("trust-requests")
+
+    socket
+    |> assign(:ended_in, MapSet.new())
+    |> panel_moved(ended_in)
+    |> head_soon()
+  end
+
+  defp ids_of(query, opts) do
+    case Ash.read(query, opts) do
+      {:ok, rows} -> Enum.map(rows, & &1.id)
+      {:error, _error} -> []
+    end
+  end
+
+  defp touch([], _table_id), do: :ok
+  defp touch(ids, table_id), do: MishkaGervaz.Table.Web.Live.touch(table_id, ids)
+
+  defp panel_moved(
+         %{
+           assigns: %{
+             trust_open_id: open_id,
+             trust_request: %AsyncResult{ok?: true, result: %{card: %{workflow_id: workflow_id}}}
+           }
+         } = socket,
+         ended_in
+       )
+       when is_binary(open_id) do
+    case MapSet.member?(ended_in, workflow_id) do
+      true -> Decide.heard(socket, %{data: %{id: open_id}})
+      false -> socket
+    end
+  end
+
+  defp panel_moved(socket, _ended_in), do: socket
 
   ## The head
 
@@ -519,7 +615,57 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:run:" <> _rest,
+          payload: %Ash.Notifier.Notification{data: %Run{workflow_id: workflow_id}} = payload
+        } = message,
+        socket
+      ) do
+    new_socket =
+      case ended?(payload) do
+        true ->
+          socket
+          |> update(:ended_in, &MapSet.put(&1, workflow_id))
+          |> LivePage.heard_row(message, %{}, &runs_ended/1)
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:step_run:" <> _rest,
+          payload: %Ash.Notifier.Notification{data: %StepRun{} = step_run}
+        } = message,
+        socket
+      ) do
+    new_socket =
+      socket
+      |> refused_by(step_run)
+      |> LivePage.heard_row(message, %{}, &steps_moved/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(:trust_month, socket), do: {:noreply, read_month(socket)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A run's evidence moves only once it ends: its update that sets when it finished.
+  defp ended?(%{action: %{type: :update}, changeset: %Ash.Changeset{} = changeset}),
+    do: changing?(changeset, :finished_at)
+
+  defp ended?(_payload), do: false
+
+  defp refused_by(socket, %StepRun{level_gate: :blocked, blocked_by: pattern, site_id: site_id})
+       when is_binary(pattern),
+       do: update(socket, :blocked, &MapSet.put(&1, {site_id, pattern}))
+
+  defp refused_by(socket, _step_run), do: socket
 
   # A workflow's level or state moves where its request stands: the head and the chips' counts.
   defp workflows_moved(socket) do

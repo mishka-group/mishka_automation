@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
       request is approved or refused (`MishkaAutomation.Trust.AnswerNotice`);
     * `automation:hub:key_ending`, what the maker of an MCP key hears 14 days before it ends
-      (`MishkaAutomation.Resources.Changes.HubRemind`).
+      (`MishkaAutomation.Resources.Changes.HubRemind`);
+    * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
+      (`MishkaAutomation.Resources.Changes.HubMcpOpened`).
 
   Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
   keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
@@ -95,6 +97,14 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       label: gettext_noop("Tell the maker of an MCP key that it ends soon"),
       description: gettext_noop("Once, 14 days before the key ends."),
       own: gettext_noop("My MCP keys that end soon")
+    },
+    %{
+      type: "automation:hub:open_made",
+      permission: @hub,
+      label: gettext_noop("Tell the masters when a site makes an MCP anyone can call"),
+      description:
+        gettext_noop("Once for each MCP opened to anyone, with its site and why, linking it."),
+      own: gettext_noop("MCPs a site opened to anyone")
     }
   ]
 

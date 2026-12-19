@@ -8,18 +8,20 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   tools, twenty a page, each with its source, its risk, what an agent on it may do (the hub's
   verdict with the MCP's own rules, #193: runs alone, asks first, only a person, never, off, or
   not offered when nothing offers it now) and its calls today on this MCP
-  (`MishkaAutomation.Hub.Numbers.calls_today/5`, one aggregate a page; "—" on All sites, where
-  calls are per site), each a link to the tool's page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
+  (`MishkaAutomation.Hub.Numbers.calls_today/5`, one aggregate a page; every site's together on
+  All sites), each a link to the tool's page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
   and read, tool by tool, whether they get it and why
   (`MishkaAutomation.Hub.Page.McpPage.what_gets/2`, as a key that may change things).
 
-  The site's tool choices are read once (no query, the settings cache); the people after the tab
-  opens, one read; a person's list once a pick, one read of their permissions.
+  The site's tool choices are read once (no query, the settings cache), and again when the site
+  turns a tool off or sets its policy (the page sends `reread: true`, with the picked person's list
+  read again); the people after the tab opens, one read; a person's list once a pick, one read of
+  their permissions.
 
   ## Test ids
 
   `hub-mcp-tools`, `hub-mcp-tool` (with `data-tool`, `data-here`), `hub-mcp-tool-policy`,
-  `hub-mcp-tool-calls` (`data-calls`, empty until read and on All sites),
+  `hub-mcp-tool-calls` (`data-calls`, empty until read),
   `hub-mcp-tools-pages`, `hub-mcp-tools-next`, `hub-mcp-tools-prev`, `hub-mcp-gets`,
   `hub-mcp-gets-person` (each with `data-user`, `aria-checked`), `hub-mcp-got` (with `data-tool`,
   `data-gets`), `hub-mcp-gets-none`.
@@ -55,13 +57,22 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   end
 
   @impl true
+  def update(%{reread: true}, socket) do
+    new_socket =
+      socket
+      |> assign(:policies, choices(socket.assigns.record))
+      |> read_gets()
+
+    {:ok, new_socket}
+  end
+
   def update(assigns, socket) do
     view = assigns.record
 
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
-      |> assign(:policies, view.site_id |> policies() |> put_elem(3, view.group))
+      |> assign(:policies, choices(view))
       |> read_people(view)
       |> read_calls()
 
@@ -71,9 +82,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp read_calls(socket) do
     view = socket.assigns.record
     names = view.tools |> shown(socket.assigns.page) |> Enum.map(& &1.name)
+    scope = Numbers.scope(socket.assigns.context[:actor], view.site_id)
 
     MishkaGervaz.Messages.assign_async(socket, :calls, fn ->
-      with {:ok, calls} <- Numbers.calls_today(view.site_id, view.key, :tool, names),
+      with {:ok, calls} <- Numbers.calls_today(scope, view.key, :tool, names),
            do: {:ok, %{calls: calls}}
     end)
   end
@@ -85,10 +97,26 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   defp pages(tools), do: max(1, ceil(length(tools) / @per))
 
+  defp choices(view), do: view.site_id |> policies() |> put_elem(3, view.group)
+
   defp policies(nil), do: {%{}, MapSet.new(), nil, nil}
 
   defp policies(site_id),
     do: {StandIns.tool_policies(site_id), StandIns.tools_off(site_id), Rules.of(site_id), nil}
+
+  # What the picked person gets, read again after a pick or a change of the site's tool choices;
+  # nothing while no one of the people read is picked.
+  defp read_gets(%{assigns: %{picked: id, people: people, record: view}} = socket) do
+    case Enum.find((people.ok? && people.result) || [], &(&1.id == id)) do
+      nil ->
+        assign(socket, :picked, nil)
+
+      person ->
+        MishkaGervaz.Messages.assign_async(socket, :gets, fn ->
+          {:ok, %{gets: McpPage.what_gets(view, person)}}
+        end)
+    end
+  end
 
   defp read_people(%{assigns: %{people_of: key}} = socket, %{key: key}), do: socket
 
@@ -109,22 +137,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   end
 
   def handle_event("pick", %{"user" => id}, socket) do
-    people = (socket.assigns.people.ok? && socket.assigns.people.result) || []
-
     new_socket =
-      case Enum.find(people, &(&1.id == id)) do
-        nil ->
-          socket
-
-        person ->
-          view = socket.assigns.record
-
-          socket
-          |> assign(:picked, person.id)
-          |> MishkaGervaz.Messages.assign_async(:gets, fn ->
-            {:ok, %{gets: McpPage.what_gets(view, person)}}
-          end)
-      end
+      socket
+      |> assign(:picked, id)
+      |> read_gets()
 
     {:noreply, new_socket}
   end
@@ -172,6 +188,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
           data-testid="hub-mcp-tool"
           data-tool={tool.name}
           data-here={to_string(tool.here?)}
+          data-open={to_string(Map.get(tool, :open?, true))}
         >
           <span class="min-w-0 max-[980px]:col-span-2">
             <span class={[
@@ -380,19 +397,12 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp listing(%{group: %{mode: mode}}), do: mode
   defp listing(%{tools: tools}), do: MishkaAutomation.HubMcp.mode(tools)
 
-  # A built-in MCP says how it really lists (its group's mode, `:search` once over the budget,
-  # `MishkaAutomation.Hub.Protocol.Full.as_listed/2`), a made one by its count.
+  # How it really lists (its group's mode after its own choice and the budget,
+  # `MishkaAutomation.Hub.Protocol.Full.as_listed/3`).
   defp mode_words(view) do
     case listing(view) do
-      :full ->
-        gettext("Up to {$most} tools: an agent sees them all at once.",
-          most: MishkaAutomation.HubMcp.listed_at_once()
-        )
-
-      :search ->
-        gettext("Past {$most} tools: an agent finds them by words.",
-          most: MishkaAutomation.HubMcp.listed_at_once()
-        )
+      :full -> gettext("An agent sees them all at once.")
+      :search -> gettext("An agent finds them by words.")
     end
   end
 
@@ -402,6 +412,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp none_text(%{site_id: nil}), do: gettext("Pick a site to see its people.")
   defp none_text(_view), do: gettext("Nobody has a key or a sign-in on it yet.")
 
+  defp policy(%{open?: false}, _policies), do: :no_longer_open
   defp policy(%{here?: false}, _policies), do: :gone
 
   # Off on the site, else the hub's verdict for an agent on this MCP (its own rules, the site's,
@@ -420,6 +431,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp policy_text(:person), do: gettext("Only a person")
   defp policy_text(:never), do: gettext("Never")
   defp policy_text(:off), do: gettext("Off on this site")
+  defp policy_text(:no_longer_open), do: gettext("No longer open to anyone")
   defp policy_text(_gone), do: gettext("Not offered")
 
   defp policy_class(:alone), do: "bg-[#edf7f1] text-[#177a53]"
@@ -444,6 +456,9 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp why_text(:asks, _person), do: gettext("Asks first: a person answers a card")
   defp why_text(:not_here, _person), do: gettext("No extension or outside server offers it now")
   defp why_text(:off, _person), do: gettext("The site turned it off, or set it to Never")
+
+  defp why_text(:paused, _person),
+    do: gettext("This MCP is paused. Nobody gets its tools until it is resumed.")
 
   defp why_text(:may_not_use, person),
     do: gettext("{$name} may not use this MCP", name: People.display(person))

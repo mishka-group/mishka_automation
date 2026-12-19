@@ -146,6 +146,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         base
         |> Map.merge(setup(step, data))
         |> Map.merge(%{round: round, starts: starts(step, session)})
+        |> Map.merge(readable(step, session))
         |> completing(step.type),
       guard:
         Map.merge(base, %{
@@ -253,6 +254,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   # A Choose a path rule may read trigger.start, so its Setup names the starts.
   defp starts(%{type: "condition"}, session), do: Document.start_names(session.document)
   defp starts(_step, _session), do: []
+
+  # Whether a Choose a path step has anything before it to read (`Values.earlier/2`), so its
+  # Setup can say to add a step first when it has not.
+  defp readable(%{type: "condition", id: id}, session),
+    do: %{readable?: Values.earlier(session.document, id) != []}
+
+  defp readable(_step, _session), do: %{}
 
   defp setup(%{type: "trigger"} = step, _data) do
     trigger = TriggerPart.of_node(step)

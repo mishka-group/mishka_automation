@@ -45,8 +45,11 @@ only here", and the card could say one thing while the door did another.
    row, tabs by where a rule comes from, a search, Edit, Take away, and under Archived Restore and
    Delete permanently, the CMS's own words for an archive). A kept rule
    that a locked one (an extension's, or All sites' for a site) already holds as strictly on
-   every tool it covers is refused with why, since it would change nothing. An MCP's on
-   `HubMcp.rules`, a key's on `HubClient.rules`; an Ash action's in its resource, through the Spark
+   every tool it covers is refused with why, since it would change nothing. An MCP's and a key's
+   are rows of `MishkaAutomation.HubRule` too, with the row's `mcp_id` or `client_id`, kept in the
+   same memory by scope (`{:mcp, id}`, `{:key, id}`) and read by the door with the MCP's group
+   and the key's sign-in, so a request reads no more (they were arrays on `HubMcp.rules` and
+   `HubClient.rules` until 2026-12-18); an Ash action's in its resource, through the Spark
    extension `MishkaAutomation.Hub.AgentRules`. A key's `read_only`, an MCP's `reads_only` and a
    caller who is not staff become rules of the same shape when they are read.
 5. **One reader.** `MishkaAutomation.Hub.Rules.verdict/4` decides for the catalogue (`for/2`,

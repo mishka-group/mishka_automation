@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   as the sign-in reads them, so a key that acts as a master lists what it calls whether a master or
   the site's admin opens it; the list is the catalogue, which reads none. A client the door would
   refuse (revoked, ended, its person gone from the site or no longer allowed the group) lists
-  nothing; a read that fails says so (`hub-client-tools-failed`).
+  nothing; a read that fails says so (`hub-client-tools-failed`). The page sends `reread: true`
+  when the site's tool settings change (`MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client`),
+  and the list is read again, as on the first open.
 
   ## Test ids
 
@@ -38,6 +40,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   def mount(socket), do: {:ok, assign(socket, q: "", page: 1)}
 
   @impl true
+  def update(%{reread: true}, socket), do: {:ok, read(socket)}
+
   def update(assigns, socket) do
     new_socket =
       socket
@@ -49,15 +53,19 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
 
   defp read_once(%{assigns: %{tools: _read}} = socket), do: socket
 
-  defp read_once(%{assigns: %{record: client}} = socket) do
-    MishkaGervaz.Messages.assign_async(socket, [:tools, :full?], fn -> tools(client) end)
-  end
+  defp read_once(socket), do: read(socket)
+
+  defp read(%{assigns: %{record: client}} = socket),
+    do: MishkaGervaz.Messages.assign_async(socket, [:tools, :full?], fn -> tools(client) end)
 
   defp tools(client) do
     case Auth.caller_of(client) do
       {:ok, caller} ->
         tools = Catalog.for(caller, caller.group)
-        listed = MishkaAutomation.Hub.Protocol.Full.as_listed(caller.tool_group, tools)
+
+        listed =
+          MishkaAutomation.Hub.Protocol.Full.as_listed(caller.tool_group, tools, caller.site_id)
+
         {:ok, %{tools: tools, full?: listed.mode == :full}}
 
       {:error, :unauthorized} ->

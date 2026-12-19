@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Hub.Limits do
       come from Ash AI's schema (`AshAi.Tools.parameter_schema/2`); the action's and the
       resource's `one_of` and `string_length` validations add an `enum` and a length;
     * guarded_struct: a resource with `GuardedStruct.AshResource` declares each field's
-      `derives` (`GuardedStruct.AshResource.Info.field/2`): an `enum` becomes `enum`, a
+      `derives` (`GuardedStruct.AshResource.Info.field/2`): an `enum` becomes `enum` (a list,
+      or the text form `String[a::b]`, `Atom[...]` or `Integer[...]`, read as guarded_struct
+      reads it), a
       `max_len` or `min_len` a `maxLength`/`minLength` (a text), `maximum`/`minimum` (a number)
       or `maxItems`/`minItems` (a list), and `not_empty` a length of at least one;
     * a sensitive input (`sensitive?: true`, a password, a token) is left out of the schema, so
@@ -26,6 +28,7 @@ defmodule MishkaAutomation.Hub.Limits do
 
   alias Ash.Resource.Validation
   alias GuardedStruct.AshResource.Info, as: Guarded
+  alias GuardedStruct.Derive.ValidationDerive
 
   @doc """
   `schema` (an input schema whose action inputs are under `"input"`) with what the action
@@ -139,6 +142,28 @@ defmodule MishkaAutomation.Hub.Limits do
 
   defp bounded(property, {:enum, values}) when is_list(values) and values != [],
     do: Map.put_new(property, "enum", Enum.map(values, &said/1))
+
+  defp bounded(property, {:enum, "Integer" <> listed}),
+    do:
+      bounded(
+        property,
+        {:enum,
+         for(
+           text <- Enum.map(ValidationDerive.convert_enum(listed), &Integer.parse/1),
+           match?({_n, ""}, text),
+           do: elem(text, 0)
+         )}
+      )
+
+  defp bounded(property, {:enum, kind_listed}) when is_binary(kind_listed) do
+    case String.split(kind_listed, "[", parts: 2) do
+      [kind, listed] when kind in ["String", "Atom"] ->
+        bounded(property, {:enum, ValidationDerive.convert_enum("[" <> listed)})
+
+      _other ->
+        property
+    end
+  end
 
   defp bounded(property, {:exact, length}),
     do: property |> bounded({:min_len, length}) |> bounded({:max_len, length})

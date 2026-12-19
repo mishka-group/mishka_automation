@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Events, Plugins}
+  alias MishkaAutomation.{Events, Plugins, StepFamily}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.{PluginSettings, Store}
   alias MishkaAutomation.Workflow.Trust
@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Settings.Installed do
     "automation:run:before_start"
   ]
 
-  @typedoc "One plugin, as the pages draw it: its `id` (package), `title`, `adds`, `events`, `gives`, `settings`, `hooks` and the rest."
+  @typedoc "One plugin, as the pages draw it: its `id` (package), `title`, `adds`, `events`, `gives`, `settings`, `hooks`, `needs_family` (a line for each of its step types naming a family no plugin registers) and the rest."
   @type plugin :: map()
 
   @doc "The settings key the switches of a site are kept under."
@@ -314,7 +314,8 @@ defmodule MishkaAutomation.Settings.Installed do
       version: version(:mishka_automation),
       hooks: [],
       step_types: [],
-      trigger_types: []
+      trigger_types: [],
+      needs_family: []
     }
   end
 
@@ -361,6 +362,7 @@ defmodule MishkaAutomation.Settings.Installed do
       version: version(app),
       step_types: step_types,
       trigger_types: trigger_types,
+      needs_family: needs_family(app),
       hooks:
         Enum.map(hooks, fn hook ->
           %{
@@ -401,14 +403,31 @@ defmodule MishkaAutomation.Settings.Installed do
 
   # The keys of `kind` a package adds: its modules (their application is the package) and the
   # ones keyed with its name and a dot, as `MishkaAutomation.Plugins` asks an extension to key them.
-  defp keys(kind, app) do
+  defp keys(kind, app), do: kind |> modules(app) |> Enum.map(&Plugins.key/1) |> Enum.uniq()
+
+  defp modules(kind, app) do
     prefix = to_string(app) <> "."
 
-    for module <- MishkaAutomation.Plugins.all(kind),
-        key = MishkaAutomation.Plugins.key(module),
-        Application.get_application(module) == app or String.starts_with?(key, prefix),
-        uniq: true,
-        do: key
+    for module <- Plugins.all(kind),
+        Application.get_application(module) == app or
+          String.starts_with?(Plugins.key(module), prefix),
+        do: module
+  end
+
+  # A line for each step type of the package that names a family no plugin registers
+  # (`MishkaAutomation.StepFamily.unregistered/2`).
+  defp needs_family(app) do
+    families = Plugins.all(:step_families)
+
+    for module <- modules(:step_types, app),
+        family = StepFamily.unregistered(module.info(), families),
+        do:
+          gettext(
+            "The step type {$step} names the family {$family}, which no plugin registers on {$event}. Add the family and its hook to this plugin.",
+            step: Plugins.key(module),
+            family: family,
+            event: Plugins.event(:step_families)
+          )
   end
 
   # A hook around runs or steps touches every workflow; step and trigger types, the workflows

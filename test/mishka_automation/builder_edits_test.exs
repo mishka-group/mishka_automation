@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
 
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.Builder.{AddPipe, MoveStep, PipeRule, Rename}
+  alias MishkaAutomation.Builder.{AddPipe, ConditionSetup, MoveStep, PipeRule, Rename}
   alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.FormWindow
   alias MishkaCmsBuilder.Graph
@@ -188,7 +188,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
       assert {:ok, edit} = make(AddPipe, :add, @pipe)
       %{"kind" => "add_edge", "item" => item} = edit.op
 
-      assert %{"from" => "decide", "to" => "publish", "tone" => "ok", "label" => "If approved"} =
+      assert %{"from" => "decide", "to" => "publish", "tone" => "blue", "label" => "If approved"} =
                item
 
       assert item["data"]["condition"] == %{
@@ -276,6 +276,43 @@ defmodule MishkaAutomation.Builder.EditsTest do
 
       odd = make(AddPipe, :add, %{lua | while: "python"})
       assert Enum.any?(messages(odd), fn {field, _m} -> field == :while end)
+    end
+
+    test "a pipe or a loop with no value chosen is refused, under When this value" do
+      for params <- [
+            %{@pipe | value: nil},
+            %{@pipe | value: " ", to: "decide"} |> Map.merge(%{rounds: 2})
+          ] do
+        assert {:value, message} =
+                 params |> then(&make(AddPipe, :add, &1)) |> messages() |> List.keyfind(:value, 0)
+
+        assert unmarked(message) =~ "Choose the value the rule reads."
+      end
+    end
+
+    test "When this value says to add a step first when the From group has nothing to read" do
+      empty = %{defaults: %{readable: %{"start" => []}, from: "start"}}
+
+      some = %{
+        defaults: %{
+          readable: %{"start" => [{"Fetch · result", "steps.fetch.output"}]},
+          from: "start"
+        }
+      }
+
+      assert AddPipe.no_values?(empty)
+      refute AddPipe.no_values?(some)
+      assert unmarked(AddPipe.value_words(empty)) =~ "Add a step before this pipe first"
+
+      assert unmarked(AddPipe.value_words(some)) =~
+               "A value that a step before this pipe handed on"
+    end
+
+    test "a Choose a path step with nothing before it says to add a step first" do
+      assert unmarked(ConditionSetup.rules_words(%{defaults: %{readable?: false}})) =~
+               "Add a step before this one first"
+
+      refute ConditionSetup.rules_words(%{defaults: %{readable?: true}})
     end
 
     test "only a person with the script permission is offered the Lua expression" do

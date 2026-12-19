@@ -5,9 +5,14 @@
 defmodule MishkaAutomation.HubRule do
   @moduledoc """
   A rule of the MCP hub a person keeps (#193, ADR 0023): one row a rule, for one site or, with no
-  site, for every site (All sites', the master lock). The rule itself is `rule`, the map
-  `MishkaAutomation.Hub.Rule.kept/1` writes (its id is the row's id); `tool`, `cap` and `line` sit
-  beside it for search and sort.
+  site, for every site (All sites', the master lock), or for one MCP the site made (`mcp_id`,
+  `MishkaAutomation.HubMcp`) or one key or sign-in (`client_id`, `MishkaAutomation.HubClient`).
+  The rule itself is `rule`, the map `MishkaAutomation.Hub.Rule.kept/1` writes (its id is the
+  row's id); `tool`, `cap` and `line` sit beside it for search and sort.
+
+  A row's **scope** is where it holds: `{:mcp, id}` or `{:key, id}` for a rule of one MCP or one
+  key (its `site_id` is the row's site), else its `site_id` (nil for All sites). An MCP or a key
+  removed for good takes its rules with it.
 
   It is written only through `MishkaAutomation.ToolChange :rule` (`MishkaAutomation.Hub.Rules`'s
   `add/3`, `change/4` and `remove/4`, by `MishkaAutomation.Resources.Changes.HubRuleChanged`),
@@ -22,9 +27,9 @@ defmodule MishkaAutomation.HubRule do
   ## Reads
 
     * `:archived`: the rules of the request's site and All sites' that were taken away, the
-      last first.
-    * `:kept` and `:every_kept`: one scope's live rules, or every scope's, by the system, for the
-      memory.
+      last first; with `mcp_id` or `client_id`, that row's only.
+    * `:kept` and `:every_kept`: one scope's live rules (`site_id`, or `mcp_id` or `client_id`
+      for one row's), or every scope's, by the system, for the memory.
   """
 
   use Ash.Resource,
@@ -35,7 +40,7 @@ defmodule MishkaAutomation.HubRule do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshArchival.Resource]
 
-  alias MishkaAutomation.Resources.Preparations.HubRuleScope
+  alias MishkaAutomation.Resources.Preparations.{HubRuleOwner, HubRuleScope}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -54,6 +59,15 @@ defmodule MishkaAutomation.HubRule do
     references do
       reference :site, on_delete: :delete
       reference :made_by, on_delete: :nilify
+      reference :mcp, on_delete: :delete
+      reference :client, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:site_id], all_tenants?: true
+      index [:mcp_id], where: "mcp_id IS NOT NULL", all_tenants?: true
+      index [:client_id], where: "client_id IS NOT NULL", all_tenants?: true
+      index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -69,10 +83,12 @@ defmodule MishkaAutomation.HubRule do
     end
 
     read :kept do
-      description "One scope's live rules (`site_id`, nil for All sites), by the system, for `MishkaAutomation.Hub.Rules.Kept`."
+      description "One scope's live rules (`site_id`, nil for All sites; or one row's, `mcp_id` or `client_id`), by the system, for `MishkaAutomation.Hub.Rules.Kept`."
       multitenancy :bypass
       argument :site_id, :uuid
-      filter expr(site_id == ^arg(:site_id) or (is_nil(site_id) and is_nil(^arg(:site_id))))
+      argument :mcp_id, :uuid
+      argument :client_id, :uuid
+      prepare {HubRuleOwner, site?: true}
       prepare build(sort: [inserted_at: :asc, id: :asc])
     end
 
@@ -83,11 +99,14 @@ defmodule MishkaAutomation.HubRule do
     end
 
     read :archived do
-      description "The site's rules taken away, the last first."
+      description "The site's rules taken away (one MCP's or key's with `mcp_id` or `client_id`), the last first."
       multitenancy :bypass
+      argument :mcp_id, :uuid
+      argument :client_id, :uuid
       filter expr(not is_nil(archived_at))
       validate {TenantContext, require_master: false}
       prepare HubRuleScope
+      prepare HubRuleOwner
       prepare build(sort: [archived_at: :desc, id: :desc], load: [:site])
 
       pagination offset?: true,
@@ -99,7 +118,7 @@ defmodule MishkaAutomation.HubRule do
 
     create :keep do
       description "Keeps a rule: the system's, in a line of `MishkaAutomation.ToolChange :rule`."
-      accept [:id, :site_id, :rule, :tool, :cap, :line, :made_by_id]
+      accept [:id, :site_id, :mcp_id, :client_id, :rule, :tool, :cap, :line, :made_by_id]
       multitenancy :bypass
     end
 
@@ -208,6 +227,18 @@ defmodule MishkaAutomation.HubRule do
       domain MishkaCmsCore.Accounts
       attribute_writable? true
       public? true
+    end
+
+    belongs_to :mcp, MishkaAutomation.HubMcp do
+      attribute_writable? true
+      public? true
+      description "The MCP whose rule it is, for a rule of one MCP."
+    end
+
+    belongs_to :client, MishkaAutomation.HubClient do
+      attribute_writable? true
+      public? true
+      description "The key or sign-in whose rule it is, for a rule of one key."
     end
   end
 end

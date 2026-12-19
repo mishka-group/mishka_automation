@@ -5,47 +5,81 @@
 defmodule MishkaAutomation.Hub.Rules.Row do
   @moduledoc """
   The rules kept on one MCP (`MishkaAutomation.HubMcp`) or one key or sign-in
-  (`MishkaAutomation.HubClient`), as the Rules tab of their pages changes them (#193, stage 8):
-  read as the person on the page (in their site, or on All sites for a master), then saved
-  through the row's own update, so its policies, its `MishkaAutomation.Resources.Changes.HubRowRules`
-  (the shape, the ids, telemetry and the site's topic) and its announcement hold as for any edit.
+  (`MishkaAutomation.HubClient`), as the Rules tab of their pages changes them (#193): rows of
+  `MishkaAutomation.HubRule` with the MCP's or the key's id, kept in memory with the site's
+  (`MishkaAutomation.Hub.Rules.Kept.of_row/1`).
 
-  An MCP is saved with `:edit` (`:master_edit` for a master on All sites); a key with
-  `:change_scope`, which keeps why on the key (`scope_why`). Adding a rule never loosens, so it
-  says why itself; taking one away needs the person's reason.
+  The row is read first as the person on the page (in their site, or by id for a master), so its
+  read policy decides who reaches it; then the change goes through
+  `MishkaAutomation.ToolChange :rule` on the row's site, exactly as a rule of the site does: the
+  hub's manage area, one line of the activity log with why, the same checks of the rule
+  (`MishkaAutomation.Resources.Changes.HubRuleChanged`), soft removal with Restore, and the
+  site's topic told after the commit.
 
-      Rules.Row.add(admin, {:mcp, mcp.id}, [%{"tool" => "runs.start", "cap" => "never"}])
-      #=> {:ok, %MishkaAutomation.HubMcp{rules: [%{"id" => _, "tool" => "runs.start", ...}]}}
+      Rules.Row.add(admin, {:mcp, mcp.id}, [%{tool: "runs.start", cap: :never}])
+      #=> {:ok, [%MishkaAutomation.Hub.Rule{source: :mcp, tool: "runs.start", cap: :never}]}
   """
 
-  use Gettext, backend: MishkaCmsCore.Gettext
-
-  alias MishkaAutomation.{HubClient, HubMcp}
+  alias MishkaAutomation.{HubClient, HubMcp, ToolChange}
 
   @type row :: {:mcp | :key, String.t()}
 
-  @doc "Adds the rule maps `maps` to the row's rules, as `actor`: `{:ok, row}` or `{:error, error}`."
-  @spec add(map(), row(), [map()]) :: {:ok, struct()} | {:error, term()}
-  def add(actor, row, maps) when is_list(maps),
-    do: changed(actor, row, &(&1 ++ maps), gettext("A rule was added on its Rules tab."))
+  @doc """
+  Adds the rule maps `maps` (`MishkaAutomation.Hub.Rule`'s fields) to the row, as `actor`, one
+  line each: `{:ok, rules}` or the first `{:error, error}`.
+  """
+  @spec add(map(), row(), [map()]) :: {:ok, [MishkaAutomation.Hub.Rule.t()]} | {:error, term()}
+  def add(actor, row, maps) when is_list(maps) do
+    Enum.reduce_while(maps, {:ok, []}, fn map, {:ok, rules} ->
+      case run(actor, row, %{kind: :rule_added, rule: map}) do
+        {:ok, line} -> {:cont, {:ok, rules ++ line.__metadata__.rules}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+  end
+
+  @doc """
+  Runs one `MishkaAutomation.ToolChange :rule` on the row's own rules as `actor`: `input` holds
+  its `kind` and the arguments of that kind (`rule`, or `tools`, `every`, `cap` and `line`;
+  `rule_id`; `reason`). `{:ok, line}` (its rules in `line.__metadata__.rules`) or
+  `{:error, error}`; a row `actor` may not read is `{:error, :not_found}`.
+  """
+  @spec run(map(), row(), map()) :: {:ok, struct()} | {:error, term()}
+  def run(actor, {kind, id} = row, input) when kind in [:mcp, :key] and is_map(input) do
+    with {:ok, record} <- read(actor, row) do
+      ToolChange
+      |> Ash.Changeset.for_create(:rule, Map.put(input, owner(kind), id),
+        actor: actor,
+        tenant: record.site_id
+      )
+      |> Ash.create()
+    end
+  end
 
   @doc """
   Takes the rule `id` away from the row's rules, as `actor`, with `why` (required: taking a rule
-  away gives agents more freedom): `{:ok, row}` or `{:error, error}`.
+  away gives agents more freedom): `:ok` or `{:error, error}`. It is archived, so Restore brings
+  it back.
   """
-  @spec remove(map(), row(), String.t(), String.t() | nil) :: {:ok, struct()} | {:error, term()}
-  def remove(actor, row, id, why) when is_binary(id) do
-    case is_binary(why) and String.trim(why) != "" do
-      true -> changed(actor, row, &Enum.reject(&1, fn kept -> kept["id"] == id end), why)
-      false -> {:error, :why}
-    end
-  end
+  @spec remove(map(), row(), String.t(), String.t() | nil) :: :ok | {:error, term()}
+  def remove(actor, row, id, why) when is_binary(id),
+    do: actor |> run(row, %{kind: :rule_removed, rule_id: id, reason: why}) |> done()
 
-  defp changed(actor, row, fun, why) do
-    with {:ok, record} <- read(actor, row) do
-      save(record, actor, fun.(record.rules || []), why)
-    end
-  end
+  @doc "Puts the rule `id` taken away from the row back, as `actor`: `:ok` or `{:error, error}`."
+  @spec restore(map(), row(), String.t()) :: :ok | {:error, term()}
+  def restore(actor, row, id) when is_binary(id),
+    do: actor |> run(row, %{kind: :rule_restored, rule_id: id}) |> done()
+
+  @doc "Deletes the archived rule `id` of the row for good, as `actor`: `:ok` or `{:error, error}`."
+  @spec permanent_destroy(map(), row(), String.t()) :: :ok | {:error, term()}
+  def permanent_destroy(actor, row, id) when is_binary(id),
+    do: actor |> run(row, %{kind: :rule_deleted, rule_id: id}) |> done()
+
+  defp done({:ok, _line}), do: :ok
+  defp done(error), do: error
+
+  defp owner(:mcp), do: :mcp_id
+  defp owner(:key), do: :client_id
 
   defp read(%{site_id: nil} = actor, {:mcp, id}),
     do: Ash.get(HubMcp, id, action: :master_get, actor: actor)
@@ -56,27 +90,4 @@ defmodule MishkaAutomation.Hub.Rules.Row do
     do: Ash.get(HubClient, id, action: :master_get, actor: actor)
 
   defp read(actor, {:key, id}), do: Ash.get(HubClient, id, actor: actor, tenant: actor.site_id)
-
-  defp save(%HubMcp{} = mcp, %{site_id: nil} = actor, rules, _why) do
-    row = %{mcp | __metadata__: Map.delete(mcp.__metadata__, :tenant)}
-
-    row
-    |> Ash.Changeset.for_update(:master_edit, %{rules: rules}, actor: actor)
-    |> Ash.update()
-  end
-
-  defp save(%HubMcp{} = mcp, actor, rules, _why) do
-    mcp
-    |> Ash.Changeset.for_update(:edit, %{rules: rules}, actor: actor, tenant: mcp.site_id)
-    |> Ash.update()
-  end
-
-  defp save(%HubClient{} = client, actor, rules, why) do
-    client
-    |> Ash.Changeset.for_update(:change_scope, %{rules: rules, why: String.slice(why, 0, 300)},
-      actor: actor,
-      tenant: client.site_id
-    )
-    |> Ash.update()
-  end
 end

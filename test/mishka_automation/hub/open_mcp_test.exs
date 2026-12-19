@@ -35,7 +35,8 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
   alias MishkaAutomation.{HubCall, HubClient, ToolChange}
   alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubOpenIndex}
-  alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubRefusingCheck}
+  alias MishkaAutomation.Resources.Validations.HubMcpOpen
+  alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubOpenGateShut, HubRefusingCheck}
   alias MishkaAutomation.Test.HubBoard.Notice
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Install.Extensions
@@ -54,7 +55,6 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
     master = create_user_with_permissions!(["*"], [])
     admin = create_user_with_permissions!([@manage, @keys], site_id: site.id)
-    open_site!(site.id, master)
 
     mcp =
       hub_mcp!(
@@ -92,6 +92,13 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
   defp nobody(ctx), do: anyone(ctx.site.id, "board")
 
+  defp open_made(user, mcp),
+    do:
+      MishkaCmsCore.Notify.Notification
+      |> Ash.Query.filter(user_id == ^user.id and type == "automation:hub:open_made")
+      |> Ash.read!(authorize?: false)
+      |> Enum.filter(&(&1.metadata["hub_mcp_id"] == mcp.id))
+
   describe "the catalogue" do
     test "drops each tool opened that may not be, saying why" do
       handler = attach_dropped()
@@ -105,11 +112,15 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert reasons["board.everything"] == :not_open_here
       assert reasons["board.no_fields"] == :no_fields
       assert reasons["board.unknown_field"] == {:field, :nope}
+      assert reasons["board.plain"] == :no_policies
+      assert reasons["board.members"] == :refuses_nobody
       assert log =~ "board.mine"
+      assert log =~ "board.plain" and log =~ "board.members"
 
       names = Enum.map(Catalog.tools(), & &1.name)
       assert "board.notices" in names and "board.all_notices" in names
       refute "board.hide" in names or "board.mine" in names
+      refute "board.plain" in names or "board.members" in names
     end
 
     test "a tool that needs a permission or is an outside server's is never open" do
@@ -241,7 +252,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert length(records) == 20
 
       for paging <- [%{"limit" => 500}, %{"limit" => -1}, %{"offset" => 501}, %{"limit" => "5"}] do
-        assert {:refused, {:invalid, sentence}} =
+        assert {:refused, {:invalid, sentence, _table}} =
                  MishkaAutomation.Hub.Call.run(nobody, "board.notices", paging)
 
         assert sentence =~ paging |> Map.keys() |> hd()
@@ -253,7 +264,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert only["id"] == fr.id
 
       # An input the tool does not take is refused before anything runs.
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                MishkaAutomation.Hub.Call.run(nobody, "board.notices", %{
                  "input" => %{
                    "language" => "fr",
@@ -282,7 +293,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
             {"result_type", "count"}
           ],
           args <- [%{key => value}, %{"input" => %{"language" => "en"}, key => value}] do
-        assert {:refused, {:invalid, sentence}} =
+        assert {:refused, {:invalid, sentence, _table}} =
                  MishkaAutomation.Hub.Call.run(nobody, "board.notices", args)
 
         assert sentence =~ "does not take #{key}"
@@ -290,7 +301,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       end
 
       # A read of one record takes no limit or offset either.
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                MishkaAutomation.Hub.Call.run(nobody, "board.notice", %{
                  "input" => %{"slug" => hidden.slug},
                  "limit" => 5
@@ -386,13 +397,49 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                )
 
       assert found.id == notice.id
-      assert MishkaAutomation.Hub.AgentRules.Info.open(Notice) == [:public_list, :public_get]
+
+      assert MishkaAutomation.Hub.AgentRules.Info.open(Notice) == [
+               :public_list,
+               :public_get,
+               :members
+             ]
     end
   end
 
   describe "making an open MCP" do
-    test "is refused on a site a master did not open", ctx do
+    test "a site admin and a master make one on a site no master touched", ctx do
       admin = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+
+      assert {:ok, %{access: :open}} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{key: "mine", name: "Mine", tools: @open, access: :open, why: "Public"},
+                 actor: admin,
+                 tenant: ctx.other.id
+               )
+               |> Ash.create()
+
+      assert {:ok, %{access: :open}} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :master_add,
+                 %{
+                   site_id: ctx.other.id,
+                   key: "theirs",
+                   name: "Theirs",
+                   tools: @open,
+                   access: :open,
+                   why: "Public"
+                 },
+                 actor: ctx.master
+               )
+               |> Ash.create()
+    end
+
+    test "is refused on a site a master closed", ctx do
+      admin = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+      close_site!(ctx.other.id, ctx.master)
 
       assert {:error, error} =
                MishkaAutomation.HubMcp
@@ -404,7 +451,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                )
                |> Ash.create()
 
-      assert Exception.message(error) =~ "has not opened this site"
+      assert Exception.message(error) =~ "A master closed this site"
     end
 
     test "is refused with a tool not open to anyone, a change, people or no why", ctx do
@@ -489,6 +536,87 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                |> Ash.read!(authorize?: false, tenant: ctx.site.id)
     end
 
+    test "opening one tells every master but the one who did it, once; an Edit tells nobody",
+         ctx do
+      other_master = create_user_with_permissions!(["*"], [])
+
+      mcp =
+        hub_mcp!(
+          key: "docs",
+          name: "Docs",
+          access: :open,
+          tools: @open,
+          why: "So agents read our docs",
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      for master <- [ctx.master, other_master] do
+        assert [told] = open_made(master, mcp)
+        assert told.link =~ "/automation/hub/mcps/docs"
+        assert told.body =~ "Docs" and told.body =~ "So agents read our docs"
+      end
+
+      assert open_made(ctx.admin, mcp) == []
+
+      mcp
+      |> Ash.Changeset.for_update(:edit, %{name: "Our docs"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      assert length(open_made(ctx.master, mcp)) == 1
+
+      mine =
+        hub_mcp!(
+          key: "mine",
+          access: :open,
+          tools: @open,
+          why: "Mine",
+          actor: ctx.master,
+          tenant: ctx.site.id
+        )
+
+      assert open_made(ctx.master, mine) == []
+      assert [_told] = open_made(other_master, mine)
+    end
+
+    test "a plugin on hub:open_gate refuses a save with its own sentence", ctx do
+      :persistent_term.put({HubOpenGateShut, :test}, self())
+      on_exit(fn -> :persistent_term.erase({HubOpenGateShut, :test}) end)
+      :ok = plug_in("hub:open_gate", HubOpenGateShut)
+      ref = :telemetry_test.attach_event_handlers(self(), [HubMcpOpen.gate_refused_event()])
+
+      assert {:error, error} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{key: "gated", name: "Gated", access: :open, why: "Public", tools: @open},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      assert Exception.message(error) =~ HubOpenGateShut.sentence()
+      site_id = ctx.site.id
+      admin_id = ctx.admin.id
+
+      assert_received {:open_gate,
+                       %{site_id: ^site_id, key: "gated", actor: %{id: ^admin_id}, tools: tools}}
+
+      assert Enum.sort(tools) == Enum.sort(@open)
+      assert_received {_event, ^ref, %{count: 1}, %{site_id: ^site_id, key: "gated"}}
+
+      assert {:ok, _staff} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(:add, %{key: "desk", name: "Desk", tools: @open},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+    end
+
     test "takes no key", ctx do
       assert_raise Ash.Error.Invalid, ~r/takes no key/, fn ->
         hub_key!(group: "board", actor: ctx.admin, tenant: ctx.site.id)
@@ -520,31 +648,128 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
     end
   end
 
-  describe "the master's switch" do
-    test "only a master opens or closes a site, each change one line of the activity log", ctx do
-      assert {:error, %Ash.Error.Forbidden{}} =
-               MishkaAutomation.open_hub_sites([ctx.other.id], "Mine", actor: ctx.admin)
+  describe "the offer" do
+    test "holds a tool the site turned off or set to Ask first, saying why", ctx do
+      {offered, []} = Open.offer(ctx.site.id)
+      assert offered |> Enum.map(& &1.name) |> Enum.sort() == Enum.sort(@open)
 
-      refute Open.site?(ctx.other.id)
+      {:ok, _} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(
+          ctx.master,
+          ctx.site.id,
+          MishkaAutomation.Tools.of("board.notices"),
+          :ask
+        )
+
+      {:ok, _} =
+        MishkaAutomation.Settings.StandIns.set_tool(
+          ctx.master,
+          ctx.site.id,
+          MishkaAutomation.Tools.of("board.notice"),
+          false
+        )
+
+      {offered, held} = Open.offer(ctx.site.id)
+      assert offered == []
+
+      assert held |> Map.new(fn {tool, why} -> {tool.name, why} end) == %{
+               "board.notices" => :ask,
+               "board.notice" => :off
+             }
+
+      assert {[], []} = Open.offer(nil)
+    end
+
+    property "is exactly what the save takes", ctx do
+      tools = Enum.filter(Catalog.tools(), &(&1.open_to == :anyone))
+
+      check all(
+              policies <- list_of(member_of([nil, :alone, :ask, :never]), length: length(tools)),
+              max_runs: 8
+            ) do
+        for {tool, policy} <- Enum.zip(tools, policies) do
+          {:ok, _} =
+            MishkaAutomation.Settings.StandIns.set_tool_policy(
+              ctx.master,
+              ctx.site.id,
+              MishkaAutomation.Tools.of(tool.name),
+              policy
+            )
+        end
+
+        {offered, _held} = Open.offer(ctx.site.id)
+
+        taken =
+          for tool <- tools,
+              MishkaAutomation.HubMcp
+              |> Ash.Changeset.for_create(
+                :add,
+                %{key: "o", name: "Open", access: :open, why: "Public", tools: [tool.name]},
+                actor: ctx.admin,
+                tenant: ctx.site.id
+              )
+              |> Map.fetch!(:valid?),
+              do: tool.name
+
+        assert Enum.sort(taken) == offered |> Enum.map(& &1.name) |> Enum.sort()
+      end
+    end
+
+    test "a refusal names the held tools and how many", ctx do
+      assert {:error, error} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{
+                   key: "o",
+                   name: "Open",
+                   access: :open,
+                   why: "Public",
+                   tools: ["board.all_notices", "board.hide", "board.my_notices", "x.y"]
+                 },
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      message = error |> Exception.message() |> plain()
+      assert message =~ "4 tools are not open to anyone here"
+      assert message =~ "board.all_notices, board.hide, board.my_notices among them"
+    end
+  end
+
+  describe "the master's switch" do
+    test "only a master closes or opens a site again, each change one line of the activity log",
+         ctx do
+      on_exit(fn -> MishkaCmsCore.Settings.put(Open.closed_key(), []) end)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.close_hub_sites([ctx.site.id], nil, actor: ctx.admin)
+
+      assert Open.allowed?(ctx.site.id)
+
+      assert {:ok, closed} =
+               MishkaAutomation.close_hub_sites([ctx.site.id, ctx.other.id], nil,
+                 actor: ctx.master
+               )
+
+      assert closed.kind == :closed_sites and Open.closed?(ctx.other.id)
+      refute Open.allowed?(ctx.site.id)
+      assert MishkaAutomation.Activity.ToolChanges.entry_from_row(row(closed)).severity != :warn
 
       assert {:error, _no_why} =
-               MishkaAutomation.open_hub_sites([ctx.site.id, ctx.other.id], nil,
+               MishkaAutomation.close_hub_sites([ctx.site.id], nil, actor: ctx.master)
+
+      assert Open.closed?(ctx.other.id)
+
+      assert {:ok, opened} =
+               MishkaAutomation.close_hub_sites([ctx.site.id], "Its docs are public",
                  actor: ctx.master
                )
 
-      assert {:ok, line} =
-               MishkaAutomation.open_hub_sites([ctx.site.id, ctx.other.id], "Its docs are public",
-                 actor: ctx.master
-               )
+      assert Open.allowed?(ctx.other.id) and Open.closed?(ctx.site.id)
 
-      assert line.kind == :open_sites and Open.site?(ctx.other.id)
-
-      assert {:ok, _closed} =
-               MishkaAutomation.open_hub_sites([ctx.site.id], nil, actor: ctx.master)
-
-      refute Open.site?(ctx.other.id)
-
-      entry = MishkaAutomation.Activity.ToolChanges.entry_from_row(row(line))
+      entry = MishkaAutomation.Activity.ToolChanges.entry_from_row(row(opened))
 
       assert entry.severity == :warn
       assert entry.message =~ "without sign-in"

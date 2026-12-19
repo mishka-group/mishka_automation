@@ -72,10 +72,9 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     count = state |> picked() |> length()
 
     gettext(
-      ".input {$count :number}\n.match $count\none {{Up to {$most} tools, an extension's and an outside server's alike. An agent sees up to {$at_once} at once and finds the rest by search. 1 picked.}}\n* {{Up to {$most} tools, an extension's and an outside server's alike. An agent sees up to {$at_once} at once and finds the rest by search. {$count} picked.}}",
+      ".input {$count :number}\n.match $count\none {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions, groups and servers above. 1 picked.}}\n* {{One by one, up to {$most}, an extension's and an outside server's alike, beside the whole extensions, groups and servers above. {$count} picked.}}",
       count: count,
-      most: HubMcp.most_tools(),
-      at_once: HubMcp.listed_at_once()
+      most: HubMcp.most_tools()
     )
   end
 
@@ -89,12 +88,13 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
 
   @doc """
   Who may use an MCP, as the form's four cards for the form's site: the fourth, Anyone, with no
-  sign-in (#188 stage 7), is off with its sentence on a site a master did not open
-  (`MishkaAutomation.Hub.Open.site?/1`, the settings memory, no query).
+  sign-in (#188 stage 7), is on for a site admin and a master, and off with its sentence only on a
+  site a master closed (`MishkaAutomation.Hub.Open.allowed?/1`, the settings memory, no query);
+  a master on All sites picks the site first.
   """
   @spec access_options(map()) :: [keyword()]
   def access_options(state) do
-    opened? = MishkaAutomation.Hub.Open.site?(Pickers.site_id(state))
+    opened? = MishkaAutomation.Hub.Open.allowed?(Pickers.site_id(state))
 
     access_options() ++
       [
@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
                gettext(
                  "Any agent may call it with no key. Only reads of what the site's public pages show, always read only, within the limits below."
                )) ||
-              gettext("A master has not opened this site to MCPs without sign-in.")
+              gettext("A master closed this site to MCPs without sign-in.")
         ]
       ]
   end
@@ -141,6 +141,53 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
           )
       ]
     ]
+  end
+
+  @doc "How an MCP sends its tools, as the form's three cards (`MishkaAutomation.HubMcp`'s `list_mode`)."
+  @spec list_mode_options() :: [keyword()]
+  def list_mode_options do
+    [
+      [
+        label: gettext("Auto"),
+        value: "auto",
+        description:
+          gettext(
+            "Every tool at once while the list fits in the site's budget, else found by search. The default."
+          )
+      ],
+      [
+        label: gettext("Always search"),
+        value: "search",
+        description:
+          gettext("An agent gets a few fixed tools and finds the rest by search, however few.")
+      ],
+      [
+        label: gettext("Always the full list"),
+        value: "full",
+        description:
+          gettext(
+            "Every tool is sent at once, however many. A long list fills an agent's memory and costs more."
+          )
+      ]
+    ]
+  end
+
+  @doc """
+  What "How tools are sent" says under it: the site's list budget (`MishkaAutomation.Hub.Protocol.Full.budget/1`,
+  the settings memory, no query), or that it has none.
+  """
+  @spec list_mode_text(map()) :: String.t()
+  def list_mode_text(state) do
+    case MishkaAutomation.Hub.Protocol.Full.budget(Pickers.site_id(state)) do
+      nil ->
+        gettext("This site sets no budget: on Auto every tool is sent at once.")
+
+      budget ->
+        gettext(
+          "On Auto a list over {$budget} tokens is searched: the site's budget, on Automation's Settings page, Limits.",
+          budget: budget
+        )
+    end
   end
 
   @doc "Who may use an MCP, as a person reads it on a chip."
@@ -181,6 +228,41 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   @spec open?(map()) :: boolean()
   def open?(state), do: FormState.value(state, :access, "staff") == "open"
 
+  @doc """
+  Whether the form offers whole extensions, groups and servers and Leave out: not on an MCP open to
+  anyone, which holds tools by name only (`MishkaAutomation.Resources.Validations.HubMcpOpen`).
+  """
+  @spec sections?(map()) :: boolean()
+  def sections?(state), do: not open?(state)
+
+  @doc """
+  Whether the form offers Leave out: once it holds a whole extension, group or server (or already leaves
+  something out), as a tool picked by name is left out by unticking it.
+  """
+  @spec leaves_out?(map()) :: boolean()
+  def leaves_out?(state),
+    do:
+      sections?(state) and
+        Enum.any?([:apps, :tool_groups, :servers, :excludes], &(listed(state, &1) != []))
+
+  defp listed(%{form: %Phoenix.HTML.Form{} = form}, field),
+    do:
+      form
+      |> Phoenix.HTML.Form.input_value(field)
+      |> MishkaAutomationWeb.Templates.SectionsPick.picks()
+
+  defp listed(_state, _field), do: []
+
+  @doc """
+  Whether the form offers "Include master-only tools": to a master only, on All sites or in one
+  site they picked (`MishkaCmsCore.Accounts.AdminSite.master?/1`), as only a master may set it
+  (`MishkaAutomation.Resources.Validations.HubMcpTools`); never on an open MCP.
+  """
+  @spec master_tools?(map()) :: boolean()
+  def master_tools?(state),
+    do:
+      MishkaCmsCore.Accounts.AdminSite.master?(Map.get(state, :current_user)) and sections?(state)
+
   @doc "What the two limits of an open MCP say under them: the most the master lets them be."
   @spec limits_text(map()) :: String.t()
   def limits_text(state) do
@@ -212,6 +294,50 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     end
   end
 
+  @doc "Whether the page handed the Add a person form its MCP (One MCP's People tab): its picker is not drawn."
+  @spec mcp_handed?(map()) :: boolean()
+  def mcp_handed?(%{defaults: %{mcp_id: id}}) when is_binary(id), do: true
+  def mcp_handed?(_state), do: false
+
+  @doc "Whether the page handed the Add a person form its person (their Agent access): it is read only."
+  @spec person_handed?(map()) :: boolean()
+  def person_handed?(%{defaults: %{user_id: id}}) when is_binary(id), do: true
+  def person_handed?(_state), do: false
+
+  @doc """
+  The MCPs the Add a person form may put its handed person on: those of listed people of the
+  form's site that are on (`HubMcp`'s `:people_picker`) and that they are not on yet; none
+  before a person and a site are known.
+  """
+  @spec listable_mcps(Ash.Query.t(), map()) :: Ash.Query.t()
+  def listable_mcps(query, %{defaults: %{user_id: person}} = state) when is_binary(person) do
+    case Pickers.site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        Ash.Query.filter(
+          query,
+          site_id == ^site_id and not exists(people, user_id == ^person)
+        )
+    end
+  end
+
+  def listable_mcps(query, _state), do: Ash.Query.filter(query, false)
+
+  @doc """
+  Whether the New MCP form was opened for one person (New MCP for them, on their Agent access):
+  "Who may use it" is "Only the people I list", read only, and its people start with them.
+  """
+  @spec person_fixed?(map()) :: boolean()
+  def person_fixed?(%{defaults: %{fixed_person: id}}) when is_binary(id), do: true
+  def person_fixed?(_state), do: false
+
+  @doc "The New MCP form's values for `person` (their page's record), on their site."
+  @spec for_person(map()) :: map()
+  def for_person(%{id: id, site_id: site_id}),
+    do: %{site_id: site_id, access: "people", people: [id], fixed_person: id}
+
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
 
   @doc """
@@ -232,20 +358,24 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   attr(:user, :map, required: true)
   attr(:mcp, :any, default: nil)
   attr(:site_id, :string, default: nil)
+  attr(:person, :map, default: nil)
 
-  @doc "The window, its form new for every `round`: New MCP, or Edit of `mcp`."
+  @doc """
+  The window, its form new for every `round`: New MCP, Edit of `mcp`, or New MCP for `person`
+  (`for_person/1`).
+  """
   def window(assigns) do
     assigns =
       assigns
       |> assign(:form_id, "hub-mcp-form-#{assigns.round}")
       |> assign(:resource, HubMcp)
-      |> assign(:defaults, (assigns.site_id && %{site_id: assigns.site_id}) || %{})
+      |> assign(:defaults, new_defaults(assigns.person, assigns.site_id))
 
     ~H"""
     <UIAdapter.window
       id="hub-mcp-window"
       icon="layers"
-      title={(@mcp && gettext("Edit \"{$name}\"", name: @mcp.name)) || gettext("New MCP")}
+      title={title(@mcp, @person)}
       sub={gettext("A name, an address, the tools it holds and who may use it.")}
       request_close={Windows.ask_close("hub-mcp-window")}
       class="sm:w-[min(820px,calc(100vw-48px))]"
@@ -290,4 +420,15 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
     </UIAdapter.window>
     """
   end
+
+  defp new_defaults(%{} = person, _site_id), do: for_person(person)
+  defp new_defaults(nil, nil), do: %{}
+  defp new_defaults(nil, site_id), do: %{site_id: site_id}
+
+  defp title(%HubMcp{name: name}, _person), do: gettext("Edit \"{$name}\"", name: name)
+
+  defp title(nil, %{} = person),
+    do: gettext("New MCP for {$name}", name: MishkaAutomation.People.display(person))
+
+  defp title(nil, nil), do: gettext("New MCP")
 end

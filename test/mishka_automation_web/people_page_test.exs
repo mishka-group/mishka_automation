@@ -579,6 +579,37 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
   end
 
+  defp project_member(ctx, person, project_id) do
+    ProjectMember
+    |> Ash.Query.filter(user_id == ^person.id and project_id == ^project_id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  # A second role of `person`, a runner in a project "Ops" of the test's site.
+  defp second_role!(ctx, person, actor) do
+    ops = create_project!(%{name: "Ops"}, actor: actor, tenant: ctx.site.id)
+
+    {:ok, _saved} =
+      AccessForm
+      |> Ash.Changeset.for_create(
+        :save,
+        %{user_id: person.id, project_id: ops.id, role: :runner, may_answer: true},
+        actor: actor,
+        tenant: ctx.site.id
+      )
+      |> Ash.create()
+
+    ops
+  end
+
+  defp take_away(view, project_id) do
+    view
+    |> element(
+      ~s([data-testid=person-role][data-project="#{project_id}"] [data-testid=person-role-remove])
+    )
+    |> render_click()
+  end
+
   describe "one person" do
     test "shows their roles, the cards they have to answer and what they did", ctx do
       runner = person!(ctx, :runner, true)
@@ -637,6 +668,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=person-their-cards][phx-click*=their_cards]")
 
       render_patch(view, person_path)
+      render_async(view)
       assert has_element?(view, "#person-cards [data-testid=person-card]", "Send the newsletter")
     end
 
@@ -666,6 +698,9 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       render_async(view)
       assert has_element?(view, "[data-testid=person-head]", name(runner))
 
+      # Activity reads its entries once its tab opens.
+      view |> element("[data-testid=person-tabs-activity]") |> render_click()
+      render_async(view)
       rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
 
       capture_log(fn ->
@@ -791,6 +826,61 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       assert removal.reason == "Left the team"
       assert removal.given_back_at
+    end
+
+    test "Take this role away asks first, takes one role, keeps the other, and Undo gives it back",
+         ctx do
+      person = person!(ctx, :editor, true)
+      ops = second_role!(ctx, person, ctx.admin)
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+      assert length(texts(view, "[data-testid=person-role-remove]")) == 2
+
+      take_away(view, ops.id)
+      assert unmarked(render(view)) =~ "out of Ops?"
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+
+      refute project_member(ctx, person, ops.id)
+      assert %{role: :editor} = member(ctx, person)
+      assert has_element?(view, ~s([data-testid=person-role][data-project="#{ctx.project_id}"]))
+      refute has_element?(view, ~s([data-testid=person-role][data-project="#{ops.id}"]))
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render_async(view)
+      assert %{role: :runner, may_answer: true} = project_member(ctx, person, ops.id)
+      assert has_element?(view, ~s([data-testid=person-role][data-project="#{ops.id}"]))
+    end
+
+    test "a master on a picked site takes a role away through the master's action", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+      person = person!(ctx, :editor, true)
+      ops = second_role!(ctx, person, ctx.admin)
+
+      view = open(as(master), @path <> "/" <> person.id)
+      take_away(view, ops.id)
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+
+      refute project_member(ctx, person, ops.id)
+      assert member(ctx, person)
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render_async(view)
+      assert project_member(ctx, person, ops.id)
+    end
+
+    test "the last role taken away keeps the person's page, saying they have none", ctx do
+      person = person!(ctx, :editor, true)
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+
+      take_away(view, ctx.project_id)
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+
+      refute member(ctx, person)
+      assert has_element?(view, "[data-testid=person-head]")
+      refute has_element?(view, "[data-testid=person-role]")
     end
 
     test "Remove is not offered for the owner of the site or for oneself", ctx do
@@ -1185,6 +1275,58 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       rows = ctx.admin |> as() |> open() |> texts("[data-testid=people-row]")
       refute Enum.any?(rows, &(&1 =~ name(viewer) and &1 =~ "1 waiting"))
+    end
+  end
+
+  describe "a person's usual answer time" do
+    @doc false
+    def rows(_event, _measurements, %{source: "mishka_automation_waits", result: result}, test)
+        when test == self(),
+        do: send(test, {:wait_rows, rows_of(result)})
+
+    def rows(_event, _measurements, _metadata, _test), do: :ok
+
+    defp rows_of({:ok, %{num_rows: rows}}), do: rows
+    defp rows_of(_error), do: nil
+
+    defp rows_read(fun) do
+      repo = Application.fetch_env!(:mishka_cms_core, :repo)
+      handler = "people-wait-rows-#{inspect(self())}"
+      event = repo.config()[:telemetry_prefix] ++ [:query]
+      :ok = :telemetry.attach(handler, event, &__MODULE__.rows/4, self())
+      result = fun.()
+      :telemetry.detach(handler)
+      {result, received_rows([])}
+    end
+
+    defp received_rows(rows) do
+      receive do
+        {:wait_rows, read} -> received_rows([read | rows])
+      after
+        0 -> Enum.reverse(rows)
+      end
+    end
+
+    defp answered!(ctx, seconds) do
+      ctx
+      |> card!(["user:" <> ctx.admin.id])
+      |> Ash.Seed.update!(%{
+        answered_by_id: ctx.admin.id,
+        answered_at: DateTime.utc_now(),
+        waited_seconds: seconds
+      })
+    end
+
+    test "is the median of the last 30 days, read by the database in one row", ctx do
+      assert {nil, [1]} = rows_read(fn -> Page.answer_time(ctx.admin, ctx.site.id) end)
+
+      for seconds <- [600, 30, 120, 60], do: answered!(ctx, seconds)
+
+      assert {90, [1]} = rows_read(fn -> Page.answer_time(ctx.admin, ctx.site.id) end)
+
+      answered!(ctx, 45)
+      assert Page.answer_time(ctx.admin, ctx.site.id) == 60
+      assert Page.answer_time(ctx.admin, nil) == 60
     end
   end
 end

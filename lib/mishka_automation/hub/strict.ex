@@ -186,13 +186,6 @@ defmodule MishkaAutomation.Hub.Strict do
     end
   end
 
-  @doc """
-  `{:invalid, kind, sentence}` of guarded_struct's `errors` of `shape`, `kind/2` and
-  `sentence/3` in one: how a tool's refused options answer.
-  """
-  @spec invalid(module() | nil, [map()]) :: {:invalid, kind(), String.t()}
-  def invalid(shape, errors), do: {:invalid, kind(shape, errors), sentence(shape, errors)}
-
   defp wrong_kind({_key, action, _said, _rules}) when is_map_key(@bounds, action), do: :long
 
   defp wrong_kind({_key, :max_len, _said, rules}) do

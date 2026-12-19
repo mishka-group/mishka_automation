@@ -37,7 +37,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   It follows the site's settings live (the core's `setting:<site>:updated`, `setting:updated` on
   All sites): a switch turned elsewhere shows at once, and a saved limit reaches the part, which
-  says so instead of overwriting what is being typed.
+  says so instead of overwriting what is being typed. It follows what the parts draw beyond the
+  settings too (`MishkaAutomation.Topics`): the roles in the site's projects and who holds its CMS
+  permissions, its connections and its workflows. A burst of those counts the menu's numbers again
+  once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`) and tells the shown part what moved
+  (`heard: {:settings_moved, kinds}`, a set of `:members`, `:people`, `:connections`,
+  `:channels` and `:workflows`), which reads its own part again: Who may use it its people, Chat channels its
+  connections, Triggers its kind tiles. The gervaz tables of the parts follow their own rows.
 
   `/admin/dashboard/automation/settings/connections`, the address above a connection's own page,
   sends the person here, to the Connections part.
@@ -57,10 +63,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaAutomation.Settings.SiteLimits
 
   alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.settings_page()
@@ -106,9 +113,41 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         outside: ["site-limits", "site-jobs", "script-sites", "memory-sites", "hub-open-sites"]
       )
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1)
+      |> assign(moved: MapSet.new())
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &Function.identity/1, halt: false)
 
     {:ok, new_socket}
+  end
+
+  # What the parts and the menu's numbers draw beyond the settings: the roles in the projects and
+  # who holds the CMS permissions (Who may use it), the connections (their number, Chat channels),
+  # the channels a site made (their number) and the workflows (the trigger kinds a workflow starts by, Triggers).
+  defp topics(site_id),
+    do:
+      Topics.members(site_id) ++
+        Topics.people(site_id) ++
+        Topics.connections(site_id) ++ Topics.channels(site_id) ++ Topics.workflows(site_id)
+
+  @moved [
+    {"automation:project_member:", :members},
+    {"automation:people:", :people},
+    {"automation:connection:", :connections},
+    {"automation:channel:", :channels},
+    {"automation:workflow:", :workflows}
+  ]
+
+  defp moved_by(topic),
+    do:
+      Enum.find_value(@moved, fn {prefix, kind} -> String.starts_with?(topic, prefix) && kind end)
+
+  # Once for a burst: the menu's numbers are counted again and the shown part hears what moved.
+  defp moved(%{assigns: %{moved: kinds}} = socket) do
+    tell_section(socket, {:settings_moved, kinds})
+
+    socket
+    |> assign(:moved, MapSet.new())
+    |> counted()
+    |> PageRead.ok(:counted)
   end
 
   defp topic(nil), do: "setting:updated"
@@ -294,6 +333,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       end
 
     {:noreply, new_socket}
+  end
+
+  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
+    case moved_by(topic) do
+      nil ->
+        tell_section(socket, message)
+        {:noreply, socket}
+
+      kind ->
+        new_socket =
+          socket
+          |> update(:moved, &MapSet.put(&1, kind))
+          |> LivePage.heard_row(message, %{}, &moved/1)
+
+        {:noreply, new_socket}
+    end
   end
 
   def handle_info(message, socket) do

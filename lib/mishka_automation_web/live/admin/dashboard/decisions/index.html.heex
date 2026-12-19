@@ -296,9 +296,11 @@ SPDX-License-Identifier: Apache-2.0
               data-arrived={@arrived == :empty && "empty"}
             >
               <div class="flex flex-col items-center gap-1.5 px-5 py-20 text-center">
-                <span class="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-[#edf7f1] text-[#177a53]">
-                  <Components.glyph name="checkc" size={26} />
-                </span>
+                <Parts.state_square
+                  entry={Parts.none_entry(@arrived)}
+                  size={:lg}
+                  testid="card-none-icon"
+                />
                 <div class={[
                   "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
                   Components.space_font()
@@ -521,6 +523,7 @@ SPDX-License-Identifier: Apache-2.0
   <UIAdapter.window
     id={window_ids().reject}
     icon="x"
+    tone={:danger}
     title={gettext("Reject this card")}
     sub={reject_words(@window_card, &Card.reject_text/1)}
     request_close={Windows.ask_close(window_ids().reject)}
@@ -545,7 +548,7 @@ SPDX-License-Identifier: Apache-2.0
         {gettext("Cancel")}
       </Components.action_button>
       <Components.action_button
-        variant={:primary}
+        variant={:danger}
         type="submit"
         form={"reject-form-#{@round}-form"}
         class="px-[18px]!"

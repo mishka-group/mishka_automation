@@ -5,14 +5,16 @@
 defmodule MishkaAutomationWeb.HubRowRulesPageTest do
   @moduledoc """
   The Rules tab of one MCP's page and of one key's page (#193, stage 8): each shows the row's own
-  rules, Read only first; a site admin and a master add one through the Rules window and take it
-  away with why; the MCP's Tools tab then shows the verdict for an agent on it; a built-in MCP is
-  read only; a change shows on the open page without a reload.
+  rules, Read only first; a site admin and a master add one through the Rules window, change it
+  with Edit and take it away with why; a rule taken away waits under Archived, with Restore and
+  Delete permanently; the MCP's Tools tab then shows the verdict for an agent on it; a built-in
+  MCP is read only; a change shows on the open page without a reload.
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.Rules
-  alias MishkaAutomation.{HubClient, HubMcp}
+  alias MishkaAutomation.Hub.{Rule, Rules}
+  alias MishkaAutomation.Hub.Rules.Kept
+  alias MishkaAutomation.{HubClient, HubMcp, HubRule, ToolChange}
   alias MishkaAutomation.Test.Hub
 
   @read "workflows.read"
@@ -29,14 +31,23 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     view |> form("[id^=hub-rule-form] form") |> render_submit(%{"form" => params})
   end
 
+  @filter "#hub-row-rules-table_hub_row_rules-filter"
+
   defp row(id), do: "#hub-row-rules-table_hub_row_rules-#{id}"
-  defp take_away(id), do: row(id) <> " [phx-value-event=hub_row_rule_ask_remove]"
+  defp act(id, event), do: row(id) <> " [phx-value-event=#{event}]"
+  defp take_away(id), do: act(id, "hub_row_rule_ask_remove")
 
-  defp rules_of(%HubMcp{id: id}, site_id),
-    do: Ash.get!(HubMcp, id, tenant: site_id, authorize?: false).rules
+  defp rules_of(%HubMcp{id: id}, _site_id),
+    do: {:mcp, id} |> Kept.of_row() |> Enum.map(&Rule.kept/1)
 
-  defp rules_of(%HubClient{id: id}, site_id),
-    do: Ash.get!(HubClient, id, tenant: site_id, authorize?: false).rules
+  defp rules_of(%HubClient{id: id}, _site_id),
+    do: {:key, id} |> Kept.of_row() |> Enum.map(&Rule.kept/1)
+
+  defp archived(owner, site_id) do
+    HubRule
+    |> Ash.Query.for_read(:archived, owner, tenant: site_id, authorize?: false)
+    |> Ash.read!()
+  end
 
   test "a site admin adds a rule on an MCP; its Tools tab shows the verdict; Take away asks why",
        ctx do
@@ -72,7 +83,36 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert rules_of(mcp, ctx.site.id) == []
   end
 
-  test "an MCP's Take away says it removes the rule for good, and its tab offers no Archived",
+  test "a paused MCP keeps its own Never on its Tools tab, and nobody gets its tools", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    :ok = Rules.follow(ctx.site.id)
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    add(view, %{"tools" => [@draft], "cap" => "never"})
+    assert_receive {:hub_rules, _site, :mcp}
+
+    mcp
+    |> Ash.Changeset.for_update(:pause, %{}, actor: ctx.site_admin, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    {:ok, tools, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "tools")
+    assert has_element?(tools, "[data-testid=hub-mcp-state][data-state=paused]")
+
+    assert has_element?(
+             tools,
+             "[data-testid=hub-mcp-tool][data-tool='#{@draft}'] [data-testid=hub-mcp-tool-policy][data-cap=never]"
+           )
+
+    {:ok, page} = MishkaAutomation.Hub.Page.McpPage.read(ctx.site_admin, "shop")
+    assert page.paused? and page.group.key == "shop"
+
+    assert Enum.all?(
+             MishkaAutomation.Hub.Page.McpPage.what_gets(page, ctx.site_admin),
+             &(&1.gets == :no and &1.why == :paused)
+           )
+  end
+
+  test "an MCP's rule taken away waits under Archived; Restore brings it back, Delete removes it",
        ctx do
     mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
@@ -80,9 +120,149 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert [%{"id" => id}] = rules_of(mcp, ctx.site.id)
     render_async(view)
 
-    refute has_element?(view, "#hub-row-rules-table [value=taken_away]")
     view |> element(take_away(id)) |> render_click()
-    assert render(view) =~ "removed for good"
+    assert render(view) =~ "It waits under Archived, where it can be restored."
+    render_submit(view, "question_confirm", %{"reason" => "Drafts are fine"})
+    assert rules_of(mcp, ctx.site.id) == []
+    assert [%{id: ^id}] = archived(%{mcp_id: mcp.id}, ctx.site.id)
+    assert archived(%{}, ctx.site.id) == []
+
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+
+    assert has_element?(
+             view,
+             row(id) <> " [data-testid=hub-rule-source][data-source=taken_away]",
+             "This MCP"
+           )
+
+    view |> element(act(id, "hub_row_rule_restore")) |> render_click()
+    assert render(view) =~ "The rule is back"
+    assert [%{"id" => ^id, "cap" => "never"}] = rules_of(mcp, ctx.site.id)
+
+    :ok = Rules.Row.remove(ctx.site_admin, {:mcp, mcp.id}, id, "Not needed")
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+
+    view |> element(act(id, "hub_row_rule_ask_permanent_destroy")) |> render_click()
+    assert render(view) =~ "This cannot be undone"
+    render_submit(view, "question_confirm", %{})
+    assert render(view) =~ "deleted permanently"
+    assert archived(%{mcp_id: mcp.id}, ctx.site.id) == []
+
+    assert [:rule_deleted, :rule_removed, :rule_restored, :rule_removed, :rule_added] =
+             ToolChange
+             |> Ash.Query.sort(id: :desc)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.map(& &1.kind)
+  end
+
+  test "Restore under Archived, then Clear filters, lists the rule back on its own tab", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, [rule]} = Rules.Row.add(ctx.site_admin, {:mcp, mcp.id}, [%{tool: @draft, cap: :never}])
+    :ok = Rules.Row.remove(ctx.site_admin, {:mcp, mcp.id}, rule.id, "Not needed")
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+
+    view |> element(act(rule.id, "hub_row_rule_restore")) |> render_click()
+    assert render(view) =~ "The rule is back"
+    render_async(view)
+    refute has_element?(view, row(rule.id))
+
+    assert has_element?(view, "[id^=hub-row-rules-table] button[type=reset]", "Clear filters")
+    view |> form(@filter) |> render_change(%{"_target" => ["reset"]})
+    render_async(view)
+
+    assert has_element?(view, act(rule.id, "hub_row_rule_edit"))
+    refute render(view) =~ "No rule of its own yet"
+  end
+
+  test "a why over 500 characters on Take away or Edit is refused under it, and the text stays",
+       ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, [rule]} = Rules.Row.add(ctx.site_admin, {:mcp, mcp.id}, [%{tool: @draft, cap: :never}])
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    render_async(view)
+    long = String.duplicate("a", 501)
+
+    view |> element(take_away(rule.id)) |> render_click()
+    html = render_submit(view, "question_confirm", %{"reason" => long})
+
+    assert has_element?(
+             view,
+             "[data-role=admin-question] [role=alert]",
+             "500 characters or fewer"
+           )
+
+    assert has_element?(view, "[data-role=admin-question-reason]", long)
+    refute html =~ "It could not be taken away"
+    assert [%{"id" => id}] = rules_of(mcp, ctx.site.id)
+    assert id == rule.id
+
+    render_submit(view, "question_confirm", %{"reason" => "Drafts are fine"})
+    assert rules_of(mcp, ctx.site.id) == []
+
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+    view |> element(act(rule.id, "hub_row_rule_restore")) |> render_click()
+    view |> form(@filter) |> render_change(%{"from" => ""})
+    render_async(view)
+
+    view |> element(act(rule.id, "hub_row_rule_edit")) |> render_click()
+    render_async(view)
+
+    html =
+      view
+      |> form("[id^=hub-rule-form] form")
+      |> render_submit(%{"form" => %{"cap" => "ask", "reason" => long}})
+
+    assert html =~ "500 characters or fewer"
+    assert render(view) =~ "Change a rule"
+    assert has_element?(view, ~s([id^=hub-rule-form] [name="form[reason]"][value="#{long}"]))
+    assert [%{"cap" => "never"}] = rules_of(mcp, ctx.site.id)
+  end
+
+  test "Edit changes what an MCP's rule does, and a looser change says why", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, [rule]} = Rules.Row.add(ctx.site_admin, {:mcp, mcp.id}, [%{tool: @draft, cap: :never}])
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    render_async(view)
+
+    view |> element(act(rule.id, "hub_row_rule_edit")) |> render_click()
+    render_async(view)
+    assert render(view) =~ "Change a rule"
+
+    html =
+      view |> form("[id^=hub-rule-form] form") |> render_submit(%{"form" => %{"cap" => "ask"}})
+
+    assert html =~ "Say why"
+    assert [%{"cap" => "never"}] = rules_of(mcp, ctx.site.id)
+
+    view
+    |> form("[id^=hub-rule-form] form")
+    |> render_submit(%{
+      "form" => %{
+        "cap" => "ask",
+        "why" => "Drafts wait for a person",
+        "reason" => "Agents ask first now"
+      }
+    })
+
+    assert render(view) =~ "The rule was changed"
+
+    assert [%{"id" => id, "cap" => "ask", "line" => "Drafts wait for a person"}] =
+             rules_of(mcp, ctx.site.id)
+
+    assert id == rule.id
+    render_async(view)
+
+    assert has_element?(
+             view,
+             row(id) <> " [data-testid=hub-rule-line]",
+             "Drafts wait for a person"
+           )
   end
 
   test "an MCP's Rules tab folds the site's rules, locked, under its own", ctx do
@@ -157,8 +337,19 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert_receive {:hub_rules, _site, :key}
     assert rules_of(ctx.key, ctx.site.id) == []
 
-    assert Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false).scope_why ==
-             "The key may read again"
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+
+    assert has_element?(
+             view,
+             row(id) <> " [data-testid=hub-rule-source][data-source=taken_away]",
+             "This key"
+           )
+
+    assert [%{kind: :rule_removed, reason: "The key may read again"}, %{kind: :rule_added}] =
+             ToolChange
+             |> Ash.Query.sort(id: :desc)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
   test "a person's rule on many tools with no line is refused under the field", ctx do

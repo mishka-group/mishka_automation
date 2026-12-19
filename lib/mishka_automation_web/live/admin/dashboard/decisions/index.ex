@@ -54,8 +54,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   else shows the same state and goes the same way (live, below). Under `prefers-reduced-motion`
   the state shows and the page moves on with no motion.
 
-  Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`). A change reads the deck
-  once for a burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
+  Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`) and the roles of its
+  people in its projects (`Topics.members/1`: a role given or taken moves who may answer a card,
+  so which cards the reader sees). A card keeps the workflow's name it was asked with
+  (`decision.workflow_name`), so a rename does not move it. A change reads the deck once for a
+  burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
   with "Open it"; one answered elsewhere leaves, and so does one that ended (its `:expire` job
   broadcasts on the same topic). The time left is said as the design says it ("54 min",
   "2 h 59 min") and counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`),
@@ -139,10 +142,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.cards/1)
+      |> LivePage.follow(&topics/1)
 
     {:ok, new_socket}
   end
+
+  defp topics(site_id), do: Topics.cards(site_id) ++ Topics.members(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -504,7 +509,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     with_card(socket, id, fn card ->
       answered(socket, card, %{"answer" => "approved"}, %{anyway: anyway}, fn ->
-        Card.answered_text(card.decision, :approved)
+        Card.answered_text(card, :approved)
       end)
     end)
   end
@@ -596,7 +601,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: with_card(socket, id, &answer(socket, &1, form))
 
   def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
-    words = reject_words(socket.assigns.window_card, &Card.answered_text(&1, :rejected))
+    words = rejected_text(socket.assigns.window_card)
     {:noreply, after_answer(socket, done, "rejected", words)}
   end
 
@@ -719,7 +724,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp approve(socket, card) do
     answered(socket, card, %{"answer" => "approved"}, fn ->
-      Card.answered_text(card.decision, :approved)
+      Card.answered_text(card, :approved)
     end)
   end
 
@@ -776,7 +781,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Windows.close(@reject)
     |> Windows.close(@changes)
     |> assign(:choice, nil)
-    |> Toast.push(:ok, words, follow(done))
+    |> Toast.push(answer_tone(kind), words, follow(done))
     |> settling(id, %{kind: answer_atom(kind), words: words})
   end
 
@@ -784,6 +789,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp answer_atom("rejected"), do: :rejected
   defp answer_atom("changes"), do: :changes
   defp answer_atom(_answered), do: :answered
+
+  # The toast's tone follows the answer: approved green, rejected rose, changes indigo.
+  defp answer_tone("rejected"), do: :error
+  defp answer_tone("changes"), do: :info
+  defp answer_tone(_approved), do: :ok
 
   # Starts the moment a card shows its answer: the card of the list (when the deck lists it) and
   # the card's side take the answer's colour, and `{:settle, id}` comes after `settle_ms/0`. `at`
@@ -1211,9 +1221,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
 
-  defp lately_entry(%{state: :expired}),
-    do: Map.merge(MishkaAutomationWeb.Design.tone(:mute), %{label: gettext("Expired")})
-
+  defp lately_entry(%{state: :expired}), do: Parts.expired_entry()
   defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
 
   defp via(%{state: :expired}), do: gettext("nobody answered")
@@ -1238,19 +1246,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp drawer_title({_kind, card}), do: card.title
   defp drawer_title(_none), do: ""
 
-  defp drawer_icon({:look, _card}), do: "doc"
-  defp drawer_icon({:card, %{state: :expired}}), do: "clock"
-  defp drawer_icon(_drawer), do: "checkc"
+  defp drawer_icon({:card, card}), do: Parts.state_entry(card).icon
+  defp drawer_icon(_look), do: "doc"
 
-  defp drawer_tone({:card, %{state: :expired}}), do: :mute
-  defp drawer_tone({:card, %{answer_kind: kind}}) when kind in [:approved, :answered], do: :ok
-  defp drawer_tone({:card, %{answer_kind: :rejected}}), do: :danger
-  defp drawer_tone({:card, %{answer_kind: :changes}}), do: :info
-  defp drawer_tone({:card, _card}), do: :mute
-  defp drawer_tone(_drawer), do: :info
+  defp drawer_tone({:card, card}), do: drawer_tone_name(Parts.state_entry(card).tone)
+  defp drawer_tone(_look), do: :info
+
+  defp drawer_tone_name(:bad), do: :danger
+  defp drawer_tone_name(tone), do: tone
 
   defp drawer_chips({:card, card} = drawer),
-    do: [{drawer_tone(drawer), Parts.answer_entry(card.answer_kind).label}]
+    do: [{drawer_tone(drawer), Parts.state_entry(card).label}]
 
   defp drawer_chips(_drawer), do: []
 
@@ -1484,14 +1490,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # The card's side while its answer shows: the answer in the design's tone with its words, and
   # what comes next. The page opens the next card when `{:settle, id}` comes.
   defp settled_card(assigns) do
-    kind = assigns.settled.kind
-    entry = Parts.answer_entry(kind)
+    tone = Parts.settled_tone(assigns.settled.kind)
 
     assigns =
       assign(assigns,
-        tone: Parts.settled_tone(kind),
-        label: entry.label,
-        words: assigns.settled.words || entry.label <> "."
+        tone: tone,
+        words: assigns.settled.words || tone.label <> "."
       )
 
     ~H"""
@@ -1508,19 +1512,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-card={@id}
       data-kind={@settled.kind}
     >
-      <span class={[
-        "mk-tick flex h-12 w-12 flex-none items-center justify-center rounded-2xl",
-        @tone.soft,
-        @tone.fg
-      ]}>
-        <Components.glyph name="check" size={24} stroke="2.4" />
-      </span>
+      <Parts.state_square entry={@tone} size={:lg} lively testid="card-settled-icon" />
       <div class="min-w-0">
         <div
           class={["text-[19px] font-semibold", @tone.fg, Components.space_font()]}
           data-testid="card-settled-title"
         >
-          {@label}
+          {@tone.label}
         </div>
         <div class="mt-0.5 text-[12.5px] font-medium text-[#3a382f]" data-testid="card-settled-words">
           {@words}
@@ -1574,16 +1572,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-testid="phone-expired"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-5 py-4">
-        <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
-          <Components.glyph name="clock" size={18} />
-        </span>
+        <Parts.state_square entry={Parts.expired_entry()} />
         <div class="min-w-0 flex-[1_1_200px]">
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
-        <Parts.tag entry={Parts.answer_entry(nil)} />
+        <Parts.tag entry={Parts.expired_entry()} />
       </div>
       <div class="px-5 py-4">
         <.drawer_body drawer={{:card, @card}} me="" />
@@ -1729,6 +1725,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       assign(assigns,
         d: d,
         open: card.state == :open,
+        state: Parts.state_entry(card),
         question: d["kind"] == "question",
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
@@ -1743,9 +1740,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-testid="chosen-card"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-[22px] py-5">
-        <span class="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#fbf0e3] text-[#8a5a00]">
-          <Components.glyph name="user" size={20} />
-        </span>
+        <Parts.state_square entry={@state} />
         <div class="min-w-0 flex-[1_1_260px]">
           <h2
             class={["m-0 text-[19px] font-semibold text-[#17161a]", Components.space_font()]}
@@ -1807,10 +1802,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         />
         <span
           :if={@open}
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+          class={[
+            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
+            @state.bg,
+            @state.fg
+          ]}
           data-testid="chosen-status"
         >
-          <span class="mk-pulse-a h-1.5 w-1.5 rounded-full bg-[#e0a23a]"></span>
+          <span class={["mk-pulse-a h-1.5 w-1.5 rounded-full", @state.dot]}></span>
           <Parts.time_left
             :if={@card.until}
             id={"chosen-left-" <> @card.id}
@@ -1987,6 +1986,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 phx-value-card={@card.id}
                 disabled={@missing != []}
                 title={missing_title(@missing)}
+                aria-describedby={@missing != [] && "approve-why-#{@card.id}"}
                 data-testid="chosen-approve"
                 class={[
                   "mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] disabled:cursor-not-allowed disabled:opacity-55",
@@ -2034,6 +2034,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                   else: gettext("Give it to someone else")}
               </Components.action_button>
             </div>
+            <p
+              :if={@missing != [] && !(@question && @fields != [])}
+              id={"approve-why-" <> @card.id}
+              class="mt-2 text-[12px] font-semibold text-[#8a6d1f]"
+              data-testid="chosen-approve-why"
+            >
+              {missing_title(@missing)}
+            </p>
 
             <div
               :if={@card.given_to_id}
@@ -2168,8 +2176,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
-  # Under a level card: what approving it does. Under a run's card: how many of its cards in a row
-  # were approved, and the rule its workflow earns the next level by.
+  # Under a level card still open: what approving it does; once answered, what came of it. Under
+  # a run's card: how many of its cards in a row were approved, and the rule its workflow earns the
+  # next level by.
+  defp tired(%{purpose: :level, state: :answered, answer_kind: :approved} = card, _streak),
+    do: gettext("Raised one level, to level {$to}.", to: (card.decision || %{})["to"])
+
+  defp tired(%{purpose: :level, state: state} = card, _streak) when state != :open,
+    do: gettext("Stayed at level {$level}.", level: (card.decision || %{})["from"])
+
   defp tired(%{purpose: :level} = card, _streak) do
     case Trust.until((card.decision || %{})["evidence"]) do
       %DateTime{} = until ->
@@ -2206,7 +2221,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp missing_title([]), do: nil
 
-  defp missing_title(missing), do: Trust.missing_text(missing)
+  defp missing_title(missing), do: Trust.approve_text(missing)
 
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad
@@ -2226,6 +2241,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # like), from what the card already holds; a card that says nothing reads as one that stops.
   defp reject_words({_window, card}, words), do: words.(card.decision)
   defp reject_words(_none, words), do: words.(nil)
+
+  # The toast after the Reject window sent its answer: what came of the card it was opened for.
+  defp rejected_text({_window, card}), do: Card.answered_text(card, :rejected)
+  defp rejected_text(_none), do: Card.answered_text(nil, :rejected)
 
   # What "Ask for changes" opens with: the card, its steps it may go back to, the first chosen.
   defp changes_defaults(card) do

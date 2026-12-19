@@ -622,6 +622,48 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              )
     end
 
+    test "a role given in a project elsewhere moves the role's count without a reload", ctx do
+      viewers = fn view ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=settings-role-viewer] > span.text-right")
+        |> LazyHTML.text()
+        |> String.trim()
+      end
+
+      project = create_project!(%{name: "Shop"}, actor: ctx.admin, tenant: ctx.site.id)
+      view = open(ctx.site_conn, @path <> "?section=who")
+      assert viewers.(view) == "0"
+
+      cara = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      MishkaAutomation.add_member!(
+        %{project_id: project.id, user_id: cara.id, role: :viewer},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      settled(view)
+      assert viewers.(view) == "1"
+    end
+
+    test "a connection made elsewhere is counted beside Connections without a reload", ctx do
+      view = open(ctx.site_conn, @path)
+      count = "[data-testid=settings-menu-connections-count]"
+      refute has_element?(view, count, "1")
+
+      MishkaAutomation.create_connection!(
+        %{name: "Help desk", kind: "webhook_secret", secret: "wh-7d1e-secret-for-the-count"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      settled(view)
+      render_async(view)
+      assert has_element?(view, count, "1")
+    end
+
     test "a permission card names two people and counts the rest, so the cards keep one height",
          ctx do
       people =
@@ -768,6 +810,53 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       refute settled(view) =~ "The limits are saved."
       assert Defaults.get(ctx.site.id).groups.max_items == 1000
       assert SiteLimits.journal_days(ctx.site.id) == 90
+    end
+
+    test "a row of an extension left empty is refused under its own row", ctx do
+      view = open(ctx.site_conn, @limits)
+      typed = %{"form" => %{"limits" => %{"hub.key_days" => ""}}}
+
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert has_element?(
+               view,
+               ~s([data-testid="settings-limit-hub.key_days"] [role=alert]),
+               "A whole number is needed."
+             )
+
+      refute settled(view) =~ "The limits are saved."
+    end
+
+    test "the tool list budget left empty is saved as unset, so the host's budget holds again",
+         ctx do
+      key = MishkaAutomation.Hub.Protocol.Full.budget_key()
+      rows = SiteLimits.rows(ctx.site.id)
+
+      assert {:ok, _values} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"hub.full_budget" => "0"})
+
+      assert MishkaAutomation.Hub.Protocol.Full.budget(ctx.site.id) == nil
+
+      view = open(ctx.site_conn, @limits)
+      typed = %{"form" => %{"limits" => %{"hub.full_budget" => ""}}}
+
+      limits_form(view) |> render_change(typed)
+      limits_form(view) |> render_submit(typed)
+
+      assert settled(view) =~ "The limits are saved."
+      refute has_element?(view, "[data-testid=settings-limits-dirty]")
+      assert MishkaCmsCore.Settings.get(key, nil, ctx.site.id) == nil
+
+      assert MishkaAutomation.Hub.Protocol.Full.budget(ctx.site.id) ==
+               MishkaAutomation.Hub.Protocol.Full.host_budget()
+
+      assert [to_string(MishkaAutomation.Hub.Protocol.Full.host_budget())] ==
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query(~s([data-testid="settings-limit-hub.full_budget-input"]))
+               |> LazyHTML.attribute("value")
     end
 
     test "back to the defaults on a site says it reads every site's limits again", ctx do

@@ -221,6 +221,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     render_async(empty)
     assert has_element?(empty, "[data-testid=deck-empty]", "Nothing waits for you")
     assert has_element?(empty, "[data-testid=card-none]", "The deck is empty")
+
+    assert has_element?(
+             empty,
+             "[data-testid=card-none] [data-testid=card-none-icon][data-tone=mute]"
+           )
   end
 
   test "every waiting card can be reached: Show more cards adds the next page", ctx do
@@ -756,6 +761,25 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert MishkaAutomation.Decisions.Settings.get(ctx.site.id).ends_after == 4
   end
 
+  test "the Reject window draws in a rejection's rose and Ask for changes keeps the indigo",
+       ctx do
+    run!(ctx, "Toned", [check("first"), ask("ask", "Approve the draft")], [
+      %{"from" => "first", "to" => "ask", "on" => "false"}
+    ])
+
+    %{reject: reject, changes: changes} = Index.window_ids()
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    assert has_element?(view, "##{reject}-panel [data-tone=danger]")
+    refute has_element?(view, "##{reject}-panel [data-tone=info]")
+
+    view |> element("[data-testid=chosen-changes]") |> render_click()
+    assert has_element?(view, "##{changes}-panel [data-tone=info]")
+  end
+
   test "Ask for changes sends the run back to the step picked, with the words", ctx do
     run =
       run!(ctx, "Rounds", [check("first"), ask("ask", "Approve the draft")], [
@@ -950,6 +974,23 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "a role given elsewhere brings the cards it may answer without a reload", ctx do
+      person = person!(ctx.site.id, ["admin:dashboard:automation:decision"])
+      run!(ctx, "Role", [ask("ask", "For the publishers")])
+      view = open(log_in(build_conn_for_host(), person))
+      assert titles(view) == []
+      ref = watch_telemetry([LivePage.settled_event()])
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: person.id, role: :publisher},
+        ctx.opts
+      )
+
+      assert_receive {_event, ^ref, _measurements, %{page: Index}}
+      render_async(view)
+      assert titles(view) == ["For the publishers"]
+    end
+
     test "a site's full admin sees every card of their site with no Automation grant, and Assigned to me",
          ctx do
       full = person!(ctx.site.id, ["admin:dashboard:*"])
@@ -1050,6 +1091,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(view, "[data-testid=deck-empty]", "Nothing assigned to you")
       assert has_element?(view, "[data-testid=card-none]", "Nothing assigned to you")
+      assert has_element?(view, "[data-testid=card-none-icon][data-tone=mute]")
       assert has_element?(view, "[data-testid=lately-empty]", "Nothing assigned to you")
 
       for unsaid <- ["Nothing waits for you", "Every card is answered", "No run is waiting"],
@@ -1222,6 +1264,70 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
           authorize?: false
         ).level
 
+    test "says what approving does only while it waits; once refused it says the level stayed",
+         ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-trust]", "Approving raises it one level")
+
+      [card] =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(workflow_id == ^ctx.workflow.id and purpose == :level)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      answer = %{"answer" => "rejected", "note" => "Not yet", "reason_kind" => "other"}
+      {:ok, _refused} = MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, ctx.admin)
+
+      {:ok, view, _html} =
+        live(ctx.conn, Index.address(%{"tab" => "answered", "card" => card.id}))
+
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=chosen-trust]", words("Stayed at level 2."))
+      refute has_element?(view, "[data-testid=chosen-trust]", "Approving raises it")
+    end
+
+    test "a disabled Approve says which line to add before it can be pressed", ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      why =
+        ~s(Add "Scope, and what stays out", "Failure modes, and how each is caught" and "A tested undo" to approve.)
+
+      assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+      assert view |> element("[data-testid=chosen-approve]") |> render() =~ "approve-why-"
+
+      assert view
+             |> element("[data-testid=chosen-approve-why]")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> unmarked()
+             |> String.trim() == why
+
+      assert attribute_words(view, "[data-testid=phone-approve]", "title") == [why]
+    end
+
+    test "a refused level card's toast says the level stayed, never that a run stopped", ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      view |> element("[data-testid=chosen-reject]") |> render_click()
+
+      view
+      |> form("[id^=reject-form] form")
+      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => "Not yet"}})
+
+      assert unmarked(render(view)) =~
+               "Refused. It stays at level 2, and the reason is in the ledger."
+
+      refute unmarked(render(view)) =~ "The run was stopped"
+      assert level_of(ctx.workflow) == 2
+    end
+
     test "says what is missing, and Raise anyway raises it once a reason is given", ctx do
       ask_level!(ctx.workflow, ctx.admin)
       {:ok, view, _html} = live(ctx.conn, @path)
@@ -1230,6 +1336,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=chosen-missing]", "Still missing: ")
       view |> element("[data-testid=chosen-approve-anyway]") |> render_click()
       assert has_element?(view, "[data-role=admin-question-reason]")
+      assert has_element?(view, "[data-role=admin-question][data-tone=danger]")
       assert render(view) =~ "The history keeps your reason and these lines."
 
       view |> form("[data-role=admin-question] form", %{"reason" => ""}) |> render_submit()
@@ -1241,6 +1348,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       |> render_submit()
 
       assert level_of(ctx.workflow) == 3
+      assert unmarked(render(view)) =~ "Approved. The workflow is raised to level 3."
+      refute unmarked(render(view)) =~ "The run goes on."
 
       assert [%{kind: :raised, anyway: "Watched by hand this week"}] =
                MishkaAutomation.LevelChange
@@ -1263,6 +1372,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(view, "[data-testid=card-settled-pane][data-kind=approved]")
       assert has_element?(view, "[data-testid=card-settled-words]", "Approved. The run goes on.")
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=ok]")
+
+      assert has_element?(
+               view,
+               "[data-testid=card-settled-pane] [data-testid=card-settled-icon][data-tone=ok]"
+             )
+
+      assert has_element?(view, "#row-#{first_id} [data-testid=card-settled-icon][data-tone=ok]")
 
       assert has_element?(
                view,
@@ -1318,6 +1435,15 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "#row-#{first_id}[data-settled=rejected]", "Rejected")
       assert has_element?(view, "#card-#{first_id}.bg-\\[\\#fbeef1\\]")
       assert has_element?(view, "[data-testid=card-settled-words]", "Rejected.")
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=error]")
+      refute has_element?(view, "[data-role=gervaz-toast][data-tone=ok]")
+
+      assert has_element?(
+               view,
+               "[data-testid=card-settled-pane] [data-testid=card-settled-icon][data-tone=bad]"
+             )
+
+      assert has_element?(view, "#row-#{first_id} [data-testid=card-settled-icon][data-tone=bad]")
 
       settle(view)
       assert_patch_kind(view, address("waiting", second_id), :replace)
@@ -1389,6 +1515,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert deck_ids(view) == []
       assert has_element?(view, "[data-testid=card-none][data-arrived=empty]", "Nothing waiting")
+      assert has_element?(view, "[data-testid=card-none-icon][data-tone=ok]")
       assert has_element?(view, "[data-testid=card-none-switch]", "See what was answered")
       refute has_element?(view, "[data-testid=arrived-note]")
     end

@@ -92,6 +92,33 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   defp steps(ctx, run), do: step_runs(run, tenant: ctx.site.id, authorize?: false)
 
+  test "a waiting level card has every line its gate needs on record, so Approve can be tried",
+       ctx do
+    cards =
+      Wait
+      |> Ash.Query.filter(purpose == :level and state == :open)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    ready =
+      for %{decision: %{"workflow_id" => id} = d} = card <- cards,
+          %{evidence: evidence} <- [
+            Workflow
+            |> Ash.Query.filter(id == ^id)
+            |> Ash.Query.load(:evidence)
+            |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+          ],
+          MishkaAutomation.Workflow.Trust.missing(
+            evidence,
+            d["evidence"],
+            MishkaAutomation.Workflow.Trust.rule(ctx.site.id),
+            d["to"] || 2
+          ) == [],
+          do: card
+
+    assert ready != [], "no waiting level card can be approved"
+    assert length(ready) < length(cards), "every waiting level card can be approved"
+  end
+
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
     assert Enum.take(ctx.made.workflows, 17) == SampleWorkflows.names()

@@ -179,6 +179,22 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert "Made elsewhere" in names(view)
   end
 
+  test "a project renamed elsewhere renames its rows and the Project choice in place", ctx do
+    workflow(ctx, "Restock shelves")
+    other = create_project!(%{name: "Support"}, opts(ctx))
+    workflow(ctx, "Answer mail", true, other)
+    view = open(ctx.conn)
+
+    MishkaAutomation.update_project!(ctx.project, %{name: "Newsroom"}, opts(ctx))
+    render_async(view)
+    render_async(view)
+
+    html = render(view)
+    assert html =~ "Newsroom"
+    refute html =~ "Content"
+    assert html =~ "Support"
+  end
+
   test "past the first page a new workflow waits behind the newer line", ctx do
     for n <- 1..21, do: workflow(ctx, "Workflow #{n}", false)
     view = open(ctx.conn, @path <> "?page=2")

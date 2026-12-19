@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Test.Hub do
   import ExUnit.Assertions
 
   alias MishkaAutomation.Hub.{Caller, Catalog, OAuth, Rule, Settings}
+  alias MishkaAutomation.Hub.Rules.Row
   alias MishkaAutomation.HubOAuthClient
   alias MishkaCmsCore.Settings, as: CoreSettings
 
@@ -68,9 +69,12 @@ defmodule MishkaAutomation.Test.Hub do
 
       key = hub_key!(name: "ci", group: "read", actor: admin, tenant: site.id)
       key.__metadata__.token  #=> "mhub_…"
+
+  `rules:` (a list of `MishkaAutomation.Hub.Rule` maps) adds the key's own rules after it is made,
+  as `actor` (`MishkaAutomation.Hub.Rules.Row.add/3`).
   """
   @spec hub_key!(keyword()) :: Ash.Resource.Record.t()
-  def hub_key!(opts), do: opts |> Generator.hub_key() |> Generator.generate()
+  def hub_key!(opts), do: opts |> made(&Generator.hub_key/1, :key)
 
   @doc """
   An agent registered on `site_id`, public and PKCE only, going back to `#{@redirect}` unless
@@ -178,9 +182,25 @@ defmodule MishkaAutomation.Test.Hub do
       mcp = hub_mcp!(key: "shop", tools: ["shop.my_orders"], actor: admin, tenant: site.id)
       key = hub_key!(group: mcp.key, actor: admin, tenant: site.id)
       build_conn_for_host() |> call_hub(key.__metadata__.token, "shop", "tools/list")
+
+  `rules:` adds the MCP's own rules after it is made, as `actor`, as `hub_key!/1` does.
   """
   @spec hub_mcp!(keyword()) :: Ash.Resource.Record.t()
-  def hub_mcp!(opts), do: opts |> Generator.hub_mcp() |> Generator.generate()
+  def hub_mcp!(opts), do: opts |> made(&Generator.hub_mcp/1, :mcp)
+
+  defp made(opts, generator, kind) do
+    {rules, opts} = Keyword.pop(opts, :rules, [])
+    record = opts |> generator.() |> Generator.generate()
+
+    case rules do
+      [] ->
+        record
+
+      rules ->
+        {:ok, _rules} = Row.add(opts[:actor], {kind, record.id}, rules)
+        record
+    end
+  end
 
   @doc """
   Puts `user` on the list of `mcp`, an MCP of `access: :people` (`MishkaAutomation.HubMcpPerson

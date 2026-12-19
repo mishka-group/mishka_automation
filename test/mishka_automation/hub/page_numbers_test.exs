@@ -146,6 +146,36 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
       assert {{:ok, %{}}, []} = queries(fn -> Numbers.server_steps(nil, ["crm"]) end)
       assert {{:ok, %{}}, []} = queries(fn -> Numbers.server_steps(ctx.site.id, []) end)
     end
+
+    test "a published workflow counts the steps of the version that runs, not its draft, in one read",
+         ctx do
+      for {prefix, tools} <- [{"crm", ~w(find add)}, {"shop", ~w(list)}] do
+        Ash.Seed.seed!(MishkaAutomation.HubServer, %{
+          site_id: ctx.site.id,
+          name: prefix,
+          url: "https://#{prefix}.example.com/mcp",
+          auth: "none",
+          prefix: prefix,
+          health: :healthy,
+          tools: for(tool <- tools, do: %{"name" => tool, "description" => "#{tool}."})
+        })
+      end
+
+      ~w(outside:crm:find outside:crm:add outside:shop:list)
+      |> draft()
+      |> then(&published_workflow!(%{project_id: ctx.project.id, draft: &1}, opts(ctx)))
+      |> MishkaAutomation.save_draft!(draft(~w(outside:crm:find workflows.read)), opts(ctx))
+
+      {{:ok, steps}, queries} =
+        queries(fn -> Numbers.server_steps(ctx.site.id, ~w(crm shop)) end)
+
+      assert steps == %{
+               "crm" => %{steps: 2, workflows: 1},
+               "shop" => %{steps: 1, workflows: 1}
+             }
+
+      assert length(queries) == 1
+    end
   end
 
   describe "the tools a client sees" do

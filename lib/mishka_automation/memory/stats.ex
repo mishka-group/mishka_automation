@@ -220,6 +220,18 @@ defmodule MishkaAutomation.Memory.Stats do
     :ok
   end
 
+  @doc """
+  How many failures of `workflow_id` this node kept since it started, kept ones and ones its ring
+  let go: one ETS lookup. A page that shows "Last failures" reads them again when it moves.
+  """
+  @spec failure_count(String.t()) :: non_neg_integer()
+  def failure_count(workflow_id) do
+    case :ets.lookup(@failures, {workflow_id, :n}) do
+      [{_key, n}] -> n
+      [] -> 0
+    end
+  end
+
   @doc "The last failures this node kept of `workflow_id`, the newest first."
   @spec failures(String.t()) :: [map()]
   def failures(workflow_id) do

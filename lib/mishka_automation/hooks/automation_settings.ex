@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   built-in MCP turned off (`automation.hub.group_off.<key>`, `MishkaAutomation.Hub.Settings`,
   ADR 0028) take the hub's manage area instead, a longer prefix of their own.
 
-  The sites a master opened to MCPs without sign-in (`MishkaAutomation.Hub.Open.sites_key/0`) and
+  The sites a master closed to MCPs without sign-in (`MishkaAutomation.Hub.Open.closed_key/0`) and
   their ceilings (`MishkaAutomation.Hub.OpenLimits.keys/0`) are a master's alone (scope
   `:master`), not drawn on the CMS's settings page: a master keeps them on Automation's Settings
   page, MCPs without sign-in (`MishkaAutomationWeb.Settings.OpenMcps`).
@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
-      | [open_index(), group_off(), open_sites(), memory_sites(), node_cap()] ++
+      | [open_index(), group_off(), closed_sites(), memory_sites(), node_cap()] ++
           open_ceilings() ++ language_sites()
     ]
   end
@@ -86,8 +86,8 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         permission: ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
       )
 
-  defp open_sites do
-    Settings.define(MishkaAutomation.Hub.Open.sites_key(), :list,
+  defp closed_sites do
+    Settings.define(MishkaAutomation.Hub.Open.closed_key(), :list,
       default: [],
       scope: :master,
       category: "automation",
@@ -95,10 +95,10 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
       group: gettext_noop("MCPs without sign-in"),
       validate: &site_ids?/1,
       visible: false,
-      label: gettext_noop("Sites that may have MCPs without sign-in"),
+      label: gettext_noop("Sites closed to MCPs without sign-in"),
       description:
         gettext_noop(
-          "Only on these sites may an admin make an MCP anyone can call with no key; empty: no site. Picked on Automation's Settings page, MCPs without sign-in."
+          "On these sites no MCP anyone can call with no key answers, and none can be made; every other site may have them. Picked on Automation's Settings page, MCPs without sign-in."
         )
     )
   end

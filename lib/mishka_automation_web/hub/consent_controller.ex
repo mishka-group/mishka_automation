@@ -34,6 +34,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   sealed for ten minutes (`Plug.Crypto.sign/3`), so `POST` checks the same request again and
   nothing the browser changes reaches the code.
 
+  Both are counted per address and site (`MishkaAutomation.Hub.OAuth.Request.left/3`): past the
+  number a minute a developer sets, a page that says so, `429` with `retry-after`.
+
   An error before the agent's own address is known (no client, an address it never registered)
   is a page here, never a redirect (OAuth 2.1 §4.1.2.1); any later one goes back to the agent. A
   site without the hub answers `404`.
@@ -66,6 +69,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   @doc "`GET /oauth/authorize`: the agent's request, checked, then the question."
   def show(conn, params) do
     with {:ok, site_id} <- site(conn),
+         :ok <- asks_left(conn, site_id),
          :ok <- bounded(conn, params),
          {:ok, validated} <- validated(conn, params, site_id),
          {:ok, user} <- signed_in(conn) do
@@ -89,6 +93,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   def answer(conn, %{"consent_request" => sealed, "action" => action})
       when action in ["approve", "deny"] do
     with {:ok, site_id} <- site(conn),
+         :ok <- asks_left(conn, site_id),
          {:ok, params} <- unsealed(conn, sealed),
          {:ok, validated} <- validated(conn, params, site_id),
          {:ok, user} <- signed_in(conn) do
@@ -127,6 +132,19 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
       _no_site ->
         refused(conn, 404, gettext("Not found."))
+    end
+  end
+
+  # The consent page's calls a minute from one address (`MishkaAutomation.Hub.OAuth.Request.left/3`).
+  defp asks_left(conn, site_id) do
+    case Request.left(:authorize, site_id, Auth.address(conn)) do
+      :ok ->
+        :ok
+
+      {:slow_down, wait} ->
+        conn
+        |> put_resp_header("retry-after", Integer.to_string(div(wait + 999, 1000)))
+        |> refused(429, gettext("Too many requests from your address. Try again in a minute."))
     end
   end
 

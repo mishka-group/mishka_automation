@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Settings.LimitsForm do
   its `defaults`. Saving it saves every row at once for the actor's site, or for every site when a
   master looks at All sites (`MishkaAutomation.Settings.SiteLimits.save/4`); a value out of its range,
   or a number row left empty, refuses the save with one sentence under that row, and nothing is
-  saved.
+  saved. A `clearable` row left empty is saved as unset.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -56,10 +56,15 @@ defmodule MishkaAutomation.Settings.LimitsForm do
     defaults [:read]
 
     create :save do
-      description "Saves every limit row of the site at once (every site for a master on All sites); a value out of its range saves nothing."
+      description "Saves every limit row of the site at once, or every site's when it is called with no site; a value out of its range saves nothing."
       accept [:limits]
       manual MishkaAutomation.Settings.LimitsForm.Save
     end
+  end
+
+  multitenancy do
+    strategy :context
+    global? true
   end
 
   attributes do
@@ -90,20 +95,31 @@ end
 
 defmodule MishkaAutomation.Settings.LimitsForm.Save do
   @moduledoc """
-  Saves the limits form (`MishkaAutomation.Settings.LimitsForm`) for the actor's site. A switch
+  Saves the limits form (`MishkaAutomation.Settings.LimitsForm`) for its site
+  (`MishkaAutomation.Helpers.FormSite`). A switch
   left off is not posted by the form, so every switch it does not name is saved as off. A number
   left empty is dropped by gervaz's `:key_map` before it gets here, so every number row the form
   does not name is checked as empty: it is refused with "A whole number is needed." under that
-  row, and nothing is saved.
+  row, and nothing is saved, unless the row is `clearable`, when the site's own value goes.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Settings.SiteLimits
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
-    site_id = actor.site_id
+    case FormSite.of(changeset.tenant, actor) do
+      {:ok, site_id} -> saved(changeset, actor, site_id)
+      :error -> {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  def create(_changeset, _opts, _context),
+    do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp saved(changeset, actor, site_id) do
     rows = SiteLimits.rows(site_id)
     typed = Ash.Changeset.get_attribute(changeset, :limits) || %{}
 
@@ -120,9 +136,6 @@ defmodule MishkaAutomation.Settings.LimitsForm.Save do
         {:error, error}
     end
   end
-
-  def create(_changeset, _opts, _context),
-    do: {:error, Ash.Error.Forbidden.exception([])}
 
   defp left_value(:boolean), do: false
   defp left_value(_number), do: ""

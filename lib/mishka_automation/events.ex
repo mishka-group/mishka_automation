@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Events do
   | `trigger_types/0` | `"automation:trigger_types"` |
   | `templates/0` | `"automation:templates"` |
   | `pipe_kinds/0` | `"automation:pipe_kinds"` |
+  | `pipe_colours/0` | `"automation:pipe_colours"` |
   | `risk_classes/0` | `"automation:risk_classes"` |
   | `script_languages/0` | `"automation:script_languages"` |
 
@@ -66,6 +67,8 @@ defmodule MishkaAutomation.Events do
   | `hub_call_sinks/0` | `"hub:call_sinks"` | `MishkaAutomation.Hub.Call` |
   | `hub_sections/0` | `"hub:sections"` | the hub's pages (stages 11 and 12, #181, #182) |
   | `hub_connect/0` | `"hub:connect"` | `MishkaAutomation.Hub.Connect`: the agents the Connect lines are written for (#188) |
+  | `hub_open_gate/0` | `"hub:open_gate"` | `MishkaAutomation.Resources.Validations.HubMcpOpen`: whether a site may save an MCP open to anyone (ADR 0032) |
+  | `hub_person_actions/0` | `"hub:person_actions"` | `MishkaAutomationWeb.Hub.PersonAccess`: the buttons of "MCPs they may use" on a person's Agent access (ADR 0033) |
 
   ## Page keys
 
@@ -139,6 +142,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:pipe_kinds` kind: `"automation:pipe_kinds"`.)
   @spec pipe_kinds() :: String.t()
   def pipe_kinds, do: "automation:pipe_kinds"
+
+  @doc ~s(The event of the `:pipe_colours` kind: `"automation:pipe_colours"`.)
+  @spec pipe_colours() :: String.t()
+  def pipe_colours, do: "automation:pipe_colours"
 
   @doc ~s(The event of the `:risk_classes` kind: `"automation:risk_classes"`.)
   @spec risk_classes() :: String.t()
@@ -291,6 +298,26 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The agents the hub writes its Connect lines for, each a name and its lines: `"hub:connect"`.)
   @spec hub_connect() :: String.t()
   def hub_connect, do: "hub:connect"
+
+  @doc """
+  Whether a site may save an MCP open to anyone, asked when one is made or edited open:
+  `"hub:open_gate"`. A plugin gets `%{site_id:, actor:, key:, tools:, allowed: true, reason: nil}`
+  and answers `allowed: false` with a `reason` sentence to refuse it (a hosting plan without open
+  MCPs, a company where only a master opens one, an approval step).
+  """
+  @spec hub_open_gate() :: String.t()
+  def hub_open_gate, do: "hub:open_gate"
+
+  @doc """
+  The buttons of "MCPs they may use" on a person's Agent access: `"hub:person_actions"`. A plugin
+  gets `%{actions: [...], person:, site_id:, actor:}`, the buttons the reader may press, in
+  order, and answers the list it wants: one dropped is hidden, one added is drawn. Each is a map
+  of `key`, `label` and `icon`, and for one a plugin adds either `navigate` (an address) or
+  `run: {module, function}`, called as `module.function(socket, person)` on the person page and
+  answering the socket (`MishkaAutomationWeb.Hub.PersonAccess.actions/2`).
+  """
+  @spec hub_person_actions() :: String.t()
+  def hub_person_actions, do: "hub:person_actions"
 
   @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
   @spec hub_mcp_page() :: String.t()

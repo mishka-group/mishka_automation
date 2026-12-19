@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Hub.SiteCountsTest do
   @moduledoc """
   Every count of a site's tools a person reads comes from the one site-aware list
-  (`MishkaAutomation.Hub.Catalog.site_tools/1`, `site_library/1`): the hub page's total and the
+  (`MishkaAutomation.Hub.Catalog.site_tools/2`, `site_library/2`, as the site admin reads them): the hub page's total and the
   New MCP picker's list agree, and a built-in MCP's card, its own page and the key form's choice
   count the same tools, whatever the site turned off or set to Never, an outside server's
   included (#188).
@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
 
   defp option_count(site_id, key) do
     [label: label, value: ^key, description: _summary] =
-      site_id |> Facts.group_options() |> Enum.find(&(&1[:value] == key))
+      site_id |> Facts.group_options(nil) |> Enum.find(&(&1[:value] == key))
 
     [_whole, count] = Regex.run(~r/(\d+) tools/, MishkaCmsCore.Test.Text.unmarked(label))
     String.to_integer(count)
@@ -64,11 +64,11 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
   test "the hub's total is the picker's list: what the site offers, not what is turned off",
        ctx do
     {:ok, facts} = Facts.read(ctx.admin, ctx.site.id, "http://localhost")
-    picker = Catalog.site_library(ctx.site.id)
+    picker = Catalog.site_library(ctx.site.id, ctx.admin)
     names = MapSet.new(picker, & &1.name)
 
     assert facts.tools == length(picker)
-    assert facts.tools == Catalog.count(Catalog.site_tools(ctx.site.id)).tools
+    assert facts.tools == Catalog.count(Catalog.site_tools(ctx.site.id, ctx.admin)).tools
     assert "outside:notes:list_notes" in names
     refute "hub_test:project:read" in names
     refute "hub_test:project:update" in names
@@ -78,8 +78,8 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
   test "the servers list adds up to the picker's All N, each row counting what the site offers",
        ctx do
     {:ok, facts} = Facts.read(ctx.admin, ctx.site.id, "http://localhost")
-    picker = Catalog.site_library(ctx.site.id)
-    offered = Catalog.site_tools(ctx.site.id)
+    picker = Catalog.site_library(ctx.site.id, ctx.admin)
+    offered = Catalog.site_tools(ctx.site.id, ctx.admin)
     inside = facts.server_rows |> Enum.map(& &1.tools) |> Enum.sum()
     outside = Enum.count(picker, &String.starts_with?(&1.name, "outside:"))
 
@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
     assert held_back != []
 
     assert Enum.sum(Enum.map(held_back, &(&1.off + &1.person))) ==
-             length(Catalog.tools()) - inside
+             length(Catalog.seen_by(Catalog.tools(), ctx.admin)) - inside
   end
 
   test "a built-in MCP's card, its page and the key form count the same tools", ctx do

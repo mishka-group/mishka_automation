@@ -115,6 +115,11 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     uuid_primary_key :id
     attribute :site_id, :string, public?: true
@@ -129,14 +134,14 @@ end
 
 defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
   @moduledoc """
-  Saves the trigger defaults form (`MishkaAutomation.Triggers.DefaultsForm`) for the
-  person's site; a master saves for the site the page shows (its hidden `site_id`), or for every
+  Saves the trigger defaults form (`MishkaAutomation.Triggers.DefaultsForm`) for its site
+  (`MishkaAutomation.Helpers.FormSite`): the person's own, or the tenant it is called with; a master saves for the site the page shows (its hidden `site_id`), or for every
   site on All sites. A switch left off is not posted, so "A webhook must be signed" is saved as off
   when the form does not name it.
   """
   use Ash.Resource.ManualCreate
 
-  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Helpers.{FormSite, Value}
   alias MishkaAutomation.Triggers.Defaults
 
   @impl true
@@ -149,12 +154,15 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
       |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
       |> Map.put_new("signed", false)
 
-    case Defaults.save(actor, actor.site_id || Value.blank(site_id), typed) do
-      {:ok, values} ->
-        saved =
-          Map.new(values, fn {name, value} -> {String.to_existing_atom(name), shown(value)} end)
+    with {:ok, site} <- FormSite.of(changeset.tenant, actor),
+         {:ok, values} <- Defaults.save(actor, site || Value.blank(site_id), typed) do
+      saved =
+        Map.new(values, fn {name, value} -> {String.to_existing_atom(name), shown(value)} end)
 
-        {:ok, struct(changeset.resource, Map.put(saved, :id, Ash.UUID.generate()))}
+      {:ok, struct(changeset.resource, Map.put(saved, :id, Ash.UUID.generate()))}
+    else
+      :error ->
+        {:error, Ash.Error.Forbidden.exception([])}
 
       {:error, %{} = refused} when not is_struct(refused) ->
         {:error,

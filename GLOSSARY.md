@@ -73,8 +73,9 @@ _Avoid_: node, task, action (when meaning the node)
 **Step family** (a **shelf** on the Library page, a section of the builder's Steps tab):
 A plugin of the `:step_families` kind that names a set of step types through its `member?/1`. The
 core's six are Triggers, AI, Logic, Actions, Messages and People and checks; a step type sits in
-the first family, asked from the end of the list, that claims it, and one no family claims is the
-engine's own.
+the family it names (`family:`), else the first family, asked from the end of the list, that
+claims it, else on **Other steps** (`StepFamily.claim/2`). The steps a group's rules make
+(`caught`, `recover`) are the **Engine** shelf, never offered in the builder.
 _Avoid_: category, group (a group is part of a workflow)
 
 **CMS action**:
@@ -174,9 +175,42 @@ _Avoid_: join (a join waits for branches), merge, link
 **Pipe kind**:
 What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop,
 script_loop (a loop that goes round while a Lua expression says true), meet,
-or one an extension adds); its tone colours the drawn edge and its outcomes say which way out of
-a group it takes.
-_Avoid_: edge type, link type, connector
+or one an extension adds); its tone is the line's default colour and its outcomes say which way
+out of a group it takes. A pipe's kind changes in its **line menu** ("Pipe kind", each in its
+tone's colour) or in the Pipe tab. Its meaning is its kind's, never its colour (ADR 0032).
+_Avoid_: edge type, link type, line type, connector
+
+**Path**:
+A line out of a group that a run may take. The lines out of one group on one outcome of its last
+step are its paths: condition lines tried in order, the first that holds taken, then its
+Otherwise line. A run takes one path out of a group; several at once is a together group.
+_Avoid_: branch (a Branch is the engine's row of a together or for-each group), route, fork
+
+**Condition path**:
+A path with a condition (kind `condition`), numbered on its badge ("2. Rejected") when its group
+has more than one, the number being the order a run tries it in. Move earlier and Move later in
+the Pipe tab change the order.
+_Avoid_: if-line, rule line
+
+**Otherwise**:
+A group's one path with no condition (kind `always`): taken when none of the condition paths
+beside it holds, and always when there is none. Its badge reads "Otherwise" beside condition
+paths.
+_Avoid_: else, default path, fallback (a fallback is a step's)
+
+**Pipe colour**:
+The colour a person gives a line (`MishkaAutomation.PipeColour`, the `:pipe_colours` plugin kind):
+one of the palette (Grey, Green, Red, Blue, Purple, Teal, Pink) or a colour of its own as
+`#rrggbb`, stored as the pipe's `tone` only when it is not its kind's. Amber stays the loop's.
+_Avoid_: tone (that is the stored name), line type
+
+**Line menu**:
+The menu of one pipe on the canvas (`MishkaAutomation.Hooks.PipeMenu` and the builder's own
+items): it opens on a press on the line or its badge, a right press, Enter or Space on the
+focused line, a long press on a tablet, and by itself once a line is drawn by hand, the focus in
+"What is this path?" (its name with the quick picks Success, Reject and Otherwise, its colour
+dots and a colour of its own).
+_Avoid_: context menu (that is every part's right-press menu), edge menu
 
 **Script writer**:
 A person who holds the Lua permission (`ScriptWriter.writer?/2`); only they may add a Lua step or
@@ -231,6 +265,13 @@ Which of the site's workflows may use a connection: everyone on the site (the de
 workflows of some projects, or only the person who added it; and whether runs that start by
 themselves may. It narrows a connection; it still belongs to the site.
 _Avoid_: owner, visibility, sharing
+
+**Channel** (a channel of your own, Custom):
+A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
+site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A
+Send a message step names it by its key, `custom.<slug>`. A **chat platform** is a plugin's
+(Telegram, Slack), with its own sign-in and steps; both are listed under Settings, Chat channels.
+_Avoid_: integration, webhook (an incoming address is a trigger), bot
 **Uses and gives**:
 A step's two chips on its Setup: "Uses from earlier steps", the paths it reads (each `{{path}}`
 in its settings, a rule's path, a for-each list), and "Gives to later steps", the paths of what
@@ -622,6 +663,14 @@ the client tabs and the Library ("A person's" filter): a tool whose class is a p
 rules cap it at a person (ADR 0030 point 8).
 _Avoid_: locked count, blocked
 
+**Hub coverage**:
+What `MishkaAutomation.Hub.Coverage.by_app/0` counts for each application whose domains the node
+loads: every Ash action is run by a hub tool, skipped with its plugin's reason, or undeclared.
+`coverage_test.exs` fails on an undeclared one and prints the table, so the numbers in the docs
+are counted (#205). Its security sweep is `security_review_test.exs`
+(`docs/hub-security-review.md`): a site read that bypasses its tenant must have a reviewed fence.
+_Avoid_: reach, tool count
+
 **Master twin**:
 The `master_` action beside a site action (`master_read`, `master_create`…), held to a master by
 the core's `TenantContext` and run with no tenant: the action a master's hub call runs
@@ -659,12 +708,37 @@ card stays, muted, marked Off, with Turn on. It is never deleted, since code dec
 its keys wait, live, until it is turned on. The site's default key group cannot be turned off.
 _Avoid_: deleted, disabled, removed (a made MCP is deleted; a built-in one only turned off)
 
+**Held-back tool**:
+A tool of a server that the site does not offer (`MishkaAutomation.Hub.Page.Facts.servers/2`,
+`off_tools`): turned off on the site, or Never there; on All sites, offered by no active site. A
+server row counts them ("2 turned off") and names each with why. A tool kept for a person is not
+one: it counts apart.
+_Avoid_: disabled, hidden
+
 **Made MCP**:
 A tool group an admin makes on one site (`MishkaAutomation.HubMcp`, #188): its own address
-`/mcp/<key>` and scope `mcp:<key>`, the tools picked by name, read only or not, and who may use
-it. The catalogue serves it as a `Hub.Group` with `holds: :picked` (`Hooks.HubMadeGroups`); a
-key's tools are its tools ∩ what the key's person may use now.
+`/mcp/<key>` and scope `mcp:<key>`, the tools picked by name and its whole sections, read only or
+not, and who may use it. The catalogue serves it as a `Hub.Group` with `holds: :picked`, or
+`holds: :sections` once it holds a section (`Hooks.HubMadeGroups`); a key's tools are its tools ∩
+what the key's person may use now.
 _Avoid_: custom MCP, virtual server, toolset
+
+**Whole extension, whole group, whole outside server** (an MCP's sections):
+What a made MCP holds besides its picks (ADR 0035): every tool of an extension (`apps`, by the
+tool's `app`), of a group tag (`tool_groups`) or of one of its site's outside servers (`servers`,
+by the tool's `server_id`), now and later, less its **leave-outs**
+(`excludes`, a name or a pattern such as `runtime:*`). A master's tool joins through a section
+only with **Include master-only tools** (`master_tools`), which only a master sets.
+_Avoid_: scope, module, bundle
+
+**How tools are sent**:
+Search (the six-tool search kit, the real tools found by words) or Full list (every tool at once),
+what an agent on an MCP gets now and what its card says. A key may pick Always search or Always
+the full list for itself (`HubClient`'s `list_mode`; empty, as its MCP says). Each MCP picks Auto,
+Always search or Always the full list (`list_mode`); Auto sends the full list when the tools fit the site's **tool
+list budget** (`automation.hub.full_budget`, Settings, Limits; 0 is no limit), else the host's
+`:hub_full_budget` (`Hub.Protocol.Full.as_listed/3`).
+_Avoid_: token bar, context share, limit (the budget limits nothing a person does)
 
 **MCP page**:
 One MCP's admin page (`/admin/dashboard/automation/hub/mcps/:key`,
@@ -688,10 +762,16 @@ user rules: only while the site lets its users in, only the tools open to them, 
 _Avoid_: visibility, sharing, audience
 
 **Open MCP** (a made MCP's `access: :open`):
-A made MCP that needs no sign-in (#188 stage 7, ADR 0024): any agent calls it with no key, only on
-a site a master opened, only the tools declared `open_to: :anyone`, always read only, within its
-calls a minute. It takes no key and no people; its answers hold only each tool's `open_fields`.
+A made MCP that needs no sign-in (#188 stage 7, ADR 0024, ADR 0032): any agent calls it with no
+key, on any site a master did not close, made by a site admin or a master, only the tools
+declared `open_to: :anyone`, always read only, within its calls a minute. It takes no key and no people; its answers hold only each tool's `open_fields`.
 _Avoid_: public MCP (a page is public, the MCP is open), anonymous MCP, guest MCP
+
+**Listed, waits** (a person's row of "MCPs they may use"):
+They are on the list of an MCP of listed people, but may not use it yet: a site user while the
+site keeps its users out, or a person who is not staff on an MCP only staff may use. The row says
+why, with the key form's sentence (`Validations.HubGroup.refused/3`).
+_Avoid_: pending, blocked
 
 **Nobody** (a caller):
 The hub caller of an open MCP (`MishkaAutomation.Hub.Caller` with `open: true` and no user): it
@@ -747,8 +827,9 @@ strictest of all of them holds (`MishkaAutomation.Hub.Rules.verdict/4`, ADR 0023
 _Avoid_: permission (a person's), policy (the Library's choice is the base, not a rule), priority
 
 **Kept rule**:
-A hub rule a person keeps for one site or for All sites: one row of `MishkaAutomation.HubRule`,
-written only through `MishkaAutomation.ToolChange :rule` and read through
+A hub rule a person keeps for one site, for All sites, for one MCP the site made or for one key
+or sign-in: one row of `MishkaAutomation.HubRule` (an MCP's or a key's with its `mcp_id` or
+`client_id`), written only through `MishkaAutomation.ToolChange :rule` and read through
 `MishkaAutomation.Hub.Rules.Kept`'s memory. Taken away, it is archived: it waits under Archived,
 where it is restored or deleted permanently (a site's admin on their own site, a master on any).
 _Avoid_: saved rule, stored rule, setting (it is no longer a setting)
@@ -903,7 +984,42 @@ _Avoid_: pinning (no certificate is pinned)
 
 **Agent access tab**:
 The tab of one person of People (`automation.person.agent_access`,
-`MishkaAutomationWeb.Hub.PersonAccess`, for the hub's manage area): the keys and agents that act as
-the person, with Revoke, and their sign-ins at outside servers. Every key of every person is made
-and managed on the dashboard; there is no site page for it (owner, 2026-12-13).
+`MishkaAutomationWeb.Hub.PersonAccess`, for the hub's manage area): first "MCPs they may use" (the
+built-in MCPs their permissions give, then the MCPs of their site they may use or whose list
+waits for them, each with how, keys and calls, with Add to an MCP, New key, New MCP for them and
+Take off, ADR 0033), then the keys and agents that act as the person, with Revoke, and their
+sign-ins at outside servers. Every key of every person is made and managed on the dashboard;
+there is no site page for it (owner, 2026-12-13).
 _Avoid_: Agent access page (the visitor page `/account/agent-access`, removed 2026-12-13), account settings
+
+**A master's tool** (`Catalog.master_only/0`, `Catalog.seen_by/2`):
+A hub tool with `open_to: :master` (a resource with no tenant, or with only a master's twin).
+Automation's settings forms with no table carry a tenant (`strategy :context`, `global? true`,
+`MishkaAutomation.Helpers.FormSite`), so a site admin's agent saves its own site's settings as
+the page does; only the servers' own numbers (`MemoryNode`) stay a master's.
+Only a master is offered it: the tools picker, the hub's and an MCP's counts, the Library and
+`Catalog.site_tools/2` leave it out for anyone else, and a save of an MCP that names one is
+refused with "Only a master may pick …" (`Validations.HubMcpTools`).
+_Avoid_: hidden tool, admin tool
+
+**The call drawer** (`MishkaAutomationWeb.Hub.Calls`):
+The one drawer a call log line opens, on the hub page, One client and an MCP's Calls tab: the
+tool, how it ended, how long it took, when, who it acted as, which key (with a link to its page),
+the site on All sites, the rule's word, the run and the card it raised. `Calls.read_one/2` reads
+the call (a master on All sites through `:master_get`); only a call the reader may not see or
+that is gone says "This call could not be read."; any other failure is logged.
+_Avoid_: call details, log popup
+
+**Closed reason** (`Hub.Auth.closed_reason/1`):
+Why a site has no hub: `:not_installed` (Automation is not set up there), `:off` (Automation is
+off) or `:switched_off` (its MCP hub switch is off); `nil` when the hub is open. The hub page
+says it in a notice with a link to Overview and offers no New key or New MCP.
+_Avoid_: hub disabled, hub status
+
+**Every site's numbers** (`Hub.Numbers.scope/2`):
+What the hub counts for a master on All sites: every site's calls, keys and people at once,
+through the master-only `:master_numbers` read of `HubCall` and `HubClient` (global, refused to
+anyone but a master), one query per count as on one site. A site admin's scope is their site;
+anyone else with no site counts nothing. The tool count on All sites is the tools at least one
+active site offers.
+_Avoid_: global totals, all-sites stats

@@ -46,6 +46,12 @@ config :mishka_automation, MishkaAutomation.TestEndpoint,
   render_errors: [formats: [json: MishkaAutomation.TestErrorJSON], layout: false],
   live_view: [signing_salt: "mishka-automation-test-salt"]
 
+# Every test calls the OAuth server from 127.0.0.1 on one cached site, more often in a minute than an
+# agent does; the test of the limit sets it low for itself.
+config :mishka_automation, MishkaAutomation.Hub.OAuth.Request,
+  authorize_a_minute: 10_000,
+  token_a_minute: 10_000
+
 # A fixed JWT key is fine: it signs tokens that live and die inside one test run.
 config :mishka_cms_core,
   token_signing_secret: String.duplicate("mishka-automation-test-jwt-secret", 2)

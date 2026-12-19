@@ -68,6 +68,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
       prepare MishkaAutomation.Resources.Preparations.HubCallRows
     end
 
+    read :master_numbers do
+      description "Every site's calls at once, for the hub's numbers of a master on All sites (`MishkaAutomation.Hub.Numbers`)."
+      multitenancy :allow_global
+      validate {TenantContext, require_master: true}
+    end
+
     read :master_get do
       description "One call of any site: a master's drawer of a call on All sites."
       get? true

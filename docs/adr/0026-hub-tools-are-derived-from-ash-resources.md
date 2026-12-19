@@ -25,7 +25,9 @@ the action, its inputs, its type, whether it has a master twin, its policies.
 3. **The staff rung and the action's policies, not a permission list.** A derived tool has no
    `needs` (`derived: true`): staff find it, and the action's policies decide each call, run with
    the caller as actor on every call. A site user never finds one; a tool of a resource with no
-   tenant, or with only a master's twin, is `open_to: :master`.
+   tenant, or with only a master's twin, is `open_to: :master`. A resource with no table that a
+   site admin's page uses (a settings form, a computed list) is given a tenant
+   (`strategy :context`, `global? true`) so its tool is the site's too (amended 2026-12-18, #203).
 4. **The map's rule is a default.** `rule` (`:ask`, `:person`, `:never`) joins the rules as one of
    the plugin's (`Hub.Rules`, source `:plugin`): the site may make it stricter, never looser
    (ADR 0023). `rule_when` (the field values the rule is about) holds only when the call's input

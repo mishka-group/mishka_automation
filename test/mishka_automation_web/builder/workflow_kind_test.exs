@@ -59,7 +59,16 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     assert Info.graph_edge!(WorkflowKind)[:ends] == :dots
 
     tones = Info.edge_tones(WorkflowKind)
-    assert Map.keys(tones) |> Enum.sort() == [:loop, :no, :ok, :plain]
+
+    assert tones |> Map.keys() |> Enum.filter(&is_atom/1) |> Enum.sort() == [
+             :loop,
+             :no,
+             :ok,
+             :plain
+           ]
+
+    assert tones |> Map.keys() |> Enum.filter(&is_binary/1) |> Enum.sort() ==
+             ~w(blue pink purple teal)
 
     assert tones.no == %{
              line: "var(--pb-danger-solid-2)",

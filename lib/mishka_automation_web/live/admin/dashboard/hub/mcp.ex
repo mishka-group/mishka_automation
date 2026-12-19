@@ -27,20 +27,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       each agent's setup (`MishkaAutomationWeb.Hub.KeyWindow.drawer/1`).
     * Add people (an MCP of listed people) opens a form of one person of its site; Take off the
       list takes them off at once, with Undo.
+    * A line of the Calls tab opens the call's drawer (`MishkaAutomationWeb.Hub.Calls`), as the
+      hub page and One client do.
 
   A site admin opens their site's MCPs and every built-in one; a master any site's (`site=` names
   the site when two sites made the same key). Another site's MCP or an unknown key reads as "not
   here".
 
   Live: it follows the site's MCPs, their lists, the hub's clients and calls, and the site's and
-  All sites' settings; a change reads the MCP again, once for a burst, and a built-in MCP turned
+  All sites' settings; a change reads the MCP again, once for a burst, a tool the site turns off
+  or sets to Never says so on its Tools tab at once, and a built-in MCP turned
   off or on in another tab says so at once. An MCP open to anyone on a site a master closes says "Closed by a
   master", with no Pause or Resume, at once, and is on again once a master opens the site.
 
   ## Test ids
 
   `automation-hub-mcp-page`, `hub-mcp-head-<key>`, `hub-mcp-not-here`, `hub-mcp-state`,
-  `hub-mcp-access-chip`, `hub-mcp-people-window`; the tabs' own in
+  `hub-mcp-access-chip`, `hub-mcp-people-window`, the call drawer's (`MishkaAutomationWeb.Hub.Calls`); the tabs' own in
   `MishkaAutomationWeb.Hub.McpTabs`.
   """
 
@@ -57,7 +60,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpTabs, McpWindow, RowRules, RuleWindow}
+
+  alias MishkaAutomationWeb.Hub.{
+    Actions,
+    Calls,
+    KeyWindow,
+    McpTabs,
+    McpTools,
+    McpWindow,
+    RowRules,
+    RuleWindow
+  }
+
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -74,8 +88,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       |> assign(page_title: gettext("MCP"), key: key, site: params["site"], params: %{})
       |> assign(reader: user, origin: nil, tab: nil)
       |> assign(mcp_form: nil, making_key?: false, adding_people?: false, form_round: 0)
-      |> assign(rule_target: nil)
-      |> assign(new_key: nil)
+      |> assign(rule_target: nil, rule_edit: nil)
+      |> assign(new_key: nil, call: nil)
       |> assign(registration?: MishkaAutomation.Hub.Settings.registration?(user.site_id))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -170,6 +184,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       {:noreply,
        RowRules.remove(socket, RowRules.target(socket.assigns.view), id, params["reason"])}
 
+  def handle_event("hub_row_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, RowRules.permanent_destroy(socket, RowRules.target(socket.assigns.view), id)}
+
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
       socket
@@ -192,63 +209,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   def handle_event("hub_mcp_person_off", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, take_off(socket, id)}
 
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp take_off(socket, id) do
-    user = socket.assigns.reader
+  defp take_off(socket, id), do: Actions.person_off(socket, socket.assigns.reader, id)
 
-    result =
-      with {:ok, person} <- read_person(user, id) do
-        person
-        |> Ash.Changeset.for_destroy(:remove, %{}, actor: user, tenant: person.site_id)
-        |> Ash.destroy(return_destroyed?: true)
-      end
-
-    case result do
-      {:ok, person} ->
-        Toast.push(
-          socket,
-          :ok,
-          gettext("Taken off the list. Their key on it stops on its next call."),
-          undo: {:hub_mcp_person_back, person.user_id}
-        )
-
-      {:error, _error} ->
-        Toast.push(socket, :error, gettext("They could not be taken off the list."))
-    end
+  defp put_back(%{assigns: %{reader: user}} = socket, back) do
+    {tone, text} = Actions.person_back(user, back)
+    Toast.push(socket, tone, text)
   end
-
-  defp read_person(%{site_id: nil} = user, id),
-    do: Ash.get(HubMcpPerson, id, action: :master_get, actor: user)
-
-  defp read_person(user, id), do: Ash.get(HubMcpPerson, id, actor: user, tenant: user.site_id)
-
-  defp put_back(%{assigns: %{mcp: %HubMcp{} = mcp, reader: user}} = socket, user_id) do
-    {action, input} =
-      case user.site_id do
-        nil -> {:master_add, %{site_id: mcp.site_id, mcp_id: mcp.id, user_id: user_id}}
-        _own -> {:add, %{mcp_id: mcp.id, user_id: user_id}}
-      end
-
-    result =
-      HubMcpPerson
-      |> Ash.Changeset.for_create(action, input, actor: user, tenant: mcp.site_id)
-      |> Ash.create()
-
-    case result do
-      {:ok, _person} -> Toast.push(socket, :ok, gettext("They are on the list again."))
-      {:error, _error} -> Toast.push(socket, :error, gettext("They could not be put back."))
-    end
-  end
-
-  defp put_back(socket, _user_id), do: socket
 
   ## What the page hears
 
   @impl true
-  def handle_info({:row_action, "hub_row_rule_ask_remove", %{"id" => id}}, socket)
+  def handle_info({:row_action, "hub_row_rule_" <> _press = event, %{"id" => id}}, socket)
       when is_binary(id),
-      do: {:noreply, RowRules.ask_remove(socket, id)}
+      do: {:noreply, RowRules.act(socket, RowRules.target(socket.assigns.view), event, id)}
 
   def handle_info({:form_saved, :update, %HubMcp{}}, socket) do
     new_socket =
@@ -320,8 +298,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   def handle_info({:toast_undo, {:hub_mcp_resume, id}}, socket),
     do: {:noreply, Actions.resume_mcp(socket, %{"id" => id})}
 
-  def handle_info({:toast_undo, {:hub_mcp_person_back, user_id}}, socket),
-    do: {:noreply, put_back(socket, user_id)}
+  def handle_info({:toast_undo, {:hub_mcp_person_back, back}}, socket),
+    do: {:noreply, put_back(socket, back)}
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
@@ -334,15 +312,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     end
   end
 
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &tools_changed/1)}
+
   # A master closed or opened sites to MCPs without sign-in: an open MCP's state follows at once.
   def handle_info({:automation_settings, nil, key}, socket) do
-    case key == Open.sites_key() do
+    case key == Open.closed_key() do
       true -> {:noreply, load(socket)}
       false -> {:noreply, socket}
     end
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The site's tool choices changed: the open Tools tab reads them again (no query).
+  defp tools_changed(%{assigns: %{tab: %{key: "tools"}}} = socket) do
+    send_update(McpTools, id: "hub-mcp-tab-tools", reread: true)
+    socket
+  end
+
+  defp tools_changed(socket), do: socket
 
   ## Drawing
 
@@ -468,6 +457,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         user={@current_user}
         site_id={@view && @view.site_id}
         target={@rule_target}
+        rule={@rule_edit}
       />
 
       <McpWindow.window
@@ -481,10 +471,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         :if={@making_key?}
         round={@form_round}
         user={@current_user}
-        defaults={@view.site_id |> KeyWindow.defaults() |> Map.put(:group, @view.key)}
+        defaults={KeyWindow.for_mcp(@view.site_id, @view.key, @view.name, length(@view.tools))}
       />
 
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
+      <Calls.drawer call={@call} />
 
       <.people_window
         :if={@adding_people? and @mcp}

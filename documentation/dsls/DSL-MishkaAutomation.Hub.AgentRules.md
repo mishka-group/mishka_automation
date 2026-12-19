@@ -12,8 +12,10 @@ since a rule here holds even when every other step of the hub is skipped.
         authorizers: [Ash.Policy.Authorizer],
         extensions: [MishkaAutomation.Hub.AgentRules]
 
+      use Gettext, backend: MishkaCmsCore.Gettext
+
       agent_rules do
-        rule :refund, :person, line: "Refund an order"
+        rule :refund, :person, line: gettext_noop("Refund an order")
         rule [:cancel, :ship], :ask
         rule :permanent_destroy, :never
       end
@@ -67,7 +69,7 @@ hub reads the same rule (`source: :ash`) to list and answer the tool.
 Examples:
 ```
 agent_rules do
-  rule :refund, :person, line: "Refund an order"
+  rule :refund, :person, line: gettext_noop("Refund an order")
   rule [:cancel, :ship], :ask
 end
 
@@ -102,7 +104,7 @@ answers), or never (`:never`). A person on a page is never stopped by it.
 
 Examples:
 ```
-rule :refund, :person, line: "Refund an order"
+rule :refund, :person, line: gettext_noop("Refund an order")
 ```
 ```
 rule [:cancel, :ship], :ask
@@ -116,7 +118,10 @@ rule :permanent_destroy, :never
 
 * `:cap` - Required. `:ask`, `:person` or `:never`. Valid values are :ask, :person, :never
 
-* `:line` (`t:String.t/0`) - What a person does here, in a few words: the hub's line and the agent's answer.
+* `:line` (`t:String.t/0`) - What a person does here, in a few words: the hub's line and the agent's answer. Write it
+  as `gettext_noop("...")` in a module that uses `Gettext, backend: MishkaCmsCore.Gettext`,
+  so `mix gettext.extract` and `mix mishka_cms_core.gettext.collect` find it; the hub
+  translates it where it shows it.
 
 
 
@@ -142,7 +147,7 @@ hub reads the same rule (`source: :ash`) to list and answer the tool.
 ### Examples
 ```
 agent_rules do
-  rule :refund, :person, line: "Refund an order"
+  rule :refund, :person, line: gettext_noop("Refund an order")
   rule [:cancel, :ship], :ask
 end
 
@@ -181,7 +186,7 @@ answers), or never (`:never`). A person on a page is never stopped by it.
 
 ### Examples
 ```
-rule :refund, :person, line: "Refund an order"
+rule :refund, :person, line: gettext_noop("Refund an order")
 ```
 
 ```
@@ -204,7 +209,7 @@ rule :permanent_destroy, :never
 
 | Name | Type | Default | Docs |
 |------|------|---------|------|
-| [`line`](#agent_rules-rule-line){: #agent_rules-rule-line } | `String.t` |  | What a person does here, in a few words: the hub's line and the agent's answer. |
+| [`line`](#agent_rules-rule-line){: #agent_rules-rule-line } | `String.t` |  | What a person does here, in a few words: the hub's line and the agent's answer. Write it as `gettext_noop("...")` in a module that uses `Gettext, backend: MishkaCmsCore.Gettext`, so `mix gettext.extract` and `mix mishka_cms_core.gettext.collect` find it; the hub translates it where it shows it. |
 
 
 

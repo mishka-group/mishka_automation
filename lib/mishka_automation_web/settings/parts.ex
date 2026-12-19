@@ -131,9 +131,23 @@ defmodule MishkaAutomationWeb.Settings.Parts do
     Enum.count(Sample.providers(), &(&1.on? and &1.id not in off))
   end
 
-  @doc "How many chat platforms the installed plugins add (`MishkaAutomation.Settings.Channels`)."
+  @doc """
+  How many chat platforms the installed plugins add and channels the site made
+  (`MishkaAutomation.Settings.Channels.all/1`); on All sites every site's channels, counted in one
+  query.
+  """
   @spec channel_count(map()) :: non_neg_integer()
-  def channel_count(_record), do: length(MishkaAutomation.Settings.Channels.all())
+  def channel_count(%{site_id: nil, actor: actor}) do
+    MishkaAutomation.Channel
+    |> Ash.Query.for_read(:master_read, %{}, actor: actor)
+    |> Ash.count()
+    |> case do
+      {:ok, count} -> count + length(MishkaAutomation.Settings.Channels.all())
+      {:error, _refused} -> length(MishkaAutomation.Settings.Channels.all())
+    end
+  end
+
+  def channel_count(record), do: length(MishkaAutomation.Settings.Channels.all(record[:site_id]))
 
   @doc "How many plugins are on for the site, of how many, as `on/total`."
   @spec plugin_count(map()) :: String.t()

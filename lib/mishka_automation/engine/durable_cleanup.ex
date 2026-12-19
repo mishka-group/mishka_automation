@@ -6,61 +6,66 @@ defmodule MishkaAutomation.Engine.DurableCleanup do
   @moduledoc """
   Deletes the `Jido.Durable` records of a run's pieces once the run has ended (ADR 0005, 0006).
   Jido deletes these itself when it hosts the work (an Agent); when the application hosts it, as
-  Automation does, the application must. Nothing starts a piece of an ended run, so no id is asked
-  for again; after the delete, starting the same id would run its step again.
+  Automation does, the application must, through Jido's public `Jido.Durable.delete/2`. Nothing
+  starts a piece of an ended run, so no id is asked for again; after the delete, starting the same
+  id would run its step again.
 
-  **This calls a Jido internal.** Jido `14424fe4` has no public call to delete a finished
-  execution, so this uses `Jido.Persistence.ContinuationStore.register/4` and `collect/3`
-  (`@moduledoc false` in Jido), the calls Jido's own Agent host makes. The owner asked the Jido
-  author for a public one; swap it in here when it exists. `durable_cleanup_test.exs` fails if
-  either call disappears or changes its arity, so a Jido update cannot break this silently.
+  A piece is done when Jido deletes it or already has none (`{:error, :not_found}`, a second
+  delete). One Jido keeps is left for the next sweep: another job holds it
+  (`:execution_busy`), it has not finished (`:not_finished`), or its storage failed, which Jido
+  asks to retry with the same id. `delete/2` then answers `{:later, count}` and logs one warning
+  for the run, so `MishkaAutomation.Resources.Changes.ForgetPieces` leaves the run unmarked and
+  the `:forget_pieces` scheduler tries it again.
 
   ## Telemetry
 
   `[:mishka_cms, :automation_durable, :deleted]` once per run, with `:site_id` and `:run_id`;
-  measurements `:pieces` (how many executions were deleted) and `:failed` (how many Jido
-  refused).
+  measurements `:pieces` (how many executions are gone) and `:left` (how many wait for the next
+  sweep).
   """
 
-  alias Jido.Persistence.ContinuationStore
+  require Logger
+
   alias MishkaAutomation.Engine
 
-  @doc "The Jido internals this module calls, as `{module, function, arity}`."
-  @spec internals() :: [{module(), atom(), non_neg_integer()}]
-  def internals,
-    do: [{ContinuationStore, :register, 4}, {ContinuationStore, :collect, 3}]
-
-  @doc "Deletes the Durable records of `execution_ids` (the `execution_id` of each step run)."
-  @spec delete(MishkaAutomation.Run.t(), [String.t()]) :: :ok
+  @doc """
+  Deletes the Durable records of `execution_ids` (the `execution_id` of each step run): `:ok` when
+  none is left, `{:later, count}` when Jido kept `count` of them for now.
+  """
+  @spec delete(MishkaAutomation.Run.t(), [String.t()]) :: :ok | {:later, pos_integer()}
   def delete(run, execution_ids) do
     :ok = Engine.ensure_started()
     instance = Engine.instance()
-    {:ok, config} = Jido.Persistence.resolve_config(:inherit, instance)
-    results = Enum.map(execution_ids, &collect(instance, config, &1))
-    failed = Enum.count(results, &(&1 != :ok))
+    left = Enum.count(execution_ids, &(not gone?(instance, &1)))
 
     :telemetry.execute(
       [:mishka_cms, :automation_durable, :deleted],
-      %{pieces: length(results) - failed, failed: failed},
+      %{pieces: length(execution_ids) - left, left: left},
       %{site_id: run.site_id, run_id: run.id}
     )
 
-    :ok
+    later(run, left)
   end
 
-  defp collect(instance, config, id) do
+  defp gone?(instance, id) do
     {:ok, ref} = Jido.Durable.ref(instance, id)
-    execution = Jido.Durable.Ref.execution_id(ref)
-    me = self()
-    tag = make_ref()
 
-    with :ok <- ContinuationStore.register(instance, execution, config),
-         :ok <- ContinuationStore.collect(instance, execution, fn -> send(me, tag) end) do
-      receive do
-        ^tag -> :ok
-      after
-        30_000 -> {:error, :timeout}
-      end
-    end
+    instance
+    |> Jido.Durable.delete(ref)
+    |> done?()
+  end
+
+  defp done?(:ok), do: true
+  defp done?({:error, :not_found}), do: true
+  defp done?({:error, _kept}), do: false
+
+  defp later(_run, 0), do: :ok
+
+  defp later(run, left) do
+    Logger.warning(
+      "Run #{run.id}: #{left} of its Jido.Durable records are kept for now (busy or not finished); the next sweep deletes them"
+    )
+
+    {:later, left}
   end
 end

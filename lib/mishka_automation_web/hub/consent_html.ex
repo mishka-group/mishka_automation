@@ -72,7 +72,10 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
               count: length(@tools)
             )}
           </div>
-          <ul class="m-0 mt-1.5 flex max-h-40 list-none flex-wrap gap-1 overflow-y-auto p-0">
+          <ul class={[
+            "m-0 mt-1.5 flex max-h-40 list-none flex-wrap gap-1 overflow-y-auto p-0",
+            MishkaAutomationWeb.Components.thin_scroll(:light)
+          ]}>
             <li
               :for={name <- @tools}
               class="rounded-md bg-[#f2f1ec] px-1.5 py-0.5 font-mono text-[11px] text-[#3a382f]"

@@ -6,11 +6,12 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
   @moduledoc """
   The hub pages draw only what the database holds (#199): an MCP's Tools tab counts each tool's
   calls today and its People tab each person's, a client says how many tools it sees, an
-  unreachable server how many workflow steps call its tools, and a master on All sites sees "—"
-  where the numbers are per site; for a site admin and a master.
+  unreachable server how many workflow steps call its tools, and a master on All sites sees every
+  site's numbers together; for a site admin and a master.
   """
   use MishkaAutomation.Test.HubPageCase
 
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubServer}
   alias MishkaAutomation.Test.Hub
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
     end
   end
 
-  test "an MCP's Tools tab counts each tool's calls today on its site, and All sites says —",
+  test "an MCP's Tools tab counts each tool's calls today on its site, and on All sites every site's",
        ctx do
     other = create_site!()
     call!(ctx.site.id, tool: "workflows.read")
@@ -64,8 +65,7 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
 
     :ok = AdminSite.keep(ctx.master, AdminSite.all())
     {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "dev")
-    assert view |> page_with("workflows.read") |> tool_calls("workflows.read") == []
-    assert has_element?(view, "[data-testid=hub-mcp-tool-calls]", "—")
+    assert view |> page_with("workflows.read") |> tool_calls("workflows.read") == ["3"]
   end
 
   test "a made MCP's People tab counts each listed person's calls on it today", ctx do
@@ -158,6 +158,83 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
                "[data-testid=hub-down-banner] [data-testid=hub-down-waiting][data-steps='1']",
                "calls its tools and fails until it answers"
              )
+    end
+  end
+
+  describe "a master on All sites" do
+    setup ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      call!(ctx.site.id, tool: "workflows.read")
+      call!(ctx.site.id, tool: "workflows.read", outcome: :refused)
+      call!(other.id, tool: "workflows.read")
+      %{other: other}
+    end
+
+    test "counts every site's calls at once, a site its own, and a site admin only its own",
+         ctx do
+      assert {:ok, %{calls: all}} = ctx.master |> Numbers.scope(nil) |> Numbers.of()
+      assert {:ok, %{calls: here}} = ctx.master |> Numbers.scope(ctx.site.id) |> Numbers.of()
+      assert {:ok, %{calls: ^here}} = ctx.site_admin |> Numbers.scope(ctx.site.id) |> Numbers.of()
+      assert here == 2 and all >= here + 1
+
+      assert {:ok, %{"dev" => %{calls: dev_all}}} =
+               ctx.master |> Numbers.scope(nil) |> Numbers.by_group(["dev"])
+
+      assert {:ok, %{"dev" => %{calls: 2}}} =
+               ctx.site_admin |> Numbers.scope(ctx.site.id) |> Numbers.by_group(["dev"])
+
+      assert dev_all >= 3
+      assert Numbers.scope(ctx.site_admin, nil) == nil
+    end
+
+    test "the every-site read refuses anyone but a master", ctx do
+      for resource <- [HubCall, MishkaAutomation.HubClient] do
+        assert {:ok, _rows} =
+                 resource
+                 |> Ash.Query.for_read(:master_numbers, %{}, actor: ctx.master)
+                 |> Ash.read()
+
+        assert {:error, _refused} =
+                 resource
+                 |> Ash.Query.for_read(:master_numbers, %{}, actor: ctx.site_admin)
+                 |> Ash.read()
+      end
+    end
+
+    test "the hub page shows every site's calls, no Pick a site, and the cards count them", ctx do
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, hub, _html} = open_hub(ctx.master_conn)
+      render_async(hub)
+
+      refute has_element?(hub, "[data-testid=hub-number-calls]", "—")
+      refute has_element?(hub, "[data-testid=hub-group-pick-site]")
+      assert has_element?(hub, "[data-testid=hub-group-dev] [data-testid=hub-group-numbers]")
+
+      {:ok, %{calls: all}} = ctx.master |> Numbers.scope(nil) |> Numbers.of()
+      assert has_element?(hub, "[data-testid=hub-number-calls]", to_string(all))
+
+      {:ok, site_hub, _html} = open_hub(ctx.site_admin_conn)
+      render_async(site_hub)
+      assert has_element?(site_hub, "[data-testid=hub-number-calls]", "2")
+    end
+
+    test "the tool count is what at least one site offers: a tool one site blocks still counts",
+         ctx do
+      {:ok, _rule} =
+        MishkaAutomation.Hub.Rules.add(ctx.site_admin, ctx.site.id, %{
+          tool: "workflows.draft",
+          cap: :never
+        })
+
+      {:ok, %{tools: here}} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      {:ok, %{tools: every}} = Facts.read(ctx.master, nil, "http://localhost")
+
+      assert every > here
+      assert every <= length(MishkaAutomation.Hub.Catalog.tools())
     end
   end
 end

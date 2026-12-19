@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Plugins do
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
+  | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
 
@@ -65,7 +66,17 @@ defmodule MishkaAutomation.Plugins do
   """
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
-  alias MishkaAutomation.{JoinRule, PipeKind, RiskClass, StepFamily, StepType, Template}
+
+  alias MishkaAutomation.{
+    JoinRule,
+    PipeColour,
+    PipeKind,
+    RiskClass,
+    StepFamily,
+    StepType,
+    Template
+  }
+
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
 
   @kinds %{
@@ -91,6 +102,7 @@ defmodule MishkaAutomation.Plugins do
         StepType.Notify,
         StepType.Transform,
         StepType.SendEmail,
+        StepType.SendMessage,
         StepType.ToolCall
       ]
     },
@@ -179,6 +191,20 @@ defmodule MishkaAutomation.Plugins do
         PipeKind.Meet
       ]
     },
+    pipe_colours: %{
+      event: Events.pipe_colours(),
+      behaviour: PipeColour,
+      core: [
+        PipeColour.Grey,
+        PipeColour.Green,
+        PipeColour.Red,
+        PipeColour.Blue,
+        PipeColour.Purple,
+        PipeColour.Teal,
+        PipeColour.Pink,
+        PipeColour.Amber
+      ]
+    },
     risk_classes: %{
       event: Events.risk_classes(),
       behaviour: RiskClass,
@@ -210,6 +236,7 @@ defmodule MishkaAutomation.Plugins do
           | :trigger_types
           | :templates
           | :pipe_kinds
+          | :pipe_colours
           | :risk_classes
           | :script_languages
 

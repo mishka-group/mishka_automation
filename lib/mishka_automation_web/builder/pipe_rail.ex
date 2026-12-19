@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       |> keep_rule()
       |> keep_round()
       |> setup()
+      |> placed()
 
     {:ok, new_socket}
   end
@@ -139,6 +140,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         ScriptLanguages.offered(extra.site_id, assigns[:current_user], stored["language"]),
       script_writer?: ScriptWriter.writer?(assigns[:current_user]),
       name: stored["label"],
+      tone: graph |> Graph.get(pipe.id) |> Map.get(:tone) |> to_string(),
+      colour: graph |> Graph.get(pipe.id) |> Map.get(:tone) |> to_string(),
       kinds: Enum.map(infos, &%{label: &1.label, value: &1.key, description: &1.summary}),
       outcomes:
         Map.new(
@@ -156,7 +159,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         stored["on"],
         stored["max_visits"],
         stored["at_cap"],
-        stored["keep_rounds"]
+        stored["keep_rounds"],
+        graph |> Graph.get(pipe.id) |> Map.get(:tone) |> to_string() |> String.trim_leading("#")
       ]
       |> Enum.map_join("-", &to_string/1)
 
@@ -166,6 +170,22 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       kind: stored["kind"]
     })
   end
+
+  # Where a condition line stands in its group's order, the order a run tries them in, for the
+  # sentence under When and Move earlier and Move later; nil for any other line, or a condition
+  # line alone.
+  defp placed(%{assigns: %{pipe: %{kind: "condition"} = pipe, session: session}} = socket) do
+    edge = Graph.get(session.document, pipe.id)
+    %{before: before, after: later} = Document.paths(session.document, edge)
+
+    place =
+      if before + later > 0,
+        do: %{at: before + 1, of: before + later + 1, group: socket.assigns.names[pipe.from]}
+
+    assign(socket, :place, place)
+  end
+
+  defp placed(socket), do: assign(socket, :place, nil)
 
   defp worded(outcomes, ctx), do: Enum.map(outcomes, &{PipeKind.words(&1, ctx.labels), &1})
 
@@ -184,6 +204,13 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         %{"kind" => "remove_edge", "id" => id},
         gettext("The pipe was removed.")
       )
+
+  def edit(socket, "move_path", %{"id" => id, "to" => to}) when to in ["earlier", "later"] do
+    case Document.move_path(socket.assigns.session.document, id, String.to_existing_atom(to)) do
+      {:ops, [op], said} -> Parts.apply_op(socket, op, said)
+      _none -> socket
+    end
+  end
 
   def edit(socket, "cap", %{"id" => id, "by" => by}) do
     case {Graph.get(socket.assigns.session.document, id), step(by)} do
@@ -293,6 +320,41 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         />
       </div>
 
+      <div
+        :if={@place}
+        class="border-t border-(--pb-divider) px-4 py-3"
+        data-testid="pipe-rail-order"
+      >
+        <p class="m-0 text-[12px] font-medium text-(--pb-text-2)" data-testid="pipe-rail-place">
+          {gettext(
+            "Checked {$at} of {$of} out of {$group}. The first that holds is taken; Otherwise is taken when none does.",
+            at: @place.at,
+            of: @place.of,
+            group: @place.group
+          )}
+        </p>
+        <div class="mt-2 flex gap-1.5">
+          <button
+            :for={
+              {to, words, off?} <- [
+                {"earlier", gettext("Move earlier"), @place.at == 1},
+                {"later", gettext("Move later"), @place.at == @place.of}
+              ]
+            }
+            type="button"
+            data-testid={"pipe-rail-move-#{to}"}
+            phx-click="move_path"
+            phx-value-id={@pipe.id}
+            phx-value-to={to}
+            phx-target={@myself}
+            disabled={off?}
+            class="h-7 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) disabled:opacity-45"
+          >
+            {words}
+          </button>
+        </div>
+      </div>
+
       <div class="border-t border-(--pb-divider) px-4 py-3">
         <button
           type="button"
@@ -334,7 +396,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     }
   end
 
-  defp own_colours(tone) when is_binary(tone), do: Info.edge_tones(WorkflowKind)[tone]
+  defp own_colours(tone) when is_binary(tone),
+    do: MishkaCmsBuilderWeb.Live.KindParts.edge_colours(Info.edge_tones(WorkflowKind), tone)
+
   defp own_colours(_workflow_tone), do: nil
 
   defp pill_words(%{max_visits: cap}, %{"name" => name}) when is_integer(cap) and is_binary(name),
@@ -342,7 +406,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
-  defp pill_words(_edge, _data), do: gettext("Always")
+  defp pill_words(_edge, _data), do: gettext("Otherwise")
 
   defp rule(data, cap),
     do: with_cap(rule_words(data) || gettext("no condition: every result goes on"), cap)

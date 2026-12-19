@@ -65,8 +65,9 @@ defmodule MishkaAutomation.Run do
   to their own site's runs. The person who starts a run is kept as its actor; the engine's
   steps act as them.
 
-  Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated` for
-  every site and `automation:run:<site_id>:created|updated` for one (the Workflows list reads the
+  Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated|destroyed`
+  for every site and `automation:run:<site_id>:created|updated|destroyed` for one (a run is
+  destroyed only with its workflow, `:drop_with_workflow`; the Workflows list reads the
   run's workflow row again on them), and on `automation:run:<id>` for one run's page.
 
   ## On every create and stop
@@ -388,6 +389,10 @@ defmodule MishkaAutomation.Run do
       change Changes.ForgetPieces
     end
 
+    destroy :drop_with_workflow do
+      description "Deletes it with its workflow, so open pages hear it go: only the workflow's delete calls it (`MishkaAutomation.Resources.Changes.DropRuns`)."
+    end
+
     update :forget_again do
       description "A piece of this ended run finished after its Durable records were deleted: they are deleted once more."
       require_atomic? false
@@ -492,6 +497,7 @@ defmodule MishkaAutomation.Run do
              :spare_waiting,
              :forget_pieces,
              :forget_again,
+             :drop_with_workflow,
              :wake,
              :fail,
              :release,
@@ -547,6 +553,7 @@ defmodule MishkaAutomation.Run do
 
     publish_all :create, [[nil, :site_id], "created"]
     publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
     publish_all :update, [:id]
   end
 

@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.StepFamily.Messages do
   @moduledoc """
   The core step family `messages`: steps that tell a person or a chat something, Send an email
-  (`cms.send_email`) and Notify people (`cms.notify`). They are `kind: :tool`, so the family comes
+  (`cms.send_email`), Send a message to a channel (`cms.send_message`, through a channel the site
+  made, `MishkaAutomation.Channel`) and Notify people (`cms.notify`). They are `kind: :tool`, so the family comes
   after `actions` in the core list: it is shown after Actions and claims before it.
 
   The HTTP call, a CMS tool call, a Lua script, an approval and a question stay where they are.
@@ -20,7 +21,7 @@ defmodule MishkaAutomation.StepFamily.Messages do
     summary: "Tell a person or a chat something. Most steps here reach outside the site.",
     tone: :message
 
-  @keys ~w(cms.notify cms.send_email)
+  @keys ~w(cms.notify cms.send_email cms.send_message)
 
   @impl true
   def member?(%{key: key}), do: key in @keys

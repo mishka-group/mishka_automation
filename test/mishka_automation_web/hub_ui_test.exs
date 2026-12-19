@@ -48,6 +48,25 @@ defmodule MishkaAutomationWeb.HubUiTest do
       end
     end
 
+    test "a Copy button copies, says Copied on itself for a moment and keeps the page's toast",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      doc = view |> element("[data-testid=hub-connect]") |> render() |> LazyHTML.from_fragment()
+      [button | _rest] = doc |> LazyHTML.query("[data-testid=hub-connect-copy]") |> Enum.to_list()
+      [click] = LazyHTML.attribute(button, "phx-click")
+
+      assert click =~ "mishka:copy"
+      assert click =~ "mishka_copied"
+      assert click =~ "mk-copied"
+
+      assert [copied] =
+               button |> LazyHTML.query("[data-testid=hub-connect-copied]") |> Enum.to_list()
+
+      assert LazyHTML.text(copied) =~ "Copied"
+      assert LazyHTML.attribute(copied, "class") |> hd() =~ "group-[.mk-copied]:inline"
+    end
+
     test "links back to the coding agents and names every agent's setup the same way", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
@@ -194,6 +213,16 @@ defmodule MishkaAutomationWeb.HubUiTest do
       end
 
       assert tall_on_phone?(view, "[data-testid=hub-clients-all]")
+    end
+
+    test "the New MCP window's section chips and source chips are 44px tall on a phone", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-mcp-new]") |> render_click()
+      render_async(view)
+
+      for testid <- ~w(sections-pick-chip tools-pick-source) do
+        assert tall_on_phone?(view, "[data-testid=#{testid}]"), "#{testid} is short on a phone"
+      end
     end
 
     test "a call-log row is 44px tall on a phone", ctx do

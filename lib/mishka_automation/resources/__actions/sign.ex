@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.{Connection, ConnectionCall, Plugins, Run, Workflow}
   alias MishkaAutomation.Connection.Skips
+  alias MishkaCmsCore.Runtime.Idna
 
   @salt "mishka automation connection"
   @final [:not_here, :unattended]
@@ -144,7 +145,9 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   @doc """
   The address a request of `connection` to `url` goes to: `{:ok, address}`, `url` put under the
   connection's own address when it is a path, or `{:error, :other_host, sentence}` when it would
-  leave that host.
+  leave that host. The host is compared and answered in its ACE form
+  (`MishkaCmsCore.Runtime.Idna.url/1`), the one the request goes to: a `base_url` of
+  `https://bücher.example` signs `https://xn--bcher-kva.example/...`, written either way.
   """
   @spec address_of(Connection.t(), String.t() | nil) ::
           {:ok, String.t()} | {:error, :other_host, String.t()}
@@ -299,29 +302,35 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
          name: name
        )}
 
+  # The request's address with its host in ACE form (`MishkaCmsCore.Runtime.Idna.url/1`), as the
+  # request goes out, so a Unicode `base_url` and its `xn--` spelling are the same host.
   defp address(%Connection{base_url: base} = connection, url) do
-    base_uri = URI.parse(base)
-
-    full =
-      case url do
-        blank when blank in [nil, ""] -> base
-        "/" <> _path -> base <> url
-        other -> other
-      end
-
-    case URI.parse(full) do
-      %URI{scheme: scheme, host: host, port: port}
-      when scheme == base_uri.scheme and host == base_uri.host and port == base_uri.port ->
-        {:ok, full}
-
+    with {:ok, ascii} <- Idna.url(base),
+         {:ok, full} <- ascii |> joined(url) |> Idna.url(),
+         true <- same_host?(URI.parse(ascii), URI.parse(full)) do
+      {:ok, full}
+    else
       _elsewhere ->
         {:error, :other_host,
          plain("default", gettext_noop("The connection \"{$name}\" may be sent only to {$host}."),
            name: to_string(connection.name),
-           host: base_uri.host
+           host: Idna.display(URI.parse(base).host)
          )}
     end
   end
+
+  defp joined(base, blank) when blank in [nil, ""], do: base
+  defp joined(base, "/" <> _path = url), do: base <> url
+  defp joined(_base, url), do: url
+
+  defp same_host?(%URI{scheme: scheme, host: host, port: port}, %URI{
+         scheme: scheme,
+         host: host,
+         port: port
+       }),
+       do: true
+
+  defp same_host?(_base, _full), do: false
 
   defp opened(%Connection{sealed_secret: sealed} = connection) do
     case MishkaCmsCore.Settings.open(sealed, @salt) do

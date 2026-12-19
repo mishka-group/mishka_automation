@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
   alias AshAuthentication.Oauth2Server.{Jwt, PKCE}
   alias MishkaAutomation.Hub.{OAuth, Rules, Settings}
+  alias MishkaAutomation.Hub.OAuth.Request
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubClient
   alias MishkaCmsCore.Install.Extensions
@@ -229,6 +230,87 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
                build_conn_for_host()
                |> consent_page(Map.put(params, "prompt", "consent"))
                |> get_resp_header("location")
+    end
+  end
+
+  describe "calls a minute from one address" do
+    setup do
+      before = Application.get_env(:mishka_automation, Request)
+      Application.put_env(:mishka_automation, Request, authorize_a_minute: 3, token_a_minute: 3)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:mishka_automation, Request, before),
+          else: Application.delete_env(:mishka_automation, Request)
+      end)
+    end
+
+    # Each test calls from its own address, so the node's counter of one address is its own.
+    defp address,
+      do:
+        {203, 0, rem(System.unique_integer([:positive]), 250),
+         rem(System.unique_integer([:positive]), 250)}
+
+    defp from(ip), do: %{build_conn_for_host() | remote_ip: ip}
+
+    defp token_from(ip, client),
+      do:
+        ip
+        |> from()
+        |> post("/oauth/token", %{
+          "grant_type" => "authorization_code",
+          "code" => "nope",
+          "client_id" => client_id(client)
+        })
+
+    test "the token address answers 429 with the time to wait past its calls; another address still passes",
+         ctx do
+      client = oauth_client!(ctx.site.id)
+      ip = address()
+
+      for _try <- 1..Request.a_minute(:token),
+          do: refute(token_from(ip, client).status == 429)
+
+      conn = token_from(ip, client)
+      assert %{"error" => "slow_down"} = json_response(conn, 429)
+      assert [seconds] = get_resp_header(conn, "retry-after")
+      assert String.to_integer(seconds) in 1..60
+      refute token_from(address(), client).status == 429
+    end
+
+    test "the consent page answers 429 past its asks, its answer too; another address still passes",
+         ctx do
+      client = oauth_client!(ctx.site.id)
+      {params, _verifier} = authorize_params(client, ctx.site.id)
+      ip = address()
+
+      for _try <- 1..Request.a_minute(:authorize),
+          do:
+            assert(
+              ip
+              |> from()
+              |> log_in(ctx.staff)
+              |> consent_page(params)
+              |> html_response(200)
+            )
+
+      page = ip |> from() |> log_in(ctx.staff) |> consent_page(params)
+      assert html_response(page, 429) =~ "Too many"
+      assert [_seconds] = get_resp_header(page, "retry-after")
+
+      answer =
+        ip
+        |> from()
+        |> log_in(ctx.staff)
+        |> post("/oauth/authorize", %{"consent_request" => "x", "action" => "deny"})
+
+      assert answer.status == 429
+
+      assert address()
+             |> from()
+             |> log_in(ctx.staff)
+             |> consent_page(params)
+             |> html_response(200)
     end
   end
 

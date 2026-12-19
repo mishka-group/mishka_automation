@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Template.WatchSite do
       "triggers" => [%{"type" => "schedule", "settings" => Questions.schedule(answers)}],
       "groups" => [
         %{"key" => "watch", "name" => gettext("Check the site"), "x" => 0, "y" => 0},
-        %{"key" => "tell", "name" => gettext("Tell a person"), "x" => 360, "y" => 0}
+        %{"key" => "notify", "name" => gettext("Tell a person"), "x" => 360, "y" => 0}
       ],
       "steps" => [
         %{
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Template.WatchSite do
         },
         %{
           "id" => "tell",
-          "group" => "tell",
+          "group" => "notify",
           "type" => "approval",
           "name" => gettext("Ask a person to look"),
           "settings" => Questions.card(answers, prompt)
@@ -160,10 +160,9 @@ defmodule MishkaAutomation.Template.WatchSite do
       "pipes" => [
         %{
           "from" => "watch",
-          "to" => "tell",
+          "to" => "notify",
           "on" => "unhealthy",
-          "label" => gettext("Not well"),
-          "tone" => "no"
+          "label" => gettext("Not well")
         }
       ]
     }

@@ -57,7 +57,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   for <day>" with Cancel it (`:forget_reminder`).
 
   The page follows the site's connections (`MishkaAutomation.Topics.connections/1`), so a change
-  made in another tab shows at once and a removed one says so, and the connection's calls
+  made in another tab shows at once and a removed one says so; the site's workflows
+  (`Topics.workflows/1`), so a workflow that starts or stops naming it moves Used by (read again
+  once for a burst); and the connection's calls
   (`MishkaAutomation.Topics.connection_calls/1`): a call a step makes while the page is open is put
   on top of Calls, and the numbers are read again once for a burst of them.
 
@@ -78,7 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Connection, Scope}
+  alias MishkaAutomation.{Connection, Scope, Workflow}
   alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Run.List, as: RunList
@@ -128,10 +130,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.connections/1)
+      |> LivePage.follow(&topics/1)
 
     {:ok, new_socket}
   end
+
+  defp topics(site_id), do: Topics.connections(site_id) ++ Topics.workflows(site_id)
 
   @impl true
   def handle_params(%{"slug" => key} = params, _uri, socket) do
@@ -475,7 +479,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   def handle_event("forget_reminder", _params, socket), do: {:noreply, forget(socket)}
 
-  def handle_event("log", %{"value" => value}, socket) when value in ~w(all bad),
+  def handle_event("log", %{"filter" => value}, socket) when value in ~w(all bad),
     do: {:noreply, socket |> assign(:log_filter, value) |> read_calls()}
 
   def handle_event("calls_more", _params, socket) do
@@ -647,6 +651,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     {:noreply, LivePage.soon(new_socket, &read_use/1)}
   end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %{data: %Workflow{site_id: site_id}}},
+        %{assigns: %{connection: %Connection{site_id: site_id}}} = socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &read_use/1)}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{event: event, payload: %{data: %{id: id}}},
@@ -1515,7 +1525,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             :for={{value, label} <- [{"all", gettext("All")}, {"bad", gettext("Refused")}]}
             type="button"
             phx-click="log"
-            phx-value-value={value}
+            phx-value-filter={value}
             aria-pressed={to_string(@filter == value)}
             class={[
               "h-7 cursor-pointer rounded-lg border-0 px-3 text-xs font-bold",

@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   on All sites adds a rule of every site (the master lock); anyone else a rule of the page's site.
 
   Given a `target` (`"mcp:<id>"` or `"key:<id>"`) it adds the rules to that MCP or key instead, on
-  their pages' Rules tab (stage 8).
+  their pages' Rules tab (stage 8); `"rule:<id>"` changes a kept rule, of the site or, with
+  `":mcp:<id>"` or `":key:<id>"` after it, of that row.
 
   The page hears `{:form_saved, :create, %MishkaAutomation.Hub.RuleForm{}}` and
   `{:form_cancelled, MishkaAutomation.Hub.RuleForm}`.
@@ -86,7 +87,7 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   attr(:target, :string,
     default: nil,
     doc:
-      ~s(a row's rules instead of the site's: "mcp:<id>" or "key:<id>"; or "rule:<id>", an Edit of that kept rule)
+      ~s(a row's rules instead of the site's: "mcp:<id>" or "key:<id>"; or "rule:<id>", with ":mcp:<id>" or ":key:<id>" after it for a row, an Edit of that kept rule)
   )
 
   attr(:rule, :map, default: nil, doc: "the kept rule an Edit changes, for its cap and line")

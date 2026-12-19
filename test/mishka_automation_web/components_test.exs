@@ -125,6 +125,50 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert attr_of(tabs, "[data-testid=tabs-all]", "aria-selected") == ["true"]
   end
 
+  describe "tabs with arrow keys" do
+    @agents [%{value: "a", label: "A"}, %{value: "b", label: "B"}, %{value: "c", label: "C"}]
+
+    test "the arrows move to the next and previous value and wrap at both ends" do
+      values = ~w(a b c)
+
+      assert C.arrow_target("ArrowRight", values, "a") == "b"
+      assert C.arrow_target("ArrowRight", values, "c") == "a"
+      assert C.arrow_target("ArrowLeft", values, "b") == "a"
+      assert C.arrow_target("ArrowLeft", values, "a") == "c"
+      assert C.arrow_target("Enter", values, "a") == nil
+      assert C.arrow_target("Tab", values, "a") == nil
+    end
+
+    test "only the shown tab is in the tab order and listens for keys, and it controls the pane" do
+      assigns = %{options: @agents}
+
+      html =
+        rendered_to_string(~H"""
+        <C.tabs id="t" options={@options} value="b" event="pick" keys="key" panel="pane" label="Agents" />
+        """)
+
+      assert attr_of(html, "[role=tablist]", "aria-label") == ["Agents"]
+      assert attr_of(html, "[aria-selected=true]", "tabindex") == ["0"]
+      assert attr_of(html, "[aria-selected=true]", "phx-keydown") == ["key"]
+      assert attr_of(html, "[aria-selected=true]", "aria-controls") == ["pane"]
+      assert attr_of(html, "[aria-selected=false]", "tabindex") == ["-1", "-1"]
+      assert attr_of(html, "[aria-selected=false]", "phx-keydown") == []
+      assert attr_of(html, "[phx-mounted]", "id") == []
+    end
+
+    test "with focus on, the shown tab is a new element that takes the focus" do
+      assigns = %{options: @agents}
+
+      html =
+        rendered_to_string(~H"""
+        <C.tabs id="t" options={@options} value="b" event="pick" keys="key" focus />
+        """)
+
+      assert attr_of(html, "[phx-mounted]", "id") == ["t-b-focus"]
+      assert attr_of(html, "[aria-selected=false]", "id") == ["t-a", "t-c"]
+    end
+  end
+
   describe "pager" do
     defp shown(entries, width) do
       for {entry, shows} <- entries, shows == :all or shows == width, do: entry

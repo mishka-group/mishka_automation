@@ -10,6 +10,17 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   key is never brought back, so the person gets a fresh one with the same name, person, group,
   read only and calls a minute.
 
+  One MCP's page opens it for that MCP alone (`for_mcp/4`): instead of the MCP's select, a badge
+  names it, with its tool count and the way to make a key for another MCP (`fixed_mcp/2`, a gervaz
+  notice); the select is not drawn but kept, so a save, refused or not, keeps the MCP (gervaz
+  fills a field the form does not draw from its defaults). "Let it connect again" starts on the
+  old key's MCP and says it may be changed (`from/1`, `group_text/1`).
+
+  One person's Agent access opens it for that person (`for_person/2,3`, owner item 5): "It acts
+  as" is the person, read only, and a forged one is never saved (gervaz fills a read only field
+  from its defaults); the MCP is picked among those the person may use (`group_options/1`), or
+  fixed to a row's own MCP; a site user's key starts read only and locked.
+
   The page hears `{:form_saved, :create, %HubClient{}}` with the new key's token in its
   `__metadata__`, and `{:form_cancelled, HubClient}`.
 
@@ -23,17 +34,18 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   ## Test ids
 
-  `hub-key-window`, `hub-key-save`.
+  `hub-key-window`, `hub-key-save`, `hub-key-fixed-mcp` (with `data-mcp`).
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.Caller
+  alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
-  alias MishkaAutomation.HubClient
-  alias MishkaAutomation.Resources.Validations.HubWrites
+  alias MishkaAutomation.{HubClient, HubMcp}
+  alias MishkaAutomation.Resources.Validations.{HubGroup, HubWrites}
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -56,6 +68,116 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   defp form_values(defaults), do: Map.update!(defaults, :ends_in_days, &Integer.to_string/1)
 
+  @doc """
+  An empty key's values on `site_id` for the MCP `key`, named `label`, holding `tools` tools, as
+  its own page opens the window: the MCP is that one, shown as a badge (`fixed_mcp/2`) instead of
+  its select, and a master's Site is read only, the MCP's own; a save, refused or not, never moves
+  the key to another MCP or another site. The MCP's name and tool count ride in the form's hidden
+  `fixed_group` and `fixed_tools` fields, so drawing them reads nothing.
+  """
+  @spec for_mcp(String.t() | nil, String.t(), String.t(), non_neg_integer()) :: map()
+  def for_mcp(site_id, key, label, tools) do
+    site_id
+    |> defaults()
+    |> Map.merge(%{group: key, fixed_group: label, fixed_tools: Integer.to_string(tools)})
+  end
+
+  @doc """
+  A key's values for `person` (their page's record: `id`, `site_id`), as their Agent access opens
+  the window, on `mcp` (a `MishkaAutomation.HubMcp`, a row's own New key) or with the MCPs they
+  may use to pick from: "It acts as" is them, read only, and whether they are a site user is read
+  once, here, so Read only starts on and locked for one (`person_picked/2` keeps it).
+  """
+  @spec for_person(map(), map() | nil) :: map()
+  def for_person(%{id: id, site_id: site_id}, mcp \\ nil) do
+    site_user = site_user?(id, %{defaults: %{site_id: site_id}})
+
+    mcp
+    |> case do
+      %{key: key, name: name, tools: tools} -> for_mcp(site_id, key, name, length(tools))
+      nil -> defaults(site_id)
+    end
+    |> Map.merge(%{user_id: id, fixed_person: "1", site_user: to_string(site_user)})
+    |> then(&((site_user && Map.put(&1, :read_only, true)) || &1))
+  end
+
+  @doc "Whether the key form's person is fixed: the window was opened from their page (`for_person/2`)."
+  @spec person_fixed?(map()) :: boolean()
+  def person_fixed?(%{defaults: %{fixed_person: "1", user_id: id}}) when is_binary(id), do: true
+  def person_fixed?(_state), do: false
+
+  @doc """
+  Whether the key form's Site is read only: the MCP is fixed (`for_mcp/4`), or the person is and
+  the page handed their site (`for_person/2`; a master's own page picks one).
+  """
+  @spec site_fixed?(map()) :: boolean()
+  def site_fixed?(state),
+    do: group_fixed?(state) or (person_fixed?(state) and SiteField.handed?(state))
+
+  defp fixed_person(%{defaults: %{fixed_person: "1", user_id: id}}) when is_binary(id), do: id
+  defp fixed_person(_state), do: nil
+
+  @doc "Whether the key form's MCP is fixed: the window was opened from its page (`for_mcp/4`)."
+  @spec group_fixed?(map()) :: boolean()
+  def group_fixed?(state), do: FormState.value(state, :fixed_group, "") != ""
+
+  @doc "Whether the key form's MCP is a choice: the form draws its select (`group_fixed?/1` is false)."
+  @spec group_free?(map()) :: boolean()
+  def group_free?(state), do: not group_fixed?(state)
+
+  @doc """
+  What the key form says under MCP: that "Let it connect again" starts on the old key's MCP and
+  may be changed, or what to pick.
+  """
+  @spec group_text(map()) :: String.t()
+  def group_text(state) do
+    case FormState.value(state, :again, "") do
+      "" ->
+        gettext("The address it may call: one built in, or one this site made.")
+
+      _again ->
+        gettext("It starts on the old key's MCP. You may pick another one.")
+    end
+  end
+
+  @doc """
+  The badge of a key form opened from an MCP's page (`for_mcp/4`, a gervaz notice drawn while
+  `group_fixed?/1`): the MCP's name and tool count, read only, and how to make a key for another
+  MCP. No query.
+  """
+  @spec fixed_mcp(map(), map()) :: Phoenix.LiveView.Rendered.t()
+  def fixed_mcp(assigns, state) do
+    assigns =
+      assigns
+      |> assign(:mcp, FormState.value(state, :fixed_group, ""))
+      |> assign(:tools, state |> FormState.value(:fixed_tools, "0") |> Integer.parse() |> count())
+
+    ~H"""
+    <div class="mb-3 flex flex-col gap-1.5" data-testid="hub-key-fixed-mcp" data-mcp={@mcp}>
+      <span class="text-[12px] font-bold text-[#3a382f]">{gettext("MCP")}</span>
+      <span class="inline-flex w-fit items-center gap-2 rounded-full border border-[#e4e2f7] bg-[#f4f3fd] px-3 py-1.5 text-[12.5px] font-bold text-[#4f4bcc]">
+        <Components.glyph name="key" size={13} />
+        {@mcp}
+        <span class="font-semibold text-[#6f6d68]">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+            count: @tools
+          )}
+        </span>
+      </span>
+      <span class="text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
+        {gettext(
+          "This key is for {$mcp} only. Start from the hub to make a key for another MCP.",
+          mcp: @mcp
+        )}
+      </span>
+    </div>
+    """
+  end
+
+  defp count({count, ""}), do: count
+  defp count(_none), do: 0
+
   @doc "A new key's values taken from the revoked `client`, on its own site."
   @spec from(HubClient.t()) :: map()
   def from(%HubClient{} = client) do
@@ -66,7 +188,8 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       user_id: client.user_id,
       group: client.group,
       read_only: client.read_only,
-      calls_a_minute: client.calls_a_minute
+      calls_a_minute: client.calls_a_minute,
+      again: "1"
     })
   end
 
@@ -74,22 +197,70 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   The key form's `on_validate` hook: on a pick of "It acts as" (or on the first change of a form
   that came filled in), whether that person is a site user of the form's site, kept as
   `site_user`; while they are, `read_only` stays on. No pick, the maker, is staff: they hold the
-  keys area.
+  keys area. On a pick of the person or the MCP before the first save, it also answers why that
+  person may not use that MCP, as the error under "It acts as", so the window says the cause
+  and the way out before Make the key is pressed.
   """
-  @spec person_picked(map(), map()) :: map()
+  @spec person_picked(map(), map()) :: map() | {map(), map()}
   def person_picked(%{"form" => %{} = form} = params, state) do
     site_user =
       case {params["_target"], form["site_user"]} do
         {["form", "user_id"], _known} -> site_user?(form["user_id"], state)
         {_target, known} when known in ["true", "false"] -> known == "true"
-        {_target, _unknown} -> site_user?(form["user_id"], state)
+        {_target, _unknown} -> site_user?(present(form["user_id"]) || fixed_person(state), state)
       end
 
     picked = Map.put(form, "site_user", to_string(site_user))
-    %{params | "form" => (site_user && Map.put(picked, "read_only", "true")) || picked}
+
+    new_params = %{
+      params
+      | "form" => (site_user && Map.put(picked, "read_only", "true")) || picked
+    }
+
+    params["_target"]
+    |> refusal(form, state)
+    |> with_refusal(new_params)
   end
 
   def person_picked(params, _state), do: params
+
+  # A pick of the person or the MCP, before the first save, asks at once whether that person may
+  # use that MCP (`MishkaAutomation.Resources.Validations.HubGroup.refusal_for/3`), so the cause
+  # and the way out show under "It acts as" before Make the key is pressed. After a save the
+  # form's own errors carry it.
+  defp refusal(["form", field], form, state) when field in ["user_id", "group"] do
+    case submitted?(state) do
+      true ->
+        nil
+
+      false ->
+        site_id = Pickers.site_id(state)
+
+        person =
+          present(form["user_id"]) || fixed_person(state) ||
+            state |> Map.get(:current_user) |> person_id()
+
+        site_id
+        |> Catalog.group(form["group"])
+        |> HubGroup.refusal_for(site_id, person)
+    end
+  end
+
+  defp refusal(_target, _form, _state), do: nil
+
+  defp with_refusal(nil, params), do: params
+  defp with_refusal(message, params), do: {params, %{user_id: [message]}}
+
+  defp submitted?(%{form: %Phoenix.HTML.Form{source: %AshPhoenix.Form{submitted_once?: once?}}}),
+    do: once?
+
+  defp submitted?(_state), do: false
+
+  defp present(value) when is_binary(value) and value != "", do: value
+  defp present(_none), do: nil
+
+  defp person_id(%{id: id}), do: id
+  defp person_id(_nobody), do: nil
 
   defp site_user?(user_id, state) when is_binary(user_id) and user_id != "" do
     case Ash.get(User, user_id, load: [permissions: [:name]], authorize?: false) do
@@ -103,21 +274,47 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   @doc """
   The key form's MCP choices on the form's site (`MishkaAutomationWeb.Pickers.site_id/1`), for its
   searchable select: "Built in", the groups in code, then "Made here", the MCPs that site made
-  (`MishkaAutomation.Hub.Page.Facts.group_options/1`, one read of the site's MCPs).
+  (`MishkaAutomation.Hub.Page.Facts.group_options/1`, one read of the site's MCPs). Opened for a
+  person (`for_person/2`), only the MCPs that person may use: two reads more, of them and of the
+  MCPs made for them (`MishkaAutomation.Hub.Auth.groups_for/2` and `mcps_for/3`).
   """
   @spec group_options(map()) :: [{String.t(), [{String.t(), String.t()}]}]
   def group_options(state) do
-    built_in_keys = Enum.map(MishkaAutomation.Hub.Catalog.groups(), & &1.key)
+    built_in_keys = Enum.map(Catalog.groups(), & &1.key)
+    site_id = Pickers.site_id(state)
+    theirs = usable(fixed_person(state), site_id)
 
     {built_in, made} =
-      state
-      |> Pickers.site_id()
-      |> Facts.group_options()
+      site_id
+      |> Facts.group_options(Map.get(state, :current_user))
       |> Enum.map(&{&1[:label], &1[:value]})
+      |> Enum.filter(fn {_label, key} -> theirs == :all or MapSet.member?(theirs, key) end)
       |> Enum.split_with(fn {_label, key} -> key in built_in_keys end)
 
     [{gettext("Built in"), built_in}] ++
       for options <- [made], options != [], do: {gettext("Made here"), options}
+  end
+
+  defp usable(nil, _site_id), do: :all
+  defp usable(_person, nil), do: MapSet.new()
+
+  defp usable(person_id, site_id) do
+    case Ash.get(User, person_id, load: [permissions: [:name]], authorize?: false) do
+      {:ok, person} ->
+        made =
+          HubMcp
+          |> Auth.mcps_for(person, site_id)
+          |> Ash.Query.select([:key])
+          |> Ash.read!(authorize?: false, tenant: site_id)
+
+        person
+        |> Auth.groups_for(site_id)
+        |> Enum.concat(made)
+        |> MapSet.new(& &1.key)
+
+      {:error, _gone} ->
+        MapSet.new()
+    end
   end
 
   @doc """
@@ -127,6 +324,36 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   @spec end_options(map()) :: [{String.t(), String.t()}]
   def end_options(state),
     do: Facts.end_options(HubSettings.key_defaults(Pickers.site_id(state)).ends_in_days)
+
+  @doc """
+  How a key sends its tools, as the key form's and "Change its access"'s three cards
+  (`MishkaAutomation.HubClient`'s `list_mode`): as its MCP says (empty, the default), always
+  search or always the full list.
+  """
+  @spec list_mode_options() :: [keyword()]
+  def list_mode_options do
+    [
+      [
+        label: gettext("As its MCP says"),
+        value: "",
+        description: gettext("Search or the full list, as the MCP sends its tools. The default.")
+      ],
+      [
+        label: gettext("Always search"),
+        value: "search",
+        description:
+          gettext("This key gets a few fixed tools and finds the rest by search, however few.")
+      ],
+      [
+        label: gettext("Always the full list"),
+        value: "full",
+        description:
+          gettext(
+            "This key gets every tool at once, however many. A long list fills an agent's memory and costs more."
+          )
+      ]
+    ]
+  end
 
   @doc "Whether the key form's Read only is locked on: it acts as a site user (`person_picked/2`)."
   @spec writes_locked?(map()) :: boolean()
@@ -219,7 +446,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   end
 
   defp path(group) do
-    case MishkaAutomation.Hub.Catalog.group(group) do
+    case Catalog.group(group) do
       %MishkaAutomation.Hub.Group{} = built_in -> MishkaAutomation.Hub.Group.address(built_in)
       nil -> group
     end
@@ -227,11 +454,13 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   attr(:new_key, :map, default: nil)
   attr(:registration?, :boolean, default: true)
+  attr(:target, :any, default: nil)
 
   @doc """
   The drawer that shows a new key once (`made/2`): the key with Copy, then how to connect an agent
   with it (`MishkaAutomationWeb.Hub.Connect`, the key written into the lines), and what it is.
-  "I saved it" and closing it send the page `hub_key_done`, which drops the key for good.
+  "I saved it" and closing it send the page `hub_key_done`, which drops the key for good, or the
+  component `target` when one draws it (a person's Agent access).
 
   Test ids: `hub-key-drawer`, `hub-key-token`, `hub-key-copy`, `hub-key-done`.
   """
@@ -242,7 +471,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       title={(@new_key && gettext("The key \"{$name}\"", name: @new_key.name)) || gettext("The key")}
       sub={gettext("Shown once. Copy it now.")}
       icon="key"
-      request_close={Phoenix.LiveView.JS.push("hub_key_done")}
+      request_close={Phoenix.LiveView.JS.push("hub_key_done", target: @target)}
       data-testid="hub-key-drawer"
     >
       <div :if={@new_key} class="flex flex-col gap-4">
@@ -295,6 +524,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
         <Components.action_button
           variant={:primary}
           phx-click="hub_key_done"
+          phx-target={@target}
           data-testid="hub-key-done"
         >
           {gettext("I saved it")}

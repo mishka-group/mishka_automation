@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Topics do
   |---|---|---|
   | `hub` | `hub/1` | `automation:hub_clients:<site>:created`, `…:updated`, `automation:hub_call:<site>:created`, `…:updated`, `automation:hub_servers:<site>:created`, `…:updated` |
   | `hub_mcps` | `hub_mcps/1` | `automation:hub_mcps:<site>:created`, `…:updated`, `…:destroyed` (the MCPs a site made, #188) |
-  | open sites | `hub_open_sites/0` | `automation:settings:all` (`{:automation_settings, nil, key}`; the sites a master opened to MCPs without sign-in, #188 stage 7) |
+  | open sites | `hub_open_sites/0` | `automation:settings:all` (`{:automation_settings, nil, key}`; the sites a master closed to MCPs without sign-in, #188 stage 7) |
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
@@ -30,7 +30,11 @@ defmodule MishkaAutomation.Topics do
   | `people` | `people/1` | `automation:people:<site>:changed` (an account of the site written, its CMS permissions included, `MishkaAutomation.Hooks.PeoplePermissions`) |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
-  | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
+  | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
+  | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
+  | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
+  | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
+  | block rules | `block_rules/1` | `automation:block_rule:<site>:changed` (a rule of the blocklist added or lifted) |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
   | `memory` | `memory/1` | `automation:memory:<site>:level` (each busy site's live memory-run numbers, each second, `MishkaAutomation.Memory.Level`) and `automation:memory_action:<site>:created` (each press of a memory control) |
   | one log export | `log_export/1` | `automation:log_export:<id>` (its file's progress and its end, for its maker's page) |
@@ -64,8 +68,8 @@ defmodule MishkaAutomation.Topics do
   def hub_mcps(site_id), do: site(site_id, "automation:hub_mcps", ~w(created updated destroyed))
 
   @doc """
-  The sites a master opened to MCPs without sign-in (#188 stage 7,
-  `MishkaAutomation.Hub.Open.sites_key/0`), saved for every site: All sites' settings topic, on
+  The sites a master closed to MCPs without sign-in (#188 stage 7,
+  `MishkaAutomation.Hub.Open.closed_key/0`), saved for every site: All sites' settings topic, on
   which `MishkaAutomation.Settings.Store` announces `{:automation_settings, nil, key}`.
   """
   @spec hub_open_sites() :: [String.t()]
@@ -200,9 +204,22 @@ defmodule MishkaAutomation.Topics do
       "automation:memory_action:#{site_id}:created"
     ]
 
-  @doc "The connections of a site: updated and destroyed. `nil` is every site's."
+  @doc "The connections of a site: made, updated and destroyed. `nil` is every site's."
   @spec connections(String.t() | nil) :: [String.t()]
-  def connections(site_id), do: site(site_id, "automation:connection", ~w(updated destroyed))
+  def connections(site_id),
+    do: site(site_id, "automation:connection", ~w(created updated destroyed))
+
+  @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."
+  @spec channels(String.t() | nil) :: [String.t()]
+  def channels(site_id), do: site(site_id, "automation:channel", ~w(created updated destroyed))
+
+  @doc "The step runs of a site's runs: each made or changed. `nil` is every site's."
+  @spec step_runs(String.t() | nil) :: [String.t()]
+  def step_runs(site_id), do: site(site_id, "automation:step_run", ~w(created updated))
+
+  @doc "The step types a site turned off or on again (`MishkaAutomation.StepTypeSwitch`)."
+  @spec step_type_switches(String.t()) :: [String.t()]
+  def step_type_switches(site_id), do: ["automation:step_type_switch:#{site_id}:changed"]
 
   @doc "The calls of one connection (`MishkaAutomation.ConnectionCall`), as each one is kept."
   @spec connection_calls(String.t()) :: [String.t()]

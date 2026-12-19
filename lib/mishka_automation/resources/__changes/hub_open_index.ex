@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Resources.Changes.HubOpenIndex do
   nothing.
 
   Each entry holds what the door and the catalogue need: `id`, `key`, `name`, `summary`, `tools`,
-  `rules`, `calls_a_minute` and `calls_a_minute_each`.
+  `calls_a_minute` and `calls_a_minute_each`. The MCP's rules are read by its `id` from the rules
+  kept in memory (`MishkaAutomation.Hub.Rules.Kept.of_row/1`), so a rule changed needs no new
+  index.
   """
 
   use Ash.Resource.Change
@@ -29,7 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.HubOpenIndex do
   alias MishkaAutomation.Settings.Store
 
   @key "automation.hub.open_index"
-  @fields [:id, :key, :name, :summary, :tools, :rules, :calls_a_minute, :calls_a_minute_each]
+  @fields [:id, :key, :name, :summary, :tools, :calls_a_minute, :calls_a_minute_each]
 
   @doc "The settings key of a site's open index."
   @spec key() :: String.t()
@@ -96,7 +98,6 @@ defmodule MishkaAutomation.Resources.Changes.HubOpenIndex do
          "name" => mcp.name,
          "summary" => mcp.summary,
          "tools" => mcp.tools,
-         "rules" => mcp.rules,
          "calls_a_minute" => mcp.calls_a_minute,
          "calls_a_minute_each" => mcp.calls_a_minute_each
        }}

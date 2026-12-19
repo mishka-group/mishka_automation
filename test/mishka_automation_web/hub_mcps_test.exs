@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import ExUnit.CaptureLog
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.Catalog
@@ -157,6 +159,34 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       send(view.pid, {:toast_undo, {:hub_mcp_resume, mcp.id}})
       render(view)
+      refute Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at
+    end
+
+    test "a second Pause, or a Resume of one not paused, does nothing: no error, one toast",
+         ctx do
+      mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      {:ok, other, _html} = open_hub(ctx.site_admin_conn)
+
+      log =
+        capture_log(fn ->
+          view |> element(row("shop") <> " [data-testid=hub-mcp-pause]") |> render_click()
+
+          assert %HubMcp{paused_at: %DateTime{} = paused} =
+                   Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
+
+          render_click(other, "hub_mcp_pause", %{"id" => mcp.id})
+          refute render(other) =~ "It could not be paused."
+
+          assert Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at ==
+                   paused
+
+          render_click(view, "hub_mcp_resume", %{"id" => mcp.id})
+          render_click(other, "hub_mcp_resume", %{"id" => mcp.id})
+          refute render(other) =~ "It could not be resumed."
+        end)
+
+      refute log =~ "[error]"
       refute Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at
     end
 
@@ -460,7 +490,56 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       save(view, %{"name" => "Shop", "key" => "Shop Helper!", "access" => "staff"})
       assert has_element?(view, "#hub-mcp-window", "Small letters, digits, _ and -")
-      assert has_element?(view, "#hub-mcp-window", "Pick at least one tool.")
+
+      assert has_element?(
+               view,
+               "#hub-mcp-window",
+               "Pick at least one tool, a whole extension, a group or a server."
+             )
+
+      assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
+    end
+
+    test "with no tool ticked its sentence is said at the top of the Tools picker, not under it",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+
+      save(view, %{"name" => "Shop", "key" => "shop", "access" => "staff"})
+
+      assert has_element?(
+               view,
+               "[id$=-tools-pick] > [data-testid=tools-pick-values] + [data-testid=tools-pick-errors][role=alert]",
+               "Pick at least one tool, a whole extension, a group or a server."
+             )
+
+      assert has_element?(
+               view,
+               ~S{div[class*="[&:has([data-role=automation-tools-pick])>[data-invalid]~div]:hidden"] [id$=-tools-pick]}
+             )
+    end
+
+    test "Read only that leaves it no tool is said on the Read only switch, in view", ctx do
+      %{name: write} =
+        Catalog.tools()
+        |> Catalog.on_site(ctx.site.id)
+        |> Catalog.seen_by(ctx.site_admin)
+        |> Enum.find(&(&1.risk != :read))
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+      tick(view, write)
+
+      save(view, %{"name" => "Writes", "key" => "writes", "access" => "staff"})
+
+      refute has_element?(view, "[data-testid=tools-pick-errors]")
+
+      assert has_element?(
+               view,
+               ~S{div:has(> [data-invalid] input[name="form[reads_only]"])},
+               "Read only leaves it none."
+             )
+
       assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
     end
 
@@ -537,14 +616,47 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
                Ash.read_one!(HubMcp, tenant: ctx.site.id, authorize?: false)
     end
 
-    test "the access cards are staff, chosen people, everyone, and open only where a master opened the site",
+    test "How tools are sent: a site admin and a master each pick Always search or Always the full list",
+         ctx do
+      for {conn, key, mode} <- [
+            {ctx.site_admin_conn, "by-admin", "search"},
+            {ctx.master_conn, "by-master", "full"}
+          ] do
+        {:ok, view, _html} = open_hub(conn)
+        html = view |> open_new() |> render()
+
+        for choice <- ~w(auto search full) do
+          assert html =~
+                   ~r/name="form\[list_mode\]"[^>]*value="#{choice}"|value="#{choice}"[^>]*name="form\[list_mode\]"/
+        end
+
+        tick(view, @tool)
+        save(view, %{"name" => key, "key" => key, "access" => "staff", "list_mode" => mode})
+        assert_redirect(view)
+      end
+
+      modes =
+        HubMcp
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Map.new(&{&1.key, &1.list_mode})
+
+      assert modes == %{"by-admin" => :search, "by-master" => :full}
+    end
+
+    test "the access cards are staff, chosen people, everyone, and open unless a master closed the site",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       html = view |> open_new() |> render()
 
-      for access <- ~w(staff people everyone) do
+      for access <- ~w(staff people everyone open) do
         assert html =~ ~s(value="#{access}")
       end
+
+      refute has_element?(view, ~s(input[value="open"][disabled]))
+
+      MishkaAutomation.Test.HubOpenCase.close_site!(ctx.site.id, ctx.master)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> open_new() |> render()
 
       assert has_element?(view, ~s(input[value="open"][disabled]))
     end

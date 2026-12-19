@@ -14,7 +14,15 @@ defmodule MishkaAutomation.Hub.Numbers do
       Hub.Numbers.of(site.id, client_id: client.id)
       Hub.Numbers.of(site.id, server: server.prefix)   #=> the calls of one outside server's tools
 
-  `usual_ms` is the average time of today's calls that were timed, nil with none. The day is UTC. A site of nil (a master on All sites) has nothing to count.
+  `usual_ms` is the average time of today's calls that were timed, nil with none. The day is UTC.
+
+  ## Every site at once
+
+  In place of a site's id, `of/3`, `by_group/3`, `calls_today/5` and `inside/3` take a master
+  (`%{site_id: nil}`, a master on All sites): the same query then runs once over every site's rows
+  (`HubCall`'s and `HubClient`'s `:master_numbers`, held to a master by the core's
+  `TenantContext`), never a query a site, and the open MCPs' unwritten minute of every active site
+  is added from memory. A scope of nil has nothing to count.
 
   The numbers are calls, not rows: an open MCP writes one row a minute with its counts
   (`MishkaAutomation.Hub.OpenLog`), so each row is summed by the calls it stands for
@@ -40,12 +48,19 @@ defmodule MishkaAutomation.Hub.Numbers do
   """
 
   require Ash.Query
+  import Ash.Expr, only: [expr: 1]
 
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.{HubCall, HubClient, Workflow}
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
   alias MishkaAutomation.Tools.Use
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCore.Settings
+
+  @nobody_on %{keys: 0, agents: 0, last_used_at: nil, calls: 0}
+
+  @typedoc "Where the numbers are counted: one site's id, or a master for every site at once."
+  @type scope :: String.t() | %{required(:site_id) => nil, optional(atom()) => term()} | nil
 
   @typedoc """
   What one server draws: its calls, how many of them failed (the tool answered an error), the
@@ -70,6 +85,15 @@ defmodule MishkaAutomation.Hub.Numbers do
         }
 
   @doc """
+  Where `actor`'s numbers on `site_id` are counted: the site, or the actor itself for a master on
+  All sites (`site_id` nil), so every site is counted at once. Nil for anyone else with no site.
+  """
+  @spec scope(map() | nil, String.t() | nil) :: scope()
+  def scope(_actor, site_id) when is_binary(site_id), do: site_id
+  def scope(%{site_id: nil} = master, nil), do: master
+  def scope(_actor, nil), do: nil
+
+  @doc """
   The numbers of a hub nobody called, at `now`. `first_hour` in any numbers is the hour their first bar
   starts at, the read's own time less 23 hours, so a page draws the bars' start from the read.
   """
@@ -89,29 +113,39 @@ defmodule MishkaAutomation.Hub.Numbers do
   The numbers of `site_id`'s calls, of one `tool:`, one `client_id:` or one outside server's
   tools (`server:` its prefix) when given. One query.
   """
-  @spec of(String.t() | nil, keyword(), DateTime.t()) :: {:ok, numbers()} | {:error, term()}
-  def of(site_id, by \\ [], now \\ DateTime.utc_now())
+  @spec of(scope(), keyword(), DateTime.t()) :: {:ok, numbers()} | {:error, term()}
+  def of(scope, by \\ [], now \\ DateTime.utc_now())
   def of(nil, _by, now), do: {:ok, none(now)}
 
-  def of(site_id, by, now) do
+  def of(scope, by, now) do
     today = %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
     first = first_hour(now)
     from = if DateTime.before?(first, today), do: first, else: today
 
     HubCall
+    |> scoped(scope)
     |> Ash.Query.filter(inserted_at >= ^from)
     |> narrowed(by)
-    |> Ash.aggregate(aggregates(today, first), tenant: site_id, authorize?: false)
+    |> Ash.aggregate(aggregates(today, first), opts(scope))
     |> case do
-      {:ok, counts} -> {:ok, counts |> numbers(first) |> with_unwritten(site_id, by, today)}
+      {:ok, counts} -> {:ok, counts |> numbers(first) |> with_unwritten(scope, by, today)}
       {:error, error} -> {:error, error}
     end
   end
 
+  # A site's rows on its tenant; a master's every site's rows, through the read held to masters.
+  defp scoped(resource, site_id) when is_binary(site_id), do: Ash.Query.new(resource)
+
+  defp scoped(resource, master),
+    do: Ash.Query.for_read(resource, :master_numbers, %{}, actor: master, authorize?: false)
+
+  defp opts(site_id) when is_binary(site_id), do: [tenant: site_id, authorize?: false]
+  defp opts(master), do: [actor: master, authorize?: false]
+
   # The site's open MCPs' calls of the minute not written yet, from memory (no query).
   # They are of the last minute or two, so they go on the last bar (this hour).
-  defp with_unwritten(numbers, site_id, [], today) do
-    counts = site_id |> open_mcps() |> Map.values() |> unwritten(today)
+  defp with_unwritten(numbers, scope, [], today) do
+    counts = scope |> open_mcps() |> Map.values() |> List.flatten() |> unwritten(today)
     calls = calls_of(counts)
 
     %{
@@ -123,13 +157,20 @@ defmodule MishkaAutomation.Hub.Numbers do
     }
   end
 
-  defp with_unwritten(numbers, _site_id, _by, _today), do: numbers
+  defp with_unwritten(numbers, _scope, _by, _today), do: numbers
 
-  # The open MCPs of a site, key to id, from the settings memory.
-  defp open_mcps(site_id) do
+  # The open MCPs of a site, or of every active site for a master, key to their ids, from the
+  # settings memory.
+  defp open_mcps(site_id) when is_binary(site_id) do
     for {key, %{"id" => id}} <- Settings.get_own(HubOpenIndex.key(), %{}, site_id) || %{},
         into: %{},
-        do: {key, id}
+        do: {key, [id]}
+  end
+
+  defp open_mcps(_master) do
+    SiteState.get_active_sites()
+    |> Enum.map(&open_mcps(&1.id))
+    |> Enum.reduce(%{}, &Map.merge(&2, &1, fn _key, ids, more -> ids ++ more end))
   end
 
   defp unwritten(mcp_ids, today) do
@@ -199,22 +240,21 @@ defmodule MishkaAutomation.Hub.Numbers do
   The numbers of each tool group of `site_id` whose key is in `keys`, by key: its live keys and
   sign-ins (not revoked, not ended), the people they act as, and its calls today (the UTC day).
   Every key is in the answer, with zeros when nothing used it. Two queries for every key at once;
-  none with no key. With no site (a master on All sites) the answer is empty: the numbers are per
-  site, so a page asks to pick one instead of drawing zeros.
+  none with no key. A master in place of the site counts every site's (see the moduledoc).
   """
-  @spec by_group(String.t() | nil, [String.t()], DateTime.t()) ::
+  @spec by_group(scope(), [String.t()], DateTime.t()) ::
           {:ok, %{String.t() => group_numbers()}} | {:error, term()}
-  def by_group(site_id, keys, now \\ DateTime.utc_now())
+  def by_group(scope, keys, now \\ DateTime.utc_now())
   def by_group(nil, _keys, _now), do: {:ok, %{}}
-  def by_group(_site_id, [], _now), do: {:ok, %{}}
+  def by_group(_scope, [], _now), do: {:ok, %{}}
 
-  def by_group(site_id, keys, now) do
+  def by_group(scope, keys, now) do
     keys = Enum.uniq(keys)
 
-    with {:ok, clients} <- live_clients(site_id, keys, now),
-         {:ok, calls} <- calls_by_group(site_id, keys, now) do
+    with {:ok, clients} <- live_clients(scope, keys, now),
+         {:ok, calls} <- calls_by_group(scope, keys, now) do
       by_key = Enum.group_by(clients, & &1.group, & &1.user_id)
-      open = open_mcps(site_id)
+      open = open_mcps(scope)
       today = today(now)
 
       {:ok,
@@ -235,27 +275,28 @@ defmodule MishkaAutomation.Hub.Numbers do
   Today's calls (the UTC day) of `site_id` on the group `key`, by each of `values` of `field`: by
   `:tool` (an MCP's Tools tab) or by `:user_id` (its People tab), every value in the answer, 0 with
   none. The rows written count: an open MCP's minute not written yet is not split by tool. One
-  aggregate for every value at once; none with no site (All sites) or no value.
+  aggregate for every value at once; none with no scope or no value. A master in place of the
+  site counts every site's.
 
       Hub.Numbers.calls_today(site.id, "content", :tool, ["blog:blog_post:read"])
       #=> {:ok, %{"blog:blog_post:read" => 3}}
   """
-  @spec calls_today(String.t() | nil, String.t(), :tool | :user_id, [String.t()], DateTime.t()) ::
+  @spec calls_today(scope(), String.t(), :tool | :user_id, [String.t()], DateTime.t()) ::
           {:ok, %{String.t() => non_neg_integer()}} | {:error, term()}
-  def calls_today(site_id, key, field, values, now \\ DateTime.utc_now())
+  def calls_today(scope, key, field, values, now \\ DateTime.utc_now())
   def calls_today(nil, _key, _field, _values, _now), do: {:ok, %{}}
-  def calls_today(_site_id, _key, _field, [], _now), do: {:ok, %{}}
+  def calls_today(_scope, _key, _field, [], _now), do: {:ok, %{}}
 
-  def calls_today(site_id, key, field, values, now) when field in [:tool, :user_id] do
+  def calls_today(scope, key, field, values, now) when field in [:tool, :user_id] do
     values = Enum.uniq(values)
     today = today(now)
 
     HubCall
+    |> scoped(scope)
     |> Ash.Query.filter(inserted_at >= ^today and group == ^key)
     |> Ash.aggregate(
       for(value <- values, do: {{:calls, value}, :sum, field: :calls, query: by(field, value)}),
-      tenant: site_id,
-      authorize?: false
+      opts(scope)
     )
     |> case do
       {:ok, sums} -> {:ok, Map.new(values, &{&1, sums[{:calls, &1}] || 0})}
@@ -264,12 +305,91 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   @doc """
+  What each person has on each MCP of `pairs` (`{key, user_id}`, the MCP by its key) on `site_id`:
+  their live keys and agent sign-ins there (not revoked, not ended), when one was last used and
+  their calls there today (the UTC day), as `%{{key, user_id} => %{keys:, agents:, last_used_at:,
+  calls:}}`, every pair answered. Two reads, whatever the count: the live clients of the pairs'
+  people on the pairs' MCPs, and one aggregate of the calls with a sum for each pair. One MCP's
+  People tab asks it for its list (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`),
+  a person's page for their MCPs (`MishkaAutomation.Resources.Calculations.HubMcpPersonOn`).
+
+      Hub.Numbers.person_on(site.id, [{"shop", ava.id}, {"support", ava.id}])
+      #=> {:ok, %{{"shop", ava_id} => %{keys: 1, agents: 0, last_used_at: ~U[...], calls: 14}, ...}}
+  """
+  @spec person_on(String.t() | nil, [{String.t(), String.t()}], DateTime.t()) ::
+          {:ok, %{{String.t(), String.t()} => map()}} | {:error, term()}
+  def person_on(site_id, pairs, now \\ DateTime.utc_now())
+  def person_on(nil, pairs, _now), do: {:ok, Map.new(pairs, &{&1, @nobody_on})}
+  def person_on(_site_id, [], _now), do: {:ok, %{}}
+
+  def person_on(site_id, pairs, now) do
+    pairs = Enum.uniq(pairs)
+    {keys, users} = pairs |> Enum.unzip() |> then(fn {k, u} -> {Enum.uniq(k), Enum.uniq(u)} end)
+
+    with {:ok, clients} <- clients_of(site_id, keys, users, now),
+         {:ok, calls} <- calls_of(site_id, pairs, today(now)) do
+      clients = Enum.group_by(clients, &{&1.group, &1.user_id})
+
+      {:ok,
+       Map.new(pairs, fn pair ->
+         mine = Map.get(clients, pair, [])
+         {agents, keys} = Enum.split_with(mine, &(&1.kind == :agent))
+
+         {pair,
+          %{
+            keys: length(keys),
+            agents: length(agents),
+            last_used_at:
+              mine |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1) |> latest(),
+            calls: Map.get(calls, pair, 0)
+          }}
+       end)}
+    end
+  end
+
+  defp clients_of(site_id, keys, users, now),
+    do:
+      HubClient
+      |> Ash.Query.filter(
+        group in ^keys and user_id in ^users and is_nil(revoked_at) and ends_at > ^now
+      )
+      |> Ash.Query.select([:group, :user_id, :kind, :last_used_at])
+      |> Ash.read(tenant: site_id, authorize?: false)
+
+  defp calls_of(site_id, pairs, today) do
+    pairs
+    |> Enum.with_index()
+    |> Enum.map(fn {{key, user_id}, index} ->
+      {{:calls, index}, :sum,
+       field: :calls, query: Ash.Query.filter(HubCall, group == ^key and user_id == ^user_id)}
+    end)
+    |> then(
+      &(HubCall
+        |> Ash.Query.filter(inserted_at >= ^today)
+        |> Ash.aggregate(&1, tenant: site_id, authorize?: false))
+    )
+    |> case do
+      {:ok, sums} ->
+        {:ok,
+         pairs |> Enum.with_index() |> Map.new(fn {pair, i} -> {pair, sums[{:calls, i}] || 0} end)}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp latest([]), do: nil
+  defp latest(times), do: Enum.max(times, DateTime)
+
+  @doc """
   The steps of `site_id`'s workflows (archived ones left out) that call a tool of each outside
   server whose prefix is in `prefixes` (`outside:<prefix>:<tool>`), and how many workflows hold
   them: what fails while that server does not answer. `%{prefix => %{steps:, workflows:}}`, every
-  prefix asked answered. One read of the workflows whose tools name one of the servers, the
-  steps of each one's draft counted in memory (`MishkaAutomation.Tools.Use.tool_of/1`); nothing
-  with no site or no prefix.
+  prefix asked answered. A published workflow counts the steps of its live version, the one that
+  runs, whatever its draft holds since; one never published counts its draft, which only a try
+  runs. One read of the workflows whose tools (draft and live version) name one of the servers,
+  each with its live version's definition joined in the same query, the steps counted in memory
+  (`MishkaAutomation.Tools.Use.tool_of/1`); nothing with no site or no prefix.
   """
   @spec server_steps(String.t() | nil, [String.t()]) ::
           {:ok, %{String.t() => %{steps: non_neg_integer(), workflows: non_neg_integer()}}}
@@ -290,6 +410,7 @@ defmodule MishkaAutomation.Hub.Numbers do
         )
     )
     |> Ash.Query.select([:id, :draft])
+    |> Ash.Query.calculate(:live_definition, :map, expr(live_version.definition))
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
       {:ok, workflows} ->
@@ -304,64 +425,65 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   defp steps_of(workflows, start) do
-    steps = Enum.map(workflows, &server_steps_of(&1.draft, start))
+    steps = Enum.map(workflows, &(&1 |> running() |> server_steps_of(start)))
     %{steps: Enum.sum(steps), workflows: Enum.count(steps, &(&1 > 0))}
   end
 
   defp server_steps_of(%{"steps" => steps}, start) when is_list(steps),
     do: Enum.count(steps, &String.starts_with?(Use.tool_of(&1) || "", start))
 
-  defp server_steps_of(_draft, _start), do: 0
+  defp server_steps_of(_definition, _start), do: 0
+
+  defp running(%{calculations: %{live_definition: %{} = live}}), do: live
+  defp running(workflow), do: workflow.draft
 
   defp by(:tool, tool), do: Ash.Query.filter(HubCall, tool == ^tool)
   defp by(:user_id, user_id), do: Ash.Query.filter(HubCall, user_id == ^user_id)
 
-  defp open_unwritten(open, key, today) do
-    case Map.fetch(open, key) do
-      {:ok, id} -> [id] |> unwritten(today) |> calls_of()
-      :error -> 0
-    end
-  end
+  defp open_unwritten(open, key, today),
+    do: open |> Map.get(key, []) |> unwritten(today) |> calls_of()
 
   defp today(now), do: %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
 
-  defp live_clients(site_id, keys, now) do
+  defp live_clients(scope, keys, now) do
     HubClient
+    |> scoped(scope)
     |> Ash.Query.filter(group in ^keys and is_nil(revoked_at) and ends_at > ^now)
     |> Ash.Query.select([:group, :user_id])
-    |> Ash.read(tenant: site_id, authorize?: false)
+    |> Ash.read(opts(scope))
   end
 
-  defp calls_by_group(site_id, keys, now) do
+  defp calls_by_group(scope, keys, now) do
     today = today(now)
 
     HubCall
+    |> scoped(scope)
     |> Ash.Query.filter(inserted_at >= ^today and group in ^keys)
     |> Ash.aggregate(
       for(
         key <- keys,
         do: {{:calls, key}, :sum, field: :calls, query: Ash.Query.filter(HubCall, group == ^key)}
       ),
-      tenant: site_id,
-      authorize?: false
+      opts(scope)
     )
   end
 
   @doc """
   The numbers of the last 24 hours of each inside server of `site_id`, by the key `owners` gives
   its tools (`%{"blog:blog_post:read" => :mishka_blog}`): a server with no call is left out. One
-  query. A site of nil has nothing to count.
+  query, also for a master in place of the site (every site's calls). A scope of nil has nothing
+  to count.
   """
-  @spec inside(String.t() | nil, %{String.t() => term()}, DateTime.t()) ::
+  @spec inside(scope(), %{String.t() => term()}, DateTime.t()) ::
           {:ok, %{term() => server_numbers()}} | {:error, term()}
-  def inside(site_id, owners, now \\ DateTime.utc_now())
+  def inside(scope, owners, now \\ DateTime.utc_now())
   def inside(nil, _owners, _now), do: {:ok, %{}}
-  def inside(_site_id, owners, _now) when map_size(owners) == 0, do: {:ok, %{}}
+  def inside(_scope, owners, _now) when map_size(owners) == 0, do: {:ok, %{}}
 
-  def inside(site_id, owners, now) do
+  def inside(scope, owners, now) do
     names = Map.keys(owners)
 
-    with {:ok, calls} <- last_day(site_id, now, &Ash.Query.filter(&1, tool in ^names)) do
+    with {:ok, calls} <- last_day(scope, now, &Ash.Query.filter(&1, tool in ^names)) do
       {:ok, by_server(calls, now, &Map.get(owners, &1))}
     end
   end
@@ -390,14 +512,15 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   defp outside_prefix(_tool, _prefixes), do: nil
 
-  defp last_day(site_id, now, narrow) do
+  defp last_day(scope, now, narrow) do
     first = first_hour(now)
 
     HubCall
+    |> scoped(scope)
     |> Ash.Query.filter(inserted_at >= ^first)
     |> narrow.()
     |> Ash.Query.select([:tool, :inserted_at, :ms, :outcome])
-    |> Ash.read(tenant: site_id, authorize?: false)
+    |> Ash.read(opts(scope))
   end
 
   defp first_hour(now),

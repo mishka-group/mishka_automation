@@ -568,11 +568,24 @@ defmodule MishkaAutomation.Decisions.Card do
   end
 
   @doc """
-  The toast after a person answered the card `decision` with `kind` (`:approved` or
-  `:rejected`): the run goes on, stops, takes its path for a rejection, or the group counts it.
+  The toast after a person answered `card` (a `MishkaAutomation.Wait`, or `nil` when it is gone)
+  with `kind` (`:approved` or `:rejected`). A level card (`purpose: :level`) says what came of
+  the workflow: raised to the level it asked for, or kept at its own with the reason in the
+  ledger. Any other card says what came of its run: it goes on, stops, takes its path for a
+  rejection, or the group counts it.
   """
   @spec answered_text(map() | nil, :approved | :rejected) :: String.t()
-  def answered_text(decision, kind), do: answered(on_reject(decision), kind)
+  def answered_text(%{purpose: :level, decision: decision}, :approved),
+    do: gettext("Approved. The workflow is raised to level {$to}.", to: (decision || %{})["to"])
+
+  def answered_text(%{purpose: :level, decision: decision}, :rejected),
+    do:
+      gettext("Refused. It stays at level {$level}, and the reason is in the ledger.",
+        level: (decision || %{})["from"]
+      )
+
+  def answered_text(%{decision: decision}, kind), do: answered(on_reject(decision), kind)
+  def answered_text(nil, kind), do: answered(on_reject(nil), kind)
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
   defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")

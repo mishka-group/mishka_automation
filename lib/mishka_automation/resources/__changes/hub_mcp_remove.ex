@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
   What removing an MCP takes with it (`MishkaAutomation.HubMcp :remove`): every live key and
   agent sign-in of its address (`MishkaAutomation.HubClient`s of its site whose `group` is its key)
   is revoked with the reason "Its MCP was removed", in the same transaction and through the
-  client's own `:revoke`, so an agent's refresh tokens end too. Its list of people goes with the
+  client's own `:revoke`, so an agent's refresh tokens end too; their agents leave every editor once
+  the removal is kept (`MishkaAutomation.Resources.Changes.HubLeaveEditors.after_commit/1`). Its list of people goes with the
   row (the table's `on_delete`); the call log keeps the MCP's name.
 
   ## Telemetry
@@ -25,6 +26,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
   require Ash.Query
 
   alias MishkaAutomation.HubClient
+  alias MishkaAutomation.Resources.Changes.HubLeaveEditors
 
   @event [:mishka_cms, :automation_hub, :mcp_removed]
 
@@ -35,7 +37,10 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
   @impl true
   def change(changeset, _opts, _context) do
     why = Ash.Changeset.get_argument(changeset, :why)
-    Ash.Changeset.after_action(changeset, fn _changeset, mcp -> revoked(mcp, why) end)
+
+    changeset
+    |> Ash.Changeset.after_action(fn _changeset, mcp -> revoked(mcp, why) end)
+    |> HubLeaveEditors.after_commit()
   end
 
   defp revoked(mcp, why) do
@@ -47,6 +52,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
       |> Ash.bulk_update(:revoke, %{why: String.slice(reason, 0, 300)},
         authorize?: false,
         tenant: mcp.site_id,
+        context: HubLeaveEditors.by_caller(),
         strategy: [:stream],
         return_records?: true,
         return_errors?: true
@@ -60,7 +66,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
           key: mcp.key
         })
 
-        {:ok, mcp}
+        {:ok, HubLeaveEditors.revoked(mcp, Enum.map(records || [], & &1.id))}
 
       %Ash.BulkResult{errors: errors} ->
         {:error, errors}

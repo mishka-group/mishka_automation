@@ -244,9 +244,11 @@ defmodule MishkaAutomationWeb.HubRealTest do
       admin =
         create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-      # Two of the core's tools a site may set: a derived destroy is a person's and locked.
+      # Two of the core's tools a site may set, that its admin reads of: a derived destroy is a
+      # person's and locked, and a master's tool is not counted for them.
       [off, never | _rest] =
         Catalog.tools()
+        |> Catalog.seen_by(ctx.site_admin)
         |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
         |> Enum.map(& &1.name)
 
@@ -282,7 +284,13 @@ defmodule MishkaAutomationWeb.HubRealTest do
           "0.0.1"
         )
 
-      {:ok, every} = Facts.read(ctx.master, untouched.id, "http://localhost")
+      # Read as the same kind of person, so only the site's own choices differ.
+      reader =
+        create_user_with_permissions!(MishkaAutomation.Test.HubPageCase.admin_permissions(),
+          site_id: untouched.id
+        )
+
+      {:ok, every} = Facts.read(reader, untouched.id, "http://localhost")
 
       assert facts.tools == every.tools - 2
       cms = Enum.find(facts.server_rows, &(&1.name == "Mishka CMS"))
@@ -320,6 +328,33 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert text(library, "[data-testid=library-tools-held]") =~ ~r/\b#{held} more are listed/
     end
 
+    test "a server row names each tool it holds back and why, read with the row", ctx do
+      {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      cms = Enum.find(facts.server_rows, &(&1.name == "Mishka CMS"))
+
+      assert %{why: :off} = Enum.find(cms.off_tools, &(&1.name == ctx.off))
+      assert %{why: :never} = Enum.find(cms.off_tools, &(&1.name == ctx.never))
+      assert length(cms.off_tools) == cms.off
+
+      {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
+      row = ~s([data-testid=hub-server-row][data-server="Mishka CMS"])
+
+      assert text(hub, row <> ~s( [data-testid=hub-server-off-tool][data-name="#{ctx.off}"])) =~
+               "Turned off on this site"
+
+      assert text(hub, row <> ~s( [data-testid=hub-server-off-tool][data-name="#{ctx.never}"])) =~
+               "Never on this site"
+
+      [title] =
+        hub
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(row <> " [data-testid=hub-server-health]")
+        |> LazyHTML.attribute("title")
+
+      assert unmarked(title) =~ "tools off here:"
+    end
+
     test "a tool set to Never while the hub is open is held back on its server row at once",
          ctx do
       {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
@@ -333,6 +368,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       third =
         Catalog.tools()
+        |> Catalog.seen_by(ctx.site_admin)
         |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
         |> Enum.map(& &1.name)
         |> Enum.reject(&(&1 in [ctx.off, ctx.never]))
@@ -355,7 +391,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       caller = page_caller(ctx, false)
 
-      offered = Catalog.site_tools(ctx.site.id)
+      offered = Catalog.site_tools(ctx.site.id, ctx.site_admin)
 
       for group <- groups do
         handed = Catalog.for(caller, group.key)

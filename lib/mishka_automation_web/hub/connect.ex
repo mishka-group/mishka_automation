@@ -28,13 +28,19 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   light look's agents are chips that wrap onto another row, each its dot and name on one line and
   44 px tall, so they fit the key drawer as well as the Connect tab, at every width.
 
-  Picking an agent or a way is the component's own state: nothing is read, nothing is sent.
+  Picking an agent or a way only changes the setup shown: nothing is read, saved or sent to the
+  site, and any MCP client may connect with the address, so the picks are not access settings.
+  The agents are a tab list (`role=tablist`, `MishkaAutomationWeb.Components.tabs/1`): the left
+  and right arrows move the shown agent and its tab takes the focus. The ways are a switch
+  labelled "Show setup for".
 
   ## Test ids
 
-  `hub-connect` (with `data-agent` and `data-way`), each `hub-connect-agent-<key>` (with
-  `aria-checked`), each `hub-connect-way-<browser|key>`, and each block `hub-connect-block` (with
-  `data-note` for a note) holding `hub-connect-text` and `hub-connect-copy`.
+  `hub-connect` (with `data-agent` and `data-way`), the agents' `hub-connect-agents`, each
+  `hub-connect-agent-<key>` (with `aria-selected`), each `hub-connect-way-<browser|key>` (with
+  `aria-pressed`), the line saying any client may connect `hub-connect-any-client`, and each
+  block `hub-connect-block` (with `data-note` for a note) holding `hub-connect-text` and
+  `hub-connect-copy`, whose `hub-connect-copied` reads "Copied" for a moment after a press.
   """
 
   use Phoenix.LiveComponent
@@ -43,10 +49,11 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   alias MishkaAutomation.Hub.Connect
   alias MishkaAutomationWeb.Components
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.JS
 
   @impl true
   def mount(socket) do
-    new_socket = assign(socket, agents: Connect.agents(), agent: nil, way: nil)
+    new_socket = assign(socket, agents: Connect.agents(), agent: nil, way: nil, focus: false)
     {:ok, new_socket}
   end
 
@@ -77,8 +84,20 @@ defmodule MishkaAutomationWeb.Hub.Connect do
   def handle_event("connect_agent", %{"agent" => key}, socket) do
     new_socket =
       case Enum.any?(socket.assigns.agents, &(&1.key == key)) do
-        true -> assign(socket, :agent, key)
+        true -> assign(socket, agent: key, focus: false)
         false -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("connect_key", %{"key" => key}, socket) do
+    keys = Enum.map(socket.assigns.agents, & &1.key)
+
+    new_socket =
+      case Components.arrow_target(key, keys, socket.assigns.agent) do
+        nil -> socket
+        target -> assign(socket, agent: target, focus: true)
       end
 
     {:noreply, new_socket}
@@ -140,27 +159,25 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       data-way={@way}
     >
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div
-          class="flex min-w-0 flex-wrap items-center gap-1.5"
-          role="radiogroup"
-          aria-label={gettext("Works with")}
-        >
+        <div class="flex min-w-0 flex-wrap items-center gap-1.5">
           <span class="mr-0.5 text-[11px] font-semibold text-[#a8a5a0]">
             {gettext("Works with")}
           </span>
-          <button
-            :for={agent <- @agents}
-            type="button"
-            role="radio"
-            aria-checked={to_string(agent.key == @agent)}
-            phx-click="connect_agent"
-            phx-value-agent={agent.key}
-            phx-target={@myself}
-            class={chip_class(agent.key == @agent)}
-            data-testid={"hub-connect-agent-" <> agent.key}
-          >
-            {words(agent.label)}
-          </button>
+          <Components.tabs
+            id={@id <> "-agents"}
+            label={gettext("Works with")}
+            options={agent_options(@agents)}
+            value={@agent}
+            event="connect_agent"
+            param="agent"
+            target={@myself}
+            keys="connect_key"
+            focus={@focus}
+            panel={@id <> "-panel"}
+            testid="hub-connect-agent"
+            list_class="flex min-w-0 flex-wrap items-center gap-1.5"
+            tab_class={chip_class()}
+          />
         </div>
         <.link
           :if={@more}
@@ -172,7 +189,13 @@ defmodule MishkaAutomationWeb.Hub.Connect do
         </.link>
       </div>
       <div
-        class="flex flex-col gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] p-3 sm:h-[17rem] sm:overflow-y-auto"
+        id={@id <> "-panel"}
+        role="tabpanel"
+        aria-label={@shown && words(@shown.label)}
+        class={[
+          "flex flex-col gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] p-3 sm:h-[17rem] sm:overflow-y-auto",
+          Components.thin_scroll(:dark)
+        ]}
         data-testid="hub-connect-box"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -180,14 +203,16 @@ defmodule MishkaAutomationWeb.Hub.Connect do
           <div
             :if={length(@ways) > 1}
             class="flex flex-wrap items-center gap-1.5"
-            role="radiogroup"
-            aria-label={gettext("How it signs in")}
+            role="group"
+            aria-label={gettext("Show setup for")}
           >
+            <span class="text-[11px] font-semibold text-[#a8a5a0]">
+              {gettext("Show setup for")}
+            </span>
             <button
               :for={way <- @ways}
               type="button"
-              role="radio"
-              aria-checked={to_string(way == @way)}
+              aria-pressed={to_string(way == @way)}
               phx-click="connect_way"
               phx-value-way={way}
               phx-target={@myself}
@@ -198,6 +223,12 @@ defmodule MishkaAutomationWeb.Hub.Connect do
             </button>
           </div>
         </div>
+        <p
+          class="m-0 text-[11.5px] font-medium leading-[1.5] text-[#b3b0a8]"
+          data-testid="hub-connect-any-client"
+        >
+          {any_client()}
+        </p>
         <div :for={block <- @commands} data-testid="hub-connect-block">
           <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]">
             {block[:title]}
@@ -216,15 +247,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
               ]}
               data-testid="hub-connect-text"
             >{block.text}</pre>
-            <button
-              type="button"
-              phx-click={LivePage.copy(block.text)}
-              class={copy_class(:dark)}
-              data-testid="hub-connect-copy"
-            >
-              <Components.glyph name="copy" size={12} />
-              {gettext("Copy")}
-            </button>
+            <.copy_button text={block.text} look={:dark} />
           </div>
         </div>
         <details :if={@notes != []} class="group mt-auto" data-testid="hub-connect-notes">
@@ -256,39 +279,37 @@ defmodule MishkaAutomationWeb.Hub.Connect do
     >
       {pickers(assigns)}
       <div
-        :for={block <- @blocks}
-        class={block_class(@look, block[:note])}
-        data-testid="hub-connect-block"
-        data-note={block[:note] && "true"}
+        id={@id <> "-panel"}
+        role="tabpanel"
+        aria-label={@shown && words(@shown.label)}
+        class="flex flex-col gap-3"
       >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <div class={title_class(@look)}>{block[:title]}</div>
-            <div :if={block[:sub]} class={sub_class(@look)}>{block[:sub]}</div>
-          </div>
-          <button
-            :if={!block[:note]}
-            type="button"
-            phx-click={LivePage.copy(block.text)}
-            class={copy_class(@look)}
-            data-testid="hub-connect-copy"
-          >
-            <Components.glyph name="copy" size={12} />
-            {gettext("Copy")}
-          </button>
-        </div>
-        <p
-          :if={block[:note]}
-          class={["m-0 mt-1.5 text-[12px] font-medium leading-[1.55]", note_class(@look)]}
-          data-testid="hub-connect-text"
+        <div
+          :for={block <- @blocks}
+          class={block_class(@look, block[:note])}
+          data-testid="hub-connect-block"
+          data-note={block[:note] && "true"}
         >
-          {block.text}
-        </p>
-        <pre
-          :if={!block[:note]}
-          class={[Components.mono_font(), code_class(@look)]}
-          data-testid="hub-connect-text"
-        >{block.text}</pre>
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class={title_class(@look)}>{block[:title]}</div>
+              <div :if={block[:sub]} class={sub_class(@look)}>{block[:sub]}</div>
+            </div>
+            <.copy_button :if={!block[:note]} text={block.text} look={@look} />
+          </div>
+          <p
+            :if={block[:note]}
+            class={["m-0 mt-1.5 text-[12px] font-medium leading-[1.55]", note_class(@look)]}
+            data-testid="hub-connect-text"
+          >
+            {block.text}
+          </p>
+          <pre
+            :if={!block[:note]}
+            class={[Components.mono_font(), code_class(@look)]}
+            data-testid="hub-connect-text"
+          >{block.text}</pre>
+        </div>
       </div>
     </div>
     """
@@ -302,76 +323,61 @@ defmodule MishkaAutomationWeb.Hub.Connect do
     ]
   end
 
+  defp chip_class do
+    "cursor-pointer rounded-[7px] border border-[#3a3842] bg-[#26252c] px-[9px] py-[3px] text-[11px] font-semibold text-[#e8e6ef] aria-selected:border-[#8b87ff] aria-selected:bg-[#3b3973] aria-selected:text-white max-[640px]:min-h-11 max-[640px]:px-3"
+  end
+
+  defp agent_options(agents),
+    do: Enum.map(agents, &%{value: &1.key, label: words(&1.label)})
+
+  defp way_options(ways),
+    do: Enum.map(ways, &%{value: Atom.to_string(&1), label: way_label(&1)})
+
+  defp any_client,
+    do: gettext("Any MCP client may connect. This only changes the instructions shown.")
+
   defp pickers(assigns) do
     ~H"""
     <div class="rounded-2xl border border-[#ecebe6] bg-white p-[18px]">
       <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
         {gettext("Your agent")}
       </div>
-      <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-        {gettext("Pick the agent to see its own setup.")}
+      <div class="mt-0.5 text-xs font-medium text-[#6f6d68]" data-testid="hub-connect-any-client">
+        {any_client()}
       </div>
-      <div class="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label={gettext("Your agent")}>
-        <button
-          :for={agent <- @agents}
-          type="button"
-          role="radio"
-          aria-checked={to_string(agent.key == @agent)}
-          phx-click="connect_agent"
-          phx-value-agent={agent.key}
-          phx-target={@myself}
-          class={agent_class(agent.key == @agent)}
-          data-testid={"hub-connect-agent-" <> agent.key}
-        >
-          <.dot on={agent.key == @agent} />
-          <span class="text-[13px] font-bold">{words(agent.label)}</span>
-        </button>
+      <div class="mt-3">
+        <Components.tabs
+          id={@id <> "-agents"}
+          label={gettext("Your agent")}
+          options={agent_options(@agents)}
+          value={@agent}
+          event="connect_agent"
+          param="agent"
+          target={@myself}
+          keys="connect_key"
+          focus={@focus}
+          panel={@id <> "-panel"}
+          testid="hub-connect-agent"
+        />
       </div>
     </div>
     <div :if={length(@ways) > 1} class="rounded-2xl border border-[#ecebe6] bg-white p-[18px]">
       <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-        {gettext("How it signs in")}
+        {gettext("Show setup for")}
       </div>
-      <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
-        {gettext("Pick how the agent proves who it is.")}
-      </div>
-      <div
-        class="mt-3 grid grid-cols-2 gap-2.5 max-[640px]:grid-cols-1"
-        role="radiogroup"
-        aria-label={gettext("How it signs in")}
-      >
-        <button
-          :for={way <- @ways}
-          type="button"
-          role="radio"
-          aria-checked={to_string(way == @way)}
-          phx-click="connect_way"
-          phx-value-way={way}
-          phx-target={@myself}
-          class={card_class(way == @way)}
-          data-testid={"hub-connect-way-#{way}"}
-        >
-          <.dot on={way == @way} />
-          <span class="min-w-0 text-left">
-            <span class="block text-[13px] font-bold">{way_label(way)}</span>
-            <span class="block text-[11.5px] font-medium text-[#6f6d68]">{way_text(way)}</span>
-          </span>
-        </button>
+      <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">{way_text(@way)}</div>
+      <div class="mt-3">
+        <Components.segmented
+          options={way_options(@ways)}
+          value={@way}
+          event="connect_way"
+          param="way"
+          target={@myself}
+          label={gettext("Show setup for")}
+          testid="hub-connect-way"
+        />
       </div>
     </div>
-    """
-  end
-
-  attr(:on, :boolean, required: true)
-
-  defp dot(assigns) do
-    ~H"""
-    <span class={[
-      "flex size-4 flex-none items-center justify-center rounded-full border-2",
-      (@on && "border-[#5b57e0]") || "border-[#cfcdc6]"
-    ]}>
-      <span :if={@on} class="size-2 rounded-full bg-[#5b57e0]"></span>
-    </span>
     """
   end
 
@@ -395,28 +401,39 @@ defmodule MishkaAutomationWeb.Hub.Connect do
         "A key made on the Keys and sign-ins tab, read from the environment variable MISHKA_MCP_KEY."
       )
 
-  defp agent_class(on?) do
-    [
-      "flex min-h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-[10px] border px-3.5 text-[#17161a]",
-      (on? && "border-[#5b57e0] bg-[#f6f5ff]") ||
-        "mk-b2 border-[#ecebe6] bg-white hover:border-[#cfcdc6]"
-    ]
-  end
-
-  defp card_class(true),
-    do:
-      "flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#5b57e0] bg-[#f6f5ff] px-3.5 py-3 text-[#17161a]"
-
-  defp card_class(false),
-    do:
-      "mk-b2 flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-white px-3.5 py-3 text-[#17161a]"
-
   defp block_class(_light, _note), do: "rounded-2xl border border-[#ecebe6] bg-white p-[18px]"
 
   defp title_class(_light),
     do: ["text-[15px] font-semibold text-[#17161a]", Components.space_font()]
 
   defp sub_class(_light), do: "mt-0.5 text-xs font-medium text-[#6f6d68]"
+
+  # A Copy button: the browser copies `text`, the page says "Copied." in a toast, and the button
+  # itself reads "Copied" for a moment and a half (`JS.transition/2` holds `mk-copied` on it).
+  attr(:text, :string, required: true)
+  attr(:look, :atom, required: true)
+
+  defp copy_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={@text |> LivePage.copy() |> JS.transition("mk-copied", time: 1500)}
+      class={["group", copy_class(@look)]}
+      data-testid="hub-connect-copy"
+    >
+      <Components.glyph name="copy" size={12} class="group-[.mk-copied]:hidden" />
+      <Components.glyph name="check" size={12} class="hidden group-[.mk-copied]:inline" />
+      <span class="group-[.mk-copied]:hidden">{gettext("Copy")}</span>
+      <span
+        class="hidden group-[.mk-copied]:inline"
+        aria-live="polite"
+        data-testid="hub-connect-copied"
+      >
+        {gettext("Copied")}
+      </span>
+    </button>
+    """
+  end
 
   defp copy_class(:dark),
     do:

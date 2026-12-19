@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomationWeb.SettingsHubOpenTest do
   @moduledoc """
-  The MCPs without sign-in part of the Settings page (#188 stage 7): a master picks the sites by
-  name with a why and keeps the ceilings, each save one line of the activity log; a site admin
-  reads whether the site may and the ceilings, and cannot save either, a forged save included.
+  The MCPs without sign-in part of the Settings page (#188 stage 7, ADR 0032): every site may have
+  them; a master picks the closed sites by name (a why to open one again) and keeps the ceilings,
+  each save one line of the activity log; a site admin reads whether the site may and the
+  ceilings, and cannot save either, a forged save included.
   """
   # serve_localhost!/1 caches the master site for the whole node; the settings cache is every test's.
   use MishkaAutomation.ConnCase, async: false
@@ -25,8 +26,8 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
   setup :serve_localhost!
 
   setup %{site: site} do
-    MishkaCmsCore.Settings.put(Open.sites_key(), [])
-    on_exit(fn -> MishkaCmsCore.Settings.put(Open.sites_key(), []) end)
+    MishkaCmsCore.Settings.put(Open.closed_key(), [])
+    on_exit(fn -> MishkaCmsCore.Settings.put(Open.closed_key(), []) end)
 
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     %{admin: admin, site_conn: log_in(build_conn_for_host(), admin)}
@@ -59,15 +60,36 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
   defp lines,
     do:
       ToolChange
-      |> Ash.Query.filter(kind == :open_sites)
+      |> Ash.Query.filter(kind == :closed_sites)
       |> Ash.read!(authorize?: false)
 
-  test "a master picks a site with a why, and saves it as one line of the log", ctx do
+  test "every site may at first; a master closes one with no why, as one line of the log", ctx do
     view = open(ctx.conn)
-    refute Open.site?(ctx.site.id)
+    assert Open.allowed?(ctx.site.id)
+    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "Every site may")
 
     pick(view, ctx.site)
     assert has_element?(view, "[data-testid=settings-hub-open-dirty]")
+    view |> form("[data-testid=settings-hub-open-sites] form") |> render_submit()
+
+    settled(view)
+    assert Open.closed?(ctx.site.id)
+    assert [%{to: "1", from: "0"}] = lines()
+    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "Closed for one site")
+  end
+
+  test "a master opens a closed site again only with a why", ctx do
+    assert {:ok, _line} = MishkaAutomation.close_hub_sites([ctx.site.id], nil, actor: master!())
+
+    view = open(ctx.conn)
+    pick(view, ctx.site)
+    view |> form("[data-testid=settings-hub-open-sites] form") |> render_submit()
+    settled(view)
+    assert Open.closed?(ctx.site.id)
+    assert length(lines()) == 1
+
+    view = open(ctx.conn)
+    pick(view, ctx.site)
 
     view
     |> form("[data-testid=settings-hub-open-sites] form", %{
@@ -76,19 +98,8 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
     |> render_submit()
 
     settled(view)
-    assert Open.site?(ctx.site.id)
-    assert [%{reason: "The docs are public", to: "1"}] = lines()
-    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "One site may")
-  end
-
-  test "a master who adds a site with no why saves nothing", ctx do
-    view = open(ctx.conn)
-    pick(view, ctx.site)
-    view |> form("[data-testid=settings-hub-open-sites] form") |> render_submit()
-    settled(view)
-
-    refute Open.site?(ctx.site.id)
-    assert lines() == []
+    refute Open.closed?(ctx.site.id)
+    assert Enum.any?(lines(), &match?(%{reason: "The docs are public", from: "1"}, &1))
   end
 
   test "a master keeps the ceilings, and a site admin reads them", ctx do
@@ -110,26 +121,26 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
     MishkaAutomation.set_hub_open_limits(%{}, "Back", actor: master!())
   end
 
-  test "a site admin reads that a master chooses, and has no form", ctx do
+  test "a site admin reads that the site may and that a master closes, and has no form", ctx do
     view = open(ctx.site_conn)
 
-    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "Off for this site")
+    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "This site may")
     assert has_element?(view, "[data-testid=settings-hub-open-master-only]")
     refute has_element?(view, "[data-testid=settings-hub-open-sites] form")
   end
 
   test "a change in another tab shows at once", ctx do
     view = open(ctx.site_conn)
-    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "Off for this site")
+    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "This site may")
 
     assert {:ok, _line} =
-             MishkaAutomation.open_hub_sites([ctx.site.id | Open.sites()], "Public",
+             MishkaAutomation.close_hub_sites([ctx.site.id | Open.closed_sites()], nil,
                actor: master!()
              )
 
     settled(view)
 
-    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "This site may")
+    assert has_element?(view, "[data-testid=settings-hub-open-sites]", "Closed for this site")
   end
 
   test "a site admin's forged save of either is refused", ctx do
@@ -143,11 +154,11 @@ defmodule MishkaAutomationWeb.SettingsHubOpenTest do
                |> Ash.create()
     end
 
-    refute Open.site?(ctx.site.id)
+    assert Open.allowed?(ctx.site.id)
   end
 
   test "the CMS's own settings page draws none of them" do
-    keys = [Open.sites_key() | Map.values(OpenLimits.keys())]
+    keys = [Open.closed_key() | Map.values(OpenLimits.keys())]
 
     for d <- MishkaAutomation.Hooks.AutomationSettings.definitions(),
         d.key in keys,

@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   alias MishkaAutomation.Hub.{Call, Caller}
   alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.Hub.Protocol.Full
-  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Tools}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hub
   alias MishkaAutomationWeb.Hub.McpTabs
   alias MishkaCmsCore.Accounts.AdminSite
@@ -31,6 +32,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
         attrs ++ [actor: actor, tenant: ctx.site.id]
     )
   end
+
+  defp tool, do: Tools.of(@tool)
 
   defp person!(ctx, permissions \\ ["admin:dashboard:automation:hub:keys"]),
     do: create_user_with_permissions!(permissions, site_id: ctx.site.id)
@@ -47,6 +50,16 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       })
 
     caller
+  end
+
+  # The head's presses by key, in the order the page draws them.
+  defp head_presses(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid^=hub-mcp-head-]")
+    |> LazyHTML.attribute("data-testid")
+    |> Enum.map(&String.replace_prefix(&1, "hub-mcp-head-", ""))
   end
 
   # The full-list budget for one test: the CMS's derived tools put `dev` over the window, so a
@@ -203,6 +216,29 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       assert has_element?(view, "[data-testid=hub-mcp-state][data-state=on]")
     end
 
+    test "a tool the site turns off or sets to Never while the page is open says so at once",
+         ctx do
+      mcp = mcp!(ctx, [])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+      cap = "[data-testid=hub-mcp-tool][data-tool='#{@tool}'] [data-testid=hub-mcp-tool-policy]"
+      refute has_element?(view, cap <> "[data-cap=off]")
+
+      admin = person!(ctx, ["admin:dashboard:automation:*"])
+      {:ok, _} = StandIns.set_tool(admin, ctx.site.id, tool(), false)
+      render(view)
+      render_async(view)
+      assert has_element?(view, cap <> "[data-cap=off]")
+
+      {:ok, _} = StandIns.set_tool(admin, ctx.site.id, tool(), nil)
+
+      {:ok, _} =
+        StandIns.set_tool_policy(admin, ctx.site.id, tool(), :never)
+
+      render(view)
+      render_async(view)
+      assert has_element?(view, cap <> "[data-cap=never]")
+    end
+
     test "Edit changes its name and tools, never its address", ctx do
       mcp = mcp!(ctx, [])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
@@ -221,16 +257,20 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
                Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
     end
 
-    test "Pause shows the paused banner and Resume, and Remove goes back to the hub", ctx do
+    test "Pause shows the paused banner and Resume, and Archive goes back to the hub", ctx do
       mcp = mcp!(ctx, [])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+      assert view |> head_presses() |> List.last() == "remove"
 
       view |> element("[data-testid=hub-mcp-head-pause]") |> render_click()
+      assert view |> head_presses() |> List.last() == "remove"
       assert has_element?(view, "[data-testid=hub-mcp-state][data-state=paused]")
       assert has_element?(view, "[data-testid=hub-mcp-head-resume]", "Resume")
       assert has_element?(view, "[data-testid=hub-mcp-banner][data-tone=paused]", "Resumed")
       refute render(view) =~ "Turn"
 
+      assert has_element?(view, "[data-testid=hub-mcp-head-remove]", "Archive")
+      refute has_element?(view, "[data-testid=hub-mcp-head-remove]", "Remove")
       view |> element("[data-testid=hub-mcp-head-remove]") |> render_click()
       render_submit(view, "question_confirm", %{"reason" => "Not needed"})
       {to, _flash} = assert_redirect(view)
@@ -296,7 +336,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       view |> form("[id^=hub-mcp-person-form] form") |> render_submit(%{})
       render_async(view)
 
-      assert [%HubMcpPerson{user_id: user_id} = listed] =
+      assert [%HubMcpPerson{user_id: user_id}] =
                Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
 
       assert user_id == here.id
@@ -305,8 +345,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       view |> element("[data-testid=hub-mcp-person-off]") |> render_click()
       assert Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false) == []
 
-      send(view.pid, {:toast_undo, {:hub_mcp_person_back, listed.user_id}})
-      render(view)
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       assert [%HubMcpPerson{}] = Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
     end
 
@@ -384,32 +423,96 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     end
   end
 
-  describe "the light agent picker" do
-    test "its agents are chips that wrap to another row, the dot and the name on one line, each 44 px tall",
+  describe "the agent tabs" do
+    test "the agents are a tab list, the shown one selected, with the line saying any client may connect",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
       doc = view |> render() |> LazyHTML.from_fragment()
 
-      [group] =
+      [list] =
         doc
-        |> LazyHTML.query(
-          ~s([data-testid=hub-connect] [role=radiogroup][aria-label="Your agent"])
-        )
+        |> LazyHTML.query(~s([data-testid=hub-connect] [role=tablist][aria-label="Your agent"]))
         |> Enum.to_list()
 
-      group_classes = group |> LazyHTML.attribute("class") |> hd() |> String.split()
-      assert "flex-wrap" in group_classes
-      refute Enum.any?(group_classes, &String.contains?(&1, "grid-cols"))
+      assert LazyHTML.attribute(list, "role") == ["tablist"]
 
-      chips = doc |> LazyHTML.query("[data-testid^=hub-connect-agent-]") |> Enum.to_list()
-      assert [_, _, _, _, _] = chips
+      tabs =
+        doc |> LazyHTML.query("[data-testid^=hub-connect-agent-][role=tab]") |> Enum.to_list()
 
-      for chip <- chips do
-        classes = chip |> LazyHTML.attribute("class") |> hd() |> String.split()
-        assert "min-h-11" in classes
-        assert "whitespace-nowrap" in classes
-        assert "flex-none" in classes
-      end
+      assert [_, _, _, _, _] = tabs
+
+      selected = for tab <- tabs, LazyHTML.attribute(tab, "aria-selected") == ["true"], do: tab
+      assert [one] = selected
+      assert LazyHTML.attribute(one, "tabindex") == ["0"]
+      assert LazyHTML.attribute(one, "data-testid") == ["hub-connect-agent-claude_code"]
+
+      for tab <- tabs -- selected, do: assert(LazyHTML.attribute(tab, "tabindex") == ["-1"])
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-connect-any-client]",
+               "Any MCP client may connect"
+             )
+
+      refute has_element?(view, "[role=radiogroup]")
+      refute has_element?(view, "[role=radio]")
+    end
+
+    test "the way in is a switch labelled Show setup for, and a press changes only the lines",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+
+      assert has_element?(view, ~s([role=group][aria-label="Show setup for"]))
+      assert has_element?(view, "[data-testid=hub-connect-way-browser][aria-pressed=true]")
+
+      view |> element("[data-testid=hub-connect-way-key]") |> render_click()
+
+      assert has_element?(view, "[data-testid=hub-connect-way-key][aria-pressed=true]")
+      assert has_element?(view, "[data-testid=hub-connect][data-way=key]")
+    end
+
+    test "the arrow keys move the shown agent and wrap, and the new tab takes the focus", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+      selected = "[data-testid=hub-connect-agent-claude_code][aria-selected=true]"
+
+      assert has_element?(view, selected)
+      refute has_element?(view, "[phx-mounted]")
+
+      view |> element(selected) |> render_keydown(%{"key" => "ArrowRight"})
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=codex]")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-connect-agent-codex][aria-selected=true][phx-mounted]"
+             )
+
+      view
+      |> element("[data-testid=hub-connect-agent-codex][aria-selected=true]")
+      |> render_keydown(%{"key" => "ArrowLeft"})
+
+      view
+      |> element("[data-testid=hub-connect-agent-claude_code][aria-selected=true]")
+      |> render_keydown(%{"key" => "ArrowLeft"})
+
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=any]")
+
+      view
+      |> element("[data-testid=hub-connect-agent-any][aria-selected=true]")
+      |> render_keydown(%{"key" => "a"})
+
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=any]")
+    end
+
+    test "a press with the mouse moves no focus", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+
+      view
+      |> element("[data-testid=hub-connect-agent-claude_code][aria-selected=true]")
+      |> render_keydown(%{"key" => "ArrowRight"})
+
+      view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-connect-agent-cursor][aria-selected=true]")
+      refute has_element?(view, "[phx-mounted]")
     end
   end
 

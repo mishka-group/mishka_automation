@@ -29,14 +29,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   A site admin opens their site's clients (a person who holds only the keys area, their own); a
   master any site's. Another site's client, a wrong id or one removed reads as "not here".
 
-  Live: it follows the site's hub (`MishkaAutomation.Topics.hub/1`); a change of the client or a
-  new call reads the client and its numbers again, once for a burst.
+  Live: it follows the site's hub and its tool settings (`topics/1`); a change of the client or a
+  new call reads the client and its numbers again, once for a burst, and a tool the site turns
+  off or sets to Never leaves "What it may call" and its count at once.
 
   ## Test ids
 
   `automation-hub-client-page`, `hub-client-head-<key>`, `hub-client-not-here`,
   `hub-scope-window`, `hub-scope-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-done`,
-  `hub-drawer-call` and `hub-call-refusal` (the sentence a refused call was answered); the
+  the call drawer's (`MishkaAutomationWeb.Hub.Calls`: `hub-drawer-call`, `hub-call-refusal`); the
   tabs' own in `MishkaAutomationWeb.Hub.ClientTabs`.
   """
 
@@ -51,9 +52,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   alias MishkaAutomation.Hub.{Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
-  alias MishkaAutomation.{HubCall, HubClient, Topics}
+  alias MishkaAutomation.{HubClient, Topics}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Cells, ClientTabs, KeyWindow, RowRules, RuleWindow}
+
+  alias MishkaAutomationWeb.Hub.{
+    Calls,
+    Cells,
+    ClientTabs,
+    ClientTools,
+    KeyWindow,
+    RowRules,
+    RuleWindow
+  }
+
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -70,13 +82,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(page_title: gettext("Hub client"), id: id, origin: "", params: %{})
       |> assign(numbers: AsyncResult.loading(), new_key: nil, scoping?: false, form_round: 0)
       |> assign(making_key?: false)
-      |> assign(rule_target: nil)
+      |> assign(rule_target: nil, rule_edit: nil)
       |> assign(call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> load()
-      |> MishkaAutomationWeb.Live.tables(&Topics.hub/1, &reload/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
 
     {:ok, new_socket}
   end
@@ -99,7 +111,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     end
   end
 
+  @doc """
+  What the page follows for `site_id`: the site's hub (`MishkaAutomation.Topics.hub/1`) and its
+  tool settings (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool turned off or set to
+  Never leaves "What it may call" at once.
+  """
+  @spec topics(String.t() | nil) :: [String.t()]
+  def topics(site_id), do: Topics.hub(site_id) ++ StandIns.topics(site_id)
+
   defp reload(socket), do: load(socket)
+
+  defp tools_changed(%{assigns: %{tab: %{key: "tools"}}} = socket) do
+    send_update(ClientTools, id: "hub-client-tab-tools", reread: true)
+    read_numbers(socket)
+  end
+
+  defp tools_changed(socket), do: read_numbers(socket)
 
   defp read(%{site_id: nil} = user, id) do
     Ash.get(HubClient, id,
@@ -249,22 +276,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   end
 
   def handle_event("hub_row_rule_new", _params, socket),
-    do:
-      {:noreply,
-       RowRules.open(socket, socket.assigns.client && RowRules.target(socket.assigns.client))}
+    do: {:noreply, RowRules.open(socket, row_target(socket))}
 
   def handle_event("hub_row_rule_ask_remove", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, RowRules.ask_remove(socket, id)}
 
   def handle_event("hub_row_rule_remove", %{"id" => id} = params, socket) when is_binary(id),
-    do:
-      {:noreply,
-       RowRules.remove(
-         socket,
-         socket.assigns.client && RowRules.target(socket.assigns.client),
-         id,
-         params["reason"]
-       )}
+    do: {:noreply, RowRules.remove(socket, row_target(socket), id, params["reason"])}
+
+  def handle_event("hub_row_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, RowRules.permanent_destroy(socket, row_target(socket), id)}
 
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
@@ -276,32 +297,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     {:noreply, new_socket}
   end
 
-  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id) do
-    user = socket.assigns.current_user
-
-    found =
-      case user.site_id do
-        nil -> Ash.get(HubCall, id, action: :master_get, actor: user, load: [client: [:name]])
-        site -> Ash.get(HubCall, id, actor: user, tenant: site, load: [client: [:name]])
-      end
-
-    new_socket =
-      case found do
-        {:ok, call} -> socket |> assign(:call, call) |> Windows.open("hub-call-drawer", :drawer)
-        _gone -> Toast.push(socket, :error, gettext("This call could not be read."))
-      end
-
-    {:noreply, new_socket}
-  end
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp row_target(%{assigns: %{client: %HubClient{} = client}}), do: RowRules.target(client)
+  defp row_target(_socket), do: nil
 
   ## What the page hears
 
   @impl true
-  def handle_info({:row_action, "hub_row_rule_ask_remove", %{"id" => id}}, socket)
+  def handle_info({:row_action, "hub_row_rule_" <> _press = event, %{"id" => id}}, socket)
       when is_binary(id),
-      do: {:noreply, RowRules.ask_remove(socket, id)}
+      do: {:noreply, RowRules.act(socket, row_target(socket), event, id)}
 
   def handle_info({:form_saved, :create, %ScopeForm{}}, socket) do
     new_socket =
@@ -356,6 +365,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &reload/1)}
+
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &tools_changed/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -462,6 +474,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         user={@current_user}
         site_id={@client && @client.site_id}
         target={@rule_target}
+        rule={@rule_edit}
       />
 
       <.scope_window :if={@scoping?} round={@form_round} user={@current_user} client={@client} />
@@ -509,41 +522,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         </:actions>
       </UIAdapter.drawer>
 
-      <Windows.drawer
-        id="hub-call-drawer"
-        title={gettext("A call through the hub")}
-        icon="data"
-        ui={UIAdapter}
-      >
-        <div :if={@call} class="flex flex-col gap-4" data-testid="hub-drawer-call">
-          <Components.drawer_rows
-            rows={[
-              {gettext("Tool"), @call.tool},
-              {gettext("How it ended"), Cells.outcome_text(@call)},
-              {gettext("Took"), Cells.ms_text(@call)},
-              {gettext("At"), Calendar.strftime(@call.inserted_at, "%-d %b %Y, %H:%M:%S UTC")}
-            ]}
-            mono={[gettext("Tool")]}
-          />
-          <Components.drawer_section
-            :if={HubCall.refusal(@call)}
-            title={gettext("What the hub answered")}
-            testid="hub-call-refusal"
-          >
-            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-              {HubCall.refusal(@call)}
-            </p>
-          </Components.drawer_section>
-        </div>
-        <:actions>
-          <Components.action_button
-            variant={:primary}
-            phx-click={Windows.ask_close("hub-call-drawer")}
-          >
-            {gettext("Close")}
-          </Components.action_button>
-        </:actions>
-      </Windows.drawer>
+      <Calls.drawer call={@call} />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
@@ -579,7 +558,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         client_id: client.id,
         group: client.group,
         read_only: client.read_only,
-        calls_a_minute: client.calls_a_minute
+        calls_a_minute: client.calls_a_minute,
+        list_mode: client.list_mode
       })
 
     ~H"""

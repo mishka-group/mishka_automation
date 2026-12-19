@@ -4,11 +4,13 @@
 
 defmodule MishkaAutomationWeb.HubRowRulesTest do
   @moduledoc """
-  The rules an MCP and a key keep on their own row (#193, stage 4): a key with
-  `%{tool: "*", cap: :read_only}` lists only reads and a change called by name is not found, one
-  log row, nothing ran; a Never on one key leaves the next request of another key running the
-  tool; an MCP's Never holds for every key of it; a rule that does not build is refused; a change
-  is told live and on telemetry; and a request reads the rules with no query more.
+  The rules an MCP and a key keep (#193): rows of `MishkaAutomation.HubRule` with the row's id,
+  read from memory. A key with `%{tool: "*", cap: :read_only}` lists only reads and a change
+  called by name is not found, one log row, nothing ran; a Never on one key leaves the next
+  request of another key running the tool; an MCP's Never holds for every key of it; a rule that
+  does not build is refused; a change is told live and on telemetry, with a line of the activity
+  log; a site admin reaches no other site's row and no revoked key; a row removed for good takes
+  its rules; and a request reads the rules with no query more.
   """
   # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
   use MishkaAutomation.ConnCase, async: false
@@ -17,7 +19,8 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
   import MishkaAutomation.Test.Hub
 
   alias MishkaAutomation.Hub.Rules
-  alias MishkaAutomation.{HubCall, HubClient, HubMcp}
+  alias MishkaAutomation.Hub.Rules.{Kept, Row}
+  alias MishkaAutomation.{HubCall, HubMcp, HubRule}
   alias MishkaAutomation.Resources.Changes.HubRuleChanged
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
@@ -28,7 +31,12 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
   @keys "admin:dashboard:automation:hub:keys"
   @manage "admin:dashboard:automation:hub:manage"
   @area "admin:dashboard:automation:project"
-  @picked ["hub_test:project:read", "hub_test:project:create"]
+  @read "hub_test:project:read"
+  @create "hub_test:project:create"
+  @picked [@read, @create]
+  # An MCP's rule added, once its rules are in memory: the row read as the person, the line's
+  # checks and the rows written (measured before the line named its MCP; naming it adds none).
+  @mcp_rule_queries 7
   @door ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
 
   setup :serve_localhost!
@@ -113,59 +121,33 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
   end
 
   test "an MCP's Never holds for every key of it", ctx do
-    {:ok, _mcp} =
-      ctx.mcp
-      |> Ash.Changeset.for_update(
-        :edit,
-        %{rules: [%{tool: "hub_test:project:create", cap: :never}]},
-        actor: ctx.admin,
-        tenant: ctx.site.id
-      )
-      |> Ash.update()
+    {:ok, _rules} =
+      Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "hub_test:project:create", cap: :never}])
 
     assert listed(token(key!(ctx))) == ["hub_test__project__read"]
   end
 
   test "a rule that does not build is refused, and a kept rule gets an id", ctx do
     assert {:error, %Ash.Error.Invalid{}} =
-             ctx.mcp
-             |> Ash.Changeset.for_update(:edit, %{rules: [%{tool: "Shop Orders", cap: :never}]},
-               actor: ctx.admin,
-               tenant: ctx.site.id
-             )
-             |> Ash.update()
+             Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "Shop Orders", cap: :never}])
 
     assert {:error, %Ash.Error.Invalid{}} =
-             ctx.mcp
-             |> Ash.Changeset.for_update(:edit, %{rules: [%{tool: "*", cap: :alone}]},
-               actor: ctx.admin,
-               tenant: ctx.site.id
-             )
-             |> Ash.update()
+             Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :alone}])
+
+    assert Kept.of_row({:mcp, ctx.mcp.id}) == []
 
     key = key!(ctx, [%{tool: "*", cap: :ask}])
-
-    assert [%{"id" => id, "tool" => "*", "cap" => "ask"}] =
-             Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false).rules
-
+    assert [%{id: id, tool: "*", cap: :ask, source: :key}] = Kept.of_row({:key, key.id})
     assert {:ok, _uuid} = Ecto.UUID.cast(id)
   end
 
-  test "a key's rules change with why, told live and on telemetry", ctx do
+  test "a key's rules change, told live, on telemetry and in the activity log", ctx do
     key = key!(ctx)
     :ok = Rules.follow(ctx.site.id)
     ref = watch_telemetry([HubRuleChanged.changed_event()])
     site_id = ctx.site.id
 
-    {:ok, _key} =
-      key
-      |> Ash.Changeset.for_update(
-        :change_scope,
-        %{rules: [%{tool: "*", cap: :read_only}], why: "Reports only"},
-        actor: ctx.admin,
-        tenant: site_id
-      )
-      |> Ash.update()
+    {:ok, [_rule]} = Row.add(ctx.admin, {:key, key.id}, [%{tool: "*", cap: :read_only}])
 
     assert_receive {:hub_rules, ^site_id, :key}
 
@@ -174,46 +156,141 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
 
     assert listed(token(key)) == ["hub_test__project__read"]
 
-    {:ok, _mcp} =
-      ctx.mcp
-      |> Ash.Changeset.for_update(:edit, %{rules: [%{tool: "*", cap: :ask}]},
-        actor: ctx.admin,
-        tenant: site_id
-      )
-      |> Ash.update()
+    assert [%{kind: :rule_added, tool: "*"}] =
+             Ash.read!(MishkaAutomation.ToolChange, tenant: site_id, authorize?: false)
 
+    {:ok, _rules} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :ask}])
     assert_receive {:hub_rules, ^site_id, :mcp}
   end
 
-  test "a request reads the row's rules with no query more", ctx do
+  test "an MCP's and a key's rule lines name where the rule is, kept with no query more", ctx do
+    key = key!(ctx)
+    {:ok, [_rule]} = Row.add(ctx.admin, {:key, key.id}, [%{tool: "*", cap: :read_only}])
+
+    {:ok, [_warm]} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: @read, cap: :ask}])
+
+    {{:ok, [rule]}, mcp_queries} =
+      queries(fn -> Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: @create, cap: :never}]) end)
+
+    {:ok, _site} = Rules.add(ctx.admin, ctx.site.id, %{tool: @read, cap: :never})
+
+    :ok = Row.remove(ctx.admin, {:mcp, ctx.mcp.id}, rule.id, "Agents may create again")
+
+    lines = Ash.read!(MishkaAutomation.ToolChange, tenant: ctx.site.id, authorize?: false)
+
+    line = fn kind, tool, to ->
+      Enum.find(lines, &(&1.kind == kind and &1.tool == tool and &1.to == to))
+    end
+
+    assert %{mcp_id: mcp_id, client_id: nil} = Enum.find(lines, &(&1.kind == :rule_removed))
+    assert mcp_id == ctx.mcp.id
+    assert %{client_id: client_id, mcp_id: nil} = line.(:rule_added, "*", "read_only")
+    assert client_id == key.id
+    assert %{mcp_id: nil, client_id: nil} = line.(:rule_added, @read, "never")
+    assert length(mcp_queries) == @mcp_rule_queries
+
+    entries =
+      %{site_id: ctx.site.id, limit: 20, resource: to_string(MishkaAutomation.ToolChange)}
+      |> MishkaCmsCore.Activity.Query.page()
+      |> Enum.filter(&String.starts_with?(&1.id, "automation-tool-"))
+
+    removed = Enum.find(entries, &(&1.action == :tool_rule_removed))
+    assert unmarked(removed.message) =~ "On the MCP #{ctx.mcp.name}."
+
+    assert removed.link ==
+             MishkaAutomationWeb.Routes.hub_mcp_path(ctx.mcp.key, tab: "rules", site: ctx.site.id)
+
+    on_key = Enum.find(entries, &(&1.action == :tool_rule_added and &1.source_id == "*"))
+    assert unmarked(on_key.message) =~ "On the key #{key.name}."
+    assert on_key.link == MishkaAutomationWeb.Routes.hub_client_path(key.id, "rules")
+
+    on_site =
+      Enum.find(
+        entries,
+        &(&1.action == :tool_rule_added and &1.source_id == @read and &1.message =~ "Never")
+      )
+
+    refute unmarked(on_site.message) =~ "On the"
+    assert on_site.link == MishkaAutomationWeb.Routes.hub_path()
+  end
+
+  test "a site admin reaches no other site's row, and a revoked key's rules stay as they are",
+       ctx do
+    other = MishkaCmsCore.Test.Factory.create_site!()
+    :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+    stranger = create_user_with_permissions!([@manage, @keys, @area], site_id: other.id)
+
+    assert {:error, _not_found} =
+             Row.add(stranger, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :never}])
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             MishkaAutomation.ToolChange
+             |> Ash.Changeset.for_create(
+               :rule,
+               %{kind: :rule_added, rule: %{tool: "*", cap: :never}, mcp_id: ctx.mcp.id},
+               actor: stranger,
+               tenant: other.id
+             )
+             |> Ash.create()
+
+    assert Kept.of_row({:mcp, ctx.mcp.id}) == []
+
+    key = key!(ctx)
+
+    key
+    |> Ash.Changeset.for_update(:revoke, %{why: "Done"}, actor: ctx.admin, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Row.add(ctx.admin, {:key, key.id}, [%{tool: "*", cap: :never}])
+  end
+
+  test "an MCP removed for good takes its rules with it", ctx do
+    {:ok, [rule]} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :ask}])
+
+    ctx.mcp
+    |> Ash.Changeset.for_destroy(:remove, %{why: "Closed"}, actor: ctx.admin, tenant: ctx.site.id)
+    |> Ash.destroy!()
+
+    assert [%{id: _id}] = Kept.of_row({:mcp, ctx.mcp.id})
+
+    HubMcp
+    |> Ash.get!(ctx.mcp.id, action: :archived, tenant: ctx.site.id, authorize?: false)
+    |> Ash.Changeset.for_destroy(:permanent_destroy, %{}, actor: ctx.admin, tenant: ctx.site.id)
+    |> Ash.destroy!()
+
+    assert {:error, _gone} = Ash.get(HubRule, rule.id, authorize?: false, tenant: ctx.site.id)
+  end
+
+  test "a request reads the row's rules from memory, with no query more", ctx do
     plain = key!(ctx)
     ruled = key!(ctx, [%{tool: "hub_test:project:create", cap: :never}, %{tool: "*", cap: :ask}])
-    _warm = Rules.of(ctx.site.id)
+    {:ok, _rules} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :ask}])
+    _warm = {Rules.of(ctx.site.id), listed(token(plain)), listed(token(ruled))}
+
+    read = %{
+      "name" => "call_tool",
+      "arguments" => %{"input" => %{"name" => "hub_test:project:read"}}
+    }
 
     {_answer, before} = queries(fn -> listed(token(plain)) end)
     {_answer, now} = queries(fn -> listed(token(ruled)) end)
+    {_answer, called_before} = queries(fn -> hub(token(plain), "tools/call", read) end)
+    {_answer, called_now} = queries(fn -> hub(token(ruled), "tools/call", read) end)
+
     assert length(now) == length(before)
+    assert length(called_now) == length(called_before)
+    refute "mishka_automation_hub_rules" in (now ++ called_now)
   end
 
   test "a master on one site sets an MCP's rules as the site's admin does", ctx do
     master = create_user_with_permissions!(["admin:dashboard:*"])
 
-    # A master's edit names no tenant: the row is read as the master's form reads it.
-    row = %{ctx.mcp | __metadata__: Map.delete(ctx.mcp.__metadata__, :tenant)}
+    {:ok, [%{cap: :read_only}]} =
+      Row.add(master, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :read_only}])
 
-    {:ok, mcp} =
-      row
-      |> Ash.Changeset.for_update(:master_edit, %{rules: [%{tool: "*", cap: :read_only}]},
-        actor: master
-      )
-      |> Ash.update()
-
-    assert [%{"cap" => "read_only"}] = mcp.rules
-
-    assert [%{cap: :read_only, source: :mcp}] =
-             Rules.from_kept(
-               Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).rules,
-               :mcp
-             )
+    assert [%{cap: :read_only, source: :mcp}] = Kept.of_row({:mcp, ctx.mcp.id})
+    assert [%{site_id: site_id}] = Ash.read!(HubRule, tenant: ctx.site.id, authorize?: false)
+    assert site_id == ctx.site.id
   end
 end

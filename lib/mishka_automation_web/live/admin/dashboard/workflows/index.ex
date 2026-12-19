@@ -36,7 +36,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   Starts from change the table, which tells the page the new values for its address; Project and
   Owner are comboboxes that search the projects and people the reader sees and hand a pick to the
   page the same way. The
-  projects with their counts, for the first step, are read once, after the page connects. The count of sites a master on All sites
+  projects with their counts, for the first step and the "Create your first workflow" banner, are
+  read after the page connects, and again once for a burst of workflow or project changes the
+  table hears (its realtime hands them to the page too, `halt: false`). The count of sites a master on All sites
   reads in the line under the title is every active site's, from the site cache
   (`MishkaCmsCore.Runtime.States.SiteState`), so it is right before the page connects and counts a
   site that has no project yet.
@@ -65,7 +67,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -105,7 +107,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&Topics.templates/1, &templates_seen/1)
+      |> MishkaAutomationWeb.Live.tables(&Topics.templates/1, &templates_seen/1, halt: false)
       |> MishkaAutomationWeb.Live.newer([@table])
       |> load_choices()
 
@@ -316,6 +318,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       )
       when resource in [SavedTemplate, TemplateFeature],
       do: {:noreply, templates_seen(socket)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: resource}},
+        socket
+      )
+      when resource in [Workflow, Project],
+      do: {:noreply, LivePage.soon(socket, &load_choices/1)}
 
   def handle_info({:put_flash, kind, message}, socket) do
     tone = if kind == :error, do: :error, else: :info

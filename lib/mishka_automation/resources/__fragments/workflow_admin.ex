@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   every load and every burst of changes; the Board's columns and their "<n> more" are the state
   counts.
 
-  Its rows follow the workflow's own broadcasts and its runs' (`realtime also MishkaAutomation.Run`).
+  Its rows follow the workflow's own broadcasts, its runs' (`realtime also MishkaAutomation.Run`)
+  and a rename of their project (`also MishkaAutomation.Project`, `renamed_project_rows/1`).
   Every row action and bulk action is an event of the page, which asks first where #28 asks
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index`).
 
@@ -389,6 +390,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         also MishkaAutomation.Run do
           prefix "automation:run"
           rows fn notification -> notification.data.workflow_id end
+        end
+
+        also MishkaAutomation.Project do
+          events ["changed"]
+          rows &MishkaAutomation.Resources.Fragments.WorkflowAdmin.renamed_project_rows/1
         end
       end
 
@@ -950,4 +956,28 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       end
     end
   end
+
+  @doc """
+  The workflows of a project that was renamed, whose rows draw its name: one read of their ids,
+  for the table's `also MishkaAutomation.Project`. Nil for any other change of a project, so a
+  project made, deleted or changed in another way reads nothing.
+  """
+  @spec renamed_project_rows(Ash.Notifier.Notification.t()) :: [String.t()] | nil
+  def renamed_project_rows(%{
+        action: %{type: :update},
+        data: %{id: id, site_id: site_id, name: name},
+        changeset: %{data: %{name: before}}
+      })
+      when name != before do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(project_id == ^id)
+    |> Ash.Query.select([:id])
+    |> Ash.read(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, workflows} -> Enum.map(workflows, & &1.id)
+      {:error, _error} -> nil
+    end
+  end
+
+  def renamed_project_rows(_notification), do: nil
 end

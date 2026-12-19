@@ -7,7 +7,9 @@ defmodule MishkaAutomation.HubClient do
   One thing that may connect to the MCP hub (#172): an access key (`kind: :key`) or an agent's
   OAuth sign-in (`:agent`, #175). Every client is **one user on one site**: `user_id` is whom it
   acts as, `site_id` the only site it may reach, `group` the only tool group
-  (`MishkaAutomation.Hub.Group`) it may use, at `calls_a_minute` at most.
+  (`MishkaAutomation.Hub.Group`) it may use, at `calls_a_minute` at most. `list_mode` is
+  how its tools are sent (ADR 0035 point 6): nil, the default, as its MCP says; `:search` or
+  `:full` always, whatever its MCP says (`MishkaAutomation.Hub.Group.listed_as/2`).
 
   ## An access key
 
@@ -41,9 +43,10 @@ defmodule MishkaAutomation.HubClient do
       (anything under `admin:dashboard`) makes or rescopes it; it stays capped by its person's own
       permissions, on every call. Read only is the default
       (`MishkaAutomation.Resources.Validations.HubWrites`).
-    * `rules`: its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, set
-      when it is made or by `:change_scope` with why (`MishkaAutomation.Resources.Changes.HubRowRules`);
-      `read_only` is read as one more.
+    * its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, are rows of
+      `MishkaAutomation.HubRule` with its id (`MishkaAutomation.Hub.Rules.Row`), each added or
+      taken away with why, read from memory when it signs in
+      (`MishkaAutomation.Hub.Rules.Kept.of_row/1`); `read_only` is read as one more.
     * A master works on any site: `:master_issue` names it; the other actions take the record's site
       as the tenant (`MishkaCmsCore.Runtime.Resources.Validations.TenantContext` lets a master
       give any).
@@ -78,7 +81,7 @@ defmodule MishkaAutomation.HubClient do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban],
+    extensions: [AshOban, GuardedStruct.AshResource],
     # The MCP hub page: its Clients table, key form and reads (#181).
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
@@ -100,7 +103,8 @@ defmodule MishkaAutomation.HubClient do
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
   @system [:by_digest, :by_sign_in, :sign_in, :touch, :note_app, :engine_read, :remind]
-  @fields [:name, :group, :calls_a_minute, :rules]
+  @fields [:name, :group, :calls_a_minute, :list_mode]
+  @list_modes [:search, :full]
 
   postgres do
     table "mishka_automation_hub_clients"
@@ -154,6 +158,19 @@ defmodule MishkaAutomation.HubClient do
         scheduler_module_name(MishkaAutomation.HubClient.Schedulers.RemindEnd)
       end
     end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=80)"
+
+    field :revoked_why, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
+
+    field :scope_why, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
   end
 
   actions do
@@ -258,9 +275,9 @@ defmodule MishkaAutomation.HubClient do
     end
 
     update :change_scope do
-      description "Changes a client's group, read only and calls a minute, with a reason."
+      description "Changes a client's group, read only, calls a minute and how its tools are sent, with a reason."
       require_atomic? false
-      accept [:group, :read_only, :calls_a_minute, :rules]
+      accept [:group, :read_only, :calls_a_minute, :list_mode]
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
@@ -337,11 +354,6 @@ defmodule MishkaAutomation.HubClient do
     publish :change_scope, [:site_id]
   end
 
-  changes do
-    change {MishkaAutomation.Resources.Changes.HubRowRules, source: :key},
-      on: [:create, :update]
-  end
-
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -378,15 +390,6 @@ defmodule MishkaAutomation.HubClient do
       default true
     end
 
-    attribute :rules, {:array, :map} do
-      allow_nil? false
-      public? true
-      default []
-      constraints max_length: 50
-
-      description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do with this key or sign-in; `read_only` is read as one more."
-    end
-
     attribute :app, :string do
       public? true
       constraints max_length: 80
@@ -399,6 +402,13 @@ defmodule MishkaAutomation.HubClient do
       public? true
       default 60
       constraints min: 1, max: 600
+    end
+
+    attribute :list_mode, :atom do
+      public? true
+      constraints one_of: @list_modes
+
+      description "How its tools are sent: nil as its MCP says, `search` (always found by search) or `full` (always the full list)."
     end
 
     attribute :key_hash, :string do
@@ -470,6 +480,10 @@ defmodule MishkaAutomation.HubClient do
       description "One live key of a name on a site; a revoked key and an agent's sign-in keep theirs."
     end
   end
+
+  @doc "How a key may choose to send its tools, beside nil (as its MCP says): `search` or `full`."
+  @spec list_modes() :: [atom()]
+  def list_modes, do: @list_modes
 
   @doc "When an agent's sign-in made now ends: in 90 days."
   @spec agent_ends_at() :: DateTime.t()

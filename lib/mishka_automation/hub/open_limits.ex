@@ -19,8 +19,16 @@ defmodule MishkaAutomation.Hub.OpenLimits do
   | every open MCP of the node | `hub:open:all` | `node`, #{3000} | a master, All sites |
 
   `address_room/1` is the door's first step for any request to `/mcp/<path>` that carries no
-  `Authorization`, before anything is read: the second counter alone, so an address that asks
-  for MCPs that do not exist is slowed as one that calls them. Signed-in callers have their own
+  `Authorization`, before anything is read, and the first step of any request to an open MCP:
+  the second counter alone, so an address that asks for MCPs that do not exist, or for an MCP of
+  a closed site, is slowed as one that calls them.
+
+  A refused call counts two (`refused/2`): a `tools/call` the door did not run (a tool that is
+  not there, arguments it refused) is one more hit on both address counters, so an address that
+  probes for tools runs out of its minute twice as fast as one that calls them. These counters
+  stay on `RateLimitState` rather than `ash_rate_limiter`, which limits one action per actor:
+  they run at the door, before any Ash action, and count by address, MCP, site and node.
+  `docs/agents/ash.md` says so. Signed-in callers have their own
   counters (`MishkaAutomation.Hub.Call.room/2`) and are never slowed by strangers.
 
   The address is `conn.remote_ip` as the host's `RemoteIp` plug read it (`x-forwarded-for` past
@@ -141,6 +149,22 @@ defmodule MishkaAutomation.Hub.OpenLimits do
         {:deny, ms} -> {:halt, slowed(site_id, group.key, counter, address, ms)}
       end
     end)
+  end
+
+  @doc """
+  One more hit for a call of `conn` to the open MCP `group` the door refused (see the moduledoc):
+  on the address's counter of the MCP and on the node's, never on the MCP's, the site's or the
+  node's own, so one prober never uses up the room of everyone else. Answers `:ok`; the next
+  request is the one slowed.
+  """
+  @spec refused(Plug.Conn.t(), Group.t()) :: :ok
+  def refused(%Plug.Conn{} = conn, %Group{mcp_id: mcp_id}) do
+    address = Auth.address(conn)
+
+    for key <- ["hub:open:a:#{mcp_id}:#{address}", "hub:open:ip:" <> address],
+        do: RateLimitState.inc(key, @window)
+
+    :ok
   end
 
   @doc """

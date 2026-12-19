@@ -955,6 +955,39 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     end
   end
 
+  test "the map follows a project renamed, a person added, a connection made and a step type off",
+       ctx do
+    workflow!(ctx, "Restock shelves")
+    view = open(ctx.admin)
+    ref = watch_telemetry([Index.read_event()])
+    people = text(view, "[data-testid=control-node][data-id=people]")
+
+    MishkaAutomation.update_project!(ctx.project, %{name: "Warehouse"}, opts(ctx))
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
+    assert render(view) =~ "Warehouse"
+
+    member = create_user_with_permissions!([], site_id: ctx.site.id)
+
+    ctx
+    |> opts()
+    |> Keyword.merge(project_id: ctx.project.id, user_id: member.id)
+    |> MishkaAutomation.Dev.Generator.project_member()
+    |> MishkaAutomation.Dev.Generator.generate()
+
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
+    refute text(view, "[data-testid=control-node][data-id=people]") == people
+
+    ctx
+    |> opts()
+    |> MishkaAutomation.Dev.Generator.connection()
+    |> MishkaAutomation.Dev.Generator.generate()
+
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
+
+    MishkaAutomation.turn_step_type_off!("test.work", "Not here", opts(ctx))
+    assert_receive {[:mishka_cms, :automation_control, :read], ^ref, _measures, _meta}
+  end
+
   test "a burst of changes reads the map at most once every refresh, the waiting ones with it",
        ctx do
     previous = Application.get_env(:mishka_automation, :control_refresh_every)

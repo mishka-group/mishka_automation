@@ -92,15 +92,84 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     Map.merge(Design.tone(tone), %{label: class.label, pulse: nil})
   end
 
-  @doc "The answer's pill: approved green, asked for changes purple, rejected red, answered green."
+  @doc """
+  The look of an answer, one set for the whole page: approved and answered green with a check,
+  asked for changes indigo with a speech bubble (the note that goes back), rejected rose with a
+  cross, anything else (a card nobody answered) grey with a clock. Each entry carries the `:tone`
+  name, the `:icon`, the `:label` and the tone's classes, so a pill, a square or a box in the same
+  state looks alike.
+  """
   @spec answer_entry(atom() | nil) :: map()
-  def answer_entry(:approved), do: entry(:ok, gettext("Approved"))
-  def answer_entry(:changes), do: entry(:info, gettext("Asked for changes"))
-  def answer_entry(:rejected), do: entry(:bad, gettext("Rejected"))
-  def answer_entry(:answered), do: entry(:ok, gettext("Answered"))
-  def answer_entry(_none), do: entry(:mute, gettext("Ended"))
+  def answer_entry(:approved), do: entry(:ok, "check", gettext("Approved"))
+  def answer_entry(:changes), do: entry(:info, "chat", gettext("Asked for changes"))
+  def answer_entry(:rejected), do: entry(:bad, "x", gettext("Rejected"))
+  def answer_entry(:answered), do: entry(:ok, "check", gettext("Answered"))
+  def answer_entry(_none), do: expired_entry()
 
-  defp entry(tone, label), do: Map.merge(Design.tone(tone), %{label: label, pulse: nil})
+  @doc "The look of a card nobody answered in time."
+  @spec expired_entry() :: map()
+  def expired_entry, do: entry(:mute, "clock", gettext("Expired"))
+
+  @doc "The look of a card that still waits for a person."
+  @spec waiting_entry() :: map()
+  def waiting_entry, do: entry(:warn, "user", gettext("Waiting"))
+
+  @doc "The look of a card in its state: waiting, expired, or the answer it got."
+  @spec state_entry(map()) :: map()
+  def state_entry(%{state: :open}), do: waiting_entry()
+  def state_entry(%{state: :expired}), do: expired_entry()
+  def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
+
+  @doc """
+  The look of the pane with no card chosen: grey with an inbox on every tab and filter
+  (`:empty`, the deck just answered to its last card, is green with a check: "That was the last
+  card").
+  """
+  @spec none_entry(atom() | map() | nil) :: map()
+  def none_entry(:empty), do: entry(:ok, "checkc", gettext("Nothing waiting"))
+  def none_entry(_arrived), do: entry(:mute, "inbox", gettext("No card here"))
+
+  defp entry(tone, icon, label),
+    do: Map.merge(Design.tone(tone), %{tone: tone, icon: icon, label: label, pulse: nil})
+
+  @doc """
+  An icon in a square of its state's tone, the same shape on every card and answer: centred in
+  its square at all three sizes. An entry with a `:soft` tint (`settled_tone/1`) uses it, so the
+  square shows on a pane of the tone's own background. `lively` pops the icon in once, scaled up
+  from where it stands (`mk-pop`), never sliding.
+  """
+  attr(:entry, :map, required: true)
+  attr(:size, :atom, default: :md, values: [:sm, :md, :lg])
+  attr(:lively, :boolean, default: false)
+  attr(:testid, :string, default: "state-square")
+
+  def state_square(assigns) do
+    assigns = assign(assigns, :look, square_look(assigns.size))
+
+    ~H"""
+    <span
+      class={[
+        "grid flex-none place-items-center",
+        @look.box,
+        Map.get(@entry, :soft, @entry.bg),
+        @entry.fg
+      ]}
+      data-testid={@testid}
+      data-tone={@entry.tone}
+    >
+      <Components.glyph
+        name={@entry.icon}
+        size={@look.icon}
+        stroke={@look.stroke}
+        class={@lively && "mk-pop"}
+      />
+    </span>
+    """
+  end
+
+  defp square_look(:sm), do: %{box: "size-6 rounded-lg", icon: 14, stroke: "2.2"}
+  defp square_look(:md), do: %{box: "size-10 rounded-xl", icon: 18, stroke: "1.9"}
+  defp square_look(:lg), do: %{box: "size-12 rounded-2xl", icon: 24, stroke: "2.2"}
 
   @doc "The from line of a card: its workflow, its step and its project."
   @spec from(map()) :: String.t()
@@ -197,15 +266,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @doc """
   One card of the deck: its kind pill and the time left, its title and its from line ("Given to
   {name}" first when it was given). An answered card shows its answer in the pill, how long it
-  waited and who answered; an ended one "Ended" and "nobody answered". The chosen one has the
+  waited and who answered; an expired one "Expired" and "nobody answered". The chosen one has the
   purple edge from 900px up (below it no card is open beside the list); one that just arrived is
   washed once. A master sees its site's name (`site`).
 
   Below 900px, where the list has the screen to itself, pressing a card follows `patch` (the
   page's address with the card in it, `phone_open/1`), so every card opens on its own view.
 
-  A card just answered (`settled`) stays in the list for a moment in the answer's colour, with a
-  check and the answer's word (green for Approved, rose for Rejected, as the tags are). When
+  A card just answered (`settled`) stays in the list for a moment in the answer's colour, with the
+  answer's icon in its square and its word (green check for Approved, rose cross for Rejected, as
+  the tags are). When
   `leaving` is set it fades and folds away in its place over `fold_ms/0`: a hidden mark inside the
   row runs `JS.hide` on the row as it appears (`phx-mounted`), so the cards under it follow
   smoothly and nothing jumps. The motion is off under `prefers-reduced-motion`.
@@ -255,10 +325,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         ]}
       >
         <span :if={@settled} class="flex items-center gap-2" data-testid="card-settled">
-          <span class={["mk-tick inline-flex flex-none", @tone.fg]}>
-            <Components.glyph name="check" size={15} stroke="2.4" />
-          </span>
-          <span class="text-[12.5px] font-extrabold">{answer_entry(@settled).label}</span>
+          <.state_square entry={@tone} size={:sm} lively testid="card-settled-icon" />
+          <span class={["text-[12.5px] font-extrabold", @tone.fg]}>{@tone.label}</span>
         </span>
         <span :if={!@settled} class="flex items-center justify-between gap-2">
           <.tag entry={card_tag(@card)} testid="card-kind" />
@@ -348,24 +416,27 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     )
   end
 
+  @edges %{
+    ok: {"border-l-[#1f9d6b]", "bg-[#d6eee1]"},
+    bad: {"border-l-[#c8546d]", "bg-[#f7dce2]"},
+    info: {"border-l-[#6d69e6]", "bg-[#e4e2f7]"},
+    mute: {"border-l-[#a8a5a0]", "bg-[#e4e2dc]"}
+  }
+
   @doc """
-  The colours of an answer shown on its own, in the design's tones: green for an approval or an
-  answer, rose for a rejection, indigo for a request for changes. `edge` is the left bar of a card.
+  The colours of an answer shown on its own, from the same entry as its pill: green for an approval
+  or an answer, rose for a rejection, indigo for a request for changes. `edge` is the left bar of
+  a card and `soft` the stronger tint of the square on a pane of the tone's own background.
   """
   @spec settled_tone(atom() | nil) :: map()
-  def settled_tone(:rejected),
-    do:
-      Design.tone(:bad) |> Map.put(:edge, "border-l-[#c8546d]") |> Map.put(:soft, "bg-[#f7dce2]")
-
-  def settled_tone(:changes),
-    do:
-      Design.tone(:info) |> Map.put(:edge, "border-l-[#6d69e6]") |> Map.put(:soft, "bg-[#e4e2f7]")
-
-  def settled_tone(_approved),
-    do: Design.tone(:ok) |> Map.put(:edge, "border-l-[#1f9d6b]") |> Map.put(:soft, "bg-[#d6eee1]")
+  def settled_tone(kind) do
+    entry = answer_entry(kind)
+    {edge, soft} = Map.fetch!(@edges, entry.tone)
+    Map.merge(entry, %{edge: edge, soft: soft})
+  end
 
   defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
-  defp card_tag(%{state: :expired}), do: entry(:mute, gettext("Ended"))
+  defp card_tag(%{state: :expired}), do: expired_entry()
   defp card_tag(card), do: class_entry(card.card_class)
 
   defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),
@@ -417,25 +488,21 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   attr(:me, :string, required: true)
 
   def result_box(assigns) do
-    assigns = assign(assigns, :rejected, assigns.card.answer_kind == :rejected)
+    assigns = assign(assigns, :look, settled_tone(assigns.card.answer_kind))
 
     ~H"""
     <div
-      class={[
-        "mt-5 rounded-[13px] border px-3.5 py-3 [animation:mk-in_.25s]",
-        @rejected && "border-[#f0d5dc] bg-[#fdf4f6]",
-        !@rejected && "border-[#cfe9dc] bg-[#f3f8f4]"
-      ]}
+      class={["mt-5 rounded-[13px] border px-3.5 py-3 [animation:mk-in_.25s]", @look.bg, @look.border]}
       data-testid="result-box"
+      data-tone={@look.tone}
     >
-      <div class={[
-        "text-[13px] font-extrabold",
-        @rejected && "text-[#a23a52]",
-        !@rejected && "text-[#177a53]"
-      ]}>
-        {done_title(@card, @me)}
+      <div class="flex items-center gap-2.5">
+        <.state_square entry={@look} size={:sm} testid="result-icon" />
+        <div class={["text-[13px] font-extrabold", @look.fg]}>
+          {done_title(@card, @me)}
+        </div>
       </div>
-      <div class="mt-[3px] text-[12.5px] font-medium text-[#3a382f]">
+      <div class="mt-1.5 text-[12.5px] font-medium text-[#3a382f]">
         <span :if={note(@card)}>{gettext("Your words: \"{$note}\".", note: note(@card))}</span>
         {done_text(@card)}
       </div>

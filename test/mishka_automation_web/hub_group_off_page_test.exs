@@ -129,15 +129,21 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       refute Settings.group_off?("dev", nil)
     end
 
-    test "a master on All sites sees Pick a site, no invented numbers, and turns it off for every site",
+    test "a master on All sites sees every site's people and calls, and turns it off for every site",
          ctx do
       hub_key!(ctx, name: "dev-key", group: "dev")
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
       {:ok, view, _html} = open_hub(ctx.master_conn)
 
-      assert has_element?(view, card("dev") <> " [data-testid=hub-group-pick-site]")
-      refute has_element?(view, "[data-testid=hub-group-numbers]")
-      assert has_element?(view, "[data-testid=hub-group-tokens]", "-token window (estimated)")
+      render_async(view)
+      refute has_element?(view, "[data-testid=hub-group-pick-site]")
+
+      assert has_element?(
+               view,
+               card("dev") <> " [data-testid=hub-group-numbers][data-people='1']"
+             )
+
+      assert has_element?(view, "[data-testid=hub-group-mode][data-mode]")
 
       view |> element(card("dev") <> " [data-testid=hub-group-turn-off]") |> render_click()
       assert render(view) =~ "every site that does not set its own"
@@ -166,6 +172,13 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       |> LazyHTML.text()
       |> then(&Regex.run(~r{/mcp/[a-z0-9_-]+}, &1))
       |> hd()
+    end
+
+    test "its page opens by its address as well as by its key", ctx do
+      for at <- ["shop_desk", "shop-desk"] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, at)
+        assert has_element?(view, "h1", "Shop desk")
+      end
     end
 
     test "its Turn off names the card's address, on one site and on All sites", ctx do

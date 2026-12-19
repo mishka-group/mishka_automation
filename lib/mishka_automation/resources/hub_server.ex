@@ -63,7 +63,13 @@ defmodule MishkaAutomation.HubServer do
     # The MCP hub page's server form and table, and the reads One server opens one with (#66).
     fragments: [MishkaAutomation.Resources.Fragments.HubServerAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{HubServerHealth, HubServerKey, HubServerRemove}
+  alias MishkaAutomation.Resources.Changes.{
+    HubServerAddress,
+    HubServerHealth,
+    HubServerKey,
+    HubServerRemove
+  }
+
   alias MishkaAutomation.Resources.Validations.{HubGroup, HubServerSetup}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -183,6 +189,7 @@ defmodule MishkaAutomation.HubServer do
         description: "The shared key, for a server that signs in with one; sealed when saved."
 
       validate {TenantContext, require_master: false}
+      change HubServerAddress
       validate HubServerSetup
       validate HubGroup
       change relate_actor(:added_by, allow_nil?: true)
@@ -202,6 +209,7 @@ defmodule MishkaAutomation.HubServer do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change HubServerAddress
       validate HubServerSetup
       validate HubGroup
       change relate_actor(:added_by, allow_nil?: true)
@@ -221,6 +229,7 @@ defmodule MishkaAutomation.HubServer do
 
       validate {TenantContext, require_master: false}
       validate attribute_equals(:removed_at, nil), message: "A removed server cannot be changed."
+      change HubServerAddress
       validate HubServerSetup
       validate HubGroup
       change HubServerKey
@@ -240,6 +249,7 @@ defmodule MishkaAutomation.HubServer do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       validate attribute_equals(:removed_at, nil), message: "A removed server cannot be changed."
+      change HubServerAddress
       validate HubServerSetup
       validate HubGroup
       change HubServerKey

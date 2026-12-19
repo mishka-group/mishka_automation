@@ -22,7 +22,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   through the project's own actions as the person on the page, so its policies decide. The table
   follows its projects, their workflows and their people live through its own `realtime`, its
   broadcasts handed to it by `MishkaGervaz.Table.Realtime.attach/1`, so a write here or in another
-  tab reads only the rows it touched.
+  tab reads only the rows it touched. The page hears those broadcasts too (`halt: false`): a change
+  of the people of the project whose People drawer is open reads the drawer's people again.
 
   The People drawer opens at once and reads its project after (`MishkaAutomationWeb.PageRead`), a
   skeleton until then; a failed read says so with **Try again**. Rename and Delete say so in a
@@ -68,7 +69,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1)
+      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1,
+        halt: false
+      )
 
     {:ok, new_socket}
   end
@@ -222,6 +225,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   def handle_info({:put_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{resource: ProjectMember, data: %{project_id: id}}
+        },
+        %{assigns: %{opened_id: id}} = socket
+      ) do
+    send_update(People, id: panel_id("people"), members_changed: true)
+    {:noreply, socket}
+  end
 
   def handle_info(_message, socket), do: {:noreply, socket}
 

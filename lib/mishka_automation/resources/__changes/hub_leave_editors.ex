@@ -8,6 +8,11 @@ defmodule MishkaAutomation.Resources.Changes.HubLeaveEditors do
   agent off every editor it is on at once, once the revoke is kept: with mishka_cms_builder
   installed, `MishkaCmsBuilder.AgentPresence.forget_client/1`, so nobody's activity line keeps a
   row of an agent that can no longer call. Without the builder nothing happens.
+
+  A caller that revokes clients inside its own transaction (an MCP removed or opened to anyone,
+  `MishkaAutomation.Resources.Changes.HubMcpRemove` and `HubMcpOpened`) runs the revoke with
+  `by_caller/0` in its context and adds `after_commit/1` to its own changeset: the agents leave
+  once the caller's transaction is kept, never before it and never when it rolls back.
   """
 
   use Ash.Resource.Change
@@ -15,6 +20,9 @@ defmodule MishkaAutomation.Resources.Changes.HubLeaveEditors do
   @presence MishkaCmsBuilder.AgentPresence
 
   @impl true
+  def change(%{context: %{hub_leave_editors: :by_caller}} = changeset, _opts, _context),
+    do: changeset
+
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_transaction(changeset, fn
       _changeset, {:ok, client} ->
@@ -23,6 +31,36 @@ defmodule MishkaAutomation.Resources.Changes.HubLeaveEditors do
 
       _changeset, failed ->
         failed
+    end)
+  end
+
+  @doc """
+  The context of a `:revoke` run inside a caller's transaction: the revoke leaves the editors to
+  the caller's `after_commit/1`.
+  """
+  @spec by_caller() :: map()
+  def by_caller, do: %{hub_leave_editors: :by_caller}
+
+  @doc """
+  Puts the revoked clients' ids `ids` on `record`, for `after_commit/1` to read once the caller
+  is kept.
+  """
+  @spec revoked(Ash.Resource.record(), [String.t()]) :: Ash.Resource.record()
+  def revoked(record, ids), do: Ash.Resource.put_metadata(record, :revoked_clients, ids)
+
+  @doc """
+  Adds to the caller's `changeset` the step that takes the agents of the clients its result
+  names (`revoked/2`) off every editor, once its transaction is kept.
+  """
+  @spec after_commit(Ash.Changeset.t()) :: Ash.Changeset.t()
+  def after_commit(changeset) do
+    Ash.Changeset.after_transaction(changeset, fn
+      _changeset, {:ok, %{__metadata__: %{revoked_clients: ids}}} = kept ->
+        Enum.each(ids, &left/1)
+        kept
+
+      _changeset, result ->
+        result
     end)
   end
 

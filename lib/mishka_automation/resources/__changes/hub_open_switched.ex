@@ -4,12 +4,13 @@
 
 defmodule MishkaAutomation.Resources.Changes.HubOpenSwitched do
   @moduledoc """
-  The change of `MishkaAutomation.ToolChange`'s `:open_sites` and `:open_limits` (#188 stage 7,
-  ADR 0024): a master's switch of the MCPs without sign-in, for every site.
+  The change of `MishkaAutomation.ToolChange`'s `:closed_sites` and `:open_limits` (#188 stage 7,
+  ADR 0024, ADR 0032): a master's switch of the MCPs without sign-in, for every site.
 
-    * `kind: :open_sites` keeps the `site_ids` argument as the sites that may have them
-      (`MishkaAutomation.Hub.Open.sites_key/0`); a why (`reason`) is needed when a site is added,
-      since that loosens. The row keeps how many sites it took off (`from`) and put on (`to`).
+    * `kind: :closed_sites` keeps the `site_ids` argument as the sites closed to them
+      (`MishkaAutomation.Hub.Open.closed_key/0`); every other site may have them. A why
+      (`reason`) is needed when a site is taken off the list, since that loosens; closing needs
+      none. The row keeps how many sites it took off (`from`) and put on (`to`).
     * `kind: :open_limits` keeps each ceiling the `limits` argument names
       (`MishkaAutomation.Hub.OpenLimits.keys/0`, each from 1 to its most; nil or absent: back to
       what it ships with). The row keeps `from` and `to` empty: the reason and the new values are
@@ -36,13 +37,13 @@ defmodule MishkaAutomation.Resources.Changes.HubOpenSwitched do
     |> Changeset.after_transaction(&told/2)
   end
 
-  defp saved(changeset, :open_sites, actor) do
+  defp saved(changeset, :closed_sites, actor) do
     ids = changeset |> Changeset.get_argument(:site_ids) |> List.wrap() |> Enum.uniq()
-    before = Open.sites()
+    before = Open.closed_sites()
     reason = Changeset.get_attribute(changeset, :reason)
 
-    with :ok <- why(ids -- before, reason),
-         {:ok, _saved} <- Store.put(actor, nil, Open.sites_key(), ids) do
+    with :ok <- why(before -- ids, reason),
+         {:ok, _saved} <- Store.put(actor, nil, Open.closed_key(), ids) do
       Changeset.force_change_attributes(changeset, %{
         from: Integer.to_string(length(before -- ids)),
         to: Integer.to_string(length(ids -- before))
@@ -51,7 +52,7 @@ defmodule MishkaAutomation.Resources.Changes.HubOpenSwitched do
       {:error, :why} ->
         Changeset.add_error(changeset,
           field: :reason,
-          message: gettext("Say why these sites may have MCPs anyone can call.")
+          message: gettext("Say why these sites may have MCPs anyone can call again.")
         )
 
       {:error, _refused} ->
@@ -96,8 +97,8 @@ defmodule MishkaAutomation.Resources.Changes.HubOpenSwitched do
   end
 
   defp why([], _reason), do: :ok
-  defp why(_added, reason) when is_binary(reason) and reason != "", do: :ok
-  defp why(_added, _reason), do: {:error, :why}
+  defp why(_opened, reason) when is_binary(reason) and reason != "", do: :ok
+  defp why(_opened, _reason), do: {:error, :why}
 
   defp ceiling(nil, _most), do: {:ok, nil}
 

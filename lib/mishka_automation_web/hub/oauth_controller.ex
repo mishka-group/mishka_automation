@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
   it, logged once. A parameter the server does not read passes, as RFC 6749 and RFC 7591 ask.
 
   Registration is limited per address too: #{5} an hour (`MishkaCmsCore.Runtime.States.RateLimitState`,
-  under `"hub:register:<site id>:<address>"`), then `429`.
+  under `"hub:register:<site id>:<address>"`), then `429`; so is a token request, a number a minute
+  a developer sets (`MishkaAutomation.Hub.OAuth.Request.left/3`), then `429` with `retry-after`.
   """
 
   use Phoenix.Controller, formats: [:json]
@@ -56,7 +57,10 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
 
   @doc "`POST /oauth/token`: tokens for a code or a refresh token."
   def token(conn, _params) do
-    with :ok <- checked(conn, :token), do: forwarded(conn, "token")
+    with {:ok, site_id} <- site(conn),
+         :ok <- tokens_left(conn, site_id),
+         :ok <- checked(conn, :token),
+         do: forwarded(conn, "token")
   end
 
   @doc "`POST /oauth/revoke`: ends a refresh token's family."
@@ -129,6 +133,19 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
       _denied ->
         new_conn = put_status(conn, 429)
         json(new_conn, %{error: "slow_down", error_description: "too many registrations"})
+    end
+  end
+
+  defp tokens_left(conn, site_id) do
+    case Request.left(:token, site_id, Auth.address(conn)) do
+      :ok ->
+        :ok
+
+      {:slow_down, wait} ->
+        conn
+        |> put_resp_header("retry-after", Integer.to_string(div(wait + 999, 1000)))
+        |> put_status(429)
+        |> json(%{error: "slow_down", error_description: "too many token requests"})
     end
   end
 

@@ -38,6 +38,18 @@ defmodule MishkaAutomation.TopicsTest do
            ]
   end
 
+  test "a site's step runs, connections and step type switches, the live pages follow" do
+    assert Topics.step_runs("s1") == [
+             "automation:step_run:s1:created",
+             "automation:step_run:s1:updated"
+           ]
+
+    assert Topics.step_runs(nil) == ["automation:step_run:created", "automation:step_run:updated"]
+    assert "automation:connection:s1:created" in Topics.connections("s1")
+    assert Topics.step_type_switches("s1") == ["automation:step_type_switch:s1:changed"]
+    assert Topics.block_rules("s1") == ["automation:block_rule:s1:changed"]
+  end
+
   test "the topics are the resources' own publish names" do
     for {resource, prefix} <- [
           {MishkaAutomation.Run, "automation:run"},
@@ -47,7 +59,10 @@ defmodule MishkaAutomation.TopicsTest do
           {MishkaAutomation.Wait, "automation:wait"},
           {MishkaAutomation.Workflow, "automation:workflow"},
           {MishkaAutomation.LevelChange, "automation:level_change"},
-          {MishkaAutomation.SavedTemplate, "automation:template"}
+          {MishkaAutomation.SavedTemplate, "automation:template"},
+          {MishkaAutomation.Connection, "automation:connection"},
+          {MishkaAutomation.StepTypeSwitch, "automation:step_type_switch"},
+          {MishkaAutomation.BlockRule, "automation:block_rule"}
         ] do
       assert Ash.Notifier.PubSub.Info.prefix(resource) == prefix
     end

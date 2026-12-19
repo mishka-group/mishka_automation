@@ -24,6 +24,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   (`MishkaCmsCoreWeb.Live.Admin.LivePage.heard_row/4`), so "Runs today" counts up while the page
   is open.
 
+  It follows the step types the site turned off or on (`MishkaAutomation.Topics.step_type_switches/1`):
+  this one switched in another tab reads the step type again (its banner and its buttons). It
+  follows the site's workflows (`Topics.workflows/1`): a workflow that holds the step type, or
+  held it before its change, reads the Used by count and the Used by table again. A plugin
+  started or stopped on a step event (mishka_installer's `:purge_create` of the event) draws the
+  Hooks tab again. Each is read once for a burst (`LivePage.soon/2`).
+
   The page hands its gervaz tables their broadcasts (`MishkaAutomationWeb.Live.tables/4`), so
   Recent runs takes a new step of this type at the top and moves a running one to how it ended,
   and the Live button holds both the numbers and the tables. It hears the step runs too
@@ -71,7 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
 
   alias MishkaAutomation.Hooks.StepTypePage
   alias MishkaAutomation.StepType.Page.{Numbers, Record, TryForm, TryRun}
-  alias MishkaAutomation.Topics
+  alias MishkaAutomation.{StepTypeSwitch, Topics, Workflow}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.StepType.{Actions, Parts}
   alias MishkaAutomationWeb.StepType.Tabs.Hooks
@@ -107,10 +114,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&Topics.runs/1, &read_numbers/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &read_numbers/1, halt: false)
+
+    # A plugin started or stopped on a step event changes the Hooks tab (the installer rebuilt
+    # the event).
+    if connected?(socket), do: MishkaInstaller.subscribe("event")
 
     {:ok, new_socket}
   end
+
+  defp topics(site_id),
+    do: Topics.runs(site_id) ++ Topics.step_type_switches(site_id) ++ Topics.workflows(site_id)
+
+  @step_events [
+    MishkaAutomation.Events.step_before_run(),
+    MishkaAutomation.Events.step_after_run(),
+    MishkaAutomation.Events.step_on_error()
+  ]
 
   @impl true
   def handle_params(%{"key" => key} = params, _uri, socket) do
@@ -215,6 +235,38 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   defp hook(_record, _place, _index), do: nil
 
   @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{resource: StepTypeSwitch, data: %{key: key}}
+        },
+        %{assigns: %{record: %Record{key: key}}} = socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &reload/1)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: StepTypeSwitch}},
+        socket
+      ),
+      do: {:noreply, socket}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{resource: Workflow} = notification
+        },
+        %{assigns: %{record: %Record{key: key}}} = socket
+      ) do
+    case holds?(notification, key) do
+      true -> {:noreply, LivePage.soon(socket, &used_again/1)}
+      false -> {:noreply, socket}
+    end
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: Workflow}},
+        socket
+      ),
+      do: {:noreply, socket}
+
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
     case topic in socket.assigns.try_topics do
       true -> {:noreply, LivePage.soon(socket, &read_try/1)}
@@ -243,7 +295,38 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   def handle_info({:toast_undo, {:turn_on, [_key]}}, socket),
     do: {:noreply, socket |> Actions.turn_on(%{}) |> reload()}
 
+  def handle_info(%{channel: "event", status: :purge_create, data: event}, socket)
+      when event in @step_events,
+      do: {:noreply, LivePage.soon(socket, &hooks_again/1)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A workflow holds the step type, or held it before the change: its Used by moves.
+  defp holds?(%{data: workflow, changeset: changeset}, key) do
+    before = with %{data: %Workflow{} = was} <- changeset, do: was
+
+    Enum.any?([workflow, before], fn
+      %Workflow{step_types: [_ | _] = keys} -> key in keys
+      _none -> false
+    end)
+  end
+
+  # The Used by count of the head and the open Used by tab's rows, read again.
+  defp used_again(%{assigns: %{record: %Record{site_id: site_id, key: key}}} = socket)
+       when is_binary(site_id) do
+    send_update(MishkaGervaz.Table.Web.Live, id: "step-type-used-" <> key, gervaz_refresh: true)
+    reload(socket)
+  end
+
+  defp used_again(socket), do: socket
+
+  # The Hooks tab's places and table, drawn again from the installer's registry.
+  defp hooks_again(%{assigns: %{record: %Record{key: key}}} = socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: "step-type-hooks-" <> key, gervaz_refresh: true)
+    reload(socket)
+  end
+
+  defp hooks_again(socket), do: socket
 
   ## Run it once in the sandbox
 

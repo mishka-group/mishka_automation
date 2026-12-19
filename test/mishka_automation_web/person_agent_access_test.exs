@@ -111,6 +111,29 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     refute has_element?(view, "[data-testid=hub-client-revoke]")
   end
 
+  test "a key's row keeps one root, a box of its id, before and after it is revoked", ctx do
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+    before = row_roots(view)
+    assert [{"div", _id}] = before
+
+    view |> element("[data-testid=hub-client-revoke]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "The laptop was lost"})
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=hub-client-row][data-state=revoked]")
+    assert row_roots(view) == before
+  end
+
+  # Each row of the keys list as its stream draws it: the root's tag and its id. The browser
+  # patches a stream row by its id and tag together, so a root that changes tag stays twice.
+  defp row_roots(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("[data-testid=hub-client-rows] > [id]")
+    |> Enum.map(&{&1 |> LazyHTML.tag() |> hd(), &1 |> LazyHTML.attribute("id") |> hd()})
+  end
+
   test "End the sign-in asks first, then the sign-in is gone", ctx do
     {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
 
@@ -128,6 +151,25 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     refute has_element?(view, "[data-testid=hub-sign-in-row]")
   end
 
+  test "the tab reads none of the Overview's, Made by them's or Activity's panels; each reads when its tab opens",
+       ctx do
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+    assert has_element?(view, "[data-testid=person-agent-clients]")
+
+    for empty <- ~w(person-no-cards person-made-empty person-no-acts),
+        do: refute(has_element?(view, "[data-testid=#{empty}]"))
+
+    for {tab, empty} <- [
+          {"made", "person-made-empty"},
+          {"activity", "person-no-acts"},
+          {"overview", "person-no-cards"}
+        ] do
+      view |> element("[data-testid=person-tabs-#{tab}]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=#{empty}]")
+    end
+  end
+
   test "a reader without the hub's manage area has no Agent access tab", ctx do
     reader =
       create_user_with_permissions!(
@@ -139,5 +181,42 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
 
     refute has_element?(view, "[data-testid=person-tabs]", "Agent access")
     refute has_element?(view, "[data-testid=person-agent-access]")
+  end
+
+  describe "a tab another extension adds" do
+    setup do
+      :persistent_term.put({MishkaAutomation.Test.PersonTab, :test}, self())
+      on_exit(fn -> :persistent_term.erase({MishkaAutomation.Test.PersonTab, :test}) end)
+      :ok = plug_in("dashboard:page_parts", MishkaAutomation.Test.Hooks.PersonTabs)
+    end
+
+    test "hears what the page hears while it shows, and opens its own window", ctx do
+      for key <- ["test_a.tab", "test_b.tab"] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn, :person, ctx.site_admin, tab: key)
+        render_async(view)
+
+        send(view.pid, {:form_saved, :create, {:for, key}})
+        assert_receive {:person_tab_heard, ^key, {:form_saved, :create, {:for, ^key}}}
+
+        assert has_element?(
+                 view,
+                 "[data-testid='person-test-tab-#{key}'] [data-testid=person-test-heard]",
+                 key
+               )
+
+        view
+        |> element("[data-testid='person-test-tab-#{key}'] [data-testid=person-test-open]")
+        |> render_click()
+
+        window = MishkaAutomation.Test.PersonTab.window(key)
+        assert_push_event(view, "gervaz:exec-js", %{target: ^window})
+      end
+    end
+
+    test "Agent access hears the page as a component too", ctx do
+      {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+      send(view.pid, {:form_cancelled, Nothing})
+      assert has_element?(view, "[data-testid=person-agent-clients]")
+    end
   end
 end

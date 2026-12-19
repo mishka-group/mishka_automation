@@ -1,0 +1,59 @@
+# MCP hub: security review of the whole CMS surface
+
+The review #205 asks for, of the hub once every CMS section is reachable (#197). It covers
+the tools that Automation, the core and the builder give the hub in the suite: 1,283 Ash actions,
+733 run by a hub tool and 550 skipped with a reason
+(`test/mishka_automation/hub/coverage_test.exs` prints the table). Reviewed 2026-12-18 on
+`fix/hub-key-window`.
+
+`test/mishka_automation/hub/security_review_test.exs` checks every tool at once, so a tool added
+later is reviewed by the same test. It fails when a new site action reads past its tenant and
+nobody has written its fence below.
+
+## What was checked, and the test that holds it
+
+| Question | Answer | Held by |
+|---|---|---|
+| Can one site read or write another through a derived tool? | No. The door always runs a site action under the caller's site as the tenant (`Hub.Tool.on_site/3`). No site action of a derived tool writes the tenant attribute (`site_id`). The 22 site reads that bypass the tenant each have a fence, listed below. | `security_review_test.exs` "one site never reaches another"; `agent_actions_test.exs`, per area (refused on another site); `cross_site_test.exs` |
+| Is the `site` option a master's only? | Yes. Every one of the tools a site admin finds in the `all` group answers `{:refused, :site}` when it is sent `site` with another site's id, and runs nothing. | `security_review_test.exs` "the site option is a master's only"; `derived_tools_test.exs` "a dry run" |
+| Does the Never list hold through `call_tool`, `lua_eval` and an MCP an admin made? | Yes. The verdict is one function (`Hub.Rules.verdict/4`) that the catalogue, `tools/list`, `find_tools`, `describe_tool`, the call and a Lua script all read. | `hub_rules_door_test.exs:91,122`; `lua_test.exs:102-121`; `hub_row_rules_test.exs:104,118` |
+| Is a secret in a description, an answer, a dry run or the call log? | No. A sensitive input is left out of every tool's input schema (`Hub.Limits.put/3`). A sensitive field is never in an answer or the call log. A secret sent next to `input` is refused by its name and never logged. | `security_review_test.exs` "no tool's description names a secret input" (every tool); `derived_tools_test.exs:620`; `call_test.exs:351`; `agent_actions_test.exs` "connections" |
+| Does a built-in MCP that is turned off answer 404? | Yes, to its keys and its sign-ins. The other site keeps it, and turning it on again lets the key work. | `hub_group_off_test.exs:59,86` |
+| Can an agent turn the editor's agents switch on for itself? | No. `builder:agent_access:turn_on` is kept for a person (`:person`, the builder's `"agent:actions"` rule). A rule only caps, so no site can loosen it, for a site admin or a master. | `security_review_test.exs` "what stays a person's" |
+
+## Site reads that bypass the tenant, and the fence on each
+
+| Tools | Fence |
+|---|---|
+| `runtime:*:for_tenant_with_globals`, `runtime:*:get_for_tenant_with_globals` (component, layout, JS hook, stylesheet), `builder:snippet:for_editor`, `builder:page_comment:for_editor` | `SiteWithGlobals`: the tenant's rows and the global ones. A `site_id` argument names another site only for a master. |
+| `runtime:translation:tenant_read`, `tenant_get` | `TenantContext` and a filter on the tenant: the site's rows and the global ones. |
+| `runtime:site:archived`, `get_archived` | `TenantContext`: a master's only. |
+| `runtime:page_draft:by_source_page`, `layout_draft:by_source_layout`, `error_page_draft:by_source_error_page`, `accounts:user:picker_read` | The read policy keeps a site user to rows of their own site (`site_id == actor(:site_id)`). Checked by hand for the user picker: a site admin's agent sees no person of another site. |
+| `builder:agent_access:listed`, `get_listed` | `BuilderAccess` filters to the documents of the person's site and the shared ones. |
+| `automation:receipt:get_by_receipt_id` | `ReceiptReader` answers "not found" for a receipt the reader may not read. |
+| `automation:hub_rule:archived` | `TenantContext`, `HubRuleScope` and its read policy: the site's rules and All sites'. |
+
+## Findings
+
+1. **Fixed: the kept rules' own rows were derived tools.** `HubRule :kept`, `:every_kept`,
+   `:keep`, `:rewrite`, `:put_back`, `:take_away` and `:forget` are the system's, written behind
+   `ToolChange :rule`. Their policy refuses every person, so no call could run, but they were
+   counted as tools with no reason. `:keep` also bypasses the tenant and takes `site_id`. They are
+   now skipped with a reason (`Hooks.AgentActions`), and the test checks that they are no tool.
+2. **Fixed: the settings forms and computed lists were master-only tools** (#203). That was not a
+   leak, but a site admin's agent could not do what that admin's page does. The forms now carry a
+   tenant. Each save refuses a tenant that is not the person's own (`Helpers.FormSite`).
+3. **Fixed, builder:** with no `section`, `builder:snippet:for_editor` and
+   `builder:page_comment:for_editor` compared `section == nil` in their preparations, so Ash
+   warned. They now add no `section` filter when it is missing, and the call answers
+   `section: is required` with no warning (`mishka_cms_builder`
+   `resources/site_with_globals_scope_test.exs`).
+4. **Open, by design (TODO.md, #186):** an outside server's `readOnlyHint` is taken at its word.
+   An outside tool's description reaches `find_tools` only after a lead that names the server as
+   its writer (`Hub.Servers`, `summary/2`).
+
+## Not covered here
+
+- A real agent client (Claude Code or the MCP Inspector) signed in on `http://localhost:4030`:
+  OAuth consent, `tools/list` as each role, and the same refusals over the wire.
+- The Chrome pass of #205 part 3.

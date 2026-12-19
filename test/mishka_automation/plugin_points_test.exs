@@ -156,7 +156,10 @@ defmodule MishkaAutomation.PluginPointsTest do
       {"test/mishka_automation/receipts/links_test.exs", "plug_in(Events.receipt_links(), "},
     step_confidence:
       {"test/mishka_automation/trust/level_gate_test.exs",
-       "plug_in(MishkaAutomation.Events.step_confidence(), "}
+       "plug_in(MishkaAutomation.Events.step_confidence(), "},
+    pipe_colours:
+      {"test/mishka_automation/pipe_colour_test.exs",
+       "plug_in(:pipe_colours, MishkaAutomation.Test.Hooks.BrandColour)"}
   }
 
   @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]

@@ -158,6 +158,11 @@ A page follows the topics `MishkaAutomation.Topics` names, never a spelled topic
 | `cards` | `cards/1` | `automation:wait:<site>:changed` |
 | `signals` | `signals/1` | `automation:signal:<site>:created` |
 | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` |
+| `step_runs` | `step_runs/1` | `automation:step_run[:<site>]:created\|updated` |
+| `connections` | `connections/1` | `automation:connection[:<site>]:created\|updated\|destroyed` |
+| `step_type_switches` | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` |
+| `block_rules` | `block_rules/1` | `automation:block_rule:<site>:changed` |
+| `projects`, `members`, `people` | `projects/1`, `members/1`, `people/1` | `automation:project:<site>:changed`, `automation:project_member:<site>:changed`, `automation:people:<site>:changed` |
 
 A message for a row on screen is handed to its table (`LivePage.heard_row/4`), anything else reads
 the counts once (`LivePage.soon/2`). "Pause live" is `LivePage.live_toggle/1` and `live_band/1`:

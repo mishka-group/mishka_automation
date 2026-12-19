@@ -46,6 +46,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     HubOAuthCode,
     HubOAuthConsent,
     HubOAuthToken,
+    HubRule,
     HubServer,
     HubSignIn,
     LevelChange,
@@ -237,6 +238,17 @@ defmodule MishkaAutomation.CrossSiteTest do
         run: run.id
       })
 
+    sent =
+      opts
+      |> Keyword.merge(name: "Shop API", kind: "bearer", base_url: "https://shop.example")
+      |> Generator.connection()
+      |> Generator.generate()
+
+    opts
+    |> Keyword.put(:connection, to_string(sent.name))
+    |> Generator.channel()
+    |> Generator.generate()
+
     opts |> Generator.block_rule() |> Generator.generate()
     {:ok, _off} = MishkaAutomation.turn_step_type_off("http", "Not here", opts)
 
@@ -351,6 +363,36 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     MishkaAutomation.Test.Hub.hub_mcp_person!(mcp, helper, actor: admin)
 
+    # An agent's call waiting on the admin, about the site's workflow (`Wait :document_cards`).
+    Wait
+    |> Ash.Changeset.for_create(
+      :open_hub,
+      %{
+        decision: %{
+          "kind" => "approval",
+          "title" => "An agent asks to use automation:workflow:update",
+          "tool" => "automation:workflow:update",
+          "agent" => "Claude Code",
+          "about" => %{"id" => workflow.id},
+          "acts_as" => admin.id,
+          "answered_by" => ["user:" <> admin.id]
+        },
+        title: "An agent asks to use automation:workflow:update",
+        asked: ["user:" <> admin.id],
+        until: DateTime.add(DateTime.utc_now(), 3600, :second)
+      },
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+
+    # An MCP deleted (archived), so the reads of archived MCPs have a row of each site.
+    [key: "gone", access: :people, tools: ["automation:workflow:read"]]
+    |> Keyword.merge(actor: admin, tenant: site.id)
+    |> MishkaAutomation.Test.Hub.hub_mcp!()
+    |> Ash.Changeset.for_destroy(:remove, %{why: "Not used"}, opts)
+    |> Ash.destroy!()
+
     {:ok, _site_id, receipt} =
       site.id |> MishkaAutomation.Test.Receipts.public() |> MishkaAutomation.Receipts.input()
 
@@ -400,6 +442,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       site_id: site.id,
       project_id: world.project.id,
       workflow_id: world.workflow.id,
+      document_id: world.workflow.id,
       run_id: world.run.id,
       gate_id: branch.gate_id,
       branch_id: branch.id,
@@ -603,10 +646,14 @@ defmodule MishkaAutomation.CrossSiteTest do
   defp readers(resource, own) when resource in @personal, do: {own, MapSet.new()}
   defp readers(_resource, own), do: {own, own}
 
-  # A master's get reads each row of the site by its key; a master's list on All sites holds every
-  # row the site's own twin shows.
+  # A master's get reads each row of the site by its key, the rows its site twin shows (the site's
+  # rows, or `:archived` for `:master_get_archived`); a master's list on All sites holds every row
+  # the site's own twin shows.
   defp assert_master_reads(resource, %{get?: true} = action, world, master) do
-    for record <- world.rows[resource] do
+    rows = got(resource, action, world)
+    assert rows != [], "#{inspect(resource)} #{action.name}: no row to get: make one in world!/0"
+
+    for record <- rows do
       key = Map.take(record, Ash.Resource.Info.primary_key(resource))
 
       assert {:ok, _found} = Ash.get(resource, key, action: action.name, actor: master),
@@ -622,6 +669,19 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     assert MapSet.subset?(keys(shown), keys(all)),
            "#{inspect(resource)} #{action.name}: a master on All sites misses a site's rows"
+  end
+
+  defp got(resource, %{name: name}, world) do
+    twin =
+      name
+      |> Atom.to_string()
+      |> String.replace_prefix("master_get", "")
+      |> String.trim_leading("_")
+
+    case Enum.find(reads(resource), &(Atom.to_string(&1.name) == twin)) do
+      nil -> world.rows[resource]
+      action -> Ash.read!(resource, action: action.name, tenant: world.site.id, authorize?: false)
+    end
   end
 
   defp keys(records) do
@@ -948,6 +1008,25 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {HubMcp, [:add, :master_add], "makes an MCP holding another site's outside server",
+       fn actor, home, there ->
+         Scope.create(
+           HubMcp,
+           :add,
+           %{key: "outside", name: "Outside", servers: [there.server.id]},
+           actor,
+           home.site.id
+         )
+       end},
+      {HubMcp, [:edit, :master_edit], "adds another site's outside server to an MCP",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, HubMcp, home.mcp.id),
+           :edit,
+           %{servers: [there.server.id]},
+           actor
+         )
+       end},
       # The hub's door calls it as the caller on the address's site, a master included.
       {HubServer, [:call_tool], "calls a tool of another site's outside server",
        fn actor, home, there ->
@@ -1032,6 +1111,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubOAuthToken, :issue},
     {HubOAuthToken, :rotate},
     {HubOAuthConsent, :grant},
+    # A kept rule is written by the rule's own change (`Changes.HubRuleChanged`); every actor is
+    # refused `:keep`, so the site and the maker it names never come from a page.
+    {HubRule, :keep},
     # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
     {HubSignIn, :keep_token},
     {HubSignIn, :keep_pending}
@@ -1042,7 +1124,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   defp card(world) do
     Wait
-    |> Ash.Query.filter(purpose != :level and state == :open)
+    |> Ash.Query.filter(purpose not in [:level, :hub] and state == :open)
     |> Ash.read_one!(tenant: world.site.id, authorize?: false)
   end
 
@@ -1111,7 +1193,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   # list), so a site admin is refused them and a master is the only one who may.
   @master_global [
     {MishkaAutomation.MemoryAction, :control_sites},
-    {MishkaAutomation.ToolChange, :open_sites}
+    {MishkaAutomation.ToolChange, :closed_sites}
   ]
 
   test "a site admin is refused the master's writes of no one site", ctx do

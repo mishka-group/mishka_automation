@@ -239,7 +239,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What it is for") end
-            placeholder fn -> dgettext("mishka_gervaz", "The blog's posts and their pages") end
+            placeholder fn -> dgettext("mishka_gervaz", "What the workflows in it are for") end
           end
         end
       end

@@ -11,16 +11,16 @@ defmodule MishkaAutomation.ToolChange do
   and why. One row is one line of the core's activity log
   (`MishkaAutomation.Activity.ToolChanges`).
 
-  `:rule` keeps a hub rule of the site, or of All sites for a master (the master lock), in the
-  setting `automation.hub.rules` (`MishkaAutomation.Hub.Rules.Kept`) and its line in one
-  transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's manage
-  area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
+  `:rule` keeps a hub rule of the site, of All sites for a master (the master lock), or of one MCP
+  or key of the site (`mcp_id`, `client_id`, kept on the line so the activity log names the MCP or
+  the key), as a row of `MishkaAutomation.HubRule` and its line in one transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's
+  manage area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
   sites' rule.
 
   `:hub_open` keeps a line of an open MCP's (#188 stage 7, ADR 0024): an MCP opened to anyone
   (`:mcp_opened`, `tool` its `mcp:<key>`, written by `MishkaAutomation.Resources.Changes.HubMcpOpened`
-  in the MCP's own transaction), and a master's change of the sites opened to MCPs without sign-in
-  (`:open_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
+  in the MCP's own transaction), and a master's change of the sites closed to MCPs without sign-in
+  (`:closed_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
   `MishkaAutomation.Hub.OpenSwitch`. Only a master writes the last two.
 
   `:hub_group` turns a built-in MCP off or on for the site, or for every site by a master on All
@@ -53,6 +53,8 @@ defmodule MishkaAutomation.ToolChange do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [MishkaAutomation.Hub.AgentRules]
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
@@ -70,10 +72,14 @@ defmodule MishkaAutomation.ToolChange do
     references do
       reference :site, on_delete: :delete
       reference :by, on_delete: :nilify
+      reference :mcp, on_delete: :nilify
+      reference :client, on_delete: :nilify
     end
 
     custom_indexes do
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:mcp_id], where: "mcp_id IS NOT NULL", all_tenants?: true
+      index [:client_id], where: "client_id IS NOT NULL", all_tenants?: true
       index [:site_id], where: "site_id IS NOT NULL", all_tenants?: true
       index [:at], all_tenants?: true
     end
@@ -82,10 +88,10 @@ defmodule MishkaAutomation.ToolChange do
   # What an agent may do through the MCP hub (#193): what a tool and an agent may do is a
   # person's choice.
   agent_rules do
-    rule :record, :person, line: "Let a tool run alone"
-    rule :rule, :person, line: "Change what agents may do"
-    rule :hub_open, :person, line: "Open the hub to anyone"
-    rule :hub_group, :person, line: "Turn a built-in MCP off or on"
+    rule :record, :person, line: gettext_noop("Let a tool run alone")
+    rule :rule, :person, line: gettext_noop("Change what agents may do")
+    rule :hub_open, :person, line: gettext_noop("Open the hub to anyone")
+    rule :hub_group, :person, line: gettext_noop("Turn a built-in MCP off or on")
   end
 
   actions do
@@ -107,7 +113,7 @@ defmodule MishkaAutomation.ToolChange do
 
     create :rule do
       description "Adds a rule of the MCP hub for the site (or All sites), or takes one away, and keeps the line with why."
-      accept [:kind, :reason]
+      accept [:kind, :reason, :mcp_id, :client_id]
 
       argument :rule, :map do
         description "The rule to add (`MishkaAutomation.Hub.Rule`'s fields), for `:rule_added`."
@@ -155,18 +161,18 @@ defmodule MishkaAutomation.ToolChange do
     create :hub_open do
       description "Keeps a line of an open MCP's: one opened to anyone, or a change on All sites of the sites opened to MCPs without sign-in or of their ceilings."
       accept [:tool, :kind, :from, :to, :reason]
-      validate one_of(:kind, [:mcp_opened, :open_sites, :open_limits])
+      validate one_of(:kind, [:mcp_opened, :closed_sites, :open_limits])
       change relate_actor(:by, allow_nil?: true)
     end
 
-    create :open_sites do
-      description "Names the sites that may have MCPs without sign-in, on All sites for every site, kept as one line of the activity log; a why is needed when a site is added."
+    create :closed_sites do
+      description "Names the sites closed to MCPs without sign-in (every other site may have them), on All sites for every site, kept as one line of the activity log; a why is needed when a site is taken off."
       accept [:reason]
       argument :site_ids, {:array, :uuid}, allow_nil?: false, default: []
       change set_attribute(:tool, "hub:open")
-      change set_attribute(:kind, :open_sites)
+      change set_attribute(:kind, :closed_sites)
       change relate_actor(:by, allow_nil?: true)
-      change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :open_sites}
+      change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :closed_sites}
     end
 
     create :hub_group do
@@ -209,11 +215,11 @@ defmodule MishkaAutomation.ToolChange do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action([:hub_open, :open_sites, :open_limits, :hub_group]) do
+    policy action([:hub_open, :closed_sites, :open_limits, :hub_group]) do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action([:hub_open, :open_sites, :open_limits]) do
+    policy action([:hub_open, :closed_sites, :open_limits]) do
       authorize_if actor_attribute_equals(:site_id, nil)
     end
 
@@ -253,7 +259,7 @@ defmodule MishkaAutomation.ToolChange do
                     :rule_restored,
                     :rule_deleted,
                     :mcp_opened,
-                    :open_sites,
+                    :closed_sites,
                     :open_limits,
                     :group_off,
                     :group_on
@@ -294,6 +300,22 @@ defmodule MishkaAutomation.ToolChange do
       public? true
       read_action :related
       sortable? false
+    end
+
+    belongs_to :mcp, MishkaAutomation.HubMcp do
+      public? true
+      attribute_public? true
+      sortable? false
+
+      description "The MCP of the site whose own rules a `:rule` line changed; nil for the site's."
+    end
+
+    belongs_to :client, MishkaAutomation.HubClient do
+      public? true
+      attribute_public? true
+      sortable? false
+
+      description "The key or sign-in of the site whose own rules a `:rule` line changed; nil for the site's."
     end
   end
 end

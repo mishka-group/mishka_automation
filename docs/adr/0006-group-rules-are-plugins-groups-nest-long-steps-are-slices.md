@@ -40,10 +40,10 @@ for it; the owner chose checkpoints.
    is its own Durable run. A job yields before a step that would not fit in what is left of it.
    Every Automation trigger shares one job timeout, and a boot check refuses limits that would let
    a job outlive Lifeline. One unbroken call is held to `attempt_max_seconds` (20 minutes).
-8. **A run's Durable records are deleted once it has ended,** through
-   `Jido.Persistence.ContinuationStore.collect/3`, a Jido internal behind one module of ours
-   (`MishkaAutomation.Engine.DurableCleanup`), with a test that fails when that call changes. A
-   public call is asked upstream.
+8. **A run's Durable records are deleted once it has ended,** through Jido's public
+   `Jido.Durable.delete/2` behind one module of ours (`MishkaAutomation.Engine.DurableCleanup`;
+   amended 2026-12-18, #187). A record another job holds, or one not finished, waits for the next
+   sweep of `:forget_pieces`.
 
 ## Consequences
 

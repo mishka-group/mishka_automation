@@ -306,12 +306,12 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
   test "the key form offers a made MCP only on its own site", ctx do
     {other, _admin} = other_site!()
 
-    here = Enum.map(Facts.group_options(ctx.site.id), & &1[:value])
-    there = Enum.map(Facts.group_options(other.id), & &1[:value])
+    here = Enum.map(Facts.group_options(ctx.site.id, nil), & &1[:value])
+    there = Enum.map(Facts.group_options(other.id, nil), & &1[:value])
 
     assert "shop" in here and "content" in here
     refute "shop" in there
     assert "content" in there
-    refute "shop" in Enum.map(Facts.group_options(nil), & &1[:value])
+    refute "shop" in Enum.map(Facts.group_options(nil, nil), & &1[:value])
   end
 end

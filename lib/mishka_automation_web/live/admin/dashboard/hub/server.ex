@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, ServerCells, ServerTabs}
+  alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -350,7 +351,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           <Components.site_label :if={@site} name={@site} testid="hub-server-site" />
         </:pill>
         <:sub>
-          <span class={Components.mono_font()}>{@server.url}</span>
+          <span class={Components.mono_font()}>{Idna.display(@server.url)}</span>
         </:sub>
         <:actions>
           <Components.action_button

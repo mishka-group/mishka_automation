@@ -74,7 +74,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   hub page's cost of a group, `tools/list`, `describe_tool` and every call read it, building
   nothing. A tool one of whose schemas does not build in time, or crashes, is dropped with one
   warning and `dropped_event/0` (`:schema`): no agent could be told how to call it, and one such
-  tool never holds up the page or a list.
+  tool never holds up the page or a list. Each tool left out is kept with why (`dropped/0`), so
+  the hub page's server rows and the Library say how many are missing.
 
       Catalog.for(%Caller{user: buyer, site_id: site.id, group: "account", read_only: true}, "account")
       #=> [%Hub.Tool{name: "shop.my_orders", open_to: :site_user, risk: :read}, ...]
@@ -108,13 +109,16 @@ defmodule MishkaAutomation.Hub.Catalog do
   require Logger
 
   alias Ash.Resource.Info, as: ResourceInfo
-  alias MishkaAutomation.{Events, Tools}
+  alias MishkaAutomation.{Events, HubMcp, Tools}
+  alias MishkaAutomation.Hooks.HubMadeGroups
   alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaInstaller.Event.{Hook, ModuleStateCompiler}
 
   @event [:mishka_cms, :automation_hub, :catalog]
@@ -163,6 +167,15 @@ defmodule MishkaAutomation.Hub.Catalog do
   @spec ash_schema(Tool.schema_key()) :: {:ok, map()} | :error
   def ash_schema(key), do: kept() |> elem(1) |> Map.fetch(key)
 
+  @doc """
+  The declared tools the last build left out, each with its `source` (as the Library names it)
+  and why (`:invalid`, `:schema` for one whose input schema did not build, or why it may not be
+  open to anyone), by name: the hub page's server rows and the Library say how many are missing
+  and why, beside the one warning each logged. No query: kept with the tools.
+  """
+  @spec dropped() :: [%{name: String.t(), source: String.t() | nil, reason: atom()}]
+  def dropped, do: kept() |> elem(2)
+
   @doc "Every tool of the hub, built, before any caller is asked about: by name."
   @spec tools() :: [Tool.t()]
   def tools, do: Enum.map(offered(), &elem(&1, 1))
@@ -183,11 +196,20 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc """
   The tools `site_id` offers, whoever asks: the CMS's own (`tools/0`) and those of its outside
   servers (`MishkaAutomation.Hub.Servers.site_tools/1`, one query; none on All sites), less those
-  `on_site/2` leaves out. Every count of a site's tools a person reads is of these: the hub page's
-  total and its MCP cards (`held/2`), a built-in MCP's page and the key form's choices.
+  `offered_on/2` leaves out. On All sites (nil) the tools some active site offers, so a count never
+  holds a tool no site has. Every count of a site's tools a person reads is of these: the hub
+  page's total and its MCP cards (`held/2`), a built-in MCP's page, its server rows and the key
+  form's choices.
   """
   @spec site_tools(String.t() | nil) :: [Tool.t()]
-  def site_tools(site_id), do: on_site(tools() ++ Servers.site_tools(site_id), site_id)
+  def site_tools(site_id), do: offered_on(tools() ++ Servers.site_tools(site_id), site_id)
+
+  @doc """
+  The tools of `site_tools/1` that `viewer` may read of (`seen_by/2`): the ones a page counts and
+  lists for its person, so a site user never reads of a master's.
+  """
+  @spec site_tools(String.t() | nil, map() | nil) :: [Tool.t()]
+  def site_tools(site_id, viewer), do: site_id |> site_tools() |> seen_by(viewer)
 
   @doc """
   The tools `site_id` has, whatever the site and the rules say of them: the hub's own of the
@@ -208,9 +230,67 @@ defmodule MishkaAutomation.Hub.Catalog do
   @spec site_library(String.t() | nil) :: [Tools.t()]
   def site_library(site_id), do: site_id |> library() |> on_site(site_id)
 
+  @doc """
+  The tools of `site_library/1` that `viewer` may read of (`seen_by/2`): the New MCP picker's list
+  for its person, the same names as `site_tools/2`.
+  """
+  @spec site_library(String.t() | nil, map() | nil) :: [Tools.t()]
+  def site_library(site_id, viewer), do: site_id |> site_library() |> seen_by(viewer)
+
+  @doc """
+  The tools of `tools` (hub tools or the Library's) that `viewer` may read of: every one for a
+  master (`MishkaCmsCore.Accounts.AdminSite.master?/1`), and for anyone else all but a master's
+  (`MishkaAutomation.Hub.Tool`'s `open_to: :master`, a resource with no tenant), which no key of
+  theirs could ever reach. The hub page, its counts, a built-in MCP's page, the key form's
+  choices, the New MCP picker and the Library list these, so a site admin is never offered what
+  the door refuses. No query: the catalogue in memory.
+  """
+  @spec seen_by([Tool.t() | Tools.t()], map() | nil) :: [Tool.t() | Tools.t()]
+  def seen_by(tools, viewer) do
+    case AdminSite.master?(viewer) do
+      true ->
+        tools
+
+      false ->
+        master = master_only()
+        Enum.reject(tools, &MapSet.member?(master, &1.name))
+    end
+  end
+
+  @doc """
+  The names of the tools only a master may be handed (`open_to: :master`): those `seen_by/2`
+  leaves out for anyone else, and that `MishkaAutomation.Resources.Validations.HubMcpTools`
+  refuses in a site user's MCP. No query.
+  """
+  @spec master_only() :: MapSet.t(String.t())
+  def master_only,
+    do: for(%Tool{open_to: :master, name: name} <- tools(), into: MapSet.new(), do: name)
+
   @doc "The tools of `tools` that `group` holds (`MishkaAutomation.Hub.Group.holds?/2`). No query."
   @spec held([Tool.t()], Group.t()) :: [Tool.t()]
   def held(tools, %Group{} = group), do: Enum.filter(tools, &Group.holds?(group, &1))
+
+  @doc """
+  The names an MCP an admin made (`group`, `MishkaAutomation.Hub.Group.made?/1`) holds among
+  `tools`: its hand-picked names that no exclude names, a name no extension offers now kept
+  (its page says it is gone), and for one of sections every tool of `tools` it holds by them
+  (`held/2`), in that order. A `reads_only` MCP holds only the tools of `tools` that read, as a
+  key on it is offered them. The count its row, its page and the key form show. No query.
+  """
+  @spec made_names(Group.t(), [Tool.t()]) :: [String.t()]
+  def made_names(%Group{} = group, tools) do
+    changes = for tool <- tools, change?(group, tool), into: MapSet.new(), do: tool.name
+
+    group.tools
+    |> Enum.reject(&(Group.excluded?(group, &1) or MapSet.member?(changes, &1)))
+    |> Enum.concat(
+      for tool <- held(tools, group), not MapSet.member?(changes, tool.name), do: tool.name
+    )
+    |> Enum.uniq()
+  end
+
+  defp change?(%Group{reads_only: true}, %{risk: risk}), do: risk != :read
+  defp change?(_group, _tool), do: false
 
   @doc """
   How many tools `tools` holds and how many sources they come from (their `source`, one per
@@ -245,6 +325,24 @@ defmodule MishkaAutomation.Hub.Catalog do
       on_site?(tool.app, site_id, installable) and not MapSet.member?(off, tool.name) and
         rules |> Rules.verdict(tool, nil) |> Rules.open?()
     end)
+  end
+
+  @doc """
+  The tools of `tools` a count shows for `site_id`: those `on_site/2` keeps there, and on All sites
+  (nil) those some active site offers (`MishkaCmsCore.Runtime.States.SiteState`), in `tools`'
+  order. The hub page's card, a built-in MCP's page and the server rows count these, so the three
+  agree on All sites too. No query: the sites and the settings in memory.
+  """
+  @spec offered_on([Tool.t() | Tools.t()], String.t() | nil) :: [Tool.t() | Tools.t()]
+  def offered_on(tools, site_id) when is_binary(site_id), do: on_site(tools, site_id)
+
+  def offered_on(tools, nil) do
+    offered =
+      SiteState.get_active_sites()
+      |> Enum.flat_map(&on_site(tools, &1.id))
+      |> MapSet.new(& &1.name)
+
+    Enum.filter(tools, &MapSet.member?(offered, &1.name))
   end
 
   @doc """
@@ -326,10 +424,19 @@ defmodule MishkaAutomation.Hub.Catalog do
     stamp = stamp()
 
     case :persistent_term.get(@kept, nil) do
-      {^stamp, offered, schemas} -> {offered, schemas}
+      {^stamp, offered, schemas, dropped} -> {offered, schemas, dropped}
       _stale -> kept(stamp)
     end
   end
+
+  @doc """
+  A number that changes when the tools change: a plugin that adds tools, risks or risk classes
+  started, stopped or recompiled. A cache of something built from the tools keys on it, so a tool
+  an extension adds shows at once (`MishkaAutomation.Hub.Lua.Docs.surface/1`). No query: the
+  installer's compiled modules.
+  """
+  @spec version() :: non_neg_integer()
+  def version, do: :erlang.phash2(stamp())
 
   # What the tools are built from: the module each event runs now and its plugins, as the
   # installer compiled them. A plugin started, stopped or recompiled changes it.
@@ -343,23 +450,34 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp kept(stamp) do
-    {duration, {offered, schemas}} = :timer.tc(fn -> build() |> described() end, :native)
-    :persistent_term.put(@kept, {stamp, offered, schemas})
+    {duration, {offered, schemas, dropped}} =
+      :timer.tc(fn -> build() |> described() end, :native)
+
+    :persistent_term.put(@kept, {stamp, offered, schemas, dropped})
     :telemetry.execute(@built, %{count: length(offered), duration: duration}, %{})
-    {offered, schemas}
+    {offered, schemas, dropped}
   end
 
   # Each tool with the Ash AI part of its input schema, as it runs for anyone and as a master runs
   # it (`MishkaAutomation.Hub.Tool.ash_schemas/1`): a tool one of them did not build for is dropped,
   # since no agent could be told how to call it.
-  defp described(offered) do
+  defp described({offered, dropped}) do
     built =
       offered
       |> Enum.flat_map(&variants(elem(&1, 1)))
       |> Tool.ash_schemas()
 
-    {Enum.filter(offered, &described?(elem(&1, 1), built)),
-     for({key, {:ok, schema}} <- built, into: %{}, do: {key, schema})}
+    {kept, lost} =
+      offered
+      |> Enum.map(&{&1, schema_failure(elem(&1, 1), built)})
+      |> Enum.split_with(&is_nil(elem(&1, 1)))
+
+    {Enum.map(kept, &elem(&1, 0)),
+     for({key, {:ok, schema}} <- built, into: %{}, do: {key, schema}),
+     dropped ++
+       Enum.map(lost, fn {{_listed, tool}, reason} ->
+         drop(tool, :schema, "Ash AI did not build its input schema (#{inspect(reason)})")
+       end)}
   end
 
   defp variants(%Tool{input_schema: %{}}), do: []
@@ -371,17 +489,16 @@ defmodule MishkaAutomation.Hub.Catalog do
       |> Enum.uniq()
       |> Enum.map(&%{tool | action: &1})
 
-  defp described?(tool, built) do
+  # Why the first of `tool`'s variants whose schema did not build failed, or nil when all built.
+  defp schema_failure(tool, built) do
     tool
     |> variants()
-    |> Enum.all?(&(built |> Map.fetch!(Tool.schema_key(&1)) |> built?(tool)))
-  end
-
-  defp built?({:ok, _schema}, _tool), do: true
-
-  defp built?({:error, reason}, tool) do
-    drop(tool.name, :schema, "Ash AI did not build its input schema (#{inspect(reason)})")
-    false
+    |> Enum.find_value(fn variant ->
+      case Map.fetch!(built, Tool.schema_key(variant)) do
+        {:ok, _schema} -> nil
+        {:error, reason} -> reason
+      end
+    end)
   end
 
   defp build do
@@ -408,16 +525,23 @@ defmodule MishkaAutomation.Hub.Catalog do
         _name, own, rules -> Map.merge(own, rules)
       end)
 
-    (operations ++ Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
-    |> Enum.filter(&callable?(&1.resource, &1.action))
-    |> Tools.from()
-    |> Enum.flat_map(fn tool ->
-      tool
-      |> build(Map.get(by_name, tool.name, %{}))
-      |> Enum.map(&{%{tool | rule: &1.rule, rule_when: &1.rule_when, default: &1.default}, &1})
-    end)
-    |> Enum.uniq_by(&elem(&1, 1).name)
-    |> Enum.sort_by(&elem(&1, 1).name)
+    {built, dropped} =
+      (operations ++
+         Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
+      |> Enum.filter(&callable?(&1.resource, &1.action))
+      |> Tools.from()
+      |> Enum.map(&{&1, build(&1, Map.get(by_name, &1.name, %{}))})
+      |> Enum.split_with(&match?({_listed, %Tool{}}, &1))
+
+    offered =
+      built
+      |> Enum.map(fn {tool, hub} ->
+        {%{tool | rule: hub.rule, rule_when: hub.rule_when, default: hub.default}, hub}
+      end)
+      |> Enum.uniq_by(&elem(&1, 1).name)
+      |> Enum.sort_by(&elem(&1, 1).name)
+
+    {offered, Enum.map(dropped, &elem(&1, 1))}
   end
 
   # A derived action as the Library reads an operation: the action a site user runs, or the
@@ -486,6 +610,16 @@ defmodule MishkaAutomation.Hub.Catalog do
     do: site_id |> asked(key) |> Enum.find(&(&1.key == key))
 
   def group(_site_id, _key), do: nil
+
+  @doc """
+  The group of a made MCP's row, built as `"hub:groups"` builds it
+  (`MishkaAutomation.Hooks.HubMadeGroups.group/1`) with no read, paused or not: what the MCP's
+  page draws its rules and verdicts from. A paused MCP is no group of the site, so
+  `group/2` has none for it.
+  """
+  @spec made_group(HubMcp.t()) :: Group.t() | nil
+  def made_group(%HubMcp{} = mcp),
+    do: mcp |> HubMadeGroups.group() |> group_of() |> List.first()
 
   @doc "The group whose key is `key` among those every site has (`groups/1` with no site), or nil."
   @spec group(String.t()) :: Group.t() | nil
@@ -559,7 +693,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc """
   As `find/3`, among `tools`: the caller's tools of the group `key` as `for/2` answered them, so a
-  caller who also needs the whole list (`MishkaAutomation.Hub.Protocol.Full.fits?/1`) reads it
+  caller who also needs the whole list (`MishkaAutomation.Hub.Protocol.Full.fits?/2`) reads it
   once. No query.
   """
   @spec find(Caller.t(), String.t(), String.t() | nil, [Tool.t()]) :: [Tool.t()]
@@ -810,13 +944,13 @@ defmodule MishkaAutomation.Hub.Catalog do
     with {:ok, built} <-
            tool |> Tool.fields() |> Map.merge(facts) |> said_when() |> Tool.builder(),
          :ok <- Tool.open_problem(built) do
-      [%{built | words: words_of(built)}]
+      %{built | words: words_of(built)}
     else
       {:error, errors} when is_list(errors) or is_map(errors) ->
-        drop(tool.name, :invalid, inspect(errors))
+        drop(tool, :invalid, inspect(errors))
 
       {:error, reason} ->
-        drop(tool.name, reason, "it may not be open to anyone (#{inspect(reason)})")
+        drop(tool, reason, "it may not be open to anyone (#{inspect(reason)})")
     end
   end
 
@@ -829,10 +963,10 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp said_when(fields), do: fields
 
-  defp drop(name, reason, why) do
+  defp drop(%{name: name, source: source}, reason, why) do
     Logger.warning("[MishkaAutomation.Hub] the tool #{inspect(name)} was dropped: #{why}")
     :telemetry.execute(@dropped, %{count: 1}, %{tool: name, reason: reason})
-    []
+    %{name: name, source: source, reason: reason}
   end
 
   defp group_of(map) do

@@ -71,6 +71,32 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(view, "#trigger-defaults-1-form")
   end
 
+  test "a workflow published elsewhere moves its kind's count without a reload", ctx do
+    count = fn view ->
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=settings-trigger-kind-schedule] span.text-lg")
+      |> LazyHTML.text()
+      |> String.trim()
+    end
+
+    view = open(ctx)
+    assert count.(view) == "1"
+
+    published_workflow!(
+      name: "Morning check",
+      project_id: ctx.project.id,
+      draft: trigger_draft(%{"type" => "schedule", "settings" => %{"cron" => "0 6 * * *"}}),
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    settled(view)
+    render(view)
+    assert count.(view) == "2"
+  end
+
   test "the kinds are the installed trigger types in order, with no chat no plugin adds", ctx do
     view = open(ctx)
 

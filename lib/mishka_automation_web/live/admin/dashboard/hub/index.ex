@@ -45,14 +45,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       sign-ins that wait; its card then stays, muted and Off, with Turn on (#198, ADR 0028). It
       is never deleted: it is code. A master on All sites turns it off or on for every site that
       does not set its own.
-    * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
+    * A call of the log opens its drawer (`MishkaAutomationWeb.Hub.Calls`): its tool, key, person,
+      site, outcome, rule, timing, run and what it kept, on All sites too.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
       Clients card's Connected now / All (`clients=all`): the card shows four clients of its tab,
       and "See all N clients" opens the Clients page on the same filter.
 
   A site admin sees their site; a master the site picked, or on All sites every site's clients
-  and calls with each one's site (the day's numbers are per site, so the address card asks to pick
-  one). Another site's clients and calls are never read: the reads take the reader's site as the
+  and calls with each one's site, and the day's numbers of every site together
+  (`MishkaAutomation.Hub.Numbers.scope/2`, the same queries over every site). Another site's clients and calls are never read: the reads take the reader's site as the
   tenant, and the resources' policies keep a person who holds only the keys area to their own.
 
   Live: it follows the site's clients and calls (`MishkaAutomation.Topics.hub/1`): a new key or
@@ -67,6 +68,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   groups, Servers behind the hub, the workflows and Try it) says so with Try again, which reads
   them again (the core's `panel_retry`); Clients and Every call read their own tables and stay.
 
+  On a site without the hub (`MishkaAutomation.Hub.Auth.closed_reason/1`: Automation not set up,
+  switched off in the installer or by its own switch) the page still opens, says why in a notice
+  that links to the Overview, offers no New key, New MCP or Add a server (the head's and the MCPs'
+  own), and its address card does not claim the servers answer and shows no tool total and no
+  agent setup: the door answers 404 there, and a save would be refused
+  (`MishkaAutomation.Resources.Validations.HubOnSite`). The built-in MCP cards stay, read only
+  with no Turn off, so the admin still sees what the hub would offer. A master on All sites sees
+  the page as always.
+
   Below 640px it is the phone design: one column, the address card first.
 
   ## Test ids
@@ -74,8 +84,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   `automation-hub-page`, `hub-section-<key>`, `hub-section-unread`, `hub-section-retry`,
   `hub-head-<key>` (each head button),
   `hub-key-window`, `hub-key-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-copy`,
-  `hub-key-done`, `hub-drawer`, `hub-drawer-call`, `hub-call-refusal` (the sentence a refused
-  call was answered); the sections' own in `MishkaAutomationWeb.Hub.Sections` and
+  `hub-key-done`, `hub-drawer`, `hub-closed` (with `data-reason`), the call drawer's
+  (`MishkaAutomationWeb.Hub.Calls`); the sections' own in `MishkaAutomationWeb.Hub.Sections` and
   `MishkaAutomationWeb.Hub.Tryout`.
   """
 
@@ -88,14 +98,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Call, Catalog, Numbers, RuleForm, Rules}
+  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Numbers, RuleForm, Rules}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
-  alias MishkaAutomation.{HubCall, HubClient, HubMcp, HubServer, Topics}
+  alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, McpWindow, RuleWindow, Sections}
+  alias MishkaAutomationWeb.Hub.{Actions, Calls, KeyWindow, McpWindow, RuleWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -115,6 +125,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     user = AccessPermissions.with_permissions(socket.assigns.current_user)
     context = %{actor: user, site_id: user.site_id}
     header_parts = PageParts.all(@page, :header_action, context)
+    closed = closed_on(user.site_id)
 
     new_socket =
       socket
@@ -125,7 +136,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(adding_server?: false, ways_in: AsyncResult.loading(), mcp_form: nil)
       |> assign(registration?: HubSettings.registration?(user.site_id))
       |> assign(manage?: Enum.any?(header_parts, &(&1.key == "automation.hub.new_mcp")))
-      |> assign(header_parts: header_parts)
+      |> assign(header_parts: makes(header_parts, closed), closed: closed)
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -218,13 +229,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
     socket
     |> Panel.read(:hub, fn -> Facts.read(user, user.site_id, origin) end)
-    |> Panel.read(:mcp_numbers, fn -> built_in_numbers(user.site_id) end)
+    |> Panel.read(:mcp_numbers, fn -> built_in_numbers(user) end)
   end
 
-  # The built-in MCPs' people and calls today: two reads for them all, none on All sites, where
-  # the cards ask to pick a site.
-  defp built_in_numbers(site_id),
-    do: Numbers.by_group(site_id, Enum.map(Catalog.groups(), & &1.key))
+  # The built-in MCPs' people and calls today: two reads for them all, every site's together for
+  # a master on All sites.
+  defp built_in_numbers(user),
+    do: Numbers.by_group(Numbers.scope(user, user.site_id), Enum.map(Catalog.groups(), & &1.key))
 
   defp read_soon(socket) do
     send_update(MishkaGervaz.Table.Web.Live,
@@ -257,7 +268,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_clients_view", %{"view" => view}, socket),
     do: {:noreply, push_patch(socket, to: page_path(socket, %{"clients" => view}))}
 
-  def handle_event("hub_mcp_new", params, %{assigns: %{manage?: true}} = socket),
+  def handle_event("hub_mcp_new", params, %{assigns: %{manage?: true, closed: nil}} = socket),
     do: {:noreply, Actions.new_mcp(socket, params)}
 
   def handle_event("hub_mcp_pause", %{"id" => _id} = params, socket),
@@ -415,20 +426,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Actions.check_listed(socket, id)}
 
-  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id) do
-    new_socket =
-      case read_call(socket.assigns.current_user, id) do
-        {:ok, call} ->
-          socket
-          |> assign(drawer: {:call, id}, call: call)
-          |> Windows.open(@drawer, :drawer)
-
-        _gone ->
-          Toast.push(socket, :error, gettext("This call could not be read."))
-      end
-
-    {:noreply, new_socket}
-  end
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
 
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
@@ -440,12 +439,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
-
-  defp read_call(%{site_id: nil} = user, id),
-    do: Ash.get(HubCall, id, action: :master_get, actor: user, load: [client: [:name]])
-
-  defp read_call(user, id),
-    do: Ash.get(HubCall, id, actor: user, tenant: user.site_id, load: [client: [:name]])
 
   ## What the page hears
 
@@ -615,7 +608,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   # A master closed or opened sites to MCPs without sign-in: the rows of open MCPs say so at once.
   def handle_info({:automation_settings, nil, key}, socket) do
-    if key == MishkaAutomation.Hub.Open.sites_key(),
+    if key == MishkaAutomation.Hub.Open.closed_key(),
       do:
         send_update(MishkaGervaz.Table.Web.Live, id: Sections.mcps_table(), gervaz_refresh: true)
 
@@ -626,6 +619,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   defp site_query(%{assigns: %{current_user: %{site_id: nil}}}, mcp), do: mcp.site_id
   defp site_query(_socket, _mcp), do: nil
+
+  # Why the reader's site has no hub (`Auth.closed_reason/1`); nil on All sites, where there is no
+  # one site to ask.
+  defp closed_on(nil), do: nil
+  defp closed_on(site_id), do: Auth.closed_reason(site_id)
+
+  # The head's buttons on a site without the hub: none that makes a key, an MCP or a server, since
+  # its save would be refused and its door answers 404.
+  defp makes(parts, nil), do: parts
+
+  defp makes(parts, _closed),
+    do:
+      Enum.reject(
+        parts,
+        &(&1.key in ~w(automation.hub.new_key automation.hub.new_mcp automation.hub.add_server))
+      )
 
   ## Drawing
 
@@ -638,6 +647,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         site_id: assigns.current_user.site_id,
         origin: assigns.origin,
         manage?: assigns.manage?,
+        closed: assigns.closed,
         registration?: assigns.registration?,
         mcp_numbers: assigns.mcp_numbers,
         servers: assigns.servers,
@@ -684,6 +694,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           </Components.action_button>
         </:actions>
       </Components.page_head>
+
+      <.closed_notice :if={@closed} reason={@closed} />
 
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-stretch gap-4 max-[1180px]:grid-cols-1">
         <div
@@ -733,6 +745,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       />
 
       <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
+      <Calls.drawer call={@call} />
 
       <Windows.drawer
         id="hub-drawer"
@@ -745,7 +758,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         <.drawer_body
           drawer={@drawer}
           hub={@hub}
-          call={@call}
           origin={@origin}
           ways_in={@ways_in}
           actor={@current_user}
@@ -874,63 +886,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     """
   end
 
+  attr(:reason, :atom, required: true)
+
+  # The notice of a site without the hub, with the way back to the Overview.
+  defp closed_notice(assigns) do
+    ~H"""
+    <Components.banner tone={:warn} icon="info" testid="hub-closed">
+      <span data-reason={@reason}>{closed_text(@reason)}</span>
+      <:actions>
+        <.link
+          navigate={Routes.overview_path()}
+          class="text-xs font-extrabold text-[#4f4bcc] no-underline"
+          data-testid="hub-closed-overview"
+        >
+          {gettext("Open the Overview")}
+        </.link>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  defp closed_text(:not_installed),
+    do:
+      gettext(
+        "Automation is not set up on this site, so it has no MCP hub: no key or MCP can be made here, and agents cannot reach its address. The Overview sets it up."
+      )
+
+  defp closed_text(:off),
+    do:
+      gettext(
+        "Automation is switched off for this site in the installer, so it has no MCP hub: no key or MCP can be made here, and agents cannot reach its address."
+      )
+
+  defp closed_text(:switched_off),
+    do:
+      gettext(
+        "Automation is turned off on this site, so it has no MCP hub: no key or MCP can be made here, and agents cannot reach its address."
+      )
+
   attr(:drawer, :any, required: true)
   attr(:hub, AsyncResult, required: true)
-  attr(:call, :any, default: nil)
   attr(:origin, :string, default: nil)
   attr(:ways_in, AsyncResult, default: nil)
   attr(:actor, :map, default: nil)
-
-  defp drawer_body(%{drawer: {:call, _id}, call: %HubCall{}} = assigns) do
-    ~H"""
-    <div class="flex flex-col gap-4" data-testid="hub-drawer-call">
-      <Components.drawer_section title={gettext("The call")}>
-        <Components.drawer_rows
-          rows={[
-            {gettext("Tool"), @call.tool},
-            {gettext("Client"), Cells.client_name(@call)},
-            {gettext("Tool group"), Facts.group_label(@call.group)},
-            {gettext("How it ended"), Cells.outcome_text(@call)},
-            {gettext("Took"), Cells.ms_text(@call)},
-            {gettext("At"), Calendar.strftime(@call.inserted_at, "%-d %b %Y, %H:%M:%S UTC")}
-          ]}
-          mono={[gettext("Tool")]}
-        />
-      </Components.drawer_section>
-      <Components.drawer_section
-        :if={HubCall.refusal(@call)}
-        title={gettext("What the hub answered")}
-        testid="hub-call-refusal"
-      >
-        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-          {HubCall.refusal(@call)}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_section :if={@call.args != %{}} title={gettext("What it asked")}>
-        <Components.drawer_rows rows={kept_rows(@call.args)} />
-      </Components.drawer_section>
-      <Components.drawer_section
-        :if={@call.answer != %{} and !HubCall.refusal(@call)}
-        title={gettext("What it kept of the answer")}
-      >
-        <Components.drawer_rows rows={kept_rows(@call.answer)} />
-      </Components.drawer_section>
-      <Components.drawer_note tone={:mute}>
-        {gettext(
-          "The log keeps only short identifiers, never a title, a body or a secret. It is kept {$days} days.",
-          days: HubCall.keep_days()
-        )}
-      </Components.drawer_note>
-      <.link
-        :if={@call.card_id}
-        navigate={Routes.decisions_path(@call.card_id)}
-        class="text-xs font-extrabold text-[#4f4bcc] no-underline"
-      >
-        {gettext("Open its decision card")}
-      </.link>
-    </div>
-    """
-  end
 
   defp drawer_body(%{drawer: {:more, what}} = assigns) do
     assigns = assign(assigns, what: what, site?: is_binary(assigns.actor.site_id))
@@ -951,12 +949,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp drawer_body(assigns) do
     ~H"""
     """
-  end
-
-  defp kept_rows(map) do
-    map
-    |> Enum.sort()
-    |> Enum.map(fn {key, value} -> {to_string(key), to_string(value)} end)
   end
 
   defp more_text("oauth"),
@@ -1049,9 +1041,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     </Components.drawer_section>
     """
   end
-
-  defp drawer_words({:call, _id}, _hub, _origin),
-    do: %{title: gettext("A call through the hub"), sub: nil, icon: "data"}
 
   defp drawer_words({:more, "oauth"}, _hub, _origin),
     do: %{title: gettext("OAuth clients"), sub: nil, icon: "lock"}

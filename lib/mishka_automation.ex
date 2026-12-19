@@ -217,6 +217,13 @@ defmodule MishkaAutomation do
       define :test_connection, action: :test
     end
 
+    resource MishkaAutomation.Channel do
+      define :create_channel, action: :create
+      define :list_channels, action: :read
+      define :update_channel, action: :update
+      define :destroy_channel, action: :destroy
+    end
+
     resource MishkaAutomation.ConnectionCall do
       define :record_connection_call, action: :record
     end
@@ -240,7 +247,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.ToolChange do
       define :change_tool, action: :record
-      define :open_hub_sites, action: :open_sites, args: [:site_ids, :reason]
+      define :close_hub_sites, action: :closed_sites, args: [:site_ids, :reason]
       define :set_hub_open_limits, action: :open_limits, args: [:limits, :reason]
       define :switch_hub_group, action: :hub_group, args: [:group, :off]
     end

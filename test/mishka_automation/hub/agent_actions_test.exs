@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
 
   alias MishkaAutomation.{
     Connection,
+    Decisions,
     HubCall,
     HubClient,
     LevelChange,
@@ -453,26 +454,89 @@ defmodule MishkaAutomation.Hooks.AgentActionsTest do
   end
 
   describe "settings" do
-    test "a form with no table is a master's; a limit waits for a person, the cards' reminders ask",
-         ctx do
-      assert {:refused, :not_found} =
-               ctx.admin
-               |> hub(ctx.site)
-               |> approved("automation:decisions_rules_form:save", %{"input" => %{}})
+    @rules %{
+      "remind_after" => 120,
+      "ends_after" => 4,
+      "on_end" => "next",
+      "channels" => ["admin"],
+      "quiet_hours" => false
+    }
 
-      assert {:refused, {:person, _line}} =
-               ctx.master
-               |> hub(ctx.site)
-               |> approved("automation:settings_limits_form:save", %{
-                 "input" => %{"limits" => %{}}
-               })
+    test "a site admin's agent saves its own site's cards' reminders, never another site's",
+         ctx do
+      before = Decisions.Settings.get(ctx.other.id)
+      hub = hub(ctx.admin, ctx.site)
 
       assert {:asked, %{call: _call}} =
-               ctx.master
-               |> hub(ctx.site)
-               |> call_tool("automation:decisions_rules_form:save", %{
-                 "input" => %{"channels" => ["bell"]}
+               call_tool(hub, "automation:decisions_rules_form:save", %{"input" => @rules})
+
+      hub
+      |> approved("automation:decisions_rules_form:save", %{"input" => @rules})
+      |> assert_allowed()
+
+      assert %{remind_after: 120, ends_after: 4, on_end: "next"} =
+               Decisions.Settings.get(ctx.site.id)
+
+      assert Decisions.Settings.get(ctx.other.id) == before
+
+      assert {:refused, :site} =
+               approved(hub, "automation:decisions_rules_form:save", %{
+                 "input" => @rules,
+                 "site" => ctx.other.id
                })
+    end
+
+    test "a master's agent saves the site it names, as that site's admin", ctx do
+      ctx.master
+      |> hub(ctx.site)
+      |> approved("automation:decisions_rules_form:save", %{
+        "input" => Map.put(@rules, "on_end", "owner"),
+        "site" => ctx.other.id
+      })
+      |> assert_allowed()
+
+      assert %{on_end: "owner"} = Decisions.Settings.get(ctx.other.id)
+      refute Decisions.Settings.get(ctx.site.id).on_end == "owner"
+    end
+
+    test "a site admin's agent reads the lists a page computes for its site", ctx do
+      answer =
+        ctx.admin
+        |> hub(ctx.site)
+        |> call_tool("automation:step_type_field:read", %{
+          "input" => %{"step_type" => "approval"}
+        })
+        |> assert_allowed()
+
+      assert [_field | _more] = answer["records"]
+
+      for name <- [
+            "automation:memory_workflow:read",
+            "automation:step_type_hook:read",
+            "automation:step_type_workflow:read",
+            "automation:hub_site_rule:read"
+          ],
+          do: refute(match?({:refused, :not_found}, call_tool(hub(ctx.admin, ctx.site), name)))
+    end
+
+    test "a limit waits for a person, for a site admin and a master alike", ctx do
+      for user <- [ctx.admin, ctx.master] do
+        assert {:refused, {:person, _line}} =
+                 user
+                 |> hub(ctx.site)
+                 |> approved("automation:settings_limits_form:save", %{
+                   "input" => %{"limits" => %{}}
+                 })
+      end
+    end
+
+    test "a form's save refuses a tenant that is not the person's own site", ctx do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Decisions.RulesForm
+               |> Ash.Changeset.for_create(:save, @rules, actor: ctx.admin, tenant: ctx.other.id)
+               |> Ash.create()
+
+      assert Decisions.Settings.get(ctx.other.id).on_end != "next"
     end
   end
 

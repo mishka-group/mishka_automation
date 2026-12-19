@@ -4,13 +4,14 @@
 
 defmodule MishkaAutomationWeb.Settings.OpenMcps do
   @moduledoc """
-  The MCPs without sign-in part of the Settings page (#188 stage 7, ADR 0024): whether the site in
-  view may have MCPs anyone can call with no key, and their limits a minute.
+  The MCPs without sign-in part of the Settings page (#188 stage 7, ADR 0024, ADR 0032): whether
+  the site in view may have MCPs anyone can call with no key, and their limits a minute. Every
+  site may, unless a master closed it.
 
-  A master picks the sites by name (`MishkaAutomation.Settings.SitesForm`, list `"hub_open"`,
-  with a why, needed when a site is added) and keeps the ceilings
+  A master picks the closed sites by name (`MishkaAutomation.Settings.SitesForm`, list
+  `"hub_open"`, with a why, needed when a site is taken off the list) and keeps the ceilings
   (`MishkaAutomation.Settings.OpenLimitsForm`), each Save one line of the activity log. A site
-  admin reads whether the site may, and the ceilings, and that a master chooses. A change made in
+  admin reads whether the site may, and the ceilings, and that a master closes a site. A change made in
   another tab shows here at once (`{:settings_changed, key}`), unless this one is being edited.
   """
 
@@ -21,6 +22,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
   alias MishkaAutomation.Settings.{OpenLimitsForm, SitesForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaGervaz.Toast
 
   @form "hub-open-sites"
@@ -37,13 +39,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
   defp heard(socket, {:form_dirty, @form <> _round, dirty?}), do: assign(socket, :dirty?, dirty?)
 
   defp heard(socket, {:form_saved, _mode, %SitesForm{list: "hub_open", site_ids: ids}}) do
-    Toast.send_toast(
-      :ok,
-      gettext(
-        ".input {$count :number}\n.match $count\none {{One site may have MCPs without sign-in now.}}\n* {{{$count} sites may have MCPs without sign-in now.}}",
-        count: length(ids)
-      )
-    )
+    Toast.send_toast(:ok, saved_text(length(ids)))
 
     assign(socket, round: socket.assigns.round + 1, dirty?: false)
   end
@@ -53,30 +49,50 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
     assign(socket, :limits_round, socket.assigns.limits_round + 1)
   end
 
-  defp heard(socket, {:automation_settings, _site_id, "automation.hub.open" <> _rest = key}),
+  defp heard(socket, {:automation_settings, _site_id, "automation.hub." <> _rest = key}),
     do: heard(socket, {:settings_changed, key})
 
-  defp heard(socket, {:settings_changed, "automation.hub.open" <> _rest}) do
-    case socket.assigns.dirty? do
-      false ->
-        assign(socket,
-          round: socket.assigns.round + 1,
-          limits_round: socket.assigns.limits_round + 1
-        )
-
-      true ->
-        socket
-    end
-  end
-
+  defp heard(socket, {:settings_changed, "automation.hub.closed_sites"}), do: refreshed(socket)
+  defp heard(socket, {:settings_changed, "automation.hub.open" <> _rest}), do: refreshed(socket)
   defp heard(socket, _message), do: socket
 
-  @doc "Whether the site in `record` may have MCPs without sign-in (1 or 0); on All sites, how many sites may."
+  # A change saved elsewhere draws both forms again, unless this one is being edited.
+  defp refreshed(%{assigns: %{dirty?: true}} = socket), do: socket
+
+  defp refreshed(socket),
+    do:
+      assign(socket,
+        round: socket.assigns.round + 1,
+        limits_round: socket.assigns.limits_round + 1
+      )
+
+  defp saved_text(0), do: gettext("Every site may have MCPs without sign-in now.")
+
+  defp saved_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One site is closed to MCPs without sign-in now.}}\n* {{{$count} sites are closed to MCPs without sign-in now.}}",
+        count: count
+      )
+
+  defp closed_text(0), do: gettext("Every site may")
+
+  defp closed_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Closed for one site}}\n* {{Closed for {$count} sites}}",
+        count: count
+      )
+
+  @doc """
+  Whether the site in `record` may have MCPs without sign-in (1 or 0); on All sites, how many of
+  the node's sites may (`MishkaCmsCore.Runtime.States.SiteState`, memory).
+  """
   @spec count(map()) :: non_neg_integer()
   def count(%{site_id: site_id}) when is_binary(site_id),
-    do: if(Open.site?(site_id), do: 1, else: 0)
+    do: if(Open.allowed?(site_id), do: 1, else: 0)
 
-  def count(_record), do: length(Open.sites())
+  def count(_record), do: Enum.count(SiteState.stream(), &Open.allowed?(&1.id))
 
   @impl true
   def render(assigns) do
@@ -87,8 +103,8 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
       assign(assigns,
         master: SitesForm.master(assigns.context[:actor]),
         site_id: site_id,
-        on?: Open.site?(site_id),
-        ids: Open.sites(),
+        on?: Open.allowed?(site_id),
+        ids: Open.closed_sites(),
         ceilings: ceilings,
         rows: [
           {gettext("One address on a server"), ceilings.node_address},
@@ -107,7 +123,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
         title={gettext("MCPs without sign-in")}
         sub={
           gettext(
-            "An MCP anyone may call with no key reads only what the site's public pages show. A master chooses the sites that may have one, and the calls a minute they take."
+            "An MCP anyone may call with no key reads only what the site's public pages show. Every site may have one unless a master closes it; a master also sets the calls a minute they take."
           )
         }
         testid="settings-hub-open"
@@ -120,22 +136,17 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
             <div class="flex flex-wrap items-center gap-2.5">
               <Frame.tile tone={(@on? && :g) || :n} icon="globe" size={30} />
               <span class="min-w-0 flex-auto text-[13px] font-bold text-[#17161a]">
-                {gettext("Sites that may have them")}
+                {gettext("Sites closed to them")}
               </span>
               <Frame.pill
                 :if={@site_id != nil}
                 tone={(@on? && :ok) || :mute}
-                label={(@on? && gettext("This site may")) || gettext("Off for this site")}
+                label={(@on? && gettext("This site may")) || gettext("Closed for this site")}
               />
               <Frame.pill
                 :if={@site_id == nil}
-                tone={(@ids != [] && :ok) || :mute}
-                label={
-                  gettext(
-                    ".input {$count :number}\n.match $count\none {{One site may}}\n* {{{$count} sites may}}",
-                    count: length(@ids)
-                  )
-                }
+                tone={(@ids == [] && :ok) || :mute}
+                label={closed_text(length(@ids))}
               />
               <span
                 :if={@master != nil and @dirty?}
@@ -152,7 +163,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
                 class="h-8! text-[12.5px]!"
                 data-testid="settings-hub-open-save"
               >
-                {gettext("Save the sites")}
+                {gettext("Save the closed sites")}
               </Components.action_button>
             </div>
 
@@ -168,7 +179,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
               />
               <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
                 {gettext(
-                  "One list for every site. Adding a site needs a why, kept on the activity log. Taking a site off closes its open MCPs on the next call; empty: no site."
+                  "One list for every site. A site put on it closes its open MCPs on the next call; taking one off needs a why, kept on the activity log. Empty: every site may have them."
                 )}
               </p>
             </div>
@@ -178,7 +189,7 @@ defmodule MishkaAutomationWeb.Settings.OpenMcps do
               class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]"
               data-testid="settings-hub-open-master-only"
             >
-              {gettext("A master chooses the sites that may have MCPs without sign-in.")}
+              {gettext("Every site may have MCPs without sign-in unless a master closes it.")}
             </p>
           </section>
 

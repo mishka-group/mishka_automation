@@ -186,11 +186,12 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       end
     end
 
-    test "Send an email and Notify people are on the Messages shelf, after Actions", ctx do
+    test "Send an email, Send a message to a channel and Notify people are on the Messages shelf, after Actions",
+         ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert ~w(logic actions messages people engine) == shelves(view)
-      assert ~w(cms.notify cms.send_email) == shelf(view, "messages")
+      assert ~w(cms.notify cms.send_email cms.send_message) == shelf(view, "messages")
       refute "cms.notify" in shelf(view, "actions")
       assert "http" in shelf(view, "actions")
 
@@ -206,7 +207,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
              |> unmarked() =~ "on 5 shelves"
 
       {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
-      assert ["cms.send_email"] == shelf(outside, "messages")
+      assert ["cms.send_email", "cms.send_message"] == shelf(outside, "messages")
 
       {:ok, change, _html} = open(ctx.site_conn, @path <> "?risk=change")
       assert ["cms.notify"] == shelf(change, "messages")
@@ -276,6 +277,19 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert used(view, "delay") =~ "1 workflow"
     end
 
+    test "a step type turned off in another tab fades on its shelf without a reload", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      delay = ~s([data-testid=library-step-type][data-key="delay"])
+      refute view |> element(delay) |> render() =~ "opacity-45"
+
+      MishkaAutomation.turn_step_type_off!("delay", "Not here", ctx.opts)
+      # The change is a broadcast to the page; the read it asks for is a message to itself.
+      render(view)
+      render(view)
+
+      assert view |> element(delay) |> render() =~ "opacity-45"
+    end
+
     test "the risk chips keep one class, and a class with none says so with a way back", ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
@@ -318,7 +332,130 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
   end
 
+  describe "clearing the search" do
+    defp typed(view, text) do
+      view
+      |> form("[data-testid=library-search] form")
+      |> render_change(%{"form" => %{"q" => text}})
+
+      render(view)
+    end
+
+    defp box(view),
+      do: attribute_words(view, "[data-testid=library-search] input[name='form[q]']", "value")
+
+    test "Clear the search empties the box the words were typed in", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      typed(view, "project:update_")
+      assert_patch(view, @path <> "?q=project%3Aupdate_")
+      assert box(view) == ["project:update_"]
+
+      view |> element("[data-testid=library-clear-q]") |> render_click()
+      assert_patch(view, @path)
+      assert box(view) in [[], [""]]
+      assert has_element?(view, "[data-testid=library-step-type]")
+    end
+
+    test "a list's own way back empties the box too", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      typed(view, "nothing-is-called-this")
+      assert_patch(view)
+
+      view |> element("[data-testid=library-tools-empty] button") |> render_click()
+      assert_patch(view, @path)
+      assert box(view) in [[], [""]]
+      assert has_element?(view, "[data-testid=library-tool]")
+    end
+  end
+
   describe "tools" do
+    test "the source pick lists the sources the header counts, one only derived from actions too",
+         ctx do
+      # Automation brings only actions derived from its resources: its test operations go.
+      {:ok, _gone} =
+        MishkaInstaller.Event.Event.unregister(:name, MishkaAutomation.Test.Hooks.Tools, false)
+
+      :ok = plug_in("agent:actions", MishkaAutomation.Hooks.AgentActions)
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert Enum.count(sources, &(elem(&1, 1) > 0)) == header.sources
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      refute "Mishka Automation" in (Tools.all() |> Tools.sources() |> Enum.map(&elem(&1, 0)))
+
+      assert {"Mishka Automation", derived, _listed} =
+               List.keyfind(sources, "Mishka Automation", 0)
+
+      assert derived > 0
+
+      view
+      |> form("[data-testid=library-source] form")
+      |> render_change(%{"form" => %{"source" => "Mishka Automation"}})
+
+      assert_patch(view, @path <> "?" <> URI.encode_query(source: "Mishka Automation"))
+      assert Enum.all?(tools(view), &String.starts_with?(&1, "automation:"))
+    end
+
+    test "the source pick lists a site's outside server, with the tools it brings", ctx do
+      outside =
+        MishkaAutomation.Test.OutsideServer.start!(
+          tools: [
+            MishkaAutomation.Test.OutsideServer.tool("list_issues", read: true),
+            MishkaAutomation.Test.OutsideServer.tool("close_issue")
+          ]
+        )
+
+      MishkaAutomation.HubServer
+      |> Ash.Changeset.for_create(
+        :add,
+        %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
+        opts(ctx)
+      )
+      |> Ash.create!()
+
+      :ok = MishkaAutomation.Test.Engine.drain()
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert Enum.count(sources, &(elem(&1, 1) > 0)) == header.sources
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+
+      [server] =
+        for tool <- MishkaAutomation.Hub.Servers.library(ctx.site.id), uniq: true, do: tool.source
+
+      assert {server, 2, 2} in sources
+    end
+
+    test "the header, the source pick and the table say how many are offered of the ones listed",
+         ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :never)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert header.listed == listed(view)
+      assert header.tools < header.listed
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert sources |> Enum.map(&elem(&1, 2)) |> Enum.sum() == header.listed
+
+      assert header.tools + line_count(view, "library-tools-held") +
+               line_count(view, "library-tools-persons") == header.listed
+
+      source = Tools.of(@create).source
+      assert {^source, offered, of} = List.keyfind(sources, source, 0)
+      assert offered < of
+
+      view
+      |> form("[data-testid=library-source] form")
+      |> render_change(%{"form" => %{"source" => source}})
+
+      assert_patch(view, @path <> "?" <> URI.encode_query(source: source))
+      assert listed(view) == of
+    end
+
     test "each tool's default follows what it does, and a delete it cannot undo asks first",
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
@@ -563,6 +700,16 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       }
     end
 
+    test "on All sites the source pick lists the sources the header counts", ctx do
+      {:ok, view, _html} = open(ctx.master_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert length(sources) == header.sources
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert header.tools == header.listed
+      assert Enum.all?(sources, fn {_source, offered, listed} -> offered == listed end)
+    end
+
     test "on All sites counts every site, and a choice is the default of every site", ctx do
       {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
       assert unmarked(used(view, "http")) =~ "2 workflows"
@@ -712,6 +859,62 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     {:ok, view, _html} = live(conn, path)
     {:ok, view, render_async(view)}
   end
+
+  # The header's "N tools from M sources are offered ..., of L listed", and the source pick's
+  # choices but "All", as `{source, offered, listed}`, its "All M sources" checked against the
+  # pick's own number of choices.
+  defp source_pick(view) do
+    html = view |> render() |> LazyHTML.from_fragment()
+    sub = html |> LazyHTML.query("[data-testid=library-tools-sub]") |> LazyHTML.text()
+
+    [tools, sources, listed] =
+      Regex.run(
+        ~r/([\d,]+) tools? from (\d+) sources? (?:is|are) offered .*, of the ([\d,]+) listed/,
+        unmarked(sub),
+        capture: :all_but_first
+      )
+
+    options = LazyHTML.query(html, "[data-testid=library-source] select option")
+    labels = Enum.map(options, &(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+
+    [all | picks] =
+      options
+      |> LazyHTML.attribute("value")
+      |> Enum.zip(labels)
+      |> Enum.reject(&(elem(&1, 0) == ""))
+
+    picked =
+      for {source, label} <- picks do
+        [offered, of] =
+          Regex.run(~r/· ([\d,]+) offered of ([\d,]+)$/, label, capture: :all_but_first)
+
+        {source, number(offered), number(of)}
+      end
+
+    assert all == {"all", "All #{length(picked)} sources"}
+    {%{tools: number(tools), sources: number(sources), listed: number(listed)}, picked}
+  end
+
+  # How many tools the table lists under its filters, from its foot's "Showing 1 to 10 of N".
+  defp listed(view) do
+    text = view |> element("[data-testid=library-tools-foot]") |> render() |> unmarked()
+    [total] = Regex.run(~r/of ([\d,]+)\./, text, capture: :all_but_first)
+    number(total)
+  end
+
+  defp line_count(view, testid) do
+    case has_element?(view, "[data-testid=#{testid}]") do
+      false ->
+        0
+
+      true ->
+        text = view |> element("[data-testid=#{testid}]") |> render() |> unmarked()
+        [count] = Regex.run(~r/([\d,]+) more/, text, capture: :all_but_first)
+        number(count)
+    end
+  end
+
+  defp number(text), do: text |> String.replace(",", "") |> String.to_integer()
 
   # A table renamed inside the test's transaction: every read of it fails until it is named back,
   # and the rollback at the end of the test undoes both.

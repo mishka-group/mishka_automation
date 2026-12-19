@@ -359,7 +359,7 @@ defmodule MishkaAutomation.Hub.CallTest do
         "apiKey" => "abc123"
       }
 
-      assert {:refused, {:invalid, sentence}} =
+      assert {:refused, {:invalid, sentence, _table}} =
                Call.run(caller(ctx), "hub_test:project:create", args)
 
       assert sentence =~ "apiKey, password, secret_token was sent beside input"

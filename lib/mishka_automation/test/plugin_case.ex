@@ -25,10 +25,19 @@ defmodule MishkaAutomation.Test.PluginCase do
       registered step type.
     * `:fallbacks`: `compile/2` answers an entry, and every step it makes has a registered step
       type.
-    * `:step_families`: `member?/1` answers a boolean for every registered step type.
+    * `:step_families`: `member?/1` answers a boolean for every registered step type, and each
+      step type of `steps:` is claimed by this family (`MishkaAutomation.StepFamily.claim/2`)
+      and names no family that is not registered:
+
+          use MishkaAutomation.Test.PluginCase,
+            kind: :step_families,
+            module: MyExtension.StepFamily.Seo,
+            steps: [MyExtension.StepType.Outline]
     * `:pipe_kinds`: `offered?/2` answers a boolean and `badge/2` text or nil for a pipe forwards
       and back, with and without outcomes; where it is offered, `apply/3` answers `{:ok, fields}`
       or `{:error, sentence}`, and `outcomes/1` (when given) is text.
+    * `:pipe_colours`: its tone is a name the canvas takes (at most 40 letters, digits and
+      underscores) and has a name a page shows.
     * `:card_classes`: `claims?/1` answers a boolean for an approval and a question before steps of
       each effect, with no database query.
     * `:connection_kinds`: a kind that sends defines `attach/3`, which answers a `Req.Request` that
@@ -46,24 +55,32 @@ defmodule MishkaAutomation.Test.PluginCase do
   using opts do
     kind = Keyword.fetch!(opts, :kind)
     module = Keyword.fetch!(opts, :module)
+    steps = Keyword.get(opts, :steps, [])
 
     quote do
       @plugin unquote(module)
       @kind unquote(kind)
+      @steps unquote(steps)
 
       test "#{inspect(@plugin)} names itself as a #{@kind} plugin" do
-        MishkaAutomation.Test.PluginCase.check_names!(@plugin)
+        unquote(__MODULE__).check_names!(@plugin)
       end
 
       test "#{inspect(@plugin)} keeps the #{@kind} contract" do
-        MishkaAutomation.Test.PluginCase.check!(@kind, @plugin)
+        unquote(__MODULE__).check!(@kind, @plugin)
+      end
+
+      if @steps != [] do
+        test "#{inspect(@plugin)} holds its step types" do
+          unquote(__MODULE__).check_steps!(@plugin, @steps)
+        end
       end
     end
   end
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, StepFamily}
 
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.GroupRules
@@ -166,6 +183,13 @@ defmodule MishkaAutomation.Test.PluginCase do
     end
   end
 
+  def check!(:pipe_colours, plugin) do
+    tone = MishkaAutomation.PipeColour.tone(plugin)
+    assert Regex.match?(~r/^[a-z][a-z0-9_]{0,39}$/, tone)
+    assert is_boolean(plugin.info().pickable)
+    assert is_binary(MishkaAutomation.PipeColour.name(tone))
+  end
+
   def check!(:card_classes, plugin) do
     for after_steps <- [[], [%{key: "http", effect: :outside}], [%{key: "x", effect: :permanent}]],
         type <- ["approval", "question"] do
@@ -213,6 +237,22 @@ defmodule MishkaAutomation.Test.PluginCase do
            "the draft of the default answers builds"
 
     registered!(for step <- draft["steps"], do: %{type: step["type"]})
+  end
+
+  @doc false
+  def check_steps!(plugin, steps) do
+    families = Plugins.all(:step_families)
+
+    assert plugin in families,
+           "#{inspect(plugin)} is not registered on \"#{Plugins.event(:step_families)}\""
+
+    for step <- steps, info = step.info() do
+      assert StepFamily.unregistered(info, families) == nil,
+             StepFamily.unregistered_text(info.key, info.family)
+
+      assert StepFamily.claim(info, families) == plugin,
+             "#{inspect(plugin)} does not hold the step type #{info.key}"
+    end
   end
 
   defp badge!(nil), do: :ok

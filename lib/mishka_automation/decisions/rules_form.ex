@@ -136,6 +136,11 @@ defmodule MishkaAutomation.Decisions.RulesForm do
     end
   end
 
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
   attributes do
     uuid_primary_key :id
     attribute :remind_after, :integer, public?: true
@@ -160,8 +165,8 @@ end
 
 defmodule MishkaAutomation.Decisions.RulesForm.Save do
   @moduledoc """
-  Writes the values of `MishkaAutomation.Decisions.RulesForm`, each as the person, for their own
-  site (every site for a master); with no channel it writes nothing and says so under Send cards
+  Writes the values of `MishkaAutomation.Decisions.RulesForm`, each as the person, for its site
+  (`MishkaAutomation.Helpers.FormSite`: their own, every site for a master on All sites); with no channel it writes nothing and says so under Send cards
   to. A switch left off is not posted, so Quiet hours is saved as off when the form does not name
   it.
   """
@@ -169,6 +174,7 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Decisions.{RulesForm, Settings}
+  alias MishkaAutomation.Helpers.FormSite
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
@@ -181,7 +187,8 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
     }
 
     with :ok <- some_channel(values.channels),
-         :ok <- save(actor, values) do
+         {:ok, site_id} <- site(changeset.tenant, actor),
+         :ok <- save(actor, site_id, values) do
       {:ok, struct(RulesForm, Map.put(values, :id, Ash.UUID.generate()))}
     end
   end
@@ -198,11 +205,18 @@ defmodule MishkaAutomation.Decisions.RulesForm.Save do
          message: gettext("Choose at least one place to send cards to.")
        )}
 
-  defp save(actor, values) do
+  defp site(tenant, actor) do
+    case FormSite.of(tenant, actor) do
+      {:ok, site_id} -> {:ok, site_id}
+      :error -> {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  defp save(actor, site_id, values) do
     keys = Settings.keys()
 
     Enum.reduce_while(values, :ok, fn {name, value}, :ok ->
-      case MishkaCmsCore.Settings.put_as(actor, keys[name], value, site_id: actor.site_id) do
+      case MishkaCmsCore.Settings.put_as(actor, keys[name], value, site_id: site_id) do
         {:ok, _saved} -> {:cont, :ok}
         {:error, _error} -> {:halt, {:error, not_saved()}}
       end

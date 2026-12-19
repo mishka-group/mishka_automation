@@ -30,11 +30,17 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   for everyone else (`MishkaAutomation.HubClient`). Read only starts on; a master or staff of the
   site turns it off to let the key change what its person may change, unless the key acts as a
   site user: then it is locked on (`MishkaAutomationWeb.Hub.KeyWindow.person_picked/2`). Its name
-  is small letters, digits and `-`, starting with a letter. The clear key comes back once, in the
+  is small letters, digits and `-`, starting with a letter. "How tools are sent" starts as its MCP
+  says (empty `list_mode`); Always search or Always the full list is the key's own choice
+  (`MishkaAutomationWeb.Hub.KeyWindow.list_mode_options/0`). The clear key comes back once, in the
   saved record's `token` metadata, and the page shows it in a drawer.
 
-  "It acts as" offers the site's people (`MishkaAutomationWeb.Pickers.people/2`), each as
-  `Name - email - site`, found by name or address (`MishkaAutomationWeb.PersonSearch`).
+  "It acts as" offers the site's people who may use the MCP picked
+  (`MishkaAutomationWeb.Pickers.key_people/2`), each as `Name - email - site`, found by name or
+  address (`MishkaAutomationWeb.PersonSearch`). A person who may not use it reads why under the
+  field as soon as they are picked (`live_errors`). Opened from one MCP's page, the MCP is that
+  one, on its site, and neither can be changed (`MishkaAutomationWeb.Hub.KeyWindow.for_mcp/3`): a refused save
+  never moves the key to another MCP.
 
   ## Live
 
@@ -92,6 +98,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
                  required?: false
 
       prepare HubClientRows
+    end
+
+    read :master_numbers do
+      description "Every site's clients at once, for the hub's numbers of a master on All sites (`MishkaAutomation.Hub.Numbers`)."
+      multitenancy :allow_global
+      validate {TenantContext, require_master: true}
     end
 
     read :master_get do
@@ -180,7 +192,16 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
       groups do
         group :key do
-          fields [:site_id, :name, :user_id, :group, :read_only, :ends_in_days, :calls_a_minute]
+          fields [
+            :site_id,
+            :name,
+            :user_id,
+            :group,
+            :read_only,
+            :ends_in_days,
+            :calls_a_minute,
+            :list_mode
+          ]
 
           ui do
             columns 2
@@ -194,6 +215,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           search_field :name
           mode :search
           restricted true
+          readonly &KeyWindow.site_fixed?/1
           required true
           show_on :create
 
@@ -227,8 +249,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           search_field :email
           mode :search
           load_action :picker_read
-          load &MishkaAutomationWeb.Pickers.people/2
+          load &MishkaAutomationWeb.Pickers.key_people/2
+          readonly &KeyWindow.person_fixed?/1
           depends_on :site_id
+          live_errors true
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It acts as") end
@@ -249,20 +273,36 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           required true
           default "read"
           options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
+          readonly &KeyWindow.group_fixed?/1
+          visible &KeyWindow.group_free?/1
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "MCP") end
             placeholder fn -> dgettext("mishka_gervaz", "Search the MCPs by name") end
             empty_text fn -> dgettext("mishka_gervaz", "No MCP matches") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "The address it may call: one built in, or one this site made."
-              )
-            end
+            description &KeyWindow.group_text/1
           end
+        end
+
+        field :fixed_group, :hidden do
+          virtual true
+          show_on :create
+        end
+
+        field :fixed_tools, :hidden do
+          virtual true
+          show_on :create
+        end
+
+        field :again, :hidden do
+          virtual true
+          show_on :create
+        end
+
+        field :fixed_person, :hidden do
+          virtual true
+          show_on :create
         end
 
         field :read_only, :toggle do
@@ -304,6 +344,25 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
               )
             end
           end
+        end
+
+        field :list_mode, :choice_cards do
+          default ""
+          options &KeyWindow.list_mode_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How tools are sent") end
+          end
+        end
+      end
+
+      layout do
+        notice :fixed_mcp do
+          position {:before_group, :key}
+          type :neutral
+          render &KeyWindow.fixed_mcp/2
+          show_when &KeyWindow.group_fixed?/1
         end
       end
 

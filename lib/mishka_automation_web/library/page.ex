@@ -28,12 +28,14 @@ defmodule MishkaAutomationWeb.Library.Page do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Catalog, Rules}
-  alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
+  alias MishkaAutomation.{Plugins, StepFamily, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
 
   @per 10
   @top 6
+  @tiles_per 11
+  @shelves_per 4
 
   @doc "How many tools a page of the Tools table shows."
   @spec per() :: pos_integer()
@@ -56,7 +58,9 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc """
   The step types of `site_id` (nil: every site): `%{types: [step_type], shelves: [shelf],
   top: [step_type], missing: [step_type], workflows: count}`. A shelf is
-  `%{key:, label:, tone:, count:}`, a family's with its `summary` (the shelf's tooltip); `top` the
+  `%{key:, label:, tone:, count:}`, a family's with its `summary` (the shelf's tooltip), in the
+  families' order, then `other` (the step types no family claims, `MishkaAutomation.StepFamily.claim/2`),
+  `engine` (the steps a group's rules make) and `missing`; `top` the
   six held by the most workflows; `missing` the keys workflows hold that no plugin brings;
   `workflows` how many workflows were read (archived ones left out).
   """
@@ -65,19 +69,20 @@ defmodule MishkaAutomationWeb.Library.Page do
     held = workflows(site_id)
     used = held |> Enum.flat_map(& &1.step_types) |> Enum.frequencies()
     off = off(site_id)
-    families = families()
+    modules = Plugins.all(:step_families)
+    families = families(modules)
 
     installed =
       for module <- Plugins.all(:step_types) do
         info = module.info()
-        family = Enum.find(families, & &1.module.member?(info))
+        shelf = info |> StepFamily.claim(modules) |> shelf_of(info)
 
         %{
           key: info.key,
           label: info.label,
-          summary: info.summary,
+          summary: summary(shelf, info, modules),
           risk: risk(info),
-          shelf: (family && family.key) || "engine",
+          shelf: shelf,
           off?: MapSet.member?(off, info.key),
           missing?: false,
           used: Map.get(used, info.key, 0)
@@ -112,22 +117,41 @@ defmodule MishkaAutomationWeb.Library.Page do
     }
   end
 
-  defp families do
-    for module <- Plugins.all(:step_families) |> Enum.reverse() do
+  defp families(modules) do
+    for module <- modules do
       info = module.info()
-      %{module: module, key: info.key, label: info.label, summary: info.summary, tone: info.tone}
+      %{key: info.key, label: info.label, summary: info.summary, tone: info.tone}
     end
   end
+
+  # The shelf of a step type: its family's, the engine's for a step a group's rules make, else
+  # Other steps (`MishkaAutomation.StepFamily.claim/2`).
+  defp shelf_of(nil, info) do
+    case StepFamily.made?(info) do
+      true -> "engine"
+      false -> "other"
+    end
+  end
+
+  defp shelf_of(family, _info), do: Plugins.key(family)
+
+  # The tile's tooltip of an unclaimed step type says why it is on Other steps.
+  defp summary("other", info, modules),
+    do: info.summary <> " " <> StepFamily.unclaimed_text(info, modules)
+
+  defp summary(_shelf, info, _modules), do: info.summary
 
   defp shelves(families, types) do
     counts = Enum.frequencies_by(types, & &1.shelf)
 
-    ordered =
-      for family <- Enum.reverse(families),
-          do: Map.take(family, [:key, :label, :summary, :tone])
-
-    (ordered ++
+    (families ++
        [
+         %{
+           key: "other",
+           label: gettext("Other steps"),
+           summary: gettext("Step types no step family claims."),
+           tone: :engine
+         },
          %{key: "engine", label: gettext("Engine"), tone: :engine},
          %{key: "missing", label: gettext("Not installed"), tone: :missing}
        ])
@@ -171,6 +195,57 @@ defmodule MishkaAutomationWeb.Library.Page do
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> MapSet.new(& &1.key)
   end
+
+  @doc """
+  The shelves the Step types card draws (#192), from `shelves` that each hold the `items` that
+  match the chips and the search, in their order (empty shelves left out): the first
+  `shelf_pages` pages of 4 shelves, all of them once 6 or fewer remain, and on each shelf the
+  first pages of 11 tiles its key has in `tile_pages` (1 when not named), all of them once 12 or
+  fewer remain. Answers `%{shelves:, more:}`: `more` the shelves left out, and each shelf with
+  `items` cut, `more` its tiles left out, `matched` how many match and `first_new` the index of
+  the first tile its last page added (nil on its first page). No query: it slices what is read.
+  """
+  @spec paged([map()], pos_integer(), %{String.t() => pos_integer()}) :: %{
+          shelves: [map()],
+          more: non_neg_integer()
+        }
+  def paged(shelves, shelf_pages, tile_pages) do
+    shown = shown(length(shelves), shelf_pages, @shelves_per, @shelves_per + 2)
+
+    %{
+      shelves:
+        shelves |> Enum.take(shown) |> Enum.map(&tiles(&1, Map.get(tile_pages, &1.key, 1))),
+      more: length(shelves) - shown
+    }
+  end
+
+  defp tiles(%{items: items} = shelf, pages) do
+    matched = length(items)
+    shown = shown(matched, pages, @tiles_per, @tiles_per + 1)
+
+    Map.merge(shelf, %{
+      items: Enum.take(items, shown),
+      more: matched - shown,
+      matched: matched,
+      first_new: first_new(pages)
+    })
+  end
+
+  defp first_new(1), do: nil
+  defp first_new(pages), do: @tiles_per * (pages - 1)
+
+  # How many of `total` a list shows after `pages` pages of `per`: all of them once `all_within`
+  # or fewer remain before the last page.
+  defp shown(total, pages, per, all_within) do
+    case total - per * (pages - 1) <= all_within do
+      true -> total
+      false -> per * pages
+    end
+  end
+
+  @doc "How many tiles a page of a shelf adds."
+  @spec tiles_per() :: pos_integer()
+  def tiles_per, do: @tiles_per
 
   @doc "Whether `type` matches the words `q` (its key, its title or what it does)."
   @spec step_hit?(map(), String.t() | nil) :: boolean()
@@ -234,13 +309,14 @@ defmodule MishkaAutomationWeb.Library.Page do
   the agents that called it through the hub, `MishkaAutomation.Tools.Use.library/3`, four queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
   hub page counts) with the site's own choices, and the rule that caps each for every caller
-  (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil.
+  (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil. A site user `viewer` reads no
+  master's tool (`MishkaAutomation.Hub.Catalog.seen_by/2`), as on the hub page.
   """
-  @spec tools(String.t() | nil) :: [map()]
-  def tools(site_id) do
+  @spec tools(String.t() | nil, map() | nil) :: [map()]
+  def tools(site_id, viewer) do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
-    tools = Catalog.library(site_id)
+    tools = site_id |> Catalog.library() |> Catalog.seen_by(viewer)
     offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
     uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
     rules = Rules.of(site_id)

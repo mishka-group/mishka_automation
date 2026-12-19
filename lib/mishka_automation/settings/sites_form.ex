@@ -13,9 +13,10 @@ defmodule MishkaAutomation.Settings.SitesForm do
       languages part;
     * `"memory"`: the sites that may run workflows in memory (`MishkaAutomation.Memory.sites_key/0`,
       #142), on the Memory runs part;
-    * `"hub_open"`: the sites that may have MCPs without sign-in
-      (`MishkaAutomation.Hub.Open.sites_key/0`, #188 stage 7), on the MCPs without sign-in part,
-      with a `reason`, which only this list shows and which is needed when a site is added.
+    * `"hub_open"`: the sites closed to MCPs without sign-in
+      (`MishkaAutomation.Hub.Open.closed_key/0`, #188 stage 7, ADR 0032), on the MCPs without
+      sign-in part, with a `reason`, which only this list shows and which is needed when a site
+      is taken off (it may have them again).
 
   The form is opened with `list` and `site_ids` (the sites named now) in its `defaults`. Saving
   keeps the list for every site as the actor, so only a master may save it, and keeps the change
@@ -50,7 +51,7 @@ defmodule MishkaAutomation.Settings.SitesForm do
             label fn -> dgettext("mishka_gervaz", "Why") end
 
             placeholder fn ->
-              dgettext("mishka_gervaz", "Why these sites may have MCPs anyone can call")
+              dgettext("mishka_gervaz", "Why a site may have MCPs anyone can call again")
             end
           end
         end
@@ -114,8 +115,8 @@ defmodule MishkaAutomation.Settings.SitesForm.Save do
   `MishkaAutomation.control_memory_sites/2` (a `MishkaAutomation.MemoryAction` row), a script
   language's through `MishkaAutomation.change_script_sites/3` (a
   `MishkaAutomation.ScriptSitesChange` row), the open MCPs' through
-  `MishkaAutomation.open_hub_sites/3` (a `MishkaAutomation.ToolChange` row, refused with no why
-  when a site is added). Anyone else, a list it does not know, or a script
+  `MishkaAutomation.close_hub_sites/3` (a `MishkaAutomation.ToolChange` row, refused with no why
+  when a site is taken off). Anyone else, a list it does not know, or a script
   language that is on by default or not installed, is refused and nothing is saved.
   """
   use Ash.Resource.ManualCreate
@@ -149,7 +150,7 @@ defmodule MishkaAutomation.Settings.SitesForm.Save do
     do: MishkaAutomation.change_script_sites(key, ids, actor: actor)
 
   defp saved("hub_open", ids, reason, actor),
-    do: MishkaAutomation.open_hub_sites(ids, reason, actor: actor)
+    do: MishkaAutomation.close_hub_sites(ids, reason, actor: actor)
 
   defp saved(_list, _ids, _reason, _actor), do: :error
 end

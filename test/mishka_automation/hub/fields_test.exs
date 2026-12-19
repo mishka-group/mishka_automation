@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Hub.FieldsTest do
   end
 
   test "a name the read does not take is refused by name and nothing runs", ctx do
-    assert {:refused, {:invalid, sentence}} =
+    assert {:refused, {:invalid, sentence, _table}} =
              ctx.admin
              |> hub(ctx.site)
              |> call_tool(@read, %{"fields" => ["title", "password"]})
@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Hub.FieldsTest do
     assert sentence =~ "password"
     refute sentence =~ "title"
 
-    assert {:refused, {:invalid, _sentence}} =
+    assert {:refused, {:invalid, _sentence, _table}} =
              ctx.admin |> hub(ctx.site) |> call_tool(@read, %{"fields" => "title"})
   end
 

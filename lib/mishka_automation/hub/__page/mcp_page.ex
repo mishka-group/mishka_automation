@@ -8,22 +8,28 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   shows of one MCP, built in or made on a site, as one map (`t:t/0`), so its tabs draw the two
   kinds the same way.
 
-  `read/3` finds the MCP of a key for a reader: a group in code by its key (no query), else the
-  MCP the reader's site made (one read, by its unique key), or for a master on All sites the
-  MCP of that key on the site `site` names (any site's when none is named), then its count of
-  listed people in that site's tenant (a second read; an aggregate over a bypassed read has no
-  tenant to count in). Another site's MCP,
-  or a key nobody declared, is `{:error, :not_found}`.
+  `read/3` finds the MCP of a key for a reader: a group in code by its key or its address
+  (`file_seller` or `file-seller`, no query), else the MCP the reader's site made (one read, by
+  its unique key), or for a master on All sites the MCP of that key on the site `site` names (any
+  site's when none is named), then its count of listed people in that site's tenant (a second
+  read; an aggregate over a bypassed read has no tenant to count in). Another site's MCP, or a key
+  nobody declared, is `{:error, :not_found}`. A made MCP's `group` is built from that row
+  (`MishkaAutomation.Hub.Catalog.made_group/1`, no read), paused or not, so a paused MCP keeps its
+  own rules and verdicts; nobody gets its tools while it is paused (`what_gets/2`).
 
   `closed?` is true for an MCP open to anyone on a site a master closed to MCPs without sign-in
   (`closed?/1`, from memory): nothing on its page can turn it on until a master opens the site.
 
   Its `tools` are the MCP's own: a made MCP's picks by name, each resolved against what the site
   offers now (`MishkaAutomation.Hub.Catalog.library/1`, one read of the outside servers); a pick
-  no extension or server offers any more is kept with `here?: false`. A built-in MCP holds the
-  tools the site offers that its group holds (`MishkaAutomation.Hub.Catalog.site_tools/1` and
-  `held/2`, one read of the outside servers), as the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
-  on All sites each is nil: the numbers are per site, so the page asks to pick one).
+  no extension or server offers any more, or a master's tool read by a site user
+  (`MishkaAutomation.Hub.Catalog.seen_by/2`), is kept with `here?: false`. An open MCP's pick a
+  stranger may no longer call (its declaration or a rule changed, `MishkaAutomation.Hub.Open.offer/1`)
+  is kept with `open?: false`, and its Tools tab says "No longer open to anyone". A built-in MCP holds the
+  tools the site offers that its group holds and the reader may read of
+  (`MishkaAutomation.Hub.Catalog.site_tools/2` and `held/2`, one read of the outside servers), as
+  the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
+  on All sites every site's together).
 
   `off?` is true for a built-in MCP the site turned off (`MishkaAutomation.Hub.Settings.group_off?/2`,
   ADR 0028; nil site: All sites' own value): its page still opens, so it can be turned on again.
@@ -45,7 +51,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           risk: atom() | nil,
           needs: [String.t()],
           default: atom(),
-          here?: boolean()
+          here?: boolean(),
+          open?: boolean()
         }
 
   @typedoc "One MCP as its page draws it."
@@ -75,15 +82,15 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   """
   @spec read(map(), String.t(), String.t() | nil) :: {:ok, t()} | {:error, :not_found}
   def read(user, key, site \\ nil) when is_binary(key) do
-    case Catalog.group(key) do
-      %Group{} = group -> {:ok, built_in(group, user.site_id)}
-      nil -> made(user, key, site)
+    case Catalog.group(key) || Catalog.at(nil, key) do
+      %Group{mcp_id: nil} = group -> {:ok, built_in(group, user)}
+      _made_or_none -> made(user, key, site)
     end
   end
 
-  defp built_in(group, site_id) do
-    held = site_id |> Catalog.site_tools() |> Catalog.held(group)
-    group = Full.as_listed(group, held)
+  defp built_in(group, %{site_id: site_id} = user) do
+    held = site_id |> Catalog.site_tools(user) |> Catalog.held(group)
+    group = Full.as_listed(group, held, site_id)
 
     tools =
       for tool <- held do
@@ -100,70 +107,115 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         }
       end
 
-    view(%{
-      key: group.key,
-      path: Group.address(group),
-      name: words(group.label),
-      summary: group.summary && words(group.summary),
-      built_in?: true,
-      group: group,
-      record: nil,
-      site_id: site_id,
-      access: (group.open_to == :site_user && :everyone) || :staff,
-      reads_only: group.reads_only,
-      paused?: false,
-      closed?: false,
-      off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
-      starts_keys?: MishkaAutomation.Hub.Settings.key_defaults(site_id).group == group.key,
-      tools: tools,
-      listed: nil
-    })
+    view(
+      %{
+        key: group.key,
+        path: Group.address(group),
+        name: words(group.label),
+        summary: group.summary && words(group.summary),
+        built_in?: true,
+        group: group,
+        record: nil,
+        site_id: site_id,
+        access: (group.open_to == :site_user && :everyone) || :staff,
+        reads_only: group.reads_only,
+        paused?: false,
+        closed?: false,
+        off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
+        starts_keys?: MishkaAutomation.Hub.Settings.key_defaults(site_id).group == group.key,
+        tools: tools,
+        listed: nil
+      },
+      user
+    )
   end
 
   defp made(user, key, site) do
     case read_made(user, key, site) do
       {:ok, %HubMcp{} = mcp} ->
-        offered = Map.new(Catalog.library(mcp.site_id), &{&1.name, &1})
+        offered =
+          mcp.site_id |> Catalog.library() |> Catalog.seen_by(user) |> Map.new(&{&1.name, &1})
+
+        {group, names} = held(mcp, user)
 
         {:ok,
-         view(%{
-           key: mcp.key,
-           path: mcp.key,
-           name: mcp.name,
-           summary: mcp.summary,
-           built_in?: false,
-           group: listed_as(Catalog.group(mcp.site_id, mcp.key), mcp.tools),
-           record: mcp,
-           site_id: mcp.site_id,
-           access: mcp.access,
-           reads_only: mcp.reads_only,
-           paused?: not is_nil(mcp.paused_at),
-           closed?: closed?(mcp),
-           off?: false,
-           starts_keys?: false,
-           tools: Enum.map(mcp.tools, &picked(&1, offered)),
-           listed: mcp.listed
-         })}
+         view(
+           %{
+             key: mcp.key,
+             path: mcp.key,
+             name: mcp.name,
+             summary: mcp.summary,
+             built_in?: false,
+             group: listed_as(group, names, mcp.site_id),
+             record: mcp,
+             site_id: mcp.site_id,
+             access: mcp.access,
+             reads_only: mcp.reads_only,
+             paused?: not is_nil(mcp.paused_at),
+             closed?: closed?(mcp),
+             off?: false,
+             starts_keys?: false,
+             tools: picks(%{mcp | tools: names}, offered),
+             listed: mcp.listed
+           },
+           user
+         )}
 
       _not_here ->
         {:error, :not_found}
     end
   end
 
-  # A made MCP's group as it really lists its picks (`Full.as_listed/2`): over the budget a full
+  # A made MCP's group as it really lists its picks (`Full.as_listed/3`): over the budget a full
   # one names only the fixed tools, so its page draws it as searched. The CMS's own picks are
   # measured, no query; an outside server's are not read for it.
-  defp listed_as(nil, _picks), do: nil
+  defp listed_as(nil, _picks, _site_id), do: nil
 
-  defp listed_as(group, picks),
-    do: Full.as_listed(group, Enum.filter(Catalog.tools(), &(&1.name in picks)))
+  defp listed_as(group, picks, site_id) do
+    picks = MapSet.new(picks)
+    Full.as_listed(group, Enum.filter(Catalog.tools(), &MapSet.member?(picks, &1.name)), site_id)
+  end
+
+  @doc """
+  Answers `{group, names}` for a made MCP: its catalogue group, and every tool name its row, its
+  page and the key form count for `viewer` (`MishkaAutomation.Hub.Catalog.made_names/2`), so all
+  three agree with what an agent on it is offered. The catalogue in memory, no query.
+  """
+  @spec held(HubMcp.t(), map() | nil) :: {Group.t() | nil, [String.t()]}
+  def held(%HubMcp{} = mcp, viewer) do
+    case Catalog.made_group(mcp) do
+      nil ->
+        {nil, mcp.tools}
+
+      group ->
+        tools = Catalog.tools() |> Catalog.on_site(mcp.site_id) |> Catalog.seen_by(viewer)
+        {group, Catalog.made_names(group, tools)}
+    end
+  end
+
+  @doc """
+  What the "Made here" row of `mcp` says for `viewer`: how many tools it holds (`held/2`) and how
+  they are sent (`:search` or `:full`, `MishkaAutomation.Hub.Protocol.Full.as_listed/3`). No query.
+  """
+  @spec reach(HubMcp.t(), map() | nil) :: %{tools: non_neg_integer(), mode: :search | :full}
+  def reach(%HubMcp{} = mcp, viewer) do
+    {group, names} = held(mcp, viewer)
+
+    mode =
+      case listed_as(group, names, mcp.site_id) do
+        %Group{mode: mode} -> mode
+        nil -> HubMcp.mode(names)
+      end
+
+    %{tools: length(names), mode: mode}
+  end
 
   @doc """
   Whether `mcp` is open to anyone on a site a master closed to MCPs without sign-in: its address
   answers 404 to everyone until a master opens the site again. No query (the settings memory).
   """
   @spec closed?(HubMcp.t() | map()) :: boolean()
-  def closed?(%{access: :open, site_id: site_id}), do: not Open.site?(site_id)
+  def closed?(%{access: :open, site_id: site_id}), do: Open.closed?(site_id)
   def closed?(_mcp), do: false
 
   defp read_made(%{site_id: nil} = user, key, site) do
@@ -195,6 +247,16 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   defp on_site(query, _site), do: query
 
+  # An open MCP's picks say whether a stranger may still call each (`Open.offer/1`, no query).
+  defp picks(%HubMcp{access: :open, site_id: site_id, tools: tools}, offered) do
+    {open, _held} = Open.offer(site_id)
+    open = MapSet.new(open, & &1.name)
+    Enum.map(tools, &(&1 |> picked(offered) |> Map.put(:open?, MapSet.member?(open, &1))))
+  end
+
+  defp picks(%HubMcp{tools: tools}, offered),
+    do: Enum.map(tools, &(&1 |> picked(offered) |> Map.put(:open?, true)))
+
   defp picked(name, offered) do
     case Map.get(offered, name) do
       nil ->
@@ -223,8 +285,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
     end
   end
 
-  defp view(%{} = fields) do
-    {:ok, numbers} = Numbers.by_group(fields.site_id, [fields.key])
+  defp view(%{} = fields, user) do
+    {:ok, numbers} = user |> Numbers.scope(fields.site_id) |> Numbers.by_group([fields.key])
     Map.put(fields, :numbers, Map.get(numbers, fields.key, %{keys: nil, people: nil, calls: nil}))
   end
 
@@ -245,15 +307,16 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   @typedoc """
   Whether one person gets one tool on the MCP: `gets` is `:yes`, `:asks` (in their list, a person
   answers a card first) or `:no`, and `why` the reason: `:held` (its permission is held), `:asks`,
-  `:not_here` (nothing offers it on the site now), `:off` (the site turned it off or set it to
-  Never), `:may_not_use` (the person may not use this MCP at all), `:reads_only` (the MCP only
+  `:not_here` (nothing offers it on the site now), `:paused` (the MCP is paused, so nobody gets
+  its tools until it is resumed), `:off` (the site turned it off or set it to Never), `:may_not_use` (the person may not use this MCP at all), `:reads_only` (the MCP only
   reads), `:staff_only` (it is for staff and they are not) or `{:needs, names}`.
   """
   @type got :: %{name: String.t(), gets: :yes | :asks | :no, why: atom() | {:needs, [String.t()]}}
 
   @doc """
   The people "What I get" offers on `view`: those on its list for an MCP of listed people, else
-  the people on its live keys and sign-ins, at most `limit`, by email. One read, none on All sites.
+  the people on its live keys and sign-ins, at most `limit`, by email. The list, then its people
+  with no tenant, so a master on it is among them; none on All sites.
   """
   @spec people(t(), pos_integer()) :: [User.t()]
   def people(view, limit \\ 8)
@@ -262,11 +325,12 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   def people(%{access: :people, record: %HubMcp{id: id}, site_id: site_id}, limit) do
     HubMcpPerson
     |> Ash.Query.filter(mcp_id == ^id)
-    |> Ash.Query.load(:user)
+    |> Ash.Query.select([:user_id])
     |> Ash.Query.limit(limit)
     |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.map(& &1.user)
-    |> Enum.reject(&is_nil/1)
+    |> Enum.map(& &1.user_id)
+    |> people_of()
+    |> Map.values()
     |> Enum.sort_by(&to_string(&1.email))
   end
 
@@ -274,7 +338,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   @doc """
   Who has a live key or sign-in on `view` (not revoked, not ended), each once with how many they
-  hold and when one was last used, by email: one read of the live clients with their people,
+  hold and when one was last used, by email: one read of the live clients and one of their people
+  with no tenant (a master's key counts as the badge counts it, `MishkaAutomation.Hub.Numbers`),
   none on All sites.
   """
   @spec users(t()) :: [
@@ -285,22 +350,38 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   def users(%{key: key, site_id: site_id}) do
     now = DateTime.utc_now()
 
-    HubClient
-    |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > ^now)
-    |> Ash.Query.load(:user)
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.reject(&is_nil(&1.user))
-    |> Enum.group_by(& &1.user_id)
-    |> Enum.map(fn {_id, [first | _more] = clients} ->
+    by_person =
+      HubClient
+      |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > ^now)
+      |> Ash.Query.select([:user_id, :last_used_at])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.group_by(& &1.user_id)
+
+    people = by_person |> Map.keys() |> people_of()
+
+    by_person
+    |> Enum.filter(fn {user_id, _clients} -> Map.has_key?(people, user_id) end)
+    |> Enum.map(fn {user_id, clients} ->
       used = clients |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1)
 
       %{
-        user: first.user,
+        user: Map.fetch!(people, user_id),
         keys: length(clients),
         last_used_at: (used != [] && Enum.max(used, DateTime)) || nil
       }
     end)
     |> Enum.sort_by(&to_string(&1.user.email))
+  end
+
+  # One read of the people of `user_ids` with no tenant, by id: a master belongs to no site, so a
+  # read on the site's tenant would leave out a master's key and sign-in.
+  defp people_of([]), do: %{}
+
+  defp people_of(user_ids) do
+    User
+    |> Ash.Query.filter(id in ^Enum.uniq(user_ids))
+    |> Ash.read!(tenant: nil, authorize?: false)
+    |> Map.new(&{&1.id, &1})
   end
 
   @doc """
@@ -320,7 +401,9 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         read_only: false
       })
 
-    allowed? = is_struct(view.group, Group) and Auth.may_use?(caller, view.group)
+    allowed? =
+      is_struct(view.group, Group) and not view.paused? and Auth.may_use?(caller, view.group)
+
     got = (allowed? && MapSet.new(Catalog.for(caller, view.key), & &1.name)) || MapSet.new()
 
     choices = %{
@@ -328,6 +411,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
       off: StandIns.tools_off(site_id),
       staff?: Caller.staff?(caller),
       allowed?: allowed?,
+      paused?: view.paused?,
       person: person
     }
 
@@ -352,6 +436,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   end
 
   defp why_not(%{here?: false}, _view, _choices), do: :not_here
+  defp why_not(_tool, _view, %{paused?: true}), do: :paused
   defp why_not(_tool, _view, %{allowed?: false}), do: :may_not_use
 
   defp why_not(tool, view, choices) do

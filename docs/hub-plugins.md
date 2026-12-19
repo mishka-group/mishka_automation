@@ -18,6 +18,8 @@ in ADR 0021.
 | `"hub:server_kinds"` | a kind of outside server, or a way to sign in there | `MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth` |
 | `"dashboard:page_parts"`, `"hub:sections"` | a section, tab or button on the hub's pages; which are drawn | `MishkaAutomation.Hooks.HubPage` |
 | `"hub:connect"` | another agent in the Connect picker, with its setup for an address | `MishkaAutomation.Hub.Connect` |
+| `"hub:open_gate"` | a refusal of an MCP open to anyone before it is saved (a plan without them, a master-only rule) | `MishkaAutomation.Resources.Validations.HubMcpOpen` |
+| `"hub:person_actions"` | a button on a person's "MCPs they may use", or one hidden (ADR 0033) | `MishkaAutomationWeb.Hub.PersonAccess.actions/2` |
 
 What a hook adds never widens what a caller may do: every call still runs the Ash action as the
 caller's person on the caller's site, a read-only key gets only reads, and the site's Never
@@ -73,12 +75,14 @@ end
 
 A tool may be offered in an MCP that needs no sign-in (an open MCP, #188 stage 7, ADR 0024) when
 it says `open_to: :anyone` and reads only what the site's public pages show. It names the fields a
-stranger may read and the action's arguments they may send; nothing else is answered or taken.
+stranger may read and the action's arguments they may send (a list that has an optional
+`language` argument names it, as the blog's and the documentation's lists do); nothing else is
+answered or taken.
 
 ```elixir
 %{name: "blog:blog_post:public_list", resource: MishkaBlog.BlogPost, action: :public_list,
   group: "content", open_to: :anyone, default: :alone,
-  open_fields: [:title, :slug, :excerpt, :published_at, :language], open_args: []},
+  open_fields: [:title, :slug, :excerpt, :published_at, :language], open_args: [:language]},
 %{name: "blog:blog_post:public_get", resource: MishkaBlog.BlogPost, action: :public_get,
   group: "content", open_to: :anyone, default: :alone, get_by: [:slug],
   open_fields: [:title, :slug, :content]}
@@ -87,14 +91,30 @@ stranger may read and the action's arguments they may send; nothing else is answ
 - **The catalogue drops one that is not such a read**, with one warning and the telemetry
   `[:mishka_cms, :automation_hub, :tool, :dropped]` (`%{tool:, reason:}`): a change, a tool that
   `needs` a permission, an outside server's, a generic action, a `multitenancy :bypass` read, a
-  filter that names `^actor`, no `open_fields`, or a field or argument the resource does not make
-  public (`MishkaAutomation.Hub.Tool.open_problem/1`).
+  filter that names `^actor`, no `open_fields`, a field or argument the resource does not make
+  public, a resource with no `Ash.Policy.Authorizer` (`:no_policies`), or a read whose policies
+  certainly refuse a caller with no user (`:refuses_nobody`) (`MishkaAutomation.Hub.Tool.open_problem/1`).
 - **It runs with `actor: nil`**, the site as tenant, `authorize?: true` and
   `context.shared.hub.open == true`: the action's own policy and preparations decide what a visitor
   reads. A stranger's `filter` and `sort` are dropped, `limit` is at most 20 and `offset` 500.
-- **It opens nothing by itself.** A master opens the site (Settings, MCPs without sign-in), an
-  admin makes an MCP with "Anyone, with no sign-in" and picks the tool, and its verdict on the site
-  must be Runs alone.
+- **It opens nothing by itself.** A site admin or a master makes an MCP with "Anyone, with no
+  sign-in" and picks the tool from what `MishkaAutomation.Hub.Open.offer/1` offers: its verdict on
+  the site must be Runs alone. Every site may, unless a master closed it (Settings, MCPs without
+  sign-in, ADR 0032), and a plugin on `"hub:open_gate"` may still refuse the save:
+
+  ```elixir
+  defmodule MyHosting.NoOpenMcps do
+    use MishkaInstaller.Event.Hook, event: "hub:open_gate", initial: %{priority: 50}
+
+    @impl true
+    def call(%{site_id: site_id} = data) do
+      case MyHosting.plan(site_id) do
+        :free -> {:reply, %{data | allowed: false, reason: "Your plan has no MCPs without sign-in."}}
+        _paid -> {:reply, data}
+      end
+    end
+  end
+  ```
 - **The resource may name its open actions** in its rules for agents, so a read it does not name
   is refused to nobody even if a plugin marks it `:anyone`:
 
@@ -105,7 +125,7 @@ stranger may read and the action's arguments they may send; nothing else is answ
   ```
 
 Prove it with `MishkaAutomation.Test.HubOpenCase`: `use ..., module: MyBlog.Hub.Tools` checks every
-entry with no query, and `open_site!/2`, `anyone/2`, `assert_open/2`, `refute_open/2`,
+entry with no query, and `open_site!/2`, `close_site!/2`, `forge_open!/2`, `refute_exposed/2`, `anyone/2`, `assert_open/2`, `refute_open/2`,
 `assert_open_answers/3` and `assert_only_fields/3` call it through the real door as nobody. A
 package that must not depend on Automation runs the same read by hand (no actor, its site, the
 hub's context, the open fields), as the blog's and the documentation's `HubToolsTest` do.
@@ -147,6 +167,25 @@ mcp = hub_mcp!(key: "shop", tools: ["shop.my_orders"], access: :people, actor: a
 hub_mcp_person!(mcp, buyer, actor: admin)
 key = hub_key!(group: "shop", user_id: buyer.id, actor: admin, tenant: site.id)
 ```
+
+An admin's MCP may hold your whole extension instead of its tools by name (`apps: [:my_shop]`,
+ADR 0035): every tool of it, a tool you add in a later release too, less what the MCP leaves out
+(`excludes`). Your tools reach it by their `app`, and by their `group` tag for an MCP of a whole
+group (`tool_groups`). A tool only a master may call (`open_to: :master`) joins only when a master
+ticked "Include master-only tools". Prove your extension is in one MCP and not another with
+`sections_mcp!/2` of `HubToolCase` (or `MishkaAutomation.Test.HubLua.mcp!/2`):
+
+```elixir
+{_mcp, caller} = sections_mcp!(admin, site_id: site.id, apps: [:my_shop], reads_only: false)
+assert_allowed(call_tool(caller, "shop.my_orders"))
+```
+
+Each MCP says how it sends its tools: the full list or the search kit (`list_mode`: Auto, Always
+search, Always the full list). Auto sends the full list when the tools fit the site's tool list
+budget, which a site admin sets on Settings, Limits, else the host's `:hub_full_budget`. A key
+may choose for itself (`list_mode: :search` or `:full` on `hub_key!/1`); with none it follows its
+MCP. An MCP may also hold a whole outside server of its site (`servers`, by id): every tool the
+server lists, now and later.
 
 ## A check
 
@@ -309,7 +348,10 @@ Hub.Rules.remove(admin, site.id, rule.id, "Agents may start runs again")
 #=> :ok                                taking a rule away needs why
 
 Hub.Rules.Row.add(admin, {:key, key.id}, [%{"tool" => "*", "cap" => "read_only"}])
-#=> {:ok, %MishkaAutomation.HubClient{}}   the key now finds and calls only tools that read
+#=> {:ok, [%Hub.Rule{source: :key}]}   the key now finds and calls only tools that read
+
+Hub.Rules.Row.remove(admin, {:mcp, mcp.id}, rule.id, "Drafts are fine here")
+#=> :ok                                archived: Restore on the MCP's Rules tab brings it back
 ```
 
 ### Test it
@@ -436,10 +478,35 @@ A section reads as the person on the page, never with `authorize?: false`, and a
 sites gets `site_id: nil`. Draw it for a master and a site admin with
 `MishkaAutomation.Test.HubPageCase` (see "A section of the MCP hub's pages" in the testing guide).
 
+### A button on a person's Agent access
+
+"MCPs they may use", the first section of a person's Agent access tab, draws its buttons from
+`"hub:person_actions"` (`MishkaAutomationWeb.Hub.PersonAccess.actions/2`, ADR 0033). A plugin gets
+`%{actions:, person:, site_id:, actor:}`, the buttons the reader may press (`new_key`, `new_mcp`,
+`add_to_mcp`), and answers the list to draw: drop one to hide it, add a map of `key`, `label`,
+`icon` and either `navigate` (an address) or `run: {module, function}`. A `run` button is asked
+for again when it is pressed, so it runs only for a reader it was shown to, as
+`module.function(socket, person)` on the person page, answering the socket.
+
+```elixir
+defmodule MyCompany.KeysByTicket do
+  use MishkaInstaller.Event.Hook, event: "hub:person_actions", initial: %{priority: 50}
+
+  @impl true
+  def call(%{actions: actions, person: person} = data) do
+    ask = %{key: "ticket", label: "Ask IT for a key", icon: "key", navigate: "/it/keys?for=#{person.id}"}
+    {:reply, %{data | actions: Enum.reject(actions, &(&1.key == "new_key")) ++ [ask]}}
+  end
+end
+```
+
+The stand-in `MishkaAutomation.Test.Hooks.HubPersonActions` (in the test support) hides one, adds
+a link and a button, and tells the test when its button runs.
+
 ## An agent in the Connect picker
 
-The hub page, an MCP's Connect tab and the shown-once key drawer draw one picker of agents
-(`MishkaAutomationWeb.Hub.Connect`). A hook on `"hub:connect"` adds one: a key, a label, an order
+The hub page, an MCP's Connect tab and the shown-once key drawer draw one tab list of agents
+(`MishkaAutomationWeb.Hub.Connect`; a pick only changes the instructions shown, it never limits who may connect). A hook on `"hub:connect"` adds one: a key, a label, an order
 and a function of the setup (`address`, `name`, `way` `:browser` or `:key`, `token` only in the
 drawer, `registration?`) that answers its lines, each `%{title:, text:}` or a `%{note:, text:}`.
 
@@ -465,7 +532,9 @@ given. An agent with a bad key is dropped with one warning; lines that are not a
 
 A site with Lua on gives agents `lua_eval`: one script whose only way to a tool is `hub.call`,
 which passes the same door. `MishkaAutomation.Test.HubLua` runs a script as a caller against your
-tools and asserts each inner call with `assert_ran/2` and `assert_refused/3`.
+tools and asserts each inner call with `assert_ran/2` and `assert_refused/3`. A script's `cms.*`
+tree holds exactly the tools of the caller's MCP: an MCP that holds your extension has
+`cms.<your prefix>`, one that does not has none, and a tool you plug in shows at once.
 
 ## What every plugin keeps
 

@@ -6,7 +6,7 @@ defmodule MishkaAutomation.StepType.Page.Record do
   @moduledoc """
   One step type as the One step type page (#63) shows it on one site, built from its key: what the
   registry says of it (`MishkaAutomation.Plugins`), its risk class, its shelf in the builder (the
-  first step family that claims it), the OTP application it comes from, its settings form and its
+  step family that claims it, `MishkaAutomation.StepFamily.claim/2`, or Other steps), the OTP application it comes from, its settings form and its
   output, and whether the site turned it off (`MishkaAutomation.StepTypeSwitch`).
 
   A key no plugin registers is still a record, `missing?: true`: the page shows it as a missing
@@ -20,7 +20,7 @@ defmodule MishkaAutomation.StepType.Page.Record do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, StepTypeSwitch}
+  alias MishkaAutomation.{Plugins, StepFamily, StepTypeSwitch}
   alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.StepType.Page.Fields
 
@@ -86,14 +86,15 @@ defmodule MishkaAutomation.StepType.Page.Record do
     }
   end
 
+  # Its family's name, Other steps when no family claims it, or nil for a step a group's rules
+  # make (`MishkaAutomation.StepFamily.claim/2`).
   defp shelf(info) do
-    :step_families
-    |> Plugins.all()
-    |> Enum.reverse()
-    |> Enum.find(& &1.member?(info))
-    |> case do
-      nil -> nil
-      family -> family.info().label
+    families = Plugins.all(:step_families)
+
+    case {StepFamily.claim(info, families), StepFamily.made?(info)} do
+      {nil, true} -> nil
+      {nil, false} -> gettext("Other steps")
+      {family, _made?} -> family.info().label
     end
   end
 
