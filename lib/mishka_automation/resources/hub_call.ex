@@ -8,7 +8,11 @@ defmodule MishkaAutomation.HubCall do
   (`MishkaAutomation.Hub.Call`), whatever it ended in, one row each, and a known key refused at
   the door.
 
-    * `outcome`: `:ok` (it ran), `:asked` (a person decides first, `card_id` names the card),
+    * `outcome`: `:ok` (it ran), `:asked` (a person decides first, `card_id` names the card, and
+      `reason` what made it ask: `library` (the tool's default), `policy:site` or `policy:all`
+      (the Library choice of the site or of All sites), `rule:<source>` (a rule's source, such
+      as `rule:site` or `rule:plugin`), `check` (a `"hub:checks"` plugin), or `waiting` for the
+      same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
       `rejected`, `expired`, `invalid` (it sent input the tool does not take); and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a

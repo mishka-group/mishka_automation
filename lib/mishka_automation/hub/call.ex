@@ -196,7 +196,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
-  alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Prechecks, Redactor}
@@ -542,13 +542,15 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp asked_anew(caller, tool, args, verdict) do
-    with {:ok, card} <- card(caller, tool, args),
+    asking = asking(caller, tool, verdict)
+
+    with {:ok, card} <- card(caller, tool, args, asking),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
              card_id: card.id,
              pending: args,
-             reason: ruled(verdict, nil)
+             reason: asking
            }) do
       {:asked, %{call: call.id, card: card.id, status: "waiting"}}
     else
@@ -574,7 +576,46 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp card(caller, tool, args) do
+  # What made a call ask first, as its row names it: a hub check (`"hub:checks"`) when the verdict
+  # alone runs, the tool's Library default, the Library choice of this site or of All sites, or a
+  # rule's source.
+  defp asking(_caller, _tool, %{cap: cap}) when cap != :ask, do: "check"
+  defp asking(_caller, _tool, %{source: :default}), do: "library"
+
+  defp asking(caller, tool, %{source: :policy}) do
+    case StandIns.own_tool_policy(caller.site_id, tool.name) do
+      nil -> "policy:all"
+      _own -> "policy:site"
+    end
+  end
+
+  defp asking(_caller, _tool, %{source: source}), do: "rule:#{source}"
+
+  # The card's "Why it asks", from the same source as the row's reason.
+  defp why(asking),
+    do:
+      plain(
+        "default",
+        gettext_noop("{$why} Approved, it runs once, when the agent looks again."),
+        why: plain("default", why_line(asking), [])
+      )
+
+  defp why_line("library"),
+    do:
+      gettext_noop(
+        "This tool asks first by its default in the Library, and no choice or rule of this site changes it."
+      )
+
+  defp why_line("policy:site"), do: gettext_noop("This site sets this tool to Ask first.")
+  defp why_line("policy:all"), do: gettext_noop("All sites set this tool to Ask first.")
+  defp why_line("rule:site"), do: gettext_noop("A rule of this site asks first for this tool.")
+  defp why_line("rule:master"), do: gettext_noop("A rule of All sites asks first for this tool.")
+  defp why_line("rule:key"), do: gettext_noop("This agent's key asks first for this tool.")
+  defp why_line("rule:mcp"), do: gettext_noop("This MCP asks first for this tool.")
+  defp why_line("check"), do: gettext_noop("A check of the hub asks first for this call.")
+  defp why_line(_rule), do: gettext_noop("The extension of this tool asks first for it.")
+
+  defp card(caller, tool, args, asking) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -604,10 +645,7 @@ defmodule MishkaAutomation.Hub.Call do
         "next" => [],
         "back_to" => [],
         "may_send_back" => false,
-        "why" =>
-          gettext(
-            "This tool asks first on this site. Approved, it runs once, when the agent looks again."
-          ),
+        "why" => why(asking),
         "card_class" => "hub",
         "acts_as" => caller.user.id,
         "answered_by" => people,

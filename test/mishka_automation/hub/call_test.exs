@@ -326,6 +326,33 @@ defmodule MishkaAutomation.Hub.CallTest do
                Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.site.id)
     end
 
+    test "the row and the card name what made the call ask first", ctx do
+      {call_id, card} = asked!(ctx, "Named why")
+
+      assert %HubCall{reason: "policy:site"} =
+               Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.site.id)
+
+      assert card.decision["why"] =~ "This site sets this tool to Ask first."
+
+      project =
+        MishkaAutomation.Test.Factory.create_project!([name: "Kept"],
+          actor: ctx.staff,
+          tenant: ctx.site.id
+        )
+
+      assert Tools.of("hub_test:project:destroy").default == :ask
+
+      assert {:asked, %{call: removal, card: removal_card}} =
+               Call.run(caller(ctx), "hub_test:project:destroy", %{"id" => project.id})
+
+      assert %HubCall{reason: "library"} =
+               Ash.get!(HubCall, removal, authorize?: false, tenant: ctx.site.id)
+
+      assert Ash.get!(MishkaAutomation.Wait, removal_card, authorize?: false, tenant: ctx.site.id).decision[
+               "why"
+             ] =~ "by its default in the Library"
+    end
+
     test "a master's card names the master it acts as, and only a master releases it", ctx do
       master = create_user_with_permissions!(["*"])
       as_master = caller(ctx, user: master)
