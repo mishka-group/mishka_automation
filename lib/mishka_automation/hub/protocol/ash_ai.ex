@@ -6,8 +6,10 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   @moduledoc """
   Search mode, served by `AshAi.Mcp.Server.handle_post/4` (ADR 0021): an agent sees only
   `MishkaAutomation.HubDoor`'s six fixed tools, however many tools its group holds, or four on a
-  site that turned Lua off (no `lua_docs` and `lua_eval`, `MishkaAutomation.Script.enabled?/1`). The caller's person is the actor, the site
-  the tenant, and the caller itself is in the context (`:hub_caller`) with the hub facts under
+  site that turned Lua off (no `lua_docs` and `lua_eval`, `MishkaAutomation.Script.enabled?/1`).
+  The instructions start by naming the site the address acts on and where its pages are
+  (`MishkaCmsCore.Helpers.site_url/2`, read from the site state, no query), so an agent needs no
+  call to learn either. The caller's person is the actor, the site the tenant, and the caller itself is in the context (`:hub_caller`) with the hub facts under
   `shared.hub`, so each door action knows whom it serves. Each fixed tool's arguments are checked
   before it runs (`MishkaAutomation.Hub.DoorInput.arranged/3`, Ash AI's
   `tool_argument_transformer`): a key beside `"input"`, a key the tool does not take or a wrong
@@ -22,7 +24,8 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.DoorInput
+  alias MishkaAutomation.Hub.{DoorInput, Strict}
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @tools [:find_tools, :describe_tool, :call_tool, :decision_status]
   @code_mode [:lua_docs, :lua_eval]
@@ -56,8 +59,18 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
       tools: tools(lua?),
       mcp_name: "Mishka #{group.label}",
       tool_argument_transformer: &DoorInput.arranged/3,
-      instructions: instructions(group, lua?)
+      instructions: site_line(caller.site_id) <> instructions(group, lua?)
     )
+  end
+
+  defp site_line(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name, host: host}} when is_binary(host) ->
+        "This address acts on the site #{Strict.name(name)}, whose pages are at #{MishkaCmsCore.Helpers.site_url(host, "/")}. "
+
+      _none ->
+        ""
+    end
   end
 
   # Only a body that holds a tool error is read again; any other is sent as Ash AI wrote it.

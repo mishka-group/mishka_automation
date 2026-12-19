@@ -5,8 +5,9 @@
 defmodule MishkaAutomationWeb.HubLuaServerTest do
   @moduledoc """
   Code mode on the hub's address (#184): an agent with a key lists `lua_docs` and `lua_eval`,
-  runs one script that calls two tools as the key's person, the initialize answer points to code
-  mode, and a site that turned Lua off lists neither tool nor names it.
+  runs one script that calls two tools as the key's person, the initialize answer names the site
+  and its address and points to code mode, and a site that turned Lua off lists neither tool nor
+  names it.
   """
   # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
   use MishkaAutomation.ConnCase, async: false
@@ -146,6 +147,13 @@ defmodule MishkaAutomationWeb.HubLuaServerTest do
 
   defp instructions(key),
     do: key |> mcp(rpc("initialize", @hello)) |> result() |> Map.fetch!("instructions")
+
+  test "the instructions name the site the address acts on and where its pages are", ctx do
+    said = instructions(ctx.key)
+
+    assert said =~ ctx.site.name
+    assert said =~ MishkaCmsCore.Helpers.site_url(ctx.site.host, "/")
+  end
 
   test "a site with Lua off lists neither code-mode tool, and its instructions name none", ctx do
     assert instructions(ctx.key) =~ "lua_eval"
