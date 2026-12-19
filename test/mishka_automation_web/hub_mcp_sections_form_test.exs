@@ -111,7 +111,14 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
   end
 
   test "leave-outs that take out every tool it holds are refused, and nothing is made", ctx do
-    %{value: app} = first_chip(ctx, :apps, ctx.site_admin)
+    # The smallest extension, so its leave-outs stay under the MCP's 200 and only the emptied
+    # check answers.
+    %{value: app} =
+      Catalog.tools()
+      |> Catalog.on_site(ctx.site.id)
+      |> Catalog.seen_by(ctx.site_admin)
+      |> SectionsPick.chips(:apps, false)
+      |> Enum.min_by(& &1.count)
 
     names =
       for tool <-
