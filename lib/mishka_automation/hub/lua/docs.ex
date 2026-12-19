@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Hints, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
 
   @table __MODULE__
@@ -237,11 +237,14 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
   defp branch_only(%{} = branch), do: branch
   defp branch_only(_tool_or_nil), do: nil
 
-  defp tool_page(tool, surface),
-    do:
-      tool
-      |> entry(surface)
-      |> Map.merge(%{"status" => "ok", "arguments" => Tool.schema(tool)})
+  defp tool_page(tool, surface) do
+    schema = Tool.schema(tool)
+
+    tool
+    |> entry(surface)
+    |> Map.merge(%{"status" => "ok", "arguments" => schema})
+    |> Hints.put(tool, schema)
+  end
 
   defp space_page(name, branch, surface),
     do: Map.merge(%{"status" => "ok", "name" => name}, listed(name, branch, surface))

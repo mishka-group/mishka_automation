@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Group, Open, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Group, Hints, Open, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
   alias MishkaAutomation.Hub.Lua.Docs
   alias MishkaAutomation.Hub.Protocol.Full
@@ -176,13 +176,14 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp listed(tool),
     do: %{"name" => tool.name, "summary" => tool.summary, "risk" => to_string(tool.risk)}
 
-  defp described(tool), do: tool |> listed() |> Map.put("arguments", Tool.schema(tool))
+  # The arguments with the rules a schema cannot say and an example call (`Hints`).
+  defp answered(tool, schema),
+    do: tool |> listed() |> Map.put("arguments", schema) |> Hints.put(tool, schema)
 
   # Nobody is shown only what an open call takes (`MishkaAutomation.Hub.Open.schema/1`).
-  defp described(%Caller{open: true}, tool),
-    do: tool |> listed() |> Map.put("arguments", Open.schema(tool))
+  defp described(%Caller{open: true}, tool), do: answered(tool, Open.schema(tool))
 
-  defp described(_caller, tool), do: described(tool)
+  defp described(_caller, tool), do: answered(tool, Tool.schema(tool))
 
   # A full group whose list is over its budget names only the fixed tools in tools/list
   # (`MishkaAutomation.Hub.Protocol.Full`): find_tools says so, from the one list it reads.
