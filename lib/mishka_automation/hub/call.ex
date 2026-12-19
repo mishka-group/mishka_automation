@@ -928,10 +928,14 @@ defmodule MishkaAutomation.Hub.Call do
     action = Info.action(tool.resource, tool.action)
 
     tool
-    |> Tool.ash_tool(args["fields"])
+    |> Tool.ash_tool(Tool.own_fields(tool, args["fields"]))
     |> AshAi.Tools.execute(bounded(action, sited), context)
     |> decoded()
-    |> Include.into(tool.resource, Tool.included(tool, args["include"]), context)
+    |> Include.into(
+      tool.resource,
+      Tool.included(tool, args["include"]),
+      Map.put(context, :fields, Tool.related_fields(tool, args["fields"]))
+    )
     |> unsecreted(answered(action, tool.resource))
     |> shaped(action, tool, args)
   end

@@ -116,16 +116,14 @@ defmodule MishkaAutomation.Hub.IncludeTest do
       assert Tool.include_paths(tool, :twin) |> List.flatten() |> Enum.all?(&(&1 != :entries))
     end
 
-    test "describe_tool names the paths, a tool that does not read takes none", ctx do
+    test "describe_tool names the paths, a removal takes none", ctx do
       caller = hub(ctx.master, ctx.site)
 
       assert %{"properties" => %{"include" => %{"items" => %{"enum" => ["entries"]}}}} =
                caller |> tool(@book) |> Tool.schema()
 
-      refute caller
-             |> tool("hub_ledger:entry:archive")
-             |> Tool.schema()
-             |> get_in(["properties", "include"])
+      [destroy] = for %{name: "hub_ledger:entry:destroy"} = tool <- Catalog.tools(), do: tool
+      refute destroy |> Tool.schema() |> get_in(["properties", "include"])
     end
 
     test "no path is deeper than the options allow" do

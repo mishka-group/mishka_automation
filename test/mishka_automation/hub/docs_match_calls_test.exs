@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
   @moduledoc """
-  What the hub tells an agent about a read is what the read takes. For every read tool of a
-  master's whole catalogue, `describe_tool` and `lua_docs` advertise the same arguments, every
+  What the hub tells an agent about a read is what the read takes. For every tool of a master's
+  whole catalogue that takes `fields` (a read, a create, an update), `describe_tool` and
+  `lua_docs` advertise the same arguments, every
   name `fields` lists is accepted by the door's argument check (no `unknown_field`), and every
   name the filter or the sort lists is either takeable in `fields` or a field that is not
   selectable by design: a sensitive attribute, or a calculation that needs an argument.
@@ -43,6 +44,15 @@ defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
 
   defp sort_names(_schema), do: []
 
+  # What lua_docs says of `tool`, when a script may call it: a change that asks a person first
+  # is no Lua tool.
+  defp lua_docs(caller, tool) do
+    case Docs.answer(caller, Docs.path(tool.name), nil) do
+      %{"arguments" => arguments} -> [{"lua_docs", arguments}]
+      _not_a_lua_tool -> []
+    end
+  end
+
   defp field_enum(schema), do: get_in(schema, ["properties", "fields", "items", "enum"]) || []
 
   defp not_selectable_by_design(%Tool{resource: resource}) do
@@ -64,10 +74,7 @@ defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
 
     offenders =
       for tool <- reads,
-          {where, schema} <- [
-            {"describe_tool", Tool.schema(tool)},
-            {"lua_docs", Docs.answer(ctx.caller, Docs.path(tool.name), nil)["arguments"]}
-          ],
+          {where, schema} <- [{"describe_tool", Tool.schema(tool)} | lua_docs(ctx.caller, tool)],
           {problem, field} <- problems(tool, schema),
           do: "#{tool.name} (#{where}): #{problem} #{field}"
 

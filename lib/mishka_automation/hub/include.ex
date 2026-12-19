@@ -33,11 +33,15 @@ defmodule MishkaAutomation.Hub.Include do
   @doc """
   `answered` with the records of `paths` (lists of relationship names) of `resource` put into
   each record, read with `opts` (`actor`, `tenant`, `context`), or `{:error, text}` when the
-  load fails. See the moduledoc.
+  load fails. `opts[:fields]` names, by related resource, the fields its records answer
+  (`MishkaAutomation.Hub.Tool.related_fields/2`): only those and the primary key, a calculation
+  or an aggregate among them loaded; a resource it does not name answers every public attribute
+  that is not sensitive. See the moduledoc.
   """
   @spec into(answered(), module(), [[atom()]], map()) :: answered()
   def into({:ok, answer, raw}, resource, [_ | _] = paths, opts) do
     tree = tree(paths)
+    fields = opts[:fields] || %{}
 
     case records(raw) do
       [] ->
@@ -45,21 +49,21 @@ defmodule MishkaAutomation.Hub.Include do
 
       records ->
         records
-        |> Ash.load(loads(resource, tree),
+        |> Ash.load(loads(resource, tree, fields),
           actor: opts[:actor],
           tenant: opts[:tenant],
           context: opts[:context] || %{},
           authorize?: true,
           reuse_values?: true
         )
-        |> merged(answer, raw, resource, tree)
+        |> merged(answer, raw, resource, {tree, fields})
     end
   end
 
   def into(answered, _resource, _paths, _opts), do: answered
 
-  defp merged({:ok, loaded}, answer, raw, resource, tree) do
-    held = Enum.map(List.wrap(loaded), &related(&1, resource, tree))
+  defp merged({:ok, loaded}, answer, raw, resource, {tree, fields}) do
+    held = Enum.map(List.wrap(loaded), &related(&1, resource, tree, fields))
     {:ok, put_related(answer, held), raw}
   end
 
@@ -78,37 +82,50 @@ defmodule MishkaAutomation.Hub.Include do
   defp records(%{__struct__: _resource, __meta__: _meta} = record), do: [record]
   defp records(_value), do: []
 
-  defp loads(resource, tree) do
+  defp loads(resource, tree, fields) do
     for {name, children} <- tree do
       relationship = Info.relationship(resource, name)
-      {name, query(relationship, children)}
+      {name, query(relationship, children, fields)}
     end
   end
 
-  defp query(%{destination: destination, cardinality: cardinality}, children) do
+  defp query(%{destination: destination, cardinality: cardinality}, children, fields) do
     destination
-    |> Ash.Query.select(selected(destination))
+    |> Ash.Query.select(selected(destination, fields))
     |> limited(cardinality)
-    |> Ash.Query.load(loads(destination, children))
+    |> Ash.Query.load(loaded(destination, fields) ++ loads(destination, children, fields))
   end
 
   defp limited(query, :many), do: Ash.Query.limit(query, Tool.include_limits()[:related])
   defp limited(query, :one), do: query
 
-  defp selected(resource) do
+  # The attributes a related query selects: those `fields` names for its type, else every
+  # public one that is not sensitive; the primary key always.
+  defp selected(resource, fields) do
     {secret, _nested} = Limits.secrets(resource)
 
-    Info.primary_key(resource) ++
-      for(
-        %{name: name} <- Info.public_attributes(resource),
-        Atom.to_string(name) not in secret,
-        do: name
-      )
+    public =
+      for %{name: name} <- Info.public_attributes(resource),
+          Atom.to_string(name) not in secret,
+          do: name
+
+    case fields do
+      %{^resource => named} -> Info.primary_key(resource) ++ Enum.filter(public, &(&1 in named))
+      _all -> Info.primary_key(resource) ++ public
+    end
+  end
+
+  # The calculations and aggregates `fields` names for the related type: loaded on its query.
+  defp loaded(resource, fields) do
+    case fields do
+      %{^resource => named} -> Enum.reject(named, &Info.attribute(resource, &1))
+      _none -> []
+    end
   end
 
   # One record's related records as data, by relationship name, through Ash AI's serializer so
   # they read as the record itself does.
-  defp related(record, resource, tree) do
+  defp related(record, resource, tree, fields) do
     for {name, children} <- tree,
         %{destination: destination, cardinality: cardinality} =
           Info.relationship(resource, name),
@@ -120,15 +137,22 @@ defmodule MishkaAutomation.Hub.Include do
       {Atom.to_string(name),
        value
        |> Serializer.serialize_value(type, [], nil,
-         load: names(children),
-         select: selected(destination)
+         load: loaded(destination, fields) ++ names(destination, children, fields),
+         select: selected(destination, fields)
        )
        |> Jason.encode!()
        |> JSON.decode!()}
     end
   end
 
-  defp names(tree), do: for({name, children} <- tree, do: {name, names(children)})
+  # The loads Ash AI's serializer answers under each related record: its calculations named in
+  # `fields`, and its own related records.
+  defp names(resource, tree, fields) do
+    for {name, children} <- tree do
+      destination = Info.relationship(resource, name).destination
+      {name, loaded(destination, fields) ++ names(destination, children, fields)}
+    end
+  end
 
   defp put_related(%{"results" => results} = page, held) when is_list(results),
     do: %{page | "results" => put_related(results, held)}

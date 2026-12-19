@@ -128,7 +128,8 @@ defmodule MishkaAutomation.Hub.FieldsTest do
              ctx.admin |> hub(ctx.site) |> call_tool(@read, %{"fields" => "title"})
   end
 
-  test "describe_tool offers fields on a read with its names, and a change takes none", ctx do
+  test "describe_tool offers fields on a read and a change with their names, and a removal takes none",
+       ctx do
     caller = hub(ctx.admin, ctx.site)
     [read] = for %{name: @read} = tool <- Catalog.for(caller, "dev"), do: tool
 
@@ -136,9 +137,89 @@ defmodule MishkaAutomation.Hub.FieldsTest do
     assert "title" in names and "note" in names and "loud_title" in names
 
     [create] = for %{name: "hub_ledger:entry:create"} = tool <- Catalog.tools(), do: tool
-    refute Map.has_key?(Tool.schema(create)["properties"], "fields")
+    assert %{"items" => %{"enum" => ^names}} = Tool.schema(create)["properties"]["fields"]
 
-    assert {:beside, ["fields"]} =
-             Tool.arranged(create, %{"input" => %{"title" => "x"}, "fields" => ["title"]})
+    [destroy] = for %{name: "hub_ledger:entry:destroy"} = tool <- Catalog.tools(), do: tool
+    refute Map.has_key?(Tool.schema(destroy)["properties"], "fields")
+
+    assert {:unknown, ["fields"], _sent} =
+             Tool.arranged(destroy, %{"id" => ctx.entry.id, "fields" => ["title"]})
+  end
+
+  describe "a change's answer" do
+    test "holds only the fields the call named, and the id", ctx do
+      answer =
+        ctx.admin
+        |> hub(ctx.site)
+        |> call_tool("hub_ledger:entry:create", %{
+          "input" => %{"title" => "Made", "secret" => "kept-back"},
+          "fields" => ["title"]
+        })
+        |> assert_allowed()
+
+      assert %{"id" => _id, "title" => "Made"} = answer
+      assert answer |> Map.drop(["made"]) |> Map.keys() |> Enum.sort() == ["id", "title"]
+    end
+
+    test "holds the related records the call included", ctx do
+      book = Ash.Seed.seed!(MishkaAutomation.Test.HubLedger.Book, %{name: "Kept book"})
+      Ash.Seed.update!(ctx.entry, %{book_id: book.id})
+
+      answer =
+        ctx.admin
+        |> hub(ctx.site)
+        |> call_tool("hub_ledger:entry:update", %{
+          "id" => ctx.entry.id,
+          "input" => %{"title" => "Changed"},
+          "include" => ["book"],
+          "fields" => %{"entry" => ["title"], "book" => ["name"]}
+        })
+        |> assert_allowed()
+
+      assert %{"title" => "Changed", "book" => %{"id" => book_id, "name" => "Kept book"}} = answer
+      assert book_id == book.id
+      refute Map.has_key?(answer, "status")
+    end
+  end
+
+  describe "fields by type" do
+    setup ctx do
+      book = Ash.Seed.seed!(MishkaAutomation.Test.HubLedger.Book, %{name: "Typed"})
+      Ash.Seed.update!(ctx.entry, %{book_id: book.id})
+      %{book: book}
+    end
+
+    test "names the fields of the tool's own records and of the related ones", ctx do
+      assert %{"records" => [entry]} =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool(@read, %{
+                 "include" => ["book"],
+                 "fields" => %{"entry" => ["status"], "book" => ["name"]}
+               })
+               |> assert_allowed()
+
+      assert entry == %{
+               "id" => ctx.entry.id,
+               "status" => "draft",
+               "book" => %{"id" => ctx.book.id, "name" => "Typed"}
+             }
+    end
+
+    test "refuses a type it does not answer, with the types it does", ctx do
+      assert {:refused, {:invalid, sentence, table}} =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool(@read, %{"include" => ["book"], "fields" => %{"tag" => ["name"]}})
+
+      assert sentence =~ "tag"
+      assert sentence =~ "book, entry"
+      assert [%{"code" => "unknown_field"}] = table["errors"]
+
+      assert {:refused, {:invalid, _sentence, _table}} =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool(@read, %{"fields" => %{"entry" => ["secret"]}})
+    end
   end
 end
