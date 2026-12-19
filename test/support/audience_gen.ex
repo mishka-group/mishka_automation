@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Test.AudienceGen do
   (`MishkaAutomation.Decisions.Audience`): two sites, their people and masters with permissions
   from a pool of wildcards, projects with members (role, "May answer", `raise_to`), a roles table
   overridden on some sites, and open cards of every kind (a step's with `asked` of every sort, a
-  level card, an alert's, an MCP hub card with the person it acts as, a sandbox try's).
+  level card, an alert's, an MCP hub card acting as a person of its site, a master or someone
+  gone, a sandbox try's).
 
   `seed!/2` writes one world with `Ash.Seed` (no action runs) from an integer, so a failing world is
   found again from its number; run it inside `in_world/1`, which rolls it back. The site role
@@ -186,9 +187,7 @@ defmodule MishkaAutomation.Test.AudienceGen do
 
         :hub ->
           acts_as =
-            Enum.random(
-              [nil, Ecto.UUID.generate(), Enum.random(people).id] ++ Enum.map(here, & &1.id)
-            )
+            Enum.random([nil, Ecto.UUID.generate() | Enum.map(masters(people) ++ here, & &1.id)])
 
           {%{purpose: :hub}, compact(%{"acts_as" => acts_as})}
 
@@ -222,6 +221,8 @@ defmodule MishkaAutomation.Test.AudienceGen do
 
     Map.put(wait, :project_id, project.project)
   end
+
+  defp masters(people), do: Enum.filter(people, &is_nil(&1.site_id))
 
   defp asked(people) do
     case :rand.uniform(3) do

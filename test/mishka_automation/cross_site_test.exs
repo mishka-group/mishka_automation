@@ -618,6 +618,45 @@ defmodule MishkaAutomation.CrossSiteTest do
     end
   end
 
+  test "a card of one site waits for no one of another, its holder of all of Automation neither",
+       ctx do
+    card = card(ctx.a)
+    ids = [card.id, ctx.a.level_card.id]
+
+    waiting = fn person, site_id ->
+      Wait
+      |> Ash.Query.filter(
+        id in ^ids and waits_for(person_id: ^person.id, person_site_id: ^site_id)
+      )
+      |> Ash.read!(action: :engine_read, authorize?: false, tenant: nil)
+      |> Enum.map(& &1.id)
+      |> Enum.sort()
+    end
+
+    assert waiting.(ctx.b.admin, ctx.b.site.id) == []
+    assert waiting.(ctx.a.admin, ctx.a.site.id) == Enum.sort(ids)
+    assert waiting.(ctx.master, nil) == Enum.sort(ids)
+
+    waited =
+      MishkaCmsCore.Accounts.User
+      |> Ash.Query.filter(
+        exists(
+          Wait,
+          id == ^card.id and
+            ^MishkaAutomation.Decisions.Audience.waits_for(
+              MishkaAutomation.Decisions.Audience.parent_person(),
+              false,
+              :all
+            )
+        )
+      )
+      |> Ash.read!(authorize?: false, tenant: nil)
+
+    assert Enum.all?(waited, &(&1.site_id in [nil, ctx.a.site.id]))
+    assert Enum.any?(waited, &(&1.id == ctx.a.admin.id))
+    refute Enum.any?(waited, &(&1.id == ctx.b.admin.id))
+  end
+
   test "a site reads its own rows; a master reads them on every site, and all at once", ctx do
     for resource <- @library_read, world <- [ctx.a, ctx.b], actor <- [world.admin, ctx.master] do
       assert {:error, %Ash.Error.Forbidden{}} =

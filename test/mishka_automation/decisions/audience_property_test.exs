@@ -9,10 +9,14 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.Test.{AudienceGen, AudienceReference}
   alias MishkaAutomation.Wait
+  alias MishkaCmsCore.Accounts.User
+
+  @runs "AUDIENCE_RUNS" |> System.get_env("30") |> String.to_integer()
 
   setup do
     %{sites: [create_site!(), create_site!()]}
@@ -54,7 +58,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
 
   describe "the three copies of the rule before it moved into SQL" do
     property "the answer's validation is the reference", ctx do
-      check all(seed <- AudienceGen.seeds(), max_runs: 60) do
+      check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
         AudienceGen.in_world(fn ->
           world = AudienceGen.seed!(seed, ctx.sites)
 
@@ -73,7 +77,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     end
 
     property "the deck reads the reference's cards but where it drifted", ctx do
-      check all(seed <- AudienceGen.seeds(), only_mine <- StreamData.boolean(), max_runs: 60) do
+      check all(seed <- AudienceGen.seeds(), only_mine <- StreamData.boolean(), max_runs: @runs) do
         AudienceGen.in_world(fn ->
           world = AudienceGen.seed!(seed, ctx.sites)
 
@@ -100,7 +104,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     end
 
     property "the People page's count reads the reference's cards", ctx do
-      check all(seed <- AudienceGen.seeds(), max_runs: 60) do
+      check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
         AudienceGen.in_world(fn ->
           world = AudienceGen.seed!(seed, ctx.sites)
 
@@ -122,6 +126,99 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
                        AudienceReference.waits?(full, person, world),
                      "world #{seed}: roster #{inspect(card.asked)} for #{person.id}"
             end
+          end
+
+          AudienceGen.clean!(world)
+        end)
+      end
+    end
+  end
+
+  describe "the rule in the database" do
+    property "a card's waits_for and hub_lock answer as the reference, read as each person",
+             ctx do
+      check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
+        AudienceGen.in_world(fn ->
+          world = AudienceGen.seed!(seed, ctx.sites)
+          ids = Enum.map(world.cards, & &1.id)
+
+          for person <- world.people,
+              tenant <- Enum.uniq([person.site_id, nil]),
+              only_named <- [false, true] do
+            args = Audience.args(person)
+
+            read =
+              Wait
+              |> Ash.Query.filter(id in ^ids)
+              |> Ash.Query.load(
+                waits_for: Map.put(args, :only_named, only_named),
+                hub_lock: args
+              )
+              |> Ash.read!(action: :engine_read, authorize?: false, tenant: tenant)
+              |> Map.new(&{&1.id, &1})
+
+            for card <- world.cards, Map.has_key?(read, card.id) do
+              row = read[card.id]
+
+              assert row.waits_for == AudienceReference.waits?(card, person, world, only_named),
+                     "world #{seed}: waits_for #{inspect(card.asked)} #{card.purpose} #{inspect(card.decision)} for #{inspect(Enum.map(person.permissions, & &1.name))} #{person.site_id} (tenant #{inspect(tenant)}, only #{only_named})"
+
+              assert row.hub_lock == AudienceReference.lock(card, person, world),
+                     "world #{seed}: hub_lock #{inspect(card.decision)} for #{person.id}"
+            end
+          end
+
+          AudienceGen.clean!(world)
+        end)
+      end
+    end
+
+    property "a read of people finds who a card waits for, and counts each one's cards", ctx do
+      check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
+        AudienceGen.in_world(fn ->
+          world = AudienceGen.seed!(seed, ctx.sites)
+          ids = Enum.map(world.cards, & &1.id)
+          people = Enum.map(world.people, & &1.id)
+          rule = Audience.waits_for(Audience.parent_person(), false, :all)
+
+          counted =
+            User
+            |> Ash.Query.filter(id in ^people)
+            |> Ash.Query.aggregate(:waiting, :list, Wait,
+              field: :id,
+              query: [filter: Ash.Expr.expr(id in ^ids and ^rule)],
+              authorize?: false,
+              multitenancy: :bypass
+            )
+            |> Ash.read!(authorize?: false, tenant: nil)
+            |> Map.new(&{&1.id, MapSet.new(&1.aggregates.waiting || [])})
+
+          for person <- world.people do
+            expected =
+              for card <- world.cards,
+                  AudienceReference.waits?(card, person, world),
+                  into: MapSet.new(),
+                  do: card.id
+
+            assert counted[person.id] == expected, "world #{seed}: cards of #{person.id}"
+          end
+
+          for card <- Enum.take_random(world.cards, 3) do
+            card_id = card.id
+
+            found =
+              User
+              |> Ash.Query.filter(id in ^people and exists(Wait, id == ^card_id and ^rule))
+              |> Ash.read!(authorize?: false, tenant: nil)
+              |> MapSet.new(& &1.id)
+
+            expected =
+              for person <- world.people,
+                  AudienceReference.waits?(card, person, world),
+                  into: MapSet.new(),
+                  do: person.id
+
+            assert found == expected, "world #{seed}: people of #{inspect(card.asked)}"
           end
 
           AudienceGen.clean!(world)

@@ -327,6 +327,29 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     end
   end
 
+  calculations do
+    calculate :waits_for, :boolean, MishkaAutomation.Resources.Calculations.WaitsFor do
+      public? true
+
+      description "Whether the card waits for the person, by the one rule of `MishkaAutomation.Decisions.Audience`."
+
+      argument :person_id, :uuid, allow_nil?: false
+      argument :person_site_id, :uuid
+
+      argument :only_named, :boolean, allow_nil?: false, default: false
+    end
+
+    calculate :hub_lock, :atom, MishkaAutomation.Resources.Calculations.HubLock do
+      public? true
+      constraints one_of: [:none, :rights, :master_only]
+
+      description "What keeps the person from answering an MCP hub card; `:none` for any other card."
+
+      argument :person_id, :uuid, allow_nil?: false
+      argument :person_site_id, :uuid
+    end
+  end
+
   relationships do
     belongs_to :given_to, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
