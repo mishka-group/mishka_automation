@@ -158,6 +158,27 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
              |> Enum.map(& &1.kind)
   end
 
+  test "Restore under Archived, then Clear filters, lists the rule back on its own tab", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, [rule]} = Rules.Row.add(ctx.site_admin, {:mcp, mcp.id}, [%{tool: @draft, cap: :never}])
+    :ok = Rules.Row.remove(ctx.site_admin, {:mcp, mcp.id}, rule.id, "Not needed")
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+
+    view |> element(act(rule.id, "hub_row_rule_restore")) |> render_click()
+    assert render(view) =~ "The rule is back"
+    render_async(view)
+    refute has_element?(view, row(rule.id))
+
+    assert has_element?(view, "[id^=hub-row-rules-table] button[type=reset]", "Clear filters")
+    view |> form(@filter) |> render_change(%{"_target" => ["reset"]})
+    render_async(view)
+
+    assert has_element?(view, act(rule.id, "hub_row_rule_edit"))
+    refute render(view) =~ "No rule of its own yet"
+  end
+
   test "a why over 500 characters on Take away or Edit is refused under it, and the text stays",
        ctx do
     mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)

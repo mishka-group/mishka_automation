@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
           id={table_id()}
           resource={HubRowRule}
           current_user={@context[:actor]}
-          filters={%{scope: @scope}}
+          fixed_filters={%{scope: @scope}}
         />
       </div>
     </section>
