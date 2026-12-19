@@ -221,11 +221,27 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     view
     |> form("[id^=hub-rule-form] form")
-    |> render_submit(%{"form" => %{"cap" => "ask", "reason" => "Agents ask first now"}})
+    |> render_submit(%{
+      "form" => %{
+        "cap" => "ask",
+        "why" => "Drafts wait for a person",
+        "reason" => "Agents ask first now"
+      }
+    })
 
     assert render(view) =~ "The rule was changed"
-    assert [%{"id" => id, "cap" => "ask"}] = rules_of(mcp, ctx.site.id)
+
+    assert [%{"id" => id, "cap" => "ask", "line" => "Drafts wait for a person"}] =
+             rules_of(mcp, ctx.site.id)
+
     assert id == rule.id
+    render_async(view)
+
+    assert has_element?(
+             view,
+             row(id) <> " [data-testid=hub-rule-line]",
+             "Drafts wait for a person"
+           )
   end
 
   test "an MCP's Rules tab folds the site's rules, locked, under its own", ctx do
