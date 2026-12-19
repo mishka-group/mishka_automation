@@ -14,6 +14,7 @@ whether it is current.
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
 | [when-a-step-runs-twice.md](when-a-step-runs-twice.md) | for a workflow's author and a step type's: when a step runs again, what each step does then (`repeat`), the key a receiver must honour, the HTTP Receiver setting and three safe patterns | current |
 | [testing-plugins.md](testing-plugins.md) | for a plugin's author: testing a step type, a trigger type or any kind with Automation's test kit; every plugin point, what it is handed and answers, and its probe test | current |
+| [mcp-hub.md](mcp-hub.md) | the MCP hub in short: what it is, making an MCP and a key, connecting a client, what limits an agent, where the gaps are | current |
 | [hub-plugins.md](hub-plugins.md) | for a plugin's author: extending the MCP hub (tools, groups, checks, call sinks, sign-ins, outside server kinds, page parts) with a hook each and the test kit that proves it | current |
 | [hub-security-review.md](hub-security-review.md) | the MCP hub's security review of the whole CMS surface (#205): each question, its answer and the test that holds it, the tenant fences, the findings | current |
 | [agents/guarded-struct.md](agents/guarded-struct.md) | how every struct is declared: the feature for each shape, nested, in Ash | current |
