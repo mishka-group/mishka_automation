@@ -57,8 +57,8 @@ defmodule MishkaAutomation.Workflow.Trust do
   the site's owner), raise any workflow to any level (`raiser?/1`). A publisher of a workflow's
   project raises it only up to the level the owner gave them in their role ("May raise a workflow
   up to", `MishkaAutomation.ProjectMember`'s `raise_to`): `ceiling/2`. `MishkaAutomation.Workflow`'s
-  `:raise_level` policy and the level card's answer (`MishkaAutomation.Resources.Validations.MayAnswer`)
-  hold to it, and a request to go up is sent only to someone who may raise it that far
+  `:raise_level` policy and the level card's answer (`MishkaAutomation.Decisions.Audience`, a
+  member's `raise_to` reaching the level asked; `may_raise/3` words a refusal) hold to it, and a request to go up is sent only to someone who may raise it that far
   (`raisers/3`).
   """
 

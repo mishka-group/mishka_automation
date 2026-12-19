@@ -25,18 +25,15 @@ defmodule MishkaAutomation.People.Roster do
   (`runs`), cards answered in the last 7 days (`answered`), the last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`),
   whether they are removed now (`removed`) and how many open decision cards wait for them
   (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`), and whether they may
-  answer a card at all (`approver_expr/1`). The database answers it in one query; their permissions are one more.
+  answer a card at all (`approver_expr/1`). The database answers it in one query; their
+  permissions are one more.
 
   ## Who a card waits for
 
-  `waits_for?/3` is the rule of `MishkaAutomation.Resources.Preparations.MayAnswer` (the deck of
-  Decisions) on rows already read, so a page counts the cards of many people with no query each: a
-  card a sandbox try opened (`sandbox_for`) waits only for the person who tried; a master and a
-  holder of all of Automation answer every other card of their site; a level card besides them
-  only a publisher of its workflow's project who may raise that far (`raise_to`); a card that names
-  the person (`user:<id>`), a role they hold at least in the run's project while that project's
-  cards reach them (`role:<role>`, `may_answer`, a role holding `answer`), or a permission they hold
-  (`permission:<name>`) is theirs.
+  The rule is `MishkaAutomation.Decisions.Audience`'s, the deck's and the answer's: each row
+  counts the open cards that wait for the person in the same query (`waiting`), and the
+  filters of the People numbers (`approver_expr/1`, `owner_expr/0`, `opens_expr/0`,
+  `waited_expr/1`) ask it in the database. `MishkaAutomation.People.Tiles` counts with them.
   """
 
   require Ash.Query
@@ -44,7 +41,6 @@ defmodule MishkaAutomation.People.Roster do
   import Ash.Expr
 
   alias MishkaAutomation.Decisions.Audience
-  alias MishkaAutomation.Helpers.Value
 
   alias MishkaAutomation.{
     HubMcpPerson,
@@ -80,7 +76,6 @@ defmodule MishkaAutomation.People.Roster do
     :removed,
     :waiting
   ]
-  @counted [:made, :runs, :removed]
 
   @doc "The four roles of a project, lowest first."
   @spec roles() :: [atom()]
@@ -295,19 +290,6 @@ defmodule MishkaAutomation.People.Roster do
   defp matched(_query, _offset, true, false), do: :page
 
   @doc """
-  Every person of `site_id`, each with the numbers the blocks of People count and name them by:
-  what they made, their runs this month and whether they are removed (`query/3`), the others
-  left out. One query, and one for their permissions.
-  """
-  @spec everyone(String.t() | nil, DateTime.t()) :: [map()]
-  def everyone(site_id, now \\ DateTime.utc_now()) do
-    site_id
-    |> query(now, @counted)
-    |> Ash.read!(authorize?: false, tenant: nil)
-    |> Enum.map(&person/1)
-  end
-
-  @doc """
   The person `id` of `site_id` with their numbers, nil when they are not a person of it (another
   site's, or nobody). With `kept?` a user of the site who has no part in Automation is read too:
   a page that just took all of Automation from them keeps showing them, to give them a role. One
@@ -417,14 +399,6 @@ defmodule MishkaAutomation.People.Roster do
   defp held(_user), do: []
 
   defp names(user), do: user |> held() |> Enum.map(& &1.name)
-
-  @doc """
-  Whether `person` (`everyone/2`) may answer a card at all: a master, the owner of the site, or a
-  member of a project whose cards reach them (`answers?/1`), as `members` (`members/1`) say.
-  """
-  @spec approver?(map(), [map()]) :: boolean()
-  def approver?(%{owner?: true}, _members), do: true
-  def approver?(%{id: id}, members), do: Enum.any?(members, &(&1.user_id == id and answers?(&1)))
 
   @doc """
   Whether the project's cards reach the member `member` (`members/1`) through their role: "May
@@ -672,104 +646,6 @@ defmodule MishkaAutomation.People.Roster do
     |> Ash.exists?(read_opts(site_id, :read_any))
   end
 
-  @doc """
-  The decision cards of `site_id` (nil: every site) that wait for an answer, the soonest to end
-  first, each with what the page shows: its title, who may answer (`asked`), the project of its
-  run (`project_id`), the workflow that asked (`workflow`), whether it is a level card and who asked
-  for it (`asked_by_id`), its site and when it ends. One query.
-  """
-  @spec waiting(String.t() | nil) :: [map()]
-  def waiting(site_id) do
-    Wait
-    |> Ash.Query.filter(kind == :decision and state == :open)
-    |> Ash.Query.select([
-      :id,
-      :site_id,
-      :title,
-      :asked,
-      :purpose,
-      :until,
-      :inserted_at,
-      :decision
-    ])
-    |> Ash.Query.calculate(
-      :project_id,
-      :uuid,
-      expr(if is_nil(run_id), do: workflow.project_id, else: run.workflow.project_id)
-    )
-    |> Ash.Query.calculate(
-      :workflow_name,
-      :string,
-      expr(if is_nil(run_id), do: workflow.name, else: run.workflow.name)
-    )
-    |> Ash.Query.sort([{:until, :asc_nils_last}, inserted_at: :asc, id: :asc])
-    |> Ash.read!(read_opts(site_id, :cards))
-    |> Enum.map(&card/1)
-  end
-
-  defp card(card) do
-    decision = card.decision || %{}
-
-    %{
-      id: card.id,
-      site_id: card.site_id,
-      title: card.title,
-      asked: card.asked || [],
-      level?: card.purpose == :level,
-      look: MishkaAutomation.Decisions.Card.look_name(card.decision),
-      until: card.until,
-      inserted_at: card.inserted_at,
-      asked_by: decision["asked_by"],
-      asked_by_id: decision["asked_by_id"],
-      sandbox_for: decision["sandbox_for"],
-      to: decision["to"] || 4,
-      project_id: card.calculations[:project_id],
-      workflow: card.calculations[:workflow_name]
-    }
-  end
-
   defp read_opts(nil, action), do: [action: action, authorize?: false, tenant: nil]
   defp read_opts(site_id, _action), do: [authorize?: false, tenant: site_id]
-
-  @doc """
-  Whether the open `card` (`waiting/1`) waits for `person` (`everyone/2`), given the site's roles
-  (`members/1`), as the deck of Decisions decides it.
-  """
-  @spec waits_for?(map(), map(), [map()]) :: boolean()
-  def waits_for?(%{site_id: site_id}, %{site_id: other}, _members)
-      when not is_nil(other) and other != site_id,
-      do: false
-
-  def waits_for?(%{sandbox_for: tried}, person, _members) when is_binary(tried),
-    do: person.id == tried
-
-  def waits_for?(_card, %{owner?: true}, _members), do: true
-
-  def waits_for?(%{level?: true} = card, %{id: id}, members),
-    do:
-      Enum.any?(
-        members,
-        &(&1.user_id == id and &1.project_id == card.project_id and is_integer(&1.raise_to) and
-            &1.raise_to >= card.to)
-      )
-
-  def waits_for?(card, person, members),
-    do: Enum.any?(card.asked, &names?(&1, card, person, members))
-
-  defp names?("user:" <> id, _card, %{id: id}, _members), do: true
-
-  defp names?("role:" <> role, %{project_id: project_id} = card, %{id: id}, members)
-       when is_binary(project_id) do
-    roles = role |> Value.known_role() |> ProjectRole.answering(card.site_id)
-
-    Enum.any?(
-      members,
-      &(&1.user_id == id and &1.project_id == project_id and &1.may_answer and &1.role in roles)
-    )
-  end
-
-  defp names?("permission:" <> name, _card, person, _members),
-    do: AccessPermissions.match?(person.user, %{}, permissions: [name])
-
-  defp names?(_name, _card, _person, _members), do: false
 end

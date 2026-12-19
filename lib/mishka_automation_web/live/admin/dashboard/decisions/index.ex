@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   The Decisions page (#30) at `/admin/dashboard/automation/decisions?tab=&card=`: the deck of the
   cards runs wait on, one card at a time, and the answers given lately.
 
-  Who sees which card is the deck reads' rule (`MishkaAutomation.Resources.Preparations.MayAnswer`):
+  Who sees which card is the one rule of who may answer (`MishkaAutomation.Decisions.Audience`,
+  the deck reads' `MishkaAutomation.Resources.Preparations.MayAnswer`):
   a person the cards that name them, a site's admin every card of their site, a master every card
   of every site. A master sees each card's site, and narrows the deck by site (on All sites only)
   and by workflow (`MishkaAutomation.Decisions.DeckForm`, `?site=&workflow=`); someone who reads

@@ -22,8 +22,9 @@ defmodule MishkaAutomation.Wait do
   (`MishkaAutomation.Engine.Signals`). A wait of kind `:subflow` waits for the run a "Run another
   workflow" step started (`child_run_id`, `MishkaAutomation.StepType.Subflow`): when that run
   ends, its `:run_ended` (delivered by `AshOban.Signals`, after commit) answers the wait with
-  how it ended (`:child_ended`), and the waiting step wakes as after a person's answer. Only the engine opens one. A person answers a decision when it names them
-  (`MishkaAutomation.Resources.Validations.MayAnswer`); a master answers, gives and takes back a
+  how it ended (`:child_ended`), and the waiting step wakes as after a person's answer. Only the engine opens one. A person answers a decision when it waits for them
+  by the one rule of who may answer (`MishkaAutomation.Decisions.Audience`, the Wait's
+  `waits_for` and `hub_lock` calculations, checked by `MishkaAutomation.Resources.Validations.MayAnswer`); a master answers, gives and takes back a
   card through `:master_answer`, `:master_give` and `:master_take_back`, with no tenant, on the
   card's site (`MishkaAutomation.Scope`). The engine queues a wait's `:expire` job for its own time as it opens it
   (`MishkaAutomation.Engine.Walk`), under the key of the piece that opened it, so a
