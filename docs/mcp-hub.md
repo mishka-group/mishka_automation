@@ -37,6 +37,41 @@ Or with no key: the client signs in by OAuth (`/.well-known/oauth-authorization-
 person approves it on the consent page. The MCP page's **Connect** tab shows the lines for each
 client.
 
+## What a tool answers: the same as JSON:API
+
+A tool of a resource answers what the resource's JSON:API answers the same person, and takes the
+same shapes (ADR 0036). `describe_tool` lists each option with the names it takes, and
+`lua_docs({ topic = "fields" })` and `lua_docs({ topic = "include" })` say the same to a script.
+
+- **`fields`**: a list of the tool's own fields, or an object by JSON:API type, as `fields[type]`:
+  `{"blog_post": ["title", "latest_version"], "tag": ["name"]}`. Without it a read answers every
+  public attribute; a calculation or a count only when named. A read, a create and an update take
+  it; a removal and a generic action do not.
+- **`field_inputs`**: the arguments of a calculation named in `fields`, by type then calculation,
+  as JSON:API's `field_inputs`: `{"page": {"version_preview": {"version_id": "…"}}}`. One it needs
+  and was not sent is refused as `required`.
+- **`include`**: related records to answer with each record, by relationship or a path joined by a
+  dot (`comments.author_profile`). The paths are the resource's JSON:API `includes`; a resource
+  without JSON:API offers its public relationships to resources with policies, one level deep. A
+  master is offered the `master_*` relationships, anyone else the site's. One query a path, read as
+  the person, each path capped. A create and an update take it too, loaded once the action ran.
+- **`limit`**: from 1 to the read's own `max_page_size` (a read with no pagination: 100).
+
+Sensitive fields stay out at any depth: an attribute, calculation or aggregate marked sensitive is
+never selected, never offered, and left out of nested records and embedded values too
+(`MishkaAutomation.Hub.Call.unsecret/2`).
+
+A developer sets the caps in `config.exs`:
+
+```elixir
+config :mishka_automation, :hub_include, paths: 10, depth: 2, related: 20
+config :mishka_automation, :hub_page_size, 100
+```
+
+`MishkaAutomation.Hub.Parity.gaps/0` lists every place a tool answers less than the JSON:API (a
+route with no tool, a field, an include path, a relationship that reads another site);
+`test/mishka_automation/hub/json_api_parity_test.exs` fails on a new one.
+
 ## What limits an agent
 
 From the outside in; the strictest wins (ADR 0023):
