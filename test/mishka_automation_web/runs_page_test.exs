@@ -139,6 +139,27 @@ defmodule MishkaAutomationWeb.RunsPageTest do
         do: assert(unmarked(row) =~ label)
   end
 
+  test "a run of an archived workflow says Archived beside its workflow's name", ctx do
+    run(ctx)
+    other = workflow(ctx, "Nightly report")
+    start_run!(%{workflow_id: other.id}, opts(ctx))
+    MishkaAutomation.archive_workflow!(ctx.digest, opts(ctx))
+
+    view = open(ctx.conn)
+
+    assert has_element?(
+             view,
+             "[data-testid=run-row]:has([data-testid=run-archived])",
+             "Weekly digest"
+           )
+
+    refute has_element?(
+             view,
+             "[data-testid=run-row]:has([data-testid=run-archived])",
+             "Nightly report"
+           )
+  end
+
   test "a sampled memory run says memory on its row and its page; a durable one does not", ctx do
     durable = run(ctx)
     memory = run(ctx, %{mode: :memory})
