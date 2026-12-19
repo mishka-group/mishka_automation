@@ -1,0 +1,510 @@
+# Knowledge: the plan and the research behind it
+
+For the agent that builds Knowledge and the developer who extends it. Knowledge is the memory of
+Mishka Automation: what a person, a source or an agent keeps once, and what a run, an agent over
+the MCP hub or a person finds later, inside what they may read. This page says what was decided
+and why, from the newest primary sources (read 2026-12-19). The build order is the plan issue
+#228 and its sub-issues; the decisions in short are ADR 0037; the pages are #39 (Knowledge) and
+#68 (one note). Nothing here is built yet.
+
+**Status:** plan. Each part becomes current when its stage merges, and its section here is then
+rewritten to say what the code does.
+
+## What the owner asked (2026-12-19)
+
+- Every part is a plugin on a mishka_installer event, with telemetry: sources, parsing, chunking,
+  embedding, the store, retrieval, reranking.
+- It is an SDK, like the MCP hub: another developer adds a part with one module and proves it with
+  a test kit. A plugin developer never touches a model.
+- It works with no AI key (Postgres full text) and gets better when an embedder is set.
+- A search never answers a piece of a record its reader may not read. Scopes are site, project
+  and personal; a master reaches every site, one site at a time.
+- It is connected: MCP tools, Lua, a workflow step, later the AI step.
+- It is measured: an eval suite says how often the right note is found.
+- The pages are the design boards, built with mishka_gervaz, with real data.
+- It holds at millions of pieces.
+
+## The words
+
+| Word | Means |
+|---|---|
+| Memory | A shelf of notes with its own readers and writers: shared with the site, of one project, or one person's. Not a memory run (`GLOSSARY.md`). |
+| Note | One kept thing a person, a source or an agent saved: a title, a summary, tags, a text, a scope. An edit adds a version. |
+| Source | What brings text in. A **capturing** source makes notes (a link, a pasted text, a file, a chat message, a crawl, a feed, a folder). A **linked** source indexes an extension's own records where they are (published pages, posts, documents) and makes no note. |
+| Item | One indexed thing: the live version of a note, or one record of a linked source. Every source ends in items, so the rest of the pipeline has one shape. |
+| Piece | A part of an item's text, about 300 tokens, with its place and its heading path. Search finds pieces and answers items. |
+| Embedder | A plugin that turns texts into vectors. None is needed. |
+| Space | The vectors of one embedder model on one site. A change of model builds a new space beside the old one. |
+| Memory system | Where pieces and vectors are kept and searched. Built in: Postgres. A plugin adds another. |
+| Reader | Who a search runs for: the person, the site, and when a run asks, its project, workflow, run and step. |
+| Reach | The short tags on a piece that say who may find it (`public`, `permission:<name>`, `user:<id>`), used to filter before ranking. |
+
+## The libraries, and what each already does
+
+Read from `deps/` at the versions in `mix.lock` and from each project's newest source.
+
+| Library | What we use | What we do not, and why |
+|---|---|---|
+| Ash 3.42, AshPostgres 2.16 | Resources, policies as query filters, `:vector` and `AshPostgres.Tsvector` types, `vector_cosine_distance`, `fragment` for full text, `custom_indexes`, `custom_statements`, `create_table_options` for partitions | — |
+| AshOban 0.10 | A trigger per job kind (index an item, embed a batch, run a source, purge, run a suite), `list_tenants`, the actor persister | — |
+| Ash AI 1.5.6 | `AshAi.EmbeddingModel` as the shape our embedder contract mirrors; the hub already runs on it | **`vectorize` is not used.** It fixes one model and its size per resource at compile time (`embedding_model {Module, opts}`, the column is `vector(N)`), and embeds whole attributes of a row. Here a site picks its model in Settings, a model changes without a deploy, a text is cut into pieces first, and an embedder is a plugin. |
+| ReqLLM 1.33, llm_db | `ReqLLM.embed/3` with `return_usage: true` (tokens and cost) for every provider that has embeddings (OpenAI, Google, Mistral, Bedrock, Azure, OpenRouter, and the local `ollama`, `lmstudio`, `vllm`); `ReqLLM.rerank/2`; `ReqLLM.available_models(require: [embeddings: true])` for the model picker; prices and sizes from llm_db | No call to a provider's API by hand |
+| pgvector 1.0.0 (2026-12-08) | `vector` storage, `halfvec` HNSW indexes, iterative index scans (on by default since 1.0), cosine distance | IVFFlat: it needs rows before it is built and lists retuned as it grows; HNSW has the better speed for recall and needs neither |
+| Postgres 18 | `tsvector` with weights, `ts_rank_cd`, GIN, hash partitions | An outside search server |
+| mishka_installer | Every plugin kind and every moment below | A registry of our own |
+| guarded_struct | Every contract (`GuardedStruct.Contract`), every settings shape and every answer | `defstruct` |
+| Oban 2.24 | Queues, unique jobs, snooze | Pro features (global rate limits): not needed, see "Back-pressure" |
+| mishka_gervaz | Every table, form, filter and search box, on streams, async and realtime | Hand-written forms |
+| Jido 3 | The two step types are Jido Actions like every step type | `jido_memory` 1.0.2: it needs Jido 2.4, keeps records by namespace with no site or policy, and says itself it is "not pgvector" and not a semantic memory. A provider for it that reads Knowledge can come with the AI step. `jido_eval`: planned for deprecation by its authors; our measures are rank arithmetic and need no judge. |
+
+## The pipeline
+
+```
+ source ──▶ parse ──▶ chunk ──▶ enrich ──▶ pieces (full text) ──▶ embed ──▶ vectors
+   │                                              │                          │
+   └── item (hash, reach, state)                  └────── search as the reader ──────┘
+                                                  words ─┐
+                                                         ├─▶ fuse ─▶ verify ─▶ rerank ─▶ hits with citations
+                                                  meaning ┘
+```
+
+Each box is a plugin kind found through `MishkaAutomation.Plugins`, the same way step types are:
+the core's modules first, then every module a hook hands back on the kind's event. A module is a
+`GuardedStruct.Contract` (`use Kind, key: ..., label: ..., summary: ...`), checked when it
+compiles.
+
+| Kind | Event | Contract | Built in |
+|---|---|---|---|
+| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`, and the linked `cms.pages` |
+| Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
+| Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
+| Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
+| Embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
+| Memory system | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
+| Retriever | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
+| Reranker | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a model is picked) |
+
+`"automation:memory"` keeps the name the Knowledge board shows in its "Add a system through a
+plugin" drawer.
+
+Moments a plugin may change or refuse, each a plain hook with a `cannot_run:` answer that keeps
+the safe side (a search with no plugin answer still runs; a save a plugin could not judge is held):
+
+| Event | Handed | A plugin may |
+|---|---|---|
+| `"knowledge:note:before_save"` | the note's fields, the writer, the memory | hold it for a person, refuse it with a sentence |
+| `"knowledge:item:before_index"` | the item and its parsed text | change the text, skip it with a reason |
+| `"knowledge:item:indexed"` | the item, its piece count | react (never changes the index) |
+| `"knowledge:search:before"` | the query, the reader, the options | rewrite the query, lower the caps, refuse |
+| `"knowledge:search:after"` | the hits, the reader | drop or annotate a hit; a hit it adds is verified like any other |
+| `"knowledge:share:asked"`, `"knowledge:share:decided"` | the request | tell someone, open a card |
+| `"knowledge:space:before_swap"` | the new space, its eval result | hold the swap |
+| `"knowledge:eval:cases"` | the suite | add the cases a plugin ships |
+
+### Telemetry
+
+`[:mishka_cms, :automation_knowledge, …]`, listed in the moduledoc of the module that emits each
+one. No event carries a query, a text, a title or a person's name.
+
+| Event | Kind | Says |
+|---|---|---|
+| `:index` | span | one item: `site_id`, `source`, `memory_id`, pieces written, pieces kept by hash, `outcome` |
+| `:capture` | span | one capture or one run of a source: `source`, kept, held back, over the cap |
+| `:embed` | span | one batch: `embedder`, `model`, `count`, `tokens`, `cost`, `outcome` (`:ok`, `:snoozed`, `:failed`) |
+| `:search` | span | `site_id`, `caller` (`:page`, `:step`, `:hub`, `:lua`), `mode` (`:words`, `:hybrid`), arms run, hits, candidates the verify step dropped |
+| `:rerank` | span | `reranker`, `count` |
+| `:eval` | span | one run of a suite: cases, passing, `recall`, `mrr` |
+| `[:item, :stale]`, `[:item, :failed]`, `[:item, :gone]` | moment | a record changed, an index failed, a record left its source |
+| `[:hit, :refused]` | moment | a piece passed the filter and its source's policy refused the reader: a reach tag is out of date |
+| `[:note, :held]`, `[:source, :capped]` | moment | a note waits for a person; a source reached its day's cap |
+| `[:space, :swapped]` | moment | a new embedder model went live |
+| `[:plugin, :dropped]` | moment | a module or a map that does not meet its contract |
+
+### Sources
+
+A capturing source hands text once and the note is then the truth: a later change of the page or
+the message does not change the note (#39). A linked source follows its records: the record is the
+truth and the index is only a search index, so nothing is listed as a note and the memory is read
+only.
+
+A linked source is one module, or one plain map for a package that must not depend on Automation:
+
+```elixir
+defmodule MyDocs.Knowledge.Pages do
+  use MishkaAutomation.Knowledge.Source,
+    key: "my_docs.pages",
+    label: "Published pages",
+    summary: "The published pages of My Docs, searched where they are.",
+    mode: :linked,
+    resource: MyDocs.Page,
+    read: :published,
+    title: :title,
+    text: [:body],
+    format: :markdown,
+    reach: ["public"]
+
+  @impl true
+  def url(page, _site), do: "/docs/" <> page.slug
+end
+
+defmodule MyDocs.Knowledge do
+  use MishkaInstaller.Event.Hook, event: "knowledge:sources", initial: %{priority: 50}
+
+  @impl true
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MyDocs.Knowledge.Pages]}}
+end
+```
+
+The event hands `%{modules: [...], maps: [...]}`: a package that must not depend on Automation adds
+the same facts to `maps` as a plain map, as a hub tool is declared (#239).
+
+That is all the developer writes. Knowledge does the rest: it reads the records through the named
+read action (so a draft is never indexed), cuts, embeds, follows changes, and at search time asks
+the same resource, as the reader, which of the found records the reader may read.
+
+Reading a link or crawling a site goes through `MishkaAutomation.StepType.Net`, the one checked
+way out the HTTP step already uses: no address inside the network, no followed redirect. A crawl
+obeys `robots.txt`, stays on its site and stops at its page cap.
+
+### Parsing
+
+A parser answers `%{title, language, blocks}`: an ordered list of blocks (`heading` with its
+level, `paragraph`, `list`, `table`, `code`), so the chunker can cut on structure. Built in: plain
+text, Markdown, HTML (through `lazy_html`, with navigation, scripts and styles dropped), CSV (a
+table block per sheet, the header kept with every group of rows) and PDF (through `pdftotext`
+when the server has it; without it the file is kept and the capture says "PDF reading is not set
+up on this server"). A spreadsheet or another format is a parser plugin keyed by media type.
+
+### Chunking
+
+Default `structure`: cut at headings first, then paragraphs, then sentences, to a target of 300
+tokens with 30 tokens of overlap between neighbours of one section, never above 512, and a table
+or a code block is never cut in the middle of a row or a line. Each piece keeps its heading path
+("Billing > Refunds"), which is put in front of the text that is indexed and embedded, so a piece
+that says "it takes 14 days" is still found by "refund".
+
+Why these numbers:
+
+- Chroma's chunking study (Smith and Troynikov, July 2024) measured recall, precision and IoU for
+  common strategies: recursive splitting at 200 to 400 tokens was "consistently high-performing",
+  less overlap gave better IoU, and the widespread 800 tokens with 400 overlap had the worst
+  precision with below-average recall. So pieces are small and overlap is small.
+- The Knowledge board already says "pieces of about 300 tokens with a little overlap".
+- Anthropic's contextual retrieval write-up (September 2024) found that putting a piece's context
+  in front of it cut failed retrievals by 35% (embeddings) and 49% (embeddings and BM25), and 67%
+  with a reranker. The heading path is the free part of that; a model-written context per piece
+  is an enricher plugin for the AI step, not the default.
+
+Tokens are estimated from characters and words (a setting of the chunker), since every embedding
+model takes far more than 512 tokens and an exact tokenizer per model would be a dependency for
+no gain. `fixed` cuts by size only, for text with no structure. Sizes are settings of the chunker
+per memory, with these defaults.
+
+### Enriching
+
+An enricher adds facts to an item before it is saved: the summary, the tags, the language, and
+whether it looks private. With no model: `lead_summary` keeps the first sentences, `language`
+reads the site's and the text's script, `private_shapes` holds back a text with a key, a phone
+number or an email address (the hub's `"agent:secret_shapes"` list and two patterns), and the
+tags are the person's own. With the AI step, model enrichers on the same event write the summary
+and the tags. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs)
+light up either way and each says what it did ("first lines kept, no model is set").
+
+### Embedding
+
+An embedder answers its models and embeds a batch:
+
+```elixir
+defmodule MyExtension.Knowledge.Embedder do
+  use MishkaAutomation.Knowledge.Embedder,
+    key: "my_extension.embedder",
+    label: "My embedding service",
+    summary: "Embeds text on our own server.",
+    settings: MyExtension.Knowledge.Embedder.Settings
+
+  @impl true
+  def models(_settings), do: [%{id: "small-v2", dimensions: 768, max_batch: 64, max_tokens: 512}]
+
+  @impl true
+  def embed(texts, %{model: model, purpose: purpose}, context), do: {:ok, %{vectors: …, tokens: …, cost: …}}
+end
+```
+
+`purpose` is `:document` or `:query`, since several providers embed the two differently. The
+built-in `req_llm` embedder calls `ReqLLM.embed/3` with the key of a site connection, lists the
+models `llm_db` marks as embedding models, and reads a model's size and price from `llm_db`, so no
+price is typed in the code. A local model is the same embedder pointed at Ollama or LM Studio
+through a connection's address: nothing runs inside the CMS node, which matters on a small
+machine. An in-process model (Bumblebee) is shown in the plugin guide as an example, not shipped.
+
+### The store: what the built-in system keeps
+
+| Row | Holds | Notes |
+|---|---|---|
+| `KnowledgeMemory` | name, kind, system, project or owner, writers, keep time, embedder choice | three are made for a site: Site memory, a memory per project, a notebook per person on first use |
+| `KnowledgeNote`, `KnowledgeNoteVersion` | the note and every version | an edit adds a version; the older one is marked old and stays readable by the runs that read it |
+| `KnowledgeItem` | source, record, content hash, reach, state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`), the times | one per live note version or linked record |
+| `KnowledgePiece` | text, heading path, place, tokens, hash, language, `tsvector`, and a copy of the site, memory, scope and reach | hash partitions by `site_id` |
+| `KnowledgeSpace` | embedder, model, size, state (`building`, `live`, `retired`), progress, cost | one live per site, one more while a change builds |
+| `KnowledgeVector` | piece, space, the vector | hash partitions by `site_id`; apart from pieces so a new space is built beside the old one and another system can replace only this |
+| `KnowledgeSource` | a capturing source's settings, memory, day cap, switch, last run | |
+| `KnowledgeShareRequest` | from, to, who asked, who decides, the answer, look-again date | a state machine |
+| `KnowledgeSearch`, `KnowledgeRead`, `KnowledgeNoteDay` | the search log, what each run step read or was refused, a note's finds per day | the page's numbers and charts |
+
+Vectors of several sizes live in one column, as pgvector's own FAQ shows: the column is `vector`
+with no size, and each size has a partial expression index, declared once in the resource so
+`mix ash.codegen` writes them:
+
+```sql
+CREATE INDEX knowledge_vectors_hnsw_1024 ON knowledge_vectors
+  USING hnsw ((embedding::halfvec(1024)) halfvec_cosine_ops) WHERE dimensions = 1024;
+```
+
+Sizes with an index: 384, 512, 768, 1024, 1536 and 3072. They are indexed as `halfvec`, which
+halves the index and lifts pgvector's 2,000 limit to 4,000, so a 3,072 model works. A model of
+another size still works with an exact search, and Settings says so before it is picked.
+
+A system of another kind (a vector database) answers the same four calls the board names: keep
+pieces, search, read, forget. It is handed the reader's filter and must apply it before it ranks;
+its contract test proves that with two sites and two scopes.
+
+## Search
+
+One door, `MishkaAutomation.Knowledge.search/3`, as `Hub.Call.run/3` is for tools: the page, the
+step, the MCP tool and Lua all call it, so one place holds the rules, the log and the telemetry.
+
+1. **The reader.** The person, the site, and what a run adds. A master names one site; a search
+   never ranks across sites.
+2. **The filter, before ranking.** The memories the reader may read (one cached read), narrowed
+   to the ones the step or the workflow picked; the scopes from the step out to the widest one
+   allowed; fresh pieces only; and reach tags that overlap the reader's. For notes this is the
+   Ash policy of the piece itself, which Ash runs as a SQL filter, so the filter is the rule and
+   not a copy of it.
+3. **Two arms.** `words`: `ts_rank_cd` over a weighted `tsvector` (title and heading path above
+   the body) in the piece's language, with the question's words joined by OR, since a question
+   like "how do we serve many sites from one install" matches nothing when every word must be
+   there; a quoted phrase stays a phrase. `meaning`: cosine distance in the site's live space,
+   when one exists. Each arm answers its best 50 piece ids.
+4. **Fusion.** Reciprocal rank fusion (Cormack, Clarke and Büttcher, 2009; `k = 60`): a piece
+   scores `1 / (60 + place)` in each arm and the sums are ranked. It needs no tuning and no score
+   scaling between arms, which is also why pgvector's own guide names it. The two parts of the sum
+   are the "meaning" and "exact words" shares the board draws on each result.
+5. **Narrow first.** A piece of a narrower scope gets a small bonus, so the step's own notes come
+   before the site's when they are as good. "Looked in" counts the hits per scope from the same
+   query.
+6. **Verify.** For the best candidates of linked sources, one read per source resource asks the
+   source, as the reader, which records it may read (`Ash.read` on the source's own read action
+   with `authorize?: true`). What does not come back is dropped, written as "Not allowed" in the
+   run's reads, and counted in `[:hit, :refused]`. If that leaves too few, the next candidates
+   are taken, three rounds at most.
+7. **Rerank**, when the site picked a reranker: the best 30 go to it and its order wins.
+8. **Hits.** Pieces of one item are folded into one hit with its best passages, and each hit
+   carries a citation: the title, the source, the address or the note, the version, the piece's
+   place and the passage.
+
+With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
+changes for a caller. A search costs about six queries (memories, two arms, verify, the hits'
+rows, the log) and, in hybrid mode, one embedding of the question, kept in a small per-node cache
+by model and text.
+
+`Knowledge.ask/3` is search plus an answer. Without a model it answers the best passages with
+their citations. With the AI step it writes an answer in which every sentence names its source
+number, and a number that is not among the hits is removed before it is shown.
+
+## Permissions
+
+The rule: a reader never gets a piece of a record they may not read, and the filter runs before
+anything is ranked.
+
+- **Site.** Every row carries `site_id` (attribute multitenancy) and the piece and vector tables
+  are partitioned by it, so a query touches one partition.
+- **Memory and scope.** A shared memory is read by the site's workflows, bots and people; a
+  project memory by that project's; a personal one by its owner and the runs its owner starts.
+  Inside a memory a note is of the site, the project, a workflow, a run, a step or one person.
+  These are the piece's own policies.
+- **Linked records.** Two steps. *Before ranking*: reach tags. A source says which tags a record
+  carries (`public`, `permission:<name>`, `user:<id>`), the reader's tags are built once per
+  search from the permissions they hold, and the overlap is one indexed array check. *After
+  ranking*: the source's own read action, as the reader. The tags keep it fast and keep the first
+  results from being emptied by a late filter; the read is the guarantee, since a policy can say
+  more than a tag can, and a tag can be out of date for a moment.
+- **Writing.** Who may add notes to a memory is the memory's own list of project roles. A note
+  for the whole site, or a note an agent wrote where the memory says "a note from a bot waits for
+  a person", is kept narrow and opens a share request. A person approves it, narrower than asked
+  if they wish, never wider.
+- **A master** reads and manages through the `master_` twin of each action and names a site
+  (ADR 0027).
+- **An agent over the hub** is the person it acts for, with the hub's rules on top (ADR 0023): a
+  read-only key cannot save a note.
+
+The test kit proves the rule by property: for generated memories, scopes, sources and readers,
+every hit of a search is a record the reader can read through the resource itself.
+
+## Freshness
+
+- **A note**: saving a version queues its item. The index job is idempotent by content hash: a
+  piece whose hash did not change keeps its row and its vector, so an edit of one paragraph embeds
+  one piece.
+- **A linked record**: the core already fires `"<app>:<resource>:after_<action>"` for a resource
+  with its notifier. Knowledge taps those events for the resources of the sources a site uses
+  (the taps the CMS event trigger already has) and marks the item stale; a destroy marks it gone.
+  A sweep (an AshOban trigger) reads what changed since the last mark for sources whose resource
+  has no notifier, and repairs a missed event.
+- **Archived, old, expired**: an old or archived note leaves search at once (its pieces are no
+  longer fresh) and stays in the run records that read it. A note with an end date goes old by a
+  trigger. An archived note is deleted with its pieces after 90 days.
+- **What is stale** shows where the board already has its place: the Pieces number ("99.6%
+  embedded"), the built-in system's drawer ("waiting to be embedded 164 pieces") and, added to
+  that drawer, a table of the items that wait or failed, each with Try again and Skip the CMS's
+  way (`MishkaCmsCore.Skip`). The design board gets this table first.
+
+### Back-pressure
+
+Four queues with their own limits: `knowledge_capture` (fetching), `knowledge_index` (parse and
+cut), `knowledge_embed`, `knowledge_eval`. An embed job takes one batch of one site and queues the
+next while pieces wait, so sites take turns and one large import cannot starve the others. A
+provider's "slow down" answer snoozes the job for the time the provider names. A source keeps at
+most its day's cap and the rest waits for the next day. Search never waits on a queue: a piece not
+yet embedded is still found by its words.
+
+### A change of embedder model
+
+Vectors of two models cannot be compared, so a change builds a new space beside the live one.
+Search keeps using the old space until the new one is whole, the suite ran on it (see below) and
+no plugin held the swap; then the new space goes live in one update and the old vectors are
+deleted by a job. Settings shows the pieces, the tokens and the cost from `llm_db` before the
+person confirms, and the progress after.
+
+## Accuracy
+
+A suite of cases for the part "Knowledge search", as the Evals boards define it (#43, #69): a
+case is a question, the memory it asks, and the notes or records that must come back, graded by
+the rule "the expected one is in the first three results". Each run keeps, for the whole suite and
+per memory: passing cases, recall at 3 and at 10, and the mean reciprocal rank. A case that
+passed and no longer does is "got worse".
+
+It runs when a person presses Run, after a memory gained a set number of notes (the board's
+"Knowledge search ran after 12 notes were added"), before a new space goes live, when a chunker
+or search setting changes, and each night. Cases come from a person, from a source's plugin
+(`"knowledge:eval:cases"`, so the documentation extension ships questions for its own pages) and
+later from use. The Knowledge page's "Evals: n of m pass" button reads the last run.
+
+Only the rule grader is built here. The judge and verifier graders, the model table and the other
+suites belong to Stage 9 (#25); this stage builds the suite, case, run and result rows in the
+shape those issues give, so Stage 9 adds to them.
+
+## MCP, Lua and workflows
+
+Every action of every Knowledge resource is a hub tool or skipped with a reason (rule 28). Beside
+them, hand-written tools keep the names the design uses, all through `Hub.Call.run/3`:
+
+| Tool | Does | Default |
+|---|---|---|
+| `knowledge.search` | hits with citations, for the caller's person | runs alone |
+| `knowledge.ask` | search and an answer with citations | runs alone |
+| `knowledge.save` | keeps a note; an agent's note waits for a person when the memory says so | runs alone, a change |
+| `knowledge.add_source` | adds a capturing source to a memory | asks first |
+
+A Lua script calls the same tools in code mode, and a workflow's script step gets
+`knowledge.search` and `knowledge.save` on `"automation:script_api"`.
+
+Two step types in a new `knowledge` family, as the Library board lists them: `knowledge.search`
+(query, widest scope; `effect: :none`, `repeat: :harmless`) and `knowledge.save` (text or link,
+tags, scope; `effect: :undoable`, `repeat: :ours`, keyed by the step so a repeat keeps one note).
+A workflow and a step name the memories they read and the one they write, shown in the builder's
+inspector. A step's reads are rows, so the run page's "What it read" and the note's "Used by
+runs" are real, "Not allowed" included. The AI step later reads through the same door in the
+`"automation:step:before_run"` hook and writes in `after_run`, as the Settings pipeline shows.
+
+## The SDK and its test kit
+
+What another developer writes, and the one line that proves it:
+
+| To add | They write | Prove it with |
+|---|---|---|
+| a linked source | a `Knowledge.Source` module or a plain map | `MishkaAutomation.Test.KnowledgeSourceCase` |
+| a capturing source | a `Knowledge.Source` with `fetch/2` | the same case |
+| a file format | a `Knowledge.Parser` | `Test.KnowledgeParserCase` |
+| a way to cut | a `Knowledge.Chunker` | `Test.KnowledgeChunkerCase` |
+| an embedding service | a `Knowledge.Embedder` | `Test.KnowledgeEmbedderCase` |
+| a store | a `Knowledge.System` | `Test.KnowledgeSystemCase` |
+| a search arm, a reranker | a `Knowledge.Retriever`, a `Knowledge.Reranker` | `Test.KnowledgeRetrieverCase`, `Test.KnowledgeRerankerCase` |
+| eval cases | a hook on `"knowledge:eval:cases"` | `Test.Knowledge.assert_found/3` |
+
+`MishkaAutomation.Test.Knowledge` gives a test: `memory!/2`, `note!/2`, `index!/1` (runs the
+queued jobs), `reader/2`, `search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2` (the
+property above for the developer's own source), `stub_embedder/1` (vectors made from the text, so
+"close in meaning" is decided by the test and no test calls a provider) and `watch_telemetry/1`.
+Generators follow the repo's Ash generators.
+
+```elixir
+defmodule MyDocs.KnowledgePagesTest do
+  use MishkaAutomation.Test.Case, async: true
+  use MishkaAutomation.Test.KnowledgeSourceCase, module: MyDocs.Knowledge.Pages
+
+  test "a draft is never found", %{site: site} = people do
+    page = MyDocs.Generator.page!(site, status: :draft, body: "refunds take 14 days")
+    index!(site)
+
+    people.admin |> reader(site) |> search("refunds") |> refute_found(page)
+  end
+end
+```
+
+The guide for plugin authors is `docs/knowledge-plugins.md`, written with the stage that closes
+the SDK, as `docs/hub-plugins.md` was.
+
+## Scale
+
+- **Filter first, at every size.** A query names its site, so it reads one partition. Inside it
+  the planner picks: for a small scope, the b-tree on the filter and an exact sort (perfect
+  recall, a few milliseconds over some thousand vectors); for a large one, the HNSW index, which
+  since pgvector 1.0 scans on by itself until enough rows pass the filter.
+- **Why partitions.** pgvector's guide says a shared approximate index lets one tenant's vectors
+  lower another's recall and speed, and names list or hash partitioning as the answer. Hash
+  partitions by `site_id` give that with a fixed number of tables, a GIN and an HNSW per
+  partition, and maintenance one partition at a time. Stage 0 proves `mix ash.codegen` writes
+  them; if it cannot, the tables stay whole with a b-tree on (`site_id`, `space_id`), and the ADR
+  is amended.
+- **Size.** A piece is about 1.2 KB of text and as much again for its `tsvector`. A 1,024 vector
+  is 4 KB in the table and about 2 KB in a `halfvec` index. A million pieces is about 3 GB of
+  pieces, 4 GB of vectors and 2 to 3 GB of index: one ordinary Postgres server.
+- **Writes.** HNSW inserts cost more than b-tree ones, so the embed queue's limit is the write
+  limit. A first import of a large site is many small jobs, not one.
+- **Cost.** Embedding cost is tokens times the model's price in `llm_db`; a re-embed shows it
+  first. The hash check means an edit costs its changed pieces only, and the question cache means
+  a repeated question costs nothing.
+- **Kept small.** Old versions keep their text, not their pieces. The search log keeps its rows
+  for a set time and the day counters for good. A retired space's vectors are deleted.
+- **Proof.** A `:scale` test fills 500 sites with a million pieces of generated text and asserts
+  the query plans (one partition, an index or an exact sort, never a whole-table scan) and the
+  query counts, as `people/scale_test.exs` does for People.
+
+## What changed against the older plan
+
+- **Knowledge comes before the AI steps** (owner, 2026-12-19). #23, #39 and #68 said "Blocked by
+  #18". Everything that needs a model (summaries and tags by a model, a written answer, lessons,
+  the AI step's hooks, voice notes) is one later sub-issue; the rest needs no model.
+- **A read-only memory of another extension is a linked source**, not a second search engine. The
+  board's drawer stays true for the admin (nothing is listed as a note, a draft is never found);
+  what changed is that the extension writes a dozen lines and no search of its own.
+- **`"automation:memory"` is the store's event**, with the four calls the board names.
+
+## Sources
+
+- pgvector 1.0.0 README and CHANGELOG (<https://github.com/pgvector/pgvector>): filtering,
+  multitenancy, half-precision indexing, vectors of several sizes in one column, hybrid search,
+  iterative scans by default.
+- Ash AI 1.5.6 (`deps/ash_ai`: `README.md` "Vectorization", `lib/ash_ai/embedding_model.ex`,
+  `lib/ash_ai/embedding_models/req_llm.ex`).
+- ReqLLM 1.33 (`deps/req_llm`: `ReqLLM.embed/3`, `ReqLLM.Rerank`, the provider table).
+- AshPostgres 2.16 (`deps/ash_postgres`: `documentation/topics/advanced/partitioned-tables.md`,
+  `lib/functions/vector_cosine_distance.ex`, `lib/types/tsvector.ex`).
+- Chroma, "Evaluating Chunking Strategies for Retrieval", 2024
+  (<https://www.trychroma.com/research/evaluating-chunking>).
+- Anthropic, "Introducing Contextual Retrieval", 2024
+  (<https://www.anthropic.com/news/contextual-retrieval>).
+- Cormack, Clarke and Büttcher, "Reciprocal Rank Fusion outperforms Condorcet and individual rank
+  learning methods", SIGIR 2009.
+- `agentjido/jido_memory` 1.0.2 and `agentjido/jido_eval` READMEs and `mix.exs`, read 2026-12-19.

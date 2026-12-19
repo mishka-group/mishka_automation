@@ -1036,3 +1036,67 @@ anyone but a master), one query per count as on one site. A site admin's scope i
 anyone else with no site counts nothing. The tool count on All sites is the tools at least one
 active site offers.
 _Avoid_: global totals, all-sites stats
+
+## Knowledge
+
+Planned words (#228, `docs/knowledge.md`, ADR 0037); each is checked against the code's names when
+its stage lands.
+
+**Memory (of Knowledge)**:
+A shelf of notes with its own readers and writers: shared with the site, of one project, or one
+person's (`KnowledgeMemory`). Always "a memory" or "memories"; the run mode is a memory run.
+_Avoid_: knowledge base, collection, namespace, store
+
+**Note**:
+One kept thing a person, a capturing source or an agent saved, with a summary, tags, a scope and
+versions; an edit adds a version and marks the older one old.
+_Avoid_: document, entry, record, memory (for one note)
+
+**Source (of Knowledge)**:
+What brings text in. A capturing source makes notes and the note is then the truth; a linked
+source indexes an extension's own records where they are, read only, and makes no note.
+_Avoid_: connector, loader, importer, memory system (that is the store)
+
+**Item**:
+One indexed thing: the live version of a note or one record of a linked source, with its hash,
+reach and state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`).
+_Avoid_: document, entry
+
+**Piece**:
+A part of an item's text, about 300 tokens, with its place and heading path; search finds pieces
+and answers items.
+_Avoid_: chunk (in UI text), fragment, segment, passage (that is the text a hit shows)
+
+**Embedder**:
+A plugin that turns texts into vectors. A site needs none: search is then full text only.
+_Avoid_: embedding provider, vectorizer, model (alone)
+
+**Space**:
+The vectors of one embedder model on one site (`building`, `live`, `retired`). A change of model
+builds a new space beside the live one.
+_Avoid_: index, collection, embedding version
+
+**Memory system**:
+Where pieces and vectors are kept and searched, a plugin on `"automation:memory"`; built in:
+Postgres with pgvector.
+_Avoid_: vector store, backend, provider, source
+
+**Reader**:
+Who a search runs for: the person, the site, and what a run adds (its project, workflow, run and
+step). Every search has one.
+_Avoid_: caller (that is where the search came from), user, actor
+
+**Reach**:
+The tags on a piece that say who may find it (`public`, `permission:<name>`, `user:<id>`),
+filtered before ranking; the source's own policy still decides after.
+_Avoid_: ACL, visibility, access list
+
+**Hit**:
+One item a search answers, with its best passages, its score split into meaning and exact words,
+and its citation.
+_Avoid_: result (in code), match, document
+
+**Share request**:
+A note asking for a wider scope; a person approves it, as far as asked or narrower, or keeps it
+narrow.
+_Avoid_: promotion, publish request, approval (that is a decision card's)

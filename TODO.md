@@ -195,7 +195,32 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **A resource without JSON:API offers `include` one level deep.** With no `includes` to follow, `Tool.include_paths/2` offers its public relationships to resources with policies, not their relationships. Done when such a resource can name its paths (an option of the tool) or the hub follows a second level by the same rule. Issue: [#225](https://github.com/mishka-group/mishka_automation/issues/225). `hub/tool.ex` `include_paths/2`
 - [ ] **An included record of the tool's own type answers every field.** `fields` by type names the tool's own records under their type, so a relationship to the same resource (a section's `parent_section`) answers every public attribute that is not sensitive, whatever `fields` says. Done when an included record of the own type takes the same list, or a path can name its own fields. Issue: [#225](https://github.com/mishka-group/mishka_automation/issues/225). `hub/tool.ex` `related_fields/3`
 
+## Knowledge
+
+Nothing of Knowledge is built yet. The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+
+- [ ] **Ground work:** the spikes (partitions, vectors of several sizes, the `tsvector` column through `mix ash.codegen`) and the host's `vector` extension. Issue: [#229](https://github.com/mishka-group/mishka_automation/issues/229) (with #194).
+- [ ] **Memories, notes and versions** as rows with their policies. Issue: [#230](https://github.com/mishka-group/mishka_automation/issues/230).
+- [ ] **The index** (parse, cut, pieces) with no model. Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
+- [ ] **Search**, full text, filtered before it ranks. Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
+- [ ] **The Knowledge page** (#39). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
+- [ ] **One note's page** (#68). Issue: [#234](https://github.com/mishka-group/mishka_automation/issues/234).
+- [ ] **Sharing wider.** Issue: [#235](https://github.com/mishka-group/mishka_automation/issues/235).
+- [ ] **Embeddings, hybrid search and a model change.** Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236).
+- [ ] **Capture in five steps.** Issue: [#237](https://github.com/mishka-group/mishka_automation/issues/237).
+- [ ] **Sources that capture by themselves** (a crawl, a feed, a folder; a chat room waits for #46). Issue: [#238](https://github.com/mishka-group/mishka_automation/issues/238).
+- [ ] **Linked sources**, searched as the reader; the blog's and the documentation's sources are issues to file in their repositories. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239).
+- [ ] **The built-in system's drawer has no table of items that wait or failed on the design board:** the plan adds one; the board gets it first. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239). `develop/mishka_automation_design/kit2/pages/Knowledge.page`
+- [ ] **MCP tools and Lua** (`knowledge.search`, `knowledge.ask`, `knowledge.save`, `knowledge.add_source`). Issue: [#240](https://github.com/mishka-group/mishka_automation/issues/240).
+- [ ] **Two step types** and the memories a step reads and writes. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241).
+- [ ] **The eval suite "Knowledge search"** and its page's Cases, Runs and Settings; the Models tab and the Evals list stay with #25. Issue: [#242](https://github.com/mishka-group/mishka_automation/issues/242).
+- [ ] **Rerankers and memory systems.** Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243).
+- [ ] **The plugin guide and the test kit** (`docs/knowledge-plugins.md`). Issue: [#244](https://github.com/mishka-group/mishka_automation/issues/244).
+- [ ] **Scale, measured.** Issue: [#245](https://github.com/mishka-group/mishka_automation/issues/245).
+- [ ] **Close-out:** the security review, the Chrome pass, the guide. Issue: [#246](https://github.com/mishka-group/mishka_automation/issues/246).
+- [ ] **What needs a model** (summaries and tags by a model, a written answer, lessons, the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
+
 ## Later version
 
-- [ ] **The `vector` Postgres extension is not installed by the CMS host:** the knowledge base (Stage 7) needs it, and the host's `Repo.installed_extensions/0` lists only `ash-functions` and `citext`. Real once Stage 7 starts, through a generic hook (no extension named in the host). mishka_cms `lib/mishka_cms/repo.ex` (#194, #23)
+- [ ] **The `vector` Postgres extension is not installed by the CMS host:** Knowledge needs it, and the host's `Repo.installed_extensions/0` lists only `ash-functions` and `citext`. The first step of #229, through a generic hook (no extension named in the host). mishka_cms `lib/mishka_cms/repo.ex` (#194, #229)
 - [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, the Jizoku engine, Python and C++ script steps (#129, #130), bulk processing with Broadway (#143). The design boards show them; the pages show them as Sample rows or leave them out. (#157)

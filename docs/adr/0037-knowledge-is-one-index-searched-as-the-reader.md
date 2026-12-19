@@ -1,0 +1,78 @@
+# 37. Knowledge is one index every source ends in, searched as the reader
+
+2026-12-19. #228 (the plan), #23, #39, #68. Status: accepted as the plan; stage 0 (#229) proves
+point 6 from running code before a resource is written.
+
+## Why
+
+The owner asked for a memory that is a plugin at every point, an SDK for other developers, works
+with no AI key, never answers a record its reader may not read, and holds at millions of pieces.
+The older plan (#23) put embeddings on the note with Ash AI's `vectorize` and let another
+extension answer searches itself behind `automation:memory`. Read against the code and the newest
+sources (`docs/knowledge.md`), both would have broken a rule: a model fixed when the code
+compiles, and a second search engine per extension that the first results could not be ranked
+with, each one writing its own permission check.
+
+## The decision
+
+1. **Every source ends in one shape.** A source hands text; Knowledge keeps an item (hash, reach,
+   state) and its pieces. A capturing source makes notes, which are then the truth. A linked
+   source names an extension's resource and its read action; its records stay the truth, nothing
+   is listed as a note, and the index follows them. The extension writes no search, no chunking
+   and no call to a model.
+2. **Eight plugin kinds, found like step types** (`MishkaAutomation.Plugins`, a
+   `GuardedStruct.Contract` each): source, parser, chunker, enricher, embedder, memory system,
+   retriever, reranker. The memory system (the store) is on `"automation:memory"`, the name the
+   board shows; the others on `"knowledge:<kind>"`. Moments a plugin may change or refuse are
+   plain hooks (`"knowledge:search:before"` and the rest). Every step emits
+   `[:mishka_cms, :automation_knowledge, …]`.
+3. **Ash AI's `vectorize` is not used.** It fixes one embedding model and its size per resource at
+   compile time and embeds whole attributes. A site picks its model in Settings, a model changes
+   with no deploy, and text is cut into pieces first. `ReqLLM.embed/3` and `ReqLLM.rerank/2` do
+   the calls behind the embedder and reranker contracts; `llm_db` gives sizes and prices.
+4. **Full text is the base, meaning is added.** With no embedder a search is Postgres full text
+   and says `mode: :words`. With one, a second arm runs and the two are joined by reciprocal rank
+   fusion (`k = 60`), which needs no tuning and gives the two shares the board draws. A piece not
+   yet embedded is still found by its words.
+5. **The filter runs before ranking, and the source's own policy has the last word.** For notes
+   the filter is the piece's Ash policy, run as SQL: site, memory, scope. For linked records,
+   reach tags on the pieces filter before ranking, and then the source's own read action, as the
+   reader, checks the best candidates. A tag that is out of date costs a refill, never a leak.
+   One door, `MishkaAutomation.Knowledge.search/3`, serves the page, the step, the hub tool and
+   Lua.
+6. **The built-in store is Postgres with pgvector 1.0.** Vectors of several sizes in one `vector`
+   column, a partial `halfvec` HNSW index per size (384, 512, 768, 1024, 1536, 3072), pieces and
+   vectors in hash partitions by `site_id`, all written by `mix ash.codegen`. **If stage 0 shows
+   the generator cannot write partitions**, the tables stay whole with a b-tree on (`site_id`,
+   `space_id`), iterative scans do the filtered search, and this point is amended.
+7. **A change of embedder model builds a new space beside the live one**, and swaps in one update
+   once it is whole, its eval passed and no plugin held it. An edit embeds only the pieces whose
+   hash changed.
+8. **Accuracy is a suite**: questions with the notes that must come back, graded by "in the first
+   three results", with recall and the mean reciprocal rank kept per run. It runs on demand, after
+   a memory grew, before a space goes live and each night. Its rows have the shape of #43 and #69.
+9. **Knowledge is built before the AI steps** (owner, 2026-12-19). What needs a model is one last
+   stage (#247).
+
+## What it costs
+
+- A linked source's text is held twice: in its record and in the index's pieces. That is the price
+  of one ranking over every source and of search that works when the other extension has none.
+- A search of linked records makes one more read per source resource among its candidates.
+- Vectors are apart from pieces, so a hybrid search joins two tables, and a site pays for two
+  spaces while a model changes.
+- Eight kinds are more names to learn than one. Each has a default, so a site and a developer who
+  add nothing still have a working Knowledge.
+
+## Not chosen
+
+- **`vectorize` on the note**: point 3.
+- **Each extension answers search itself**: no shared ranking, a permission check per extension,
+  and a developer who must run a model.
+- **A filter after ranking only**: the first results of a strict reader come back empty, and a
+  count of what was dropped tells the reader what exists.
+- **A vector database as the default**: a second service for every site, when Postgres holds the
+  rows, the policies and a million vectors on one server. It is a memory system plugin.
+- **IVFFlat**: it is built from rows that must exist first and its lists are retuned as it grows.
+- **`jido_memory`**: Jido 2.4, records by namespace with no site or policy, no vector search
+  (`docs/agents/jido.md`).
