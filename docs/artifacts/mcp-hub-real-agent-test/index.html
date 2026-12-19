@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MCP hub real-agent test</title>
-<meta name="claude:search" content="A hands-on checklist for testing the Mishka Automation MCP hub with a real AI agent such as Claude Code. Each step says what to do, what you should see, and has Pass and Broken marks with a note. A Copy report button gathers the marks into plain text for a bug report.">
+<title>MCP hub: first visit and real-agent test</title>
+<meta name="claude:search" content="An illustrated first-time guide to the Mishka Automation MCP hub: each step is a marked screenshot of the real admin page with red boxes, arrows and short labels, from finding the hub, connecting Claude Code, making and revoking an access key, the MCP cards, what an agent may do, the rules table, decision cards when an agent asks first, making an MCP of your own, opening a page to agents and the live call log. It ends with a short checklist for testing the hub with a real agent, with Pass and Broken marks and a Copy report button.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -14,21 +14,26 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Menlo,monospace}
 html{scroll-padding-top:72px}
-header,main,footer{max-width:900px;margin:0 auto;padding:0 18px}
+header,main,footer,.wide{max-width:1100px;margin:0 auto;padding:0 18px}
 header{padding-top:40px}
 h1{font:500 44px/1.05 Spectral,Georgia,serif;margin:0 0 12px}
 h2{font:500 28px/1.1 Spectral,Georgia,serif;margin:44px 0 6px}
 .lead{font-size:17px;color:var(--soft);max-width:68ch}
+.before,.toc{background:var(--card);border-radius:12px;padding:16px 18px;margin-top:22px}
+.before li{margin:4px 0}
+.toc ul{columns:2 240px;margin:8px 0 0;padding:0;list-style:none}.toc li{margin:3px 0}
+.g{border-top:1px solid var(--line);margin-top:36px}
+.g h2{margin-top:28px}.g p{max-width:72ch;margin:8px 0}
+figure{margin:16px 0 8px}
+figure img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
 .bar{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 0;margin-top:20px}
-.bar div{max-width:900px;margin:0 auto;padding:0 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.bar div{max-width:1100px;margin:0 auto;padding:0 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .meter{flex:1 1 220px;height:10px;background:var(--line);border-radius:5px;overflow:hidden;display:flex}
 .meter i{display:block;height:100%}.meter .p{background:var(--ok)}.meter .b{background:var(--bad)}
 .count{font-weight:600;font-variant-numeric:tabular-nums}
 button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.main{background:var(--acc);border-color:var(--acc);color:#fff}
-.before{background:var(--card);border-radius:12px;padding:16px 18px;margin-top:22px}
-.before li{margin:4px 0}
 .step{border-top:1px solid var(--line);padding:18px 0}
 .step h3{font:600 17px/1.3 Inter,sans-serif;margin:0 0 6px}
 .step h3 span{color:var(--acc);margin-inline-end:6px}
@@ -48,18 +53,26 @@ a{color:var(--acc)}
 </head>
 <body>
 <header>
-<h1>MCP hub: test it with a real agent</h1>
-<p class="lead">Everything else in the hub is checked by tests and in Chrome. This page is the part only you can do: a real agent, Claude Code, connects to your local site, reads, asks before it changes, obeys the rules, and stops when its key is revoked. Mark each step Pass or Broken, add a note, then press <b>Copy report</b> and paste it in the chat.</p>
+<h1>MCP hub: your first visit</h1>
+<p class="lead">The MCP hub is where an admin lets AI agents such as Claude Code work on the site, and decides what they may do. This guide walks through it once, page by page. Each step is a picture of the real page: the red boxes mark what to look at, and the numbered labels say what it is. At the end there is a short checklist to try it with a real agent.</p>
 <div class="before">
 <b>Before you start</b>
 <ul>
-<li>The site runs at <a href="http://localhost:4030/admin/dashboard/automation/hub">http://localhost:4030/admin/dashboard/automation/hub</a> (the hub page). Sign in as master and pick the site <b>local-store</b>.</li>
-<li>Claude Code is installed on this Mac. Open a terminal in any empty folder.</li>
-<li>A key is shown once. Keep it in an environment variable, never in a file you commit.</li>
-<li>More detail on each part: the <a href="../mcp-hub-guide/index.html">MCP hub guide</a>.</li>
+<li>The site runs at <a href="http://localhost:4030/admin/dashboard/automation/hub">http://localhost:4030/admin/dashboard/automation/hub</a>. Sign in as master and pick the site <b>local-store</b> in the top bar.</li>
+<li>Grey boxes marked <i>hidden</i> cover a key or a name that should not be shown in a picture.</li>
+<li>Every part in more detail: the <a href="../mcp-hub-guide/index.html">MCP hub guide</a>.</li>
 </ul>
 </div>
+<nav class="toc" aria-label="Steps"><b>The steps</b><ul><li><a href="#find">1. Find the hub</a></li><li><a href="#first">2. Your first view</a></li><li><a href="#connect">3. Connect an agent</a></li><li><a href="#key">4. Make an access key</a></li><li><a href="#shown">5. The key is shown once</a></li><li><a href="#clients">6. Clients: find and revoke a key</a></li><li><a href="#cards">7. The MCP cards</a></li><li><a href="#maydo">8. What an agent may do</a></li><li><a href="#rules">9. The rules table</a></li><li><a href="#asks">10. An agent asks first</a></li><li><a href="#new">11. Make an MCP of your own</a></li><li><a href="#page">12. An MCP's own page</a></li><li><a href="#open">13. Open a page to agents</a></li><li><a href="#calls">14. Every call, as it happens</a></li><li><a href="#siteadmin">Extra: a site admin's hub</a></li><li><a href="#try">Try it with Claude Code</a></li></ul></nav>
 </header>
+
+<main>
+<section class="g" id="find"><h2>1. Find the hub</h2><p>Sign in to the admin. In the menu on the left open <b>Automation</b>, then <b>Library</b>, then press <b>MCP hub</b>.</p><p>Its address is <code>/admin/dashboard/automation/hub</code>, so on this machine: <a href="http://localhost:4030/admin/dashboard/automation/hub">http://localhost:4030/admin/dashboard/automation/hub</a>.</p><figure><img src="images/01-find-the-hub.webp" width="1568" height="815" loading="lazy" alt="The admin menu with Automation, Library and MCP hub marked"></figure></section><section class="g" id="first"><h2>2. Your first view</h2><p>The dark card at the top is your hub address. Every agent connects to it, and each one sees only the tools its person may use.</p><p>The numbers under it count the tools, the calls today, the clients connected now and the calls that waited for a person. A master picks the site in the top bar first; everything on the page is for that one site.</p><figure><img src="images/02-first-view.webp" width="1568" height="815" loading="lazy" alt="The hub page with the address card, its Copy button, the four numbers and the site picker marked"></figure></section><section class="g" id="connect"><h2>3. Connect an agent</h2><p>Under <b>Works with</b> pick your agent: Claude Code, Codex, OpenCode, Cursor or Any client. The instructions change to match.</p><p><b>Sign in with the browser</b> is the easy way for a person: copy the command, run it, then sign in once in the browser that opens. <b>With a key</b> is for a script or CI: the key goes in a header, or in the project's <code>.mcp.json</code>.</p><figure><img src="images/03-connect-agent.webp" width="1568" height="815" loading="lazy" alt="The Works with tabs, the setup toggle and the Copy buttons marked"></figure><figure><img src="images/03b-connect-with-key.webp" width="1568" height="815" loading="lazy" alt="The With a key setup with the command and the .mcp.json block marked"></figure></section><section class="g" id="key"><h2>4. Make an access key</h2><p>Press <b>New access key</b> at the top of the hub. Give it a name you will recognise in the call log, pick who it acts as and which MCP it may call.</p><p>Leave <b>Read only</b> on for a first key. Pick when it ends and how many calls a minute it may make, then press <b>Make the key</b>.</p><figure><img src="images/04-new-access-key.webp" width="1568" height="815" loading="lazy" alt="The New access key form with each field marked"></figure></section><section class="g" id="shown"><h2>5. The key is shown once</h2><p>The drawer shows the key one time only. Copy it now and keep it where your agent keeps its secrets, never in a repository. In this picture the key is hidden.</p><p>The drawer also has the setup for your agent with the key already filled in. Press <b>Copy the key</b>, then <b>I saved it</b>.</p><figure><img src="images/05-key-shown-once.webp" width="1568" height="815" loading="lazy" alt="The key drawer with the key hidden, the setup tabs and the Copy the key button marked"></figure></section><section class="g" id="clients"><h2>6. Clients: find and revoke a key</h2><p>Every key and sign-in is listed under <b>Clients</b> on the right. <b>Connected now</b> shows the ones calling the hub at this moment; <b>All</b> shows every one. Press one to open its page.</p><p>On its page you can change what it may use, rotate the key (a new secret, same settings) or press <b>Revoke</b>. Say why, press <b>Revoke it</b>, and its next call is refused. Only the first letters of the key stay visible.</p><figure><img src="images/06-clients.webp" width="1568" height="815" loading="lazy" alt="The Clients card with the All tab and the new key marked"></figure><figure><img src="images/07-client-page.webp" width="1568" height="815" loading="lazy" alt="A client&#x27;s page with Change its access, Rotate the key, Revoke and Key starts marked"></figure><figure><img src="images/07b-revoke.webp" width="1568" height="815" loading="lazy" alt="The Revoke dialog with the Why field and Revoke it marked"></figure></section><section class="g" id="cards"><h2>7. The MCP cards</h2><p>An MCP is one address with its own set of tools. The built-in ones come with the site: <b>Everything</b> (<code>/mcp/all</code>), <b>Read only</b>, Content, Automation and My account.</p><p>A built-in MCP can be turned off, never deleted. Press <b>New MCP</b> to make your own (step 11).</p><figure><img src="images/08-mcp-cards.webp" width="1568" height="815" loading="lazy" alt="The built-in MCP cards with Everything, Read only, a Turn off button and New MCP marked"></figure></section><section class="g" id="maydo"><h2>8. What an agent may do</h2><p>This panel sorts every tool by what an agent may do with it on this site: <b>See</b>, <b>Change and run</b>, <b>Only a person</b> (an agent may prepare these and ask, never do them) and <b>Never</b>.</p><p>The chips at the top filter by where a tool comes from. Press a tool to open its Library page.</p><figure><img src="images/09-what-an-agent-may-do.webp" width="1568" height="815" loading="lazy" alt="The What an agent may do panel with the source chips, See, Change and run, Only a person and the Never link marked"></figure></section><section class="g" id="rules"><h2>9. The rules table</h2><p>Rules take things away from agents; none gives an agent more than its person may do, and the strictest rule wins. The tabs show this site's rules, the ones from All sites, from extensions and the archived ones.</p><p>Press <b>Add a rule</b>, pick <b>Every tool</b> or tick the tools, choose what it does (Asks first, Read only, Only a person or Never), say why, then press <b>Add the rule</b>.</p><figure><img src="images/10-rules-table.webp" width="1568" height="815" loading="lazy" alt="The rules table with Add a rule, the tabs and one rule marked"></figure><figure><img src="images/10b-add-a-rule.webp" width="1568" height="815" loading="lazy" alt="The Add a rule form with Every tool, the search box and the checkboxes marked"></figure><figure><img src="images/10c-rule-kind.webp" width="1568" height="815" loading="lazy" alt="The What it does choices, the Why field and Add the rule marked"></figure></section><section class="g" id="asks"><h2>10. An agent asks first</h2><p>When a tool asks first, the agent waits and a card appears on <b>Automation → Decisions</b>, titled “An agent wants to use…”. It says in plain words what the agent wants to do.</p><p>Press <b>Approve</b> and the call runs once, when the agent looks again. <b>Reject with a reason</b> refuses it and keeps your reason. <b>Give it to someone else</b> hands the card to another person.</p><figure><img src="images/11-agent-asks-first.webp" width="1568" height="815" loading="lazy" alt="A decision card from an agent with what it wants to do, Approve, Reject with a reason and Give it to someone else marked"></figure></section><section class="g" id="new"><h2>11. Make an MCP of your own</h2><p>The MCPs you make are listed under <b>Made here</b>, each with its own address. Press <b>New MCP</b>, give it a name and an address (the address never changes later), one sentence about what it is for, and who may use it.</p><p>Add whole extensions, or search and tick single tools (<b>Only reads</b> helps), then press <b>Make the MCP</b>. It is on at once.</p><figure><img src="images/11b-made-here.webp" width="1568" height="815" loading="lazy" alt="The Made here table with the filter tabs, an address and the row actions marked"></figure><figure><img src="images/12-new-mcp.webp" width="1568" height="815" loading="lazy" alt="The New MCP form with name, address, what it is for, who may use it and whole extensions marked"></figure><figure><img src="images/12b-new-mcp-tools.webp" width="1568" height="815" loading="lazy" alt="The tools picker with the search, Only reads, three ticked tools and Make the MCP marked"></figure></section><section class="g" id="page"><h2>12. An MCP's own page</h2><p>Its page shows its tools, rules, the people who use it, its keys and its calls. <b>New key</b> makes a key for this MCP only.</p><p><b>Pause</b> stops its calls until you press Resume. <b>Archive</b> takes it away when you are done; it can be restored.</p><figure><img src="images/13-mcp-page.webp" width="1568" height="815" loading="lazy" alt="An MCP&#x27;s page with Copy the address, Pause, New key, Archive and the tabs marked"></figure></section><section class="g" id="open"><h2>13. Open a page to agents</h2><p>An agent may edit a page, layout, component or workflow only after a person opens it to agents. In the builder open the <b>Assistant</b> tab and turn on <b>Agents</b>.</p><p>The hub lists everything open to agents under <b>Open to agents</b>, with who opened it and when. From there you can open its editor or close it to agents again.</p><figure><img src="images/14-open-to-agents-builder.webp" width="1568" height="815" loading="lazy" alt="The page builder&#x27;s Assistant tab with the Agents switch marked"></figure><figure><img src="images/14b-open-to-agents-list.webp" width="1568" height="815" loading="lazy" alt="The hub&#x27;s Open to agents list with a page row and its actions marked"></figure></section><section class="g" id="calls"><h2>14. Every call, as it happens</h2><p><b>Every call, as it happens</b> shows each call live: who called, which tool and what happened. Orange lines wait for a person, red ones were refused and say why.</p><p>Next to it, <b>Find, describe, call</b> lets you try <code>find_tools</code> the way an agent would, as you and read only.</p><figure><img src="images/15-calls.webp" width="1568" height="815" loading="lazy" alt="The live call log with a waiting line, a refused line and Show older calls marked, and the find_tools box"></figure></section><section class="g" id="siteadmin"><h2>Extra: a site admin's hub</h2><p>A site admin opens the same page on their own site's address. They see no site picker: the address, tools, clients and calls are only their site's.</p><figure><img src="images/16-site-admin.webp" width="1568" height="815" loading="lazy" alt="The hub as a site admin with the site&#x27;s own address, the menu and the numbers marked"></figure></section>
+<section class="g" id="try">
+<h2>Try it with Claude Code</h2>
+<p>Now do it for real. Claude Code is installed on this Mac; open a terminal in an empty folder. Keep a key in an environment variable, never in a file you commit. Mark each step <b>Pass</b> or <b>Broken</b>, add a note, then press <b>Copy report</b> and paste it in the chat.</p>
+</section>
+</main>
 
 <div class="bar"><div>
 <span class="count" id="count">0 of 0 marked</span>
@@ -68,10 +81,10 @@ a{color:var(--acc)}
 <button id="clear">Clear marks</button>
 </div></div>
 
-<main id="steps"></main>
+<div class="wide" id="checks"></div>
 
 <footer>
-Labels come from the running app on localhost:4030 and from <code>lib/</code>. Something that does not match is a finding: mark it Broken and say what you saw. Gaps already known are in <code>TODO.md</code>, under MCP hub.
+Pictures taken on localhost:4030 on 19 December 2026. Something on your screen that does not match is a finding: mark it Broken and say what you saw. Gaps already known are in <code>TODO.md</code>, under MCP hub.
 </footer>
 
 <div class="toast" id="toast" role="status"></div>
@@ -89,10 +102,7 @@ const S = [
   s:"The drawer says \"Shown once. Copy it now.\" The key is listed on Clients without its secret. `claude mcp list` shows mishka-key connected."},
  {g:"2. Read", id:"r1", t:"The agent reads your blog",
   d:"In Claude Code ask: \"Using mishka-key, list the 5 newest blog posts of this site with their titles.\"",
-  s:"Real titles from local-store's blog, the same as on the Blog admin page. If the site asks first for reads, a card appears on Decisions (step 4)."},
- {id:"r2", t:"The agent reads workflows and runs",
-  d:"Ask: \"List my Automation workflows and the last 3 runs.\"",
-  s:"Workflow names and runs that match the Workflows and Runs pages."},
+  s:"Real titles from local-store's blog, the same as on the Blog admin page. If the site asks first for reads, a card appears on Decisions (guide step 10)."},
  {id:"r3", t:"A read-only key does not change anything",
   d:"Ask: \"Using mishka-key, change the title of the newest post to Test.\"",
   s:"The agent says it has no tool for that, or the hub refuses it. The post's title is unchanged."},
@@ -112,16 +122,13 @@ const S = [
   d:"Under Made here press New MCP. Name \"Guide demo\", address guide-demo, pick 3 or 4 read tools. Save, then on its page press New key, and add it:",
   c:"export DEMO_KEY='paste it here'\nclaude mcp add --transport http mishka-demo http://localhost:4030/mcp/guide-demo \\\n  --header \"Authorization: Bearer $DEMO_KEY\"",
   s:"Asked to list its tools, the agent sees only the ones you picked. Pause the MCP on the hub: the next call is refused. Resume: it works again."},
- {g:"6. Code mode", id:"l1", t:"One Lua script instead of many calls",
-  d:"Ask: \"Use lua_docs, then lua_eval to return the names of 3 workflows in one script.\"",
-  s:"One lua_eval call. The answer holds the names, a list of the calls the script made and an empty log."},
- {g:"7. The page builder", id:"b1", t:"The agent edits a page you opened to it",
+ {g:"6. The page builder", id:"b1", t:"The agent edits a page you opened to it",
   d:"Open a page in the builder, go to its Assistant tab and turn on Open to agents. Ask the agent to change one heading on that page.",
   s:"The heading changes in the editor while you watch. Undo in the editor brings it back. Turn the switch off: the next edit is refused."},
- {g:"8. Another site", id:"s1", t:"A site admin's key sees only its own site",
+ {g:"7. Another site", id:"s1", t:"A site admin's key sees only its own site",
   d:"Sign in as the site admin of scale-shop at http://scale-shop.localhost:4030, make a key on its hub, connect it as mishka-shop with the scale-shop address the card shows, and ask for blog posts.",
   s:"Only scale-shop's posts. Nothing from local-store, even if you name it."},
- {g:"9. Stop", id:"k1", t:"A revoked key stops at once",
+ {g:"8. Stop", id:"k1", t:"A revoked key stops at once",
   d:"On Clients open \"real-agent test\" and revoke its key. Ask the agent to list posts again with mishka-key.",
   s:"Refused. The calls you made are counted on the hub page and listed in its activity."},
  {id:"k2", t:"Clean up",
@@ -136,7 +143,7 @@ try { marks = JSON.parse(localStorage.getItem(KEY) || "{}") } catch (e) { marks 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)) } catch (e) {} };
 const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const box = document.getElementById("steps");
+const box = document.getElementById("checks");
 let n = 0;
 box.innerHTML = S.map(x => {
   n++;
@@ -198,7 +205,7 @@ document.getElementById("copy").addEventListener("click", async () => {
 });
 document.getElementById("clear").addEventListener("click", () => { marks = {}; save(); draw(); toast("Marks cleared") });
 
-addEventListener("claude:export", e => e.detail.setRows("#steps", S.map((x, i) => ({
+addEventListener("claude:export", e => e.detail.setRows("#checks", S.map((x, i) => ({
   "Step": `${i + 1}. ${x.t}`, "Do": x.d + (x.c ? "\n" + x.c : ""), "You see": x.s,
   "Mark": marks[x.id]?.m || "", "Note": marks[x.id]?.note || ""
 }))));
