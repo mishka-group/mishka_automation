@@ -60,6 +60,9 @@ defmodule MishkaAutomation.Hub.Error do
   @not_there gettext_noop(
                "No record of this id is here, or it is not yours to see. Read the records first and use an id they answer."
              )
+  @unexpected gettext_noop(
+                "The tool failed with an error in its own code, not in what you sent; the server log names it by the id {$id}. Try again without the fields it computes, or tell a person."
+              )
   @no_id gettext_noop(
            "{$field} is not an id of this tool's records. Send the id as a read of them answers it."
          )
@@ -170,10 +173,13 @@ defmodule MishkaAutomation.Hub.Error do
   defp fielded("not_found", field, _message),
     do: entry("not_found", not_there(), [field])
 
+  defp fielded("unknown", field, message), do: entry("unknown", unexpected(message), [field])
+
   defp fielded(code, field, message),
     do: entry(code, sentence(said_field(field) <> " " <> message), [field])
 
   defp unfielded("not_found", _line), do: entry("not_found", not_there())
+  defp unfielded("unknown", line), do: entry("unknown", unexpected(line))
   defp unfielded(code, line), do: entry(code, sentence(line))
 
   # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it,
@@ -218,6 +224,14 @@ defmodule MishkaAutomation.Hub.Error do
     {first, rest} = text |> String.trim() |> String.slice(0, 500) |> String.split_at(1)
     ending = if String.ends_with?(rest, [".", "?", "!", ")"]), do: "", else: "."
     String.upcase(first) <> rest <> ending
+  end
+
+  # An error of the tool's own code: what the agent may do, and the id the server log names.
+  defp unexpected(text) do
+    case Regex.run(~r/error id: ([0-9A-Za-z-]+)/, text) do
+      [_text, id] -> plain("default", @unexpected, id: id)
+      nil -> sentence(text)
+    end
   end
 
   defp said_field(field), do: String.replace(field, "_", " ")

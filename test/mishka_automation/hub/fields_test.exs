@@ -14,7 +14,10 @@ defmodule MishkaAutomation.Hub.FieldsTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase
 
-  alias MishkaAutomation.Hub.{Catalog, Tool}
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.{Catalog, Error, Tool}
+  alias MishkaAutomation.HubCall
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations, HubTools}
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaCmsCore.Agent.{Actions, Operation}
@@ -78,6 +81,34 @@ defmodule MishkaAutomation.Hub.FieldsTest do
              ctx.master |> hub(ctx.site) |> call_tool(@read, %{}) |> assert_allowed()
 
     refute Map.has_key?(whole, "loud_title")
+  end
+
+  test "a read whose calculation fails says what failed, and its row keeps the reason", ctx do
+    for user <- [ctx.master, ctx.admin] do
+      assert {:failed, text} =
+               user |> hub(ctx.site) |> call_tool(@read, %{"fields" => ["title", "broken"]})
+
+      assert %{"errors" => [%{"code" => "unknown", "message" => message}]} =
+               Error.of({:failed, text})
+
+      assert message =~ "failed with an error in its own code"
+      assert message =~ ~r/by the id [0-9a-f-]{36}/
+      refute message =~ "s3cr3t"
+    end
+
+    rows =
+      HubCall
+      |> Ash.Query.filter(tool == ^@read)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+    assert [_master, _admin] = rows
+
+    for row <- rows do
+      assert %HubCall{outcome: :failed, reason: "unknown"} = row
+      assert HubCall.refusal(row) =~ "failed with an error in its own code"
+      refute inspect(row) =~ "s3cr3t"
+      refute inspect(row) =~ "ArgumentError"
+    end
   end
 
   test "the query selects only the named columns and the id", ctx do

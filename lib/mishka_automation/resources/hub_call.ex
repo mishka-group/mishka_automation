@@ -16,7 +16,10 @@ defmodule MishkaAutomation.HubCall do
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
       `rejected`, `expired`, `invalid` (it sent input the tool does not take); and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
-      minute a client: `Hub.Call.refused_at_door/3`), `:failed` (the action answered an error).
+      minute a client: `Hub.Call.refused_at_door/3`), `:failed` (the action answered an error:
+      `reason` the first code of the error table the agent read, `unknown` for an error of the
+      code itself, `required`, `not_found`…; for a script, what stopped it; `answer` its
+      sentence, `failed/1`).
     * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
       hold: short identifier-like values, never a title, a body or a secret. A row refused as
       `invalid` keeps instead the sentence the hub answered and what the input did wrong in a
@@ -342,9 +345,21 @@ defmodule MishkaAutomation.HubCall do
 
   def refusal_kind(_call), do: nil
 
-  @doc "The sentence a refused row keeps (`said/2`), or nil."
+  @doc """
+  The `answer` of a failed row: the sentence the agent read of what failed
+  (`MishkaAutomation.Hub.Error.sentence_of/1`), at most #{1000} letters. It names fields and codes
+  and an error id the server log holds, never a stack.
+  """
+  @spec failed(String.t()) :: %{String.t() => String.t()}
+  def failed(sentence) when is_binary(sentence),
+    do: %{"failed" => String.slice(sentence, 0, 1000)}
+
+  @doc "The sentence a refused row (`said/2`) or a failed one (`failed/1`) keeps, or nil."
   @spec refusal(map()) :: String.t() | nil
   def refusal(%{outcome: :refused, answer: %{"refused" => sentence}}) when is_binary(sentence),
+    do: sentence
+
+  def refusal(%{outcome: :failed, answer: %{"failed" => sentence}}) when is_binary(sentence),
     do: sentence
 
   def refusal(_call), do: nil

@@ -680,13 +680,29 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp ran(caller, tool, args, site_id, started, approved?) do
     {outcome, answer, kept} = executed(caller, tool, args, site_id, approved?)
+    {reason, failed} = failure(answer)
 
     caller
     |> logged_on(site_id)
-    |> log(tool.name, outcome, %{args: args, answer: kept, started: started})
+    |> log(tool.name, outcome, %{
+      args: args,
+      answer: kept,
+      started: started,
+      reason: reason,
+      failed: failed
+    })
 
     answer
   end
+
+  # What a failed call's row keeps of why: the first code of the error table the agent read
+  # (`MishkaAutomation.Hub.Error.of/1`) and its sentences, never a stack or a value it did not see.
+  defp failure({:failed, _text} = failed) do
+    %{"errors" => [%{"code" => code} | _more]} = table = Error.of(failed)
+    {code, Error.sentence_of(table)}
+  end
+
+  defp failure(_answer), do: {nil, nil}
 
   # The site a call that ran is logged on: the one it acted on. An outside server's tool has no
   # site of its own, so its row stays on the address's.
@@ -1309,7 +1325,8 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, _ask?} <- checked(caller, tool, args, verdict) do
       {outcome, answer, kept} = executed(caller, tool, args, site_id, true)
-      settle(claimed, outcome, nil, kept, started)
+      {reason, failed} = failure(answer)
+      settle(claimed, outcome, reason, (failed && HubCall.failed(failed)) || kept, started)
       answer
     else
       {:refused, {:invalid, _kind, table}} ->
@@ -1357,7 +1374,8 @@ defmodule MishkaAutomation.Hub.Call do
   sinks: what `run/3` does for every call, and `MishkaAutomation.Hub.Lua` for a script's own row.
   `facts` may hold `:reason`, `:started` (a `System.monotonic_time/0`), `:args` (only short
   scalar values are kept), `:answer` (redacted), `:said` (a refusal's sentence, kept as the
-  row's answer instead, `MishkaAutomation.HubCall.said/1`), `:card_id` and `:pending`; the row keeps the run
+  row's answer instead, `MishkaAutomation.HubCall.said/1`), `:failed` (a failure's sentence, kept
+  so, `MishkaAutomation.HubCall.failed/1`), `:card_id` and `:pending`; the row keeps the run
   of a caller that is a workflow's step (`run_id`, from its `origin`).
   """
   @spec log(Caller.t(), String.t(), atom(), map()) ::
@@ -1429,6 +1447,10 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp answer(%{said: sentence} = facts) when is_binary(sentence),
     do: HubCall.said(sentence, facts[:kind])
+
+  defp answer(%{failed: sentence} = facts) when is_binary(sentence),
+    do:
+      facts |> Map.get(:answer, %{}) |> Redactor.evidence() |> Map.merge(HubCall.failed(sentence))
 
   defp answer(facts), do: Redactor.evidence(Map.get(facts, :answer, %{}))
 

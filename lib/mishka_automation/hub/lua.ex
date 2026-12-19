@@ -126,7 +126,14 @@ defmodule MishkaAutomation.Hub.Lua do
 
       calls = drained(ref, [])
       answer = answered(ran, calls)
-      Call.log(caller, @name, logged(answer), %{started: started, answer: facts(answer, calls)})
+
+      Call.log(
+        caller,
+        @name,
+        logged(answer),
+        Map.merge(%{started: started, answer: facts(answer, calls)}, failure(answer))
+      )
+
       answer
     end
   end
@@ -164,6 +171,12 @@ defmodule MishkaAutomation.Hub.Lua do
     do: %{calls: length(calls), reason: Atom.to_string(reason)}
 
   defp facts(_answer, calls), do: %{calls: length(calls)}
+
+  # A failed script's row says what stopped it and the sentence the agent read.
+  defp failure({:failed, %{reason: reason, message: message}}),
+    do: %{reason: Atom.to_string(reason), failed: message}
+
+  defp failure(_answer), do: %{}
 
   defp calls({_outcome, %{calls: calls}}), do: length(calls)
   defp calls(_refused), do: 0

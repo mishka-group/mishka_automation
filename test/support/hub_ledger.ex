@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
   an extension that reads `actor.site_id` sees it. Site users need the project permission.
   `secret` is sensitive: a call may write it and nothing an agent reads ever holds it (#201).
   `note` and the `loud_title` calculation are a master's alone (a field policy): anyone else
-  reads them as forbidden fields. `titled` needs its `prefix` argument.
+  reads them as forbidden fields. `titled` needs its `prefix` argument, and `broken` fails in its
+  own code.
   """
   use Ash.Resource,
     domain: MishkaAutomation.Test.HubLedger,
@@ -186,7 +187,18 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
       public? true
       argument :prefix, :string, allow_nil?: false
     end
+
+    calculate :broken, :string, MishkaAutomation.Test.HubLedger.Broken, public?: true
   end
+end
+
+defmodule MishkaAutomation.Test.HubLedger.Broken do
+  @moduledoc "A calculation whose own code fails, as a read that answers a field it cannot compute."
+  use Ash.Resource.Calculation
+
+  @impl true
+  def calculate(_records, _opts, _context),
+    do: raise(ArgumentError, "the ledger's secret is s3cr3t")
 end
 
 defmodule MishkaAutomation.Test.HubLedger.Book do
