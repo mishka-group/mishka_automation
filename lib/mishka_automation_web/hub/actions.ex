@@ -491,8 +491,8 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   end
 
   @doc """
-  Asks before the agent's sign-in is ended (#182): its tokens are revoked, so it cannot be undone;
-  the agent signs in again to connect (the page's `hub_do_end_sign_in`).
+  Asks before the agent's sign-in is ended (#182): its tokens end now, and the agent signs in again
+  to connect (the page's `hub_do_end_sign_in`).
   """
   @spec ask_end_agent(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_end_agent(%{assigns: %{client: client}} = socket, _params) do
@@ -500,7 +500,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       title: gettext("End the sign-in of \"{$name}\"?", name: client.name),
       body:
         gettext(
-          "The agent stops at once and its tokens are revoked, so it cannot be undone. It connects again only when its person signs in from it again."
+          "The agent stops at once and its tokens end now. To connect again, its person signs in again from the agent."
         ),
       tone: :danger,
       confirm_label: gettext("End it")

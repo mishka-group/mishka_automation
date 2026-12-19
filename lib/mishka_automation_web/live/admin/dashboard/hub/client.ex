@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     * Revoke (a key) asks why (a reason is needed), then ends the client for good: its next call
       is refused, its calls stay in the log.
     * End the sign-in (an agent) asks first, then ends it the same way: its OAuth tokens are
-      revoked (`MishkaAutomation.Resources.Changes.HubEndSignIn`), so there is no Undo.
+      revoked (`MishkaAutomation.Resources.Changes.HubEndSignIn`), and the agent signs in again to connect.
     * Let it connect again (a revoked client): a revoked client is never brought back, so a key
       opens the New access key window filled from it (`MishkaAutomationWeb.Hub.KeyWindow`) and,
       once the new key is shown and saved, its page; an agent is told its person signs in again.
