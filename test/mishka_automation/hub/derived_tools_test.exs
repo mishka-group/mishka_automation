@@ -572,16 +572,19 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
 
     test "a read's limit says the bounds one call takes, answers that many and more, and a limit out of them is refused by them",
          ctx do
-      most = Call.limit()
-
       for name <- [@read, "accounts:user:read", "runtime:redirect:read"] do
-        limit = named(name) |> Tool.schema() |> get_in(["properties", "limit"])
+        tool = named(name)
+        most = Tool.page_size(tool)
+        limit = tool |> Tool.schema() |> get_in(["properties", "limit"])
 
         assert %{"minimum" => 1, "maximum" => ^most, "default" => default, "description" => said} =
                  limit
 
         assert default <= most and said =~ "#{most}"
       end
+
+      most = Call.limit()
+      assert Tool.page_size(named(@read)) == most
 
       for n <- 1..(most + 1), do: entry!(ctx.site.id, "Entry #{n}")
       hub = hub(ctx.admin, ctx.site)
@@ -591,7 +594,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
 
       assert length(records) == most
 
-      for limit <- [0, most + 1, 100] do
+      for limit <- [0, most + 1, most * 5] do
         assert {:refused, {:invalid, sentence, _table}} =
                  call_tool(hub, @read, %{"limit" => limit})
 

@@ -966,7 +966,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp more_text("long"),
     do:
       gettext(
-        "A tool that reads hands an agent at most {$count} records, with how many there are and how many were left out, so an answer never floods a model. The full rows stay where they are.",
+        "A tool that reads hands an agent at most one page of records, the read's own page size or {$count} when it names none, and says whether there are more, so an answer never floods a model. The full rows stay where they are.",
         count: Call.limit()
       )
 

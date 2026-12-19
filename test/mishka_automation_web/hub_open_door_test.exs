@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
   import MishkaAutomation.Test.Hub
   import MishkaAutomation.Test.HubOpenCase, only: [close_site!: 2]
 
-  alias MishkaAutomation.Hub.{OpenLimits, OpenLog}
+  alias MishkaAutomation.Hub.{Call, OpenLimits, OpenLog}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Test.Hooks.HubBoardTools
   alias MishkaAutomation.Test.HubBoard.Notice
@@ -505,13 +505,14 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert HubCall.refusal(row) =~ "filter is not taken here."
     end
 
-    test "an own tool's limit over twenty or a key beside input is named, and nothing runs",
+    test "an own tool's limit over its page size or a key beside input is named, and nothing runs",
          ctx do
       notice!(ctx.site.id)
+      most = Call.limit()
 
       for {arguments, named} <- [
-            {%{"limit" => 500}, "limit must be a whole number from 1 to 20."},
-            {%{"limit" => 0}, "limit must be a whole number from 1 to 20."},
+            {%{"limit" => 500}, "limit must be a whole number from 1 to #{most}."},
+            {%{"limit" => 0}, "limit must be a whole number from 1 to #{most}."},
             {%{"input" => %{"language" => "en"}, "status" => "draft"}, "does not take status"}
           ] do
         message =

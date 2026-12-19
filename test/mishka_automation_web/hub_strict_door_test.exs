@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Hub.Numbers
+  alias MishkaAutomation.Hub.{Catalog, Numbers, Tool}
   alias MishkaAutomation.{HubCall, HubClient}
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
@@ -451,8 +451,11 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
     end
 
     test "a tool's limit, offset or unknown key is a tool error, and its row is refused", ctx do
+      [read] = for %{name: "hub_test:project:read"} = tool <- Catalog.tools(), do: tool
+      most = Tool.page_size(read)
+
       refusals = [
-        {%{"limit" => 21}, "limit must be a whole number from 1 to 20.", "value"},
+        {%{"limit" => most + 1}, "limit must be a whole number from 1 to #{most}.", "value"},
         {%{"offset" => "x"}, "offset must be a whole number from 0 to 10000.", "value"},
         {%{"sort" => Enum.map(1..21, &"f#{&1}")}, "sort holds at most 20 items.", "long"},
         {%{"zz" => 1}, "hub_test:project:read does not take zz", "unknown"}

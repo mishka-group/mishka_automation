@@ -253,14 +253,19 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     end
 
     @tag :capture_log
-    test "a limit that is not a whole number from 1 to 20, or an offset not one from 0 to 10000, is refused, naming its bounds",
+    test "a limit that is not a whole number from 1 to the read's page size, or an offset not one from 0 to 10000, is refused, naming its bounds",
          ctx do
+      [read] = for %{name: "runtime:page:read"} = tool <- Catalog.tools(), do: tool
+      most = read |> Tool.for_caller(ctx.caller) |> Tool.page_size()
+      page = "1 to #{most}"
+
       for {key, value, bounds} <- [
-            {"limit", -1, "1 to 20"},
-            {"limit", 0, "1 to 20"},
-            {"limit", 21, "1 to 20"},
-            {"limit", "5", "1 to 20"},
-            {"limit", 1.5, "1 to 20"},
+            {"limit", -1, page},
+            {"limit", 0, page},
+            {"limit", most + 1, page},
+            {"limit", 50_000, page},
+            {"limit", "5", "1 to 10000"},
+            {"limit", 1.5, "1 to 10000"},
             {"offset", -3, "0 to 10000"},
             {"offset", 1_000_000, "0 to 10000"},
             {"offset", "x", "0 to 10000"}
@@ -302,7 +307,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
              ["input.nope"]},
             {"hub_test:project:read", %{"input" => %{}, "status" => "draft"}, "unknown_key",
              ["status"]},
-            {"runtime:page:read", %{"limit" => 21}, "out_of_range", ["limit"]},
+            {"runtime:page:read", %{"limit" => 50_000}, "out_of_range", ["limit"]},
             {"runtime:page:read", %{"sort" => List.duplicate(%{"field" => "title"}, 21)},
              "too_long", ["sort"]},
             {"runtime:page:read", %{"fields" => ["title", "nope"]}, "unknown_field", ["fields"]},

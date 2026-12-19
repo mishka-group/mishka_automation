@@ -309,7 +309,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
       plain(
         "default",
         gettext_noop("""
-        A read answers records and more: more is true when there are more records than it answered. It answers at most 20 at a time: page with limit and offset, \\{ limit = 20, offset = 20 \\}. result_type = "count" counts the records instead.
+        A read answers records and more: more is true when there are more records than it answered. It answers at most its page size at a time (its arguments' limit says the most, often 100): page with limit and offset, \\{ limit = 20, offset = 20 \\}. result_type = "count" counts the records instead.
         """),
         []
       )

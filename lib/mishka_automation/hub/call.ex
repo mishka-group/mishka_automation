@@ -115,8 +115,9 @@ defmodule MishkaAutomation.Hub.Call do
        (`approved`: after a card's yes, or for a workflow's step that already asked). A tool of an outside server runs
        `MishkaAutomation.HubServer`'s `:call_tool` the same way, as the caller, which calls the
        server behind its breaker and limits (`MishkaAutomation.Hub.Servers.call/4`) and answers
-       what it said as data. A read hands on at most 20 records and says whether
-       there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
+       what it said as data. A read hands on at most its page size
+       (`MishkaAutomation.Hub.Tool.page_size/1`, the action's `max_page_size` unless a developer
+       sets less) and says whether there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
        error of the code itself only an id the server log names.
     8. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
@@ -211,7 +212,7 @@ defmodule MishkaAutomation.Hub.Call do
   @own_sources [:policy, :default]
   @dry_run [:mishka_cms, :automation_hub, :dry_run]
   @window :timer.minutes(1)
-  @limit 20
+  @limit 100
   @source_key {__MODULE__, :rule_source}
   @pending_salt "mishka_automation hub pending call"
   @deciders ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
@@ -932,7 +933,7 @@ defmodule MishkaAutomation.Hub.Call do
       Tool.own_fields(tool, args["fields"]),
       Tool.own_inputs(tool, args["field_inputs"])
     )
-    |> AshAi.Tools.execute(bounded(action, sited), context)
+    |> AshAi.Tools.execute(bounded(action, tool, sited), context)
     |> decoded()
     |> Include.into(
       tool.resource,
@@ -1173,27 +1174,31 @@ defmodule MishkaAutomation.Hub.Call do
   defp unsecret_nested(%{} = record, resource), do: unsecret_one(record, Limits.secrets(resource))
   defp unsecret_nested(value, _resource), do: value
 
-  defp bounded(%{type: :read, pagination: false}, args),
-    do: Map.put(args, "limit", limit(args["limit"]) + 1)
+  defp bounded(%{type: :read, pagination: false}, tool, args),
+    do: Map.put(args, "limit", limit(tool, args["limit"]) + 1)
 
-  defp bounded(%{type: :read}, args), do: Map.put(args, "limit", limit(args["limit"]))
-  defp bounded(_action, args), do: args
+  defp bounded(%{type: :read}, tool, args), do: Map.put(args, "limit", limit(tool, args["limit"]))
+  defp bounded(_action, _tool, args), do: args
 
-  defp limit(asked) when is_integer(asked) and asked >= 0, do: min(asked, @limit)
-  defp limit(_asked), do: limit()
+  defp limit(tool, asked) when is_integer(asked) and asked >= 0,
+    do: min(asked, Tool.page_size(tool))
+
+  defp limit(tool, _asked), do: Tool.page_default(tool)
 
   @doc """
-  The most records a tool that reads hands an agent in one call: a bigger `limit` is cut to it,
-  and the answer says how many there are and how many were left out.
+  The most records a tool that reads hands an agent in one call when its action names no page
+  size of its own: `config :mishka_automation, :hub_page_size`, #{@limit} when it is not set. A
+  read's own is `MishkaAutomation.Hub.Tool.page_size/1`; a bigger `limit` is refused, and the
+  answer says whether there are more.
   """
   @spec limit() :: pos_integer()
-  def limit, do: @limit
+  def limit, do: Application.get_env(:mishka_automation, :hub_page_size) || @limit
 
   defp shaped({:ok, %{} = record, _raw}, %{type: :read}, %Tool{get_by: [_ | _]}, _args),
     do: {:ok, {:ok, %{"record" => record}}, %{count: 1}}
 
-  defp shaped({:ok, records, _raw}, %{type: :read}, _tool, args) when is_list(records) do
-    shown = Enum.take(records, limit(args["limit"]))
+  defp shaped({:ok, records, _raw}, %{type: :read}, tool, args) when is_list(records) do
+    shown = Enum.take(records, limit(tool, args["limit"]))
     more = length(records) > length(shown)
     answer = %{"records" => shown, "more" => more}
     {:ok, {:ok, answer}, %{count: length(shown), more: more}}

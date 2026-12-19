@@ -116,8 +116,8 @@ defmodule MishkaAutomation.Hub.Tool do
     @moduledoc """
     The options a call of a hub tool sends beside its own arguments, checked by
     `MishkaAutomation.Hub.Tool.arranged/2` before anything runs: `limit` a whole number from 1 to
-    #{20}, the most records a read hands (`MishkaAutomation.Hub.Call.limit/0`; it says whether
-    there are more), `offset` one from 0 to #{10_000}, `filter` an object or a list at most #{1024} KiB
+    #{10_000}, and no more than the read's own page size (`MishkaAutomation.Hub.Tool.page_size/1`,
+    checked by `arranged/2`; the answer says whether there are more), `offset` one from 0 to #{10_000}, `filter` an object or a list at most #{1024} KiB
     and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
     `result_type` a text up to #{64} letters or a small object, `fields` a list of names or an
     object of such lists by type (a tool's own check is `MishkaAutomation.Hub.Tool.arranged/2`:
@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Hub.Tool do
     alias MishkaCmsCore.Runtime.Idna
 
     guardedstruct do
-      field :limit, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20])"
+      field :limit, integer(), derives: "validate(optional=[integer, min_len=1, max_len=10000])"
       field :offset, integer(), derives: "validate(optional=[integer, min_len=0, max_len=10000])"
       field :filter, term(), derives: "validate(optional=[either=[map, list], tool_input])"
       field :sort, list(), derives: "validate(optional=[list, max_len=20, tool_input])"
@@ -831,7 +831,7 @@ defmodule MishkaAutomation.Hub.Tool do
     |> ash_schema()
     |> without(hidden(tool))
     |> Limits.put(tool.resource, tool.action)
-    |> with_page()
+    |> with_page(tool)
     |> with_fields(tool)
     |> with_include(tool)
     |> with_inputs_schema(tool)
@@ -856,8 +856,8 @@ defmodule MishkaAutomation.Hub.Tool do
 
   # The bounds of a read's limit (`MishkaAutomation.Hub.Call.limit/0` the most), said where an agent
   # reads them, as `Options` checks them: `more` says whether there are others, read with `offset`.
-  defp with_page(%{"properties" => %{"limit" => %{} = limit}} = schema) do
-    most = MishkaAutomation.Hub.Call.limit()
+  defp with_page(%{"properties" => %{"limit" => %{} = limit}} = schema, tool) do
+    most = page_size(tool)
 
     put_in(
       schema,
@@ -870,12 +870,48 @@ defmodule MishkaAutomation.Hub.Tool do
       |> Map.merge(%{
         "minimum" => 1,
         "maximum" => most,
-        "default" => min(limit["default"] || most, most)
+        "default" => page_default(tool)
       })
     )
   end
 
-  defp with_page(schema), do: schema
+  defp with_page(schema, _tool), do: schema
+
+  @doc """
+  The most records one read of `tool` answers, the bound of its `limit`: the read's own
+  `max_page_size`, or `MishkaAutomation.Hub.Call.limit/0` for a read that names none; a developer
+  makes it smaller with `config :mishka_automation, :hub_page_size`, never bigger than the
+  read's own. No query.
+
+      config :mishka_automation, :hub_page_size, 50
+  """
+  @spec page_size(t()) :: pos_integer()
+  def page_size(%__MODULE__{} = tool) do
+    case {pagination(tool), Application.get_env(:mishka_automation, :hub_page_size)} do
+      {%{max_page_size: most}, nil} when is_integer(most) -> most
+      {%{max_page_size: most}, set} when is_integer(most) -> min(most, set)
+      _none -> MishkaAutomation.Hub.Call.limit()
+    end
+  end
+
+  @doc """
+  How many records a read of `tool` answers when the call names no `limit`: the read's own
+  `default_limit`, else 20, never more than `page_size/1`. No query.
+  """
+  @spec page_default(t()) :: pos_integer()
+  def page_default(%__MODULE__{} = tool) do
+    case pagination(tool) do
+      %{default_limit: given} when is_integer(given) -> min(given, page_size(tool))
+      _none -> min(20, page_size(tool))
+    end
+  end
+
+  defp pagination(%__MODULE__{resource: resource, action: action}) do
+    case Ash.Resource.Info.action(resource, action) do
+      %{type: :read, pagination: %{} = pagination} -> pagination
+      _none -> nil
+    end
+  end
 
   defp with_fields(schema, tool) do
     case field_names(tool) do
@@ -1089,7 +1125,7 @@ defmodule MishkaAutomation.Hub.Tool do
       nor an option, answers `{:unknown, unknown, sent}`, `sent` naming each key as the client
       sent it (`"input.<key>"` inside the wrapper);
     * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
-      `limit` that is not a whole number from 1 to #{20}, an `offset` not one from 0 to
+      `limit` that is not a whole number from 1 to the read's `page_size/1`, an `offset` not one from 0 to
       #{10_000}, a `filter` that is not
       an object or a list, or is too big or deep) answers `{:invalid, kind, table}`
       (`MishkaAutomation.Hub.Error.refusal/2`), each error naming its option;
@@ -1140,6 +1176,7 @@ defmodule MishkaAutomation.Hub.Tool do
       end
 
     with {:ok, arranged} <- arranged,
+         {:ok, arranged} <- paged(tool, arranged),
          {:ok, arranged} <- Options.check(arranged),
          {:ok, arranged} <- fielded(tool, arranged),
          {:ok, arranged} <- with_included(tool, arranged),
@@ -1257,6 +1294,35 @@ defmodule MishkaAutomation.Hub.Tool do
       Enum.map_join(argued, ", ", fn {type, calculations} ->
         Enum.map_join(Map.keys(calculations), ", ", &"#{type}.#{&1}")
       end)
+
+  # A read's whole-number limit is from 1 to its page size, said with that range.
+  defp paged(tool, %{"limit" => limit} = arranged) when is_integer(limit) do
+    most = page_size(tool)
+
+    case limit in 1..most//1 or not reads?(tool) do
+      true ->
+        {:ok, arranged}
+
+      false ->
+        {:invalid, :value,
+         Error.invalid(
+           "out_of_range",
+           plain(
+             "default",
+             gettext_noop("{$key} must be a whole number from {$least} to {$most}."),
+             key: "limit",
+             least: "1",
+             most: Integer.to_string(most)
+           ),
+           ["limit"]
+         )}
+    end
+  end
+
+  defp paged(_tool, arranged), do: {:ok, arranged}
+
+  defp reads?(%__MODULE__{resource: resource, action: action}),
+    do: match?(%{type: :read}, Ash.Resource.Info.action(resource, action))
 
   defp include_option(tool) do
     case include_names(tool) do
