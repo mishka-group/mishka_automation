@@ -47,14 +47,8 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
         tenant: site.id
       )
 
-    %{admin: admin, master: master, mcp: mcp, ip: address()}
+    %{admin: admin, master: master, mcp: mcp, ip: stranger_address()}
   end
-
-  # Each test calls from its own address, so the node's counter of one address is its own.
-  defp address,
-    do:
-      {203, 0, rem(System.unique_integer([:positive]), 250),
-       rem(System.unique_integer([:positive]), 250)}
 
   defp conn(ctx, host \\ "localhost"), do: %{build_conn_for_host(host) | remote_ip: ctx.ip}
 
@@ -344,7 +338,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert_receive {_event, ^ref, _measurements, %{counter: :address, address_hash: hash}}
       refute hash =~ "203.0"
 
-      assert open_post(%{ctx | ip: address()}, "tools/list").status == 200
+      assert open_post(%{ctx | ip: stranger_address()}, "tools/list").status == 200
     end
 
     test "a refused call counts two against its address", ctx do
@@ -354,7 +348,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       end
 
       assert open_post(ctx, "tools/list").status == 429
-      assert open_post(%{ctx | ip: address()}, "tools/list").status == 200
+      assert open_post(%{ctx | ip: stranger_address()}, "tools/list").status == 200
       assert OpenLimits.this_minute(ctx.mcp.id) == 11
     end
 
@@ -365,7 +359,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       close_site!(ctx.site.id, ctx.master)
 
       for opts <- [[], [token: "garbage"]] do
-        ctx = %{ctx | ip: address()}
+        ctx = %{ctx | ip: stranger_address()}
 
         for _n <- 1..2,
             do:
@@ -384,8 +378,10 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
         )
         |> Ash.update()
 
-      for _n <- 1..3, do: assert(open_post(%{ctx | ip: address()}, "tools/list").status == 200)
-      assert open_post(%{ctx | ip: address()}, "tools/list").status == 429
+      for _n <- 1..3,
+          do: assert(open_post(%{ctx | ip: stranger_address()}, "tools/list").status == 200)
+
+      assert open_post(%{ctx | ip: stranger_address()}, "tools/list").status == 429
     end
 
     test "GET and DELETE of an open address are 405", ctx do

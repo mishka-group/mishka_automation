@@ -35,13 +35,8 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
   setup do
     :ok = plug_in("hub:tools", HubBoardTools)
     on_exit(fn -> Catalog.forget() end)
-    %{ip: address()}
+    %{ip: stranger_address(198)}
   end
-
-  defp address,
-    do:
-      {198, 51, rem(System.unique_integer([:positive]), 250),
-       rem(System.unique_integer([:positive]), 250)}
 
   defp door(ctx, key, method, params \\ %{}) do
     %{build_conn_for_host("localhost") | remote_ip: ctx.ip}
@@ -56,7 +51,7 @@ defmodule MishkaAutomationWeb.HubOpenForgedTest do
   # Each call from its own address: a refused call counts two against its address.
   defp called(ctx, key, name, arguments \\ %{}) do
     {200, %{"content" => [%{"text" => text}]}} =
-      %{ctx | ip: address()}
+      %{ctx | ip: stranger_address(198)}
       |> door(key, "tools/call", %{"name" => name, "arguments" => arguments})
       |> hub_answer()
 

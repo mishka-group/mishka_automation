@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Test.Hub do
       (`MishkaAutomation.Hub.Settings`);
     * `hub_mcp!/1`: an MCP an admin makes on the hub page, its tools picked by name (#188), and
       `hub_mcp_person!/3` a person on its list;
-    * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back;
+    * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back,
+      and `stranger_address/1` an address of its own for a caller with no key;
     * `assert_capped/3`, `assert_listed/2` and `refute_listed/2`: what the hub's rules leave a
       caller (`MishkaAutomation.Test.HubLua.caller/3`) on its group, as the door answers it
       (`MishkaAutomation.Hub.Catalog.verdict_of/3` and `for/2`, #193).
@@ -269,6 +270,20 @@ defmodule MishkaAutomation.Test.Hub do
   end
 
   def hub_answer(%Plug.Conn{status: status, resp_body: body}), do: {status, Jason.decode!(body)}
+
+  @doc """
+  An IPv4 address no other call of the node has been given, `first` its first byte: the
+  `remote_ip` of a stranger at an open MCP. The door counts each address for a minute
+  (`MishkaAutomation.Hub.OpenLimits`) on counters the whole node shares, so a test that calls
+  from an address another test already used in that minute starts on that test's hits.
+
+      conn = %{build_conn_for_host() | remote_ip: stranger_address()}
+  """
+  @spec stranger_address(byte()) :: :inet.ip4_address()
+  def stranger_address(first \\ 203) do
+    <<b, c, d>> = <<System.unique_integer([:positive, :monotonic])::24>>
+    {first, b, c, d}
+  end
 
   defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
 
