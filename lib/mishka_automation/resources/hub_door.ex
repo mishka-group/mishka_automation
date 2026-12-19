@@ -74,7 +74,7 @@ defmodule MishkaAutomation.HubDoor do
     end
 
     action :lua_eval, :map do
-      description "Code mode: runs one Lua script as you, on this site, within the site's time and memory limits. Inside it, cms.<namespace>.<tool>(arguments) or hub.call(name, arguments) calls a tool as call_tool does; a call that did not run answers nil and an error table with a code. Answers status ok with the script's result and every call it made, asked with a call id when a tool asks a person first (the script stops there), or failed with the reason."
+      description "Use it when an answer needs several reads or one call per record: one Lua script makes them all in one go, as lua_docs shows. It runs as you, on this site, within the site's time and memory limits. Inside it, cms.<namespace>.<tool>(arguments) or hub.call(name, arguments) calls a tool as call_tool does; a call that did not run answers nil and an error table with a code. Answers status ok with the script's result and every call it made, asked with a call id when a tool asks a person first (the script stops there), or failed with the reason."
       argument :script, :string, allow_nil?: false
       run {Door, op: :lua_eval}
     end

@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   answer is sent (`Plug.Conn.register_before_send/2`) each tool error whose text is the door's
   error table (`MishkaAutomation.Hub.Error`) gets that table as its `structuredContent` too, as
   ADR 0030 point 6 says. A full group
-  (`MishkaAutomation.Hub.Protocol.Full`) is answered here too, with its own instructions.
+  (`MishkaAutomation.Hub.Protocol.Full`) is answered here too, with its own instructions. On a
+  site with Lua on, both instructions end in one sentence that sends an answer of several calls
+  to `lua_docs` and `lua_eval`.
   """
 
   @behaviour MishkaAutomation.Hub.Protocol
@@ -24,6 +26,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
 
   @tools [:find_tools, :describe_tool, :call_tool, :decision_status]
   @code_mode [:lua_docs, :lua_eval]
+  @lua_hint "When an answer needs several calls, or one call per record, write one Lua script: read lua_docs, then run it with lua_eval."
 
   @impl true
   def handle(conn, caller, group) do
@@ -40,6 +43,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
     }
 
     session = conn |> Plug.Conn.get_req_header("mcp-session-id") |> List.first()
+    lua? = MishkaAutomation.Script.enabled?(caller.site_id)
 
     conn
     |> Plug.Conn.register_before_send(&tabled/1)
@@ -49,10 +53,10 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
     |> AshAi.Mcp.Server.handle_post(conn.body_params, session,
       otp_app: :mishka_automation,
       actions: [{MishkaAutomation.HubDoor, :*}],
-      tools: tools(caller.site_id),
+      tools: tools(lua?),
       mcp_name: "Mishka #{group.label}",
       tool_argument_transformer: &DoorInput.arranged/3,
-      instructions: instructions(group)
+      instructions: instructions(group, lua?)
     )
   end
 
@@ -87,18 +91,16 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   defp structured(answer), do: answer
 
   # Sent to the agent as it is: no page's isolate marks.
-  defp instructions(%{mode: :full}),
+  defp instructions(group, true), do: instructions(group, false) <> " " <> @lua_hint
+
+  defp instructions(%{mode: :full}, false),
     do:
       "Call a tool by its name; a tool that asks a person answers asked, look again with decision_status."
 
-  defp instructions(_search),
+  defp instructions(_search, false),
     do:
       "Find a tool with find_tools, read its arguments with describe_tool, run it with call_tool. A tool that asks a person first answers asked; look again with decision_status."
 
-  defp tools(site_id) do
-    case MishkaAutomation.Script.enabled?(site_id) do
-      true -> @tools ++ @code_mode
-      false -> @tools
-    end
-  end
+  defp tools(true), do: @tools ++ @code_mode
+  defp tools(false), do: @tools
 end

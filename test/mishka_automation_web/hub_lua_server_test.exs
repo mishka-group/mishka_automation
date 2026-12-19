@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.HubLuaServerTest do
   @moduledoc """
   Code mode on the hub's address (#184): an agent with a key lists `lua_docs` and `lua_eval`,
-  runs one script that calls two tools as the key's person, and a site that turned Lua off lists
-  neither tool.
+  runs one script that calls two tools as the key's person, the initialize answer points to code
+  mode, and a site that turned Lua off lists neither tool nor names it.
   """
   # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
   use MishkaAutomation.ConnCase, async: false
@@ -51,6 +51,12 @@ defmodule MishkaAutomationWeb.HubLuaServerTest do
     |> put_req_header("authorization", "Bearer " <> token)
     |> post("/mcp/all", Jason.encode!(body))
   end
+
+  @hello %{
+    "protocolVersion" => "2025-06-18",
+    "capabilities" => %{},
+    "clientInfo" => %{"name" => "test", "version" => "1"}
+  }
 
   defp rpc(method, params \\ %{}),
     do: %{"jsonrpc" => "2.0", "id" => 1, "method" => method, "params" => params}
@@ -138,11 +144,17 @@ defmodule MishkaAutomationWeb.HubLuaServerTest do
            |> Enum.all?(&(&1.outcome == :refused and &1.tool != "hub_test:project:read"))
   end
 
-  test "a site with Lua off lists neither code-mode tool", ctx do
+  defp instructions(key),
+    do: key |> mcp(rpc("initialize", @hello)) |> result() |> Map.fetch!("instructions")
+
+  test "a site with Lua off lists neither code-mode tool, and its instructions name none", ctx do
+    assert instructions(ctx.key) =~ "lua_eval"
+
     {:ok, _} = Settings.put(Script.enabled_key(), false, site_id: ctx.site.id)
 
     names = names(ctx.key)
     refute "lua_eval" in names or "lua_docs" in names
     assert "call_tool" in names
+    refute instructions(ctx.key) =~ "lua"
   end
 end
