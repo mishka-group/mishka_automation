@@ -369,6 +369,34 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   end
 
   describe "tools" do
+    test "a part of a tool's name finds it, kept in the address, with the default tabs too",
+         ctx do
+      master = log_in(build_conn_for_host(), create_user_with_permissions!(["admin:dashboard:*"]))
+
+      for conn <- [ctx.site_conn, master] do
+        {:ok, view, _html} = open(conn, @path)
+
+        view
+        |> form("[data-testid=library-source] form")
+        |> render_change(%{"form" => %{"source" => "all", "tq" => "PROJECT:UPDATE_"}})
+
+        assert_patch(view, @path <> "?" <> URI.encode_query(tq: "PROJECT:UPDATE_"))
+        assert length(tools(view)) == 9
+        assert Enum.all?(tools(view), &String.starts_with?(&1, "automation_test:project:update_"))
+
+        {:ok, view, _html} = open(conn, @path <> "?pol=ask&tq=automation_test:project:")
+        assert "automation_test:project:update_1" in tools(view)
+        refute "automation_test:project:read" in tools(view)
+
+        {:ok, view, _html} = open(conn, @path <> "?tq=" <> URI.encode_www_form(@create))
+        assert tools(view) == [@create]
+
+        {:ok, view, _html} = open(conn, @path <> "?tq=a+project+of+the")
+        assert tools(view) == []
+        assert has_element?(view, "[data-testid=library-tools-empty]", "No tool named")
+      end
+    end
+
     test "the source pick lists the sources the header counts, one only derived from actions too",
          ctx do
       # Automation brings only actions derived from its resources: its test operations go.

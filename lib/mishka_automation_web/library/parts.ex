@@ -554,7 +554,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
   @doc """
   The tools: what each may do by default on the site (pressed to change it), filtered by that
-  default, by source and by words, a page of ten at a time.
+  default, by source, by a part of its name (`tq`) and by the page's words, a page of ten at a time.
   """
   attr(:tools, :list, required: true, doc: "every tool, with its policy")
   attr(:shown, :list, required: true, doc: "the tools that pass the filters")
@@ -562,6 +562,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   attr(:pol, :string, default: "all")
   attr(:source, :string, default: "all")
   attr(:q, :string, default: nil)
+  attr(:tq, :string, default: nil, doc: "the words that find a tool by its name")
   attr(:user, :map, required: true)
   attr(:site, :string, required: true, doc: "the site the policies are set for, in words")
 
@@ -672,7 +673,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <div
             class={[
               "relative [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
-              "[&_select]:h-9 [&_select]:rounded-[10px] [&_select]:border-[#ecebe6] [&_select]:bg-white [&_select]:py-0 [&_select]:pl-2 [&_select]:text-xs [&_select]:font-bold [&_select]:text-[#3a382f]"
+              "[&_select]:h-9 [&_select]:rounded-[10px] [&_select]:border-[#ecebe6] [&_select]:bg-white [&_select]:py-0 [&_select]:pl-2 [&_select]:text-xs [&_select]:font-bold [&_select]:text-[#3a382f]",
+              "[&_form_.grid]:flex! [&_form_.grid]:flex-wrap [&_form_.grid]:items-center [&_form_.grid]:gap-2",
+              "[&_input]:h-9 [&_input]:w-[240px] [&_input]:max-w-full [&_input]:rounded-[10px] [&_input]:border-[#ecebe6] [&_input]:bg-white [&_input]:px-3 [&_input]:text-xs [&_input]:font-medium [&_input]:text-[#3a382f]"
             ]}
             data-testid="library-source"
           >
@@ -682,7 +685,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
               resource={MishkaAutomation.Library.SourcePick}
               current_user={@user}
               submit={:external}
-              defaults={%{source: @source, sources: @sources}}
+              defaults={%{source: @source, sources: @sources, tq: @tq}}
             />
           </div>
         </div>
@@ -709,7 +712,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
             <Components.glyph name="search" size={18} />
           </span>
           <div class="text-sm font-bold text-[#17161a]">{gettext("No tool matches")}</div>
-          <div class={["max-w-[420px]", muted()]}>{no_tools_text(@q, @tools)}</div>
+          <div class={["max-w-[420px]", muted()]}>{no_tools_text(@q, @tq, @tools)}</div>
           <button type="button" phx-click="clear_tools" class={[b2(), "mt-1.5"]}>
             {gettext("Show all {$count}", count: length(@tools))}
           </button>
@@ -759,11 +762,14 @@ defmodule MishkaAutomationWeb.Library.Parts do
     )
   end
 
-  defp no_tools_text(nil, []), do: gettext("No installed extension declares a tool yet.")
-  defp no_tools_text(nil, _tools), do: gettext("No tool from this source has this default.")
+  defp no_tools_text(nil, nil, []), do: gettext("No installed extension declares a tool yet.")
+  defp no_tools_text(nil, nil, _tools), do: gettext("No tool from this source has this default.")
 
-  defp no_tools_text(q, _tools),
+  defp no_tools_text(q, nil, _tools),
     do: gettext("Nothing fits \"{$q}\" with these filters.", q: q)
+
+  defp no_tools_text(_q, tq, _tools),
+    do: gettext("No tool named \"{$q}\" fits these filters.", q: tq)
 
   attr(:tool, :map, required: true)
   attr(:one_site?, :boolean, required: true)

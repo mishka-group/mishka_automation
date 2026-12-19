@@ -11,9 +11,12 @@ defmodule MishkaAutomation.Library.SourcePick do
   (`[{source, offered, listed}]`, from `MishkaAutomation.Tools.sources/1`), so the pick reads
   nothing itself.
 
-  It is never saved. The source picked is handed to the page as `{:library_source, source}`
-  (`picked/2`, the form's `on_validate` hook), which keeps it in its address and goes back to the
-  first page of the table.
+  Beside it, `tq` finds a tool by its name (`automation:connection:test`, or a part of it such as
+  `mark_all_read`).
+
+  It is never saved. The source picked is handed to the page as `{:library_source, source}` and
+  the name typed as `{:library_tool_q, text}` (`picked/2`, the form's `on_validate` hook), which
+  keeps each in its address (`source`, `tq`) and goes back to the first page of the table.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -42,6 +45,15 @@ defmodule MishkaAutomation.Library.SourcePick do
             label fn -> dgettext("mishka_gervaz", "Source") end
           end
         end
+
+        field :tq, :text do
+          max_length 120
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Find a tool") end
+            placeholder fn -> dgettext("mishka_gervaz", "Find a tool by name…") end
+          end
+        end
       end
 
       hooks do
@@ -58,8 +70,8 @@ defmodule MishkaAutomation.Library.SourcePick do
     defaults [:read]
 
     create :pick do
-      description "The source picked; nothing is saved."
-      accept [:source]
+      description "The source picked and the name typed; nothing is saved."
+      accept [:source, :tq]
       manual MishkaAutomation.Resources.Actions.Answer
     end
   end
@@ -67,6 +79,7 @@ defmodule MishkaAutomation.Library.SourcePick do
   attributes do
     uuid_primary_key :id
     attribute :source, :string, public?: true, constraints: [max_length: 80]
+    attribute :tq, :string, public?: true, constraints: [max_length: 120]
   end
 
   @doc """
@@ -94,10 +107,17 @@ defmodule MishkaAutomation.Library.SourcePick do
     ]
   end
 
-  @doc "The form's `on_validate` hook: the source picked is sent to the page as `{:library_source, source}`."
+  @doc """
+  The form's `on_validate` hook: the source picked is sent to the page as
+  `{:library_source, source}`, the name typed as `{:library_tool_q, text}`.
+  """
   @spec picked(map(), map()) :: map()
-  def picked(%{"form" => %{"source" => source}} = params, _state) when is_binary(source) do
-    send(self(), {:library_source, source})
+  def picked(%{"form" => form} = params, _state) when is_map(form) do
+    if is_binary(form["source"]), do: send(self(), {:library_source, form["source"]})
+
+    if is_binary(form["tq"]),
+      do: send(self(), {:library_tool_q, String.slice(form["tq"], 0, 120)})
+
     params
   end
 

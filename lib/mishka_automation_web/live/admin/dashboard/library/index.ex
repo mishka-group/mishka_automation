@@ -4,8 +4,10 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   @moduledoc """
-  The Library (#35) at `/admin/dashboard/automation/library?q=&risk=&pol=&source=&page=&cat=&all=`:
-  the shelves every workflow and bot picks from. Its words, filters and page are in the address.
+  The Library (#35) at `/admin/dashboard/automation/library?q=&risk=&pol=&source=&tq=&page=&cat=&all=`:
+  the shelves every workflow and bot picks from. Its words, filters and page are in the address:
+  `q` the words of the whole page, `tq` a part of a tool's name, typed beside the Tools table's
+  source pick (`MishkaAutomation.Library.SourcePick`).
 
   The page is thin. What it draws is read by `MishkaAutomationWeb.Library.Page`:
 
@@ -60,7 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   @risks ~w(all flow read change outside person missing)
   @pols ~w(all ask never person)
   @cats ["all" | Sample.categories()]
-  @keys ~w(q risk pol source page cat all)
+  @keys ~w(q risk pol source tq page cat all)
   @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
 
   @impl true
@@ -71,7 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       socket
       |> assign(page_title: gettext("Library"), context: %{actor: user})
       |> assign(site_id: user.site_id, site: site(user))
-      |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
+      |> assign(params: %{}, q: nil, tq: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, add_server?: add_server?(user))
       |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
@@ -109,6 +111,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       assign(socket,
         params: Map.take(params, @keys),
         q: Helpers.search_text(params["q"]),
+        tq: Helpers.search_text(params["tq"]),
         risk: Helpers.pick(params["risk"], @risks, "all"),
         pol: Helpers.pick(params["pol"], @pols, "all"),
         source: source(params["source"], socket.assigns.tools),
@@ -230,8 +233,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_event("read_retry", %{"key" => "shelves"}, socket),
     do: {:noreply, start_read(socket)}
 
-  def handle_event("clear_tools", _params, socket),
-    do: {:noreply, cleared(socket, %{"pol" => nil, "source" => nil, "page" => nil})}
+  def handle_event("clear_tools", _params, socket) do
+    MishkaGervaz.Form.Web.Live.put_values("library-source-form", %{source: "all", tq: nil})
+    {:noreply, cleared(socket, %{"pol" => nil, "source" => nil, "tq" => nil, "page" => nil})}
+  end
 
   def handle_event("clear_skills", _params, socket),
     do: {:noreply, cleared(socket, %{"cat" => nil})}
@@ -418,6 +423,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:library_tool_q, text}, socket) do
+    new_socket =
+      case Helpers.search_text(text) == socket.assigns.tq do
+        true -> socket
+        false -> go(socket, %{"tq" => Helpers.search_text(text), "page" => nil})
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:library_source, source}, socket) do
     new_socket =
       case source == socket.assigns.source do
@@ -436,7 +451,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp shown(assigns),
-    do: Page.filter_tools(assigns.tools, assigns.pol, assigns.source, assigns.q)
+    do:
+      assigns.tools
+      |> Page.filter_tools(assigns.pol, assigns.source, assigns.q)
+      |> Enum.filter(&Page.name_hit?(&1, assigns.tq))
 
   ## The page
 
@@ -528,6 +546,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           pol={@pol}
           source={@source}
           q={@q}
+          tq={@tq}
           user={@current_user}
           site={@site}
           one_site?={not is_nil(@site_id)}
