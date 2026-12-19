@@ -4,31 +4,17 @@
 
 defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @moduledoc """
-  Who may answer a decision: a person named in its `answered_by` as `user:<id>`, a member of the
-  run's project holding at least `role:<role>` whose membership lets the project's cards reach
-  them (`MishkaAutomation.ProjectMember`'s `may_answer`), or a holder of `permission:<name>`. A
-  master (on All sites, or in a site they picked, `MishkaCmsCore.Accounts.AdminSite.master?/1`)
-  and a person holding all of Automation may answer any; a site's full admin in the CMS
-  (`*`, `admin:*` or `admin:dashboard:*`, `MishkaCmsCore.Accounts.Helper.full_admin?/2`) holds it
-  through the wildcard, so they answer any card of their own site. A level card (a request to raise a workflow's
-  level) only a person who may raise the workflow that far answers
-  (`MishkaAutomation.Workflow.Trust.may_raise/3`: the owner, a master, or a publisher of its
-  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. A
-  role is the actor's own membership row in the card's project, on the card's site, read whatever
-  else they may read: a member who holds only the Decisions page answers the cards their role is
-  asked, as the deck (`MishkaAutomation.Resources.Preparations.MayAnswer`) and the people who may
-  answer a card (`MishkaAutomation.Decisions.People.may_answer/2`) already count them. A card a
-  sandbox try opened for its starter (`sandbox_for`, `MishkaAutomation.Decisions.Card`) only that
-  person answers, a master included.
+  Every answer, give and take back of a decision card is checked against the one rule of who may
+  answer it (`MishkaAutomation.Decisions.Audience`, the deck's own): the card is read once more
+  with its `waits_for` and `hub_lock` calculations for the actor, and the database answers.
 
-  An MCP hub card (`purpose: :hub`, `MishkaAutomation.Hub.Call`) releases a call that runs as the
-  person it acts as (`acts_as` in its decision). Besides the rule above, someone other than that
-  person answers it only when they reach that person's site (a master; or, for a site user's card,
-  a user of the same site) and hold at least that person's permissions
-  (`MishkaCmsCore.Accounts.Checks.AccessPermissions.beyond/2` leaves nothing): a master's card is
-  answered only by a master, never by a site's admin, so nobody releases a call made with more
-  rights than their own. A card with no `acts_as`, or whose person is gone, only a master answers.
-  `locked/3` says why someone may not, in a sentence the pages show beside the card.
+  A refusal says why: an MCP hub card locked for the actor (`:rights`: "Only someone with at
+  least the rights of the person it acts as can answer this one."; `:master_only`: "Only a master
+  can answer this one."); a level card the actor may not raise that far
+  (`MishkaAutomation.Workflow.Trust.may_raise/3`, read only then); else "This decision is not one
+  you may answer.". Nobody signed in answers none.
+
+  `lock_sentence/1` words a lock for the pages that show a card the reader may only read.
   """
 
   use Ash.Resource.Validation
@@ -36,6 +22,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.AdminSite
@@ -44,24 +31,44 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   @impl true
-  def validate(%{data: %{purpose: :level}} = changeset, _opts, context) do
-    case raising(changeset, Map.get(context, :actor)) do
-      :ok -> :ok
+  def validate(changeset, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
+    args = Audience.args(actor)
+
+    changeset.data
+    |> Ash.load([waits_for: args, hub_lock: args], tenant: changeset.tenant, authorize?: false)
+    |> refusal(actor)
+  end
+
+  def validate(_changeset, _opts, _context), do: refuse()
+
+  defp refusal({:ok, %{waits_for: true, hub_lock: :none}}, _actor), do: :ok
+
+  defp refusal({:ok, %{hub_lock: lock}}, _actor) when lock in [:rights, :master_only],
+    do: {:error, field: :answer, message: lock_sentence(lock)}
+
+  defp refusal({:ok, %{purpose: :level} = wait}, actor) do
+    case raising(%{data: wait}, actor) do
       {:error, message} -> {:error, field: :answer, message: message}
+      :ok -> refuse()
     end
   end
 
-  def validate(%{data: %{purpose: :hub} = wait} = changeset, _opts, %{actor: %{id: _id} = actor}) do
-    acting = acting(wait)
+  defp refusal(_other, _actor), do: refuse()
 
-    case locked(wait, actor, acting) do
-      nil -> allowed(changeset, may?(changeset, actor, :read, acting))
-      sentence -> {:error, field: :answer, message: sentence}
-    end
-  end
+  @doc """
+  The sentence an MCP hub card's lock (`MishkaAutomation.Wait`'s `hub_lock`) is shown with:
+  nil for `:none`.
+  """
+  @spec lock_sentence(:none | :rights | :master_only) :: String.t() | nil
+  def lock_sentence(:none), do: nil
 
-  def validate(changeset, _opts, %{actor: actor}), do: allowed(changeset, may?(changeset, actor))
-  def validate(changeset, _opts, _context), do: allowed(changeset, false)
+  def lock_sentence(:rights),
+    do:
+      gettext(
+        "Only someone with at least the rights of the person it acts as can answer this one."
+      )
+
+  def lock_sentence(:master_only), do: gettext("Only a master can answer this one.")
 
   @doc """
   Whether `person` may answer the decision `changeset` is about, as the validation decides: the
@@ -201,8 +208,6 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   defp names?(_name, _actor, _changeset, _members), do: false
 
-  defp allowed(_changeset, true), do: :ok
-
-  defp allowed(_changeset, false),
+  defp refuse,
     do: {:error, field: :answer, message: gettext("This decision is not one you may answer.")}
 end

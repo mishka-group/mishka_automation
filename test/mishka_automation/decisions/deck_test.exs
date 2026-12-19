@@ -126,6 +126,71 @@ defmodule MishkaAutomation.Decisions.DeckTest do
            ]
   end
 
+  describe "the deck and the answer ask one rule in the database" do
+    defp holding!(ctx, name) do
+      user = create_user_with_permissions!([@decision], site_id: ctx.site.id)
+      permission = Ash.Seed.seed!(MishkaCmsCore.Accounts.Permission, %{name: name})
+
+      Ash.Seed.seed!(MishkaCmsCore.Accounts.UserPermission, %{
+        user_id: user.id,
+        permission_id: permission.id
+      })
+
+      Ash.load!(user, [permissions: [:name]], authorize?: false, tenant: nil)
+    end
+
+    test "a wildcard in the middle of a held name covers one segment, as the answer reads it",
+         ctx do
+      holder = holding!(ctx, "x:*:z")
+      one = card!(ctx, ["permission:x:a:z"])
+      deeper = card!(ctx, ["permission:x:a:b:z"])
+
+      assert ids(ctx, holder) == MapSet.new([one.id])
+
+      assert {:error, error} =
+               MishkaAutomation.Scope.update(
+                 deeper,
+                 :answer,
+                 %{answer: %{"answer" => "approved"}},
+                 holder
+               )
+
+      assert Exception.message(error) =~ "not one you may answer"
+    end
+
+    test "a card asking for an API permission waits for no one on the dashboard", ctx do
+      api =
+        create_user_with_permissions!([@decision, "admin:api:automation:*"], site_id: ctx.site.id)
+
+      card!(ctx, ["permission:admin:api:automation:decision"])
+
+      assert ids(ctx, api) == MapSet.new()
+    end
+
+    test "the deck is one query, and an answer reads its card once more to check it", ctx do
+      card = card!(ctx, ["role:editor"])
+
+      editor =
+        Ash.load!(ctx.people.editor, [permissions: [:name]], authorize?: false, tenant: nil)
+
+      {deck, sources} = queries(fn -> ids(ctx, editor) end)
+      assert deck == MapSet.new([card.id])
+      assert sources == ["mishka_automation_waits"]
+
+      changeset = Ash.Changeset.new(card) |> Ash.Changeset.set_tenant(ctx.site.id)
+
+      {checked, sources} =
+        queries(fn ->
+          MishkaAutomation.Resources.Validations.MayAnswer.validate(changeset, [], %{
+            actor: editor
+          })
+        end)
+
+      assert checked == :ok
+      assert sources == ["mishka_automation_waits"]
+    end
+  end
+
   describe "who sees which card (#124)" do
     # A published workflow of `project` on `site` with an approval step, and a run of it stopped
     # there: the run's own card waits.

@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   import Ash.Expr
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.UserPermission
 
@@ -254,6 +256,33 @@ defmodule MishkaAutomation.Decisions.Audience do
           (purpose == :level and ^raises(person)) or
           (purpose != :level and ^named(person, sites))
       )
+
+  @doc """
+  Whether `person` may answer the card: it waits for them and nothing locks it (`hub_lock/1`).
+  """
+  @spec answers(person(), sites()) :: Ash.Expr.t()
+  def answers(person, sites),
+    do: expr(^waits_for(person, false, sites) and ^hub_lock(person) == :none)
+
+  @doc """
+  Whether the person `person_id` may answer the card `wait`, as the answer is checked: one query
+  of the person's account with the card in it, so a master and a person of the card's site are
+  read alike.
+  """
+  @spec may?(map(), String.t() | nil) :: boolean()
+  def may?(%{id: wait_id, site_id: site_id}, person_id) when is_binary(person_id) do
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(
+      id == ^person_id and
+        exists(
+          MishkaAutomation.Wait,
+          id == ^wait_id and ^answers(parent_person(), {:site, site_id})
+        )
+    )
+    |> Ash.exists?(authorize?: false, tenant: nil)
+  end
+
+  def may?(_wait, _nobody), do: false
 
   @doc """
   What locks the MCP hub card for `person` (`:none`, `:rights`, `:master_only`), see the moduledoc.
