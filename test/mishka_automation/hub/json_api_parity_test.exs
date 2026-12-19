@@ -16,15 +16,7 @@ defmodule MishkaAutomation.Hub.JsonApiParityTest do
 
   alias MishkaAutomation.Hub.{Parity, Tool}
 
-  # A calculation that needs an argument is not yet a field a read takes (#225 stage 5).
-  @open for resource <- ~w(Component JsHook Layout),
-            do:
-              "mishka_cms_core MishkaCmsCore.Runtime.#{resource} :for_tenant_with_globals fields: version_preview"
-  @open @open ++
-          for(
-            resource <- ~w(Media MediaCategory Page),
-            do: "mishka_cms_core MishkaCmsCore.Runtime.#{resource} :read fields: version_preview"
-          )
+  @open []
 
   test "every JSON:API route of the core is a hub call that answers what the route answers" do
     gaps = Parity.gaps()

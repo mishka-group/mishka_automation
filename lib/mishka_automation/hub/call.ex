@@ -916,7 +916,7 @@ defmodule MishkaAutomation.Hub.Call do
       Tool.on_site(
         tool,
         site_id,
-        tool |> Tool.args(args) |> Map.drop(["site", "fields", "include"])
+        tool |> Tool.args(args) |> Map.drop(["site", "fields", "include", "field_inputs"])
       )
 
     context = %{
@@ -928,13 +928,16 @@ defmodule MishkaAutomation.Hub.Call do
     action = Info.action(tool.resource, tool.action)
 
     tool
-    |> Tool.ash_tool(Tool.own_fields(tool, args["fields"]))
+    |> Tool.ash_tool(
+      Tool.own_fields(tool, args["fields"]),
+      Tool.own_inputs(tool, args["field_inputs"])
+    )
     |> AshAi.Tools.execute(bounded(action, sited), context)
     |> decoded()
     |> Include.into(
       tool.resource,
       Tool.included(tool, args["include"]),
-      Map.put(context, :fields, Tool.related_fields(tool, args["fields"]))
+      Map.put(context, :fields, Tool.related_fields(tool, args["fields"], args["field_inputs"]))
     )
     |> unsecreted(answered(action, tool.resource))
     |> shaped(action, tool, args)

@@ -222,4 +222,69 @@ defmodule MishkaAutomation.Hub.FieldsTest do
                |> call_tool(@read, %{"fields" => %{"entry" => ["secret"]}})
     end
   end
+
+  describe "a calculation with arguments" do
+    @inputs %{"entry" => %{"titled" => %{"prefix" => ">"}}}
+
+    test "is answered with the arguments field_inputs gives it", ctx do
+      assert %{"records" => [entry]} =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool(@read, %{"fields" => ["title", "titled"], "field_inputs" => @inputs})
+               |> assert_allowed()
+
+      assert entry == %{"id" => ctx.entry.id, "title" => "Kept", "titled" => ">Kept"}
+    end
+
+    test "is refused without the argument it needs, or with one it does not take", ctx do
+      caller = hub(ctx.admin, ctx.site)
+
+      assert {:refused, {:invalid, sentence, table}} =
+               call_tool(caller, @read, %{"fields" => ["titled"]})
+
+      assert sentence =~ "prefix"
+
+      assert [%{"code" => "required", "fields" => ["field_inputs", "entry", "titled", "prefix"]}] =
+               table["errors"]
+
+      assert {:refused, {:invalid, _sentence, table}} =
+               call_tool(caller, @read, %{
+                 "fields" => ["titled"],
+                 "field_inputs" => %{"entry" => %{"titled" => %{"prefix" => "a", "loud" => true}}}
+               })
+
+      assert [%{"code" => "unknown_field"}] = table["errors"]
+
+      assert {:refused, {:invalid, _sentence, _table}} =
+               call_tool(caller, @read, %{
+                 "fields" => ["title"],
+                 "field_inputs" => %{"entry" => %{"loud_title" => %{}}}
+               })
+    end
+
+    test "of a related record is answered too", ctx do
+      book = Ash.Seed.seed!(MishkaAutomation.Test.HubLedger.Book, %{name: "Argued"})
+      Ash.Seed.update!(ctx.entry, %{book_id: book.id})
+
+      assert %{"records" => [%{"entries" => [entry]}]} =
+               ctx.master
+               |> hub(ctx.site)
+               |> call_tool("hub_ledger:book:read", %{
+                 "filter" => %{"id" => %{"eq" => book.id}},
+                 "include" => ["entries"],
+                 "fields" => %{"entry" => ["titled"]},
+                 "field_inputs" => @inputs
+               })
+               |> assert_allowed()
+
+      assert entry == %{"id" => ctx.entry.id, "titled" => ">Kept"}
+    end
+
+    test "describe_tool names its arguments under field_inputs", ctx do
+      [read] = for %{name: @read} = tool <- Catalog.for(hub(ctx.admin, ctx.site), "dev"), do: tool
+
+      assert %{"entry" => %{"properties" => %{"titled" => %{"required" => ["prefix"]}}}} =
+               Tool.schema(read)["properties"]["field_inputs"]["properties"]
+    end
+  end
 end

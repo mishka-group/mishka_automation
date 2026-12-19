@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
   `lua_docs` advertise the same arguments, every
   name `fields` lists is accepted by the door's argument check (no `unknown_field`), and every
   name the filter or the sort lists is either takeable in `fields` or a field that is not
-  selectable by design: a sensitive attribute, or a calculation that needs an argument.
+  selectable by design: a sensitive attribute, or a calculation that needs an argument, which
+  `field_inputs` names with its arguments.
   """
   # The catalogue and the kept Lua surfaces are the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -55,16 +56,11 @@ defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
 
   defp field_enum(schema), do: get_in(schema, ["properties", "fields", "items", "enum"]) || []
 
-  defp not_selectable_by_design(%Tool{resource: resource}) do
+  defp not_selectable_by_design(%Tool{resource: resource} = tool) do
     sensitive =
       for %{sensitive?: true, name: name} <- Ash.Resource.Info.attributes(resource), do: name
 
-    needing_arguments =
-      for %{name: name, arguments: arguments} <- Ash.Resource.Info.calculations(resource),
-          Enum.any?(arguments, &(not &1.allow_nil? and is_nil(&1.default))),
-          do: name
-
-    Enum.map(sensitive ++ needing_arguments, &Atom.to_string/1)
+    Enum.map(sensitive, &Atom.to_string/1) ++ needing_arguments(tool)
   end
 
   test "every name a read advertises in fields is taken, and no filter or sort name is silently left out",
@@ -82,16 +78,35 @@ defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
            "#{length(offenders)} offending tool fields:\n" <> Enum.join(offenders, "\n")
   end
 
+  # A calculation that needs an argument is taken in fields with its arguments in field_inputs,
+  # so it is checked there; every other name is sent alone.
   defp problems(tool, schema) do
     advertised = field_enum(schema)
     by_design = not_selectable_by_design(tool)
+    argued = needing_arguments(tool)
+    sent = advertised -- argued
 
     refused =
-      case Tool.arranged(tool, %{"fields" => advertised}) do
+      case Tool.arranged(tool, %{"fields" => sent}) do
         {:ok, _arranged} -> []
-        {:invalid, _kind, _table} -> Enum.map(advertised, &{"fields refused", &1})
+        {:invalid, _kind, _table} -> Enum.map(sent, &{"fields refused", &1})
         other -> [{"fields check answered #{inspect(other)}:", "-"}]
       end
+
+    unargued =
+      for name <- argued,
+          name in advertised,
+          is_nil(
+            get_in(schema, [
+              "properties",
+              "field_inputs",
+              "properties",
+              Tool.type_of(tool.resource),
+              "properties",
+              name
+            ])
+          ),
+          do: {"needs arguments, not named in field_inputs:", name}
 
     left_out =
       for name <- Enum.uniq(filter_names(schema) ++ sort_names(schema)),
@@ -99,6 +114,14 @@ defmodule MishkaAutomation.Hub.DocsMatchCallsTest do
           name not in by_design,
           do: {"named in filter or sort, not in fields:", name}
 
-    refused ++ left_out
+    refused ++ unargued ++ left_out
   end
+
+  defp needing_arguments(%Tool{resource: resource}),
+    do:
+      for(
+        %{name: name, arguments: arguments} <- Ash.Resource.Info.calculations(resource),
+        Enum.any?(arguments, &(not &1.allow_nil? and is_nil(&1.default))),
+        do: Atom.to_string(name)
+      )
 end

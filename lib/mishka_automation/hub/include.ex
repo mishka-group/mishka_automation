@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Hub.Include do
   # The calculations and aggregates `fields` names for the related type: loaded on its query.
   defp loaded(resource, fields) do
     case fields do
-      %{^resource => named} -> Enum.reject(named, &Info.attribute(resource, &1))
+      %{^resource => named} -> Enum.reject(named, &(is_atom(&1) and Info.attribute(resource, &1)))
       _none -> []
     end
   end

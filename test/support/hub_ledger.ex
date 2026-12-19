@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
   an extension that reads `actor.site_id` sees it. Site users need the project permission.
   `secret` is sensitive: a call may write it and nothing an agent reads ever holds it (#201).
   `note` and the `loud_title` calculation are a master's alone (a field policy): anyone else
-  reads them as forbidden fields.
+  reads them as forbidden fields. `titled` needs its `prefix` argument.
   """
   use Ash.Resource,
     domain: MishkaAutomation.Test.HubLedger,
@@ -181,6 +181,11 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
 
   calculations do
     calculate :loud_title, :string, expr(title <> "!"), public?: true
+
+    calculate :titled, :string, expr(^arg(:prefix) <> title) do
+      public? true
+      argument :prefix, :string, allow_nil?: false
+    end
   end
 end
 

@@ -121,7 +121,9 @@ defmodule MishkaAutomation.Hub.Tool do
     and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
     `result_type` a text up to #{64} letters or a small object, `fields` a list of names or an
     object of such lists by type (a tool's own check is `MishkaAutomation.Hub.Tool.arranged/2`:
-    each a public field of the resource or of an included one), `include` a list of at most #{100} relationship paths (a read's own
+    each a public field of the resource or of an included one), `field_inputs` an object of the
+    arguments of the calculations `fields` names, by type then calculation (checked by
+    `MishkaAutomation.Hub.Tool.arranged/2` too), `include` a list of at most #{100} relationship paths (a read's own
     check is `MishkaAutomation.Hub.Tool.arranged/2`: each a path `include_names/1` lists, at
     most `include_limits/0`'s `paths`), and `site` the site a master acts
     on (ADR 0027): a site's id (a UUID) or its host, nothing else (a host written in Unicode is
@@ -146,6 +148,7 @@ defmodule MishkaAutomation.Hub.Tool do
       field :result_type, term(), validator: {__MODULE__, :result_type}
       field :fields, term(), derives: "validate(optional=[either=[list, map], tool_input])"
       field :include, list(), derives: "validate(optional=[list, max_len=100])"
+      field :field_inputs, map(), derives: "validate(optional=[map, tool_input])"
       field :site, String.t(), validator: {__MODULE__, :site}
     end
 
@@ -360,14 +363,14 @@ defmodule MishkaAutomation.Hub.Tool do
   `%Ash.ForbiddenField{}`. Nil answers every public attribute and loads nothing.
   """
   @spec ash_tool(t(), [String.t()] | nil) :: struct()
-  def ash_tool(%__MODULE__{} = tool, fields \\ nil),
+  def ash_tool(%__MODULE__{} = tool, fields \\ nil, inputs \\ nil),
     do: %AshAi.Tool{
       name: :hub_tool,
       resource: tool.resource,
       action: Ash.Resource.Info.action(tool.resource, tool.action),
       domain: Ash.Resource.Info.domain(tool.resource),
       description: tool.summary || tool.name,
-      load: loaded(tool, fields),
+      load: loaded(tool, fields, inputs),
       arguments: [],
       identity: nil,
       get_by: if(tool.get_by == [], do: nil, else: tool.get_by),
@@ -394,8 +397,37 @@ defmodule MishkaAutomation.Hub.Tool do
   defp selected(tool, fields),
     do: Ash.Resource.Info.primary_key(tool.resource) ++ picked(tool, fields, &attributes/1)
 
-  defp loaded(_tool, nil), do: []
-  defp loaded(tool, fields), do: picked(tool, fields, &loadable/1)
+  defp loaded(_tool, nil, _inputs), do: []
+
+  defp loaded(tool, fields, inputs),
+    do: tool |> picked(fields, &loadable/1) |> with_arguments(tool.resource, inputs)
+
+  @doc """
+  `names`, calculations and aggregates of `resource` to load, each calculation that `inputs`
+  (one type's `field_inputs`: `%{"version_preview" => %{"version" => 3}}`) gives arguments to as
+  `{name, %{argument => value}}`, as `Ash.Query.load/2` takes it. An argument it does not have is
+  left out; `arranged/2` already refused one. No query.
+  """
+  @spec with_arguments([atom()], module(), map() | nil) :: [atom() | {atom(), map()}]
+  def with_arguments(names, _resource, nil), do: names
+
+  def with_arguments(names, resource, %{} = inputs) do
+    Enum.map(names, fn name ->
+      case {inputs[Atom.to_string(name)], Ash.Resource.Info.calculation(resource, name)} do
+        {%{} = given, %{arguments: [_ | _] = arguments}} ->
+          {name,
+           for(
+             %{name: argument} <- arguments,
+             {:ok, value} <- [Map.fetch(given, Atom.to_string(argument))],
+             into: %{},
+             do: {argument, value}
+           )}
+
+        _plain ->
+          name
+      end
+    end)
+  end
 
   defp picked(tool, fields, kind) do
     allowed = tool.resource |> kind.() |> Map.new(&{Atom.to_string(&1), &1})
@@ -405,8 +437,10 @@ defmodule MishkaAutomation.Hub.Tool do
   @doc """
   The names a read, a create or an update of `tool` answers and takes in `fields`: the public
   attributes of its resource that are not sensitive, in their order, then its public calculations
-  that need no argument and its public aggregates, none sensitive. A calculation or an aggregate
-  is answered only when `fields` names it, and its field policies still decide who reads it. A
+  and aggregates, none sensitive. A calculation or an aggregate is answered only when `fields`
+  names it, and its field policies still decide who reads it; a calculation's arguments come in
+  `field_inputs`, as JSON:API's `field_inputs[type][calculation][argument]`, and one it needs
+  must be there (`arranged/2`). A
   create or an update answers its record with only these once the action ran. Empty for a
   removal, a generic action, or a tool of an outside server. No query.
 
@@ -452,9 +486,7 @@ defmodule MishkaAutomation.Hub.Tool do
 
   defp loadable(resource) do
     calculations =
-      for %{sensitive?: false, name: name, arguments: arguments} <-
-            Ash.Resource.Info.public_calculations(resource),
-          Enum.all?(arguments, &(&1.allow_nil? or not is_nil(&1.default))),
+      for %{sensitive?: false, name: name} <- Ash.Resource.Info.public_calculations(resource),
           do: name
 
     aggregates =
@@ -624,8 +656,11 @@ defmodule MishkaAutomation.Hub.Tool do
   The fields of the related records among `fields`, a call's checked `fields` map, by resource,
   as atoms (`%{Tag => [:name]}`); empty for a list, which names only the tool's own. No query.
   """
-  @spec related_fields(t(), [String.t()] | map() | nil) :: %{module() => [atom()]}
-  def related_fields(%__MODULE__{} = tool, %{} = fields) do
+  @spec related_fields(t(), [String.t()] | map() | nil, map() | nil) ::
+          %{module() => [atom() | {atom(), map()}]}
+  def related_fields(tool, fields, inputs \\ nil)
+
+  def related_fields(%__MODULE__{} = tool, %{} = fields, inputs) do
     own = type_of(tool.resource)
 
     for {type, resource} <- field_types(tool),
@@ -634,11 +669,20 @@ defmodule MishkaAutomation.Hub.Tool do
         is_list(names),
         into: %{} do
       allowed = Map.new(resource_fields(resource), &{Atom.to_string(&1), &1})
-      {resource, for(name <- names, {:ok, atom} <- [Map.fetch(allowed, name)], do: atom)}
+
+      {resource,
+       names
+       |> Enum.flat_map(&List.wrap(allowed[&1]))
+       |> with_arguments(resource, (inputs || %{})[type])}
     end
   end
 
-  def related_fields(_tool, _fields), do: %{}
+  def related_fields(_tool, _fields, _inputs), do: %{}
+
+  @doc "The `field_inputs` of `tool`'s own type among a call's checked `inputs`, or nil."
+  @spec own_inputs(t(), map() | nil) :: map() | nil
+  def own_inputs(%__MODULE__{} = tool, %{} = inputs), do: inputs[type_of(tool.resource)]
+  def own_inputs(_tool, _inputs), do: nil
 
   @doc """
   The relationship paths of `names`, the `include` a call sent and `arranged/2` checked, as
@@ -790,6 +834,7 @@ defmodule MishkaAutomation.Hub.Tool do
     |> with_page()
     |> with_fields(tool)
     |> with_include(tool)
+    |> with_inputs_schema(tool)
     |> with_site(tool)
     |> optional_input()
   end
@@ -889,6 +934,58 @@ defmodule MishkaAutomation.Hub.Tool do
         })
     end
   end
+
+  defp with_inputs_schema(schema, tool) do
+    case {fields_option(tool), argued(tool)} do
+      {[], _argued} ->
+        schema
+
+      {_fields, none} when map_size(none) == 0 ->
+        schema
+
+      {_fields, argued} ->
+        put_in(schema, ["properties", "field_inputs"], %{
+          "type" => "object",
+          "additionalProperties" => false,
+          "properties" =>
+            Map.new(argued, fn {type, calculations} ->
+              {type, calculations_schema(calculations)}
+            end),
+          "description" =>
+            "The arguments of the calculations named in fields, by type then calculation, as JSON:API's field_inputs."
+        })
+    end
+  end
+
+  defp calculations_schema(calculations),
+    do: %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "properties" =>
+        Map.new(calculations, fn {name, arguments} ->
+          {name,
+           %{
+             "type" => "object",
+             "additionalProperties" => false,
+             "properties" =>
+               Map.new(arguments, fn argument ->
+                 {Atom.to_string(argument.name), %{"description" => argument_type(argument.type)}}
+               end),
+             "required" =>
+               for(
+                 %{name: argument, allow_nil?: false, default: nil} <- arguments,
+                 do: Atom.to_string(argument)
+               )
+           }}
+        end)
+    }
+
+  defp argument_type({:array, type}), do: "a list of " <> argument_type(type)
+
+  defp argument_type(type) when is_atom(type),
+    do: type |> Module.split() |> List.last() |> Macro.underscore() |> String.replace("_", " ")
+
+  defp argument_type(_type), do: "a value"
 
   defp without(schema, []), do: schema
 
@@ -1002,6 +1099,9 @@ defmodule MishkaAutomation.Hub.Tool do
       naming what it does not take and the first #{@fields_said} names it does, so the agent
       fixes the call with no other `describe_tool`; a removal or a generic action takes no
       `fields`;
+    * a `field_inputs` that names a type, a calculation or an argument the tool does not take
+      answers code `unknown_field`, and a calculation `fields` names without an argument it
+      needs answers `required`, naming `field_inputs.<type>.<calculation>.<argument>`;
     * an `include` that names a path `include_names/1` does not list answers code
       `unknown_include` with the paths it takes, and more paths than `include_limits/0`'s
       `paths` answers `too_long`.
@@ -1042,8 +1142,121 @@ defmodule MishkaAutomation.Hub.Tool do
     with {:ok, arranged} <- arranged,
          {:ok, arranged} <- Options.check(arranged),
          {:ok, arranged} <- fielded(tool, arranged),
-         do: with_included(tool, arranged)
+         {:ok, arranged} <- with_included(tool, arranged),
+         do: with_inputs(tool, arranged)
   end
+
+  # `field_inputs` names only calculations with arguments of the types the tool answers, and
+  # only their arguments; each calculation `fields` names gets every argument it needs.
+  defp with_inputs(tool, arranged) do
+    case fields_option(tool) do
+      [] ->
+        {:ok, arranged}
+
+      _fields ->
+        argued = argued(tool)
+        inputs = arranged["field_inputs"] || %{}
+
+        with :ok <- inputs_known(argued, inputs),
+             :ok <- inputs_given(argued, named_by_type(tool, arranged["fields"]), inputs),
+             do: {:ok, arranged}
+    end
+  end
+
+  defp named_by_type(tool, fields) when is_list(fields), do: %{type_of(tool.resource) => fields}
+  defp named_by_type(_tool, %{} = fields), do: fields
+  defp named_by_type(_tool, _none), do: %{}
+
+  defp inputs_known(argued, inputs), do: Enum.find_value(inputs, :ok, &type_known(argued, &1))
+
+  defp type_known(argued, {type, %{} = given}) when is_map_key(argued, type),
+    do: Enum.find_value(given, &input_known(type, argued[type], &1))
+
+  defp type_known(argued, {type, _given}),
+    do: inputs_refused("unknown_field", ["field_inputs", Strict.name(type)], argued)
+
+  defp input_known(type, known, {name, given}) do
+    case {known[name], given} do
+      {nil, _given} ->
+        inputs_refused("unknown_field", ["field_inputs", type, Strict.name(name)], nil)
+
+      {arguments, %{} = given} ->
+        argument_known(type, name, Enum.map(arguments, &Atom.to_string(&1.name)), given)
+
+      {_arguments, _not_an_object} ->
+        inputs_refused("invalid_value", ["field_inputs", type, name], nil)
+    end
+  end
+
+  defp argument_known(type, name, taken, given) do
+    case Enum.reject(Map.keys(given), &(&1 in taken)) do
+      [] ->
+        nil
+
+      [unknown | _rest] ->
+        inputs_refused("unknown_field", ["field_inputs", type, name, Strict.name(unknown)], nil)
+    end
+  end
+
+  defp inputs_given(argued, named, inputs),
+    do:
+      Enum.find_value(argued, :ok, fn {type, calculations} ->
+        Enum.find_value(calculations, &missing(type, &1, List.wrap(named[type]), inputs))
+      end)
+
+  defp missing(type, {name, arguments}, asked, inputs) do
+    given = get_in(inputs, [type, name]) || %{}
+
+    case needed(arguments, name in asked, given) do
+      [] ->
+        nil
+
+      [argument | _rest] ->
+        inputs_refused("required", ["field_inputs", type, name, argument], nil)
+    end
+  end
+
+  defp needed(_arguments, false, _given), do: []
+
+  defp needed(arguments, true, given),
+    do:
+      for(
+        %{name: argument, allow_nil?: false, default: nil} <- arguments,
+        not Map.has_key?(given, Atom.to_string(argument)),
+        do: Atom.to_string(argument)
+      )
+
+  defp inputs_refused(code, [_field_inputs | path] = fields, argued),
+    do: {:invalid, :value, Error.invalid(code, inputs_sentence(code, path, argued), fields)}
+
+  defp inputs_sentence("required", [type, name, argument], _argued),
+    do:
+      plain(
+        "default",
+        gettext_noop("{$name} needs {$argument}: send it in field_inputs, as {$example}."),
+        name: name,
+        argument: argument,
+        example: ~s({"#{type}": {"#{name}": {"#{argument}": …}}})
+      )
+
+  defp inputs_sentence(_code, path, argued),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "field_inputs names {$path}, which this tool does not take. It takes the arguments of {$calculations}."
+        ),
+        path: Enum.join(path, "."),
+        calculations: argued_said(argued)
+      )
+
+  defp argued_said(nil), do: "the calculations describe_tool lists"
+
+  defp argued_said(argued),
+    do:
+      Enum.map_join(argued, ", ", fn {type, calculations} ->
+        Enum.map_join(Map.keys(calculations), ", ", &"#{type}.#{&1}")
+      end)
 
   defp include_option(tool) do
     case include_names(tool) do
@@ -1110,9 +1323,34 @@ defmodule MishkaAutomation.Hub.Tool do
   defp fields_option(tool) do
     case field_names(tool) do
       [] -> []
-      _names -> ["fields"]
+      _names -> ["fields" | inputs_option(tool)]
     end
   end
+
+  defp inputs_option(tool) do
+    case argued(tool) do
+      none when map_size(none) == 0 -> []
+      _calculations -> ["field_inputs"]
+    end
+  end
+
+  # The calculations with arguments of each type `tool` answers, by type then name.
+  defp argued(tool) do
+    for {type, resource} <- field_types(tool),
+        calculations = argued_calculations(resource),
+        calculations != %{},
+        into: %{},
+        do: {type, calculations}
+  end
+
+  defp argued_calculations(resource),
+    do:
+      for(
+        %{sensitive?: false, name: name, arguments: [_ | _] = arguments} <-
+          Ash.Resource.Info.public_calculations(resource),
+        into: %{},
+        do: {Atom.to_string(name), arguments}
+      )
 
   defp fielded(_tool, %{"fields" => nil} = arranged), do: {:ok, Map.delete(arranged, "fields")}
 
