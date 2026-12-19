@@ -26,7 +26,8 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
   so a master runs it as a site user would, and it keeps the `site_id` of the actor that ran it, as
   an extension that reads `actor.site_id` sees it. Site users need the project permission.
   `secret` is sensitive: a call may write it and nothing an agent reads ever holds it (#201).
-  `note` is a master's alone (a field policy): anyone else reads it as a forbidden field.
+  `note` and the `loud_title` calculation are a master's alone (a field policy): anyone else
+  reads them as forbidden fields.
   """
   use Ash.Resource,
     domain: MishkaAutomation.Test.HubLedger,
@@ -43,7 +44,7 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
       authorize_if always()
     end
 
-    field_policy :note do
+    field_policy [:note, :loud_title] do
       authorize_if actor_attribute_equals(:site_id, nil)
     end
   end
@@ -170,6 +171,10 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
     attribute :secret, :string, public?: true, sensitive?: true
     attribute :acted_in, :uuid, public?: true
     attribute :note, :string, public?: true
+  end
+
+  calculations do
+    calculate :loud_title, :string, expr(title <> "!"), public?: true
   end
 end
 

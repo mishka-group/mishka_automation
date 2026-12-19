@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Hub.FieldsTest do
   @moduledoc """
   A read tool answers only the fields a call names in `fields`, and the id (#196): its query
-  selects no other column, a field its policies forbid is left out, a name it does not take is
-  refused by name and runs nothing, and a tool that does not read takes no `fields`.
+  selects no other column, a calculation is answered only when named, a field its policies forbid
+  is left out, a name it does not take is refused by name and runs nothing, and a tool that does
+  not read takes no `fields`.
   """
   # The test's tools are plugins on global events, and the built catalogue is the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -59,6 +60,25 @@ defmodule MishkaAutomation.Hub.FieldsTest do
     refute Map.has_key?(whole, "note")
   end
 
+  test "a named calculation is answered to who may read it, and never unasked", ctx do
+    args = %{"fields" => ["title", "loud_title"]}
+
+    assert %{"records" => [record]} =
+             ctx.master |> hub(ctx.site) |> call_tool(@read, args) |> assert_allowed()
+
+    assert record == %{"id" => ctx.entry.id, "title" => "Kept", "loud_title" => "Kept!"}
+
+    assert %{"records" => [record]} =
+             ctx.admin |> hub(ctx.site) |> call_tool(@read, args) |> assert_allowed()
+
+    assert record == %{"id" => ctx.entry.id, "title" => "Kept"}
+
+    assert %{"records" => [whole]} =
+             ctx.master |> hub(ctx.site) |> call_tool(@read, %{}) |> assert_allowed()
+
+    refute Map.has_key?(whole, "loud_title")
+  end
+
   test "the query selects only the named columns and the id", ctx do
     caller = caller(ctx.admin, ctx.site.id, group: "all", read_only: false)
     create_project!([name: "Selected"], actor: ctx.admin, tenant: ctx.site.id)
@@ -106,7 +126,7 @@ defmodule MishkaAutomation.Hub.FieldsTest do
     [read] = for %{name: @read} = tool <- Catalog.for(caller, "dev"), do: tool
 
     assert %{"properties" => %{"fields" => %{"items" => %{"enum" => names}}}} = Tool.schema(read)
-    assert "title" in names and "note" in names
+    assert "title" in names and "note" in names and "loud_title" in names
 
     [create] = for %{name: "hub_ledger:entry:create"} = tool <- Catalog.tools(), do: tool
     refute Map.has_key?(Tool.schema(create)["properties"], "fields")

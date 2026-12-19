@@ -350,9 +350,10 @@ defmodule MishkaAutomation.Hub.Tool do
   `"result_type"`; a tool with `get_by` takes those fields beside `"input"` instead.
 
   `fields`, the names a read's call sent (`arranged/2` checked them), make the query select only
-  those and the primary key, and the answer hold only them (`AshAi.Tools.execute/4`'s `select`);
-  a field the action's field policies forbid is left out of the answer, as Ash AI leaves out every
-  `%Ash.ForbiddenField{}`. Nil answers every public attribute.
+  the attributes among them and the primary key, and load the calculations and aggregates among
+  them, and the answer hold only them (`AshAi.Tools.execute/4`'s `select` and `load`); a field the
+  action's field policies forbid is left out of the answer, as Ash AI leaves out every
+  `%Ash.ForbiddenField{}`. Nil answers every public attribute and loads nothing.
   """
   @spec ash_tool(t(), [String.t()] | nil) :: struct()
   def ash_tool(%__MODULE__{} = tool, fields \\ nil),
@@ -362,7 +363,7 @@ defmodule MishkaAutomation.Hub.Tool do
       action: Ash.Resource.Info.action(tool.resource, tool.action),
       domain: Ash.Resource.Info.domain(tool.resource),
       description: tool.summary || tool.name,
-      load: [],
+      load: loaded(tool, fields),
       arguments: [],
       identity: nil,
       get_by: if(tool.get_by == [], do: nil, else: tool.get_by),
@@ -375,34 +376,64 @@ defmodule MishkaAutomation.Hub.Tool do
   # answer; selecting for it would leave only the primary key.
   defp selected(%__MODULE__{} = tool, nil) do
     case {Limits.secret_fields(tool.resource), field_names(tool)} do
-      {[], _names} -> nil
-      {_secret, []} -> nil
-      {_secret, names} -> selected(tool, Enum.map(names, &Atom.to_string/1))
+      {[], _names} ->
+        nil
+
+      {_secret, []} ->
+        nil
+
+      {_secret, _names} ->
+        Ash.Resource.Info.primary_key(tool.resource) ++ attributes(tool.resource)
     end
   end
 
-  defp selected(tool, fields) do
-    allowed = Map.new(field_names(tool), &{Atom.to_string(&1), &1})
-    Ash.Resource.Info.primary_key(tool.resource) ++ Enum.map(fields, &Map.fetch!(allowed, &1))
+  defp selected(tool, fields),
+    do: Ash.Resource.Info.primary_key(tool.resource) ++ picked(tool, fields, &attributes/1)
+
+  defp loaded(_tool, nil), do: []
+  defp loaded(tool, fields), do: picked(tool, fields, &loadable/1)
+
+  defp picked(tool, fields, kind) do
+    allowed = tool.resource |> kind.() |> Map.new(&{Atom.to_string(&1), &1})
+    for field <- fields, {:ok, name} <- [Map.fetch(allowed, field)], do: name
   end
 
   @doc """
   The names a read of `tool` answers and takes in `fields`: the public attributes of its
-  resource that are not sensitive, in their order. Empty for a tool that does not read, or of an
-  outside server. No query.
+  resource that are not sensitive, in their order, then its public calculations that need no
+  argument and its public aggregates, none sensitive. A calculation or an aggregate is answered
+  only when `fields` names it, and its field policies still decide who reads it. Empty for a tool
+  that does not read, or of an outside server. No query.
   """
   @spec field_names(t()) :: [atom()]
   def field_names(%__MODULE__{server_id: server_id}) when is_binary(server_id), do: []
 
   def field_names(%__MODULE__{resource: resource, action: action}) do
     case Ash.Resource.Info.action(resource, action) do
-      %{type: :read} ->
-        for %{sensitive?: false, name: name} <- Ash.Resource.Info.public_attributes(resource),
-            do: name
-
-      _not_a_read ->
-        []
+      %{type: :read} -> attributes(resource) ++ loadable(resource)
+      _not_a_read -> []
     end
+  end
+
+  defp attributes(resource),
+    do:
+      for(
+        %{sensitive?: false, name: name} <- Ash.Resource.Info.public_attributes(resource),
+        do: name
+      )
+
+  defp loadable(resource) do
+    calculations =
+      for %{sensitive?: false, name: name, arguments: arguments} <-
+            Ash.Resource.Info.public_calculations(resource),
+          Enum.all?(arguments, &(&1.allow_nil? or not is_nil(&1.default))),
+          do: name
+
+    aggregates =
+      for %{sensitive?: false, name: name} <- Ash.Resource.Info.public_aggregates(resource),
+          do: name
+
+    calculations ++ aggregates
   end
 
   @doc """
@@ -573,7 +604,7 @@ defmodule MishkaAutomation.Hub.Tool do
           "type" => "array",
           "items" => %{"type" => "string", "enum" => Enum.map(names, &Atom.to_string/1)},
           "description" =>
-            "The fields to answer, beside the id. Without it, every field. A field you may not read is left out."
+            "The fields to answer, beside the id. Without it, every attribute; a calculation or a count is answered only when named here. A field you may not read is left out."
         })
     end
   end
@@ -684,7 +715,7 @@ defmodule MishkaAutomation.Hub.Tool do
       #{10_000}, a `filter` that is not
       an object or a list, or is too big or deep) answers `{:invalid, kind, table}`
       (`MishkaAutomation.Hub.Error.refusal/2`), each error naming its option;
-    * a read's `fields` that names anything but its public attributes (`field_names/1`) answers
+    * a read's `fields` that names anything but its public fields (`field_names/1`) answers
       `{:invalid, :value, table}`, code `unknown_field` on `fields`, the sentence naming what it
       does not take; a tool that does not read takes no `fields`.
 

@@ -319,7 +319,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
       plain(
         "default",
         gettext_noop("""
-        A read takes fields, the names of the fields to answer: \\{ fields = \\{ "title", "slug" \\} \\} answers each record's id, title and slug only. The names a read takes are its arguments' fields list. A field you may not read is left out. A name it does not take refuses the call with the code invalid_input.
+        A read takes fields, the names of the fields to answer: \\{ fields = \\{ "title", "slug" \\} \\} answers each record's id, title and slug only. The names a read takes are its arguments' fields list. Without fields a read answers every attribute; a calculation or a count, such as latest_version or version_count, is answered only when fields names it. A field you may not read is left out. A name it does not take refuses the call with the code invalid_input.
         """),
         []
       )

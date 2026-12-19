@@ -182,6 +182,31 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
       end
     end
 
+    test "a read answers a page's versions when fields names them, as describe_tool lists them",
+         ctx do
+      hub = caller(ctx.admin, ctx.site.id)
+      {:ok, read} = Catalog.describe(hub, "content", "runtime:page:read")
+      names = Tool.schema(read)["properties"]["fields"]["items"]["enum"]
+      assert Enum.all?(~w(version_count latest_version recent_versions), &(&1 in names))
+
+      assert {:ok, _changed} =
+               Call.run(hub, "runtime:page:update", %{
+                 "id" => ctx.page.id,
+                 "input" => %{"title" => "Versioned"}
+               })
+
+      fields = ~w(title version_count latest_version)
+
+      assert {:ok, %{"records" => records}} =
+               Call.run(hub, "runtime:page:read", %{"fields" => fields})
+
+      assert %{"title" => "Versioned", "version_count" => count, "latest_version" => latest} =
+               Enum.find(records, &(&1["id"] == ctx.page.id))
+
+      assert count >= 1
+      assert %{"version_action_name" => "update", "changes" => %{"title" => "Versioned"}} = latest
+    end
+
     test "a user of another site neither reads nor changes it, on its own key or on this site's",
          ctx do
       alone!(ctx, ctx.other.id, "runtime:page:update")
