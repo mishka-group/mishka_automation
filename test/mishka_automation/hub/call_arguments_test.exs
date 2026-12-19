@@ -109,6 +109,24 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
              })
   end
 
+  test "describe_tool names input required only when one of its own arguments is", ctx do
+    shapes =
+      for tool <- Catalog.for(ctx.caller, "all"),
+          schema = Tool.schema(tool),
+          %{} = input <- [schema["properties"]["input"]],
+          do: %{
+            name: tool.name,
+            own?: input["required"] != [],
+            required?: "input" in schema["required"],
+            paged?: Map.has_key?(schema["properties"], "limit")
+          }
+
+    assert Enum.all?(shapes, &(&1.own? == &1.required?))
+    assert %{required?: true} = Enum.find(shapes, &(&1.name == "hub_test:project:create"))
+    assert %{name: read} = Enum.find(shapes, &(&1.paged? and not &1.own?))
+    assert {:ok, %{"more" => _more}} = Call.run(ctx.caller, read, %{"limit" => 1})
+  end
+
   test "a failed call answers a short sentence with no module, path or stack", ctx do
     assert {:failed, sentence} =
              Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"name" => ""}})

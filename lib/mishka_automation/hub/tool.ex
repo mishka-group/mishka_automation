@@ -548,7 +548,10 @@ defmodule MishkaAutomation.Hub.Tool do
   The input schema `describe_tool` answers for `tool`: the Ash AI tool's
   (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes, nor, for a master twin,
   the site field the door fills; for a read the `fields` option with the names it takes
-  (`field_names/1`, #196); and for a master the `site` option (ADR 0027).
+  (`field_names/1`, #196); and for a master the `site` option (ADR 0027). `input` is required
+  only when one of its own arguments is, and left out when the tool fixes or hides every one: Ash
+  AI names it required whenever the action takes any argument, and an agent told to send it puts
+  a read's `limit` inside.
 
   The Ash AI part of a catalogue tool is the one the catalogue built with it
   (`MishkaAutomation.Hub.Catalog.ash_schema/1`, see `ash_schemas/1`), so asking costs no build;
@@ -569,7 +572,23 @@ defmodule MishkaAutomation.Hub.Tool do
     |> with_page()
     |> with_fields(tool)
     |> with_site(tool)
+    |> optional_input()
   end
+
+  defp optional_input(%{"properties" => %{"input" => %{"properties" => none}}} = schema)
+       when map_size(none) == 0,
+       do:
+         schema
+         |> Map.update!("properties", &Map.delete(&1, "input"))
+         |> Map.update("required", [], &List.delete(&1, "input"))
+
+  defp optional_input(%{"properties" => %{"input" => %{"required" => [_ | _]}}} = schema),
+    do: schema
+
+  defp optional_input(%{"properties" => %{"input" => %{}}} = schema),
+    do: Map.update(schema, "required", [], &List.delete(&1, "input"))
+
+  defp optional_input(schema), do: schema
 
   # The bounds of a read's limit (`MishkaAutomation.Hub.Call.limit/0` the most), said where an agent
   # reads them, as `Options` checks them: `more` says whether there are others, read with `offset`.
