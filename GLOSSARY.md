@@ -708,6 +708,13 @@ card stays, muted, marked Off, with Turn on. It is never deleted, since code dec
 its keys wait, live, until it is turned on. The site's default key group cannot be turned off.
 _Avoid_: deleted, disabled, removed (a made MCP is deleted; a built-in one only turned off)
 
+**Held-back tool**:
+A tool of a server that the site does not offer (`MishkaAutomation.Hub.Page.Facts.servers/2`,
+`off_tools`): turned off on the site, or Never there; on All sites, offered by no active site. A
+server row counts them ("2 turned off") and names each with why. A tool kept for a person is not
+one: it counts apart.
+_Avoid_: disabled, hidden
+
 **Made MCP**:
 A tool group an admin makes on one site (`MishkaAutomation.HubMcp`, #188): its own address
 `/mcp/<key>` and scope `mcp:<key>`, the tools picked by name and its whole sections, read only or

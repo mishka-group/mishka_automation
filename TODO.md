@@ -126,7 +126,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## People
 
-The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their level changes and versions, what they may do, Give access, a role's Edit, Remove from Automation and Give the roles back (each with Undo) read and write real data. The rest is drawn from samples, each block marked with the "Sample" chip:
+The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their level changes and versions, what they may do, Give access, a role's Edit, a role's Take this role away, Remove from Automation and Give the roles back (each with Undo) read and write real data. The rest is drawn from samples, each block marked with the "Sample" chip:
 
 - [ ] **Spend and budgets** (the Spend column, the person's Spend tile and Usage this month with its days, the steps on their own agent): sample numbers made from the person's id and their real runs. Real once the AI steps plugin keeps usage rows and budgets are stored per person. `people/sample.ex` `spend/1`, `usage/1` (#32)
 - [ ] **Change the budget** (one person's page and Usage this month's Change): hidden until budgets exist. Show them again with the budget form, once budgets are stored per person. `live/admin/dashboard/people/show.ex` page head, `people/parts.ex` `usage/1` (#32)
