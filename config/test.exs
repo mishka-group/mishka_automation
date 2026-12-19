@@ -18,7 +18,9 @@ config :mishka_automation, MishkaAutomation.Repo,
     String.to_integer(System.get_env("AUTOMATION_POOL", "#{System.schedulers_online() * 2}")),
   # a test whose processes share the sandbox's one connection (two trigger events at once) waits
   # for the other's whole transaction, longer than the default 50 ms under a busy machine
-  queue_target: 5_000
+  queue_target: 5_000,
+  # Knowledge's vectors are pgvector's `vector` type (`MishkaAutomation.Test.PostgrexTypes`).
+  types: MishkaAutomation.Test.PostgrexTypes
 
 config :mishka_automation, ecto_repos: [MishkaAutomation.Repo]
 
@@ -34,7 +36,8 @@ config :mishka_automation,
     MishkaCmsCore.Accounts,
     MishkaCmsCore.Notify,
     MishkaCmsCore.Mail,
-    MishkaCmsBuilder
+    MishkaCmsBuilder,
+    MishkaAutomation.Test.KnowledgeSpike
   ]
 
 config :mishka_automation, MishkaAutomation.TestEndpoint,

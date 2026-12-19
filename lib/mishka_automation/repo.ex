@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Repo do
   def installed_extensions do
     # Must match the CMS's `MishkaCms.Repo`: the resources are the same either way, and a user's
     # `email` is a `citext` column, so a repo without it cannot hold the accounts tables this
-    # extension borrows. The migration generator installs whatever is listed here.
-    ["ash-functions", "citext"]
+    # extension borrows. The migration generator installs whatever is listed here, and Knowledge's
+    # pgvector (`MishkaAutomation.Knowledge.Pgvector`), which a host adds from the application env.
+    ["ash-functions", "citext", MishkaAutomation.Knowledge.Pgvector]
   end
 end
