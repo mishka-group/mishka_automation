@@ -139,6 +139,14 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert role(ctx, shop, ctx.admin).role == :publisher
   end
 
+  test "New project's What it is for suggests words that fit any project", ctx do
+    view = open(ctx.admin_conn)
+    view |> element("[data-testid=projects-header-new]") |> render_click()
+
+    assert attribute_words(view, "[id^=project-form] [name='form[description]']", "placeholder") ==
+             ["What the workflows in it are for"]
+  end
+
   test "New project is offered to a holder of the project area and to a holder of all of Automation",
        ctx do
     holder =
