@@ -440,7 +440,9 @@ The people a decision card waits for, by the one rule of who may answer
 of every card or a publisher whose raise reaches it; any other card a master, a holder of all of
 Automation on the card's site, the person it names, a holder of a permission covering one it
 asks, or a member of the run's project whose role answers for one it asks. The deck, the answer,
-the People counts and the card's notices all ask it in the database.
+the People counts and the card's notices all ask it in the database, card first (`waits_for/3`:
+for each card, does it wait for this person) or person first (`waited_by/2`: from what each
+person holds, which cards wait for them), two forms of the one rule a property test holds equal.
 _Avoid_: assignees, approvers list, recipients (a mail's are the notices')
 
 **Held spell**:

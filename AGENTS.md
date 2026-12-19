@@ -314,9 +314,12 @@ Before writing a new piece, find the same shape already built and follow it:
 29. **Who may answer a card is asked of `Decisions.Audience` alone** (owner, 2026-12-19): the
     deck, the answer and its give and take back, People's rows and numbers, the card's notices
     and any new reader use the Wait's `waits_for` and `hub_lock` calculations or the Audience
-    filters (`answering/2`, `named_role/2`, `covers/2`). Never a second copy in Elixir: a change
-    to the rule is one change there, and `audience_property_test.exs` checks it against the frozen
-    reference in `test/support/audience_reference.ex`.
+    filters (`answering/2`, `named_role/2`, `reaches/2`, `covers/2`, and `waited_by/2` to find
+    many people at once, person first). Never a second copy in Elixir: a change to the rule is
+    one change there, made to both forms, and `audience_property_test.exs` checks them against
+    the frozen reference in `test/support/audience_reference.ex`. A read of many people asks
+    `waited_by/2`, not `waits_for` for each person, and the benchmark `people/scale_test.exs`
+    shows what it costs.
 
 ## Planning
 
