@@ -21,6 +21,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       **Undo**; a role that replaces another in the same project says which it replaced. Add a
       role is not offered on a master's page (a master is no site's user and holds every role)
       nor on the reader's own (a person never gives themselves a role).
+    * A role's **Take this role away** asks first, then takes that one role through
+      `MishkaAutomation.ProjectMember`'s `:remove` (`:master_remove` for a master), as the
+      Projects page's People does, with **Undo** (`:add`, the role as it was). The other roles
+      stay, and the page stays when it was the last one. Two queries: the member read by its id,
+      then its delete; Undo is one insert.
     * A person who holds all of Automation has a first row that says which CMS permission gives
       it. When it is Automation's own (`admin:dashboard:automation:*`), its **Edit** opens "Access
       of X in Automation", whose **Take all of Automation away** takes it through the core's
@@ -96,8 +101,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, Removal, Scope, Topics}
+  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
@@ -605,6 +611,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
+  def handle_event("remove_role", %{"id" => id}, %{assigns: %{found: %{person: person}}} = socket) do
+    new_socket =
+      case Enum.find(person.roles, &(&1.id == id)) do
+        nil -> socket
+        member -> ask_take_role(socket, person, member)
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("full_access", _params, %{assigns: %{found: %{person: person}}} = socket) do
     new_socket =
       case {person.full, CmsAccess.may_change(socket.assigns.current_user, person.user)} do
@@ -703,6 +719,60 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     do: {:noreply, give_back(socket, open_removal(found))}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp ask_take_role(socket, person, member) do
+    project = member.project || gettext("a project")
+
+    confirm = [
+      title: gettext("Take {$name} out of {$project}?", name: person.name, project: project),
+      body: gettext("They lose what this role gave them in it at once. What they made stays."),
+      tone: :danger,
+      confirm_label: gettext("Take this role away")
+    ]
+
+    Ask.ask(socket, confirm, member, &take_role(&1, person.name, member))
+  end
+
+  defp take_role(socket, name, member) do
+    user = socket.assigns.current_user
+    project = member.project || gettext("a project")
+
+    ProjectMember
+    |> Ash.get(member.id, tenant: member.site_id, authorize?: false, not_found_error?: false)
+    |> case do
+      {:ok, %ProjectMember{} = record} -> Scope.destroy(record, :remove, user)
+      {:ok, nil} -> :gone
+      {:error, error} -> {:error, error}
+    end
+    |> case do
+      :ok ->
+        socket
+        |> assign(:kept?, true)
+        |> Toast.push(
+          :ok,
+          gettext("{$name} has no role in {$project} now.", name: name, project: project),
+          undo: {:role_back, name, member}
+        )
+        |> refresh(now: true)
+
+      :gone ->
+        Toast.push(socket, :warn, gettext("This role is not there any more."))
+
+      {:error, error} ->
+        Toast.push(socket, :error, refusal(error), ms: 8000)
+    end
+  end
+
+  # The role as it was, for `:add`. Its ceiling goes back only from someone who may give one
+  # (`MishkaAutomation.Resources.Changes.RaiseCeiling`); anyone else gives the role without it.
+  defp role_back(member, user) do
+    params = Map.take(member, [:project_id, :user_id, :role, :may_answer])
+
+    case member.raise_to != nil and Trust.raiser?(user) do
+      true -> Map.put(params, :raise_to, member.raise_to)
+      false -> params
+    end
+  end
 
   defp open_add_role(%{assigns: %{found: found}} = socket) do
     defaults = %{
@@ -813,6 +883,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
         {:error, _error} ->
           Toast.push(socket, :warn, gettext("It could not be taken back."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:role_back, name, member}}, socket) do
+    user = socket.assigns.current_user
+    project = member.project || gettext("a project")
+
+    new_socket =
+      case Scope.create(ProjectMember, :add, role_back(member, user), user, member.site_id) do
+        {:ok, _member} ->
+          socket
+          |> Toast.push(
+            :info,
+            gettext("Given back. {$name} has the role in {$project} again.",
+              name: name,
+              project: project
+            )
+          )
+          |> refresh(now: true)
+
+        {:error, _error} ->
+          Toast.push(socket, :warn, gettext("It could not be given back."))
       end
 
     {:noreply, new_socket}

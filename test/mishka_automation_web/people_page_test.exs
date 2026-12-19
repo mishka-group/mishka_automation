@@ -579,6 +579,37 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
   end
 
+  defp project_member(ctx, person, project_id) do
+    ProjectMember
+    |> Ash.Query.filter(user_id == ^person.id and project_id == ^project_id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  # A second role of `person`, a runner in a project "Ops" of the test's site.
+  defp second_role!(ctx, person, actor) do
+    ops = create_project!(%{name: "Ops"}, actor: actor, tenant: ctx.site.id)
+
+    {:ok, _saved} =
+      AccessForm
+      |> Ash.Changeset.for_create(
+        :save,
+        %{user_id: person.id, project_id: ops.id, role: :runner, may_answer: true},
+        actor: actor,
+        tenant: ctx.site.id
+      )
+      |> Ash.create()
+
+    ops
+  end
+
+  defp take_away(view, project_id) do
+    view
+    |> element(
+      ~s([data-testid=person-role][data-project="#{project_id}"] [data-testid=person-role-remove])
+    )
+    |> render_click()
+  end
+
   describe "one person" do
     test "shows their roles, the cards they have to answer and what they did", ctx do
       runner = person!(ctx, :runner, true)
@@ -795,6 +826,61 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       assert removal.reason == "Left the team"
       assert removal.given_back_at
+    end
+
+    test "Take this role away asks first, takes one role, keeps the other, and Undo gives it back",
+         ctx do
+      person = person!(ctx, :editor, true)
+      ops = second_role!(ctx, person, ctx.admin)
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+      assert length(texts(view, "[data-testid=person-role-remove]")) == 2
+
+      take_away(view, ops.id)
+      assert unmarked(render(view)) =~ "out of Ops?"
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+
+      refute project_member(ctx, person, ops.id)
+      assert %{role: :editor} = member(ctx, person)
+      assert has_element?(view, ~s([data-testid=person-role][data-project="#{ctx.project_id}"]))
+      refute has_element?(view, ~s([data-testid=person-role][data-project="#{ops.id}"]))
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render_async(view)
+      assert %{role: :runner, may_answer: true} = project_member(ctx, person, ops.id)
+      assert has_element?(view, ~s([data-testid=person-role][data-project="#{ops.id}"]))
+    end
+
+    test "a master on a picked site takes a role away through the master's action", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+      person = person!(ctx, :editor, true)
+      ops = second_role!(ctx, person, ctx.admin)
+
+      view = open(as(master), @path <> "/" <> person.id)
+      take_away(view, ops.id)
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+
+      refute project_member(ctx, person, ops.id)
+      assert member(ctx, person)
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render_async(view)
+      assert project_member(ctx, person, ops.id)
+    end
+
+    test "the last role taken away keeps the person's page, saying they have none", ctx do
+      person = person!(ctx, :editor, true)
+      view = open(as(ctx.admin), @path <> "/" <> person.id)
+
+      take_away(view, ctx.project_id)
+      render_submit(view, "question_confirm", %{})
+      render_async(view)
+
+      refute member(ctx, person)
+      assert has_element?(view, "[data-testid=person-head]")
+      refute has_element?(view, "[data-testid=person-role]")
     end
 
     test "Remove is not offered for the owner of the site or for oneself", ctx do

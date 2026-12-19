@@ -896,6 +896,16 @@ defmodule MishkaAutomationWeb.People.Parts do
               {gettext("Edit")}
             </button>
             <button
+              :if={@may_manage? and role.key != :owner}
+              type="button"
+              phx-click="remove_role"
+              phx-value-id={role.id}
+              class={b2("h-7 px-2.5 text-[11.5px]")}
+              data-testid="person-role-remove"
+            >
+              {gettext("Take this role away")}
+            </button>
+            <button
               :if={role[:full] == :automation}
               type="button"
               phx-click="full_access"
