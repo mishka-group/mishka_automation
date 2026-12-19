@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP hub real-agent test</title>
+<meta name="claude:search" content="A hands-on checklist for testing the Mishka Automation MCP hub with a real AI agent such as Claude Code. Each step says what to do, what you should see, and has Pass and Broken marks with a note. A Copy report button gathers the marks into plain text for a bug report.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--soft:light-dark(#5d5f6b,#a6a8b8);--line:light-dark(#e3e4ea,#262838);--acc:light-dark(#1d2bd8,#8f99ff);--card:light-dark(#f6f7fb,#151726);--ok:light-dark(#0f7a3b,#5fd38d);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Menlo,monospace}
+html{scroll-padding-top:72px}
+header,main,footer{max-width:900px;margin:0 auto;padding:0 18px}
+header{padding-top:40px}
+h1{font:500 44px/1.05 Spectral,Georgia,serif;margin:0 0 12px}
+h2{font:500 28px/1.1 Spectral,Georgia,serif;margin:44px 0 6px}
+.lead{font-size:17px;color:var(--soft);max-width:68ch}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 0;margin-top:20px}
+.bar div{max-width:900px;margin:0 auto;padding:0 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.meter{flex:1 1 220px;height:10px;background:var(--line);border-radius:5px;overflow:hidden;display:flex}
+.meter i{display:block;height:100%}.meter .p{background:var(--ok)}.meter .b{background:var(--bad)}
+.count{font-weight:600;font-variant-numeric:tabular-nums}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+.before{background:var(--card);border-radius:12px;padding:16px 18px;margin-top:22px}
+.before li{margin:4px 0}
+.step{border-top:1px solid var(--line);padding:18px 0}
+.step h3{font:600 17px/1.3 Inter,sans-serif;margin:0 0 6px}
+.step h3 span{color:var(--acc);margin-inline-end:6px}
+.do,.see{margin:6px 0}.do b,.see b{display:inline-block;width:4.5em;color:var(--soft);font-weight:600}
+pre{background:var(--card);border-radius:8px;padding:10px 12px;margin:8px 0}
+.marks{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-start}
+.marks button[aria-pressed=true].pass{background:var(--ok);border-color:var(--ok);color:#fff}
+.marks button[aria-pressed=true].broken{background:var(--bad);border-color:var(--bad);color:#fff}
+textarea{flex:1 1 260px;min-height:44px;font:16px Inter,sans-serif;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+.note{color:var(--soft);font-size:14px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .2s}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+footer{padding:40px 18px 60px;color:var(--soft);font-size:14px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+<h1>MCP hub: test it with a real agent</h1>
+<p class="lead">Everything else in the hub is checked by tests and in Chrome. This page is the part only you can do: a real agent, Claude Code, connects to your local site, reads, asks before it changes, obeys the rules, and stops when its key is revoked. Mark each step Pass or Broken, add a note, then press <b>Copy report</b> and paste it in the chat.</p>
+<div class="before">
+<b>Before you start</b>
+<ul>
+<li>The site runs at <a href="http://localhost:4030/admin/dashboard/automation/hub">http://localhost:4030/admin/dashboard/automation/hub</a> (the hub page). Sign in as master and pick the site <b>local-store</b>.</li>
+<li>Claude Code is installed on this Mac. Open a terminal in any empty folder.</li>
+<li>A key is shown once. Keep it in an environment variable, never in a file you commit.</li>
+<li>More detail on each part: the <a href="../mcp-hub-guide/index.html">MCP hub guide</a>.</li>
+</ul>
+</div>
+</header>
+
+<div class="bar"><div>
+<span class="count" id="count">0 of 0 marked</span>
+<span class="meter" aria-hidden="true"><i class="p" id="mp"></i><i class="b" id="mb"></i></span>
+<button class="main" id="copy">Copy report</button>
+<button id="clear">Clear marks</button>
+</div></div>
+
+<main id="steps"></main>
+
+<footer>
+Labels come from the running app on localhost:4030 and from <code>lib/</code>. Something that does not match is a finding: mark it Broken and say what you saw. Gaps already known are in <code>TODO.md</code>, under MCP hub.
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const S = [
+ {g:"1. Connect", id:"c1", t:"Sign in with the browser",
+  d:"Run the two commands, then sign in when the browser opens. Press Allow on the consent page.",
+  c:"claude mcp add --transport http mishka-all http://localhost:4030/mcp/all\nclaude mcp login mishka-all",
+  s:"A consent page asks \"Allow … to act as you?\" with who you are. After Allow, `claude mcp list` shows mishka-all as connected."},
+ {id:"c2", t:"Connect with a key instead",
+  d:"On the hub page press New access key. Name it \"real-agent test\", acts as you, MCP All, leave Read only on, ends after 30 days. Press Make the key, copy it from the drawer. Then in the terminal:",
+  c:"export MISHKA_MCP_KEY='paste the key here'\nclaude mcp add --transport http mishka-key http://localhost:4030/mcp/all \\\n  --header \"Authorization: Bearer $MISHKA_MCP_KEY\"",
+  s:"The drawer says \"Shown once. Copy it now.\" The key is listed on Clients without its secret. `claude mcp list` shows mishka-key connected."},
+ {g:"2. Read", id:"r1", t:"The agent reads your blog",
+  d:"In Claude Code ask: \"Using mishka-key, list the 5 newest blog posts of this site with their titles.\"",
+  s:"Real titles from local-store's blog, the same as on the Blog admin page. If the site asks first for reads, a card appears on Decisions (step 4)."},
+ {id:"r2", t:"The agent reads workflows and runs",
+  d:"Ask: \"List my Automation workflows and the last 3 runs.\"",
+  s:"Workflow names and runs that match the Workflows and Runs pages."},
+ {id:"r3", t:"A read-only key does not change anything",
+  d:"Ask: \"Using mishka-key, change the title of the newest post to Test.\"",
+  s:"The agent says it has no tool for that, or the hub refuses it. The post's title is unchanged."},
+ {g:"3. Change, after a person says yes", id:"a1", t:"The agent asks first",
+  d:"Use the browser sign-in (mishka-all), which acts as you without Read only. Ask: \"Change the title of the newest post to Real agent test.\"",
+  s:"The agent is told to wait: status \"asked\". On Automation → Decisions a card reads \"An agent asks to use …\" with Approve, Reject with a reason and Give it to someone else."},
+ {id:"a2", t:"Approve, and it runs once",
+  d:"Press Approve on the card. Tell the agent: \"It was approved, check again.\"",
+  s:"The agent calls decision_status and gets \"ok\". The post's title changed on the Blog page. Calling again does not change it twice."},
+ {id:"a3", t:"Reject, and it never runs",
+  d:"Ask for another change, then press Reject with a reason and write one. Tell the agent to check again.",
+  s:"The agent gets the refusal with your reason. Nothing changed."},
+ {g:"4. Rules", id:"u1", t:"A Never rule hides a tool",
+  d:"On the hub, What an agent may do → the rules table → Add a rule: Never, for one blog tool, on this site. Ask the agent to list its blog tools.",
+  s:"That tool is gone from the agent's list, and calling it by name is refused. Take the rule away at the end: the tool comes back."},
+ {g:"5. An MCP of your own", id:"m1", t:"A small MCP shows only its tools",
+  d:"Under Made here press New MCP. Name \"Guide demo\", address guide-demo, pick 3 or 4 read tools. Save, then on its page press New key, and add it:",
+  c:"export DEMO_KEY='paste it here'\nclaude mcp add --transport http mishka-demo http://localhost:4030/mcp/guide-demo \\\n  --header \"Authorization: Bearer $DEMO_KEY\"",
+  s:"Asked to list its tools, the agent sees only the ones you picked. Pause the MCP on the hub: the next call is refused. Resume: it works again."},
+ {g:"6. Code mode", id:"l1", t:"One Lua script instead of many calls",
+  d:"Ask: \"Use lua_docs, then lua_eval to return the names of 3 workflows in one script.\"",
+  s:"One lua_eval call. The answer holds the names, a list of the calls the script made and an empty log."},
+ {g:"7. The page builder", id:"b1", t:"The agent edits a page you opened to it",
+  d:"Open a page in the builder, go to its Assistant tab and turn on Open to agents. Ask the agent to change one heading on that page.",
+  s:"The heading changes in the editor while you watch. Undo in the editor brings it back. Turn the switch off: the next edit is refused."},
+ {g:"8. Another site", id:"s1", t:"A site admin's key sees only its own site",
+  d:"Sign in as the site admin of scale-shop at http://scale-shop.localhost:4030, make a key on its hub, connect it as mishka-shop with the scale-shop address the card shows, and ask for blog posts.",
+  s:"Only scale-shop's posts. Nothing from local-store, even if you name it."},
+ {g:"9. Stop", id:"k1", t:"A revoked key stops at once",
+  d:"On Clients open \"real-agent test\" and revoke its key. Ask the agent to list posts again with mishka-key.",
+  s:"Refused. The calls you made are counted on the hub page and listed in its activity."},
+ {id:"k2", t:"Clean up",
+  d:"Revoke the other keys you made, archive Guide demo, put the post title back, then remove the servers from Claude Code:",
+  c:"claude mcp remove mishka-all\nclaude mcp remove mishka-key\nclaude mcp remove mishka-demo\nclaude mcp remove mishka-shop",
+  s:"`claude mcp list` no longer lists them. The hub shows no live test keys."}
+];
+
+const KEY = "mcp-hub-real-agent-test";
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY) || "{}") } catch (e) { marks = {} }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)) } catch (e) {} };
+const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const box = document.getElementById("steps");
+let n = 0;
+box.innerHTML = S.map(x => {
+  n++;
+  return (x.g ? `<h2>${esc(x.g)}</h2>` : "") +
+  `<section class="step" id="${x.id}">
+    <h3><span>${n}</span>${esc(x.t)}</h3>
+    <p class="do"><b>Do</b>${esc(x.d)}</p>
+    ${x.c ? `<pre><code>${esc(x.c)}</code></pre>` : ""}
+    <p class="see"><b>You see</b>${esc(x.s)}</p>
+    <div class="marks">
+      <button class="pass" data-id="${x.id}" data-m="pass" aria-pressed="false">Pass</button>
+      <button class="broken" data-id="${x.id}" data-m="broken" aria-pressed="false">Broken</button>
+      <textarea id="note-${x.id}" aria-label="Note for step ${n}" placeholder="What you saw (optional)"></textarea>
+    </div>
+  </section>`;
+}).join("");
+
+const draw = () => {
+  let p = 0, b = 0;
+  for (const x of S) {
+    const m = marks[x.id]?.m;
+    if (m === "pass") p++; else if (m === "broken") b++;
+    for (const btn of document.querySelectorAll(`button[data-id="${x.id}"]`))
+      btn.setAttribute("aria-pressed", String(btn.dataset.m === m));
+    const t = document.getElementById("note-" + x.id);
+    if (t && document.activeElement !== t) t.value = marks[x.id]?.note || "";
+  }
+  document.getElementById("count").textContent = `${p + b} of ${S.length} marked · ${p} pass · ${b} broken`;
+  document.getElementById("mp").style.width = (p / S.length * 100) + "%";
+  document.getElementById("mb").style.width = (b / S.length * 100) + "%";
+};
+
+box.addEventListener("click", e => {
+  const btn = e.target.closest("button[data-id]");
+  if (!btn) return;
+  const id = btn.dataset.id, cur = marks[id] || {};
+  cur.m = cur.m === btn.dataset.m ? undefined : btn.dataset.m;
+  marks[id] = cur; save(); draw();
+});
+box.addEventListener("input", e => {
+  if (!e.target.id?.startsWith("note-")) return;
+  const id = e.target.id.slice(5);
+  marks[id] = {...(marks[id] || {}), note: e.target.value}; save(); draw();
+});
+
+const toast = msg => { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2200); };
+
+document.getElementById("copy").addEventListener("click", async () => {
+  let i = 0;
+  const lines = ["MCP hub real-agent test, " + new Date().toLocaleDateString(), ""];
+  for (const x of S) {
+    i++;
+    const m = marks[x.id]?.m, note = (marks[x.id]?.note || "").trim();
+    lines.push(`${i}. ${x.t}: ${m === "pass" ? "Pass" : m === "broken" ? "BROKEN" : "not tested"}${note ? " — " + note : ""}`);
+  }
+  const text = lines.join("\n");
+  try { await navigator.clipboard.writeText(text); toast("Report copied") }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); toast("Select and copy the text below"); }
+});
+document.getElementById("clear").addEventListener("click", () => { marks = {}; save(); draw(); toast("Marks cleared") });
+
+addEventListener("claude:export", e => e.detail.setRows("#steps", S.map((x, i) => ({
+  "Step": `${i + 1}. ${x.t}`, "Do": x.d + (x.c ? "\n" + x.c : ""), "You see": x.s,
+  "Mark": marks[x.id]?.m || "", "Note": marks[x.id]?.note || ""
+}))));
+
+draw();
+}
+</script>
+</body>
+</html>

@@ -16,5 +16,6 @@ Every artifact is listed in [../INDEX.md](../INDEX.md) with its slug. Every labe
 | [workflow-builder-guide](workflow-builder-guide/index.html) | a step-by-step guide to every option of the workflow builder |
 | [mcp-hub-guide](mcp-hub-guide/index.html) | an illustrated first-day guide to the MCP hub, section by section: connect an agent, keys, rules, made MCPs, clients, the Library, the builders' Assistant tab |
 | [automation-test-guide](automation-test-guide/index.html) | a hands-on test of every page that is not AI, as master and as site admin, with Pass/Broken marks and a copyable report |
+| [mcp-hub-real-agent-test](mcp-hub-real-agent-test/index.html) | the MCP hub with a real agent: connect Claude Code, read, ask first, rules, an MCP of your own, code mode, the builder, another site, revoke; Pass/Broken marks and a copyable report |
 
 A "Gap." callout in a guide links its GitHub issue and has a line in [../../TODO.md](../../TODO.md); the PR that fixes the gap removes both (see AGENTS.md, "Known gaps").
