@@ -24,8 +24,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     * A role's **Take this role away** asks first, then takes that one role through
       `MishkaAutomation.ProjectMember`'s `:remove` (`:master_remove` for a master), as the
       Projects page's People does, with **Undo** (`:add`, the role as it was). The other roles
-      stay, and the page stays when it was the last one. Two queries: the member read by its id,
-      then its delete; Undo is one insert.
+      stay, and the page stays when it was the last one. Three queries: the member read by its
+      id, the check of the delete's policy and the delete; Undo costs what `:add` does (its checks
+      of the project, the person and the site, then the insert).
     * A person who holds all of Automation has a first row that says which CMS permission gives
       it. When it is Automation's own (`admin:dashboard:automation:*`), its **Edit** opens "Access
       of X in Automation", whose **Take all of Automation away** takes it through the core's
