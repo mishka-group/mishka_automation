@@ -246,8 +246,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
           assert conn.status == 401
 
           assert [
-                   ~s(Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="mcp:) <>
-                     _group
+                   ~s(Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/#{@group}", scope="mcp:#{@group}")
                  ] =
                    get_resp_header(conn, "www-authenticate")
         end

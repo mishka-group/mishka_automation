@@ -227,8 +227,9 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   defp own?(_no_site, _origin), do: false
 
+  # The metadata of this group alone, so a client asks for this group's scopes and no others.
   defp unauthorized(conn, group) do
-    metadata = base(conn) <> "/.well-known/oauth-protected-resource/mcp"
+    metadata = base(conn) <> "/.well-known/oauth-protected-resource/mcp/" <> Group.address(group)
     scope = OAuth.scope(group)
 
     new_conn =

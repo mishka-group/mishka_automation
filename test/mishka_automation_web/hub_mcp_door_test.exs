@@ -284,6 +284,16 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
              |> response(404)
     end
 
+    test "one group's document holds only that group's scopes, so a client asks for one group",
+         _ctx do
+      document =
+        build_conn_for_host()
+        |> get("/.well-known/oauth-protected-resource/mcp/content")
+        |> json_response(200)
+
+      assert document["scopes_supported"] == ["mcp:content", "mcp:content:write"]
+    end
+
     test "both documents' scopes are the site's own groups", _ctx do
       {other, _admin} = other_site!()
 
