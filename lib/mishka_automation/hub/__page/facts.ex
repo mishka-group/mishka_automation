@@ -63,6 +63,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
 
+  require Ash.Query
+
   @outside_fields [
     :id,
     :site_id,
@@ -198,6 +200,21 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       {:ok, caller} -> caller |> Catalog.for(client.group) |> length()
       {:error, _cannot} -> nil
     end
+  end
+
+  @doc """
+  The newest `limit` calls of `client`, newest first, as `actor` may read them on its site: what
+  One client's Recent calls list and its live status read. One query.
+  """
+  @spec recent_calls(HubClient.t(), map(), pos_integer()) ::
+          {:ok, [MishkaAutomation.HubCall.t()]} | {:error, term()}
+  def recent_calls(%HubClient{id: id, site_id: site_id}, actor, limit \\ 10) do
+    MishkaAutomation.HubCall
+    |> Ash.Query.filter(client_id == ^id)
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+    |> Ash.Query.limit(limit)
+    |> Ash.Query.select([:client_id, :tool, :outcome, :reason, :answer, :args, :inserted_at])
+    |> Ash.read(actor: actor, tenant: site_id)
   end
 
   @doc """

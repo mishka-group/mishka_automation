@@ -48,6 +48,52 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def state_text(:connected), do: gettext("Connected now")
   def state_text(:idle), do: gettext("Not connected")
 
+  @doc """
+  How many seconds after its last call a client reads "Active now" on its own page:
+  `config :mishka_automation, :hub_active_seconds`, 120 by default. The hub keeps no open line,
+  so a call is the only sign an agent is there.
+  """
+  @spec active_seconds() :: pos_integer()
+  def active_seconds, do: Application.get_env(:mishka_automation, :hub_active_seconds, 120)
+
+  @doc """
+  A client's live status on its own page, from `last_call` (its newest call, or nil): `:revoked`
+  and `:ended` as `state/2` says, `:active` within `active_seconds/0` of the last call,
+  `{:last, at}` after it, `:never` when it never called. The newer of `last_call` and its
+  `last_used_at` counts, as the sign-in notes a use at most once a minute.
+  """
+  @spec status(map(), DateTime.t() | nil, DateTime.t()) ::
+          :revoked | :ended | :active | :never | {:last, DateTime.t()}
+  def status(client, last_call, now \\ DateTime.utc_now()) do
+    case {state(client, now), newest(client.last_used_at, last_call)} do
+      {ended, _at} when ended in [:revoked, :ended] -> ended
+      {_live, nil} -> :never
+      {_live, at} -> if left_ms(at, now) > 0, do: :active, else: {:last, at}
+    end
+  end
+
+  @doc "How many milliseconds `status/3` stays `:active`, or nil when it is not active."
+  @spec active_left(map(), DateTime.t() | nil, DateTime.t()) :: pos_integer() | nil
+  def active_left(client, last_call, now \\ DateTime.utc_now()) do
+    case status(client, last_call, now) do
+      :active -> client.last_used_at |> newest(last_call) |> left_ms(now)
+      _not_active -> nil
+    end
+  end
+
+  defp left_ms(at, now), do: active_seconds() * 1000 - DateTime.diff(now, at, :millisecond)
+
+  defp newest(nil, at), do: at
+  defp newest(at, nil), do: at
+  defp newest(one, other), do: if(DateTime.after?(one, other), do: one, else: other)
+
+  @doc ~s(The words of `status/3`: "Active now", "Last call 12 min ago", "Never called".)
+  @spec status_text(atom() | {:last, DateTime.t()}) :: String.t()
+  def status_text(:active), do: gettext("Active now")
+  def status_text(:never), do: gettext("Never called")
+  def status_text({:last, at}), do: gettext("Last call {$ago}", ago: Parts.ago(at))
+  def status_text(ended), do: state_text(ended)
+
   @doc "The states the Clients list is kept to, each as `{label, value}`: the choices of its State filter."
   @spec state_options() :: [{String.t(), String.t()}]
   def state_options,

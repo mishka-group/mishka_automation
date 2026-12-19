@@ -30,8 +30,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   master any site's. Another site's client, a wrong id or one removed reads as "not here".
 
   Live: it follows the site's hub and its tool settings (`topics/1`); a change of the client or a
-  new call reads the client and its numbers again, once for a burst, and a tool the site turns
-  off or sets to Never leaves "What it may call" and its count at once.
+  new call reads the client, its numbers and its ten newest calls again, once for a burst, and a
+  tool the site turns off or sets to Never leaves "What it may call" and its count at once.
+
+  Its status says "Active now" for `MishkaAutomationWeb.Hub.Cells.active_seconds/0` after its
+  last call (`config :mishka_automation, :hub_active_seconds`, 120 by default; the hub keeps no
+  open line, so a call is the only sign an agent is there), then "Last call 12 min ago", or
+  "Never called"; Revoked and Ended stay as they are. One timer, set only while it is active,
+  turns it into "Last call …" when that time is up; a call sets it again.
 
   ## Test ids
 
@@ -80,7 +86,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     new_socket =
       socket
       |> assign(page_title: gettext("Hub client"), id: id, origin: "", params: %{})
-      |> assign(numbers: AsyncResult.loading(), new_key: nil, scoping?: false, form_round: 0)
+      |> assign(numbers: AsyncResult.loading(), recent: AsyncResult.loading(), new_key: nil)
+      |> assign(scoping?: false, form_round: 0, active_timer: nil)
       |> assign(making_key?: false)
       |> assign(rule_target: nil, rule_edit: nil)
       |> assign(call: nil)
@@ -146,15 +153,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   defp read_numbers(socket) do
     client = socket.assigns.client
+    user = socket.assigns.current_user
 
     case connected?(socket) do
       true ->
-        Panel.read(socket, :numbers, fn -> numbers(client) end)
+        socket
+        |> Panel.read(:numbers, fn -> numbers(client) end)
+        |> Panel.read(:recent, fn -> Facts.recent_calls(client, user) end)
+        |> arm()
 
       false ->
         socket
     end
   end
+
+  # The one timer that turns "Active now" into "Last call …" when its time is up.
+  defp arm(%{assigns: %{active_timer: timer} = assigns} = socket) do
+    timer && Process.cancel_timer(timer)
+
+    case Cells.active_left(assigns.client, last_call(assigns)) do
+      nil -> assign(socket, :active_timer, nil)
+      ms -> assign(socket, :active_timer, Process.send_after(self(), :hub_active_check, ms))
+    end
+  end
+
+  defp last_call(%{recent: %AsyncResult{ok?: true, result: [newest | _older]}}),
+    do: newest.inserted_at
+
+  defp last_call(_assigns), do: nil
 
   defp numbers(client) do
     with {:ok, numbers} <- Numbers.of(client.site_id, client_id: client.id),
@@ -369,6 +395,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &tools_changed/1)}
 
+  def handle_info(:hub_active_check, %{assigns: %{client: %HubClient{}}} = socket),
+    do: {:noreply, arm(socket)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   ## Drawing
@@ -390,11 +419,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   def render(assigns) do
     client = assigns.client
-    state = Cells.state(client)
 
     assigns =
       assigns
-      |> assign(:state, state)
+      |> assign(:status, Cells.status(client, last_call(assigns)))
       |> assign(:site, MishkaAutomationWeb.Helpers.site_name(client))
       |> assign(
         :tab_links,
@@ -405,6 +433,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         site_id: assigns.current_user.site_id,
         record: client,
         numbers: assigns.numbers,
+        recent: assigns.recent,
         origin: assigns.origin
       })
 
@@ -431,11 +460,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           <span
             class={[
               "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold",
-              pill(@state)
+              pill(@status)
             ]}
             data-testid="hub-client-state"
+            data-status={status_key(@status)}
           >
-            {Cells.state_text(@state)}
+            {Cells.status_text(@status)}
           </span>
           <Components.chip testid="hub-client-group">
             {Facts.group_label(@client.group)}
@@ -443,7 +473,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
         </:pill>
         <:sub>
-          {gettext("as {$who}", who: Cells.who(@client))} · {Cells.kind_text(@client)}
+          {gettext("Acts as")}
+          <ClientTabs.person client={@client} viewer={@current_user} testid="hub-client-head-person" />
+          · {Cells.kind_text(@client)}
         </:sub>
         <:actions>
           <Components.action_button
@@ -539,9 +571,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   defp to_new_client(socket, _new_key), do: socket
 
-  defp pill(:connected), do: "bg-[#edf7f1] text-[#177a53]"
-  defp pill(:idle), do: "bg-[#f2f1ec] text-[#5c5a54]"
-  defp pill(_ended), do: "bg-[#fbeef1] text-[#a23a52]"
+  defp pill(:active), do: "bg-[#edf7f1] text-[#177a53]"
+  defp pill(status) when status in [:revoked, :ended], do: "bg-[#fbeef1] text-[#a23a52]"
+  defp pill(_quiet), do: "bg-[#f2f1ec] text-[#5c5a54]"
+
+  defp status_key({:last, _at}), do: "last"
+  defp status_key(status), do: status
 
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
