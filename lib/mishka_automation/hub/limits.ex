@@ -80,6 +80,59 @@ defmodule MishkaAutomation.Hub.Limits do
         do: to_string(name)
   end
 
+  @doc """
+  What `MishkaAutomation.Hub.Call.unsecret/2` leaves out of a record of `resource`: the names of
+  its sensitive attributes, calculations and aggregates, as text, and the fields that hold other
+  records, by name, with the resource of those records: every relationship, and every attribute
+  of an embedded resource. `{[], %{}}` for anything that is not a resource. No query.
+
+      Limits.secrets(MishkaCmsCore.Accounts.User)
+      #=> {["hashed_password", ...], %{"site" => MishkaCmsCore.Runtime.Site, ...}}
+  """
+  @spec secrets(module()) :: {[String.t()], %{String.t() => module()}}
+  def secrets(resource) when is_atom(resource) and not is_nil(resource) do
+    case Ash.Resource.Info.resource?(resource) do
+      true -> {sensitive_fields(resource), holders(resource)}
+      false -> {[], %{}}
+    end
+  end
+
+  def secrets(_none), do: {[], %{}}
+
+  defp sensitive_fields(resource),
+    do:
+      for(
+        %{sensitive?: true, name: name} <-
+          Ash.Resource.Info.attributes(resource) ++
+            Ash.Resource.Info.calculations(resource) ++ Ash.Resource.Info.aggregates(resource),
+        do: to_string(name)
+      )
+
+  defp holders(resource) do
+    related =
+      for %{name: name, destination: destination} <- Ash.Resource.Info.relationships(resource),
+          do: {to_string(name), destination}
+
+    embedded =
+      for %{name: name, type: type} <- Ash.Resource.Info.attributes(resource),
+          inner = embedded(type),
+          not is_nil(inner),
+          do: {to_string(name), inner}
+
+    Map.new(related ++ embedded)
+  end
+
+  defp embedded({:array, type}), do: embedded(type)
+
+  defp embedded(type) when is_atom(type) do
+    case Ash.Resource.Info.resource?(type) and Ash.Resource.Info.embedded?(type) do
+      true -> type
+      false -> nil
+    end
+  end
+
+  defp embedded(_type), do: nil
+
   @doc "The names of `action`'s inputs of `resource` that are sensitive, as text."
   @spec sensitive(module(), map()) :: [String.t()]
   def sensitive(resource, action) do

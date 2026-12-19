@@ -925,7 +925,7 @@ defmodule MishkaAutomation.Hub.Call do
     tool
     |> Tool.ash_tool(args["fields"])
     |> AshAi.Tools.execute(bounded(action, sited), context)
-    |> decoded(Limits.secret_fields(tool.resource))
+    |> decoded(answered(action, tool.resource))
     |> shaped(action, tool, args)
   end
 
@@ -1091,23 +1091,72 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  # The answer as data, with no sensitive field of the resource in it, however the action
-  # answered it.
-  defp decoded({:ok, json, raw}, secret) when is_binary(json),
-    do: {:ok, json |> JSON.decode!() |> unsecret(secret), raw}
+  # The answer as data, with no sensitive field in it at any depth, however the action answered
+  # it.
+  defp decoded({:ok, json, raw}, resource) when is_binary(json),
+    do: {:ok, json |> JSON.decode!() |> unsecret(resource), raw}
 
-  defp decoded(other, _secret), do: other
+  defp decoded(other, _resource), do: other
 
-  defp unsecret(answer, []), do: answer
+  # The resource an action's answer holds records of: a generic action's own return type when it
+  # is a resource, else the tool's.
+  defp answered(%{type: :action, returns: returns}, resource) do
+    case returns do
+      {:array, type} -> answered_type(type, resource)
+      type -> answered_type(type, resource)
+    end
+  end
 
-  defp unsecret(answers, secret) when is_list(answers),
-    do: Enum.map(answers, &unsecret(&1, secret))
+  defp answered(_action, resource), do: resource
 
-  defp unsecret(%{"results" => results} = page, secret),
-    do: %{page | "results" => unsecret(results, secret)}
+  defp answered_type(type, resource) when is_atom(type) and not is_nil(type) do
+    case Ash.Resource.Info.resource?(type) do
+      true -> type
+      false -> resource
+    end
+  end
 
-  defp unsecret(%{} = record, secret), do: Map.drop(record, secret)
-  defp unsecret(value, _secret), do: value
+  defp answered_type(_type, resource), do: resource
+
+  @doc """
+  `answer`, the decoded answer of an action of `resource` (one record, a list of them or a page
+  under `"results"`), with no sensitive field at any depth: each record loses its resource's
+  sensitive attributes, calculations and aggregates, and each related record (an `include`) or
+  embedded one loses its own resource's, as `MishkaAutomation.Hub.Limits.secrets/1` reads them.
+  A value that is not a record stays as it is. No query.
+
+      Call.unsecret(%{"title" => "A", "secret" => "s", "entries" => [%{"secret" => "t"}]}, Book)
+      #=> %{"title" => "A", "entries" => [%{}]}
+  """
+  @spec unsecret(term(), module()) :: term()
+  def unsecret(%{"results" => results} = page, resource) when is_list(results),
+    do: %{page | "results" => unsecret_each(results, resource)}
+
+  def unsecret(answers, resource) when is_list(answers), do: unsecret_each(answers, resource)
+  def unsecret(%{} = record, resource), do: unsecret_one(record, Limits.secrets(resource))
+  def unsecret(value, _resource), do: value
+
+  defp unsecret_each(records, resource) do
+    secrets = Limits.secrets(resource)
+    Enum.map(records, &unsecret_one(&1, secrets))
+  end
+
+  defp unsecret_one(%{} = record, {secret, nested}),
+    do:
+      record
+      |> Map.drop(secret)
+      |> Map.new(fn {key, value} ->
+        case nested do
+          %{^key => inner} -> {key, unsecret_nested(value, inner)}
+          _plain -> {key, value}
+        end
+      end)
+
+  defp unsecret_one(value, _secrets), do: value
+
+  defp unsecret_nested(values, resource) when is_list(values), do: unsecret_each(values, resource)
+  defp unsecret_nested(%{} = record, resource), do: unsecret_one(record, Limits.secrets(resource))
+  defp unsecret_nested(value, _resource), do: value
 
   defp bounded(%{type: :read, pagination: false}, args),
     do: Map.put(args, "limit", limit(args["limit"]) + 1)

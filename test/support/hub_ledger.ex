@@ -173,13 +173,22 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
     attribute :note, :string, public?: true
   end
 
+  relationships do
+    belongs_to :book, MishkaAutomation.Test.HubLedger.Book,
+      public?: true,
+      attribute_public?: false
+  end
+
   calculations do
     calculate :loud_title, :string, expr(title <> "!"), public?: true
   end
 end
 
 defmodule MishkaAutomation.Test.HubLedger.Book do
-  @moduledoc "A book every site shares: a resource with no tenant, so only a master reaches it."
+  @moduledoc """
+  A book every site shares: a resource with no tenant, so only a master reaches it. Its
+  `entries` are the entries of the site a call acts on, each with its sensitive `secret`.
+  """
   use Ash.Resource,
     domain: MishkaAutomation.Test.HubLedger,
     otp_app: :mishka_automation_hub_ledger,
@@ -199,6 +208,10 @@ defmodule MishkaAutomation.Test.HubLedger.Book do
   attributes do
     uuid_v7_primary_key :id
     attribute :name, :string, public?: true
+  end
+
+  relationships do
+    has_many :entries, MishkaAutomation.Test.HubLedger.Entry, public?: true
   end
 end
 
