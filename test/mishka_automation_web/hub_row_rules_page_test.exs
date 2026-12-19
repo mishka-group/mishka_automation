@@ -158,6 +158,51 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
              |> Enum.map(& &1.kind)
   end
 
+  test "a why over 500 characters on Take away or Edit is refused under it, and the text stays",
+       ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, [rule]} = Rules.Row.add(ctx.site_admin, {:mcp, mcp.id}, [%{tool: @draft, cap: :never}])
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    render_async(view)
+    long = String.duplicate("a", 501)
+
+    view |> element(take_away(rule.id)) |> render_click()
+    html = render_submit(view, "question_confirm", %{"reason" => long})
+
+    assert has_element?(
+             view,
+             "[data-role=admin-question] [role=alert]",
+             "500 characters or fewer"
+           )
+
+    assert has_element?(view, "[data-role=admin-question-reason]", long)
+    refute html =~ "It could not be taken away"
+    assert [%{"id" => id}] = rules_of(mcp, ctx.site.id)
+    assert id == rule.id
+
+    render_submit(view, "question_confirm", %{"reason" => "Drafts are fine"})
+    assert rules_of(mcp, ctx.site.id) == []
+
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+    view |> element(act(rule.id, "hub_row_rule_restore")) |> render_click()
+    view |> form(@filter) |> render_change(%{"from" => ""})
+    render_async(view)
+
+    view |> element(act(rule.id, "hub_row_rule_edit")) |> render_click()
+    render_async(view)
+
+    html =
+      view
+      |> form("[id^=hub-rule-form] form")
+      |> render_submit(%{"form" => %{"cap" => "ask", "reason" => long}})
+
+    assert html =~ "500 characters or fewer"
+    assert render(view) =~ "Change a rule"
+    assert has_element?(view, ~s([id^=hub-rule-form] [name="form[reason]"][value="#{long}"]))
+    assert [%{"cap" => "never"}] = rules_of(mcp, ctx.site.id)
+  end
+
   test "Edit changes what an MCP's rule does, and a looser change says why", ctx do
     mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
     {:ok, [rule]} = Rules.Row.add(ctx.site_admin, {:mcp, mcp.id}, [%{tool: @draft, cap: :never}])

@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{McpWindow, RuleWindow}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
-  alias MishkaGervaz.Toast
+  alias MishkaGervaz.{Errors, Toast}
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
@@ -257,7 +257,11 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
     Ask.ask(socket, confirm, nil, "hub_row_rule_remove", %{"id" => id})
   end
 
-  @doc "Takes the rule `id` away from the page's row `target`, with `reason`, and says how it went."
+  @doc """
+  Takes the rule `id` away from the page's row `target`, with `reason`, and says how it went. A
+  why the activity line refuses (over 500 characters) asks again with the typed text and the
+  sentence under it, as the Add window says it.
+  """
   @spec remove(Phoenix.LiveView.Socket.t(), String.t() | nil, String.t(), String.t() | nil) ::
           Phoenix.LiveView.Socket.t()
   def remove(socket, nil, _id, _reason), do: socket
@@ -274,14 +278,44 @@ defmodule MishkaAutomationWeb.Hub.RowRules do
           )
         )
 
-      {:error, _error} ->
-        Toast.push(
-          socket,
-          :error,
-          gettext("It could not be taken away. Say why, then try again.")
-        )
+      {:error, error} ->
+        case why_refused(error) do
+          nil ->
+            Toast.push(
+              socket,
+              :error,
+              gettext("It could not be taken away. Say why, then try again.")
+            )
+
+          message ->
+            socket
+            |> ask_remove(id)
+            |> update(:question, &%{&1 | typed: reason, error: message})
+        end
     end
   end
+
+  # A why the line refuses (too long), in the words the Add window uses under its field; nil for
+  # any other refusal.
+  defp why_refused(%Ash.Error.Invalid{errors: errors}) do
+    case Enum.find(errors, &(Map.get(&1, :field) == :reason)) do
+      nil ->
+        nil
+
+      %{vars: vars} = error ->
+        case vars[:max] do
+          max when is_integer(max) ->
+            "must be %{count} characters or fewer"
+            |> Errors.translate_error(count: max)
+            |> Errors.label_message(gettext("Why"))
+
+          nil ->
+            Errors.extract_error_message(error)
+        end
+    end
+  end
+
+  defp why_refused(_error), do: nil
 
   @doc "Asks before the archived rule `id` is deleted for good; the answer comes back as `hub_row_rule_permanent_destroy`."
   @spec ask_permanent_destroy(Phoenix.LiveView.Socket.t(), String.t()) ::
