@@ -14,11 +14,12 @@ Lane A of the owner's F1/F2 plan (F1, G1, G4, G5), on the local branch `lanea/as
 - `Hooks.HubSecretShapes` adds `mhub_` to core's `"agent:secret_shapes"` (core PR #225), so no call
   log or receipt keeps a pasted key.
 
-## Blocked
+## Waiting upstream
 
 The host's sign-out raises with AshAuthentication 5.0.0-rc.22 once `HubClient` is an authenticated
-resource (`FRICTION.md`, the first 2026-12-18 row of this change). The fix is prepared on a local
-clone, not filed. Until it ships this branch must not reach the host.
+resource with tokens off (`FRICTION.md`). The fix is filed as team-alembic/ash_authentication#1282,
+not released; until it ships `HubClient` names core's token resource with tokens still off, so the
+sign-out passes over it (ADR 0034). Drop that `tokens` section once a release with the fix is in.
 
 ## On a local database, once
 

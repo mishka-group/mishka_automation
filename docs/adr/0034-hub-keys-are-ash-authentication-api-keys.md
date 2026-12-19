@@ -60,8 +60,12 @@ by a second update. An upstream option to hand it to a `before_action` would bri
 
 ## Found on the way
 
-AshAuthentication 5.0.0-rc.22 raised on every sign-out of the host once `HubClient` was an
-authenticated resource with tokens off: `Plug.Helpers.revoke_session_tokens/3` called the raising
-`authentication_tokens_token_resource!/1` for every resource. A fix (pass over a resource with
-tokens off, as `revoke_bearer_tokens/3` already does) is prepared upstream; this change waits for it
-(`FRICTION.md`).
+AshAuthentication 5.0.0-rc.22 raises on every sign-out of the host once `HubClient` is an
+authenticated resource with tokens off: `Plug.Helpers.revoke_session_tokens/3` calls the raising
+`authentication_tokens_token_resource!/1` for every resource. The fix (pass over a resource with
+tokens off, as `revoke_bearer_tokens/3` already does) is filed as
+[team-alembic/ash_authentication#1282](https://github.com/team-alembic/ash_authentication/pull/1282),
+not merged or released yet. Until it ships, `HubClient` names core's token resource in its `tokens`
+section with tokens still off, so the sign-out finds one and, with no `hub_client` session key,
+leaves the session as it was (`hub_client_test`: "a person's sign-out passes over the key
+clients"). That one line goes once a release with the fix is in `mix.exs` (`TODO.md`).

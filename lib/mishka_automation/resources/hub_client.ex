@@ -183,6 +183,12 @@ defmodule MishkaAutomation.HubClient do
   authentication do
     subject_name :hub_client
 
+    # TODO: drop once ash_authentication ships team-alembic/ash_authentication#1282: tokens stay
+    # off, the resource is named only so a person's sign-out passes over the key clients.
+    tokens do
+      token_resource MishkaCmsCore.Accounts.Token
+    end
+
     strategies do
       api_key do
         api_key_relationship :keys

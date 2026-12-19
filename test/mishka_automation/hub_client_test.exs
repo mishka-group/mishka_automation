@@ -340,6 +340,16 @@ defmodule MishkaAutomation.HubClientTest do
       refute AshAuthentication.Info.authentication_tokens_enabled?(HubClient)
       assert AshAuthentication.Info.authentication_subject_name!(HubClient) == :hub_client
     end
+
+    test "a person's sign-out passes over the key clients and leaves the session as it was" do
+      conn =
+        Plug.Test.conn(:get, "/")
+        |> Plug.Test.init_test_session(%{"user" => "user?id=someone"})
+
+      assert AshAuthentication.Plug.Helpers.revoke_session_tokens(conn, :mishka_automation,
+               resources: [HubClient]
+             ) == conn
+    end
   end
 
   describe "rotate, revoke and rescope" do
