@@ -339,6 +339,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:script_api"` | `%{site_id:, modules: []}` | `Lua.API` modules a script may call | `script_test.exs` |
 | `"automation:script_languages"` | `%{modules: [...]}` | `MishkaAutomation.ScriptLanguage` modules, a language a workflow's code is written in | `script_languages_test.exs` |
 | `"automation:receipt:links"` | `%{site_id:, operation:, resource:, action:, subject_id:, link: nil}` | `link: %{label:, path:}`, the page of the record, a path on the site | `receipts/links_test.exs` |
+| `"automation:people:tiles"` | `%{site_id:, numbers:, tiles: []}` | tiles for the top of People, each `%{key:, label:, value:}` (with `note:`, `icon:`, `tone:` if wanted), computed once a change for every reader | `people/tiles_test.exs` |
 
 The module doc of the code that fires each event says more (`MishkaAutomation.Events` names
 it). Four probes, each as `plugin_points_test.exs` runs it:

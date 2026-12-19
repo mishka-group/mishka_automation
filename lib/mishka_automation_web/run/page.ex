@@ -30,8 +30,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.Decisions.People
-  alias MishkaAutomation.Resources.Validations.MayAnswer
+  alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.{Run, StepRun, Wait}
   alias MishkaAutomationWeb.Builder.Library
 
@@ -439,7 +438,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc """
   What the waiting panel says about the run's open card for `person` (#57): whether they may answer
-  it (`MishkaAutomation.Resources.Validations.MayAnswer.may?/2`, as the answer itself is checked),
+  it (`MishkaAutomation.Decisions.Audience.may?/2`, one query, as the answer itself is checked),
   whether it is an approval (Approve and Reject are offered on this page; a question is answered
   on Decisions), and, for someone who may not answer, who can: the first two people, then "and n
   more" (`MishkaAutomation.Decisions.People.may_answer/2`).
@@ -453,8 +452,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   defp answer_of(card, person) do
-    changeset = card |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(card.site_id)
-    may? = MayAnswer.may?(changeset, person)
+    may? = Audience.may?(card, person && person.id)
     approval? = (card.decision || %{})["kind"] == "approval"
 
     %{may?: may?, approval?: approval?, who: if(may?, do: nil, else: who(card))}

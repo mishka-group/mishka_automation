@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Events do
   | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
+  | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
 
   ## The MCP hub's events
 
@@ -162,6 +163,15 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The `Lua.API` modules a Lua script may call besides Automation's own: `"automation:script_api"`.)
   @spec script_api() :: String.t()
   def script_api, do: "automation:script_api"
+
+  @doc """
+  The numbers a plugin adds to the top of People: `"automation:people:tiles"`. A plugin gets
+  `%{site_id:, tiles: []}` once for each change of the site (nil: All sites), computed once for
+  every reader, and answers it with more tiles, each a map of `key`, `label`, `value`, `note`,
+  `icon` and `tone` (`MishkaAutomation.People.Tiles`).
+  """
+  @spec people_tiles() :: String.t()
+  def people_tiles, do: "automation:people:tiles"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()

@@ -118,6 +118,10 @@ defmodule MishkaAutomationWeb.People.Parts do
           tone: :n,
           sample: Sample.why(:bots)
         }
+        | Enum.map(
+            Map.get(assigns.stats, :extra, []),
+            &Map.merge(%{note: nil, icon: "plus", tone: :n}, &1)
+          )
       ])
 
     ~H"""
@@ -517,14 +521,18 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   @doc """
   Waiting on people: each open card with the people who may answer it and its time left, the
-  soonest to end first; past `shown` cards it links to the rest on Decisions.
+  soonest to end first; past `shown` cards it links to the rest on Decisions. `total` is how
+  many cards wait in all, `waits` the first of them.
   """
   attr(:waits, :list, required: true)
+  attr(:total, :integer, default: nil)
   attr(:shown, :integer, default: 6)
   attr(:all_sites, :boolean, default: false)
   attr(:loading?, :boolean, default: false)
 
   def waits(assigns) do
+    assigns = assign(assigns, :total, assigns.total || length(assigns.waits))
+
     ~H"""
     <section class={[card(), "p-5"]} data-testid="people-waits">
       <div class="flex items-center justify-between gap-2.5">
@@ -543,12 +551,12 @@ defmodule MishkaAutomationWeb.People.Parts do
           :if={!@loading?}
           class={[
             "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
-            (@waits != [] && "bg-[#fdf3dc] text-[#8a5a00]") || "bg-[#edf7f1] text-[#177a53]"
+            (@total > 0 && "bg-[#fdf3dc] text-[#8a5a00]") || "bg-[#edf7f1] text-[#177a53]"
           ]}
           data-testid="people-waits-count"
         >
           {gettext(".input {$count :number}\n.match $count\none {{1 card}}\n* {{{$count} cards}}",
-            count: length(@waits)
+            count: @total
           )}
         </span>
       </div>
@@ -608,14 +616,14 @@ defmodule MishkaAutomationWeb.People.Parts do
           </span>
         </.link>
         <.link
-          :if={length(@waits) > @shown}
+          :if={@total > @shown}
           navigate="/admin/dashboard/automation/decisions"
           class={[link_class(), "mt-1 self-start"]}
           data-testid="people-waits-more"
         >
           {gettext(
             ".input {$count :number}\n.match $count\none {{1 more card in the decisions}}\n* {{{$count} more cards in the decisions}}",
-            count: length(@waits) - @shown
+            count: @total - @shown
           )}
         </.link>
         <div

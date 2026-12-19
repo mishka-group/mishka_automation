@@ -9,9 +9,9 @@ defmodule MishkaAutomation.Decisions.People do
 
   The candidates are the users of the card's site who hold the decision or the workflow area of
   Automation, and the members of the run's project the project's cards reach (`may_answer`; a
-  level card has no run, so no members); each is asked the card's own rule
-  (`MishkaAutomation.Resources.Validations.MayAnswer.may?/3`, with the project's roles read once). Read with no actor: who may answer
-  is the card's rule, not the reader's.
+  level card has no run, so no members); the database keeps those the card's own rule lets
+  answer it (`MishkaAutomation.Decisions.Audience.answering/2`, its MCP hub lock included). Read
+  with no actor: who may answer is the card's rule, not the reader's.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -21,58 +21,50 @@ defmodule MishkaAutomation.Decisions.People do
   require Ash.Query
   import Ash.Expr
 
-  alias MishkaAutomation.Resources.Validations.MayAnswer
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaAutomation.Decisions.Audience
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
   @doc """
-  The people of the card `wait`'s site who may answer it, but `except` (an id), by email. Three
-  queries, however many people the site has: its users, the roles of the card's project, and
-  their permissions; an MCP hub card reads the person it acts as once more
-  (`MishkaAutomation.Resources.Validations.MayAnswer.acting/1`) unless `acting` hands them in.
+  The people of the card `wait`'s site who may answer it, but `except` (an id), by email, each
+  with their id, address, name and site. One query, however many people the site has: the card
+  finds who it waits for person first, and only they are asked whether they are a candidate.
   """
-  @spec may_answer(map(), String.t() | nil, :read | map() | nil) :: [map()]
-  def may_answer(wait, except \\ nil, acting \\ :read) do
-    changeset = Ash.Changeset.new(wait) |> Ash.Changeset.set_tenant(wait.site_id)
-    roles = roles(wait)
-    reached = candidates(wait, roles)
-    acting = acting(wait, acting)
-
+  @spec may_answer(map(), String.t() | nil) :: [map()]
+  def may_answer(%{id: wait_id, site_id: site_id}, except \\ nil) do
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(site_id == ^wait.site_id)
-    |> Ash.Query.load(permissions: [:name])
+    |> Ash.Query.filter(site_id == ^site_id and ^Audience.answering(wait_id, site_id))
+    |> but(except)
+    |> Ash.Query.select([:id, :email, :name, :site_id])
+    |> Ash.Query.calculate(:candidate, :boolean, expr(^area_holder() or ^reached(wait_id)))
+    |> Ash.Query.sort(email: :asc, id: :asc)
     |> Ash.read!(authorize?: false, tenant: nil)
-    |> Enum.filter(fn user ->
-      user.id != except and
-        (user.id in reached or AccessPermissions.match?(user, %{}, permissions: @areas)) and
-        MayAnswer.may?(changeset, user, roles, acting)
-    end)
-    |> Enum.sort_by(&to_string(&1.email))
+    |> Enum.filter(& &1.calculations[:candidate])
   end
 
-  defp acting(wait, :read), do: MayAnswer.acting(wait)
-  defp acting(_wait, acting), do: acting
+  defp but(query, nil), do: query
+  defp but(query, except), do: Ash.Query.filter(query, id != ^except)
 
-  # The members a card's project sends its cards to; a level card has no run, so none.
-  defp candidates(%{run_id: nil}, _roles), do: []
-  defp candidates(_wait, roles), do: for(%{may_answer: true} = role <- roles, do: role.user_id)
+  # Who holds the decision or the workflow area, as the CMS's checks match a held name.
+  defp area_holder do
+    covering =
+      @areas
+      |> Enum.map(&Audience.covers(expr(name), &1))
+      |> Enum.reduce(&expr(^&2 or ^&1))
 
-  # Every role in the project of the card's run, or of its workflow for a level card.
-  defp roles(%{run_id: run_id} = wait) when is_binary(run_id),
-    do: roles_where(wait, expr(exists(project.workflows, exists(runs, id == ^run_id))))
-
-  defp roles(%{workflow_id: workflow_id} = wait) when is_binary(workflow_id),
-    do: roles_where(wait, expr(exists(project.workflows, id == ^workflow_id)))
-
-  defp roles(_wait), do: []
-
-  defp roles_where(wait, filter) do
-    MishkaAutomation.ProjectMember
-    |> Ash.Query.filter(^filter)
-    |> Ash.Query.select([:user_id, :role, :may_answer, :raise_to])
-    |> Ash.read!(tenant: wait.site_id, authorize?: false)
+    expr(exists(permissions, ^covering))
   end
+
+  # The members the project of the card's run sends its cards to; a level card has no run.
+  defp reached(wait_id),
+    do:
+      expr(
+        exists(
+          MishkaAutomation.Wait,
+          id == ^wait_id and
+            exists(run.workflow.project.members, user_id == parent(parent(id)) and may_answer)
+        )
+      )
 
   @doc "The sentence of who may answer a card, from what it names."
   @spec who(map()) :: String.t()

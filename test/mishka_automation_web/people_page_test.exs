@@ -330,21 +330,39 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
     test "the first read costs the same queries for many people as for few", ctx do
       first = fn ->
-        top = Page.top(ctx.admin)
-        {top, Page.projects(ctx.admin), Page.table(ctx.admin, %{kind: "all"}, top, 0)}
+        {MishkaAutomation.People.Tiles.compute(ctx.site.id), Page.projects(ctx.admin),
+         Page.table(ctx.admin, %{kind: "all"}, 0)}
       end
 
       card!(ctx, ["role:runner"])
-      {{top, _projects, _page}, few} = queries(first)
+      {{numbers, _projects, _page}, few} = queries(first)
 
       for _ <- 1..12, do: person!(ctx, :runner, true)
       card!(ctx, ["role:runner"])
-      {{many_top, _projects, page}, many} = queries(first)
+      {{many_numbers, _projects, page}, many} = queries(first)
 
-      assert length(many_top.everyone) == length(top.everyone) + 12
+      assert many_numbers.all == numbers.all + 12
+      assert many_numbers.waiting == numbers.waiting + 1
       assert length(page.rows) == Page.per() and page.more?
-      assert length(many) == length(few)
-      assert length(many) <= 8
+      assert many == few
+      assert length(many) <= 10
+    end
+
+    test "a page of the table counts each row's cards in its own query, for few or many people",
+         ctx do
+      card!(ctx, ["role:runner"])
+      runners = for _ <- 1..2, do: person!(ctx, :runner, true)
+
+      {_few_page, few} = queries(fn -> Page.table(ctx.admin, %{kind: "all"}, 0) end)
+      runners = runners ++ for _ <- 1..12, do: person!(ctx, :runner, true)
+      {page, many} = queries(fn -> Page.table(ctx.admin, %{kind: "all"}, 0) end)
+
+      assert many == few
+      refute "mishka_automation_waits" in many
+      ids = MapSet.new(runners, & &1.id)
+
+      assert [_ | _] = shown = Enum.filter(page.rows, &(&1.id in ids))
+      assert Enum.all?(shown, &(&1.waiting == 1))
     end
 
     test "with nobody waited on says so", ctx do
@@ -1238,6 +1256,24 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   end
 
   describe "the cards and their counts" do
+    test "two pages of a site cost one computation of the numbers a change, and both show it",
+         ctx do
+      event = MishkaAutomation.People.Tiles.event()
+      watch_telemetry([event])
+      one = open(as(ctx.admin))
+      two = open(as(ctx.admin))
+      site_id = ctx.site.id
+
+      card!(ctx, ["role:runner"])
+      assert_receive {^event, _ref, %{}, %{site_id: ^site_id}}
+
+      for view <- [one, two],
+          do:
+            assert(has_element?(view, "[data-testid=people-stat-waiting] [data-role=value]", "1"))
+
+      refute_received {^event, _ref, _measurements, %{site_id: ^site_id}}
+    end
+
     test "the list foot says how many match of how many people", ctx do
       approver = person!(ctx, :runner, true)
       _viewer = person!(ctx, :viewer)

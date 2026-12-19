@@ -57,6 +57,32 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
     Enum.filter(at_least(role), &(&1 in answer))
   end
 
+  @doc """
+  The same rule as an expression on a `MishkaAutomation.ProjectMember` row: its role answers a
+  card asking for `level` on its own site. `{:site, site_id}` asks one site's table; `:all` asks
+  every site's at once (`MishkaAutomation.Settings.Roles.answer_sets/0`): one clause for the sites
+  that keep the default table, and one for each group of sites sharing an override of their own.
+  No query: the tables are read from memory.
+  """
+  @spec answering_expr(atom(), {:site, String.t() | nil} | :all) :: Ash.Expr.t()
+  def answering_expr(level, {:site, site_id}), do: expr(role in ^answering(level, site_id))
+
+  def answering_expr(level, :all) do
+    %{default: default, sites: sites} = Roles.answer_sets()
+    overridden = Map.keys(sites)
+
+    sites
+    |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
+    |> Enum.reduce(
+      expr(role in ^within(level, default) and site_id not in ^overridden),
+      fn {answer, ids}, all ->
+        expr(^all or (role in ^within(level, answer) and site_id in ^ids))
+      end
+    )
+  end
+
+  defp within(level, answer), do: Enum.filter(at_least(level), &(&1 in answer))
+
   @impl true
   def describe(opts), do: "actor's role in the project may do what #{opts[:role]} does"
 

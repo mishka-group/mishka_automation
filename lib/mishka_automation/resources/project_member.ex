@@ -11,8 +11,7 @@ defmodule MishkaAutomation.ProjectMember do
 
   `may_answer` says whether the project's decision cards reach the person through their role: a
   card that asks for a role (`role:<role>`) is the person's to answer only while it is on
-  (`MishkaAutomation.Resources.Validations.MayAnswer`,
-  `MishkaAutomation.Resources.Preparations.MayAnswer`, `MishkaAutomation.Decisions.People`). A
+  (`MishkaAutomation.Decisions.Audience`, the rule the deck, the answer and People ask). A
   card that names them (`user:<id>`), or a permission they hold, still reaches them. It is on for a
   project's first publisher and for a member given a role without saying.
 

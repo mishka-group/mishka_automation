@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Hub.Call do
        the card also asks the site's people who hold that area, and any of them decides. The card
        keeps the person the call acts as (`acts_as`): someone else answers it only when they reach
        that person's site and hold at least their permissions, so a master's card is a master's
-       alone (`MishkaAutomation.Resources.Validations.MayAnswer.locked/3`). The card
+       alone (the Wait's `hub_lock`, `MishkaAutomation.Decisions.Audience.hub_lock/1`). The card
        names the agent (`agent`, its key's or sign-in's name, with the app it said it is) and the
        record the call names (`about`, with its title and its editor's address), and opens with a
        plain sentence (`MishkaAutomation.Hub.Asked`), so an editor open on that record shows it to

@@ -45,7 +45,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   ## The deck
 
   `:deck_waiting`, `:deck_answered` and `:deck_expired` read the cards of one tab, only those the
-  actor may answer (`MishkaAutomation.Resources.Preparations.MayAnswer`, in the database). The
+  actor may answer (`MishkaAutomation.Resources.Preparations.MayAnswer`: the `waits_for`
+  calculation, in the database). The
   Decisions page counts each tab with the same read. With no tenant they read every site's cards,
   for a master on All sites; a site user still reads only their own site's.
 
@@ -53,6 +54,14 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   workflow picks (`MishkaAutomation.Resources.Preparations.DeckPicks`; a site user's `site_id` for
   another site reads nothing), and `only_mine`, "Assigned to me" for someone who reads more than
   the cards that name them (`MayAnswer.reads_all?/1`): only those cards.
+
+  ## Who may answer
+
+  `waits_for` (with `person_id`, `person_site_id` and `only_named`) and `hub_lock` (with
+  `person_id` and `person_site_id`) are the one rule of `MishkaAutomation.Decisions.Audience` as
+  calculations: whether the card waits for the person, and what locks an MCP hub card for them
+  (`:none`, `:rights`, `:master_only`). The deck filters on the first; every answer, give and
+  take back loads both (`MishkaAutomation.Resources.Validations.MayAnswer`).
   """
 
   use Spark.Dsl.Fragment,
@@ -324,6 +333,31 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       allow_nil? false
       default 0
       constraints min: 0
+    end
+  end
+
+  calculations do
+    calculate :waits_for, :boolean, MishkaAutomation.Resources.Calculations.WaitsFor do
+      public? true
+
+      description "Whether the card waits for the person, by the one rule of `MishkaAutomation.Decisions.Audience`."
+
+      argument :person_id, :uuid, allow_nil?: false
+      argument :person_site_id, :uuid
+
+      argument :only_named, :boolean, allow_nil?: false, default: false
+
+      argument :reads_all, :boolean
+    end
+
+    calculate :hub_lock, :atom, MishkaAutomation.Resources.Calculations.HubLock do
+      public? true
+      constraints one_of: [:none, :rights, :master_only]
+
+      description "What keeps the person from answering an MCP hub card; `:none` for any other card."
+
+      argument :person_id, :uuid, allow_nil?: false
+      argument :person_site_id, :uuid
     end
   end
 

@@ -288,9 +288,7 @@ defmodule MishkaAutomation.PeopleTest do
       assert found.name == "Zed Quill"
       assert Page.name(found, reader) == "Zed Quill"
 
-      everyone = Roster.everyone(ctx.site.id)
-
-      assert Page.name(Enum.find(everyone, &(&1.id == ctx.admin.id)), reader) ==
+      assert Page.name(Roster.one(ctx.site.id, ctx.admin.id), reader) ==
                People.display(ctx.admin.email)
     end
   end

@@ -98,6 +98,27 @@ defmodule MishkaAutomation.Settings.Roles do
   defp held(_unset, role), do: Map.fetch!(@shipped, role)
 
   @doc """
+  The roles holding `answer` on every site at once, from memory: `default`, every site's that
+  keeps no table of its own (All sites' table, else the shipped one), and `sites`, each site whose
+  own table answers with other roles. A read of every site's cards asks it once
+  (`MishkaAutomation.Decisions.Audience`).
+  """
+  @spec answer_sets() :: %{default: [atom()], sites: %{String.t() => [atom()]}}
+  def answer_sets do
+    default = holding("answer", nil)
+
+    sites =
+      for {{site_id, @key}, _value} <- MishkaCmsCore.Runtime.States.SettingsState.snapshot(),
+          is_binary(site_id),
+          roles = holding("answer", site_id),
+          roles != default,
+          into: %{},
+          do: {site_id, roles}
+
+    %{default: default, sites: sites}
+  end
+
+  @doc """
   Saves what the role `role` may do on `site_id` as `actor`: it must at least see, a role that
   publishes must also change a draft, and raising a level or changing these settings stay the
   site owner's. Answers `{:ok, abilities}` or `{:error, sentence}`.

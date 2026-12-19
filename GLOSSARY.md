@@ -434,6 +434,17 @@ _Avoid_: approval step, manual step
 What a person sees and answers for a human step; it survives restarts and can expire.
 _Avoid_: task card, approval request, ticket
 
+**Audience**:
+The people a decision card waits for, by the one rule of who may answer
+(`MishkaAutomation.Decisions.Audience`): a sandbox card its tester alone; a level card the readers
+of every card or a publisher whose raise reaches it; any other card a master, a holder of all of
+Automation on the card's site, the person it names, a holder of a permission covering one it
+asks, or a member of the run's project whose role answers for one it asks. The deck, the answer,
+the People counts and the card's notices all ask it in the database, card first (`waits_for/3`:
+for each card, does it wait for this person) or person first (`waited_by/2`: from what each
+person holds, which cards wait for them), two forms of the one rule a property test holds equal.
+_Avoid_: assignees, approvers list, recipients (a mail's are the notices')
+
 **Held spell**:
 The stretch from a workflow's first held run until none of its runs is held; its owner hears once
 per spell, not once per held run.
