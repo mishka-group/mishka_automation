@@ -65,6 +65,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   @salt "mishka_automation hub consent v1"
   @max_age 600
   @sealed ~w(client_id redirect_uri code_challenge scope state resource)
+  @policies ~w(content-security-policy content-security-policy-report-only)
 
   @doc "`GET /oauth/authorize`: the agent's request, checked, then the question."
   def show(conn, params) do
@@ -254,6 +255,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
       Plug.Crypto.sign(OAuth.signing_secret(), @salt, Map.take(params_of(validated), @sealed))
 
     conn
+    |> allow_form_to(validated.redirect_uri)
     |> put_view(html: MishkaAutomationWeb.Hub.ConsentHTML)
     |> put_layout(false)
     |> assign(:admin_css, true)
@@ -272,6 +274,39 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   end
 
   defp site_id_of(conn), do: conn.assigns.current_site.id
+
+  # The answer to this page goes back to the agent's own address, and a browser holds a form's
+  # redirect to the page's `form-action` too, so this one page also lets its form send there.
+  defp allow_form_to(conn, redirect_uri) do
+    case origin_of(redirect_uri) do
+      nil -> conn
+      origin -> Enum.reduce(@policies, conn, &widen_form_action(&2, &1, origin))
+    end
+  end
+
+  defp widen_form_action(conn, header, origin) do
+    case get_resp_header(conn, header) do
+      [policy | _] ->
+        put_resp_header(
+          conn,
+          header,
+          String.replace(policy, "form-action 'self'", "form-action 'self' " <> origin)
+        )
+
+      [] ->
+        conn
+    end
+  end
+
+  defp origin_of(uri) do
+    with {:ok, %URI{scheme: scheme, host: host, port: port}} when scheme in ["http", "https"] <-
+           URI.new(uri),
+         true <- is_binary(host) and String.match?(host, ~r/\A[A-Za-z0-9.\-\[\]:]+\z/) do
+      scheme <> "://" <> host <> ":" <> Integer.to_string(port)
+    else
+      _not_an_origin -> nil
+    end
+  end
 
   # The tools the agent gets once approved, as the door will answer it: the group's tools this
   # person may use, read only unless `:write`, after every rule (`MishkaAutomation.Hub.Catalog.for/2`).

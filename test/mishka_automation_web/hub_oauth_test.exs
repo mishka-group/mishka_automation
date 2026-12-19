@@ -314,6 +314,25 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     end
   end
 
+  test "the consent page lets its form send to the agent's address, and the rest of the policy stays",
+       ctx do
+    client = oauth_client!(ctx.site.id)
+    {params, _verifier} = authorize_params(client, ctx.site.id)
+    %URI{scheme: scheme, host: host, port: port} = URI.parse(@redirect)
+
+    page =
+      build_conn_for_host()
+      |> log_in(ctx.staff)
+      |> put_resp_header("content-security-policy", "default-src 'self'; form-action 'self'")
+      |> consent_page(params)
+
+    assert html_response(page, 200)
+
+    assert get_resp_header(page, "content-security-policy") == [
+             "default-src 'self'; form-action 'self' #{scheme}://#{host}:#{port}"
+           ]
+  end
+
   test "denying sends the agent back with access_denied and no code", ctx do
     {params, _verifier} = authorize_params(oauth_client!(ctx.site.id), ctx.site.id)
 
