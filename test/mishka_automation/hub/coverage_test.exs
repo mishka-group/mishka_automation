@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.CoverageTest do
   # The catalogue and the installer's plugins are the node's.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Hub.Coverage
+  alias MishkaAutomation.Hub.{Catalog, Coverage}
   alias MishkaAutomation.Test.HubDesk
   alias MishkaAutomation.Test.HubDesk.Ticket
 
@@ -36,6 +36,46 @@ defmodule MishkaAutomation.Hub.CoverageTest do
     end
 
     IO.puts("\n" <> Coverage.table(coverage))
+  end
+
+  # Each CMS section the hub promises (#197, #205), by the tool name its tools start with; a
+  # section this suite does not load names why and where its own coverage is held.
+  @sections %{
+    "Workflows" => ["automation:workflow:", "workflows."],
+    "Runs" => ["automation:run:", "runs."],
+    "Decision cards" => ["automation:wait:"],
+    "Connections" => ["automation:connection:"],
+    "MCP hub" => ["automation:hub_mcp:", "automation:hub_client:", "automation:hub_rule:"],
+    "Automation settings" => ["automation:settings_limits_form:"],
+    "Pages" => ["runtime:page:", "runtime:page_draft:"],
+    "Media" => ["runtime:media:", "runtime:media_category:"],
+    "Layouts and components" => ["runtime:layout:", "runtime:component:"],
+    "Sites and site settings" => ["runtime:site:", "runtime:site_setting:"],
+    "Redirects and error pages" => ["runtime:redirect:", "runtime:error_page:"],
+    "Translations" => ["runtime:translation:"],
+    "People and permissions" => ["accounts:user:", "accounts:permission:"],
+    "Notifications and mail" => ["notify:notification:", "mail:delivery:"],
+    "Page builder" => ["builder:document:", "builder:snippet:", "builder:page_comment:"]
+  }
+  @elsewhere %{
+    "Blog" => "not a dependency here: mishka_blog test/mishka_blog/agent/actions_test.exs",
+    "Document" =>
+      "not a dependency here: mishka_document test/mishka_document/agent/actions_test.exs",
+    "Migration" =>
+      "not a dependency here: mishka_cms_migration test/mishka_cms_migration/agent/actions_test.exs",
+    "File seller" =>
+      "not a dependency here: mishka_file_seller test/mishka_file_seller/agent/actions_test.exs"
+  }
+
+  test "every CMS section the hub promises has its tools, or names where it is held" do
+    names = Enum.map(Catalog.tools(), & &1.name)
+
+    for {section, prefixes} <- @sections, prefix <- prefixes do
+      assert Enum.any?(names, &String.starts_with?(&1, prefix)),
+             "#{section}: no hub tool starts with #{prefix}"
+    end
+
+    assert MapSet.disjoint?(MapSet.new(Map.keys(@sections)), MapSet.new(Map.keys(@elsewhere)))
   end
 
   test "an action no tool runs and no skip names is undeclared; a skip keeps its reason" do
