@@ -5,10 +5,11 @@
 defmodule MishkaAutomation.Library.SourcePick do
   @moduledoc """
   The source select of the Library's Tools (#35, "All sources"), as mishka_gervaz declares it: the
-  sources of the tools the page offers, each with its count, the same tools the header counts
-  (derived actions and the site's outside servers too). The page hands them in the form's
-  `defaults` as `sources` (`MishkaAutomation.Tools.sources/1` of its offered tools), so the pick
-  reads nothing itself.
+  sources of the tools the table lists (derived actions and the site's outside servers too), each
+  with how many of its tools are offered, the ones the header counts, and how many the table lists
+  when it is picked. The page hands them in the form's `defaults` as `sources`
+  (`[{source, offered, listed}]`, from `MishkaAutomation.Tools.sources/1`), so the pick reads
+  nothing itself.
 
   It is never saved. The source picked is handed to the page as `{:library_source, source}`
   (`picked/2`, the form's `on_validate` hook), which keeps it in its address and goes back to the
@@ -70,7 +71,8 @@ defmodule MishkaAutomation.Library.SourcePick do
 
   @doc """
   The choices of the form `state`: every source, then each source the page handed in its
-  `defaults` (`sources`, `[{source, count}]`) with how many tools it brings.
+  `defaults` (`sources`, `[{source, offered, listed}]`) with how many of its tools are offered of
+  the ones listed.
   """
   @spec options(map()) :: [{String.t(), String.t()}]
   def options(state) do
@@ -82,7 +84,13 @@ defmodule MishkaAutomation.Library.SourcePick do
 
     [
       {dgettext("default", "All {$count} sources", count: length(sources)), "all"}
-      | for({source, count} <- sources, do: {"#{source} · #{count}", source})
+      | for {source, offered, listed} <- sources do
+          {dgettext("default", "{$source} · {$offered} offered of {$listed}",
+             source: source,
+             offered: offered,
+             listed: listed
+           ), source}
+        end
     ]
   end
 

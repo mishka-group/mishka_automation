@@ -602,7 +602,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
         nevers: Enum.count(assigns.tools, &(&1.policy == :never and not Page.person?(&1))),
         persons: Enum.count(assigns.tools, &Page.person?/1),
         counted: Catalog.count(offered),
-        sources: Tools.sources(offered),
+        listed: length(assigns.tools),
+        sources: sources(assigns.tools, offered),
         held_back: Enum.count(assigns.tools, &(not &1.offered? and not Page.person?(&1)))
       )
 
@@ -617,10 +618,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
           <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
             {gettext(
-              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. 1 tool from {$sources} sources, set for {$site}. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$count} tools from {$sources} sources, set for {$site}. Press a name to open it.}}",
+              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. 1 tool from {$sources} sources is offered on {$site}, of the {$listed} listed below. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$count} tools from {$sources} sources are offered on {$site}, of the {$listed} listed below. Press a name to open it.}}",
               sources: @counted.sources,
               site: @site,
-              count: @counted.tools
+              count: @counted.tools,
+              listed: @listed
             )}
           </div>
           <div :if={@held_back > 0} class={["mt-[3px]", muted()]} data-testid="library-tools-held">
@@ -736,6 +738,14 @@ defmodule MishkaAutomationWeb.Library.Parts do
       </div>
     </section>
     """
+  end
+
+  # Each source of the tools listed, with how many of its tools are offered and how many listed.
+  defp sources(tools, offered) do
+    offered = offered |> Tools.sources() |> Map.new()
+
+    for {source, listed} <- Tools.sources(tools),
+        do: {source, Map.get(offered, source, 0), listed}
   end
 
   # The tools the hub left out, by name (the first five), and why in one sentence.

@@ -383,10 +383,13 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {:ok, view, _html} = open(ctx.site_conn, @path)
       {header, sources} = source_pick(view)
 
-      assert length(sources) == header.sources
+      assert Enum.count(sources, &(elem(&1, 1) > 0)) == header.sources
       assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
       refute "Mishka Automation" in (Tools.all() |> Tools.sources() |> Enum.map(&elem(&1, 0)))
-      assert {"Mishka Automation", derived} = List.keyfind(sources, "Mishka Automation", 0)
+
+      assert {"Mishka Automation", derived, _listed} =
+               List.keyfind(sources, "Mishka Automation", 0)
+
       assert derived > 0
 
       view
@@ -418,13 +421,39 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {:ok, view, _html} = open(ctx.site_conn, @path)
       {header, sources} = source_pick(view)
 
-      assert length(sources) == header.sources
+      assert Enum.count(sources, &(elem(&1, 1) > 0)) == header.sources
       assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
 
       [server] =
         for tool <- MishkaAutomation.Hub.Servers.library(ctx.site.id), uniq: true, do: tool.source
 
-      assert {server, 2} in sources
+      assert {server, 2, 2} in sources
+    end
+
+    test "the header, the source pick and the table say how many are offered of the ones listed",
+         ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :never)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      {header, sources} = source_pick(view)
+
+      assert header.listed == listed(view)
+      assert header.tools < header.listed
+      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert sources |> Enum.map(&elem(&1, 2)) |> Enum.sum() == header.listed
+
+      assert header.tools + line_count(view, "library-tools-held") +
+               line_count(view, "library-tools-persons") == header.listed
+
+      source = Tools.of(@create).source
+      assert {^source, offered, of} = List.keyfind(sources, source, 0)
+      assert offered < of
+
+      view
+      |> form("[data-testid=library-source] form")
+      |> render_change(%{"form" => %{"source" => source}})
+
+      assert_patch(view, @path <> "?" <> URI.encode_query(source: source))
+      assert listed(view) == of
     end
 
     test "each tool's default follows what it does, and a delete it cannot undo asks first",
@@ -677,6 +706,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       assert length(sources) == header.sources
       assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert header.tools == header.listed
+      assert Enum.all?(sources, fn {_source, offered, listed} -> offered == listed end)
     end
 
     test "on All sites counts every site, and a choice is the default of every site", ctx do
@@ -829,14 +860,19 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     {:ok, view, render_async(view)}
   end
 
-  # The header's "N tools from M sources", and the source pick's choices but "All", as
-  # `{source, count}`, its "All M sources" checked against the pick's own number of choices.
+  # The header's "N tools from M sources are offered ..., of L listed", and the source pick's
+  # choices but "All", as `{source, offered, listed}`, its "All M sources" checked against the
+  # pick's own number of choices.
   defp source_pick(view) do
     html = view |> render() |> LazyHTML.from_fragment()
     sub = html |> LazyHTML.query("[data-testid=library-tools-sub]") |> LazyHTML.text()
 
-    [tools, sources] =
-      Regex.run(~r/([\d,]+) tools? from (\d+) sources/, unmarked(sub), capture: :all_but_first)
+    [tools, sources, listed] =
+      Regex.run(
+        ~r/([\d,]+) tools? from (\d+) sources? (?:is|are) offered .*, of the ([\d,]+) listed/,
+        unmarked(sub),
+        capture: :all_but_first
+      )
 
     options = LazyHTML.query(html, "[data-testid=library-source] select option")
     labels = Enum.map(options, &(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
@@ -849,12 +885,33 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     picked =
       for {source, label} <- picks do
-        [count] = Regex.run(~r/· ([\d,]+)$/, label, capture: :all_but_first)
-        {source, number(count)}
+        [offered, of] =
+          Regex.run(~r/· ([\d,]+) offered of ([\d,]+)$/, label, capture: :all_but_first)
+
+        {source, number(offered), number(of)}
       end
 
     assert all == {"all", "All #{length(picked)} sources"}
-    {%{tools: number(tools), sources: number(sources)}, picked}
+    {%{tools: number(tools), sources: number(sources), listed: number(listed)}, picked}
+  end
+
+  # How many tools the table lists under its filters, from its foot's "Showing 1 to 10 of N".
+  defp listed(view) do
+    text = view |> element("[data-testid=library-tools-foot]") |> render() |> unmarked()
+    [total] = Regex.run(~r/of ([\d,]+)\./, text, capture: :all_but_first)
+    number(total)
+  end
+
+  defp line_count(view, testid) do
+    case has_element?(view, "[data-testid=#{testid}]") do
+      false ->
+        0
+
+      true ->
+        text = view |> element("[data-testid=#{testid}]") |> render() |> unmarked()
+        [count] = Regex.run(~r/([\d,]+) more/, text, capture: :all_but_first)
+        number(count)
+    end
   end
 
   defp number(text), do: text |> String.replace(",", "") |> String.to_integer()
