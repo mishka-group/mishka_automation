@@ -171,7 +171,8 @@ defmodule MishkaAutomation.ChannelTest do
   end
 
   describe "removing" do
-    test "is refused while a workflow sends through it, naming it", ctx do
+    test "is refused while a workflow sends through it, naming it and counting one or many",
+         ctx do
       channel = MishkaAutomation.create_channel!(attrs(), ctx.opts)
       project = create_project!(%{name: "Ops"}, ctx.opts)
 
@@ -196,9 +197,22 @@ defmodule MishkaAutomation.ChannelTest do
       assert {:error, %Ash.Error.Invalid{errors: [%{message: sentence}]}} =
                MishkaAutomation.destroy_channel(channel, ctx.opts)
 
+      assert unmarked(sentence) =~ "1 workflow sends through this channel"
       assert sentence =~ "Page the on-call"
 
+      second =
+        published_workflow!(
+          %{project_id: project.id, draft: put_in(draft["meta"]["name"], "Page the lead")},
+          ctx.opts
+        )
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{message: both}]}} =
+               MishkaAutomation.destroy_channel(channel, ctx.opts)
+
+      assert unmarked(both) =~ "2 workflows send through this channel"
+
       MishkaAutomation.archive_workflow!(workflow, ctx.opts)
+      MishkaAutomation.archive_workflow!(second, ctx.opts)
       assert :ok = MishkaAutomation.destroy_channel(channel, ctx.opts)
     end
   end

@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Resources.Validations.ChannelUnused do
        field: :id,
        message:
          gettext(
-           "{$count} workflows send through this channel, {$names} among them. Change their steps first.",
+           ".input {$count :number}\n.match $count\none {{1 workflow sends through this channel: {$names}. Change its steps first.}}\n* {{{$count} workflows send through this channel, {$names} among them. Change their steps first.}}",
            count: count,
            names: Enum.map_join(workflows, ", ", & &1.name)
          )}
