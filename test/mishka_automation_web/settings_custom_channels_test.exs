@@ -46,6 +46,14 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     render_async(view)
   end
 
+  defp window_text(html),
+    do:
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#channel-window")
+      |> LazyHTML.text()
+      |> unmarked()
+
   defp open(conn) do
     {:ok, view, _html} = live(conn, @path)
     render_async(view)
@@ -112,6 +120,39 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
              ~s({"to": "{{to}}", "text": "{{text}}"})
            ]
 
+    assert log == ""
+  end
+
+  test "a bad body and a bad path are both refused under their fields, with no message warning",
+       ctx do
+    Application.put_env(:mishka_gervaz, :gettext_backend, MishkaCmsCore.Gettext)
+    on_exit(fn -> Application.delete_env(:mishka_gervaz, :gettext_backend) end)
+    view = open(ctx.site_conn)
+    view |> element("[data-testid=settings-channels-new]") |> render_click()
+
+    bad = put_in(typed("http://evil.test/x"), ["form", "body"], "not json at all")
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log([level: :warning], fn ->
+        view |> form("#channel-window form") |> render_submit(bad)
+      end)
+
+    assert window_text(html) =~ "no full address, no // and no .."
+
+    assert window_text(html) =~
+             ~s(The body is not JSON: write an object, like {"text": "{{text}}"}.)
+
+    assert log == ""
+    assert MishkaAutomation.list_channels!(ctx.opts) == []
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log([level: :warning], fn ->
+        view
+        |> form("#channel-window form")
+        |> render_submit(put_in(bad, ["form", "body"], ~s({"text": "{{name}}"})))
+      end)
+
+    assert window_text(html) =~ "The body may hold only {{text}}, {{to}} and {{subject}}."
     assert log == ""
   end
 

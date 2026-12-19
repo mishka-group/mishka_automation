@@ -15,6 +15,11 @@ defmodule MishkaAutomation.Resources.Validations.ChannelRequest do
     * `connection` names a connection of the channel's site of a kind that is sent
       (`MishkaAutomation.ConnectionKind.sent_keys/0`): one read, by name, whoever saves it, since
       the connection's secret is never read here.
+
+  A bad path and a bad body are refused together, each under its field; the connection is read
+  only once both pass, so a refused save costs no query. Each sentence is an `"errors"` message
+  that mishka_gervaz translates once where it shows it, and a JSON example or a placeholder in
+  it is a var (`%{example}`), so its braces never reach the message parser.
   """
 
   use Ash.Resource.Validation
@@ -50,9 +55,14 @@ defmodule MishkaAutomation.Resources.Validations.ChannelRequest do
 
   @impl true
   def validate(changeset, _opts, _context) do
-    with :ok <- path(Changeset.get_attribute(changeset, :path)),
-         :ok <- body(Changeset.get_attribute(changeset, :body)) do
-      connection(changeset.tenant, Changeset.get_attribute(changeset, :connection))
+    [
+      path(Changeset.get_attribute(changeset, :path)),
+      body(Changeset.get_attribute(changeset, :body))
+    ]
+    |> Enum.reject(&(&1 == :ok))
+    |> case do
+      [] -> connection(changeset.tenant, Changeset.get_attribute(changeset, :connection))
+      refused -> {:error, Enum.map(refused, &elem(&1, 1))}
     end
   end
 
@@ -65,7 +75,8 @@ defmodule MishkaAutomation.Resources.Validations.ChannelRequest do
         {:error,
          field: :path,
          message:
-           gettext(
+           dgettext_noop(
+             "errors",
              "Give a path under the connection's address, like /v2/messages: no full address, no // and no .."
            )}
     end
@@ -80,16 +91,17 @@ defmodule MishkaAutomation.Resources.Validations.ChannelRequest do
       [_ | _] ->
         {:error,
          field: :body,
-         message:
-           gettext(
-             "The body may hold only \\{\\{text\\}\\}, \\{\\{to\\}\\} and \\{\\{subject\\}\\}."
-           )}
+         message: dgettext_noop("errors", "The body may hold only %{text}, %{to} and %{subject}."),
+         text: "{{text}}",
+         to: "{{to}}",
+         subject: "{{subject}}"}
 
       _not_json ->
         {:error,
          field: :body,
          message:
-           gettext(~S|The body is not JSON: write an object, like \{"text": "\{\{text\}\}"\}.|)}
+           dgettext_noop("errors", "The body is not JSON: write an object, like %{example}."),
+         example: ~s({"text": "{{text}}"})}
     end
   end
 
@@ -108,7 +120,8 @@ defmodule MishkaAutomation.Resources.Validations.ChannelRequest do
       false ->
         {:error,
          field: :connection,
-         message: gettext("This site has no connection of this name that may be sent.")}
+         message:
+           dgettext_noop("errors", "This site has no connection of this name that may be sent.")}
     end
   end
 
