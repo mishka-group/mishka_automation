@@ -10,9 +10,9 @@ defmodule MishkaAutomation.People.Tiles do
 
   `compute/1` counts, for a site (nil: every site, a master on All sites): everyone of the
   roster (`MishkaAutomation.People.Roster.people_expr/1`), the removed, those with access (who
-  open Automation or hold all of it), the full admins, the makers, the approvers, the people the
-  open cards wait for besides the full admins (`on`), the open cards, and the members of each
-  role; each as an unrelated aggregate of one query. Then the soonest cards to end (`@shown`,
+  open Automation or hold all of it), the full admins, the makers, the approvers, the open cards
+  and the members of each role, each as an unrelated aggregate of one query; and the people the
+  open cards wait for besides the full admins (`on`) in one more (see `on/2`). Then the soonest cards to end (`@shown`,
   one query), who each of them waits for by the one rule of `MishkaAutomation.Decisions.Audience`
   (one query of the people with the cards each waits on), who asked a level card among them (one,
   only when one is shown) and the first people of a site the sample bots are given to (one).
@@ -152,6 +152,18 @@ defmodule MishkaAutomation.People.Tiles do
     )
     |> Ash.read_one!(authorize?: false, tenant: nil)
     |> numbers()
+    |> Map.put(:on, on(site_id, people))
+  end
+
+  # The people the open cards wait for, a full admin apart, in a query of its own: an unrelated
+  # aggregate writes its filter three times (ash_sql 0.9.2), and the database then walks the cards
+  # once for each copy of the rule.
+  defp on(site_id, people) do
+    User
+    |> Ash.Query.do_filter(
+      expr(^people and not (^Roster.owner_expr()) and ^Roster.waited_expr(site_id))
+    )
+    |> Ash.count!(authorize?: false, tenant: nil)
   end
 
   # Each number of the people as a filter of the accounts, beside the roster's own.
@@ -165,8 +177,7 @@ defmodule MishkaAutomation.People.Tiles do
       access: expr(^not_removed and (^owner or ^Roster.opens_expr())),
       full: expr(^owner and not is_nil(site_id) and ^not_removed),
       makers: Roster.maker_expr(site_id),
-      approvers: Roster.approver_expr(site_id),
-      on: expr(not (^owner) and ^Roster.waited_expr(site_id))
+      approvers: Roster.approver_expr(site_id)
     ] ++
       for level <- Roster.roles(),
           do:
@@ -189,7 +200,6 @@ defmodule MishkaAutomation.People.Tiles do
       full: count.(:full),
       makers: count.(:makers),
       approvers: count.(:approvers),
-      on: count.(:on),
       waiting: count.(:waiting),
       roles: Map.new(Roster.roles(), &{&1, count.(&1)})
     }

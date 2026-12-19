@@ -345,7 +345,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert many_numbers.waiting == numbers.waiting + 1
       assert length(page.rows) == Page.per() and page.more?
       assert many == few
-      assert length(many) <= 8
+      assert length(many) <= 9
     end
 
     test "a page of the table counts each row's cards in its own query, for few or many people",
