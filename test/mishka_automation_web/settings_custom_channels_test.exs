@@ -96,6 +96,25 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     refute render(view) =~ @secret
   end
 
+  test "the window draws the body's example as written, with no message warning in the log",
+       ctx do
+    # The host's backend reads every gervaz label as MessageFormat 2, as the CMS does.
+    Application.put_env(:mishka_gervaz, :gettext_backend, MishkaCmsCore.Gettext)
+    on_exit(fn -> Application.delete_env(:mishka_gervaz, :gettext_backend) end)
+    view = open(ctx.site_conn)
+
+    log =
+      ExUnit.CaptureLog.capture_log([level: :warning], fn ->
+        view |> element("[data-testid=settings-channels-new]") |> render_click()
+      end)
+
+    assert attribute_words(view, "#channel-window textarea", "placeholder") == [
+             ~s({"to": "{{to}}", "text": "{{text}}"})
+           ]
+
+    assert log == ""
+  end
+
   test "a channel saved elsewhere reaches the open table; a row opens its edit window", ctx do
     view = open(ctx.site_conn)
     channel = channel!(ctx.opts)

@@ -209,7 +209,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelAdmin do
             span 2
             rows 4
             label fn -> dgettext("mishka_gervaz", "Body") end
-            placeholder ~s({"to": "{{to}}", "text": "{{text}}"})
+            placeholder fn -> ~s({"to": "{{to}}", "text": "{{text}}"}) end
             description &ChannelCells.body_text/0
           end
         end
