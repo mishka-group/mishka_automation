@@ -133,24 +133,24 @@ defmodule MishkaAutomation.MixProject do
 
   defp deps do
     [
-      {:lua, "~> 1.0 and >= 1.0.2"},
+      {:lua, "~> 1.0"},
       {:ash_lua, "~> 0.2.3"},
-      {:opentelemetry_api, "~> 1.5 and >= 1.5.1"},
+      {:opentelemetry_api, "~> 1.5"},
       {:jido,
        github: "agentjido/jido", ref: "f85e158fb39e9148b38efe9d0baa947732d30cce", override: true},
       {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
       {:ash_ai, "~> 1.5.6"},
       {:ash_authentication_oauth2_server, "~> 0.5.0"},
-      {:ash, "~> 3.42 and >= 3.42.1"},
+      {:ash, "~> 3.42"},
       {:ash_postgres, "~> 2.16"},
-      {:ash_phoenix, "~> 2.3 and >= 2.3.27"},
+      {:ash_phoenix, "~> 2.3"},
       {:ash_state_machine, "~> 0.3.1"},
-      {:oban, "~> 2.24 and >= 2.24.3"},
+      {:oban, "~> 2.24"},
       {:ash_oban, "~> 0.10.3"},
       mishka_dep(:guarded_struct, "~> 0.1.12", override: true),
-      {:crontab, "~> 1.2 and >= 1.2.1"},
+      {:crontab, "~> 1.2"},
       {:req, "~> 0.7.5"},
-      {:telemetry, "~> 1.4 and >= 1.4.3"},
+      {:telemetry, "~> 1.4"},
       {:lazy_html, "~> 0.1.17", only: :test},
       {:toml, "~> 0.7.0"},
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
@@ -162,14 +162,14 @@ defmodule MishkaAutomation.MixProject do
       {:igniter, "~> 0.9", only: [:dev, :test], override: true},
       # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
       {:bcrypt_elixir, "~> 4.0", override: true},
-      {:credo, "~> 1.7 and >= 1.7.19", only: [:dev, :test], runtime: false},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.20.0", only: [:dev, :test], runtime: false},
-      {:mix_audit, "~> 2.1 and >= 2.1.5", only: [:dev, :test], runtime: false},
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:jump_credo_checks, "~> 0.7.1", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.6", only: [:dev, :test], runtime: false},
       {:credence, "~> 0.8.1", only: [:dev, :test], runtime: false},
-      {:dialyxir, "~> 1.4 and >= 1.4.9", only: [:dev, :test], runtime: false}
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
   end
 
