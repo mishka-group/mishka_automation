@@ -780,6 +780,43 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "##{changes}-panel [data-tone=info]")
   end
 
+  test "the lesson switch of Reject saves what it shows, after the other inputs changed", ctx do
+    run = run!(ctx, "Lesson", [ask("ask", "Approve the post")])
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+
+    reject = "[id^=reject-form] form"
+    switch = "[id^=reject-form] input[role=switch]"
+    assert has_element?(view, switch <> "[checked]")
+
+    for {target, values} <- [
+          {"note", %{"note" => "Not this one.", "keep_lesson" => "true"}},
+          {"reason_kind", %{"note" => "Not this one.", "reason_kind" => "not_now"}},
+          {"keep_lesson", %{"note" => "Not this one.", "keep_lesson" => "false"}}
+        ],
+        do:
+          view
+          |> form(reject)
+          |> render_change(%{"_target" => ["form", target], "form" => values})
+
+    refute has_element?(view, switch <> "[checked]")
+    assert has_element?(view, switch <> "[aria-checked=false]")
+
+    reject(view, %{
+      "note" => "Not this one.",
+      "reason_kind" => "not_now",
+      "keep_lesson" => "false"
+    })
+
+    [sent] =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(run_id == ^run.id and state == :answered)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert {sent.answer_kind, sent.answer["lesson"]} == {:rejected, false}
+  end
+
   test "Ask for changes sends the run back to the step picked, with the words", ctx do
     run =
       run!(ctx, "Rounds", [check("first"), ask("ask", "Approve the draft")], [
