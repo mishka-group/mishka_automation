@@ -3,6 +3,10 @@
 2026-12-18. F1, G1, G4, G5 of the owner's review of the MCP hub; the owner's word: "if we did
 manual work do with Ash".
 
+Status: accepted, on master since 2026-12-19. One stopgap waits upstream: `HubClient` names a
+token resource only for the sign-out until team-alembic/ash_authentication#1282 ships ("Found on
+the way").
+
 ## Why
 
 An MCP hub access key (`mhub_…`) was our own code: `Hub.Key.new/0` made a random string,

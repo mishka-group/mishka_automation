@@ -939,9 +939,11 @@ the state, no process holds it.
 _Avoid_: retry loop, health check (the check is what closes it)
 
 **Access key**:
-A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`): shown once when
-it is made or rotated, kept only as its digest and its first 12 letters.
-_Avoid_: API key (the admin API has none), password, token
+A hub client's secret in AshAuthentication's API key shape, `mhub_<base62>_<checksum>`: shown once
+when it is made or rotated, kept only as the SHA-256 in its own `MishkaAutomation.HubKey` row and
+the client's first 12 letters. A rotate may keep the old key working for the site's minutes
+(ADR 0034).
+_Avoid_: password, token (an agent's OAuth sign-in has tokens; a key is not one)
 
 **Agent in the builder**:
 An agent changing a workflow's draft in the builder a person has open (#204, ADR 0031): only while
