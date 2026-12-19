@@ -191,7 +191,10 @@ defmodule MishkaAutomationWeb.Hub.RuleCells do
   defp from_text(:extension, _source), do: gettext("Extension")
   defp from_text(:all_sites, _source), do: gettext("All sites")
   defp from_text(:site, _source), do: gettext("This site")
-  defp from_text(:taken_away, :master), do: gettext("All sites")
+
+  defp from_text(:taken_away, source) when source in [:master, :mcp, :key],
+    do: Agent.source_text(source)
+
   defp from_text(:taken_away, _source), do: gettext("This site")
   defp from_text(:own, source), do: Agent.source_text(source)
 end

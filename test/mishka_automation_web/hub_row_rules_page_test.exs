@@ -129,7 +129,12 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
 
     view |> form(@filter) |> render_change(%{"from" => "taken_away"})
     render_async(view)
-    assert has_element?(view, row(id) <> " [data-testid=hub-rule-source][data-source=taken_away]")
+
+    assert has_element?(
+             view,
+             row(id) <> " [data-testid=hub-rule-source][data-source=taken_away]",
+             "This MCP"
+           )
 
     view |> element(act(id, "hub_row_rule_restore")) |> render_click()
     assert render(view) =~ "The rule is back"
@@ -249,6 +254,15 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     render_submit(view, "question_confirm", %{"reason" => "The key may read again"})
     assert_receive {:hub_rules, _site, :key}
     assert rules_of(ctx.key, ctx.site.id) == []
+
+    view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+    render_async(view)
+
+    assert has_element?(
+             view,
+             row(id) <> " [data-testid=hub-rule-source][data-source=taken_away]",
+             "This key"
+           )
 
     assert [%{kind: :rule_removed, reason: "The key may read again"}, %{kind: :rule_added}] =
              ToolChange
