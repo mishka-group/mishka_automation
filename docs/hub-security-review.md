@@ -1,8 +1,8 @@
 # MCP hub: security review of the whole CMS surface
 
 The review #205 asks for, of the hub once every CMS section is reachable (#197). It covers
-the tools that Automation, the core and the builder give the hub in the suite: 1,283 Ash actions,
-733 run by a hub tool and 550 skipped with a reason
+the tools that Automation, the core and the builder give the hub in the suite: 1,298 Ash actions,
+746 run by a hub tool and 552 skipped with a reason (counted 2026-12-19)
 (`test/mishka_automation/hub/coverage_test.exs` prints the table). Reviewed 2026-12-18 on
 `fix/hub-key-window`.
 
@@ -51,6 +51,22 @@ nobody has written its fence below.
 4. **Open, by design (TODO.md, #186):** an outside server's `readOnlyHint` is taken at its word.
    An outside tool's description reaches `find_tools` only after a lead that names the server as
    its writer (`Hub.Servers`, `summary/2`).
+
+## The wider surface, read on 2026-12-19
+
+The doors around the tools, read in the code on local `master` (`3d1f300e`). No new finding;
+each row names the code and the test that holds it.
+
+| Checked | Finding | Held by |
+|---|---|---|
+| Keys | A key is kept only as its SHA-256 digest (`Hub.Key`) and looked up by it; a bearer of more than the longest key's bytes is refused before any read. A key works only while it is live (not revoked, not ended), its person is still of its site (or a master), its maker still holds the permission to make it and every permission the person has, and the person may still use its MCP (`Hub.Auth.caller_of/2`). Failed sign-ins are counted per site and address, then slowed. | `auth_test.exs`, `site_user_keys_test.exs`, `mcp_access_test.exs` |
+| Roles and rules (#193) | One verdict (`Hub.Rules.verdict/4`) for the catalogue, `tools/list`, `find_tools`, `describe_tool`, the call and Lua; a rule only caps and the strictest wins (ADR 0023); a key's and an MCP's rules are `HubRule` rows read with the caller. | `rules_test.exs`, `agent_rules_test.exs`, `kept_rules_test.exs`, `hub_rule_case_test.exs` |
+| Open MCPs | An open MCP runs as nobody (ADR 0024): only the tools its form ticked, arguments cut to what it opened (`Hub.Open.arguments/2`). Calls are counted per address (IPv6 by its /64), per MCP, per site and per node (`Hub.OpenLimits`), each ceiling capped for a master. The host reads the client's address behind its proxies (`plug RemoteIp`), so one address is one caller. The open log keeps only short scalar, non-secret arguments. | `open_mcp_test.exs`; open: counts in one node's memory (TODO.md, #188) |
+| OAuth sign-in | A redirect address is checked against the client's registered ones (Ash AI's `Authorize`); a body is at most 16 KiB with bounded parameters; registration is 5 an hour per address and off unless the site opened it; refresh tokens rotate and are kept as digests. | `test/mishka_automation_web/hub_oauth_test.exs` |
+| Outside servers | Only https (http only for a developer's `private_hosts`), no sign-in or fragment in the address, never an address inside the network (checked as each connection is made, every address a name resolves to), redirects never followed, answers capped at 4 MiB, each listed tool checked as a `Definition`. An outside answer reaches a model as data, under a lead that names its server. | `servers_test.exs`; open: `readOnlyHint` taken at its word (finding 4) |
+| Body parser | The hub's own parser reads at most 1 MiB to `/mcp/<group>` and answers a body that is not JSON with `-32700`, with no `rescue`. | `test/mishka_automation_web/hub_body_parser_test.exs`, `message_test.exs`; open: the host does not list it yet (TODO.md, MCP hub) |
+| Code mode (Lua) | A script runs in Automation's sandbox (own process, the site's time and memory, an instruction budget, no `os`, `io`, `load` or `require`), and each `hub.call` passes the door as the script's caller, so Never, Ask first, the `site` option and the call log hold for every inner call. The script counts as one call. | `lua_test.exs`, `lua_surface_test.exs`, `lua_sections_test.exs` |
+| The call log | Arguments are kept only as up to 16 short scalar values whose names are not a secret's (`Redactor.secret?/1`); a sensitive field is dropped from every answer; an asked call's arguments wait sealed. | `call_test.exs`, `security_review_test.exs` |
 
 ## Not covered here
 
