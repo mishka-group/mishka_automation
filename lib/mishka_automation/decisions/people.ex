@@ -27,19 +27,19 @@ defmodule MishkaAutomation.Decisions.People do
 
   @doc """
   The people of the card `wait`'s site who may answer it, but `except` (an id), by email, each
-  with their id, address, name and site. One query, however many people the site has.
+  with their id, address, name and site. One query, however many people the site has: the card
+  finds who it waits for person first, and only they are asked whether they are a candidate.
   """
   @spec may_answer(map(), String.t() | nil) :: [map()]
   def may_answer(%{id: wait_id, site_id: site_id}, except \\ nil) do
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(
-      site_id == ^site_id and (^area_holder() or ^reached(wait_id)) and
-        ^Audience.answering(wait_id, site_id)
-    )
+    |> Ash.Query.filter(site_id == ^site_id and ^Audience.answering(wait_id, site_id))
     |> but(except)
     |> Ash.Query.select([:id, :email, :name, :site_id])
+    |> Ash.Query.calculate(:candidate, :boolean, expr(^area_holder() or ^reached(wait_id)))
     |> Ash.Query.sort(email: :asc, id: :asc)
     |> Ash.read!(authorize?: false, tenant: nil)
+    |> Enum.filter(& &1.calculations[:candidate])
   end
 
   defp but(query, nil), do: query

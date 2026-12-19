@@ -96,6 +96,22 @@ defmodule MishkaAutomation.Wait do
         name: "mishka_automation_waits_decision_index",
         where: "kind = 'decision'"
 
+      # who a card names and whose sandbox try it is, found from the person's side
+      # (`MishkaAutomation.Decisions.Audience.waited_by/2`)
+      index [:asked],
+        name: "mishka_automation_waits_asked_index",
+        using: "gin",
+        all_tenants?: true
+
+      index ["(decision ->> 'sandbox_for')"],
+        name: "mishka_automation_waits_sandbox_for_index",
+        where: "(decision ->> 'sandbox_for') IS NOT NULL",
+        all_tenants?: true
+
+      # the newest answers first, so Answered lately stops at the few it shows
+      index [:site_id, :state, :answered_at, :id],
+        name: "mishka_automation_waits_answered_at_index"
+
       # Track D
       index [:remind_at],
         name: "mishka_automation_waits_open_remind_at_index",

@@ -27,9 +27,13 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   @impl true
   def validate(changeset, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
     args = Audience.args(actor)
+    reads_all = MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?(actor)
 
     changeset.data
-    |> Ash.load([waits_for: args, hub_lock: args], tenant: changeset.tenant, authorize?: false)
+    |> Ash.load([waits_for: Map.put(args, :reads_all, reads_all), hub_lock: args],
+      tenant: changeset.tenant,
+      authorize?: false
+    )
     |> refusal(actor)
   end
 

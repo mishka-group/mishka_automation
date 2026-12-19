@@ -346,6 +346,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       argument :person_site_id, :uuid
 
       argument :only_named, :boolean, allow_nil?: false, default: false
+
+      argument :reads_all, :boolean
     end
 
     calculate :hub_lock, :atom, MishkaAutomation.Resources.Calculations.HubLock do

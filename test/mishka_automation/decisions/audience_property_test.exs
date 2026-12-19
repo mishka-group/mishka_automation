@@ -7,6 +7,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
   use MishkaAutomation.Test.Case, async: false
   use ExUnitProperties
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.Decisions.{Audience, People}
@@ -229,6 +230,55 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
                   do: person.id
 
             assert found == expected, "world #{seed}: people of #{inspect(card.asked)}"
+          end
+
+          AudienceGen.clean!(world)
+        end)
+      end
+    end
+
+    property "person first and card first find the same people, the reference's", ctx do
+      check all(seed <- AudienceGen.seeds(), max_runs: @runs) do
+        AudienceGen.in_world(fn ->
+          world = AudienceGen.seed!(seed, ctx.sites)
+          people = Enum.map(world.people, & &1.id)
+
+          read = fn filter ->
+            User
+            |> Ash.Query.filter(id in ^people and ^filter)
+            |> Ash.read!(authorize?: false, tenant: nil)
+            |> MapSet.new(& &1.id)
+          end
+
+          waited = fn cards ->
+            for person <- world.people,
+                Enum.any?(cards, &AudienceReference.waits?(&1, person, world)),
+                into: MapSet.new(),
+                do: person.id
+          end
+
+          scopes =
+            [{:all, world.cards}] ++
+              for site <- ctx.sites,
+                  do: {{:site, site.id}, Enum.filter(world.cards, &(&1.site_id == site.id))}
+
+          for {sites, cards} <- scopes, cards != [] do
+            ids = Enum.map(cards, & &1.id)
+            card_first = Audience.waits_for(Audience.parent_person(), false, sites)
+            person_first = read.(Audience.waited_by(Ash.Expr.expr(id in ^ids), sites))
+
+            assert person_first == read.(Ash.Expr.expr(exists(Wait, id in ^ids and ^card_first))),
+                   "world #{seed}: #{inspect(sites)} person first against card first"
+
+            assert person_first == waited.(cards), "world #{seed}: #{inspect(sites)} people"
+
+            for card <- cards do
+              card_id = card.id
+
+              assert read.(Audience.waited_by(Ash.Expr.expr(id == ^card_id), sites)) ==
+                       waited.([card]),
+                     "world #{seed}: people of #{inspect(card.asked)} #{card.purpose}"
+            end
           end
 
           AudienceGen.clean!(world)

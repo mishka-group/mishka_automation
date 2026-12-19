@@ -27,12 +27,18 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
   @impl true
   def prepare(query, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
     %{person_id: person_id, person_site_id: site_id} = Audience.args(actor)
-    only = Ash.Query.get_argument(query, :only_mine) == true and reads_all?(actor)
+    reads_all = reads_all?(actor)
+    only = Ash.Query.get_argument(query, :only_mine) == true and reads_all
 
     query
     |> own_site(actor)
     |> Ash.Query.filter(
-      waits_for(person_id: ^person_id, person_site_id: ^site_id, only_named: ^only)
+      waits_for(
+        person_id: ^person_id,
+        person_site_id: ^site_id,
+        only_named: ^only,
+        reads_all: ^reads_all
+      )
     )
   end
 

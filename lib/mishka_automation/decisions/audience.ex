@@ -40,6 +40,15 @@ defmodule MishkaAutomation.Decisions.Audience do
   of accounts stands on, one level above the card). The calculations `waits_for` and `hub_lock` of
   the Wait take the first; a read of people builds its filter with the second.
 
+  ## Card first, person first
+
+  `waits_for/3` asks the rule of a card for one person: the deck, an answer, a card's people.
+  `waited_by/2` asks it the other way, of a user row for a set of cards ("one of these cards
+  waits for this person"), from the same blocks: each branch starts from what the person holds
+  (their name, their sandbox tries, their permissions, their memberships and ceilings) and is
+  joined to the cards by an equality, so the database matches every person and every card in one
+  pass instead of trying each pair. The property worlds hold both forms to the same reference.
+
   ## Roles on many sites
 
   Which roles hold `answer` is a setting of each site (`MishkaAutomation.Settings.Roles`), read
@@ -52,13 +61,15 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   require Ash.Query
 
+  alias MishkaAutomation.{ProjectMember, Wait}
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaCmsCore.Accounts.UserPermission
+  alias MishkaCmsCore.Accounts.{Permission, UserPermission}
 
   @reads_all "admin:dashboard:automation:*"
 
   @typedoc "A person as the blocks read them, see the moduledoc."
   @type person :: %{
+          optional(:reads_all) => boolean(),
           at: Ash.Expr.t(),
           in: Ash.Expr.t(),
           deep: Ash.Expr.t(),
@@ -87,6 +98,18 @@ defmodule MishkaAutomation.Decisions.Audience do
       same_site: same_site(site_id)
     }
   end
+
+  @doc """
+  As `person/2`, with whether the person reads every card of their site (`reads_all/1`) already
+  known, as a reader's own loaded permissions say it (`MishkaCmsCore.Accounts.Checks.AccessPermissions`,
+  the check the database's `covers/2` follows): the rule then leaves out the part it decides, so
+  a read of the deck or an answer's check carries the smaller rule. nil asks the database.
+  """
+  @spec person(String.t(), String.t() | nil, boolean() | nil) :: person()
+  def person(id, site_id, nil), do: person(id, site_id)
+
+  def person(id, site_id, reads_all) when is_boolean(reads_all),
+    do: id |> person(site_id) |> Map.put(:reads_all, reads_all or is_nil(site_id))
 
   defp same_site(nil), do: expr(true)
   defp same_site(site_id), do: expr(site_id == ^site_id)
@@ -158,10 +181,17 @@ defmodule MishkaAutomation.Decisions.Audience do
   @spec holds(person(), String.t()) :: Ash.Expr.t()
   def holds(person, name),
     do:
-      expr(exists(UserPermission, user_id == ^person.in and ^covers(expr(permission.name), name)))
+      expr(
+        exists(
+          UserPermission,
+          user_id == ^person.in and
+            exists(Permission, id == parent(permission_id) and ^covers(expr(name), name))
+        )
+      )
 
   @doc "Whether `person` reads every card of their site: a master, or a holder of all of Automation."
   @spec reads_all(person()) :: Ash.Expr.t()
+  def reads_all(%{reads_all: known}) when is_boolean(known), do: expr(^known)
   def reads_all(person), do: expr(^person.master or ^holds(person, @reads_all))
 
   @doc "The person a sandbox try opened the card for, as text; nil for any other card."
@@ -175,14 +205,17 @@ defmodule MishkaAutomation.Decisions.Audience do
       exists(
         workflow.project.members,
         user_id == ^person.in and not is_nil(raise_to) and
-          raise_to >= fragment("coalesce((? ->> 'to')::int, 4)", parent(decision))
+          raise_to >= ^level_to(expr(parent(decision)))
       )
     )
   end
 
+  # The level a level card asks for, 4 when unset.
+  defp level_to(decision), do: expr(fragment("coalesce((? ->> 'to')::int, 4)", ^decision))
+
   @doc "Whether the card names `person` (`user:<id>`)."
   @spec named_user(person()) :: Ash.Expr.t()
-  def named_user(person), do: expr(fragment("('user:' || ?::text) = ANY(?)", ^person.at, asked))
+  def named_user(person), do: expr(fragment("? @> ARRAY['user:' || ?::text]", asked, ^person.at))
 
   @doc """
   Whether the card names a permission `person` holds (`permission:<name>`), on the dashboard: a
@@ -191,19 +224,30 @@ defmodule MishkaAutomation.Decisions.Audience do
   @spec named_permission(person()) :: Ash.Expr.t()
   def named_permission(person) do
     expr(
-      fragment("EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'permission:%')", asked) and
+      ^asks_permission(expr(asked)) and
         exists(
           UserPermission,
-          user_id == ^person.in and
-            fragment(
-              "EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'permission:%' AND substr(n, 12) NOT LIKE 'admin:api:%' AND (? = substr(n, 12) OR ? = '*' OR (strpos(?, '*') > 0 AND substr(n, 12) ~ ('^' || regexp_replace(regexp_replace(regexp_replace(?, '([.^$|()\\[\\]{}*+\\?\\\\])', '\\\\\\1', 'g'), '(^|:)\\\\\\*(\\?=:)', '\\1[^:]*', 'g'), '(^|:)\\\\\\*$', '\\1.*') || '$'))))",
-              parent(asked),
-              permission.name,
-              permission.name,
-              permission.name,
-              permission.name
-            )
+          user_id == ^person.in and ^asked_covered(expr(parent(asked)), expr(permission.name))
         )
+    )
+  end
+
+  # The card asks for some permission.
+  defp asks_permission(asked),
+    do:
+      expr(fragment("EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'permission:%')", ^asked))
+
+  # A permission the card's `asked` names is covered by the held name `held`, on the dashboard.
+  defp asked_covered(asked, held) do
+    expr(
+      fragment(
+        "EXISTS (SELECT 1 FROM unnest(?) AS n WHERE n LIKE 'permission:%' AND substr(n, 12) NOT LIKE 'admin:api:%' AND (? = substr(n, 12) OR ? = '*' OR (strpos(?, '*') > 0 AND substr(n, 12) ~ ('^' || regexp_replace(regexp_replace(regexp_replace(?, '([.^$|()\\[\\]{}*+\\?\\\\])', '\\\\\\1', 'g'), '(^|:)\\\\\\*(\\?=:)', '\\1[^:]*', 'g'), '(^|:)\\\\\\*$', '\\1.*') || '$'))))",
+        ^asked,
+        ^held,
+        ^held,
+        ^held,
+        ^held
+      )
     )
   end
 
@@ -222,13 +266,20 @@ defmodule MishkaAutomation.Decisions.Audience do
   defp role_clause(person, level, sites) do
     expr(
       ^asks_role(level) and
-        exists(
-          run.workflow.project.members,
-          user_id == ^person.in and may_answer == true and
-            ^ProjectRole.answering_expr(level, sites)
-        )
+        exists(run.workflow.project.members, user_id == ^person.in and ^reaches(level, sites))
     )
   end
+
+  @doc """
+  A filter of `MishkaAutomation.ProjectMember`: what a role named at `level` (`role:<level>`)
+  reaches in the member's project: "May answer" is on and the member's role answers at least
+  `level` on `sites` (`MishkaAutomation.Resources.Checks.ProjectRole.answering_expr/2`). A card's
+  `role:` names (`named_role/2`) and a Notify step's (`MishkaAutomation.Decisions.Notices.audience/3`)
+  reach the same members.
+  """
+  @spec reaches(atom(), sites()) :: Ash.Expr.t()
+  def reaches(level, sites),
+    do: expr(may_answer == true and ^ProjectRole.answering_expr(level, sites))
 
   defp asks_role(:publisher),
     do:
@@ -264,6 +315,15 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   defp choose(person, true, sites), do: expr(purpose != :level and ^named(person, sites))
 
+  defp choose(%{reads_all: true}, false, _sites), do: expr(true)
+
+  defp choose(%{reads_all: false} = person, false, sites),
+    do:
+      expr(
+        (purpose == :level and ^raises(person)) or
+          (purpose != :level and ^named(person, sites))
+      )
+
   defp choose(person, false, sites),
     do:
       expr(
@@ -271,6 +331,124 @@ defmodule MishkaAutomation.Decisions.Audience do
           (purpose == :level and ^raises(person)) or
           (purpose != :level and ^named(person, sites))
       )
+
+  @doc """
+  A filter of `MishkaCmsCore.Accounts.User`, person first: one of the cards `cards` (a filter of
+  the Wait, such as the open decision cards of a site, or one card's id) waits for the user row,
+  by the rule `waits_for/3` asks card first (see "Card first, person first"). `sites` is whose
+  role tables answer, as for `named_role/2`; with `{:site, site_id}` the cards are that site's
+  only (`cards` holds them to it).
+  """
+  @spec waited_by(Ash.Expr.t(), sites()) :: Ash.Expr.t()
+  def waited_by(cards, sites) do
+    plain = expr(^cards and is_nil(^sandbox()))
+
+    expr(
+      (is_nil(site_id) and ^master_waited(cards, plain)) or
+        (not is_nil(site_id) and ^site_waited(cards, plain, sites))
+    )
+  end
+
+  # A master: every plain card, and their own sandbox tries.
+  defp master_waited(cards, plain),
+    do:
+      expr(
+        exists(Wait, ^plain) or
+          exists(Wait, ^cards and ^sandbox() == fragment("?::text", parent(id)))
+      )
+
+  # A person of a site: their own sandbox tries there, and the plain cards of their site a full
+  # admin reads, their roles reach, their level ceilings raise, their permissions cover or that
+  # name them, each part from what they hold.
+  defp site_waited(cards, plain, sites) do
+    own_site = expr(^plain and site_id == parent(site_id))
+
+    expr(
+      exists(
+        Wait,
+        ^cards and site_id == parent(site_id) and ^sandbox() == fragment("?::text", parent(id))
+      ) or
+        (^holds(row_person(), @reads_all) and exists(Wait, ^own_site)) or
+        ^held_first(plain, own_site, sites)
+    )
+  end
+
+  defp held_first(plain, own_site, sites),
+    do:
+      expr(
+        ^role_first(plain, sites) or ^level_first(plain) or ^permission_first(plain, sites) or
+          exists(Wait, ^own_site and purpose != :level and ^named_user(parent_person()))
+      )
+
+  # A permission the user holds covers one a plain card of their site asks for. On one site the
+  # permissions that cover a card are found once, by name, and then the people holding one.
+  defp permission_first(plain, {:site, site_id}) do
+    expr(
+      site_id == ^site_id and
+        exists(
+          UserPermission,
+          user_id == parent(id) and
+            exists(
+              Permission,
+              id == parent(permission_id) and
+                exists(
+                  Wait,
+                  ^plain and purpose != :level and ^asks_permission(expr(asked)) and
+                    ^asked_covered(expr(asked), expr(parent(name)))
+                )
+            )
+        )
+    )
+  end
+
+  defp permission_first(plain, :all) do
+    expr(
+      exists(
+        UserPermission,
+        user_id == parent(id) and
+          exists(
+            Wait,
+            ^plain and site_id == parent(user.site_id) and purpose != :level and
+              ^asks_permission(expr(asked)) and
+              ^asked_covered(expr(asked), expr(parent(permission.name)))
+          )
+      )
+    )
+  end
+
+  # A membership of the user whose ceiling reaches the level a level card of its project asks.
+  defp level_first(plain) do
+    expr(
+      exists(
+        ProjectMember,
+        user_id == parent(id) and not is_nil(raise_to) and
+          exists(
+            Wait,
+            ^plain and purpose == :level and
+              workflow.project_id == parent(project_id) and
+              parent(raise_to) >= ^level_to(expr(decision))
+          )
+      )
+    )
+  end
+
+  # A membership of the user, "May answer" on, whose role answers a role a plain card of its
+  # project asks for.
+  defp role_first(plain, sites) do
+    ProjectRole.roles()
+    |> Enum.map(fn level ->
+      expr(
+        ^reaches(level, sites) and
+          exists(
+            Wait,
+            ^plain and purpose != :level and run.workflow.project_id == parent(project_id) and
+              ^asks_role(level)
+          )
+      )
+    end)
+    |> Enum.reduce(&expr(^&2 or ^&1))
+    |> then(&expr(exists(ProjectMember, user_id == parent(id) and ^&1)))
+  end
 
   @doc """
   Whether `person` may answer the card: it waits for them and nothing locks it (`hub_lock/1`).
@@ -281,17 +459,15 @@ defmodule MishkaAutomation.Decisions.Audience do
 
   @doc """
   A filter of `MishkaCmsCore.Accounts.User`: the user row may answer the card `wait_id` of
-  `site_id` (`answers/2` with `parent_person/0`), so a read of accounts finds who may answer a
-  card in one query.
+  `site_id`: the card waits for them (`waited_by/2`) and nothing locks it (`hub_lock/1` with
+  `parent_person/0`), so a read of accounts finds who may answer a card in one query.
   """
   @spec answering(String.t(), String.t()) :: Ash.Expr.t()
   def answering(wait_id, site_id),
     do:
       expr(
-        exists(
-          MishkaAutomation.Wait,
-          id == ^wait_id and ^answers(parent_person(), {:site, site_id})
-        )
+        ^waited_by(expr(id == ^wait_id and site_id == ^site_id), {:site, site_id}) and
+          exists(Wait, id == ^wait_id and ^hub_lock(parent_person()) == :none)
       )
 
   @doc """
