@@ -1,0 +1,503 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.KnowledgeNote do
+  @moduledoc """
+  One note of a `MishkaAutomation.KnowledgeMemory`: what it is (`kind`), who it is for inside the
+  memory (`scope`, `MishkaAutomation.Knowledge.NoteScope`), where it came from (`source`), and its
+  text, kept as `MishkaAutomation.KnowledgeNoteVersion`s: an add writes the first, an edit the
+  next, in the same transaction (`MishkaAutomation.Resources.Changes.KnowledgeNoteSave`).
+
+  ## Its life
+
+  `state` is a state machine (`AshStateMachine`):
+
+    * `:fresh`: found by search;
+    * `:needs_approval`: kept but waiting for a person, with the sentence why in `held_reason`
+      (`MishkaAutomation.Knowledge.BeforeSave`); `:approve` makes it fresh;
+    * `:old`: its end date passed (`ends_at`, the `:mark_old` trigger); an edit makes it fresh;
+    * `:archived`: deleted softly (`AshArchival`, `:archive`): every read but the engine's leaves
+      it out, and the `:purge` trigger deletes it with its versions 90 days later.
+
+  ## Who reads and writes
+
+  The site (tenant), then `MishkaAutomation.Resources.Checks.KnowledgeReach`: the memory's
+  readers and the note's scope. Adding, editing and archiving need
+  `admin:dashboard:automation:knowledge:write` and a place in the memory's writers (its project
+  roles, for a project's memory); approving a held note needs `…:knowledge:share`. Every write a
+  person makes has its `master_` twin (`MishkaAutomation.Scope`); `site_id` is never input to a
+  site action.
+
+  Changes are broadcast on `automation:knowledge_note:<site_id>:changed`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [AshArchival.Resource, AshStateMachine, AshOban, GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias MishkaAutomation.Knowledge.NoteScope
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
+
+  @readers [
+    "admin:dashboard:automation:knowledge",
+    "admin:api:automation:knowledge",
+    "admin:dashboard:automation:knowledge:write",
+    "admin:api:automation:knowledge:write",
+    "admin:dashboard:automation:knowledge:memory",
+    "admin:api:automation:knowledge:memory",
+    "admin:dashboard:automation:knowledge:share",
+    "admin:api:automation:knowledge:share"
+  ]
+  @writers [
+    "admin:dashboard:automation:knowledge:write",
+    "admin:api:automation:knowledge:write"
+  ]
+  @sharers [
+    "admin:dashboard:automation:knowledge:share",
+    "admin:api:automation:knowledge:share"
+  ]
+
+  @fields [
+    :memory_id,
+    :title,
+    :kind,
+    :scope,
+    :project_id,
+    :workflow_id,
+    :run_id,
+    :step_id,
+    :source,
+    :summary,
+    :tags,
+    :language,
+    :ends_at,
+    :replaces_id
+  ]
+  @editable [:title, :source, :summary, :tags, :language, :ends_at]
+  @engine [:engine_read, :mark_old, :purge]
+
+  postgres do
+    table "mishka_automation_knowledge_notes"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :memory, on_delete: :delete
+      reference :project, on_delete: :delete
+      reference :workflow, on_delete: :delete
+      reference :run, on_delete: :nilify
+      reference :owner, on_delete: :delete
+      reference :added_by, on_delete: :nilify
+      reference :replaces, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:memory_id, :updated_at]
+      index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
+      index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+      index [:ends_at], where: "ends_at IS NOT NULL AND state = 'fresh'", all_tenants?: true
+      index [:archived_at], where: "archived_at IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  archive do
+    exclude_read_actions([:engine_read])
+    exclude_destroy_actions([:purge])
+  end
+
+  state_machine do
+    state_attribute :state
+    initial_states [:fresh, :needs_approval]
+    default_initial_state :fresh
+    extra_states [:archived]
+
+    transitions do
+      transition :edit, from: [:fresh, :old, :needs_approval], to: [:fresh, :needs_approval]
+
+      transition :master_edit,
+        from: [:fresh, :old, :needs_approval],
+        to: [:fresh, :needs_approval]
+
+      transition :approve, from: :needs_approval, to: :fresh
+      transition :master_approve, from: :needs_approval, to: :fresh
+      transition :mark_old, from: :fresh, to: :old
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :mark_old do
+        action :mark_old
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                state == :fresh and is_nil(archived_at) and not is_nil(ends_at) and
+                  ends_at <= now()
+              )
+
+        queue(:automation)
+        worker_priority(3)
+        scheduler_cron("17 * * * *")
+        max_attempts(3)
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.Knowledge.Workers.MarkOld)
+        scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.MarkOld)
+      end
+
+      trigger :purge do
+        action :purge
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(not is_nil(archived_at) and archived_at < ago(90, :day))
+        queue(:automation)
+        worker_priority(5)
+        scheduler_cron("23 3 * * *")
+        max_attempts(3)
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.Knowledge.Workers.Purge)
+        scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.Purge)
+      end
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :title, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, not_empty, max_len=200])"
+
+    field :source, :string, derives: "sanitize(trim) validate(optional=[string, max_len=300])"
+    field :summary, :string, derives: "sanitize(trim) validate(optional=[string, max_len=1000])"
+
+    field :language, :string,
+      derives: "sanitize(trim, downcase) validate(optional=[string, max_len=16])"
+  end
+
+  actions do
+    defaults [:read]
+
+    read :list do
+      description "The notes of the person's own site they may read, the last changed first, a page at a time; of one memory when it is named."
+      argument :memory_id, :uuid
+      filter expr(is_nil(^arg(:memory_id)) or memory_id == ^arg(:memory_id))
+      prepare build(sort: [updated_at: :desc, id: :desc])
+      validate {TenantContext, require_master: false}
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+    end
+
+    read :engine_read do
+      description "The triggers' read: every site's notes, archived ones too, when no tenant is given (their schedulers), one site's when it is (their workers)."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    create :add do
+      description "Keeps a note in a memory of the person's own site, with its first version; a personal note with no memory goes to their notebook."
+      primary? true
+      accept @fields
+      allow_nil_input [:memory_id]
+      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      argument :what_changed, :string, constraints: [max_length: 300]
+      validate {TenantContext, require_master: false}
+      validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change KnowledgeNoteSave
+    end
+
+    create :master_add do
+      description "Keeps a note in a memory of the site a master names, with its first version."
+      accept [:site_id | @fields]
+      allow_nil_input [:memory_id]
+      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      argument :what_changed, :string, constraints: [max_length: 300]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change KnowledgeNoteSave
+    end
+
+    update :edit do
+      description "Keeps a new version of a note of the person's own site; the older ones stay readable, each one old."
+      primary? true
+      require_atomic? false
+      accept @editable
+      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      argument :what_changed, :string, constraints: [max_length: 300]
+      validate {TenantContext, require_master: false}
+      change KnowledgeNoteSave
+    end
+
+    update :master_edit do
+      description "Keeps a new version of a note of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept @editable
+      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      argument :what_changed, :string, constraints: [max_length: 300]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change KnowledgeNoteSave
+    end
+
+    update :approve do
+      description "Lets a note that waits for a person be found, on the person's own site."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change transition_state(:fresh)
+      change set_attribute(:held_reason, nil)
+    end
+
+    update :master_approve do
+      description "Lets a note of any site that waits for a person be found: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change transition_state(:fresh)
+      change set_attribute(:held_reason, nil)
+    end
+
+    update :mark_old do
+      description "Marks a note old once its end date passed: the trigger's own."
+      require_atomic? false
+      accept []
+      change transition_state(:old)
+    end
+
+    destroy :archive do
+      description "Archives a note of the person's own site: it leaves every list and search at once, and is deleted with its versions after 90 days."
+      primary? true
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      change set_attribute(:state, :archived)
+    end
+
+    destroy :master_archive do
+      description "Archives a note of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:state, :archived)
+    end
+
+    destroy :purge do
+      description "Deletes an archived note with its versions, 90 days after it was archived: the trigger's own."
+      require_atomic? false
+    end
+  end
+
+  policies do
+    bypass [action(@engine), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(@engine) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action([:add, :master_add, :edit, :master_edit, :archive, :master_archive]) do
+      authorize_if {AccessPermissions, permissions: @writers}
+    end
+
+    policy action([:approve, :master_approve]) do
+      authorize_if {AccessPermissions, permissions: @sharers}
+    end
+
+    policy always() do
+      authorize_if Master
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if {KnowledgeReach, of: :note}
+    end
+
+    policy action_type([:create, :update, :destroy]) do
+      authorize_if {KnowledgeReach, of: :note, write: true}
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:knowledge_note"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :title, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 200
+    end
+
+    attribute :kind, :atom do
+      allow_nil? false
+      public? true
+      default :article
+      constraints one_of: [:article, :chat, :file, :lesson, :web_page]
+    end
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :fresh
+      constraints one_of: [:fresh, :old, :needs_approval, :archived]
+    end
+
+    attribute :scope, :atom do
+      allow_nil? false
+      public? true
+      default :site
+      constraints one_of: NoteScope.scopes()
+      description "Who it is for inside its memory (`MishkaAutomation.Knowledge.NoteScope`)."
+    end
+
+    attribute :step_id, :string do
+      public? true
+      constraints max_length: 120
+      description "The step of the run a note of `:step` is for."
+    end
+
+    attribute :source, :string do
+      public? true
+      constraints max_length: 300
+      description "Where it came from, in a line: a link, a file's name, a chat."
+    end
+
+    attribute :summary, :string do
+      public? true
+      constraints max_length: 1000
+    end
+
+    attribute :tags, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 30, items: [max_length: 60]
+    end
+
+    attribute :language, :string do
+      public? true
+      constraints max_length: 16
+    end
+
+    attribute :ends_at, :utc_datetime_usec do
+      public? true
+      description "When it goes old by itself."
+    end
+
+    attribute :added_through, :atom do
+      allow_nil? false
+      public? true
+      default :person
+      constraints one_of: [:person, :agent]
+      description "A person kept it, or an agent over the MCP hub as its person."
+    end
+
+    attribute :held_reason, :string do
+      public? true
+      constraints max_length: 300
+      description "Why it waits for a person."
+    end
+
+    attribute :version_number, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      description "The number of its current version."
+    end
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      attribute_public? false
+      public? true
+    end
+
+    belongs_to :memory, MishkaAutomation.KnowledgeMemory, allow_nil?: false, public?: true
+    belongs_to :project, MishkaAutomation.Project, public?: true
+    belongs_to :workflow, MishkaAutomation.Workflow, public?: true
+    belongs_to :run, MishkaAutomation.Run, public?: true
+
+    belongs_to :owner, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      description "The person a personal note is for."
+    end
+
+    belongs_to :added_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    belongs_to :replaces, __MODULE__, public?: true
+
+    has_many :versions, MishkaAutomation.KnowledgeNoteVersion,
+      destination_attribute: :note_id,
+      sort: [number: :desc],
+      public?: true
+
+    has_one :current_version, MishkaAutomation.KnowledgeNoteVersion do
+      destination_attribute :note_id
+      sort number: :desc
+      public? true
+    end
+  end
+end

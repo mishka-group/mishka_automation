@@ -1050,18 +1050,47 @@ _Avoid_: global totals, all-sites stats
 
 ## Knowledge
 
-Planned words (#228, `docs/knowledge.md`, ADR 0037); each is checked against the code's names when
-its stage lands.
+Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code's names when its
+stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
+(stage 1, #230).
 
 **Memory (of Knowledge)**:
 A shelf of notes with its own readers and writers: shared with the site, of one project, or one
-person's (`KnowledgeMemory`). Always "a memory" or "memories"; the run mode is a memory run.
+person's (`KnowledgeMemory`, `kind`: `shared`, `project`, `personal`). Always "a memory" or
+"memories"; the run mode is a memory run.
 _Avoid_: knowledge base, collection, namespace, store
+
+**Site memory**:
+The shared memory every site has, made once when Automation is set up there
+(`KnowledgeMemory`, `origin: :site`). A project's memory is made with the project
+(`origin: :project`); an admin makes more (`origin: :made`).
+_Avoid_: default memory, global memory
+
+**Notebook**:
+A person's own memory, made the first time they keep a note of their own (`origin: :person`);
+read by them alone, a master included.
+_Avoid_: private memory, my memory
 
 **Note**:
 One kept thing a person, a capturing source or an agent saved, with a summary, tags, a scope and
-versions; an edit adds a version and marks the older one old.
+versions (`KnowledgeNote`); an edit adds a version and marks the older one old.
 _Avoid_: document, entry, record, memory (for one note)
+
+**Note version**:
+One version of a note's text, numbered from 1 (`KnowledgeNoteVersion`); `old` once a newer one is
+kept, and still readable.
+_Avoid_: revision, history row, snapshot
+
+**Scope (of a note)**:
+Who a note is for inside its memory: the site, a project, a workflow, a run, a step or one person
+(`KnowledgeNote.scope`, `MishkaAutomation.Knowledge.NoteScope`). Not a hub key's scope.
+_Avoid_: visibility, audience, reach (that is a piece's tags)
+
+**Held note**:
+A note kept but waiting for a person (`needs_approval`), with the sentence why: an agent wrote it
+where the memory says so, or a plugin on `"knowledge:note:before_save"` held it. A person who
+shares approves it.
+_Avoid_: pending note, draft, quarantined note
 
 **Source (of Knowledge)**:
 What brings text in. A capturing source makes notes and the note is then the truth; a linked

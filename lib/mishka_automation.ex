@@ -70,6 +70,26 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.TellOwner
     resource MishkaAutomation.Builder.CompareVersions
 
+    resource MishkaAutomation.KnowledgeMemory do
+      define :create_knowledge_memory, action: :create
+      define :list_knowledge_memories, action: :read
+      define :update_knowledge_memory, action: :update
+      define :destroy_knowledge_memory, action: :destroy
+    end
+
+    resource MishkaAutomation.KnowledgeNote do
+      define :add_note, action: :add
+      define :list_notes, action: :list
+      define :get_note, action: :read, get_by: :id
+      define :edit_note, action: :edit
+      define :approve_note, action: :approve
+      define :archive_note, action: :archive
+    end
+
+    resource MishkaAutomation.KnowledgeNoteVersion do
+      define :note_versions, action: :of_note, args: [:note_id]
+    end
+
     resource MishkaAutomation.Project do
       define :create_project, action: :create
       define :get_project, action: :read, get_by: :id

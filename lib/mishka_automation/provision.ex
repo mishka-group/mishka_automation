@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Provision do
   `MishkaCmsCore.Runtime.ExtensionProvision` does for every extension. Automation ships no
   components, pages or snippets: every agent key and sign-in of every person is made and managed
   by an admin on the MCP hub's dashboard pages, never on a page of the site (owner, 2026-12-13).
+  Each install also makes sure the site has its Site memory
+  (`MishkaAutomation.Knowledge.site_memory/1`).
 
   The module is the extension's plugin on `installer:extension:install`
   (`MishkaCmsCore.Install.Extensions`): subscribing is what makes the extension installable, and
@@ -29,6 +31,10 @@ defmodule MishkaAutomation.Provision do
     * `…:script`: writing or changing a Lua script in a workflow (a Run a Lua script step, a
       group done by a Lua expression), on top of `…:workflow`
       (`MishkaAutomation.Resources.Validations.ScriptWriter`).
+    * `…:knowledge`: reading Knowledge's memories and notes, each as its memory and scope allow
+      (`MishkaAutomation.Resources.Checks.KnowledgeReach`); `…:knowledge:write` adds, edits and
+      archives notes, `…:knowledge:memory` manages the memories, `…:knowledge:share` approves a
+      note that waits for a person.
     * `…:<permission>` of every other script language (`MishkaAutomation.ScriptLanguage`), such
       as `…:script_elixir`: writing code in that language, on top of `…:workflow`.
 
@@ -75,6 +81,14 @@ defmodule MishkaAutomation.Provision do
      "Making read-only MCP access keys that act as oneself, on the dashboard."},
     {"admin:dashboard:automation:hub:manage",
      "Every MCP client of the site on the dashboard: read, change, rotate, revoke, and keys that act as another person."},
+    {"admin:dashboard:automation:knowledge",
+     "Reading the memories and notes one may read, on the dashboard."},
+    {"admin:dashboard:automation:knowledge:write",
+     "Adding, editing and archiving notes in the memories one may write to, on the dashboard."},
+    {"admin:dashboard:automation:knowledge:memory",
+     "Making, changing and deleting memories, and who reads and writes each, on the dashboard."},
+    {"admin:dashboard:automation:knowledge:share",
+     "Approving a note that waits for a person, or sharing one wider, on the dashboard."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
     {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
     {"admin:api:automation:project", "Projects and their members over the admin API."},
@@ -90,7 +104,15 @@ defmodule MishkaAutomation.Provision do
     {"admin:api:automation:hub:keys",
      "Making read-only MCP access keys that act as oneself, over the admin API."},
     {"admin:api:automation:hub:manage",
-     "Every MCP client of the site over the admin API: read, change, rotate, revoke, and keys that act as another person."}
+     "Every MCP client of the site over the admin API: read, change, rotate, revoke, and keys that act as another person."},
+    {"admin:api:automation:knowledge",
+     "Reading the memories and notes one may read, over the admin API."},
+    {"admin:api:automation:knowledge:write",
+     "Adding, editing and archiving notes in the memories one may write to, over the admin API."},
+    {"admin:api:automation:knowledge:memory",
+     "Making, changing and deleting memories, and who reads and writes each, over the admin API."},
+    {"admin:api:automation:knowledge:share",
+     "Approving a note that waits for a person, or sharing one wider, over the admin API."}
   ]
 
   @required ["admin:dashboard:runtime:site"]
@@ -155,10 +177,15 @@ defmodule MishkaAutomation.Provision do
   nothing more.
   """
   @spec install(String.t(), map() | nil) :: ExtensionProvision.report() | %{error: String.t()}
-  def install(site_id, actor), do: site_id |> refused(actor) |> installed()
+  def install(site_id, actor), do: installed({site_id, refused(site_id, actor)})
 
-  defp installed(nil), do: report(ExtensionProvision.ensure_permissions(manifest()))
-  defp installed(message), do: %{error: message}
+  defp installed({site_id, nil}) do
+    created = ExtensionProvision.ensure_permissions(manifest())
+    MishkaAutomation.Knowledge.site_memory(site_id)
+    report(created)
+  end
+
+  defp installed({_site_id, message}), do: %{error: message}
 
   defp refused(_site_id, nil), do: wizard_refusal(Install.installed?())
 

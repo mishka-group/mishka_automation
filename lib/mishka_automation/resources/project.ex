@@ -87,6 +87,9 @@ defmodule MishkaAutomation.Project do
       validate {TenantContext, require_master: false}
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change MishkaAutomation.Resources.Changes.FirstPublisher
+
+      emit MishkaAutomation.Knowledge.Signals, :project_made,
+        fields: [project_id: :id, name: :name]
     end
 
     create :master_create do
@@ -97,6 +100,9 @@ defmodule MishkaAutomation.Project do
       change TenantFromSite
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change MishkaAutomation.Resources.Changes.FirstPublisher
+
+      emit MishkaAutomation.Knowledge.Signals, :project_made,
+        fields: [project_id: :id, name: :name]
     end
 
     update :update do

@@ -51,6 +51,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     HubRule,
     HubServer,
     HubSignIn,
+    KnowledgeMemory,
+    KnowledgeNote,
+    KnowledgeNoteVersion,
     LevelChange,
     LogExport,
     ProjectMember,
@@ -413,6 +416,18 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     {:ok, _featured} = MishkaAutomation.feature_template("check_addresses", opts)
 
+    # Knowledge: the Site memory, the project's memory its create made, and a note with its version.
+    {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(site.id)
+
+    note =
+      MishkaAutomation.Test.Knowledge.note!(site_memory,
+        title: "Shared",
+        scope: :workflow,
+        workflow_id: workflow.id,
+        text: "Every site keeps its own notes.",
+        actor: admin
+      )
+
     %{
       site: site,
       admin: admin,
@@ -430,7 +445,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       sign_in: agent.sign_in,
       server: server,
       mcp: mcp,
-      rule: rule
+      rule: rule,
+      site_memory: site_memory,
+      note: note
     }
     |> with_rows()
   end
@@ -457,7 +474,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       api_key: world.api_key,
       sign_in: world.sign_in,
       user_id: world.admin.id,
-      server_ids: [world.server.id]
+      server_ids: [world.server.id],
+      memory_id: world.site_memory.id,
+      note_id: world.note.id
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -1105,7 +1124,90 @@ defmodule MishkaAutomation.CrossSiteTest do
            %{workflow_id: there.workflow.id},
            Scope.opts(actor, home.site.id)
          )
-       end, only: :site}
+       end, only: :site},
+      {KnowledgeMemory, [:create, :master_create], "makes a memory of a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeMemory,
+           :create,
+           %{name: "Theirs", kind: :project, project_id: there.project.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeNote, [:add, :master_add], "keeps a note in a memory of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeNote,
+           :add,
+           %{memory_id: there.site_memory.id, title: "Here", text: "Mine."},
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeNote, [:add, :master_add], "keeps a note for a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeNote,
+           :add,
+           %{
+             memory_id: home.site_memory.id,
+             title: "Here",
+             scope: :project,
+             project_id: there.project.id,
+             text: "Mine."
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeNote, [:add, :master_add], "keeps a note for a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeNote,
+           :add,
+           %{
+             memory_id: home.site_memory.id,
+             title: "Here",
+             scope: :workflow,
+             workflow_id: there.workflow.id,
+             text: "Mine."
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeNote, [:add, :master_add], "keeps a note for a run of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeNote,
+           :add,
+           %{
+             memory_id: home.site_memory.id,
+             title: "Here",
+             scope: :run,
+             run_id: there.run.id,
+             text: "Mine."
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeNote, [:add, :master_add], "keeps a note that replaces one of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeNote,
+           :add,
+           %{
+             memory_id: home.site_memory.id,
+             title: "Here",
+             replaces_id: there.note.id,
+             text: "Mine."
+           },
+           actor,
+           home.site.id
+         )
+       end}
     ]
   end
 
@@ -1160,7 +1262,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubRule, :keep},
     # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
     {HubSignIn, :keep_token},
-    {HubSignIn, :keep_pending}
+    {HubSignIn, :keep_pending},
+    # A project's memory is made by the project's own create; a version by its note's add or edit.
+    {KnowledgeMemory, :for_project},
+    {KnowledgeNoteVersion, :write}
   ]
 
   defp fresh(world, resource, id),

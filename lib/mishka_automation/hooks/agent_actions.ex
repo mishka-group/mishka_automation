@@ -71,6 +71,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
       with `workflows.draft`, which holds the stamp it read and goes through the builder's session
       a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
+    * **Knowledge's own rows** (#230): the three memories every site has (`KnowledgeMemory
+      :provision`, `:for_project`, `:notebook`), each made once by the install, the project's
+      create or a person's first personal note; a note's versions (`KnowledgeNoteVersion
+      :write`), written only by its add and edit; the triggers' read, `:mark_old` and `:purge`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
 
@@ -167,6 +171,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     HubRule,
     HubServer,
     HubSignIn,
+    KnowledgeMemory,
+    KnowledgeNote,
+    KnowledgeNoteVersion,
     LedgerExport,
     LevelChange,
     LogExport,
@@ -475,7 +482,16 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubRule, [:kept, :every_kept, :keep, :rewrite, :put_back, :take_away, :forget],
            "the system's own reads and writes of the kept rules, behind ToolChange :rule; their policy refuses every person"},
           {HubMcpPerson, [:read], @primary},
-          {HubMcpPerson, [:master_get], @one_row}
+          {HubMcpPerson, [:master_get], @one_row},
+          {KnowledgeMemory, [:provision], "the Site memory, made once by Automation's install"},
+          {KnowledgeMemory, [:for_project],
+           "a project's memory, made by the project's own create"},
+          {KnowledgeMemory, [:notebook],
+           "a person's notebook, made by their first personal note's add"},
+          {KnowledgeNote, [:read], @primary},
+          {KnowledgeNote, [:engine_read, :mark_old, :purge], @engine},
+          {KnowledgeNoteVersion, [:read], @primary},
+          {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"}
         ] ++
           for(form <- @builder_forms, do: {form, :all, @builder}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++
@@ -513,6 +529,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Channel, [:destroy]},
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
+    {KnowledgeMemory, [:destroy]},
+    {KnowledgeNote, [:approve]},
     {WorkflowDraft, [:destroy]},
     {Alert, [:destroy]},
     {SavedTemplate, [:destroy]}
@@ -532,6 +550,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :drop_template_try
      ]},
     {Trigger, [:add, :edit, :switch, :remove, :bring_back]},
+    {KnowledgeMemory, [:create, :update]},
+    {KnowledgeNote, [:archive]},
     {Channel, [:create, :update]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},

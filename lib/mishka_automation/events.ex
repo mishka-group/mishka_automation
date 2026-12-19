@@ -71,6 +71,15 @@ defmodule MishkaAutomation.Events do
   | `hub_open_gate/0` | `"hub:open_gate"` | `MishkaAutomation.Resources.Validations.HubMcpOpen`: whether a site may save an MCP open to anyone (ADR 0032) |
   | `hub_person_actions/0` | `"hub:person_actions"` | `MishkaAutomationWeb.Hub.PersonAccess`: the buttons of "MCPs they may use" on a person's Agent access (ADR 0033) |
 
+  ## Knowledge's events
+
+  Knowledge's SDK (#228): each moment another extension may change or refuse, as
+  `docs/knowledge.md` lists them.
+
+  | Function | Event | Fired by |
+  |---|---|---|
+  | `knowledge_note_before_save/0` | `"knowledge:note:before_save"` | `MishkaAutomation.Knowledge.BeforeSave`: hold a note for a person or refuse it |
+
   ## Page keys
 
   The keys Automation's admin pages ask `"dashboard:page_parts"` with
@@ -328,6 +337,10 @@ defmodule MishkaAutomation.Events do
   """
   @spec hub_person_actions() :: String.t()
   def hub_person_actions, do: "hub:person_actions"
+
+  @doc ~s(Where a plugin holds a note for a person or refuses it: `"knowledge:note:before_save"`.)
+  @spec knowledge_note_before_save() :: String.t()
+  def knowledge_note_before_save, do: "knowledge:note:before_save"
 
   @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
   @spec hub_mcp_page() :: String.t()

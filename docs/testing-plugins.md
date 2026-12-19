@@ -328,6 +328,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:channels"` | `%{channel: nil, channels: [], site_id:}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels; with a `site_id`, the site's own channels are added too (`custom: true`) | `settings_channels_test.exs`, `channel/channel_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
+| `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
 | `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
 | `"automation:run:before_start"` | `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}` | a sentence in `refuse` to stop the start | `engine/before_start_test.exs` |
@@ -483,6 +484,35 @@ workflows with no listener: Automation taps it while an active trigger names it
 (`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
 that fires its events (`MishkaAutomation.Test.ProbeShop`), a workflow listening on one, and the
 tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
+
+## Knowledge's rows
+
+A plugin of Knowledge, or a test that reads what it keeps, starts from
+`MishkaAutomation.Test.Knowledge`: a memory, a note and a person who reads them, each made
+through its resource's own action, so the scope's ids, the policies and the
+`"knowledge:note:before_save"` plugins run.
+
+```elixir
+defmodule MyExtension.NoPricesTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Knowledge
+
+  setup :automation_site
+
+  test "a price note waits for a person", ctx do
+    :ok = plug_in("knowledge:note:before_save", MyExtension.Knowledge.NoPrices)
+    {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+
+    note = note!(memory, title: "Prices", text: "Ten off.", tags: ["price"], actor: ctx.admin)
+    assert note.state == :needs_approval
+    assert note.held_reason == "A price note waits for the shop's owner."
+  end
+end
+```
+
+`reader(site, project: project, role: :editor)` is a person who reads Knowledge, with a role in
+the project; `note!(nil, actor: person)` keeps a personal note in their notebook.
 
 ## A section of the MCP hub's pages
 

@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Hub.CoverageTest do
   end
 
   test "every action of every installed application is a hub tool or skipped with a reason" do
+    # The Knowledge spike's test domain is configured for its table; it says why it is left out.
+    :ok = plug_in("agent:actions", MishkaAutomation.Test.KnowledgeSpike.Actions)
     coverage = Coverage.by_app()
 
     assert Enum.all?([:mishka_automation, :mishka_cms_core, :mishka_cms_builder], &coverage[&1])

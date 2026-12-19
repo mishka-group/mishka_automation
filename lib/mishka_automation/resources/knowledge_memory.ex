@@ -1,0 +1,356 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.KnowledgeMemory do
+  @moduledoc """
+  A shelf of notes with its own readers and writers (`docs/knowledge.md`, "The words"): shared
+  with the site, of one project, or one person's.
+
+  Three are made for a site, each once (`origin`):
+
+    * **Site memory** (`:site`, shared): when Automation is set up on the site
+      (`MishkaAutomation.Provision`), `:provision`;
+    * **a project's memory** (`:project`): in the project's own transaction, on the
+      `:project_made` signal (`MishkaAutomation.Knowledge.Signals`), `:for_project`;
+    * **a person's notebook** (`:person`, personal): the first time they keep a note of their
+      own, `:notebook` (`MishkaAutomation.Knowledge.notebook/2`).
+
+  An admin with `admin:dashboard:automation:knowledge:memory` makes more (`origin: :made`) and
+  changes any of them; only a made one can be deleted. Who reads one is
+  `MishkaAutomation.Resources.Checks.KnowledgeReach`; who adds notes to it is its kind and, for a
+  project's, `writer_roles`. A note from an agent or a workflow waits for a person while
+  `bot_notes_wait` is on.
+
+  Every write a person makes has its `master_` twin (`MishkaAutomation.Scope`, ADR 0027); the
+  site is never input to a site action. Changes are broadcast on
+  `automation:knowledge_memory:<site_id>:changed`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.Signals
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, ProjectRole}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
+
+  @readers [
+    "admin:dashboard:automation:knowledge",
+    "admin:api:automation:knowledge",
+    "admin:dashboard:automation:knowledge:write",
+    "admin:api:automation:knowledge:write",
+    "admin:dashboard:automation:knowledge:memory",
+    "admin:api:automation:knowledge:memory",
+    "admin:dashboard:automation:knowledge:share",
+    "admin:api:automation:knowledge:share"
+  ]
+  @managers [
+    "admin:dashboard:automation:knowledge:memory",
+    "admin:api:automation:knowledge:memory"
+  ]
+
+  @settings [:name, :holds, :writer_roles, :bot_notes_wait, :keep_days, :embedder]
+
+  postgres do
+    table "mishka_automation_knowledge_memories"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :project, on_delete: :delete
+      reference :owner, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+    end
+
+    identity_wheres_to_sql one_site_memory: "origin = 'site'",
+                           one_project_memory: "origin = 'project'",
+                           one_notebook: "origin = 'person'"
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, not_empty, max_len=80])"
+
+    field :holds, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
+
+    field :keep_days, :integer, derives: "validate(optional=[integer, min_len=1, max_len=36500])"
+
+    field :embedder, :string,
+      derives: "sanitize(trim) validate(optional=[string, not_empty, max_len=120])"
+  end
+
+  actions do
+    read :read do
+      description "The memories of the person's own site they may read: the site's, their projects' and their own notebook."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    create :create do
+      description "Makes a memory of the person's own site: shared with the site, or of one project."
+      primary? true
+      accept [:kind, :project_id | @settings]
+      validate {TenantContext, require_master: false}
+      validate attribute_in(:kind, [:shared, :project])
+      validate present(:project_id), where: [attribute_equals(:kind, :project)]
+      validate absent(:project_id), where: [attribute_equals(:kind, :shared)]
+      validate present(:name)
+      validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change set_attribute(:origin, :made)
+    end
+
+    create :master_create do
+      description "Makes a memory on the site a master names: shared with the site, or of one project."
+      accept [:kind, :project_id, :site_id | @settings]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      validate attribute_in(:kind, [:shared, :project])
+      validate present(:project_id), where: [attribute_equals(:kind, :project)]
+      validate absent(:project_id), where: [attribute_equals(:kind, :shared)]
+      validate present(:name)
+      change set_attribute(:origin, :made)
+      change TenantFromSite
+      validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+    end
+
+    create :provision do
+      description "Makes the site's Site memory once, when Automation is set up there; a second call keeps the first."
+      upsert? true
+      upsert_identity :one_site_memory
+      upsert_fields []
+
+      change set_attribute(:kind, :shared)
+      change set_attribute(:origin, :site)
+
+      change set_attribute(
+               :name,
+               MishkaCmsCore.Localized.plain("default", gettext_noop("Site memory"))
+             )
+    end
+
+    create :for_project do
+      description "Makes a project's memory, in the project's own transaction (the :project_made signal)."
+      accept [:project_id, :name]
+      change set_attribute(:kind, :project)
+      change set_attribute(:origin, :project)
+      change set_attribute(:writer_roles, [:editor, :publisher])
+    end
+
+    create :notebook do
+      description "Makes a person's notebook on their own site the first time they keep a note of their own; a second call answers the same one."
+      upsert? true
+      upsert_identity :one_notebook
+      upsert_fields []
+      change set_attribute(:kind, :personal)
+      change set_attribute(:origin, :person)
+      change relate_actor(:owner)
+
+      change set_attribute(
+               :name,
+               MishkaCmsCore.Localized.plain("default", gettext_noop("My notebook"))
+             )
+    end
+
+    update :update do
+      description "Changes a memory's name, what belongs in it, who adds to it and how long it keeps, on the person's own site."
+      primary? true
+      require_atomic? false
+      accept @settings
+      validate {TenantContext, require_master: false}
+    end
+
+    update :master_update do
+      description "Changes a memory of any site: a master."
+      require_atomic? false
+      accept @settings
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+    end
+
+    destroy :destroy do
+      description "Deletes a memory an admin made, with its notes, on the person's own site."
+      primary? true
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:origin, :made)
+    end
+
+    destroy :master_destroy do
+      description "Deletes a memory an admin made on any site, with its notes: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      validate attribute_equals(:origin, :made)
+      change TenantFromSite
+    end
+  end
+
+  policies do
+    bypass [action(:for_project), signal_in(Signals, :project_made)] do
+      authorize_if always()
+    end
+
+    policy action(:for_project) do
+      forbid_if always()
+    end
+
+    policy action(:provision) do
+      description "The Site memory has one fixed shape and is made once; making it again changes nothing."
+      authorize_if always()
+    end
+
+    policy action(:notebook) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action([:create, :master_create, :update, :master_update, :destroy, :master_destroy]) do
+      authorize_if {AccessPermissions, permissions: @managers}
+    end
+
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if {KnowledgeReach, of: :memory}
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:knowledge_memory"
+
+    publish_all :create, [:site_id, "changed"]
+    publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :name, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 80
+    end
+
+    attribute :kind, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: [:shared, :project, :personal]
+      description "Shared with the site, of one project, or one person's."
+    end
+
+    attribute :origin, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: [:site, :project, :person, :made]
+      description "Why it exists: the site's, a project's or a person's own, or made by an admin."
+    end
+
+    attribute :system, :string do
+      allow_nil? false
+      public? true
+      default "built_in"
+      constraints max_length: 120
+      description "The memory system that keeps its pieces (`\"automation:memory\"`)."
+    end
+
+    attribute :holds, :string do
+      public? true
+      constraints max_length: 300
+      description "What belongs in it, in a sentence a person or an agent reads before saving."
+    end
+
+    attribute :writer_roles, {:array, :atom} do
+      allow_nil? false
+      public? true
+      default []
+      constraints items: [one_of: ProjectRole.roles()]
+      description "The project roles that add notes to a project's memory."
+    end
+
+    attribute :bot_notes_wait, :boolean do
+      allow_nil? false
+      public? true
+      default true
+      description "Whether a note from an agent or a workflow waits for a person."
+    end
+
+    attribute :keep_days, :integer do
+      public? true
+      constraints min: 1, max: 36_500
+      description "How long its notes are kept; none is for good."
+    end
+
+    attribute :embedder, :string do
+      public? true
+      constraints max_length: 120
+      description "The embedder its pieces use; none is the site's."
+    end
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      attribute_public? false
+      public? true
+    end
+
+    belongs_to :project, MishkaAutomation.Project, public?: true
+
+    belongs_to :owner, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    has_many :notes, MishkaAutomation.KnowledgeNote,
+      destination_attribute: :memory_id,
+      public?: true
+  end
+
+  signals_in do
+    from Signals do
+      on :project_made, :for_project
+    end
+  end
+
+  identities do
+    identity :one_site_memory, [:origin], where: expr(origin == :site)
+    identity :one_project_memory, [:project_id], where: expr(origin == :project)
+    identity :one_notebook, [:owner_id], where: expr(origin == :person)
+  end
+end

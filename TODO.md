@@ -198,12 +198,12 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-The ground work is done (#229: the tables' shape, pgvector through the host's repo). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
-- [ ] **Memories, notes and versions** as rows with their policies. Issue: [#230](https://github.com/mishka-group/mishka_automation/issues/230).
 - [ ] **The index** (parse, cut, pieces) with no model. Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
 - [ ] **Search**, full text, filtered before it ranks. Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
 - [ ] **The Knowledge page** (#39). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
+- [ ] **A site set up, or a project made, before #230 has no Site memory or project memory:** the Knowledge page makes the missing ones when it opens (`MishkaAutomation.Knowledge.site_memory/1`, `KnowledgeMemory :for_project`). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
 - [ ] **One note's page** (#68). Issue: [#234](https://github.com/mishka-group/mishka_automation/issues/234).
 - [ ] **Sharing wider.** Issue: [#235](https://github.com/mishka-group/mishka_automation/issues/235).
 - [ ] **Embeddings, hybrid search and a model change.** Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236).

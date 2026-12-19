@@ -161,17 +161,21 @@ defmodule MishkaAutomation.PluginPointsTest do
        "plug_in(MishkaAutomation.Events.step_confidence(), "},
     pipe_colours:
       {"test/mishka_automation/pipe_colour_test.exs",
-       "plug_in(:pipe_colours, MishkaAutomation.Test.Hooks.BrandColour)"}
+       "plug_in(:pipe_colours, MishkaAutomation.Test.Hooks.BrandColour)"},
+    knowledge_note_before_save:
+      {"test/mishka_automation/knowledge/before_save_test.exs",
+       "plug_in(BeforeSave.event(), NoPrices)"}
   }
 
   @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]
 
-  # Every installer event `MishkaAutomation.Events` names, by its function; the page keys
+  # Every installer event `MishkaAutomation.Events` names (Automation's and Knowledge's), by its
+  # function; the page keys
   # (`automation.<page>`) are the core's `dashboard:page_parts` keys, not events.
   defp events do
     for {name, 0} <- Events.__info__(:functions),
         event = apply(Events, name, []),
-        String.starts_with?(event, "automation:"),
+        String.starts_with?(event, ["automation:", "knowledge:"]),
         do: {name, event}
   end
 

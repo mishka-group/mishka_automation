@@ -163,3 +163,18 @@ defmodule MishkaAutomation.Test.KnowledgeSpike.Row do
     identity :one_heading, [:heading]
   end
 end
+
+defmodule MishkaAutomation.Test.KnowledgeSpike.Actions do
+  @moduledoc """
+  The spike's rows are a test table, never a hub tool: the hub's coverage test reads every
+  domain the suite configures, so the spike says why it is left out. Goes with the spike when
+  `KnowledgePiece` lands (#231).
+  """
+
+  use MishkaCmsCore.Agent.Actions,
+    domains: [MishkaAutomation.Test.KnowledgeSpike],
+    skip: [
+      {MishkaAutomation.Test.KnowledgeSpike.Row, :all,
+       "a test table that proves the piece table's shape (#229), never an agent's"}
+    ]
+end

@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.BeforeSave do
+  @moduledoc """
+  The checks before a note is kept, asked by every add and edit of a
+  `MishkaAutomation.KnowledgeNote` (`MishkaAutomation.Resources.Changes.KnowledgeNoteSave`), in
+  the action's transaction, once the memory is read:
+
+    1. **The memory**: a note an agent writes waits for a person while the memory says so
+       (`bot_notes_wait`).
+    2. **Plugins**, on the mishka_installer event `"knowledge:note:before_save"`, in priority
+       order, with `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil,
+       reason: nil}`. `note` is the note's fields as they will be kept (title, kind, scope, its
+       ids, source, summary, tags, language, end date), `text` the version's text and `through`
+       `:person` or `:agent`. A plugin holds the note for a person (`hold: true` and a `reason`)
+       or refuses it with a sentence in `refuse`:
+
+           defmodule MyExtension.Knowledge.NoPrices do
+             use MishkaInstaller.Event.Hook, event: "knowledge:note:before_save", initial: %{priority: 50}
+
+             @impl true
+             def call(%{note: %{tags: tags}} = data) do
+               if "price" in tags,
+                 do: {:reply, %{data | hold: true, reason: "A price note waits for the shop's owner."}},
+                 else: {:reply, data}
+             end
+           end
+
+       The safe side wins when a plugin cannot judge: an event whose plugins cannot run, or one
+       that raises, holds the note.
+
+  A held note is kept in `:needs_approval`, with its reason, until a person who shares
+  approves it (`:approve`).
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_knowledge, :note, :held]`, `%{count: 1}`, with `:site_id`,
+  `:memory_id` and `:reason` (`:bot_notes_wait`, `:plugin`, `:plugin_failed`). No event carries
+  the note's title, text or the writer's name.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaInstaller.Event.Hook
+
+  @event MishkaAutomation.Events.knowledge_note_before_save()
+  @held [:mishka_cms, :automation_knowledge, :note, :held]
+
+  @typedoc "What the checks answer: keep it, hold it with a sentence, or refuse it with one."
+  @type answer :: :keep | {:hold, String.t()} | {:refuse, String.t()}
+
+  @doc ~s(The installer event plugins hold or refuse on, for `plug_in/2` and the guide: `"knowledge:note:before_save"`.)
+  @spec event() :: String.t()
+  def event, do: @event
+
+  @doc "What a hold is told on, for a test's `watch_telemetry/1` and a dashboard's metric."
+  @spec held_event() :: [atom()]
+  def held_event, do: @held
+
+  @doc """
+  What becomes of a note about to be kept: `data` is `%{note:, text:, memory:, writer:,
+  through:}`.
+  """
+  @spec check(map()) :: answer()
+  def check(%{memory: memory, through: through} = data) do
+    data = Map.merge(data, %{site_id: memory.site_id, hold: false, refuse: nil, reason: nil})
+
+    case {through, memory.bot_notes_wait} do
+      {:agent, true} ->
+        held(memory, :bot_notes_wait, gettext("A note from an agent waits for a person."))
+
+      _person ->
+        @event |> Hook.call(data, cannot_run: :cannot_run, raised: :raised) |> answer(memory)
+    end
+  end
+
+  defp answer(%{refuse: refuse}, _memory) when is_binary(refuse) and refuse != "",
+    do: {:refuse, refuse}
+
+  defp answer(%{hold: true} = data, memory),
+    do: held(memory, :plugin, data[:reason] || gettext("A plugin holds this note for a person."))
+
+  defp answer(failed, memory) when failed in [:cannot_run, :raised],
+    do: held(memory, :plugin_failed, gettext("A check on notes could not run; a person decides."))
+
+  defp answer(_keep, _memory), do: :keep
+
+  defp held(memory, reason, sentence) do
+    :telemetry.execute(@held, %{count: 1}, %{
+      site_id: memory.site_id,
+      memory_id: memory.id,
+      reason: reason
+    })
+
+    {:hold, sentence}
+  end
+end

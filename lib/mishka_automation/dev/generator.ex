@@ -65,6 +65,8 @@ defmodule MishkaAutomation.Dev.Generator do
     HubClient,
     HubMcp,
     HubMcpPerson,
+    KnowledgeMemory,
+    KnowledgeNote,
     Project,
     ProjectMember,
     Removal,
@@ -91,6 +93,62 @@ defmodule MishkaAutomation.Dev.Generator do
       options(opts,
         name: sequence(:automation_project_name, &"Project #{&1}"),
         description: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  A memory an admin makes (`MishkaAutomation.KnowledgeMemory`, `:create`): shared with the site
+  unless `kind: :project` and a `project_id` are given. The Site memory, a project's memory and a
+  notebook are made by Automation itself (`MishkaAutomation.Knowledge`).
+  """
+  @spec knowledge_memory(keyword()) :: Ash.Generator.stream_data()
+  def knowledge_memory(opts \\ []) do
+    changeset_generator(
+      KnowledgeMemory,
+      twin(KnowledgeMemory, :create, opts),
+      options(opts,
+        name: sequence(:automation_knowledge_memory_name, &"Memory #{&1}"),
+        kind: :shared,
+        project_id: nil,
+        holds: nil,
+        writer_roles: [:editor, :publisher],
+        bot_notes_wait: true,
+        keep_days: nil,
+        embedder: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  A note kept in a memory (`MishkaAutomation.KnowledgeNote`, `:add`), with its first version:
+  `memory_id` is given (or none, for a personal note, which goes to the writer's notebook); an
+  article for the whole memory unless the scope and its ids are named.
+  """
+  @spec knowledge_note(keyword()) :: Ash.Generator.stream_data()
+  def knowledge_note(opts \\ []) do
+    changeset_generator(
+      KnowledgeNote,
+      twin(KnowledgeNote, :add, opts),
+      options(opts,
+        memory_id: nil,
+        title: sequence(:automation_knowledge_note_title, &"Note #{&1}"),
+        kind: :article,
+        scope: :site,
+        project_id: nil,
+        workflow_id: nil,
+        run_id: nil,
+        step_id: nil,
+        source: nil,
+        summary: nil,
+        tags: [],
+        language: "en",
+        ends_at: nil,
+        replaces_id: nil,
+        text: sequence(:automation_knowledge_note_text, &"What the team agreed, take #{&1}."),
+        what_changed: nil,
         site_id: nil
       )
     )
