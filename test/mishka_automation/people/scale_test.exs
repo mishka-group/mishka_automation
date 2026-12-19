@@ -7,16 +7,18 @@ defmodule MishkaAutomation.People.ScaleTest do
   The benchmark of who may answer a card at the size of a busy site: 1,000 people (about 5% full
   admins of Automation, 30% members across 10 projects, 10% holding a wildcard permission) and
   2,000 open cards (70% asking a role, 15% a person, 10% a permission, 5% level cards), beside
-  8,000 answered ones a site keeps as its history. After
-  `ANALYZE` it times, 20 times each, the reads a page makes: a page of 25 People rows with their
-  counts, the numbers at the top of People with the "Waiting on people" panel
-  (`MishkaAutomation.People.Tiles.compute/1`), one person's page, and the Decisions deck of a
-  plain member. Excluded by default; run it alone:
+  8,000 answered ones a site keeps as its history. After `ANALYZE` and the merge of the `asked`
+  index's pending entries (what autovacuum does to a live table) it times, 20 times each, the
+  reads a page makes: all of People when it opens, a page of 25 People rows with their counts,
+  the numbers at the top of People with the "Waiting on people" panel
+  (`MishkaAutomation.People.Tiles.compute/1`), one person's page, the Decisions deck of a plain
+  member and of a full admin, and the check of an answer. Excluded by default; run it alone:
 
       mix test test/mishka_automation/people/scale_test.exs --include scale
 
   `PEOPLE_SCALE_PEOPLE`, `PEOPLE_SCALE_CARDS` and `PEOPLE_SCALE_ANSWERED` change the sizes. It prints p50 and p95 of each
-  read with its queries, and asserts the rows and the numbers stay under their budget.
+  read with its queries, and asserts the rows, the numbers and the member's deck stay under their
+  budget.
   """
   use MishkaAutomation.Test.Case, async: false
 
@@ -24,6 +26,7 @@ defmodule MishkaAutomation.People.ScaleTest do
 
   alias MishkaAutomation.People.{Roster, Tiles}
   alias MishkaAutomation.Repo
+  alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index, as: Decisions
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
@@ -70,7 +73,7 @@ defmodule MishkaAutomation.People.ScaleTest do
       end
 
     people = people!(site.id, projects)
-    cards!(site.id, projects, people, @cards, :open)
+    open = cards!(site.id, projects, people, @cards, :open)
     cards!(site.id, projects, people, @answered, :answered)
 
     member =
@@ -86,8 +89,13 @@ defmodule MishkaAutomation.People.ScaleTest do
       })
     end
 
+    member = Ash.load!(member, [permissions: [:name]], authorize?: false, tenant: nil)
+    mine = Enum.map(Enum.take(projects, 3), & &1.run)
+    card = Enum.find(open, &(&1.asked == ["role:editor"] and &1.run_id in mine))
+
     Repo.query!("ANALYZE")
-    %{site: site, admin: admin, member: member, people: people}
+    Repo.query!("SELECT gin_clean_pending_list('mishka_automation_waits_asked_index'::regclass)")
+    %{site: site, admin: admin, member: member, people: people, card: card}
   end
 
   defp people!(site_id, projects) do
@@ -239,15 +247,30 @@ defmodule MishkaAutomation.People.ScaleTest do
     site_id = ctx.site.id
     person = Enum.random(ctx.people).id
 
-    rows = bench("25 People rows", fn -> Page.table(ctx.admin, %{}, 0) end)
+    admin = ctx.admin
+
+    bench("People full read", fn ->
+      {Tiles.compute(site_id), Page.projects(admin), Roster.max_runs(site_id),
+       Page.manager?(admin), Page.table(admin, %{}, 0)}
+    end)
+
+    rows = bench("25 People rows", fn -> Page.table(admin, %{}, 0) end)
     tiles = bench("numbers + panel", fn -> Tiles.compute(site_id) end)
     breakdown(fn -> Tiles.compute(site_id) end)
     bench("All sites numbers", fn -> Tiles.compute(nil) end)
     bench("one person", fn -> Roster.one(site_id, person) end)
-    bench("deck of a member", fn -> Decisions.deck(ctx.member, site_id, "waiting", nil, 0) end)
+
+    deck =
+      bench("deck of a member", fn -> Decisions.deck(ctx.member, site_id, "waiting", nil, 0) end)
+
+    bench("deck of a full admin", fn -> Decisions.deck(admin, site_id, "waiting", nil, 0) end)
+    changeset = ctx.card |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(site_id)
+    assert MayAnswer.validate(changeset, [], %{actor: ctx.member}) == :ok
+    bench("answer check", fn -> MayAnswer.validate(changeset, [], %{actor: ctx.member}) end)
 
     assert rows.p50 < 100
-    assert tiles.p50 < 1_000
+    assert tiles.p50 < 300
     assert tiles.queries <= 8
+    assert deck.p50 < 150
   end
 end

@@ -8,14 +8,16 @@ defmodule MishkaAutomation.People.Tiles do
   database once for a site and shared by every reader of it, so a thousand people on the page
   cost what one does.
 
-  `compute/1` counts, for a site (nil: every site, a master on All sites): everyone of the
-  roster (`MishkaAutomation.People.Roster.people_expr/1`), the removed, those with access (who
-  open Automation or hold all of it), the full admins, the makers, the approvers, the open cards
-  and the members of each role, each as an unrelated aggregate of one query; and the people the
-  open cards wait for besides the full admins (`on`) in one more (see `on/2`). Then the soonest cards to end (`@shown`,
-  one query), who each of them waits for by the one rule of `MishkaAutomation.Decisions.Audience`
-  (one query of the people with the cards each waits on), who asked a level card among them (one,
-  only when one is shown) and the first people of a site the sample bots are given to (one).
+  `compute/1` counts, for a site (nil: every site, a master on All sites), in one pass over the
+  people of the roster (`MishkaAutomation.People.Roster.people_expr/1`, one query of sums):
+  everyone, the removed, those with access (who open Automation or hold all of it), the full
+  admins, the makers, the approvers and the members of each role. The open cards are one count
+  more, and the people they wait for besides the full admins (`on`) one more, asked person first
+  (`MishkaAutomation.People.Roster.waited_expr/1`). Then the soonest cards to end (`@shown`, one
+  query), who each of them waits for by the one rule of `MishkaAutomation.Decisions.Audience`
+  (one query: the people found person first, each with the shown cards that wait for them), who
+  asked a level card among them (one, only when one is shown) and the first people of a site the
+  sample bots are given to (one).
   A plugin adds its own numbers on `MishkaAutomation.Events.people_tiles/0`.
 
   ## Shared
@@ -132,38 +134,48 @@ defmodule MishkaAutomation.People.Tiles do
     |> then(&Map.put(&1, :extra, extra(site_id, &1)))
   end
 
+  # Every number of the people in one pass over them: each a sum of 1 for a person it holds for.
   defp counts(site_id, people) do
     User
-    |> Ash.Query.select([:id])
-    |> Ash.Query.limit(1)
-    |> then(
-      &Enum.reduce(tiles(site_id), &1, fn {name, filter}, query ->
-        Ash.Query.aggregate(query, name, :count, User,
-          query: [filter: expr(^people and ^filter)],
-          authorize?: false,
-          multitenancy: :bypass
-        )
-      end)
-    )
-    |> Ash.Query.aggregate(:waiting, :count, Wait,
-      query: [filter: in_site(expr(kind == :decision and state == :open), site_id)],
+    |> Ash.Query.do_filter(people)
+    |> Ash.aggregate(
+      [Ash.Query.Aggregate.new!(User, :all, :count) | Enum.map(tiles(site_id), &share/1)],
       authorize?: false,
-      multitenancy: :bypass
+      tenant: nil
     )
-    |> Ash.read_one!(authorize?: false, tenant: nil)
+    |> then(fn {:ok, counted} -> counted end)
     |> numbers()
-    |> Map.put(:on, on(site_id, people))
+    |> Map.merge(%{waiting: waiting(site_id), on: on(site_id, people)})
   end
 
-  # The people the open cards wait for, a full admin apart, in a query of its own: an unrelated
-  # aggregate writes its filter three times (ash_sql 0.9.2), and the database then walks the cards
-  # once for each copy of the rule.
+  # The people the open cards wait for, a full admin apart, in a filter of its own: there the
+  # database matches them person first in one pass (`MishkaAutomation.Decisions.Audience.waited_by/2`),
+  # which it does not inside a sum.
   defp on(site_id, people) do
     User
     |> Ash.Query.do_filter(
       expr(^people and not (^Roster.owner_expr()) and ^Roster.waited_expr(site_id))
     )
     |> Ash.count!(authorize?: false, tenant: nil)
+  end
+
+  defp share({name, filter}) do
+    {:ok, one} =
+      Ash.Query.Calculation.new(
+        name,
+        Ash.Resource.Calculation.Expression,
+        [expr: expr(if ^filter, do: 1, else: 0)],
+        :integer,
+        []
+      )
+
+    Ash.Query.Aggregate.new!(User, name, :sum, field: one)
+  end
+
+  defp waiting(site_id) do
+    Wait
+    |> Ash.Query.filter(^in_site(expr(kind == :decision and state == :open), site_id))
+    |> Ash.count!(action: :engine_read, authorize?: false, tenant: nil)
   end
 
   # Each number of the people as a filter of the accounts, beside the roster's own.
@@ -188,9 +200,7 @@ defmodule MishkaAutomation.People.Tiles do
              )}
   end
 
-  defp numbers(nil), do: numbers(%{aggregates: %{}})
-
-  defp numbers(%{aggregates: counted}) do
+  defp numbers(counted) do
     count = &(counted[&1] || 0)
 
     %{
@@ -200,7 +210,6 @@ defmodule MishkaAutomation.People.Tiles do
       full: count.(:full),
       makers: count.(:makers),
       approvers: count.(:approvers),
-      waiting: count.(:waiting),
       roles: Map.new(Roster.roles(), &{&1, count.(&1)})
     }
   end
@@ -255,17 +264,18 @@ defmodule MishkaAutomation.People.Tiles do
   defp who(_site_id, _people, []), do: %{}
 
   defp who(site_id, people, cards) do
-    ids = Enum.map(cards, & &1.id)
     sites = if is_nil(site_id), do: :all, else: {:site, site_id}
+    ids = Enum.map(cards, & &1.id)
+    shown = in_site(expr(id in ^ids), site_id)
     rule = Audience.waits_for(Audience.parent_person(), false, sites)
 
     User
-    |> Ash.Query.filter(^people and exists(Wait, id in ^ids and ^rule))
+    |> Ash.Query.filter(^people and ^Audience.waited_by(shown, sites))
     |> Ash.Query.select(@fields)
     |> Ash.Query.calculate(:owner, :boolean, Roster.owner_expr())
     |> Ash.Query.aggregate(:cards, :list, Wait,
       field: :id,
-      query: [filter: expr(id in ^ids and ^rule)],
+      query: [filter: expr(^shown and ^rule)],
       authorize?: false,
       multitenancy: :bypass
     )

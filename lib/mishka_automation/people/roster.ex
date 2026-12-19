@@ -57,7 +57,7 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaAutomation.Settings.Roles
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Accounts.{Permission, User, UserPermission}
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   # The CMS wildcards that hold all of the admin, searched in a person's names (never asked for
@@ -442,9 +442,14 @@ defmodule MishkaAutomation.People.Roster do
   defp holder do
     expr(
       exists(
-        permissions,
-        name in ^@covering or fragment("? LIKE 'admin:dashboard:automation:%'", name) or
-          fragment("? LIKE 'admin:api:automation:%'", name)
+        UserPermission,
+        user_id == parent(id) and
+          exists(
+            Permission,
+            id == parent(permission_id) and
+              (name in ^@covering or fragment("? LIKE 'admin:dashboard:automation:%'", name) or
+                 fragment("? LIKE 'admin:api:automation:%'", name))
+          )
       )
     )
   end
@@ -508,7 +513,13 @@ defmodule MishkaAutomation.People.Roster do
           ^Audience.covers(expr(name), "admin:dashboard:automation:*")
       )
 
-    expr(is_nil(site_id) or exists(permissions, ^under))
+    expr(
+      is_nil(site_id) or
+        exists(
+          UserPermission,
+          user_id == parent(id) and exists(Permission, id == parent(permission_id) and ^under)
+        )
+    )
   end
 
   @doc "A filter of the accounts: the people of `site_id` (nil: every site), as `query/3` reads them."
@@ -531,14 +542,19 @@ defmodule MishkaAutomation.People.Roster do
 
   @doc """
   A filter of the accounts: an open decision card of `site_id` (nil: of any site) waits for the
-  user, by the one rule of `MishkaAutomation.Decisions.Audience`.
+  user, by the one rule of `MishkaAutomation.Decisions.Audience` asked person first
+  (`MishkaAutomation.Decisions.Audience.waited_by/2`), so the database matches the people in
+  one pass instead of walking the cards for each of them.
   """
   @spec waited_expr(String.t() | nil) :: Ash.Expr.t()
+  def waited_expr(nil),
+    do: Audience.waited_by(expr(kind == :decision and state == :open), :all)
+
   def waited_expr(site_id),
     do:
-      in_site(
-        expr(exists(Wait, kind == :decision and state == :open and ^waits_for(site_id))),
-        site_id
+      Audience.waited_by(
+        expr(kind == :decision and state == :open and site_id == ^site_id),
+        {:site, site_id}
       )
 
   @doc """
