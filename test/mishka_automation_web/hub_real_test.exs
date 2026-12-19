@@ -509,7 +509,10 @@ defmodule MishkaAutomationWeb.HubRealTest do
       render_async(view)
 
       drawer = text(view, "[data-testid=hub-drawer-long]")
-      assert drawer =~ "at most #{Call.limit()} records"
+
+      assert drawer =~
+               "at most one page of records, the read's own page size or #{Call.limit()} when it names none"
+
       assert drawer =~ ~r/Tracker 7.?000 tokens/
     end
   end
