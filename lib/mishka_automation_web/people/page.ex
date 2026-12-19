@@ -10,14 +10,12 @@ defmodule MishkaAutomationWeb.People.Page do
 
   ## Queries
 
-    * `top/2`: everyone with the three numbers the blocks count (one query, one for their
-      permissions; the table's page reads the rest for its ten rows), the roles of the
-      site's projects (one) and its waiting cards (one): the numbers at the top, the segment counts,
-      "Waiting on people" and "What a role allows", and one for who asked a level card when one
-      waits. Who each card waits for is found once from these rows
-      (`MishkaAutomation.People.Roster.waits_for?/3`), with no query each.
+    * `tiles/3`: none. The numbers at the top, the segment counts, "Waiting on people" and "What a
+      role allows" are computed in the database once for the site and shared by its readers
+      (`MishkaAutomation.People.Tiles`); this only words them for the reader.
     * `table/4`: one page of the table, each row's waiting cards counted in the database (one
-      query, one for their permissions).
+      query, one for their permissions, one for the roles of the people on it).
+    * `manager?/1`: whether the reader may give a role (one query, none for a full admin).
     * `person/2`: one person with their numbers and how many cards wait for them (one query, one
       for their permissions) and the roles of their site (one).
     * `waiting/5`: one page of the cards waiting for a person, the deck of Decisions read as them
@@ -123,76 +121,47 @@ defmodule MishkaAutomationWeb.People.Page do
   ## The top of People
 
   @doc """
-  Everything above and beside the table, for `user`: `%{everyone:, members:, cards:, waiting:,
-  stats:, roles:, kinds:, waits:}`. See the moduledoc for its queries. Who each card waits for is
-  found once, in one pass over the cards and the people (`MishkaAutomation.People.Roster.waits_for?/3`);
-  `waiting` is how many cards wait for each person (their id to the count), which the table's rows
-  read, and "on N people" counts the people the cards name, a full admin of Automation (who
-  answers every card) apart (`full`).
+  The numbers of `MishkaAutomation.People.Tiles` (one site's, or every site's), shaped for the
+  reader `user` with no query: the numbers at the top (`stats`), the segment counts (`kinds`),
+  what a role allows with how many hold it (`roles`), the cards waiting on people (`waits`, the
+  people of each named as the reader may see them) and the people the sample bots are given to
+  (`owners`). "on N people" counts the people the cards wait for, a full admin of Automation (who
+  answers every card) apart.
   """
-  @spec top(map(), DateTime.t()) :: map()
-  def top(user, now \\ DateTime.utc_now()) do
-    site_id = site_id(user)
-    everyone = Roster.everyone(site_id, now)
-    members = Roster.members(site_id)
-    cards = Roster.waiting(site_id)
-    shown = Enum.map(everyone, &shape(&1, user, members, now))
-
-    who =
-      Map.new(cards, fn card ->
-        {card.id, Enum.filter(shown, &Roster.waits_for?(card, &1, members))}
-      end)
-
-    waited = who |> Map.values() |> List.flatten()
-    named = for person <- waited, not person.owner?, uniq: true, do: person.id
-    askers = askers(cards, user)
+  @spec tiles(map(), map(), DateTime.t()) :: map()
+  def tiles(numbers, user, now \\ DateTime.utc_now()) do
+    askers = Map.new(numbers.askers, fn {id, person} -> {id, name(person, user)} end)
 
     %{
-      everyone: shown,
-      members: members,
-      cards: cards,
-      waiting: Enum.frequencies_by(waited, & &1.id),
       stats: %{
-        access: Enum.count(shown, & &1.access?),
-        removed: Enum.count(shown, & &1.removed?),
-        without: Enum.count(shown, &(not &1.access? and not &1.removed?)),
-        makers: Enum.count(shown, &(&1.made > 0)),
-        approvers: Enum.count(shown, & &1.approver?),
-        waiting: length(cards),
-        on: length(named),
-        full: Enum.count(shown, &(&1.owner? and not &1.master? and not &1.removed?))
+        access: numbers.access,
+        removed: numbers.removed,
+        without: max(numbers.all - numbers.access - numbers.removed, 0),
+        makers: numbers.makers,
+        approvers: numbers.approvers,
+        waiting: numbers.waiting,
+        on: numbers.on,
+        full: numbers.full,
+        extra: numbers.extra
       },
       kinds: %{
-        "all" => length(shown),
-        "makers" => Enum.count(shown, &(&1.made > 0)),
-        "approvers" => Enum.count(shown, & &1.approver?)
+        "all" => numbers.all,
+        "makers" => numbers.makers,
+        "approvers" => numbers.approvers
       },
-      roles: role_counts(members),
-      waits: Enum.map(cards, &wait(&1, Map.fetch!(who, &1.id), askers, now))
+      roles: for(role <- roles(), do: Map.put(role, :count, Map.get(numbers.roles, role.key, 0))),
+      waits: Enum.map(numbers.cards, &wait(&1, askers, user, now)),
+      owners:
+        Enum.map(numbers.owners, &%{id: &1.id, site_id: &1.site_id, name: People.display(&1)})
     }
   end
 
-  # Who asked each level card, named as `MishkaAutomation.People.by_id/2` names them for the
-  # reader (a master as "A master" to a site's people): one query, none when no level card waits.
-  defp askers(cards, user) do
-    cards
-    |> Enum.map(&(&1.level? && &1[:asked_by_id]))
-    |> Enum.filter(&is_binary/1)
-    |> People.by_id(user)
-    |> Map.new(fn {id, %{name: name}} -> {id, name} end)
-  end
-
-  defp role_counts(members) do
-    for role <- roles() do
-      people = members |> Enum.filter(&(&1.role == role.key)) |> Enum.uniq_by(& &1.user_id)
-      Map.put(role, :count, length(people))
-    end
-  end
-
   # The people the card names come first; the full admins and the masters, whom every card
-  # reaches, after them.
-  defp wait(card, who, askers, now) do
-    who = Enum.sort_by(who, &(&1.owner? or &1.master?))
+  # reaches, after them (`MishkaAutomation.People.Tiles`).
+  defp wait(card, askers, user, now) do
+    who =
+      for person <- card.who,
+          do: %{id: person.id, name: name(person, user), owner?: person.owner?}
 
     %{
       id: card.id,
@@ -205,6 +174,14 @@ defmodule MishkaAutomationWeb.People.Page do
       site: site_name(card.site_id)
     }
   end
+
+  @doc """
+  Whether `user` may give a person a role on People: a master, a full admin of Automation, or a
+  publisher of one of the projects of their site (one query, none for the first two). The
+  member's own policies decide each save.
+  """
+  @spec manager?(map()) :: boolean()
+  def manager?(user), do: Roster.owner?(user) or Roster.publisher?(site_id(user), user.id)
 
   @doc """
   Where a card comes from and who asked: "Publish a post · asked by Lena Fischer". A level card
@@ -282,17 +259,19 @@ defmodule MishkaAutomationWeb.People.Page do
   ## The table
 
   @doc """
-  One page of the people `args` keeps (`q`, `project`, `kind`), each shaped for its row with the
-  roles of `top` (`top/2`) and how many cards wait for them (`waiting`, counted in the page's own
-  query), and how many people a narrowed read keeps on its
-  first page (`matched`, nil otherwise): `%{rows: [...], more?: boolean(), matched:}`.
+  One page of the people `args` keeps (`q`, `project`, `kind`), each shaped for its row with
+  their roles and how many cards wait for them (`waiting`, counted in the page's own query), and
+  how many people a narrowed read keeps on its first page (`matched`, nil otherwise):
+  `%{rows: [...], more?: boolean(), matched:}`. One query and one for their permissions
+  (`MishkaAutomation.People.Roster.page/5`), one for the roles of the people on the page.
   """
-  @spec table(map(), map(), map(), non_neg_integer(), DateTime.t()) ::
+  @spec table(map(), map(), non_neg_integer(), DateTime.t()) ::
           %{rows: [map()], more?: boolean(), matched: non_neg_integer() | nil}
-  def table(user, args, top, offset, now \\ DateTime.utc_now()) do
-    page = Roster.page(site_id(user), args, offset, @per, now)
-
-    rows = Enum.map(page.people, &shape(&1, user, top.members, now))
+  def table(user, args, offset, now \\ DateTime.utc_now()) do
+    site_id = site_id(user)
+    page = Roster.page(site_id, args, offset, @per, now)
+    members = Roster.members(site_id, Enum.map(page.people, & &1.id))
+    rows = Enum.map(page.people, &shape(&1, user, members, now))
 
     matched =
       case page.matched do
@@ -327,7 +306,7 @@ defmodule MishkaAutomationWeb.People.Page do
       master?: master?,
       masked?: masked?(person, user),
       roles: roles,
-      approver?: Roster.approver?(person, members),
+      approver?: person.approver?,
       access?: not person.removed? and (person.owner? or holds_part?(person)),
       role_text: role_words(person, roles, master?),
       permission: person.owner? && full_key(person.full),
@@ -588,6 +567,16 @@ defmodule MishkaAutomationWeb.People.Page do
       _error ->
         %{cards: [], more?: false}
     end
+  end
+
+  # Who asked each level card, named as `MishkaAutomation.People.by_id/2` names them for the
+  # reader (a master as "A master" to a site's people): one query, none when no level card shows.
+  defp askers(cards, user) do
+    cards
+    |> Enum.map(&(&1.level? && &1[:asked_by_id]))
+    |> Enum.filter(&is_binary/1)
+    |> People.by_id(user)
+    |> Map.new(fn {id, %{name: name}} -> {id, name} end)
   end
 
   defp card_source(card) do

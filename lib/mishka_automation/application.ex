@@ -183,6 +183,7 @@ defmodule MishkaAutomation.Application do
         {Task.Supervisor, name: MishkaAutomation.Script.tasks()},
         {Task.Supervisor, name: MishkaAutomation.Engine.Steps},
         {Task.Supervisor, name: MishkaAutomation.Hub.Tool.tasks()},
+        MishkaAutomation.People.Tiles,
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Hub.Lua.Docs,
         MishkaAutomation.Hub.Rules.Kept,

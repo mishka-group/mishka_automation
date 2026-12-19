@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Topics do
   | `members` | `members/1` | `automation:project_member:<site>:changed` |
   | `removals` | `removals/1` | `automation:removal:<site>:changed` |
   | `people` | `people/1` | `automation:people:<site>:changed` (an account of the site written, its CMS permissions included, `MishkaAutomation.Hooks.PeoplePermissions`) |
+  | `people_tiles` | `people_tiles/1` | `automation:people_tiles:<site>` (`automation:people_tiles:all` for All sites): the numbers at the top of People, computed once for every reader (`{:people_tiles, site_id, numbers}`, `MishkaAutomation.People.Tiles`) |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
@@ -158,6 +159,14 @@ defmodule MishkaAutomation.Topics do
   @doc "The accounts of a site written, their CMS permissions included: who may open Automation."
   @spec people(String.t()) :: [String.t()]
   def people(site_id), do: ["automation:people:#{site_id}:changed"]
+
+  @doc """
+  The numbers at the top of People of a site (nil: All sites), computed once for every reader by
+  `MishkaAutomation.People.Tiles`.
+  """
+  @spec people_tiles(String.t() | nil) :: String.t()
+  def people_tiles(nil), do: "automation:people_tiles:all"
+  def people_tiles(site_id), do: "automation:people_tiles:" <> site_id
 
   @doc "The triggers of one workflow: switched on or off, fired, changed."
   @spec triggers(String.t()) :: [String.t()]

@@ -75,6 +75,11 @@ defmodule MishkaAutomation.PeopleAccessTest do
     MapSet.new(cards, & &1.id)
   end
 
+  # How many cards the person's row of People counts (a user of the site with no part in
+  # Automation read too).
+  defp waiting(ctx, person),
+    do: Roster.one(ctx.site.id, person.id, DateTime.utc_now(), true).waiting
+
   defp member(ctx, person) do
     ProjectMember
     |> Ash.Query.filter(user_id == ^person.id and project_id == ^ctx.project.id)
@@ -151,27 +156,11 @@ defmodule MishkaAutomation.PeopleAccessTest do
 
     lone = person!(ctx)
 
-    cards =
-      for asked <- [["role:runner"], ["role:editor"], ["user:" <> lone.id], ["role:publisher"]],
-          do: card!(ctx, asked)
-
-    members = Roster.members(ctx.site.id)
-    waiting = Roster.waiting(ctx.site.id)
-    roster = Roster.everyone(ctx.site.id)
+    for asked <- [["role:runner"], ["role:editor"], ["user:" <> lone.id], ["role:publisher"]],
+        do: card!(ctx, asked)
 
     for user <- [ctx.admin, lone | people] do
-      person =
-        roster
-        |> Enum.find(&(&1.id == user.id))
-        |> Kernel.||(%{id: user.id, site_id: ctx.site.id, user: user, owner?: false})
-
-      shown =
-        waiting
-        |> Enum.filter(&Roster.waits_for?(&1, person, members))
-        |> MapSet.new(& &1.id)
-
-      assert shown == MapSet.intersection(deck(ctx, user), MapSet.new(cards, & &1.id)),
-             "for #{user.email}"
+      assert waiting(ctx, user) == MapSet.size(deck(ctx, user)), "for #{user.email}"
     end
   end
 
@@ -225,21 +214,8 @@ defmodule MishkaAutomation.PeopleAccessTest do
       )
       |> Ash.create!()
 
-    cards = MapSet.new([sandbox.id, level.id])
-    members = Roster.members(ctx.site.id)
-    waiting = Roster.waiting(ctx.site.id)
-    roster = Roster.everyone(ctx.site.id)
-
     for user <- [ctx.admin | publishers] do
-      person = Enum.find(roster, &(&1.id == user.id))
-
-      shown =
-        waiting
-        |> Enum.filter(&Roster.waits_for?(&1, person, members))
-        |> MapSet.new(& &1.id)
-        |> MapSet.intersection(cards)
-
-      assert shown == MapSet.intersection(deck(ctx, user), cards), "for #{user.email}"
+      assert waiting(ctx, user) == MapSet.size(deck(ctx, user)), "for #{user.email}"
     end
 
     [none, two, three] = publishers
@@ -418,14 +394,15 @@ defmodule MishkaAutomation.PeopleAccessTest do
   end
 
   test "the roster's reads cost the same for many people as for few", ctx do
-    {_few, few} = queries(fn -> {Roster.everyone(ctx.site.id), Roster.members(ctx.site.id)} end)
+    read = fn -> {Roster.page(ctx.site.id, %{}, 0, 50), Roster.members(ctx.site.id)} end
+    {_few, few} = queries(read)
 
     for _ <- 1..6 do
       person = person!(ctx)
       {:ok, _saved} = save(ctx, %{user_id: person.id, project_id: ctx.project.id, role: :runner})
     end
 
-    {_many, many} = queries(fn -> {Roster.everyone(ctx.site.id), Roster.members(ctx.site.id)} end)
+    {_many, many} = queries(read)
     assert length(many) == length(few)
     assert Enum.count_until(many, 4) <= 3
   end

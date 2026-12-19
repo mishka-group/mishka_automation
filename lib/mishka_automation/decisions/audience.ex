@@ -107,6 +107,21 @@ defmodule MishkaAutomation.Decisions.Audience do
   end
 
   @doc """
+  The user row a read of accounts stands on, seen from that row itself: for `reads_all/1` and
+  `holds/2` in a filter or a calculation of `MishkaCmsCore.Accounts.User`.
+  """
+  @spec row_person() :: person()
+  def row_person do
+    %{
+      at: expr(id),
+      in: expr(parent(id)),
+      deep: expr(parent(parent(id))),
+      master: expr(is_nil(site_id)),
+      same_site: expr(true)
+    }
+  end
+
+  @doc """
   The calculation arguments of the person `user` (`%{person_id:, person_site_id:}`): a master,
   one acting in a picked site too, has no site.
   """

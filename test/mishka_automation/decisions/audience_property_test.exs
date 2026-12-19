@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.{Audience, People}
-  alias MishkaAutomation.People.Roster
+  alias MishkaAutomation.People.{Roster, Tiles}
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.Test.{AudienceGen, AudienceReference}
   alias MishkaAutomation.Wait
@@ -109,21 +109,44 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
         AudienceGen.in_world(fn ->
           world = AudienceGen.seed!(seed, ctx.sites)
 
-          for site_id <- [nil | world.sites],
-              person <- Roster.page(site_id, %{}, 0, 500).people do
-            full = Enum.find(world.people, &(&1.id == person.id))
+          for site_id <- [nil | world.sites] do
+            people = Roster.page(site_id, %{}, 0, 500).people
+            cards = Enum.filter(world.cards, &(is_nil(site_id) or &1.site_id == site_id))
 
-            expected =
-              Enum.count(
-                world.cards,
-                &((is_nil(site_id) or &1.site_id == site_id) and
-                    AudienceReference.waits?(&1, full, world))
+            waits? =
+              &AudienceReference.waits?(
+                &1,
+                Enum.find(world.people, fn p -> p.id == &2.id end),
+                world
               )
 
-            assert person.waiting == expected,
-                   "world #{seed}: #{person.id} on #{inspect(site_id)} waits on #{person.waiting}"
+            for person <- people do
+              expected = Enum.count(cards, &waits?.(&1, person))
 
-            assert Roster.one(site_id, person.id).waiting == expected
+              assert person.waiting == expected,
+                     "world #{seed}: #{person.id} on #{inspect(site_id)} waits on #{person.waiting}"
+
+              assert Roster.one(site_id, person.id).waiting == expected
+            end
+
+            numbers = Tiles.compute(site_id)
+            assert numbers.waiting == length(cards)
+            assert numbers.all == length(people)
+
+            assert numbers.on ==
+                     Enum.count(
+                       people,
+                       &(not &1.owner? and Enum.any?(cards, fn card -> waits?.(card, &1) end))
+                     ),
+                   "world #{seed}: on #{inspect(site_id)}"
+
+            for card <- numbers.cards do
+              full = Enum.find(cards, &(&1.id == card.id))
+
+              assert MapSet.new(card.who, & &1.id) ==
+                       MapSet.new(for(person <- people, waits?.(full, person), do: person.id)),
+                     "world #{seed}: who of #{inspect(full.asked)}"
+            end
           end
 
           AudienceGen.clean!(world)

@@ -24,7 +24,8 @@ defmodule MishkaAutomation.People.Roster do
   (`made`, a template's try left out as the Workflows list leaves it out), runs started this month
   (`runs`), cards answered in the last 7 days (`answered`), the last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`),
   whether they are removed now (`removed`) and how many open decision cards wait for them
-  (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`). The database answers it in one query; their permissions are one more.
+  (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`), and whether they may
+  answer a card at all (`approver_expr/1`). The database answers it in one query; their permissions are one more.
 
   ## Who a card waits for
 
@@ -39,6 +40,7 @@ defmodule MishkaAutomation.People.Roster do
   """
 
   require Ash.Query
+  require Ash.Sort
   import Ash.Expr
 
   alias MishkaAutomation.Decisions.Audience
@@ -106,6 +108,7 @@ defmodule MishkaAutomation.People.Roster do
     |> Ash.Query.select(@fields)
     |> Ash.Query.filter(^scope(site_id))
     |> then(&Enum.reduce(numbers, &1, fn name, query -> number(query, name, times, site_id) end))
+    |> Ash.Query.calculate(:approver, :boolean, approver_expr(site_id))
     |> Ash.Query.load(permissions: [:id, :name])
     |> Ash.Query.sort(email: :asc, id: :asc)
   end
@@ -340,6 +343,7 @@ defmodule MishkaAutomation.People.Roster do
       answered: numbers[:answered] || 0,
       removed?: numbers[:removed] == true,
       waiting: numbers[:waiting] || 0,
+      approver?: user.calculations[:approver] == true,
       owner?: owner?(user),
       full: full(user),
       opens?: opens?(user),
@@ -486,20 +490,109 @@ defmodule MishkaAutomation.People.Roster do
     |> Enum.reduce(fn clause, all -> expr(^all or ^clause) end)
   end
 
-  defp approver_expr(site_id) do
-    owners = expr(exists(permissions, name in ^@owners))
-
-    roles = Roles.holding("answer", site_id)
+  @doc """
+  A filter of the accounts: the user may answer a card at all, as `MishkaAutomation.Decisions.Audience`
+  decides it: a master or a holder of all of Automation (`owner_expr/0`), or a member of a project
+  of `site_id` (nil: of any site) with "May answer" on and a role that holds `answer` on its
+  site.
+  """
+  @spec approver_expr(String.t() | nil) :: Ash.Expr.t()
+  def approver_expr(site_id) do
+    sites = if is_nil(site_id), do: :all, else: {:site, site_id}
 
     answers =
       in_site(
         expr(
-          exists(ProjectMember, user_id == parent(id) and may_answer == true and role in ^roles)
+          exists(
+            ProjectMember,
+            user_id == parent(id) and may_answer == true and
+              ^ProjectRole.answering_expr(:viewer, sites)
+          )
         ),
         site_id
       )
 
-    expr(is_nil(site_id) or ^owners or ^answers)
+    expr(^owner_expr() or ^answers)
+  end
+
+  @doc """
+  A filter of the accounts: the user holds all of Automation, as `owner?/1` says of a loaded
+  user: a master, or a holder of `admin:dashboard:automation:*` (or a wildcard covering it).
+  """
+  @spec owner_expr() :: Ash.Expr.t()
+  def owner_expr, do: Audience.reads_all(Audience.row_person())
+
+  @doc """
+  A filter of the accounts: the user may open Automation, as `opens?/1` says of a loaded user: a
+  master, or a holder of anything under `admin:dashboard:automation`.
+  """
+  @spec opens_expr() :: Ash.Expr.t()
+  def opens_expr do
+    under =
+      expr(
+        fragment("? LIKE 'admin:dashboard:automation:%'", name) or
+          ^Audience.covers(expr(name), "admin:dashboard:automation:*")
+      )
+
+    expr(is_nil(site_id) or exists(permissions, ^under))
+  end
+
+  @doc "A filter of the accounts: the people of `site_id` (nil: every site), as `query/3` reads them."
+  @spec people_expr(String.t() | nil) :: Ash.Expr.t()
+  def people_expr(site_id), do: scope(site_id)
+
+  @doc "A filter of the accounts: the user is removed from Automation on `site_id` now."
+  @spec removed_expr(String.t() | nil) :: Ash.Expr.t()
+  def removed_expr(site_id),
+    do: in_site(expr(exists(Removal, user_id == parent(id) and is_nil(given_back_at))), site_id)
+
+  @doc "A filter of the accounts: the user owns a workflow of `site_id`, a template's try left out."
+  @spec maker_expr(String.t() | nil) :: Ash.Expr.t()
+  def maker_expr(site_id),
+    do:
+      in_site(
+        expr(exists(Workflow, owner_id == parent(id) and template_try == false)),
+        site_id
+      )
+
+  @doc """
+  A filter of the accounts: an open decision card of `site_id` (nil: of any site) waits for the
+  user, by the one rule of `MishkaAutomation.Decisions.Audience`.
+  """
+  @spec waited_expr(String.t() | nil) :: Ash.Expr.t()
+  def waited_expr(site_id),
+    do:
+      in_site(
+        expr(exists(Wait, kind == :decision and state == :open and ^waits_for(site_id))),
+        site_id
+      )
+
+  @doc """
+  How many runs this month the person who started most of them on `site_id` (nil: every site)
+  started, at least 1: the scale of the table's run bars. One query.
+  """
+  @spec max_runs(String.t() | nil, DateTime.t()) :: pos_integer()
+  def max_runs(site_id, now \\ DateTime.utc_now()) do
+    month = DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00])
+
+    Run
+    |> Ash.Query.filter(not is_nil(started_by_id) and inserted_at >= ^month)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.calculate(
+      :runs,
+      :integer,
+      expr(fragment("count(*) OVER (PARTITION BY ?)", started_by_id))
+    )
+    |> Ash.Query.sort([
+      {Ash.Sort.expr_sort(fragment("count(*) OVER (PARTITION BY ?)", started_by_id), :integer),
+       :desc}
+    ])
+    |> Ash.Query.limit(1)
+    |> Ash.read!(read_opts(site_id, :read_any))
+    |> case do
+      [run] -> max(run.calculations[:runs], 1)
+      [] -> 1
+    end
   end
 
   # The cards that wait for the person of the row, by the one rule (`Decisions.Audience`); the
@@ -540,12 +633,17 @@ defmodule MishkaAutomation.People.Roster do
   ## The roles and the cards
 
   @doc """
-  The roles in the projects of `site_id` (nil: every site), each `%{id:, user_id:, project_id:,
-  project:, role:, may_answer:, raise_to:, site_id:}`, the project's name in `project`. One query.
+  The roles in the projects of `site_id` (nil: every site), of the people `user_ids` only when
+  given, each `%{id:, user_id:, project_id:, project:, role:, may_answer:, raise_to:, site_id:}`,
+  the project's name in `project`. One query, none for no people.
   """
-  @spec members(String.t() | nil) :: [map()]
-  def members(site_id) do
+  @spec members(String.t() | nil, [String.t()] | :all) :: [map()]
+  def members(site_id, user_ids \\ :all)
+  def members(_site_id, []), do: []
+
+  def members(site_id, user_ids) do
     ProjectMember
+    |> of_people(user_ids)
     |> Ash.Query.calculate(:project_name, :string, expr(project.name))
     |> Ash.read!(read_opts(site_id, :read_any))
     |> Enum.map(fn member ->
@@ -561,6 +659,17 @@ defmodule MishkaAutomation.People.Roster do
       }
     end)
     |> Enum.sort_by(&{&1.project || "", &1.user_id})
+  end
+
+  defp of_people(query, :all), do: query
+  defp of_people(query, ids), do: Ash.Query.filter(query, user_id in ^ids)
+
+  @doc "Whether the user `user_id` is a publisher of a project of `site_id` (nil: of any). One query."
+  @spec publisher?(String.t() | nil, String.t()) :: boolean()
+  def publisher?(site_id, user_id) do
+    ProjectMember
+    |> Ash.Query.filter(user_id == ^user_id and role == :publisher)
+    |> Ash.exists?(read_opts(site_id, :read_any))
   end
 
   @doc """

@@ -105,21 +105,14 @@ defmodule MishkaAutomation.Settings.RolesTest do
       MapSet.new(cards, & &1.id)
     end
 
-    waits? = fn ->
-      person = Enum.find(Roster.everyone(ctx.site.id), &(&1.id == runner.id))
-
-      ctx.site.id
-      |> Roster.waiting()
-      |> Enum.find(&(&1.id == card.id))
-      |> Roster.waits_for?(person, Roster.members(ctx.site.id))
-    end
+    waits? = fn -> Roster.one(ctx.site.id, runner.id).waiting == MapSet.size(deck.()) end
 
     assert MapSet.member?(deck.(), card.id)
     assert waits?.()
 
     assert {:ok, _abilities} = Roles.save(ctx.admin, ctx.site.id, "runner", ~w(see run))
     refute MapSet.member?(deck.(), card.id)
-    refute waits?.()
+    assert waits?.()
   end
 
   test "a role must see to do anything, may publish only when it edits, and the owner stays whole",
