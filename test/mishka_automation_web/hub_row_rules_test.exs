@@ -31,7 +31,12 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
   @keys "admin:dashboard:automation:hub:keys"
   @manage "admin:dashboard:automation:hub:manage"
   @area "admin:dashboard:automation:project"
-  @picked ["hub_test:project:read", "hub_test:project:create"]
+  @read "hub_test:project:read"
+  @create "hub_test:project:create"
+  @picked [@read, @create]
+  # An MCP's rule added, once its rules are in memory: the row read as the person, the line's
+  # checks and the rows written (measured before the line named its MCP; naming it adds none).
+  @mcp_rule_queries 7
   @door ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
 
   setup :serve_localhost!
@@ -156,6 +161,57 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
 
     {:ok, _rules} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: "*", cap: :ask}])
     assert_receive {:hub_rules, ^site_id, :mcp}
+  end
+
+  test "an MCP's and a key's rule lines name where the rule is, kept with no query more", ctx do
+    key = key!(ctx)
+    {:ok, [_rule]} = Row.add(ctx.admin, {:key, key.id}, [%{tool: "*", cap: :read_only}])
+
+    {:ok, [_warm]} = Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: @read, cap: :ask}])
+
+    {{:ok, [rule]}, mcp_queries} =
+      queries(fn -> Row.add(ctx.admin, {:mcp, ctx.mcp.id}, [%{tool: @create, cap: :never}]) end)
+
+    {:ok, _site} = Rules.add(ctx.admin, ctx.site.id, %{tool: @read, cap: :never})
+
+    :ok = Row.remove(ctx.admin, {:mcp, ctx.mcp.id}, rule.id, "Agents may create again")
+
+    lines = Ash.read!(MishkaAutomation.ToolChange, tenant: ctx.site.id, authorize?: false)
+
+    line = fn kind, tool, to ->
+      Enum.find(lines, &(&1.kind == kind and &1.tool == tool and &1.to == to))
+    end
+
+    assert %{mcp_id: mcp_id, client_id: nil} = Enum.find(lines, &(&1.kind == :rule_removed))
+    assert mcp_id == ctx.mcp.id
+    assert %{client_id: client_id, mcp_id: nil} = line.(:rule_added, "*", "read_only")
+    assert client_id == key.id
+    assert %{mcp_id: nil, client_id: nil} = line.(:rule_added, @read, "never")
+    assert length(mcp_queries) == @mcp_rule_queries
+
+    entries =
+      %{site_id: ctx.site.id, limit: 20, resource: to_string(MishkaAutomation.ToolChange)}
+      |> MishkaCmsCore.Activity.Query.page()
+      |> Enum.filter(&String.starts_with?(&1.id, "automation-tool-"))
+
+    removed = Enum.find(entries, &(&1.action == :tool_rule_removed))
+    assert unmarked(removed.message) =~ "On the MCP #{ctx.mcp.name}."
+
+    assert removed.link ==
+             MishkaAutomationWeb.Routes.hub_mcp_path(ctx.mcp.key, tab: "rules", site: ctx.site.id)
+
+    on_key = Enum.find(entries, &(&1.action == :tool_rule_added and &1.source_id == "*"))
+    assert unmarked(on_key.message) =~ "On the key #{key.name}."
+    assert on_key.link == MishkaAutomationWeb.Routes.hub_client_path(key.id, "rules")
+
+    on_site =
+      Enum.find(
+        entries,
+        &(&1.action == :tool_rule_added and &1.source_id == @read and &1.message =~ "Never")
+      )
+
+    refute unmarked(on_site.message) =~ "On the"
+    assert on_site.link == MishkaAutomationWeb.Routes.hub_path()
   end
 
   test "a site admin reaches no other site's row, and a revoked key's rules stay as they are",

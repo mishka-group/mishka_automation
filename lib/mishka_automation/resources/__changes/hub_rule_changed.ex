@@ -91,8 +91,8 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     do: %{site_id: site_id, owner: owner, scope: owner || site_id, source: source(owner, site_id)}
 
   defp owner(changeset) do
-    case {Changeset.get_argument(changeset, :mcp_id),
-          Changeset.get_argument(changeset, :client_id)} do
+    case {Changeset.get_attribute(changeset, :mcp_id),
+          Changeset.get_attribute(changeset, :client_id)} do
       {mcp_id, _client_id} when is_binary(mcp_id) -> {:mcp, mcp_id}
       {nil, client_id} when is_binary(client_id) -> {:key, client_id}
       {nil, nil} -> nil

@@ -12,8 +12,8 @@ defmodule MishkaAutomation.ToolChange do
   (`MishkaAutomation.Activity.ToolChanges`).
 
   `:rule` keeps a hub rule of the site, of All sites for a master (the master lock), or of one MCP
-  or key of the site (`mcp_id`, `client_id`), as a row of `MishkaAutomation.HubRule` and its line
-  in one transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's
+  or key of the site (`mcp_id`, `client_id`, kept on the line so the activity log names the MCP or
+  the key), as a row of `MishkaAutomation.HubRule` and its line in one transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's
   manage area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
   sites' rule.
 
@@ -72,10 +72,14 @@ defmodule MishkaAutomation.ToolChange do
     references do
       reference :site, on_delete: :delete
       reference :by, on_delete: :nilify
+      reference :mcp, on_delete: :nilify
+      reference :client, on_delete: :nilify
     end
 
     custom_indexes do
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:mcp_id], where: "mcp_id IS NOT NULL", all_tenants?: true
+      index [:client_id], where: "client_id IS NOT NULL", all_tenants?: true
       index [:site_id], where: "site_id IS NOT NULL", all_tenants?: true
       index [:at], all_tenants?: true
     end
@@ -109,7 +113,7 @@ defmodule MishkaAutomation.ToolChange do
 
     create :rule do
       description "Adds a rule of the MCP hub for the site (or All sites), or takes one away, and keeps the line with why."
-      accept [:kind, :reason]
+      accept [:kind, :reason, :mcp_id, :client_id]
 
       argument :rule, :map do
         description "The rule to add (`MishkaAutomation.Hub.Rule`'s fields), for `:rule_added`."
@@ -140,14 +144,6 @@ defmodule MishkaAutomation.ToolChange do
         constraints max_length: 40
 
         description "The id of the kept rule to take away, change or put back, for `:rule_removed`, `:rule_changed`, `:rule_restored` and `:rule_deleted`."
-      end
-
-      argument :mcp_id, :uuid do
-        description "The MCP of the site whose own rules change, instead of the site's."
-      end
-
-      argument :client_id, :uuid do
-        description "The key or sign-in of the site whose own rules change, instead of the site's."
       end
 
       validate one_of(:kind, [
@@ -304,6 +300,22 @@ defmodule MishkaAutomation.ToolChange do
       public? true
       read_action :related
       sortable? false
+    end
+
+    belongs_to :mcp, MishkaAutomation.HubMcp do
+      public? true
+      attribute_public? true
+      sortable? false
+
+      description "The MCP of the site whose own rules a `:rule` line changed; nil for the site's."
+    end
+
+    belongs_to :client, MishkaAutomation.HubClient do
+      public? true
+      attribute_public? true
+      sortable? false
+
+      description "The key or sign-in of the site whose own rules a `:rule` line changed; nil for the site's."
     end
   end
 end

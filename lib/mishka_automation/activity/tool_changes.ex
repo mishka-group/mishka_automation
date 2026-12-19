@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   Each entry is filed under `MishkaAutomation.ToolChange`, read by whoever holds the Library or the
   settings area, a site's admin their own site's and a master every site's (a change on All sites
-  has no site), and a rule of the MCP hub added or taken away (#193), which links to the hub. It
+  has no site), and a rule of the MCP hub added or taken away (#193), which links to the hub; a
+  rule of one MCP or one key also says which ("On the MCP Shop helper.", the name it has now, read
+  in the same query) and links to its Rules tab. It
   names the tool, the change and why ("blog:blog_post:publish: Asks first to On
   its own. Why: the editors review every post") and links to the tool's page. Loosening the tool
   is a warning, a stricter change information.
@@ -29,10 +31,12 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   @behaviour MishkaCmsCore.Activity.Behaviours.UnionSource
 
-  alias MishkaAutomation.Tools
+  alias AshPostgres.DataLayer.Info
+  alias MishkaAutomation.{HubClient, HubMcp, ToolChange, Tools}
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
+  @rule_actions ~w(tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted)a
   @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -62,7 +66,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def union_branch(%{severity: severity} = read) when severity in [nil, "info", "warn"] do
     resource = "'#{@resource}'"
-    table = AshPostgres.DataLayer.Info.table(MishkaAutomation.ToolChange)
+    table = Info.table(ToolChange)
+    mcps = Info.table(HubMcp)
+    clients = Info.table(HubClient)
 
     sql = """
     (SELECT '#{id()}' AS source, #{resource} AS resource,
@@ -72,10 +78,13 @@ defmodule MishkaAutomation.Activity.ToolChanges do
             c.site_id::text AS site_id,
             c.by_id::text AS user_id,
             c.at AS inserted_at,
-            jsonb_build_object('tool', c.tool, 'from', c.from, 'to', c.to, 'reason', c.reason, 'kind', c.kind) AS payload
+            jsonb_build_object('tool', c.tool, 'from', c.from, 'to', c.to, 'reason', c.reason, 'kind', c.kind,
+                               'mcp', m.name, 'mcp_key', m.key, 'key', k.name, 'client_id', k.id::text) AS payload
        FROM (SELECT * FROM #{table}
               WHERE TRUE#{Query.version_site_clause(read.site_id, false)}) c
-      WHERE TRUE#{Query.resource_clause(resource)}#{Query.shown_clause(resource, read.shown)}#{Query.search_clause(["c.tool", "c.reason"], "('tool_' || c.kind)", Map.get(read, :search_actions, []))}
+       LEFT JOIN #{mcps} m ON m.id = c.mcp_id
+       LEFT JOIN #{clients} k ON k.id = c.client_id
+      WHERE TRUE#{Query.resource_clause(resource)}#{Query.shown_clause(resource, read.shown)}#{Query.search_clause(["c.tool", "c.reason", "m.name", "k.name"], "('tool_' || c.kind)", Map.get(read, :search_actions, []))}
       ORDER BY c.at DESC
       LIMIT $1)\
     """
@@ -103,29 +112,31 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       source_id: row["source_id"],
       site_id: row["site_id"],
       user_id: row["user_id"],
-      link: link(action, row["source_id"]),
+      link: link(action, row["source_id"], payload, row["site_id"]),
       message: message(action, payload)
     }
   end
 
-  defp link(action, _tool)
-       when action in [
-              :tool_rule_added,
-              :tool_rule_changed,
-              :tool_rule_removed,
-              :tool_rule_restored,
-              :tool_rule_deleted
-            ],
-       do: MishkaAutomationWeb.Routes.hub_path()
+  defp link(action, _tool, %{"mcp_key" => key}, site_id)
+       when action in @rule_actions and is_binary(key),
+       do: MishkaAutomationWeb.Routes.hub_mcp_path(key, tab: "rules", site: site_id)
 
-  defp link(action, "mcp:" <> key)
+  defp link(action, _tool, %{"client_id" => id}, _site_id)
+       when action in @rule_actions and is_binary(id),
+       do: MishkaAutomationWeb.Routes.hub_client_path(id, "rules")
+
+  defp link(action, _tool, _payload, _site_id) when action in @rule_actions,
+    do: MishkaAutomationWeb.Routes.hub_path()
+
+  defp link(action, "mcp:" <> key, _payload, _site_id)
        when action in [:tool_mcp_opened, :tool_group_off, :tool_group_on],
        do: MishkaAutomationWeb.Routes.hub_mcp_path(key)
 
-  defp link(action, _tool) when action in [:tool_closed_sites, :tool_open_limits],
-    do: MishkaAutomationWeb.Routes.settings_path("hub_open")
+  defp link(action, _tool, _payload, _site_id)
+       when action in [:tool_closed_sites, :tool_open_limits],
+       do: MishkaAutomationWeb.Routes.settings_path("hub_open")
 
-  defp link(_action, tool), do: MishkaAutomationWeb.Routes.tool_path(tool)
+  defp link(_action, tool, _payload, _site_id), do: MishkaAutomationWeb.Routes.tool_path(tool)
 
   defp looser?(:tool_on, _from, _to), do: true
   defp looser?(:tool_rule_removed, _from, _to), do: true
@@ -167,7 +178,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_group_on), do: gettext("ON")
 
   defp message(action, payload) do
-    what = what(action, payload)
+    what = action |> what(payload) |> placed(action, payload)
 
     case payload["reason"] do
       reason when is_binary(reason) and reason != "" ->
@@ -177,6 +188,15 @@ defmodule MishkaAutomation.Activity.ToolChanges do
         what
     end
   end
+
+  # A rule of one MCP or one key says which, by the name it has now.
+  defp placed(what, action, %{"mcp" => name}) when action in @rule_actions and is_binary(name),
+    do: what <> " " <> gettext("On the MCP {$name}.", name: name)
+
+  defp placed(what, action, %{"key" => name}) when action in @rule_actions and is_binary(name),
+    do: what <> " " <> gettext("On the key {$name}.", name: name)
+
+  defp placed(what, _action, _payload), do: what
 
   defp what(:tool_policy, payload) do
     gettext("{$tool}: {$from} to {$to}.",
