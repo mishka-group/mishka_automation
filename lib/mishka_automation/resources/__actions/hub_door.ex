@@ -28,6 +28,10 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   (`MishkaAutomation.Hub.Protocol.Full.budget/1`) names only the fixed tools, as `find_tools`
   says in a `"message"` beside the tools it found.
 
+  A tool the caller could reach that a rule says Never for (`MishkaAutomation.Hub.Call.never/3`)
+  is refused with code `never` and a sentence naming whose rule it is, by `describe_tool` and
+  `call_tool` alike, and `find_tools` with its exact name says so in its `"message"`.
+
   A call that sends `site` from a site user is refused with code `site` (ADR 0027).
   """
 
@@ -93,14 +97,20 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp caller(%{source_context: %{hub_caller: %Caller{} = caller}}), do: caller
   defp caller(_context), do: nil
 
-  defp answer(:find, caller, arguments), do: found(listing(caller), caller, arguments[:text])
+  defp answer(:find, caller, %{text: text}),
+    do: caller |> listing() |> found(caller, text) |> never_named(caller, text)
+
+  defp answer(:find, caller, _arguments), do: found(listing(caller), caller, nil)
 
   defp answer(:describe, caller, %{name: name}) do
-    case Catalog.describe(caller, caller.group, name) do
-      {:ok, tool} ->
+    case Catalog.verdict_of(caller, caller.group, name) do
+      {:ok, tool, _verdict} ->
         Map.merge(%{"status" => "ok"}, described(caller, tool))
 
-      {:error, :not_found} ->
+      {:hidden, tool, verdict} ->
+        caller |> Call.never(tool, verdict) |> unseen(caller)
+
+      _not_here ->
         no_tool(caller)
     end
   end
@@ -129,6 +139,27 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   end
 
   defp answer(:lua_eval, caller, %{script: script}), do: caller |> CodeMode.eval(script) |> ran()
+
+  defp unseen({:never, _sentence} = never, _caller), do: Refused.of({:refused, never})
+  defp unseen(:not_found, caller), do: no_tool(caller)
+
+  # A text that is the exact name of a tool a rule says Never for is told so beside what was
+  # found, so the agent does not take it for a tool that is not there. Only a name with no space
+  # is looked up: one more verdict, no query beyond the catalogue's.
+  defp never_named(%{"tools" => tools} = answer, caller, text) when is_binary(text) do
+    name = String.trim(text)
+
+    with false <- name == "" or String.contains?(name, " "),
+         false <- Enum.any?(tools, &(&1["name"] == name)),
+         {:hidden, tool, verdict} <- Catalog.verdict_of(caller, caller.group, name),
+         {:never, sentence} <- Call.never(caller, tool, verdict) do
+      Map.update(answer, "message", sentence, &(&1 <> " " <> sentence))
+    else
+      _not_named -> answer
+    end
+  end
+
+  defp never_named(answer, _caller, _text), do: answer
 
   defp documented({:refused, :not_found}),
     do:

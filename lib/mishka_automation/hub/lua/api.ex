@@ -142,6 +142,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason({:check, _sentence}), do: "check"
   defp reason({:person, _sentence}), do: "person"
+  defp reason({:never, _sentence}), do: "never"
   defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 end

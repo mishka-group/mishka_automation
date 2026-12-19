@@ -270,6 +270,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
     do: refused(Servers.sentence({:slow_down, ms}))
 
   defp outside({:refused, {:check, sentence}}, _tool), do: refused(sentence)
+  defp outside({:refused, {:never, sentence}}, _tool), do: refused(sentence)
   defp outside({:refused, {:invalid, sentence, _table}}, _tool), do: refused(sentence)
 
   defp outside(_refused, _tool),

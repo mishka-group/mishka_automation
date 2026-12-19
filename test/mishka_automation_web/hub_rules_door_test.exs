@@ -113,20 +113,36 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
                  ]
 
         false ->
-          assert described["class"] == "not_found"
+          refused = %{"workflows.read" => "never", "hub_test:project:create" => "not_found"}
+          assert %{"errors" => [%{"code" => code}]} = described
+          assert code == Map.fetch!(refused, name)
           assert called["class"] in ["not_found", "forbidden"]
       end
     end
   end
 
-  test "a tool kept for a person answers its line; Never answers not_found", ctx do
+  test "a tool kept for a person answers its line; Never names whose rule says it", ctx do
     assert %{"errors" => [%{"code" => "person", "message" => message}]} =
              tool_call(ctx.token, "call_tool", %{"name" => "hub_test:project:create"})
 
     assert message =~ "Add a project"
 
+    for fixed <- ["call_tool", "describe_tool"] do
+      assert %{"class" => "forbidden", "errors" => [%{"code" => "never", "message" => never}]} =
+               tool_call(ctx.token, fixed, %{"name" => "workflows.read"})
+
+      assert never =~ "The Library choice says Never for workflows.read"
+    end
+
+    assert %{"tools" => tools, "message" => found} =
+             tool_call(ctx.token, "find_tools", %{"text" => "workflows.read"})
+
+    refute Enum.any?(tools, &(&1["name"] == "workflows.read"))
+
+    assert found =~ "says Never for workflows.read"
+
     assert %{"errors" => [%{"code" => "not_found"}]} =
-             tool_call(ctx.token, "call_tool", %{"name" => "workflows.read"})
+             tool_call(ctx.token, "describe_tool", %{"name" => "workflows.forged"})
   end
 
   test "a person's tool for a key that could not use it anyway is not_found", ctx do

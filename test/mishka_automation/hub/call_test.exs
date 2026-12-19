@@ -129,8 +129,7 @@ defmodule MishkaAutomation.Hub.CallTest do
     refusals = [
       {caller(ctx), "hub_test:project:forged"},
       {caller(ctx, group: "content"), "hub_test:project:create"},
-      {caller(ctx, read_only: true), "hub_test:project:create"},
-      {caller(ctx), "hub_test:project:update"}
+      {caller(ctx, read_only: true), "hub_test:project:create"}
     ]
 
     for {caller, name} <- refusals do
@@ -138,10 +137,36 @@ defmodule MishkaAutomation.Hub.CallTest do
                Call.run(caller, name, %{"input" => %{"name" => "Should not exist"}})
     end
 
+    assert {:refused, {:never, never}} =
+             Call.run(caller(ctx), "hub_test:project:update", %{"input" => %{"name" => "x"}})
+
+    assert never =~ "The Library choice says Never for hub_test:project:update"
     assert projects(ctx) == []
 
     assert ctx |> calls() |> Enum.map(&{&1.outcome, &1.reason}) ==
-             List.duplicate({:refused, "not_found"}, 4)
+             List.duplicate({:refused, "not_found"}, 3) ++ [{:refused, "never"}]
+  end
+
+  test "a rule of the site that says Never names itself and its reason, and nothing runs", ctx do
+    {:ok, _rule} =
+      MishkaAutomation.Hub.Rules.add(ctx.admin, ctx.site.id, %{
+        tool: "hub_test:project:create",
+        cap: :never,
+        line: "Projects are made by people"
+      })
+
+    for user <- [ctx.staff, create_user_with_permissions!(["*"])] do
+      assert {:refused, {:never, never}} =
+               Call.run(caller(ctx, user: user), "hub_test:project:create", %{
+                 "input" => %{"name" => "x"}
+               })
+
+      assert never =~ "A rule of this site says Never for hub_test:project:create"
+      assert never =~ "Projects are made by people"
+    end
+
+    assert projects(ctx) == []
+    assert ctx |> calls() |> Enum.map(& &1.reason) == ["rule:site", "rule:site"]
   end
 
   test "the action's own policy forbids a person without the permission, catalogue or not", ctx do
@@ -280,7 +305,7 @@ defmodule MishkaAutomation.Hub.CallTest do
 
       policy(ctx, "hub_test:project:create", :never)
 
-      assert {:refused, :not_found} =
+      assert {:refused, {:never, _never}} =
                Call.dry_run(caller(ctx), "hub_test:project:create", %{
                  "input" => %{"name" => "x"}
                })

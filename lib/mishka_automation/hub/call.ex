@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Hub.Call do
       #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
       #=> {:refused, :not_found}                               not a tool this caller may use
       #=> {:refused, {:person, "Only a person …"}}              a rule keeps it for a person
+      #=> {:refused, {:never, "A rule of this site says …"}}    a rule says Never
       #=> {:refused, {:invalid, "status was sent beside …", table}}  it sent what the tool does not take
       #=> {:refused, :site}                                    a site user named a site
       #=> {:failed, "name: is required"}                       the action answered an error
@@ -25,10 +26,13 @@ defmodule MishkaAutomation.Hub.Call do
     2. **The catalogue and the rules.** The tool is among those the caller may find in its group
        (`MishkaAutomation.Hub.Catalog.verdict_of/3`), and the hub's rules leave it open
        (`MishkaAutomation.Hub.Rules`, #193, ADR 0023): a forged name, a tool of another group, a
-       change for a read-only caller, a tool turned off, Never on this site, capped by a rule, or
-       one the person lacks the permission of is `{:refused, :not_found}`, the same answer for
-       each, so a caller learns nothing of the tools it may not use; the row's reason names the
-       rule's source when a rule hid it (`rule:site`, never its line). A tool the caller could use
+       tool turned off, a change for a caller who is not staff, or one the person lacks the
+       permission of is `{:refused, :not_found}`, the same answer for each, so a caller learns
+       nothing of the tools it may not reach. A tool it could reach that a rule says Never for
+       (of the site, All sites, the MCP, the key, the Library choice…) answers
+       `{:refused, {:never, sentence}}` naming whose rule it is and its reason (`never/3`), so
+       the agent does not take it for a tool that is not there; the row's reason names the rule's
+       source (`rule:site`, never its line). A tool the caller could use
        but a rule keeps for a person answers `{:refused, {:person, sentence}}` with the rule's
        line, so the agent can prepare the work and ask (owner, 2026-12-13). The catalogue is a
        convenience, never the wall: the action's own policies still decide, and an action that
@@ -220,6 +224,7 @@ defmodule MishkaAutomation.Hub.Call do
   @type refusal ::
           :not_found
           | {:person, String.t()}
+          | {:never, String.t()}
           | :rejected
           | :expired
           | :call_not_found
@@ -401,9 +406,9 @@ defmodule MishkaAutomation.Hub.Call do
         capped(caller, tool.name, verdict)
         {:refused, {:person, person_line(verdict, tool)}, verdict}
 
-      {:hidden, verdict} ->
+      {:hidden, tool, verdict} ->
         capped(caller, name, verdict)
-        {:refused, :not_found, verdict}
+        {:refused, never(caller, tool, verdict), verdict}
 
       {:error, :not_found} ->
         {:refused, :not_found}
@@ -439,6 +444,56 @@ defmodule MishkaAutomation.Hub.Call do
     do: said(summary |> plain_text() |> String.trim_trailing("."))
 
   defp person_line(_verdict, %{name: name}), do: said(name)
+
+  @doc """
+  What the door answers for `tool`, which the rule `verdict` hides from `caller` with Never
+  (`MishkaAutomation.Hub.Catalog.verdict_of/4`'s `:hidden`): `{:never, sentence}`, naming whose
+  rule it is (this site, All sites, this MCP, this access key, the Library choice, the tool's
+  default, its action or an installed extension) and the rule's own reason when it has one, so an
+  agent knows the tool is there and is not run here. The hub's own rule (a caller who is not staff
+  only reads), a key or an MCP that only reads, and every call of nobody on an open MCP stay
+  `:not_found`, as a tool beyond the caller's reach does. No query.
+
+      Call.never(caller, tool, %Rule{cap: :never, source: :site, line: "Posts stay"})
+      #=> {:never, "A rule of this site says Never for blog:blog_post:destroy, … Its reason: Posts stay."}
+  """
+  @spec never(Caller.t(), Tool.t(), MishkaAutomation.Hub.Rule.t()) ::
+          :not_found | {:never, String.t()}
+  def never(%Caller{open: true}, _tool, _verdict), do: :not_found
+  def never(_caller, _tool, %{source: :hub}), do: :not_found
+
+  def never(_caller, _tool, %{source: source, id: nil}) when source in [:key, :mcp],
+    do: :not_found
+
+  def never(_caller, tool, verdict) do
+    said =
+      plain(
+        "default",
+        gettext_noop(
+          "{$who} says Never for {$tool}, so the hub does not run it. Ask a person if it must be done."
+        ),
+        who: whose(verdict.source),
+        tool: tool.name
+      )
+
+    {:never, with_why(said, verdict)}
+  end
+
+  defp whose(:site), do: plain("default", gettext_noop("A rule of this site"), [])
+  defp whose(:master), do: plain("default", gettext_noop("A rule of All sites"), [])
+  defp whose(:mcp), do: plain("default", gettext_noop("A rule of this MCP"), [])
+  defp whose(:key), do: plain("default", gettext_noop("A rule of this access key"), [])
+  defp whose(:policy), do: plain("default", gettext_noop("The Library choice"), [])
+  defp whose(:default), do: plain("default", gettext_noop("The tool's own default"), [])
+  defp whose(:ash), do: plain("default", gettext_noop("The tool's own action"), [])
+  defp whose(_plugin), do: plain("default", gettext_noop("A rule of an installed extension"), [])
+
+  defp with_why(said, %{line: line, source: source}) when is_binary(line) and line != "" do
+    why = if source in [:ash, :plugin], do: plain("default", line, []), else: line
+    said <> " " <> plain("default", gettext_noop("Its reason: {$why}"), why: why)
+  end
+
+  defp with_why(said, _verdict), do: said
 
   defp plain_text(summary), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", summary)
 
@@ -845,7 +900,7 @@ defmodule MishkaAutomation.Hub.Call do
     case Catalog.verdict_of(%{caller | site_id: site_id}, caller.group, tool.name, []) do
       {:ok, _tool, there} -> {:ok, stricter(verdict, there)}
       {:person, _tool, there} -> {:refused, {:person, person_line(there, tool)}, there}
-      {:hidden, there} -> {:refused, :not_found, there}
+      {:hidden, _tool, there} -> {:refused, never(caller, tool, there), there}
       {:error, :not_found} -> {:refused, :not_found}
     end
   end
@@ -881,7 +936,7 @@ defmodule MishkaAutomation.Hub.Call do
         capped_refusal(caller, tool, {:person, person_line(rule, tool)}, rule)
 
       rule ->
-        capped_refusal(caller, tool, :not_found, rule)
+        capped_refusal(caller, tool, never(caller, tool, rule), rule)
     end
   end
 
@@ -1548,6 +1603,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:check, _sentence}), do: "check"
   defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:person, _sentence}), do: "person"
+  defp reason({:never, _sentence}), do: "never"
   defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp reason(reason) when is_binary(reason), do: reason

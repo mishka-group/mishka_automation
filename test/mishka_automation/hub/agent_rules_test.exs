@@ -130,8 +130,10 @@ defmodule MishkaAutomation.Hub.AgentRulesTest do
 
       assert line =~ "Close a ticket"
 
-      assert {:refused, :not_found} =
+      assert {:refused, {:never, never}} =
                Call.run(caller(ctx), "hub_desk:ticket:wipe", %{"id" => ctx.ticket.id})
+
+      assert never =~ "The tool's own action says Never for hub_desk:ticket:wipe"
 
       assert {:asked, _card} =
                Call.run(caller(ctx), "hub_desk:ticket:escalate", %{"id" => ctx.ticket.id})

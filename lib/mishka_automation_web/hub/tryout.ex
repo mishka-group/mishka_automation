@@ -154,6 +154,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   defp refused({:check, sentence}), do: sentence
   defp refused({:person, sentence}), do: sentence
+  defp refused({:never, sentence}), do: sentence
   defp refused({:invalid, sentence, _table}), do: sentence
 
   defp refused({:slow_down, ms}),

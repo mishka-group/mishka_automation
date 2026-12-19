@@ -275,7 +275,7 @@ defmodule MishkaAutomation.Test.Hub do
       case Catalog.verdict_of(caller, caller.group, name) do
         {:ok, _tool, verdict} -> verdict
         {:person, _tool, verdict} -> verdict
-        {:hidden, verdict} -> verdict
+        {:hidden, _tool, verdict} -> verdict
         {:error, :not_found} -> flunk("#{name} is no tool the group #{caller.group} offers here")
       end
 

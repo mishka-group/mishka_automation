@@ -713,8 +713,9 @@ defmodule MishkaAutomation.Hub.Catalog do
   The tool `name` of the group `key` with its verdict for `caller` (`MishkaAutomation.Hub.Rules`):
   `{:ok, tool, verdict}` when it is offered (alone, or asking first); `{:person, tool, verdict}`
   when the caller could use it but a rule keeps it for a person, so the door answers its line;
-  `{:hidden, verdict}` when a rule or Never hides it (the door answers `not_found`, and logs the
-  rule's source); `{:error, :not_found}` for any other name: of another group, beyond the caller's
+  `{:hidden, tool, verdict}` when a rule or Never hides it (the door answers which rule says Never,
+  or `not_found` for the hub's own, `MishkaAutomation.Hub.Call.never/3`, and logs the rule's
+  source); `{:error, :not_found}` for any other name: of another group, beyond the caller's
   permissions, off on the site or no tool at all. `outside` stands for the caller's outside
   servers' tools when the caller already knows them (`[]` for a CMS tool on another site, which
   then reads nothing); nil reads them.
@@ -722,7 +723,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   @spec verdict_of(Caller.t(), String.t(), String.t(), [Tool.t()] | nil) ::
           {:ok, Tool.t(), Rule.t()}
           | {:person, Tool.t(), Rule.t()}
-          | {:hidden, Rule.t()}
+          | {:hidden, Tool.t(), Rule.t()}
           | {:error, :not_found}
   def verdict_of(caller, key, name, outside \\ nil)
 
@@ -749,7 +750,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     do: {:ok, tool, verdict}
 
   defp judged(%Rule{cap: :person} = verdict, tool), do: {:person, tool, verdict}
-  defp judged(verdict, _tool), do: {:hidden, verdict}
+  defp judged(verdict, tool), do: {:hidden, tool, verdict}
 
   defp offered(caller, key, outside \\ nil) do
     {set, group, reachable} = reachable(caller, key, outside)
