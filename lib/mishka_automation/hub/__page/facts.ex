@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.HubClientRows
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -97,6 +98,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           name: String.t(),
           tools: non_neg_integer(),
           off: non_neg_integer(),
+          off_tools: [%{name: String.t(), why: :off | :never | :nowhere}],
           person: non_neg_integer(),
           dropped: non_neg_integer(),
           reads: non_neg_integer(),
@@ -461,7 +463,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   most tools first. The CMS's own tools are one, whether their resource names an application or
   not, as in the Library. On `site_id`, `tools` counts the ones the site offers, `off` the ones it
   turned off or set to Never, `person` the ones a rule keeps for a person to run in the admin (a
-  permanent removal, a payment, #201), and `health` says how the server stands there (see the
+  permanent removal, a payment, #201), `off_tools` names each of the `off` ones with why
+  (`:off`, turned off for the site; `:never`, Never there; `:nowhere` on All sites, no active
+  site offers it), and `health` says how the server stands there (see the
   moduledoc; `numbered/2` adds the calls). On All sites (nil) `tools` counts the ones some active
   site offers and `off` the rest, as the card and a built-in MCP's page count them
   (`MishkaAutomation.Hub.Catalog.offered_on/2`), but for those some active site's rules keep for a
@@ -479,6 +483,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def servers(tools \\ Catalog.tools(), site_id \\ nil) do
     offered = tools |> Catalog.offered_on(site_id) |> MapSet.new(& &1.name)
     person? = person_kept(site_id)
+    why = off_why(site_id)
     built_in = Enum.filter(Catalog.groups(), &(&1.holds == :listed and not Group.made?(&1)))
     lost = Enum.frequencies_by(Catalog.dropped(), & &1.source)
 
@@ -499,19 +504,35 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         dropped: Map.get(lost, source, 0),
         numbers: nil
       }
-      |> Map.merge(standing(Catalog.app_on?(app, site_id), held_back, person?))
+      |> Map.merge(standing(Catalog.app_on?(app, site_id), held_back, person?, why))
     end)
     |> Enum.sort_by(&{-&1.tools, &1.name})
   end
 
   # How a server stands where its application is on or off: the tools it holds back turned off
-  # or kept for a person, and its health.
-  defp standing(false, _held_back, _person?), do: %{off: 0, person: 0, health: :off}
+  # (each named, with why) or kept for a person, and its health.
+  defp standing(false, _held_back, _person?, _why),
+    do: %{off: 0, off_tools: [], person: 0, health: :off}
 
-  defp standing(true, held_back, person?) do
-    person = Enum.count(held_back, person?)
-    off = length(held_back) - person
-    %{off: off, person: person, health: (off > 0 && :some_off) || :healthy}
+  defp standing(true, held_back, person?, why) do
+    {person, off} = Enum.split_with(held_back, person?)
+    off_tools = Enum.map(off, &%{name: &1.name, why: why.(&1)})
+
+    %{
+      off: length(off),
+      off_tools: off_tools,
+      person: length(person),
+      health: (off == [] && :healthy) || :some_off
+    }
+  end
+
+  # Why a tool the site does not offer is held back, from the settings in memory: turned off
+  # there, or Never there; on All sites, no active site offers it.
+  defp off_why(nil), do: fn _tool -> :nowhere end
+
+  defp off_why(site_id) do
+    off = StandIns.tools_off(site_id)
+    &((MapSet.member?(off, &1.name) && :off) || :never)
   end
 
   # The built-in MCPs other than a server's own that hold some of its `kept` tools, each with how

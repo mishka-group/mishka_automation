@@ -328,6 +328,33 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert text(library, "[data-testid=library-tools-held]") =~ ~r/\b#{held} more are listed/
     end
 
+    test "a server row names each tool it holds back and why, read with the row", ctx do
+      {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      cms = Enum.find(facts.server_rows, &(&1.name == "Mishka CMS"))
+
+      assert %{why: :off} = Enum.find(cms.off_tools, &(&1.name == ctx.off))
+      assert %{why: :never} = Enum.find(cms.off_tools, &(&1.name == ctx.never))
+      assert length(cms.off_tools) == cms.off
+
+      {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
+      row = ~s([data-testid=hub-server-row][data-server="Mishka CMS"])
+
+      assert text(hub, row <> ~s( [data-testid=hub-server-off-tool][data-name="#{ctx.off}"])) =~
+               "Turned off on this site"
+
+      assert text(hub, row <> ~s( [data-testid=hub-server-off-tool][data-name="#{ctx.never}"])) =~
+               "Never on this site"
+
+      [title] =
+        hub
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(row <> " [data-testid=hub-server-health]")
+        |> LazyHTML.attribute("title")
+
+      assert unmarked(title) =~ "tools off here:"
+    end
+
     test "a tool set to Never while the hub is open is held back on its server row at once",
          ctx do
       {:ok, hub, _html} = open_hub(ctx.site_admin_conn)

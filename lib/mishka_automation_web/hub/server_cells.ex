@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
 
   In each row `hub-server-name`, `hub-server-url`, `hub-server-see-tools` (an inside server),
   `hub-server-kind`, `hub-server-auth`,
-  `hub-server-tools`, `hub-server-elsewhere` (each MCP other than its own holding some of its
+  `hub-server-tools`, `hub-server-held-back` (the count of the tools it holds back, which opens
+  `hub-server-off-tools`: a `hub-server-off-tool` per tool, with `data-name` and why, the first
+  eight, then `hub-server-off-more` to the Library), `hub-server-elsewhere` (each MCP other than its own holding some of its
   tools, with `data-mcp`), `hub-server-bars` (with `data-calls`, the calls of the 24 hours, and its 24
   `hub-server-bar`s, each with its `data-calls`), `hub-server-wait`, `hub-server-health` and
   `hub-server-retry`.
@@ -48,6 +50,8 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     failing: "bg-[#d99a2b]",
     some_off: "bg-[#2fa36b]"
   }
+
+  @off_shown 8
 
   @doc "The columns of the Servers table's head and rows."
   @spec grid() :: String.t()
@@ -99,7 +103,36 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
         count: failed
       )
 
+  def inside_health_title(%{health: :some_off, off: off, off_tools: [_ | _] = tools}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 tool off here: {$names}}}\n* {{{$count} tools off here: {$names}}}",
+        count: off,
+        names: off_names(tools)
+      )
+
   def inside_health_title(server), do: inside_health_text(server)
+
+  @off_named 5
+
+  # The first few tools a row holds back, each with why, for a title: "a (Never on this site), …".
+  defp off_names(tools) do
+    named =
+      tools
+      |> Enum.take(@off_named)
+      |> Enum.map_join(", ", &"#{&1.name} (#{off_why_text(&1.why)})")
+
+    (length(tools) > @off_named && named <> ", …") || named
+  end
+
+  @doc """
+  Why a server row holds a tool back (`MishkaAutomation.Hub.Page.Facts.servers/2`'s `off_tools`):
+  turned off for the site, Never there, or, on All sites, offered by no site.
+  """
+  @spec off_why_text(:off | :never | :nowhere) :: String.t()
+  def off_why_text(:off), do: gettext("Turned off on this site")
+  def off_why_text(:never), do: gettext("Never on this site")
+  def off_why_text(:nowhere), do: gettext("No site offers it")
 
   @doc "Why a server row counts fewer tools than the server has: the site turned some off or set them to Never."
   @spec held_back_text(pos_integer()) :: String.t()
@@ -213,6 +246,11 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     doc: "how many of its tools the site turned off or set to Never"
   )
 
+  attr(:off_tools, :list,
+    default: [],
+    doc: "the tools it holds back, each `%{name, why}` (`off_why_text/1`), listed under its count"
+  )
+
   attr(:persons, :integer,
     default: 0,
     doc: "how many of its tools a rule keeps for a person to run in the admin"
@@ -248,7 +286,10 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   under it opens the Library on its tools (`see_tools?`).
   """
   def row(assigns) do
-    assigns = assign(assigns, :off?, assigns.health in [:unreachable, :paused, :reading, :off])
+    assigns =
+      assigns
+      |> assign(:off?, assigns.health in [:unreachable, :paused, :reading, :off])
+      |> assign(:off_shown, @off_shown)
 
     ~H"""
     <div
@@ -322,12 +363,52 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
           {elsewhere_text(group)}
         </span>
         <span
-          :if={@held_back > 0}
+          :if={@held_back > 0 and @off_tools == []}
           class="block text-[10.5px] font-semibold whitespace-nowrap text-[#8a5a00]"
           data-testid="hub-server-held-back"
         >
           {held_back_text(@held_back)}
         </span>
+        <details
+          :if={@held_back > 0 and @off_tools != []}
+          class="relative"
+          phx-mounted={Phoenix.LiveView.JS.ignore_attributes(["open"])}
+        >
+          <summary
+            class="block cursor-pointer list-none text-[10.5px] font-semibold whitespace-nowrap text-[#8a5a00] underline decoration-dotted [&::-webkit-details-marker]:hidden"
+            data-testid="hub-server-held-back"
+          >
+            {held_back_text(@held_back)}
+          </summary>
+          <ul
+            class="absolute right-0 z-20 m-0 mt-1 flex w-[300px] list-none flex-col gap-1.5 rounded-[10px] border border-[#ecebe6] bg-white p-2.5 text-left shadow-[0_10px_30px_rgba(20,18,26,0.12)] max-[640px]:w-[240px]"
+            data-testid="hub-server-off-tools"
+          >
+            <li
+              :for={tool <- Enum.take(@off_tools, @off_shown)}
+              class="flex min-w-0 flex-col"
+              data-testid="hub-server-off-tool"
+              data-name={tool.name}
+            >
+              <span class={[Components.mono_font(), "truncate text-[11px] text-[#17161a]"]}>
+                {tool.name}
+              </span>
+              <span class="text-[10.5px] font-medium text-[#6f6d68]">{off_why_text(tool.why)}</span>
+            </li>
+            <li :if={length(@off_tools) > @off_shown}>
+              <.link
+                navigate={@navigate}
+                class="text-[11px] font-bold text-[#4b47c9] hover:underline"
+                data-testid="hub-server-off-more"
+              >
+                {gettext(
+                  ".input {$count :number}\n.match $count\none {{1 more in the Library}}\n* {{{$count} more in the Library}}",
+                  count: length(@off_tools) - @off_shown
+                )}
+              </.link>
+            </li>
+          </ul>
+        </details>
         <span
           :if={@persons > 0}
           class="block text-[10.5px] font-semibold whitespace-nowrap text-[#a23a52]"

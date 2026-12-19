@@ -850,6 +850,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         auth={gettext("As the person")}
         tools={server.tools}
         held_back={server.off}
+        off_tools={server.off_tools}
         persons={server.person}
         dropped={server.dropped}
         elsewhere={server.elsewhere}
