@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Hub.FieldsTest do
   @moduledoc """
   A read tool answers only the fields a call names in `fields`, and the id (#196): its query
   selects no other column, a calculation is answered only when named, a field its policies forbid
-  is left out, a name it does not take is refused by name and runs nothing, and a tool that does
+  is left out, a name it does not take is refused by name, with the names it takes, and runs
+  nothing, and a tool that does
   not read takes no `fields`.
   """
   # The test's tools are plugins on global events, and the built catalogue is the node's.
@@ -108,14 +109,20 @@ defmodule MishkaAutomation.Hub.FieldsTest do
     refute sql =~ "inserted_at"
   end
 
-  test "a name the read does not take is refused by name and nothing runs", ctx do
-    assert {:refused, {:invalid, sentence, _table}} =
-             ctx.admin
-             |> hub(ctx.site)
-             |> call_tool(@read, %{"fields" => ["title", "password"]})
+  test "a name the read does not take is refused by name, with the names it takes, and nothing runs",
+       ctx do
+    caller = hub(ctx.admin, ctx.site)
+    [read] = for %{name: @read} = tool <- Catalog.for(caller, "dev"), do: tool
 
-    assert sentence =~ "password"
-    refute sentence =~ "title"
+    assert {:refused, {:invalid, sentence, _table}} =
+             call_tool(caller, @read, %{"fields" => ["title", "password"]})
+
+    [refused, taken] = String.split(sentence, " It answers ")
+    assert refused =~ "password"
+    refute refused =~ "title"
+
+    assert taken |> String.trim_trailing(".") |> String.split(", ") ==
+             Enum.map(Tool.field_names(read), &Atom.to_string/1)
 
     assert {:refused, {:invalid, _sentence, _table}} =
              ctx.admin |> hub(ctx.site) |> call_tool(@read, %{"fields" => "title"})

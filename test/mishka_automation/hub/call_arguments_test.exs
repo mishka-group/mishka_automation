@@ -127,6 +127,17 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     assert {:ok, %{"more" => _more}} = Call.run(ctx.caller, read, %{"limit" => 1})
   end
 
+  test "a filter or a sort on a field the read does not take is told the fields it takes", ctx do
+    for {option, args} <- [
+          {"filter", %{"filter" => [%{"field" => "nope", "operator" => "eq", "value" => "x"}]}},
+          {"sort", %{"sort" => [%{"field" => "nope"}]}}
+        ] do
+      assert {:failed, sentence} = Call.run(ctx.caller, "runtime:page:read", args)
+      assert [_ash, taken] = String.split(sentence, " #{option} takes ")
+      assert "title" in (taken |> String.split([", ", " and "]))
+    end
+  end
+
   test "a failed call answers a short sentence with no module, path or stack", ctx do
     assert {:failed, sentence} =
              Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"name" => ""}})

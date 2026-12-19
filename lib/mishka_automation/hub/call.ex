@@ -1118,8 +1118,8 @@ defmodule MishkaAutomation.Hub.Call do
   defp shaped({:ok, value, _raw}, _action, tool, _args),
     do: {:ok, {:ok, made(%{"result" => value}, tool, nil)}, %{}}
 
-  defp shaped({:error, text}, _action, _tool, _args),
-    do: {:failed, {:failed, sentence(text)}, %{}}
+  defp shaped({:error, text}, _action, tool, _args),
+    do: {:failed, {:failed, text |> sentence() |> with_fields_taken(text, tool)}, %{}}
 
   defp outside({:ok, %{"failed" => sentence}}, _tool), do: {:failed, {:failed, sentence}, %{}}
   defp outside({:ok, answer}, tool), do: {:ok, {:ok, made(answer, tool, nil)}, %{}}
@@ -1145,6 +1145,18 @@ defmodule MishkaAutomation.Hub.Call do
 
     Map.put(answer, "made", [line])
   end
+
+  # A filter or a sort that names a field the read does not take is told the ones it does.
+  defp with_fields_taken(sentence, text, tool) when is_binary(text) do
+    with [_line, option] <- Regex.run(~r/^(filter|sort)\.[^:\n]*: no such field/m, text),
+         taken when is_binary(taken) <- Tool.takes(tool, option) do
+      sentence <> " " <> taken
+    else
+      _other -> sentence
+    end
+  end
+
+  defp with_fields_taken(sentence, _text, _tool), do: sentence
 
   defp sentence(text) when is_binary(text) and text != "", do: String.slice(text, 0, 500)
   defp sentence(_error), do: gettext("The tool could not run.")

@@ -110,6 +110,7 @@ defmodule MishkaAutomation.Hub.Tool do
   alias MishkaAutomation.Hub.{Caller, Error, Limits, Reach, Strict}
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
+  @fields_said 30
 
   defmodule Options do
     @moduledoc """
@@ -736,7 +737,8 @@ defmodule MishkaAutomation.Hub.Tool do
       (`MishkaAutomation.Hub.Error.refusal/2`), each error naming its option;
     * a read's `fields` that names anything but its public fields (`field_names/1`) answers
       `{:invalid, :value, table}`, code `unknown_field` on `fields`, the sentence naming what it
-      does not take; a tool that does not read takes no `fields`.
+      does not take and the first #{@fields_said} names it does, so the agent fixes the call with no
+      other `describe_tool`; a tool that does not read takes no `fields`.
 
   A tool of an outside server takes `args` as they came. No query.
   """
@@ -793,21 +795,76 @@ defmodule MishkaAutomation.Hub.Tool do
         {:ok, Map.put(arranged, "fields", Enum.uniq(fields))}
 
       unknown ->
-        {:invalid, :value, Error.invalid("unknown_field", unknown_fields(unknown), ["fields"])}
+        {:invalid, :value,
+         Error.invalid("unknown_field", unknown_fields(unknown, allowed), ["fields"])}
     end
   end
 
   defp fielded(_tool, arranged), do: {:ok, arranged}
 
-  defp unknown_fields(unknown),
+  defp unknown_fields(unknown, allowed) do
+    {rest, bindings} = cut(allowed)
+
+    plain(
+      "default",
+      unknown_fields_line(rest),
+      [{:unknown, unknown |> Enum.map(&field_word/1) |> Strict.names()} | bindings]
+    )
+  end
+
+  defp unknown_fields_line([]),
     do:
-      plain(
-        "default",
-        gettext_noop(
-          "fields names {$unknown}, which this tool does not answer. describe_tool lists the fields it takes."
-        ),
-        unknown: unknown |> Enum.map(&field_word/1) |> Strict.names()
+      gettext_noop(
+        "fields names {$unknown}, which this tool does not answer. It answers {$fields}."
       )
+
+  defp unknown_fields_line(_rest),
+    do:
+      gettext_noop(
+        "fields names {$unknown}, which this tool does not answer. It answers {$fields} and {$more} more, which describe_tool lists."
+      )
+
+  @doc """
+  The sentence that names the fields a read takes in `option` (`"filter"` or `"sort"`), the first
+  #{@fields_said} of them as `describe_tool` lists them, said beside Ash's own when a call named
+  one it does not take; nil when the tool lists none. No query.
+
+      Tool.takes(tool, "sort")
+      #=> "sort takes id, title, inserted_at."
+  """
+  @spec takes(t(), String.t()) :: String.t() | nil
+  def takes(%__MODULE__{} = tool, option) do
+    case tool |> schema() |> query_fields(option) do
+      [] ->
+        nil
+
+      names ->
+        {rest, bindings} = cut(names)
+        plain("default", takes_line(rest), [{:option, option} | bindings])
+    end
+  end
+
+  defp query_fields(schema, "sort"),
+    do: List.wrap(get_in(schema, ["properties", "sort", "items", "properties", "field", "enum"]))
+
+  defp query_fields(%{"properties" => %{"filter" => %{"description" => text}}}, "filter") do
+    case Regex.run(~r/Fields: ([^.]+)\./, text) do
+      [_all, names] -> String.split(names, ", ")
+      nil -> []
+    end
+  end
+
+  defp query_fields(_schema, _option), do: []
+
+  defp takes_line([]), do: gettext_noop("{$option} takes {$fields}.")
+
+  defp takes_line(_rest),
+    do: gettext_noop("{$option} takes {$fields} and {$more} more, which describe_tool lists.")
+
+  defp cut(names) do
+    {shown, rest} = Enum.split(names, @fields_said)
+    {rest, fields: Enum.join(shown, ", "), more: Integer.to_string(length(rest))}
+  end
 
   defp field_word(name) when is_binary(name), do: name
   defp field_word(_not_a_name), do: "a value that is not a name"
