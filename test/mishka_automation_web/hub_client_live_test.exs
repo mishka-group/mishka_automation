@@ -125,6 +125,7 @@ defmodule MishkaAutomationWeb.HubClientLiveTest do
     assert view |> rows("[data-testid=hub-call-row]") |> Enum.count() == 20
 
     view |> element("[data-role=gervaz-load-more]") |> render_click()
+    render_async(view)
     assert view |> rows("[data-testid=hub-call-row]") |> Enum.count() == 25
     refute has_element?(view, "[data-role=gervaz-load-more]")
   end

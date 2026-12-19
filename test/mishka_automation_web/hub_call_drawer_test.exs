@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     )
   end
 
-  defp drawer(view), do: "#" <> Calls.id() <> " [data-testid=hub-drawer-call]"
+  defp drawer, do: "#" <> Calls.id() <> " [data-testid=hub-drawer-call]"
 
   test "a master on All sites opens a call of another site, with its key, person and site", ctx do
     far = create_site!()
@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     {:ok, view, _html} = open_hub(ctx.master_conn)
     render_click(view, "hub_call_open", %{"id" => call.id})
 
-    assert has_element?(view, drawer(view), @tool)
+    assert has_element?(view, drawer(), @tool)
     assert has_element?(view, "[data-testid=hub-call-key]", "far-key")
     assert has_element?(view, "[data-testid=hub-call-key]", key.prefix)
     assert has_element?(view, "[data-testid=hub-call-site]", far.name)
@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     open_line(view, call)
 
-    assert has_element?(view, drawer(view), @tool)
+    assert has_element?(view, drawer(), @tool)
     assert has_element?(view, "[data-testid=hub-call-key]", ctx.key.name)
     assert has_element?(view, "[data-testid=hub-call-who]")
     refute has_element?(view, "[data-testid=hub-call-site]")
@@ -113,8 +113,8 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     open_line(view, refused)
 
-    assert has_element?(view, drawer(view), @tool)
-    refute has_element?(view, drawer(view), "Took")
+    assert has_element?(view, drawer(), @tool)
+    refute has_element?(view, drawer(), "Took")
 
     timed!(refused, 42)
 
@@ -128,11 +128,11 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
 
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, ctx.key.group, tab: "calls")
     view |> open_line(call)
-    assert has_element?(view, drawer(view), @tool)
+    assert has_element?(view, drawer(), @tool)
 
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "calls")
     view |> open_line(call)
-    assert has_element?(view, drawer(view), @tool)
+    assert has_element?(view, drawer(), @tool)
   end
 
   test "a call of another site is gone for a site admin, and logs nothing", ctx do
