@@ -58,8 +58,12 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
 
   test "a real start asks first; a read and a lower level are the site's to set" do
     for name <- ~w(run:start_from run:cancel workflow:pause workflow:resume
-                   trigger:add trigger:switch settings_jobs_form:save decisions_rules_form:save),
+                   trigger:add trigger:switch settings_jobs_form:save decisions_rules_form:save
+                   settings_switches:automation settings_switches:plugin
+                   settings_switches:provider settings_switches:model settings_switches:pipeline),
         do: assert(rule("automation:" <> name) == :ask, name)
+
+    assert %{type: :read, rule: nil} = served()["automation:settings_switches:state"]
 
     for name <-
           ~w(workflow:lower_level workflow:read run:list wait:deck_waiting

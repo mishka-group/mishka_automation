@@ -75,7 +75,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   The settings forms whose work is theirs alone are declared, each with its rule below:
   `Settings.LimitsForm`, `Settings.JobsForm`, `Settings.StandInForm`, `Decisions.RulesForm` and
-  `Triggers.DefaultsForm`. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
+  `Triggers.DefaultsForm`, and the page's switches, `Settings.Switches`, whose `:state` reads
+  what they hold. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
   `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, and the rules tables
   `HubSiteRule` and `HubRowRule`) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
   `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
@@ -121,7 +122,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       added, changed, switched, removed or brought back; a run stopped; an alert muted; a site's
       or a server's memory runs controlled; a step type turned off; an MCP or a server paused;
       the models of the jobs and the cards' reminders; a chat channel made or changed
-      (`Channel :create`, `:update`), which says where a connection's signed messages go.
+      (`Channel :create`, `:update`), which says where a connection's signed messages go; the
+      Settings page's switches (`Settings.Switches`): Automation on or off for the site, a
+      plugin, a provider or a model on or off, and the order of the hooks around a step.
 
   A try in the sandbox reaches nothing outside: `workflows.dry_run` runs it alone, and the derived
   `Trigger :send_test` and `Workflow :create_step_type_try` run as the site sets them. Everything
@@ -530,7 +533,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {HubMcp, [:pause]},
     {HubServer, [:pause]},
     {MishkaAutomation.Settings.JobsForm, [:save]},
-    {MishkaAutomation.Decisions.RulesForm, [:save]}
+    {MishkaAutomation.Decisions.RulesForm, [:save]},
+    {MishkaAutomation.Settings.Switches, [:automation, :plugin, :provider, :model, :pipeline]}
   ]
 
   @rules for({resource, actions} <- @person, action <- actions, do: {resource, action, :person}) ++
@@ -541,5 +545,6 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     domains: [MishkaAutomation],
     group: "dev",
     skip: @skip,
-    rules: @rules
+    rules: @rules,
+    reads: [{MishkaAutomation.Settings.Switches, [:state]}]
 end

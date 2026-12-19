@@ -14,6 +14,11 @@ prints the counts). An agent sees a few fixed tools (`find_tools`, `describe_too
 `decision_status`, `lua_docs`, `lua_eval`) and finds the rest by search (ADR 0021). Every call,
 from a tool or a Lua script, passes one door: `MishkaAutomation.Hub.Call.run/3`.
 
+What the admin presses, an agent calls, for the same person: the Settings page's switches too
+(`automation:settings_switches:*`, `MishkaAutomation.Settings.Switches`): Automation on or off for
+the site, a plugin, a provider or a model on or off, and the order of the hooks around a step,
+each asking first, with `state` reading what they hold.
+
 ## Make an MCP and a key
 
 1. Open **Automation > MCP hub** (`/admin/dashboard/automation/hub`). A master picks a site first.
