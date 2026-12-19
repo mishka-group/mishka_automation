@@ -146,6 +146,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   defp go(socket, changes), do: push_patch(socket, to: page_path(socket, changes), replace: true)
 
+  # A way back that drops the words also empties the search box: the box is a gervaz form, and
+  # once something was typed into it new defaults no longer reach it, so the empty value is put
+  # into it (`MishkaGervaz.Form.Web.Live.put_values/2`), which keeps it free of changes.
+  defp cleared(socket, changes) do
+    MishkaGervaz.Form.Web.Live.put_values("library-search-form", %{q: nil})
+    go(socket, Map.put(changes, "q", nil))
+  end
+
   ## Reading
 
   defp start_read(socket) do
@@ -214,19 +222,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     {:noreply, new_socket}
   end
 
-  def handle_event("clear_q", _params, socket), do: {:noreply, go(socket, %{"q" => nil})}
+  def handle_event("clear_q", _params, socket), do: {:noreply, cleared(socket, %{})}
 
   def handle_event("clear_steps", _params, socket),
-    do: {:noreply, go(socket, %{"q" => nil, "risk" => nil})}
+    do: {:noreply, cleared(socket, %{"risk" => nil})}
 
   def handle_event("read_retry", %{"key" => "shelves"}, socket),
     do: {:noreply, start_read(socket)}
 
   def handle_event("clear_tools", _params, socket),
-    do: {:noreply, go(socket, %{"q" => nil, "pol" => nil, "source" => nil, "page" => nil})}
+    do: {:noreply, cleared(socket, %{"pol" => nil, "source" => nil, "page" => nil})}
 
   def handle_event("clear_skills", _params, socket),
-    do: {:noreply, go(socket, %{"q" => nil, "cat" => nil})}
+    do: {:noreply, cleared(socket, %{"cat" => nil})}
 
   def handle_event("all_skills", _params, socket),
     do: {:noreply, go(socket, %{"all" => if(socket.assigns.all?, do: nil, else: "yes")})}

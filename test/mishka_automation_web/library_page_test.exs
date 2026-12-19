@@ -332,6 +332,42 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
   end
 
+  describe "clearing the search" do
+    defp typed(view, text) do
+      view
+      |> form("[data-testid=library-search] form")
+      |> render_change(%{"form" => %{"q" => text}})
+
+      render(view)
+    end
+
+    defp box(view),
+      do: attribute_words(view, "[data-testid=library-search] input[name='form[q]']", "value")
+
+    test "Clear the search empties the box the words were typed in", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      typed(view, "project:update_")
+      assert_patch(view, @path <> "?q=project%3Aupdate_")
+      assert box(view) == ["project:update_"]
+
+      view |> element("[data-testid=library-clear-q]") |> render_click()
+      assert_patch(view, @path)
+      assert box(view) in [[], [""]]
+      assert has_element?(view, "[data-testid=library-step-type]")
+    end
+
+    test "a list's own way back empties the box too", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      typed(view, "nothing-is-called-this")
+      assert_patch(view)
+
+      view |> element("[data-testid=library-tools-empty] button") |> render_click()
+      assert_patch(view, @path)
+      assert box(view) in [[], [""]]
+      assert has_element?(view, "[data-testid=library-tool]")
+    end
+  end
+
   describe "tools" do
     test "the source pick lists the sources the header counts, one only derived from actions too",
          ctx do
