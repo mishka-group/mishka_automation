@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   it shows only what the notes' own policies let them see:
 
     * `note/2`: the note, an archived one too, with its memory, project, workflow, the note it
-      replaced, who added it (and the workflow of the run that kept it), whether it asks to be
+      replaced, its current version's text when it has no summary, who added it (and the workflow of the run that kept it), whether it asks to be
       shared (`open_share_id`), its runs this month and its finds of the last 14 days;
     * `open_share/2`: its open share request, when it has one (#235);
     * `numbers/2`: its item's pieces, how many are embedded, and its usual place in the results
@@ -63,9 +63,22 @@ defmodule MishkaAutomation.Knowledge.NotePage do
              replaces: [:title, :state]
            ])
            |> Ash.read_one() do
-      {:ok, note}
+      {:ok, with_text(note, actor)}
     else
       _none -> {:error, :not_here}
+    end
+  end
+
+  # A note with no summary shows its text on the Text tab (a held note has no pieces to show it
+  # either): its current version, read only then, as the person.
+  defp with_text(%KnowledgeNote{summary: summary} = note, _actor)
+       when is_binary(summary) and summary != "",
+       do: note
+
+  defp with_text(note, actor) do
+    case Ash.load(note, [current_version: [:text]], actor: actor, tenant: note.site_id) do
+      {:ok, loaded} -> loaded
+      {:error, _not_allowed} -> note
     end
   end
 

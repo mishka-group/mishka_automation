@@ -104,6 +104,27 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     end
   end
 
+  test "What was kept shows the summary, else the note's own text", ctx do
+    plain =
+      note!(ctx, title: "Support hours", text: "Support answers from nine to six.", summary: nil)
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, plain)
+
+    assert texts(view, "[data-testid=knowledge-note-kept]") == [
+             "Support answers from nine to six."
+           ]
+
+    summed =
+      note!(ctx,
+        title: "Refunds",
+        text: "A refund takes fourteen days.",
+        summary: "Fourteen days."
+      )
+
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, summed)
+    assert texts(view, "[data-testid=knowledge-note-kept]") == ["Fourteen days."]
+  end
+
   defp piece_states(view),
     do:
       view

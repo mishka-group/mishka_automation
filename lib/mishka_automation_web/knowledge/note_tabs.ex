@@ -307,6 +307,20 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   ## Text
 
+  @shown_text 2_000
+
+  # The summary, else the note's own text (a held note's too), else a word to write one.
+  defp kept_text(%{summary: summary}) when is_binary(summary) and summary != "", do: summary
+
+  defp kept_text(%{current_version: %{text: text}}) when is_binary(text) and text != "" do
+    case String.length(text) > @shown_text do
+      true -> String.slice(text, 0, @shown_text) <> "…"
+      false -> text
+    end
+  end
+
+  defp kept_text(_note), do: gettext("No summary was kept yet. Edit the note to write one.")
+
   @doc "The Text tab: what was kept, about it, and its pieces."
   def text(assigns) do
     note = assigns.record
@@ -329,7 +343,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           class="whitespace-pre-line px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-kept"
         >
-          {@note.summary || gettext("No summary was kept yet. Edit the note to write one.")}
+          {kept_text(@note)}
         </div>
       </section>
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
