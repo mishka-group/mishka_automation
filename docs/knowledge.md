@@ -232,12 +232,49 @@ defmodule MyExtension.Knowledge.Embedder do
 end
 ```
 
-`purpose` is `:document` or `:query`, since several providers embed the two differently. The
-built-in `req_llm` embedder calls `ReqLLM.embed/3` with the key of a site connection, lists the
-models `llm_db` marks as embedding models, and reads a model's size and price from `llm_db`, so no
-price is typed in the code. A local model is the same embedder pointed at Ollama or LM Studio
-through a connection's address: nothing runs inside the CMS node, which matters on a small
-machine. An in-process model (Bumblebee) is shown in the plugin guide as an example, not shipped.
+`purpose` is `:document` or `:query`, since several providers embed the two differently.
+
+As built (#236). `MishkaAutomation.Knowledge.Embedder` is the contract; `embed/4` there calls an
+embedder inside the span `[:mishka_cms, :automation_knowledge, :embed]` and checks its answer (a
+vector per text, one size, the space's size), so a broken plugin is a sentence under the space and
+a `[:plugin, :dropped]` moment, never a bad row. The built-in `req_llm`
+(`MishkaAutomation.Knowledge.Embedder.ReqLlm`) lists every `llm_db` model with embeddings of a
+provider ReqLLM has, with its size (`default_dimensions`, nil when `llm_db` does not say: the
+first answer decides) and its price per million tokens; a local model is any `ollama:`,
+`lmstudio:` or `vllm:` id. Its one setting is the name of a site connection: the key is opened
+for the one call (`Sign.for_model/2`) and sent only to the connection's address when it has one,
+checked as a step's address is (no private address unless the host allows it); with none, the
+provider's own. ReqLLM's own retries are off (`max_retries: 0`): a 429, 503 or 529 snoozes the
+batch, a 401 or 403 is "The provider refused the key.", anything else fails the batch and the job
+retries. Google gets the purpose as its `task_type`.
+
+**Spaces.** A space (`MishkaAutomation.KnowledgeSpace`) is one model with its settings on one
+site. A site's first space is live at once and fills while search uses what is embedded ("99.6%
+embedded" is a live space still filling); a start while one is live builds beside it, and a start
+while one builds retires that one. One space per site, not per memory: the memory form's "Model
+for embeddings" waits for per-memory spaces (TODO.md).
+
+**The embed job** (`MishkaAutomation.Knowledge.Embedding`, queue `knowledge_embed`, limit 3) runs
+in the space's locked row: the next batch (64, or less when the model takes fewer) of the site's
+pieces with no vector in the space, by id, from five minutes before its cursor so a late index
+commit is caught; it embeds `title > heading path` and the text, inserts the vectors in one
+statement and keeps `embedded`, `tokens`, `cost` and the cursor on the space. A full batch queues
+the next one after it commits, so sites take turns. Each index job that wrote pieces wakes the
+site's spaces (no query while the node keeps them, `Knowledge.Spaces`), and an hourly sweep repairs
+a missed wake. An edit of one paragraph embeds one piece, since only new pieces have no vector.
+
+**A change of model.** When a building space finds no piece left, `"knowledge:space:before_swap"`
+may hold it (a sentence kept as `held`, the sweep asks again); else one update of both rows makes
+it live and retires the old one, every node forgets the old one, and the old vectors are deleted
+by its `:purge` job two minutes later, so a search that took the old space a moment before still
+reads them. Search answers from the old space until the swap and from the new one after, with no
+moment of no space (`embedding_test.exs`). The eval gate before a swap is #242.
+
+**For a page.** `Embedding.status/1` (mode, pieces, and the live and building spaces with their
+share embedded and waiting), `Embedding.estimate/4` (pieces, tokens and cost from the price before
+a person confirms; whether the size has an index) and `Embedding.piece_states/2` (`:embedded`,
+`:waiting` or `:words` a piece). The Settings part that shows them is not on a design board yet
+(TODO.md).
 
 ### The store: what the built-in system keeps
 
@@ -306,7 +343,13 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
 
 With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
 changes for a caller. A search costs about six queries and, in hybrid mode, one embedding of the
-question, kept in a small per-node cache by model and text. As built (#232): the reader's
+question, kept in a small per-node cache by space and text. As built (#236): the `meaning` arm is
+two more queries (seven in all on a page): the vectors of the live space ranked by cosine distance
+as narrow rows, filtered by the reader's filter moved onto each vector's piece and naming the site
+so one partition is read, then those pieces read by id through the same filter as the reader; the
+fusion is RRF with k = 60, and each hit carries its two shares (`share.words`, `share.meaning`).
+On 10,000 embedded pieces of size 384 a hybrid search answers in about 45 ms on a laptop
+(`search_bench_test.exs`). As built (#232): the reader's
 memories are read once when the reader is made; the `words` arm is two queries, the ranked ids
 with their "Looked in" counts (a window over the narrow rows of every match; over full rows it
 spilled to disk at 10,000 matches), then those pieces read by id through the same filter; then
@@ -448,8 +491,10 @@ What another developer writes, and the one line that proves it:
 
 `MishkaAutomation.Test.Knowledge` gives a test: `memory!/2`, `note!/2`, `index!/1` (runs the
 queued jobs), `reader/2`, `search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2` (the
-property above for the developer's own source), `stub_embedder/1` (vectors made from the text, so
-"close in meaning" is decided by the test and no test calls a provider) and `watch_telemetry/1`.
+property above for the developer's own source), `stub_embedder/3` and `embed!/1` (#236: a live
+space on `MishkaAutomation.Test.KnowledgeStubEmbedder`, whose vectors are made from word lists the
+test names, so "close in meaning" is decided by the test and no test calls a provider; its
+`script/1` makes the next call snooze or fail) and `watch_telemetry/1`.
 Generators follow the repo's Ash generators.
 
 ```elixir

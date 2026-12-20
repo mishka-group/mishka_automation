@@ -55,6 +55,12 @@ with, each one writing its own permission check.
 7. **A change of embedder model builds a new space beside the live one**, and swaps in one update
    once it is whole, its eval passed and no plugin held it. An edit embeds only the pieces whose
    hash changed.
+   **Built 2026-12-20 (#236):** a space is one site's, not one memory's; a site's first space is
+   live at once and fills while search uses what is embedded. The swap waits for no plugin hold
+   (`"knowledge:space:before_swap"`); the eval gate comes with #242. The meaning arm keeps point 5
+   with one change of means: it ranks the vectors as the system under the reader's own filter
+   (memories, tags, ladder, moved onto the piece), so the vectors' policy does not join the pieces
+   a second time, then reads the ranked pieces as the reader; the hybrid leak property holds it.
 8. **Accuracy is a suite**: questions with the notes that must come back, graded by "in the first
    three results", with recall and the mean reciprocal rank kept per run. It runs on demand, after
    a memory grew, before a space goes live and each night. Its rows have the shape of #43 and #69.

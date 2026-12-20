@@ -1,0 +1,58 @@
+# Handoff: Knowledge stage #236, embeddings (2026-12-20)
+
+The plan is #228 (`docs/knowledge.md`, "Embedding", rewritten as built; ADR 0037). Stages #229 to
+#232 are in `2026-12-20-knowledge-stages-0-3.md`. This stage is on `master`.
+
+## What is built
+
+- **The embedder kind** `"knowledge:embedders"` (`MishkaAutomation.Knowledge.Embedder`, a
+  guarded_struct contract) and the core `req_llm` embedder
+  (`Knowledge.Embedder.ReqLlm`): models, sizes and prices from llm_db, the key from a site
+  connection (`Sign.for_model/2`, opened for one call), sent only to the connection's address,
+  local models as `ollama:` / `lmstudio:` / `vllm:` ids, no retry inside the call.
+- **Two resources**: `KnowledgeSpace` (one model on one site: `building`, `live`, `retired`, its
+  counts, tokens, cost, cursor, `held`, `failure`; `:embed` and `:purge` triggers on the new queue
+  `knowledge_embed`) and `KnowledgeVector` (hash partitions by site, a `vector` with no size, a
+  partial `halfvec` HNSW index per size 384 to 3072).
+- **The embed job** (`Knowledge.Embedding`): a batch of one site, the next one queued after it
+  commits, a snooze on "slow down", a failure kept on the space; the index job wakes the site's
+  spaces; the swap is one update and the old vectors go two minutes later.
+- **The `meaning` arm** (`Knowledge.Retriever.Meaning`) and hybrid search: RRF k = 60, each hit's
+  `share` of words and meaning, the question's vector kept per space and text on the node
+  (`Knowledge.Spaces`, which also keeps each site's spaces, forgotten across nodes by PubSub).
+- **For the pages**: `Embedding.status/1`, `estimate/4`, `piece_states/2`. No page uses them yet.
+- **The test kit**: `Test.KnowledgeEmbedderCase`, `Test.KnowledgeStubEmbedder` (word-list vectors,
+  `script/1` for a snooze or a failure, installed for the whole suite in `test_helper.exs`),
+  `Test.Knowledge.stub_embedder/3` and `embed!/1`.
+- The #229 spike is gone; its pins live in `vector_test.exs` and `docs/agents/ash.md`.
+
+## Numbers
+
+- A page's search: 5 queries by words, 7 hybrid (`search_test.exs`); the index job adds one read
+  of the site's spaces when the node does not keep them (`index_test.exs`).
+- 10,000 pieces on this Mac (`search_bench_test.exs`, `--include bench`): words median about
+  30 ms, hybrid (every piece embedded at 384) 43 to 48 ms alone, about 50 ms beside other test
+  files, so the 50 ms bar is near its edge on this Mac. The meaning arm's vector query is
+  about 14 ms; it was 25 ms before it named the site and ranked as the system (FRICTION).
+
+## Open
+
+- **#236 stays open** for its two hand checks: a real provider and a local model, with numbers
+  here. Neither was possible on this Mac (no provider key in a site connection, no Ollama or LM
+  Studio). To do one: make an `api_key` connection with the provider's key (its address the
+  provider's base, e.g. `https://api.openai.com/v1`), then
+  `KnowledgeSpace :start` with `embedder: "req_llm"`, `model: "openai:text-embedding-3-small"`,
+  `settings: %{"connection" => "<name>"}`, and read the space's `embedded`, `tokens`, `cost`.
+- Settings has no board for the embedding part; the memory form's model needs per-memory
+  spaces; the eval gate before a swap is #242; a large site's HNSW scan under a strict filter
+  (iterative scans) is #245. All in TODO.md.
+- `foreign_key_indexes_test.exs` (the pieces' composite keys, #231) and the Plugin page's event
+  words (`automation:people:tiles`) fail on master before this stage; FRICTION has the row.
+
+## Gotchas
+
+- `docs/agents/ash.md`, "Knowledge's tables": name `site_id` in a vector query, or all eight
+  partitions are probed; Postgrex has no `halfvec` type.
+- ReqLLM's `embed/3` takes no `max_retries`: it goes in `req_http_options`.
+- An AshOban trigger's scheduler job runs on `automation`, so a test that drains only
+  `knowledge_embed` never runs the sweep: `embed!/1` wakes the spaces itself.

@@ -135,8 +135,9 @@ development run PostgreSQL 18.
 ## Knowledge's tables, answered from running code (#229, 2026-12-20)
 
 Ash 3.42.1, AshPostgres 2.16.0, Postgres 18.7, pgvector 0.8.7 locally and 1.0.0 on CI
-(`pgvector/pgvector:1.0.0-pg18`). Each line is held by `test/mishka_automation/knowledge/spike_test.exs`
-(stage 0) and, for the pieces, by `MishkaAutomation.KnowledgePiece`'s own tests (#231).
+(`pgvector/pgvector:1.0.0-pg18`). Stage 0's spike answered them; since #236 each line is held by
+the real tables' tests: `KnowledgePiece`'s (#231, `index_test.exs`) and `KnowledgeVector`'s
+(`test/mishka_automation/knowledge/vector_test.exs`).
 
 - **Hash partitions by site are generated.** `create_table_options "PARTITION BY HASH (site_id)"`
   and one `custom_statements` entry with a `DO` loop that makes the partitions; the generator
@@ -158,7 +159,7 @@ Ash 3.42.1, AshPostgres 2.16.0, Postgres 18.7, pgvector 0.8.7 locally and 1.0.0 
   column in this context"; `repo.include_upsert_action?/0` would turn it off for the whole host
   repo). So the system writes pieces and vectors by reading the hashes first and inserting,
   updating and deleting what changed (#231), never by upsert, and no person's input meets an
-  identity there. Both are pinned by the spike test, so an AshPostgres fix shows.
+  identity there. `vector_test.exs` pins the taken key, so an AshPostgres fix shows.
 - **A `vector` column with no size** is `attribute :embedding, :vector` (no `dimensions`
   constraint). The repo needs `types:` with `AshPostgres.Extensions.Vector`
   (`MishkaAutomation.Test.PostgrexTypes`; the host's `MishkaCms.PostgrexTypes`).
@@ -166,8 +167,11 @@ Ash 3.42.1, AshPostgres 2.16.0, Postgres 18.7, pgvector 0.8.7 locally and 1.0.0 
   `index ["(embedding::halfvec(1024)) halfvec_cosine_ops"], using: "hnsw", where: "dimensions = 1024", all_tenants?: true`.
   A query uses it only when it names the same expression: `ORDER BY (embedding::halfvec(N)) <=>
   ($1::vector::halfvec(N))` with `dimensions = N`; the parameter goes through `::vector`, since
-  Postgrex has no `halfvec` type. The planner takes the HNSW index for a large site and sorts a
-  small one exactly.
+  Postgrex has no `halfvec` type. An Ash calculation of that fragment
+  (`KnowledgeVector.distance/1`) sends `embedding::vector::halfvec(N)`, which the index still
+  matches (`vector_test.exs` pins it). A filter by `exists(piece, ...)` and a tenant alone do not
+  prune the partitions: name `site_id` in the filter, or Postgres probes all eight. At 10,000
+  pieces under a reader's filter the planner sorts exactly; it takes the index for a large site.
 - **The weighted `tsvector` is a plain column the database keeps.** AshPostgres writes no
   generated column, so the generator writes `search tsvector` and its GIN index
   (`index [:search], using: "gin", all_tenants?: true`), and two custom statements add a

@@ -1155,9 +1155,15 @@ A plugin that turns texts into vectors. A site needs none: search is then full t
 _Avoid_: embedding provider, vectorizer, model (alone)
 
 **Space**:
-The vectors of one embedder model on one site (`building`, `live`, `retired`). A change of model
-builds a new space beside the live one.
+The vectors of one embedder model on one site (`MishkaAutomation.KnowledgeSpace`: `building`,
+`live`, `retired`). A site's first space is live at once and fills; a change of model builds a new
+space beside the live one, and the swap makes it live in one update.
 _Avoid_: index, collection, embedding version
+
+**Hybrid search**:
+A search that fuses the `words` arm with the `meaning` arm (vectors of the live space) by
+reciprocal rank fusion; each hit says each arm's share. With no live space search is `words`.
+_Avoid_: semantic search, vector search (for the whole), RAG
 
 **Memory system**:
 Where pieces and vectors are kept and searched, a plugin on `"automation:memory"`; built in:

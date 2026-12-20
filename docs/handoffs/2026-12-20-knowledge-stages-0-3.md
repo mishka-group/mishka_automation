@@ -60,7 +60,7 @@ each pushed to `master` when its tests pass: #229 (ground work), #230 (data), #2
 - Test kit: `Test.Knowledge.index!/1`, `item/1`, `pieces/1`, `Test.KnowledgeParserCase`,
   `Test.KnowledgeChunkerCase`; the guide's rows and example.
 - Open: the "no index test over 100 ms" bar (FRICTION.md, TODO.md); `indexing` waits for #238.
-  The spike stays as the vector pin until #236.
+  The spike stays as the vector pin until #236 (gone with it: `vector_test.exs`).
 
 ## Stage 3, #232: built, one check waits for CI
 
