@@ -12,8 +12,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
     * `step: :close`, the same when its note was archived;
     * `step: :undo`, Undo of an answer, for the person who gave it and for
       `undo_seconds/0` after: an approved note goes back where the request found it
-      (`MishkaAutomation.Resources.Changes.ShareAnswered.back/3`), and the request is open again
-      with a new card;
+      (`MishkaAutomation.Resources.Changes.ShareAnswered.back/3`), and the request and its card
+      are open again (`MishkaAutomation.Knowledge.ShareCard.reopen/2`), so Decisions no longer
+      lists the answer, as a level card's Undo leaves it; a card no longer there gets a new one;
     * `step: :again`, its look-again date came: an approved request is open again with a new
       card, asking for the place it was shared with; the note stays shared until a person keeps
       it narrow.
@@ -115,7 +116,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
   defp undone(changeset, %{state: :approved} = request, actor) do
     with {:ok, note} <- note(request),
          {:ok, _back} <- ShareAnswered.back(note, Share.restore(request.from), actor) do
-      recarded(changeset, request, note)
+      reopened(changeset, request, note)
     else
       _failed ->
         Changeset.add_error(changeset,
@@ -125,7 +126,26 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
     end
   end
 
-  defp undone(changeset, request, _actor), do: recarded(changeset, request)
+  defp undone(changeset, request, _actor) do
+    case note(request) do
+      {:ok, note} ->
+        reopened(changeset, request, note)
+
+      _gone ->
+        Changeset.add_error(changeset,
+          field: :state,
+          message: gettext("Its note is not here any more.")
+        )
+    end
+  end
+
+  # The answered card waits again; a card no longer there gets a new one.
+  defp reopened(changeset, request, note) do
+    case ShareCard.reopen(request.card_id, request.site_id) do
+      {:ok, _card} -> changeset
+      :error -> recarded(changeset, request, note)
+    end
+  end
 
   defp recarded(changeset, request) do
     case note(request) do

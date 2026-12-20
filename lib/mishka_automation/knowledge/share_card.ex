@@ -105,6 +105,32 @@ defmodule MishkaAutomation.Knowledge.ShareCard do
     end
   end
 
+  @doc """
+  Opens the answered card `card_id` of `site_id` again, after Undo took its answer back: the same
+  card waits in Decisions, with no answer on it, so it is no longer listed as answered (a level
+  card's Undo does the same). Answers `:error` when the card is not there or not answered.
+  """
+  @spec reopen(String.t() | nil, String.t()) :: {:ok, MishkaAutomation.Wait.t()} | :error
+  def reopen(nil, _site_id), do: :error
+
+  def reopen(card_id, site_id) do
+    with {:ok, %{state: :answered} = card} <-
+           Ash.get(MishkaAutomation.Wait, card_id, tenant: site_id, authorize?: false),
+         {:ok, card} <-
+           card
+           |> Ash.Changeset.for_update(
+             :reopen_share,
+             %{remind_at: Helpers.remind_at(DateTime.utc_now(), Cards.get(site_id))},
+             tenant: site_id,
+             authorize?: false
+           )
+           |> Ash.update() do
+      {:ok, card}
+    else
+      _not_answered -> :error
+    end
+  end
+
   defp asked(%{decider_id: id}) when is_binary(id), do: ["user:" <> id]
   defp asked(_request), do: [@share]
 

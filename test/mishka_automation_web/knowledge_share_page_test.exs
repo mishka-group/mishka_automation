@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
   alias MishkaAutomation.Knowledge.Reader
   alias MishkaAutomation.KnowledgeNote
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index, as: Decisions
 
   @writer ["admin:dashboard:automation:knowledge", "admin:dashboard:automation:knowledge:write"]
   @draft %{
@@ -117,6 +118,16 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert toast?(view, "The answer was taken back. The request is open again.")
       assert %{scope: :personal} = reload(note)
       assert %{state: :open} = share_request(note)
+
+      # Decisions lists the card as waiting again, as a level card's Undo leaves it, and no
+      # longer as an approval.
+      for {tab, shown?} <- [{"answered", false}, {"waiting", true}] do
+        {:ok, decisions, _html} = live(ctx.master_conn, Decisions.address(%{"tab" => tab}))
+        render_async(decisions)
+
+        assert has_element?(decisions, "[data-testid=deck-card]", "Tenancy rule") == shown?,
+               tab
+      end
     end
 
     test "Keep narrow asks first, keeps the reason, and Undo brings it back", ctx do

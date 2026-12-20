@@ -44,6 +44,13 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
     then_text: nil
   }
 
+  @doc """
+  The fields an answered card takes when its answer is taken back: open again, with nothing of
+  the answer left (also a share card's `:reopen_share`).
+  """
+  @spec reopened() :: map()
+  def reopened, do: @reopened
+
   @impl true
   def change(changeset, _opts, %{actor: %{id: _id} = actor}) do
     case refusal(changeset.data, actor, DateTime.utc_now()) do

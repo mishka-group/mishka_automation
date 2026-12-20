@@ -301,6 +301,21 @@ defmodule MishkaAutomation.Wait do
       change MishkaAutomation.Resources.Changes.ShareAnswered
     end
 
+    update :reopen_share do
+      description "A share card waits again after Undo took its answer back (`MishkaAutomation.Knowledge.ShareCard.reopen/2`): nothing of the answer is left, as `:undo_level_answer` leaves a level card."
+      require_atomic? false
+      accept [:remind_at]
+      validate attribute_equals(:purpose, :share)
+      validate attribute_equals(:state, :answered)
+
+      change fn changeset, _context ->
+        Ash.Changeset.force_change_attributes(
+          changeset,
+          MishkaAutomation.Resources.Changes.UndoLevelAnswer.reopened()
+        )
+      end
+    end
+
     update :close do
       description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
       validate attribute_equals(:state, :open)
@@ -410,6 +425,7 @@ defmodule MishkaAutomation.Wait do
              :open_alert,
              :open_hub,
              :open_share,
+             :reopen_share,
              :expire,
              :close,
              :remind,

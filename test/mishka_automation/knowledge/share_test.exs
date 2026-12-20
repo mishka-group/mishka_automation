@@ -87,6 +87,21 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
     )
   end
 
+  # The card an Undo took the answer from waits again, as a level card's Undo leaves it: no
+  # answer on it, so Decisions lists it under Waiting and no longer under Answered.
+  defp assert_card_open_again(request) do
+    cards =
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(purpose == :share)
+      |> Ash.read!(tenant: request.site_id, authorize?: false)
+
+    assert [card] = cards
+    assert card.id == request.card_id
+
+    assert %{state: :open, answer: nil, answer_kind: nil, answered_by_id: nil, then_text: nil} =
+             card
+  end
+
   describe "the places a request offers" do
     test "only places wider than the note, the one asked last, never wider than it", ctx do
       note = workflow_note(ctx)
@@ -220,7 +235,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
       assert notice.body == ~s("Tenancy rule" is shared with the whole site.)
     end
 
-    test "Keep narrow leaves it where it is; Undo opens the request again with a new card", ctx do
+    test "Keep narrow leaves it where it is; Undo opens the request and its card again", ctx do
       note =
         note!(ctx.site_memory, title: "Draft", text: "Not yet.", scope: :site, actor: ctx.writer)
 
@@ -237,8 +252,9 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
       assert {:ok, %{state: :open} = again} =
                MishkaAutomation.Scope.update(kept, :undo, %{}, ctx.admin)
 
-      assert again.card_id != request.card_id
+      assert again.card_id == request.card_id
       assert is_nil(again.decided_by_id)
+      assert_card_open_again(again)
     end
 
     test "Undo of an approval puts the note back where the request found it", ctx do
@@ -250,11 +266,15 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
           actor: ctx.writer
         )
 
-      {:ok, approved} = note |> share_request() |> decide_share("approved", ctx.admin)
+      request = share_request(note)
+      {:ok, approved} = decide_share(request, "approved", ctx.admin)
       assert %{scope: :site} = reload(note)
 
-      assert {:ok, %{state: :open}} =
+      assert {:ok, %{state: :open} = again} =
                MishkaAutomation.Scope.update(approved, :undo, %{}, ctx.admin)
+
+      assert again.card_id == request.card_id
+      assert_card_open_again(again)
 
       assert %{scope: :personal, owner_id: owner_id} = reload(note)
       assert owner_id == ctx.writer.id
