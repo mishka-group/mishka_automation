@@ -431,6 +431,66 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert 2 == KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> length()
   end
 
+  test "Capture → File uploads a new file into the site's media library, then keeps it", ctx do
+    {:ok, plain, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(plain)
+    pick_file(plain)
+    refute has_element?(plain, "[id^=knowledge-capture-form] input[type=file]")
+
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    {:ok, view, _html} = open_knowledge(log_in(build_conn_for_host(), media_admin))
+    render_async(view)
+    pick_file(view)
+
+    form = "#knowledge-capture-form-0-form"
+    upload = :upload_knowledge_capture_form_0
+
+    refused =
+      file_input(view, form, upload, [%{name: "photo.png", content: "PNG", type: "image/png"}])
+
+    assert {:error, [[_ref, :not_accepted]]} = render_upload(refused, "photo.png")
+
+    file =
+      file_input(view, form, upload, [
+        %{
+          name: "refunds.md",
+          content: "# Refunds\n\nRefunds above $100 need a person to approve them.",
+          type: "text/markdown"
+        }
+      ])
+
+    render_upload(file, "refunds.md")
+    save(view, %{"source" => "file"})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+    |> render_click()
+
+    assert [media] =
+             MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert media.format == "md" and media.name =~ "refunds"
+
+    assert [note] = KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    assert note.kind == :file
+
+    assert note.title =~ "refunds"
+  end
+
+  defp pick_file(view) do
+    view
+    |> form("[id^=knowledge-capture-form] form")
+    |> render_change(%{"form" => %{"source" => "file"}})
+  end
+
   defp project_memory_id(ctx, project) do
     MishkaAutomation.KnowledgeMemory
     |> Ash.Query.filter(project_id == ^project.id)

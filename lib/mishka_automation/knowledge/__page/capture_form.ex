@@ -22,9 +22,11 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomationWeb.{FormState, Pickers}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Media
 
   @sources ~w(link text file chat_message)
+  @media ~w(admin:dashboard:runtime:media admin:api:runtime:media)
 
   mishka_gervaz do
     form do
@@ -43,7 +45,22 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
 
       groups do
         group :capture do
-          fields [:source, :url, :text, :message, :media_id]
+          fields [:source, :url, :text, :message, :media_id, :upload]
+        end
+      end
+
+      uploads do
+        upload :upload do
+          field :upload
+          accept ~w(.pdf .md .markdown .txt .csv .html .htm)
+          max_entries 1
+          max_file_size 20_000_000
+          auto_upload true
+          style :file_input
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or upload a new file") end
+          end
         end
       end
 
@@ -126,6 +143,21 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
             end
           end
         end
+
+        field :upload, :upload do
+          visible &CaptureForm.upload?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or upload a new file") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV or a web page, up to 20 MB."
+              )
+            end
+          end
+        end
       end
 
       presentation do
@@ -139,6 +171,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
 
     create :save do
       accept [:source, :url, :text, :message, :media_id]
+      argument :upload, {:array, :map}
       manual MishkaAutomation.Knowledge.Page.CaptureForm.Save
     end
   end
@@ -194,6 +227,17 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   @spec file?(map()) :: boolean()
   def file?(state), do: picked(state) == "file"
 
+  @doc """
+  Whether the form `state` offers to upload a new file: it asks for a file, and the person may
+  add files to the media library (`admin:dashboard:runtime:media`, the library's own upload
+  rule), so nobody is shown an upload the library would refuse.
+  """
+  @spec upload?(map()) :: boolean()
+  def upload?(%{current_user: user} = state) when is_map(user),
+    do: file?(state) and AccessPermissions.match?(user, %{}, permissions: @media)
+
+  def upload?(_state), do: false
+
   defp picked(state), do: FormState.value(state, :source, "link")
 
   @doc """
@@ -218,12 +262,20 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   the box it is about. A link the person already reads a note of starts nothing: the answer's
   `kept` names that note (`id`, `title`, `memory`, `url`), so the page offers Open it and Keep
   another copy. One read before the capture.
+
+  A file uploaded on the form (`upload`, as gervaz hands it over: a staged copy and its name) is
+  added to the site's media library first, through the library's own `upload` action and its
+  checks (its kinds and sizes), the staged path checked as the library checks a form's upload
+  (`MishkaCmsCore.Runtime.Media.staged_upload/2`); the capture then reads that file. An upload
+  wins over a file picked from the library.
   """
 
   use Ash.Resource.ManualCreate
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.Capture
+  alias MishkaCmsCore.Runtime.Media
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -251,8 +303,22 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   defp kept(_source, _input, _actor), do: nil
 
+  # A file uploaded on the form becomes a file of the site's media library first, through the
+  # library's own `upload` action and its checks, and the capture reads that file.
+  defp started(changeset, "file", %{upload: [%{path: path} = file | _rest]}, actor) do
+    site_id = actor.site_id
+
+    with {:ok, staged} <- staged(path, site_id),
+         {:ok, media} <- uploaded(staged, file[:client_name], actor, site_id) do
+      started(changeset, "file", %{media_id: media.id}, actor)
+    else
+      {:error, sentence} ->
+        {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :upload, message: sentence)}
+    end
+  end
+
   defp started(changeset, source, input, actor) do
-    case Capture.start(source, input, actor, site_id: actor.site_id) do
+    case Capture.start(source, Map.delete(input, :upload), actor, site_id: actor.site_id) do
       {:ok, capture} ->
         {:ok,
          struct(changeset.resource, %{id: Ash.UUID.generate(), source: source, capture: capture})}
@@ -264,12 +330,49 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   end
 
   defp input(changeset, "link"), do: %{url: Changeset.get_attribute(changeset, :url)}
-  defp input(changeset, "file"), do: %{media_id: Changeset.get_attribute(changeset, :media_id)}
+
+  defp input(changeset, "file"),
+    do: %{
+      media_id: Changeset.get_attribute(changeset, :media_id),
+      upload: Changeset.get_argument(changeset, :upload)
+    }
 
   defp input(changeset, "chat_message"),
     do: %{text: Changeset.get_attribute(changeset, :message)}
 
   defp input(changeset, _text), do: %{text: Changeset.get_attribute(changeset, :text)}
+
+  defp staged(path, site_id) when is_binary(path) and is_binary(site_id) do
+    case Media.staged_upload(path, site_id) do
+      {:ok, staged} -> {:ok, staged}
+      :error -> {:error, gettext("The file could not be added to the media library.")}
+    end
+  end
+
+  defp staged(_path, _site_id),
+    do: {:error, gettext("The file could not be added to the media library.")}
+
+  defp uploaded(path, name, actor, site_id) do
+    Media
+    |> Ash.ActionInput.for_action(
+      :upload,
+      %{file: Ash.Type.File.from_path(path), original_filename: name || Path.basename(path)},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.run_action()
+    |> case do
+      {:ok, media} -> {:ok, media}
+      {:error, error} -> {:error, refusal(error)}
+    end
+  end
+
+  # Why the library would not take the file, in the words its upload refused it with.
+  defp refusal(%Ash.Error.Invalid{errors: [%{field: :file, message: message} | _rest]})
+       when is_binary(message),
+       do: message
+
+  defp refusal(_error), do: gettext("The file could not be added to the media library.")
 
   defp field("link"), do: :url
   defp field("file"), do: :media_id
