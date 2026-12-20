@@ -154,6 +154,7 @@ defmodule MishkaAutomation.Dev.Samples do
     connection_calls(site_id, master)
     signals(site_id, made)
     knowledge(site_id, master, projects)
+    MishkaAutomation.Dev.EvalSamples.seed(site_id, master)
     filled = design(opts[:scale], site_id, master, %{people: people, projects: projects}, opts)
 
     %{workflows: made ++ filled}

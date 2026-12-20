@@ -164,6 +164,28 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert_people_states(ctx)
   end
 
+  test "the Knowledge eval suite asks at least twenty questions of the seeded notes, reading as the master",
+       ctx do
+    {:ok, suite} = MishkaAutomation.Knowledge.Eval.suite(ctx.site.id)
+    assert suite.reader_id == ctx.master.id
+    assert suite.asked_at
+
+    cases =
+      MishkaAutomation.EvalCase
+      |> Ash.Query.filter(suite_id == ^suite.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert length(cases) >= 20
+
+    ids =
+      MishkaAutomation.KnowledgeNote
+      |> Ash.Query.select([:id])
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> MapSet.new(& &1.id)
+
+    assert Enum.all?(cases, fn %{expect: [%{"note_id" => id}]} -> MapSet.member?(ids, id) end)
+  end
+
   test "the blocklist names tools the site has, and refuses every run of Remove unused libraries",
        ctx do
     patterns =
