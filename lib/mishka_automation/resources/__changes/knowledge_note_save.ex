@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       made on first use, `MishkaAutomation.KnowledgeMemory :notebook`), checks the scope fits it,
       and fills the scope's ids: a run's workflow and project, a workflow's project, a project
       memory's own project, and clears the ids the scope does not read by
-      (`MishkaAutomation.Knowledge.NoteScope`);
+      (`MishkaAutomation.Knowledge.NoteScope`); a note of a project, a workflow, a run or a step
+      in a shared memory is kept only from that project's people, a reader of every memory, or
+      a run of that project (one more read when the writer is neither of the first two);
     * asks `MishkaAutomation.Knowledge.BeforeSave`: a refused note is not kept and answers the
       sentence; a held one is kept waiting for a person (`:needs_approval`) with the sentence in
       `held_reason`; a kept edit of an old note makes it fresh again.
@@ -52,7 +54,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Share, Systems}
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, Run, Workflow}
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, ProjectMember, Run, Workflow}
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
 
   @fields [
     :title,
@@ -264,7 +267,55 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
         end)
 
       true ->
-        changeset |> ids(scope) |> owner(scope, actor) |> in_project(memory)
+        changeset
+        |> ids(scope)
+        |> owner(scope, actor)
+        |> in_project(memory)
+        |> project_people(scope, memory, actor)
+    end
+  end
+
+  # A note of a project, a workflow, a run or a step in a shared memory is read only by its
+  # project's people, so only they, a reader of every memory, or a run of that project keep one:
+  # nobody reaches a project's runs and people with a note they could not read themselves. A
+  # project's own memory asks its writer roles already.
+  defp project_people(%{valid?: true} = changeset, scope, %{kind: :shared}, actor)
+       when scope in [:project, :workflow, :run, :step] do
+    project_id = Changeset.get_attribute(changeset, :project_id)
+
+    case is_nil(project_id) or KnowledgeReach.wide?(actor) or
+           member?(changeset, project_id, actor) or
+           run_of?(changeset, project_id) do
+      true ->
+        changeset
+
+      false ->
+        Changeset.add_error(changeset,
+          field: :project_id,
+          message: gettext("Only the people of this project keep notes for it.")
+        )
+    end
+  end
+
+  defp project_people(changeset, _scope, _memory, _actor), do: changeset
+
+  defp member?(changeset, project_id, %{id: user_id}) do
+    ProjectMember
+    |> Ash.Query.filter(project_id == ^project_id and user_id == ^user_id)
+    |> Ash.exists?(tenant: tenant(changeset), authorize?: false)
+  end
+
+  defp member?(_changeset, _project_id, _actor), do: false
+
+  defp run_of?(changeset, project_id) do
+    case origin(changeset)[:workflow_id] do
+      workflow_id when is_binary(workflow_id) ->
+        Workflow
+        |> Ash.Query.filter(id == ^workflow_id and project_id == ^project_id)
+        |> Ash.exists?(tenant: tenant(changeset), authorize?: false)
+
+      _none ->
+        false
     end
   end
 
