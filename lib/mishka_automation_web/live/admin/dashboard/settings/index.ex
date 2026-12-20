@@ -121,12 +121,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   # What the parts and the menu's numbers draw beyond the settings: the roles in the projects and
   # who holds the CMS permissions (Who may use it), the connections (their number, Chat channels),
-  # the channels a site made (their number) and the workflows (the trigger kinds a workflow starts by, Triggers).
+  # the channels a site made (their number), the workflows (the trigger kinds a workflow starts by, Triggers)
+  # and the site's embedding spaces (Knowledge, while a model embeds).
   defp topics(site_id),
     do:
       Topics.members(site_id) ++
         Topics.people(site_id) ++
-        Topics.connections(site_id) ++ Topics.channels(site_id) ++ Topics.workflows(site_id)
+        Topics.connections(site_id) ++
+        Topics.channels(site_id) ++
+        Topics.workflows(site_id) ++ Topics.knowledge_spaces(site_id)
 
   @moved [
     {"automation:project_member:", :members},

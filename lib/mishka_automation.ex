@@ -455,6 +455,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
     resource MishkaAutomation.Knowledge.Page.EvalCaseForm
     resource MishkaAutomation.Knowledge.Page.EvalSettingsForm
+    resource MishkaAutomation.Knowledge.Page.EmbeddingForm
+    resource MishkaAutomation.Knowledge.Page.RerankerForm
     resource MishkaAutomation.Knowledge.Page.ShareAskForm
     resource MishkaAutomation.Knowledge.Page.ShareApproveForm
     resource MishkaAutomation.HubOAuthCode

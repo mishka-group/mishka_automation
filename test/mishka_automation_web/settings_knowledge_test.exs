@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
+  @moduledoc """
+  The Knowledge part of the Settings page (#236, #243), where the built-in system's drawer on
+  Knowledge sends a person: a model for embeddings is picked, its cost read, started after a
+  question, followed live while it embeds and turned off again; a reranker is picked and turned
+  off. As a master with the site picked and as a site admin who keeps Automation's settings.
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1]
+
+  alias MishkaAutomation.Knowledge.{Reranker, Spaces}
+  alias MishkaCmsCore.Test.Factory
+
+  @path "/admin/dashboard/automation/settings?section=knowledge"
+
+  setup ctx do
+    keeper =
+      Factory.create_user_with_permissions!(["admin:dashboard:automation:*"],
+        site_id: ctx.site.id
+      )
+
+    on_exit(fn -> MishkaCmsCore.Settings.put(Reranker.key(), %{}, site_id: ctx.site.id) end)
+    %{keeper_conn: log_in(build_conn_for_host(), keeper)}
+  end
+
+  defp open(conn) do
+    {:ok, view, _html} = live(conn, @path)
+    render_async(view)
+    view
+  end
+
+  defp settled(view) do
+    render(view)
+    render(view)
+    render(view)
+  end
+
+  defp text(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
+  end
+
+  defp see_cost(view, model) do
+    params = %{"form" => %{"embedder" => "test.stub", "model" => model, "connection" => ""}}
+    form = element(view, "#knowledge-embedding-0-form")
+    render_change(form, params)
+    render_submit(form, params)
+    settled(view)
+  end
+
+  test "a model is priced, started after a question, embeds live and is turned off", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      assert text(view, "[data-testid=settings-knowledge-state]") == ["Off: search by words"]
+      refute has_element?(view, "[data-testid=settings-knowledge-live]")
+
+      see_cost(view, "concepts")
+      assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+      assert estimate =~ "concepts would embed 1 piece, about 8 tokens."
+      assert estimate =~ "Cost under $0.0001"
+      assert Spaces.live(ctx.site.id) == nil
+
+      view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+      assert view |> render() |> unmarked() =~ "Embed the site with concepts?"
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert %{model: "concepts"} = Spaces.live(ctx.site.id)
+      assert text(view, "[data-testid=settings-knowledge-state]") == ["On: concepts"]
+      assert [live] = text(view, "[data-testid=settings-knowledge-live]")
+      assert live =~ "0 of 1 pieces (0%)"
+
+      topic = "automation:knowledge_space:#{ctx.site.id}:changed"
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+      embed!(ctx.site)
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
+      settled(view)
+      assert [live] = text(view, "[data-testid=settings-knowledge-live]")
+      assert live =~ "1 of 1 pieces (100%)"
+
+      view |> element("[data-testid=settings-knowledge-turn-off]") |> render_click()
+      assert view |> render() |> unmarked() =~ "Turn off concepts?"
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert Spaces.live(ctx.site.id) == nil
+      assert text(view, "[data-testid=settings-knowledge-state]") == ["Off: search by words"]
+      Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
+    end
+  end
+
+  test "a model the embedder does not offer is refused under Model, and nothing starts", ctx do
+    view = open(ctx.keeper_conn)
+    see_cost(view, "no-such-model")
+
+    refute has_element?(view, "[data-testid=settings-knowledge-estimate]")
+    assert render(view) =~ "Its embedder does not offer this model now."
+    assert Spaces.live(ctx.site.id) == nil
+  end
+
+  test "a reranker is picked with its model, then turned off after a question", ctx do
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      assert text(view, "[data-testid=settings-knowledge-reranker-state]") == ["Off"]
+
+      params = %{"form" => %{"reranker" => "test.stub", "model" => "prefer", "connection" => ""}}
+      form = element(view, "#knowledge-reranker-0-form")
+      render_change(form, params)
+      render_submit(form, params)
+      settled(view)
+
+      assert %{key: "test.stub", model: "prefer"} = Reranker.site(ctx.site.id)
+      assert text(view, "[data-testid=settings-knowledge-reranker-state]") == ["On: prefer"]
+
+      view |> element("[data-testid=settings-knowledge-reranker-off]") |> render_click()
+      assert render(view) =~ "Turn the reranker off?"
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert Reranker.site(ctx.site.id) == nil
+      assert text(view, "[data-testid=settings-knowledge-reranker-state]") == ["Off"]
+    end
+  end
+
+  test "an admin who reads Knowledge but not Automation's settings cannot price or pick", ctx do
+    actor = ctx.site_admin
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.Knowledge.Page.EmbeddingForm
+             |> Ash.Changeset.for_create(:estimate, %{embedder: "test.stub", model: "concepts"},
+               actor: actor
+             )
+             |> Ash.create()
+
+    assert {:error, _refused} =
+             MishkaAutomation.Knowledge.Page.RerankerForm
+             |> Ash.Changeset.for_create(:pick, %{reranker: "test.stub", model: "prefer"},
+               actor: actor
+             )
+             |> Ash.create()
+
+    assert Reranker.site(ctx.site.id) == nil
+  end
+end

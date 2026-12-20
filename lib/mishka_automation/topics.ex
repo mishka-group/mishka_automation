@@ -281,6 +281,14 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:knowledge_space", ~w(changed))
 
   @doc """
+  The site's embedding spaces (`automation:knowledge_space:<site>:changed`): one started, a batch
+  embedded, one swapped in, held or retired. Settings, Knowledge follows it (#236). `nil` is every
+  site's.
+  """
+  @spec knowledge_spaces(String.t() | nil) :: [String.t()]
+  def knowledge_spaces(site_id), do: site(site_id, "automation:knowledge_space", ~w(changed))
+
+  @doc """
   What an eval suite's page follows (#242): the site's suites, cases and runs
   (`automation:eval_suite:<site>:changed`, `automation:eval_case:<site>:changed`,
   `automation:eval_run:<site>:changed`). `nil` is every site's.
