@@ -82,6 +82,15 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAuditTest do
     assert [%{rule: "knowledge_write", level: :error, node: "keep", field: "memory_id"} = finding] =
              found(draft, ctx)
 
+    assert [%{rule: "knowledge_write"}] =
+             found(
+               draft([@search, save(%{"memory_id" => docs.id})], %{
+                 "reads" => [ctx.site_memory.id]
+               }),
+               ctx
+             ),
+           "a memory that takes no notes is not also said to be unread"
+
     assert finding.message =~ "Docs check"
     assert finding.detail =~ "keeps no notes"
 

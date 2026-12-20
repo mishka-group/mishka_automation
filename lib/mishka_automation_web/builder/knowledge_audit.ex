@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAudit do
 
     workflow_write(writes, may, memories) ++
       Enum.flat_map(saves, &step_write(&1, may, memories)) ++
-      unread(saves, steps, knowledge, memories, ctx)
+      unread(saves, steps, knowledge, memories, Map.put(ctx, :may, may))
   end
 
   defp workflow_write(nil, _may, _memories), do: []
@@ -141,7 +141,9 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAudit do
       StepMemories.writes(get_in(step, ["settings", "memory_id"]), knowledge["writes"]) ||
         project.()
 
-    case is_binary(target) and target not in reads do
+    # A memory that takes no notes is its own error already.
+    case is_binary(target) and target not in reads and
+           is_nil(refused(target, ctx.may, memories)) do
       true -> [unread_finding(step, memory_name(target, memories, ctx.site_id))]
       false -> []
     end

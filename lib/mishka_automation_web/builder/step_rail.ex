@@ -149,7 +149,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         |> Map.merge(%{round: round, starts: starts(step, session)})
         |> Map.merge(readable(step, session))
         |> completing(step.type)
-        |> remembering(step.type),
+        |> remembering(step.type, data),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
@@ -176,16 +176,33 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   # A Knowledge step's memory pickers and its Knowledge lines read the memories the person may
   # read once, as the step is chosen; Keep a note's "Keep it in" the ones they may keep notes in.
-  defp remembering(defaults, "knowledge.save"),
-    do:
-      defaults
-      |> Map.put(:memories, KnowledgeSetup.choices(defaults))
-      |> Map.put(:writable, KnowledgeSetup.writable_choices(defaults))
+  # A memory the step names that takes no notes from the person stays in the list with its
+  # name and why, so the box shows what is saved; the Audit says to pick another.
+  defp remembering(defaults, "knowledge.save", data) do
+    memories = KnowledgeSetup.choices(defaults)
+    writable = KnowledgeSetup.writable_choices(defaults)
 
-  defp remembering(defaults, "knowledge." <> _rest),
+    defaults
+    |> Map.put(:memories, memories)
+    |> Map.put(
+      :writable,
+      writable ++ kept_unwritable(get_in(data, ["settings", "memory_id"]), memories, writable)
+    )
+  end
+
+  defp remembering(defaults, "knowledge." <> _rest, _data),
     do: Map.put(defaults, :memories, KnowledgeSetup.choices(defaults))
 
-  defp remembering(defaults, _type), do: defaults
+  defp remembering(defaults, _type, _data), do: defaults
+
+  defp kept_unwritable(id, memories, writable) when is_binary(id) and id != "" do
+    case {List.keyfind(writable, id, 1), List.keyfind(memories, id, 1)} do
+      {nil, {name, ^id}} -> [{gettext("{$memory} (takes no notes)", memory: name), id}]
+      _offered_or_gone -> []
+    end
+  end
+
+  defp kept_unwritable(_id, _memories, _writable), do: []
 
   @doc """
   The builder inspector's "Knowledge it reads" and "Knowledge it writes" of a Knowledge step
