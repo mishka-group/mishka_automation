@@ -93,6 +93,13 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "What is it?") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A chat room in Telegram, Slack or Discord is one more card here once a chat channel plugin adds it."
+              )
+            end
           end
         end
 

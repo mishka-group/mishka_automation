@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
                "nothing: search reads the words"
              ]
 
+      assert text(view, "[data-testid=knowledge-system-usual]") == ["none timed yet"]
       assert [size] = text(view, "[data-testid=knowledge-system-size]")
       assert size =~ ~r/^\d+ B$/
 

@@ -1305,8 +1305,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
             {to_embed(@numbers.pieces)}
           </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Usual search time")}</dt>
-          <dd class="m-0 font-semibold text-[#17161a]">
-            {Sections.usual(@numbers.searches.usual_ms)}
+          <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-usual">
+            {usual_time(@numbers.searches.usual_ms)}
           </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Size")}</dt>
           <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-size">
@@ -1328,6 +1328,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp embedded_line(%{count: count, embedded: embedded}),
     do: gettext("{$percent}% of the pieces", percent: Numbers.percent(embedded, count))
+
+  defp usual_time(nil), do: gettext("none timed yet")
+  defp usual_time(ms), do: gettext("{$ms} ms", ms: ms)
 
   defp to_embed(%{embedded: nil}), do: gettext("nothing: search reads the words")
 
