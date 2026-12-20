@@ -14,8 +14,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   the note as `record` and `%{actor:, site_id:, record:, numbers:, blocks:}`.
 
     * Edit opens "Edit the note" (`MishkaAutomation.Knowledge.Page.NoteEditForm`): saving keeps a
-      new version and marks the older one old ("Saved as version n."); its text stays, so the
-      message says nothing of cutting it again. A note that moved on since the form opened (an
+      new version and marks the older one old ("Saved as version n."), and says its pieces are
+      cut again only when its text changed. A note that moved on since the form opened (an
       edit in another tab) is refused on the form, which keeps what was written.
     * Move opens "Move the note to another memory" (`NoteMoveForm`); a wider memory asks a
       person instead, and the note stays.
@@ -248,13 +248,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %NoteEditForm{note: note}}, socket) do
+  def handle_info({:form_saved, :create, %NoteEditForm{note: note} = saved}, socket) do
+    saved_text =
+      case saved.text_changed do
+        true ->
+          gettext("Saved as version {$n}. Its pieces are being cut again.",
+            n: note.version_number
+          )
+
+        false ->
+          gettext("Saved as version {$n}.", n: note.version_number)
+      end
+
     new_socket =
       socket
       |> Windows.close(NoteActions.edit_window())
       |> assign(window: nil)
       |> reload()
-      |> Toast.push(:ok, gettext("Saved as version {$n}.", n: note.version_number))
+      |> Toast.push(:ok, saved_text)
 
     {:noreply, new_socket}
   end
@@ -474,6 +485,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
           note_id: note.id,
           title: note.title,
           summary: note.summary,
+          text: note.__metadata__[:text],
           tag_line: NoteForm.tag_line(note),
           old_after: "never",
           opened_version: note.version_number

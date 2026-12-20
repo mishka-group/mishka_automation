@@ -184,8 +184,27 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   end
 
   @doc """
-  The note's versions, newest first, each with who wrote it, and the notes that replaced it
-  (a newer pricing table), each a link on the Versions tab.
+  The text of `note`'s current version as `actor` may read it, for "Edit the note": one read, nil
+  when it has none.
+  """
+  @spec text(KnowledgeNote.t(), map()) :: String.t() | nil
+  def text(note, actor) do
+    KnowledgeNoteVersion
+    |> Ash.Query.for_read(:of_note, %{note_id: note.id}, actor: actor, tenant: note.site_id)
+    |> Ash.Query.filter(number == ^note.version_number)
+    |> Ash.Query.select([:text])
+    |> Ash.read_one()
+    |> case do
+      {:ok, %{text: text}} -> text
+      _none -> nil
+    end
+  end
+
+  @doc """
+  The note's versions, newest first, each with who wrote it and, after the first, whether its
+  text is the one before it (`text_unchanged` in its metadata: only the title, the summary or
+  the tags changed), and the notes that replaced it (a newer pricing table), each a link on the
+  Versions tab.
   """
   @spec versions(KnowledgeNote.t(), map()) ::
           {:ok, %{versions: [KnowledgeNoteVersion.t()], replaced_by: [KnowledgeNote.t()]}}
@@ -196,6 +215,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
       |> Ash.Query.calculate(:by_text, :string, {PersonText, relationship: :by})
       |> Ash.Query.load(:old)
       |> Ash.read!()
+      |> text_unchanged()
 
     replaced_by =
       KnowledgeNote
@@ -205,6 +225,25 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
     {:ok, %{versions: versions, replaced_by: replaced_by}}
   end
+
+  @doc """
+  Marks each version (newest first) whose text is the one of the version before it,
+  `text_unchanged: true` in its metadata; the first version is never unchanged.
+  """
+  @spec text_unchanged([KnowledgeNoteVersion.t()]) :: [KnowledgeNoteVersion.t()]
+  def text_unchanged(versions) do
+    versions
+    |> Enum.zip(Enum.drop(versions, 1) ++ [nil])
+    |> Enum.map(fn {version, before} ->
+      Ash.Resource.put_metadata(version, :text_unchanged, unchanged?(version, before))
+    end)
+  end
+
+  defp unchanged?(%{number: number, text: text}, %{number: before, text: text})
+       when before == number - 1,
+       do: true
+
+  defp unchanged?(_version, _before), do: false
 
   @doc """
   The latest reads of the note, newest first, with each run's workflow, and how many it had in

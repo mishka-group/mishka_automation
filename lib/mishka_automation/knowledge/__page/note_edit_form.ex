@@ -4,16 +4,18 @@
 
 defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
   @moduledoc """
-  "Edit the note" on the page of one note (#234): its title, summary, tags, when it goes old by
-  itself and what changed, saved through `MishkaAutomation.KnowledgeNote :edit` (`:master_edit`
+  "Edit the note" on the page of one note (#234): its title, summary, text, tags, when it goes old
+  by itself and what changed, saved through `MishkaAutomation.KnowledgeNote :edit` (`:master_edit`
   for a master on All sites) as the person on the page, so the note's policies decide. Saving keeps a new
-  version and marks the older one old; the text stays, as the design board's form has no text
-  field.
+  version and marks the older one old. A changed text is cut into pieces again by the note's
+  index job, whose pieces are kept by hash, so a text left as it was cuts nothing new; the answer
+  says whether it changed (`text_changed`). The design board's form has no text field: a person
+  must be able to correct a note's text, so this one has it (FRICTION.md).
 
   The page opens it with the note's values in its `defaults`, and the number of the version it
   opened on (`opened_version`, hidden): when the note moved on since (an edit in another tab),
   the save is refused with a sentence on the form, which keeps what the person wrote. The answer
-  is the note after the edit, its `note`.
+  is the note after the edit, its `note`, and whether its text changed, `text_changed`.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -38,7 +40,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
 
       groups do
         group :note do
-          fields [:title, :summary, :tag_line, :old_after, :what_changed, :opened_version]
+          fields [:title, :summary, :text, :tag_line, :old_after, :what_changed, :opened_version]
 
           ui do
             columns 2
@@ -73,6 +75,21 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
                 "mishka_gervaz",
                 "This is what a search shows and what a step reads first. One to three sentences."
               )
+            end
+          end
+        end
+
+        field :text, :textarea do
+          required true
+          max_length 200_000
+
+          ui do
+            span 2
+            rows 8
+            label fn -> dgettext("mishka_gervaz", "Text") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "What a step reads in full. A changed text is cut again.")
             end
           end
         end
@@ -119,7 +136,17 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
     defaults [:read]
 
     create :save do
-      accept [:note_id, :title, :summary, :tag_line, :old_after, :what_changed, :opened_version]
+      accept [
+        :note_id,
+        :title,
+        :summary,
+        :text,
+        :tag_line,
+        :old_after,
+        :what_changed,
+        :opened_version
+      ]
+
       validate MishkaAutomation.Knowledge.Page.NoteEditForm.Tags
       manual MishkaAutomation.Knowledge.Page.NoteEditForm.Save
     end
@@ -139,6 +166,11 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
       public?: true,
       constraints: [min_length: 1, max_length: 600]
 
+    attribute :text, :string,
+      allow_nil?: false,
+      public?: true,
+      constraints: [min_length: 1, max_length: 200_000, trim?: false]
+
     attribute :tag_line, :string, public?: true, constraints: [max_length: 300]
     attribute :old_after, :string, public?: true, constraints: [max_length: 10]
 
@@ -148,6 +180,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
       constraints: [min_length: 1, max_length: 300]
 
     attribute :opened_version, :integer, public?: true, constraints: [min: 0]
+    attribute :text_changed, :boolean, public?: true, default: false
 
     attribute :note, :struct,
       public?: true,
@@ -177,13 +210,14 @@ end
 defmodule MishkaAutomation.Knowledge.Page.NoteEditForm.Save do
   @moduledoc """
   Saves `MishkaAutomation.Knowledge.Page.NoteEditForm`: reads the note as the person on the page and
-  runs `:edit` (`:master_edit` for a master) on it with them as the actor.
+  runs `:edit` (`:master_edit` for a master) on it with them as the actor. Two reads: the note, and
+  the text of the version it replaces, to tell whether the text changed.
   """
 
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
-  alias MishkaAutomation.Knowledge.NoteForm
+  alias MishkaAutomation.Knowledge.{NoteForm, NotePage}
   alias MishkaAutomation.KnowledgeNote
 
   @impl true
@@ -195,11 +229,13 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm.Save do
       summary: Changeset.get_attribute(changeset, :summary),
       tags: changeset |> Changeset.get_attribute(:tag_line) |> NoteForm.tags(),
       ends_at: changeset |> Changeset.get_attribute(:old_after) |> NoteForm.ends_at(),
+      text: changeset |> Changeset.get_attribute(:text) |> String.replace("\r\n", "\n"),
       what_changed: Changeset.get_attribute(changeset, :what_changed),
       opened_version: Changeset.get_attribute(changeset, :opened_version)
     }
 
     with {:ok, note} <- Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id),
+         before = NotePage.text(note, actor),
          {:ok, edited} <-
            note
            |> Ash.Resource.put_metadata(:tenant, tenant(actor, note))
@@ -208,7 +244,13 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm.Save do
              tenant: tenant(actor, note)
            )
            |> Ash.update() do
-      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), note_id: id, note: edited})}
+      {:ok,
+       struct(changeset.resource, %{
+         id: Ash.UUID.generate(),
+         note_id: id,
+         note: edited,
+         text_changed: input.text != before
+       })}
     end
   end
 

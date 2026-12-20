@@ -126,8 +126,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   defp opened(changeset), do: changeset
 
-  # An edit that changes only the title, the summary, the tags or the end date keeps the text of
-  # the version it replaces (the Note page's "Edit the note" has no text field): one read.
+  # An edit given no text (an agent's or a script's that changes only the title, the summary, the
+  # tags or the end date) keeps the text of the version it replaces: one read.
   defp kept_text(%{action_type: :update} = changeset) do
     case Changeset.get_argument(changeset, :text) do
       text when is_binary(text) and text != "" ->

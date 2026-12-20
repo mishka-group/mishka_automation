@@ -544,6 +544,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <span class="font-bold text-[#17161a]">{gettext("v{$n}", n: version.number)}</span>
         <span class="truncate font-medium text-[#3a382f]">
           {version.what_changed || first_version(version)}
+          <span
+            :if={version.__metadata__[:text_unchanged]}
+            class="ml-1.5 text-[11.5px] font-medium text-[#8a877f]"
+            data-testid="knowledge-note-version-text-unchanged"
+          >
+            · {gettext("Text unchanged")}
+          </span>
         </span>
         <span class="truncate text-[#5c5a54]">{by_text(version)}</span>
         <span class="text-[#5c5a54]">{day(version.inserted_at)}</span>

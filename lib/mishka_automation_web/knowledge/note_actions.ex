@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   require Logger
 
+  alias MishkaAutomation.Knowledge.NotePage
   alias MishkaAutomation.KnowledgeNote
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -39,9 +40,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   @spec move_window() :: String.t()
   def move_window, do: @move_window
 
-  @doc "Opens \"Edit the note\"."
+  @doc "Opens \"Edit the note\" with the text of the note's current version (one read)."
   @spec edit(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def edit(socket, _params), do: open(socket, :edit, @edit_window)
+  def edit(socket, _params) do
+    note = socket.assigns.note
+    text = NotePage.text(note, socket.assigns.reader)
+
+    socket
+    |> open(:edit, @edit_window)
+    |> assign(:opened, Ash.Resource.put_metadata(note, :text, text))
+  end
 
   @doc "Opens \"Ask to share this note wider\" (#235, `MishkaAutomationWeb.Knowledge.ShareActions`)."
   @spec ask_share(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

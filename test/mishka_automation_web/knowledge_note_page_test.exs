@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
+  require Ash.Query
+
   import MishkaAutomation.Test.Knowledge,
     only: [
       index!: 1,
@@ -233,7 +235,50 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     assert texts(view, "[data-testid=knowledge-note-version]") |> length() == 2
     assert [first | _rest] = texts(view, "[data-testid=knowledge-note-version]")
     assert first =~ "v2" and first =~ "Shorter" and first =~ "The one search returns"
+    assert first =~ "Text unchanged"
     assert List.last(texts(view, "[data-testid=knowledge-note-version]")) =~ "Marked old"
+    refute List.last(texts(view, "[data-testid=knowledge-note-version]")) =~ "Text unchanged"
+  end
+
+  test "Edit corrects the text: a new version with the new text, cut again", ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "versions")
+
+    view |> element("[data-testid=knowledge-note-head-edit]") |> render_click()
+    form = "#knowledge-note-edit-window form"
+
+    assert view |> element("#{form} textarea[name='form[text]']") |> render() =~
+             "A refund takes fourteen days."
+
+    view
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{"summary" => "Refunds.", "text" => "", "what_changed" => "Emptied"}
+    })
+
+    assert reload(note).version_number == 1
+
+    view
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{
+        "summary" => "Refunds.",
+        "text" => "A refund takes\r\nten days.",
+        "what_changed" => "Ten days now"
+      }
+    })
+
+    assert toast?(view, "Saved as version 2. Its pieces are being cut again.")
+
+    assert %{text: "A refund takes\nten days."} =
+             MishkaAutomation.KnowledgeNoteVersion
+             |> Ash.Query.filter(note_id == ^note.id and number == 2)
+             |> Ash.read_one!(tenant: note.site_id, authorize?: false)
+
+    render_async(view)
+    assert [first, _old] = texts(view, "[data-testid=knowledge-note-version]")
+    assert first =~ "Ten days now"
+    refute first =~ "Text unchanged"
   end
 
   test "Edit in a tab that opened before another tab's edit is refused, its words kept", ctx do
