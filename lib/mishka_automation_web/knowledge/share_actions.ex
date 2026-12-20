@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
       Knowledge under "Asking to be shared wider"." with See it;
     * Approve opens `Share "<note>"` (`MishkaAutomation.Knowledge.Page.ShareApproveForm`):
       `"<note>" is shared with <place>. Runs can read it from now on.` with Undo;
-    * Keep narrow asks first, a reason optional and shown to the one who asked:
+    * Keep narrow asks first, with a reason it needs (an empty one keeps the window open), shown
+      to the one who asked:
       `"<note>" stays <place>.` with Undo;
     * Take it back ends an open request at once: "The request was taken back."
 
@@ -165,7 +166,8 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
       confirm_label: gettext("Keep it narrow"),
       reason: [
         label: gettext("Why (shown to the one who asked)"),
-        placeholder: gettext("Only this workflow needs it")
+        placeholder: gettext("Only this workflow needs it"),
+        required: true
       ]
     ]
 

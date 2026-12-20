@@ -125,6 +125,11 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
       view |> element("[data-testid=knowledge-share-narrow]") |> render_click()
       assert view |> render() |> unmarked() =~ "Draft rule&quot; narrow?"
+
+      view |> form("[data-role=admin-question] form", %{"reason" => " "}) |> render_submit()
+      assert has_element?(view, "[data-role=admin-question-reason]")
+      assert %{state: :open} = share_request(note)
+
       render_submit(view, "question_confirm", %{"reason" => "Only mine for now"})
 
       assert toast?(view, ~s("Draft rule" stays yours alone.))
