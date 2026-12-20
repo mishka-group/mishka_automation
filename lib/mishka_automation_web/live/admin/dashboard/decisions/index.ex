@@ -898,10 +898,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp without_card(socket, _id), do: socket
 
-  # Where the answer's toast leads: the run, the workflow's level for a level card, or the log an
-  # alert's card came from.
+  # Where the answer's toast leads: the run, the workflow's level for a level card, the log an
+  # alert's card came from, or the note a share request's card is about.
   defp follow(%{purpose: :alert, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open the log")]
+
+  defp follow(%{purpose: :share, decision: %{"link" => link}}) when is_binary(link),
+    do: [navigate: link, link_label: gettext("Open the note")]
 
   defp follow(%{run_id: nil, workflow_id: id}) when is_binary(id),
     do: [navigate: Routes.workflow_path(id, "trust"), link_label: gettext("Open its level")]
@@ -1769,6 +1772,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-alert-log"
         >
           {gettext("Open the log")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@card.purpose == :share and is_binary((@card.decision || %{})["link"])}
+          class="h-8!"
+          navigate={@card.decision["link"]}
+          data-testid="chosen-note"
+        >
+          {gettext("Open the note")}
         </Components.action_button>
         <Components.action_button
           :if={@card.purpose == :level}

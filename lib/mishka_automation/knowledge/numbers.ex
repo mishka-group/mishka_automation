@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   anything is counted):
 
     * `notes/2`: the notes that are not archived, by scope (the Scopes rings), how many scopes
-      hold one, and how many wait for a person (Asking to be shared); one query;
+      hold one, and the open share requests the person may read (Asking to be shared, #235): a
+      person who may share notes counts every one, anyone else their own; two queries;
     * `pieces/2`: the pieces search reads, and how many of them have a vector in the site's live
       space (none until an embedder is set: "full text only"); one query, and a read of the
       site's spaces when the node does not keep them (`Knowledge.Spaces`);
@@ -17,7 +18,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
       average of the timed ones); one query;
     * `reads/2`: the notes runs read today (UTC), "Read by runs today"'s count; one query;
     * `kinds/3`: the notes of each kind filter word, for the Notes cards' segments, kept to the
-      memory, scope and person the page filters by; one query.
+      memory, scope, person and run the page filters by; one query.
 
   A master counts the site picked in the head, a person their own site.
   """
@@ -26,6 +27,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
 
   alias MishkaAutomation.Knowledge.{NoteForm, NoteScope, Spaces}
   alias MishkaAutomation.{KnowledgeNote, KnowledgePiece, KnowledgeRead, KnowledgeSearch}
+  alias MishkaAutomation.KnowledgeShareRequest
 
   @typedoc "The notes' numbers: `by_scope` holds every scope, 0 when it holds none."
   @type notes :: %{
@@ -41,8 +43,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
     aggregates =
       Enum.map(NoteScope.scopes(), fn scope ->
         {scope, :count, query: Ash.Query.filter(KnowledgeNote, scope == ^scope)}
-      end) ++
-        [{:waiting, :count, query: Ash.Query.filter(KnowledgeNote, state == :needs_approval)}]
+      end)
 
     counts =
       KnowledgeNote
@@ -54,9 +55,16 @@ defmodule MishkaAutomation.Knowledge.Numbers do
     %{
       total: by_scope |> Map.values() |> Enum.sum(),
       scopes: Enum.count(by_scope, fn {_scope, count} -> count > 0 end),
-      waiting: counts.waiting,
+      waiting: waiting(actor, site_id),
       by_scope: by_scope
     }
+  end
+
+  # The open share requests the person may read: a decider's every one, anyone else's their own.
+  defp waiting(actor, site_id) do
+    KnowledgeShareRequest
+    |> Ash.Query.filter(state == :open)
+    |> Ash.count!(actor: actor, tenant: site_id)
   end
 
   @doc """
@@ -156,7 +164,11 @@ defmodule MishkaAutomation.Knowledge.Numbers do
     |> on(:memory_id, uuid(filters["mem"]))
     |> on(:added_by_id, uuid(filters["by"]))
     |> on(:scope, Enum.find(NoteScope.scopes(), &(Atom.to_string(&1) == filters["scope"])))
+    |> read_by(uuid(filters["run"]))
   end
+
+  defp read_by(query, nil), do: query
+  defp read_by(query, run_id), do: Ash.Query.filter(query, exists(reads, run_id == ^run_id))
 
   defp on(query, _field, nil), do: query
   defp on(query, field, value), do: Ash.Query.filter(query, ^[{field, value}])

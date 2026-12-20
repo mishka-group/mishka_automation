@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Test.KnowledgePageCase do
   @admin [
     "admin:dashboard:automation:knowledge",
     "admin:dashboard:automation:knowledge:write",
+    "admin:dashboard:automation:knowledge:share",
     "admin:dashboard:automation:knowledge:memory",
     "admin:dashboard:automation:project",
     "admin:dashboard:automation:library"
@@ -107,7 +108,10 @@ defmodule MishkaAutomation.Test.KnowledgePageCase do
     end
   end
 
-  @doc "The permissions the case's site admin holds: Knowledge with writing and memories, projects and the Library."
+  @doc """
+  The permissions the case's site admin holds: Knowledge with writing, sharing (so their notes for
+  the whole site need no one else's yes, #235) and memories, projects and the Library.
+  """
   @spec admin_permissions() :: [String.t()]
   def admin_permissions, do: @admin
 

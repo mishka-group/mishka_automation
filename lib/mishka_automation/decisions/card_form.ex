@@ -65,7 +65,9 @@ defmodule MishkaAutomation.Decisions.CardForm do
     end
   end
 
-  defp gone,
+  @doc "The refusal of a card that is not open any more: \"This card is not here any more.\""
+  @spec gone() :: Exception.t()
+  def gone,
     do:
       InvalidAttribute.exception(
         field: :base,

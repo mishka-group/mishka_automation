@@ -98,7 +98,8 @@ defmodule MishkaAutomation.KnowledgeNote do
     :replaces_id
   ]
   @editable [:title, :source, :summary, :tags, :language, :ends_at]
-  @engine [:engine_read, :mark_old, :purge]
+  @engine [:engine_read, :mark_old, :purge, :reach]
+  @place [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
   @life [
     :make_old,
     :master_make_old,
@@ -125,6 +126,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       reference :owner, on_delete: :delete
       reference :added_by, on_delete: :nilify
       reference :replaces, on_delete: :nilify
+      reference :added_in_run, on_delete: :nilify
     end
 
     custom_indexes do
@@ -138,6 +140,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       index [:archived_at], where: "archived_at IS NOT NULL", all_tenants?: true
       index [:added_by_id], where: "added_by_id IS NOT NULL", all_tenants?: true
       index [:replaces_id], where: "replaces_id IS NOT NULL", all_tenants?: true
+      index [:added_in_run_id], where: "added_in_run_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -165,6 +168,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       transition :make_old, from: [:fresh, :needs_approval], to: :old
       transition :master_make_old, from: [:fresh, :needs_approval], to: :old
       transition :make_fresh, from: :old, to: :fresh
+      transition :reach, from: [:fresh, :old, :needs_approval], to: [:fresh, :needs_approval]
       transition :master_make_fresh, from: :old, to: :fresh
     end
   end
@@ -504,6 +508,15 @@ defmodule MishkaAutomation.KnowledgeNote do
       change KnowledgeNoteItem
     end
 
+    update :reach do
+      description "Puts a note at the place a share request's answer picked, or back where it was (`MishkaAutomation.Knowledge.Share`): its memory, scope and ids, fresh or held, with its pieces in the same transaction. A share request's own."
+      require_atomic? false
+      accept @place
+      argument :state, :atom, allow_nil?: false, constraints: [one_of: [:fresh, :needs_approval]]
+      change transition_state(arg(:state))
+      change MishkaAutomation.Resources.Changes.KnowledgeNoteReach
+    end
+
     destroy :purge do
       description "Deletes an archived note with its versions, 90 days after it was archived: the trigger's own."
       require_atomic? false
@@ -629,8 +642,9 @@ defmodule MishkaAutomation.KnowledgeNote do
       allow_nil? false
       public? true
       default :person
-      constraints one_of: [:person, :agent]
-      description "A person kept it, or an agent over the MCP hub as its person."
+      constraints one_of: [:person, :agent, :workflow]
+
+      description "A person kept it, an agent over the MCP hub as its person, or a workflow's run (`added_in_run`)."
     end
 
     attribute :held_reason, :string do
@@ -696,6 +710,15 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     belongs_to :replaces, __MODULE__, public?: true
 
+    belongs_to :added_in_run, MishkaAutomation.Run do
+      public? true
+      description "The run whose step kept it, for a note a workflow kept."
+    end
+
+    has_many :share_requests, MishkaAutomation.KnowledgeShareRequest,
+      destination_attribute: :note_id,
+      public?: true
+
     has_many :versions, MishkaAutomation.KnowledgeNoteVersion,
       destination_attribute: :note_id,
       sort: [number: :desc],
@@ -729,6 +752,14 @@ defmodule MishkaAutomation.KnowledgeNote do
   end
 
   aggregates do
+    first :open_share_id, :share_requests, :id do
+      public? true
+      authorize? false
+      filter expr(state == :open)
+
+      description "Its open share request: the pill reads \"Asks to be shared\" while one waits, whoever looks."
+    end
+
     count :runs_read, :reads do
       public? true
       field :run_id

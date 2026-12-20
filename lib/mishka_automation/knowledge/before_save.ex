@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
        order, with `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil,
        reason: nil}`. `note` is the note's fields as they will be kept (title, kind, scope, its
        ids, source, summary, tags, language, end date), `text` the version's text and `through`
-       `:person` or `:agent`. A plugin holds the note for a person (`hold: true` and a `reason`)
+       `:person`, `:agent` (the MCP hub) or `:workflow` (a run). A plugin holds the note for a person (`hold: true` and a `reason`)
        or refuses it with a sentence in `refuse`:
 
            defmodule MyExtension.Knowledge.NoPrices do
@@ -31,8 +31,9 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
        The safe side wins when a plugin cannot judge: an event whose plugins cannot run, or one
        that raises, holds the note.
 
-  A held note is kept in `:needs_approval`, with its reason, until a person who shares
-  approves it (`:approve`).
+  A held note is kept in `:needs_approval`, with its reason, and asks to be shared
+  (`MishkaAutomation.KnowledgeShareRequest`, origin `:held`) until a person who may share notes
+  approves it or keeps it narrow (#235).
 
   ## Telemetry
 
@@ -68,7 +69,7 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
     data = Map.merge(data, %{site_id: memory.site_id, hold: false, refuse: nil, reason: nil})
 
     case {through, memory.bot_notes_wait} do
-      {:agent, true} ->
+      {through, true} when through in [:agent, :workflow] ->
         held(memory, :bot_notes_wait, gettext("A note from an agent waits for a person."))
 
       _person ->

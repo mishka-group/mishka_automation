@@ -1,0 +1,221 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
+  @moduledoc """
+  What answering a share card does (#235, `MishkaAutomation.Knowledge.ShareCard`), in the
+  answer's own transaction, as the person who answered (who may answer is the card's audience,
+  `MishkaAutomation.Decisions.Audience`, and nothing else):
+
+    * approved: the note goes to the place the answer picks (`"to"`, the place asked when none),
+      which must be one the request offers, never wider than asked
+      (`MishkaAutomation.Knowledge.Share.options/4`), fresh, with its pieces
+      (`MishkaAutomation.KnowledgeNote :reach`), so search follows at once; the request keeps the
+      place, the note for the log (`"note"`) and when to look at it again (`"again"`: `"never"`,
+      `"90"` (the default) or `"365"`);
+    * rejected, "Keep narrow": the note stays where the request found it (back there when its
+      look-again date brought an approved one back), and the request keeps the reason.
+
+  Either way the person who asked hears it in the bell, with the reason of a Keep narrow
+  (`automation:knowledge:share_answered`, a switch on Settings, `MishkaAutomation.Hooks.NoticeSettings`),
+  and `"knowledge:share:decided"` is told (`MishkaAutomation.Knowledge.Share.decided/2`).
+
+  Asking for changes or answering it as a question is refused. Any other card is left alone.
+  Queries: the request, the note, its memory, the site's memory or the one asked when they
+  differ, then the note's and the request's updates.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Knowledge.Share
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeShareRequest}
+  alias MishkaAutomation.Resources.Changes.{Helpers, KnowledgeShareOpen}
+  alias MishkaCmsCore.Notify
+
+  @notice "automation:knowledge:share_answered"
+
+  @doc ~s(The notice the asker hears: `"automation:knowledge:share_answered"`.)
+  @spec notice() :: String.t()
+  def notice, do: @notice
+
+  @impl true
+  def change(%{data: %{purpose: :share}} = changeset, _opts, context) do
+    Ash.Changeset.after_action(changeset, fn _changeset, wait ->
+      decide(wait, context.actor)
+    end)
+  end
+
+  def change(changeset, _opts, _context), do: changeset
+
+  defp decide(%{answer_kind: kind} = wait, actor) when kind in [:approved, :rejected] do
+    with {:ok, request} <- request(wait),
+         {:ok, note} <- note(request),
+         {:ok, decided} <- answered(kind, request, note, wait.answer || %{}, actor) do
+      answer = if kind == :approved, do: :approved, else: :kept_narrow
+      tell(decided, note, answer, actor)
+      Share.decided(decided, answer)
+      {:ok, wait}
+    end
+  end
+
+  defp decide(_wait, _actor),
+    do: Helpers.refuse_answer(gettext("A share request is approved or kept narrow."))
+
+  defp request(wait) do
+    case Ash.get(KnowledgeShareRequest, (wait.decision || %{})["request_id"],
+           tenant: wait.site_id,
+           authorize?: false
+         ) do
+      {:ok, %{state: :open} = request} -> {:ok, request}
+      _decided -> Helpers.refuse_answer(gettext("This request was decided already."))
+    end
+  end
+
+  defp note(request) do
+    case Ash.get(KnowledgeNote, request.note_id, tenant: request.site_id, authorize?: false) do
+      {:ok, note} -> {:ok, note}
+      _gone -> Helpers.refuse_answer(gettext("Its note is not here any more."))
+    end
+  end
+
+  defp answered(:approved, request, note, answer, actor) do
+    memory = Ash.get!(KnowledgeMemory, note.memory_id, tenant: note.site_id, authorize?: false)
+    site_memory_id = KnowledgeShareOpen.site_memory_id(memory, note.site_id)
+
+    case request
+         |> Share.options(note, memory, site_memory_id)
+         |> Share.offered?(answer["to"] || request.to_scope) do
+      nil ->
+        Helpers.refuse_answer(gettext("It can be shared narrower than asked, never wider."))
+
+      target ->
+        to_memory = target_memory(target, memory, note.site_id)
+
+        with {:ok, _note} <- reach(note, Share.reach(note, target, to_memory), actor) do
+          decided(request, actor, %{
+            answer: :approved,
+            decided_scope: target.scope,
+            decided_memory_id: target.memory_id,
+            answer_reason: reason(answer),
+            look_again_at: Share.look_again_at(answer["again"], DateTime.utc_now())
+          })
+        end
+    end
+  end
+
+  defp answered(:rejected, request, note, answer, actor) do
+    from = Share.restore(request.from)
+
+    with {:ok, _note} <- back(note, from, actor) do
+      decided(request, actor, %{answer: :kept_narrow, answer_reason: reason(answer)})
+    end
+  end
+
+  defp target_memory(%{memory_id: id}, %{id: id} = memory, _site_id), do: memory
+
+  defp target_memory(%{memory_id: id}, _memory, site_id),
+    do: Ash.get!(KnowledgeMemory, id, tenant: site_id, authorize?: false)
+
+  @doc """
+  Puts `note` back at `from` (a request's `from`, restored) when it moved since, as `actor`; a
+  note already there is left alone.
+  """
+  @spec back(map(), map(), map() | nil) :: {:ok, map()} | {:error, term()}
+  def back(note, from, actor) do
+    here = Map.take(note, Map.keys(from))
+
+    case here == from do
+      true -> {:ok, note}
+      false -> reach(note, from, actor)
+    end
+  end
+
+  defp reach(note, place, actor) do
+    {state, place} = Map.pop(place, :state)
+
+    note
+    |> Ash.Changeset.for_update(:reach, Map.put(place, :state, state || :fresh),
+      actor: actor,
+      tenant: note.site_id,
+      authorize?: false
+    )
+    |> Ash.update()
+  end
+
+  defp decided(request, actor, fields) do
+    request
+    |> Ash.Changeset.for_update(:decide, Map.put(fields, :decided_by_id, actor && actor.id),
+      tenant: request.site_id,
+      authorize?: false
+    )
+    |> Ash.update()
+  end
+
+  defp reason(answer) do
+    case answer["note"] do
+      note when is_binary(note) and note != "" -> String.slice(note, 0, 300)
+      _none -> nil
+    end
+  end
+
+  # The person who asked hears the answer, unless they answered it themselves.
+  defp tell(%{asked_by_id: asker} = request, note, answer, actor)
+       when is_binary(asker) do
+    case asker == (actor && actor.id) do
+      true -> :ok
+      false -> deliver(request, note, answer, asker)
+    end
+  end
+
+  defp tell(_request, _note, _answer, _actor), do: :ok
+
+  defp deliver(request, note, answer, asker) do
+    {title, severity, icon} = looks(answer)
+
+    Notify.deliver(
+      %{
+        type: @notice,
+        title: title,
+        body: body(answer, request, note),
+        icon: icon,
+        severity: severity,
+        link: MishkaAutomationWeb.Routes.knowledge_note_path(note.id, "sharing"),
+        source: "mishka_automation",
+        metadata: %{"request_id" => request.id, "note_id" => note.id, "kind" => to_string(answer)}
+      },
+      user: asker,
+      site_id: request.site_id
+    )
+
+    :ok
+  end
+
+  defp looks(:approved),
+    do: {gettext_noop("Your note was shared wider"), :success, "hero-user-group"}
+
+  defp looks(:kept_narrow),
+    do: {gettext_noop("Your note was kept narrow"), :info, "hero-lock-closed"}
+
+  defp body(:approved, request, note),
+    do:
+      plain("default", gettext_noop("\"{$title}\" is shared with {$place}."),
+        title: note.title,
+        place: Share.shared_with(request.decided_scope)
+      )
+
+  defp body(:kept_narrow, request, note) do
+    stays = plain("default", gettext_noop("\"{$title}\" stays where it is."), title: note.title)
+
+    case request.answer_reason do
+      why when is_binary(why) ->
+        stays <> " " <> plain("default", gettext_noop("Why: {$note}"), note: why)
+
+      _none ->
+        stays
+    end
+  end
+end

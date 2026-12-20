@@ -245,14 +245,16 @@ defmodule MishkaAutomation.Topics do
   @doc """
   Knowledge of a site (#233): its notes and memories changed
   (`automation:knowledge_note:<site>:changed`, `automation:knowledge_memory:<site>:changed`) and
-  its searches kept (`automation:knowledge_search:<site>:logged`). `nil` is every site's.
+  its searches kept (`automation:knowledge_search:<site>:logged`) and its share requests
+  (`automation:knowledge_share:<site>:changed`). `nil` is every site's.
   """
   @spec knowledge(String.t() | nil) :: [String.t()]
   def knowledge(site_id),
     do:
       site(site_id, "automation:knowledge_note", ~w(changed)) ++
         site(site_id, "automation:knowledge_memory", ~w(changed)) ++
-        site(site_id, "automation:knowledge_search", ~w(logged))
+        site(site_id, "automation:knowledge_search", ~w(logged)) ++
+        site(site_id, "automation:knowledge_share", ~w(changed))
 
   @doc """
   The captures of a site (#237) and what moves their fourth step: a capture's step

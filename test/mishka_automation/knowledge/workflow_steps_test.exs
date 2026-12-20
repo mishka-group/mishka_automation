@@ -114,7 +114,7 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
     assert %{
              title: "Order 42 asked",
              scope: :workflow,
-             added_through: :agent,
+             added_through: :workflow,
              state: :fresh,
              workflow_id: workflow_id,
              project_id: project_id,
@@ -279,7 +279,7 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
       |> Ash.update()
 
     run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
-    assert [%{state: :needs_approval, added_through: :agent}] = notes(ctx)
+    assert [%{state: :needs_approval, added_through: :workflow}] = notes(ctx)
   end
 
   test "a run's job makes its reader once, and Read by runs today hears each search", ctx do

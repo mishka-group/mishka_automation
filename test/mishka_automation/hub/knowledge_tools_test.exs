@@ -25,7 +25,9 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
   @refunds "Refunds take fourteen days from the day the desk hears of them."
 
   setup do
-    people = people!([@writer])
+    # Sharing too: a writer who may not share keeps a site note theirs alone until a person
+    # approves it (#235), and these notes are the site's.
+    people = people!([@writer, "admin:dashboard:automation:knowledge:share"])
     {:ok, memory} = Knowledge.site_memory(people.site.id)
     {:ok, theirs} = Knowledge.site_memory(people.other.id)
 

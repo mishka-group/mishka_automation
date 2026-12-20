@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     * `text/1`: what was kept, about it, and its pieces;
     * `versions/1`: every version, each opening its drawer, and the notes that replaced it;
     * `runs/1`: the latest reads, Read or Not allowed, each opening its run;
-    * `sharing/1`: "Who can find it" and its history.
+    * `sharing/1`: "Who can find it", with Ask to share it wider, and its history, its share
+      requests among it (#235).
 
   Each tab is given the note as `record` and the page's `context`, whose `blocks` holds the
   tab's own read (`MishkaAutomation.Knowledge.NotePage`) as an async result, read when the tab
@@ -23,13 +24,14 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   `knowledge-note-facts`, `knowledge-note-piece`, `knowledge-note-pieces-empty`,
   `knowledge-note-version`, `knowledge-note-replaced-by`, `knowledge-note-edit-version`,
   `knowledge-note-read`, `knowledge-note-reads-empty`, `knowledge-note-who`,
-  `knowledge-note-history`.
+  `knowledge-note-history` (`data-kind`), `knowledge-note-share-ask`, `knowledge-note-take-back`,
+  `knowledge-note-banner-approve`, `knowledge-note-banner-narrow`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.NoteForm
+  alias MishkaAutomation.Knowledge.{NoteForm, Share}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -49,12 +51,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   @doc """
   The banner over the numbers: Marked old, Archived or It waits for a person, each with its
-  button; a fresh note has none.
+  button; a fresh note has none. A held note's says who kept it and why, and that no search finds
+  it until a person approves it; a person who may share notes gets Approve and Keep narrow on its
+  open request (`share`), anyone else a link to the requests.
   """
   attr(:note, :map, required: true)
+  attr(:share, :map, default: nil)
+  attr(:decides?, :boolean, default: false)
 
   def banner(assigns) do
-    assigns = assign(assigns, :banner, banner_for(assigns.note))
+    assigns = assign(assigns, :banner, banner_for(assigns.note, assigns.share, assigns.decides?))
 
     ~H"""
     <section
@@ -97,8 +103,71 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       >
         {@banner.button}
       </button>
+      <button
+        :if={@banner[:request_id]}
+        type="button"
+        class={[b2(), "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
+        phx-click="knowledge_share_approve"
+        phx-value-id={@banner.request_id}
+        data-testid="knowledge-note-banner-approve"
+      >
+        {gettext("Approve")}
+      </button>
+      <button
+        :if={@banner[:request_id]}
+        type="button"
+        class={b2()}
+        phx-click="knowledge_share_narrow"
+        phx-value-id={@banner.request_id}
+        data-testid="knowledge-note-banner-narrow"
+      >
+        {gettext("Keep narrow")}
+      </button>
     </section>
     """
+  end
+
+  defp banner_for(%{state: :needs_approval} = note, share, decides?) do
+    held = %{
+      frame: "border-[#f3e2b8] bg-[#fdf8ec]",
+      tile: "bg-[#fdf3dc] text-[#8a5a00]",
+      icon: "user",
+      title: gettext("It waits for a person"),
+      text: held_text(note)
+    }
+
+    case {share, decides?} do
+      {%{id: id}, true} ->
+        Map.put(held, :request_id, id)
+
+      _asker ->
+        Map.merge(held, %{
+          button: gettext("Open the requests"),
+          navigate: Routes.knowledge_path() <> "#share"
+        })
+    end
+  end
+
+  defp banner_for(note, _share, _decides?), do: banner_for(note)
+
+  # The truth of a held note: who kept it, why it waits, and that search finds it nowhere yet.
+  defp held_text(note) do
+    waits =
+      gettext(
+        "No search finds it yet, not even its own {$scope}. A person who may share notes approves it and picks how far it reaches.",
+        scope: note.scope |> Words.scope_name() |> String.downcase()
+      )
+
+    kept =
+      case note.held_reason do
+        why when is_binary(why) and why != "" ->
+          gettext("Kept by {$who}: {$why}", who: Words.kept_by(note), why: why)
+
+        _none ->
+          gettext("Kept by {$who}.", who: Words.kept_by(note))
+      end
+
+    kept <> " " <> waits
   end
 
   defp banner_for(%{state: :old}),
@@ -124,21 +193,6 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       text: gettext("It is out of Knowledge and out of search. It is deleted after 90 days."),
       button: gettext("Bring it back"),
       event: "back"
-    }
-
-  defp banner_for(%{state: :needs_approval} = note),
-    do: %{
-      frame: "border-[#f3e2b8] bg-[#fdf8ec]",
-      tile: "bg-[#fdf3dc] text-[#8a5a00]",
-      icon: "user",
-      title: gettext("It waits for a person"),
-      text:
-        gettext(
-          "Until someone approves it and picks how far it reaches, only its own {$scope} can read it.",
-          scope: note.scope |> Words.scope_name() |> String.downcase()
-        ),
-      button: gettext("Open the requests"),
-      navigate: Routes.knowledge_path()
     }
 
   defp banner_for(_note), do: nil
@@ -254,7 +308,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("About it")} />
         <div class="px-5 pb-3.5" data-testid="knowledge-note-facts">
-          <.fact label={gettext("Source")} value={@note.source || gettext("Added by hand")} />
+          <.fact label={gettext("Source")} value={Words.source(@note)} />
           <.fact label={gettext("Kind")} value={Words.kind(@note.kind).label} />
           <.fact label={gettext("Tags")} value={tags(@note.tags)} />
           <.fact
@@ -265,8 +319,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           <.fact label={gettext("Scope")} value={Words.scope_line(@note)} />
           <.fact
             label={gettext("Added by")}
-            value={@note.added_by_text || gettext("a workflow")}
-            navigate={@note.added_by_id && Routes.person_path(@note.added_by_id)}
+            value={Words.kept_by(@note)}
+            navigate={added_by_path(@note)}
           />
           <.fact label={gettext("Added")} value={day(@note.inserted_at)} />
         </div>
@@ -321,6 +375,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     </div>
     """
   end
+
+  # A workflow's note opens the run that kept it, anyone else's the person.
+  defp added_by_path(%{added_through: :workflow, added_in_run_id: run_id}) when is_binary(run_id),
+    do: Routes.run_path(run_id)
+
+  defp added_by_path(%{added_by_id: id}) when is_binary(id), do: Routes.person_path(id)
+  defp added_by_path(_note), do: nil
 
   defp pieces_empty(%{state: :archived}), do: gettext("An archived note keeps no pieces.")
 
@@ -555,27 +616,33 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   defp runs_empty_text(%{state: :archived}), do: gettext("An archived note is read by nothing.")
 
-  defp runs_empty_text(%{state: :needs_approval} = note),
-    do:
-      gettext("It waits for a person. Until then only its own {$scope} can find it.",
-        scope: note.scope |> Words.scope_name() |> String.downcase()
-      )
+  defp runs_empty_text(%{state: :needs_approval}),
+    do: gettext("It waits for a person. Until then no search finds it, so no run reads it.")
 
   defp runs_empty_text(_note), do: gettext("It shows here the first time a step finds it.")
 
   ## Sharing
 
-  @doc "The Sharing tab: who can find the note, and every change of who can read it."
+  @doc """
+  The Sharing tab: who can find the note, with Ask to share it wider for a writer while it asks
+  nothing, and every change of who can read it, its share requests among them; an open one
+  pulses with Take it back for whoever asked and for a person who may share notes.
+  """
   def sharing(assigns) do
-    block = assigns.context.blocks[:who]
+    block = assigns.context.blocks[:sharing]
     note = assigns.record
+    read = ok(block)
+    actor = assigns.context.actor
 
     assigns =
       assign(assigns,
         note: note,
         block: block,
-        rows: who_rows(note, ok(block) || []),
-        history: history(note)
+        rows: who_rows(note, (read && read.who) || []),
+        history: history(note, (read && read.requests) || [], actor, assigns.context[:decides?]),
+        ask?:
+          assigns.context[:may_write?] == true and
+            MishkaAutomation.Hooks.KnowledgePage.may_ask?(%{record: note})
       )
 
     ~H"""
@@ -604,6 +671,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           <span class="font-bold text-[#17161a]">{row.who}</span>
           <span><span class={pill(row.tone)}>{row.text}</span></span>
         </div>
+        <div :if={@ask?} class="flex justify-end border-t border-[#f0efea] px-5 py-3">
+          <Components.action_button
+            variant={:primary}
+            icon="users"
+            phx-click="head_share"
+            data-testid="knowledge-note-share-ask"
+          >
+            {gettext("Ask to share it wider")}
+          </Components.action_button>
+        </div>
       </section>
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("Its history")} sub={gettext("Every change of who can read it.")} />
@@ -612,8 +689,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             :for={line <- @history}
             class="flex flex-wrap items-start gap-2.5 rounded-xl bg-[#faf9f6] px-3 py-2.5"
             data-testid="knowledge-note-history"
+            data-kind={line[:kind]}
           >
-            <span class={["mt-[5px] size-2 flex-none rounded-full", line.dot]}></span>
+            <span class={[
+              "mt-[5px] size-2 flex-none rounded-full",
+              line.dot,
+              line[:pulse] && "[animation:mk-pulse_2s_infinite]"
+            ]}></span>
             <span class="min-w-0 flex-[1_1_200px]">
               <span class="block text-[12.5px] font-bold text-[#17161a]">{line.title}</span>
               <span :if={line.note} class={["block text-[11.5px]", sub()]}>{line.note}</span>
@@ -624,6 +706,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             ]}>
               {line.when}
             </span>
+            <button
+              :if={line[:take_back]}
+              type="button"
+              class={[b2(), "h-[28px]"]}
+              phx-click="knowledge_share_take_back"
+              phx-value-id={line.take_back}
+              data-testid="knowledge-note-take-back"
+            >
+              {gettext("Take it back")}
+            </button>
           </div>
         </div>
       </section>
@@ -664,26 +756,92 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp answer_text(:never), do: gettext("Never")
 
   @doc """
-  The lines of "Its history": the note kept, then each step of its life (`history`), newest
-  last, in the board's words.
+  The lines of "Its history": the note kept, then each step of its life (`history`) and each of
+  its share `requests`, oldest first, in the board's words. An open request offers Take it back
+  to whoever asked (`actor`) and to a person who may share notes (`decides?`).
   """
-  @spec history(map()) :: [map()]
-  def history(note) do
+  @spec history(map(), [map()], map() | nil, boolean() | nil) :: [map()]
+  def history(note, requests \\ [], actor \\ nil, decides? \\ false) do
     kept = %{
-      title: gettext("Kept: {$source}", source: note.source || gettext("added by hand")),
-      note: gettext("Saved by {$person}", person: note.added_by_text || gettext("a workflow")),
+      kind: "kept",
+      title: gettext("Kept: {$source}", source: Words.source(note)),
+      note: gettext("Saved by {$person}", person: Words.kept_by(note)),
       when: day(note.inserted_at),
+      at: note.inserted_at,
       dot: "bg-[#1f9d6b]"
     }
 
-    [kept | Enum.map(note.history || [], &history_line/1)]
+    asks = Enum.map(requests, &share_line(&1, actor, decides?))
+    lines = Enum.map(note.history || [], &history_line/1)
+
+    [kept | Enum.sort_by(lines ++ asks, &(&1.at || note.inserted_at), DateTime)]
   end
 
-  defp history_line(line) do
+  defp share_line(%{state: :open} = request, actor, decides?) do
     %{
+      kind: "share_open",
+      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      note: gettext("Waits for {$person}", person: Words.decider(request)),
+      when: gettext("open"),
+      at: request.inserted_at,
+      dot: "bg-[#d9a21b]",
+      pulse: true,
+      take_back: (decides? == true or request.asked_by_id == (actor && actor.id)) && request.id
+    }
+  end
+
+  defp share_line(%{state: :approved} = request, _actor, _decides?) do
+    %{
+      kind: "share_approved",
+      title: gettext("Shared with {$place}", place: Share.shared_with(request.decided_scope)),
+      note:
+        answered(gettext("Approved by {$person}", person: by(request)), request.answer_reason),
+      when: day(request.decided_at),
+      at: request.decided_at,
+      dot: "bg-[#1f9d6b]"
+    }
+  end
+
+  defp share_line(%{state: :kept_narrow} = request, _actor, _decides?) do
+    %{
+      kind: "share_narrow",
+      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      note:
+        answered(gettext("Kept narrow by {$person}", person: by(request)), request.answer_reason),
+      when: day(request.decided_at),
+      at: request.decided_at,
+      dot: "bg-[#cfcdc6]"
+    }
+  end
+
+  defp share_line(request, _actor, _decides?) do
+    %{
+      kind: "share_taken_back",
+      title: gettext("Asked to be shared with {$place}", place: share_place(request)),
+      note: gettext("The request was taken back"),
+      when: day(request.updated_at),
+      at: request.updated_at,
+      dot: "bg-[#cfcdc6]"
+    }
+  end
+
+  defp share_place(request), do: request |> Words.share_want() |> String.downcase()
+
+  defp by(%{decided_by_text: name}) when is_binary(name) and name != "", do: name
+  defp by(_request), do: gettext("a person")
+
+  defp answered(line, why) when is_binary(why) and why != "", do: line <> ": \"" <> why <> "\""
+  defp answered(line, _why), do: line
+
+  defp history_line(line) do
+    at = at(line["at"])
+
+    %{
+      kind: line["what"],
       title: history_title(line["what"]),
       note: line["why"],
-      when: line["at"] |> at() |> day(),
+      when: day(at),
+      at: at,
       dot: "bg-[#cfcdc6]"
     }
   end

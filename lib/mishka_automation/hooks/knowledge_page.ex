@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
       `MishkaAutomationWeb.Knowledge.CaptureSection`), `automation.knowledge.find` (30, pair),
       `automation.knowledge.scopes` (40, side),
       `automation.knowledge.trail` (50, side), `automation.knowledge.notes` (60, main),
-      `automation.knowledge.reads` (70, foot). A part with no area goes under them all.
+      `automation.knowledge.share` (65, foot, #235), `automation.knowledge.reads` (70, foot). A part with no area goes under them all.
     * `:header_action`: `automation.knowledge.add_note` (10, for a writer of Knowledge).
 
   One note (`automation.knowledge.note`, `MishkaAutomation.Events.knowledge_note_page/0`), each
@@ -28,8 +28,9 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
 
     * `:tab`: `text` (10), `versions` (20, counted), `runs` (30, counted), `sharing` (40), drawn by
       `MishkaAutomationWeb.Knowledge.NoteTabs`;
-    * `:header_action`, for a writer of Knowledge, by the note's state: `edit` (10), `old` or
-      `fresh` (30), `move` (40), `archive` (50); an archived note shows `back` (10) alone
+    * `:header_action`, for a writer of Knowledge, by the note's state: `edit` (10), `share`
+      (20, "Ask to share it wider", while it asks nothing yet), `old` or `fresh` (30), `move`
+      (40), `archive` (50); an archived note shows `back` (10) alone
       (`MishkaAutomationWeb.Knowledge.NoteActions`).
 
   An extension's own section:
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
       section("scopes", gettext_noop("Scopes, narrow to wide"), 40, "side", :scopes),
       section("trail", gettext_noop("Nothing is overwritten"), 50, "side", :trail),
       section("notes", gettext_noop("Notes"), 60, "main", :notes),
+      section("share", gettext_noop("Asking to be shared wider"), 65, "foot", :share),
       section("reads", gettext_noop("Read by runs today"), 70, "foot", :reads)
     ]
   end
@@ -146,13 +148,21 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
 
   @doc """
   One note's head buttons, each for a writer of Knowledge and shown by the note's state: Edit,
-  Mark it old or Mark it fresh, Move and Archive; an archived note shows Bring it back alone.
-  "Ask to share it wider" comes with the share requests (stage 6, #235).
+  Ask to share it wider (#235), Mark it old or Mark it fresh, Move and Archive; an archived note
+  shows Bring it back alone.
   """
   @spec note_actions() :: [map()]
   def note_actions,
     do: [
       note_action("edit", gettext_noop("Edit"), 10, "edit", :live?, :edit),
+      note_action(
+        "share",
+        gettext_noop("Ask to share it wider"),
+        20,
+        "users",
+        :may_ask?,
+        :ask_share
+      ),
       note_action("old", gettext_noop("Mark it old"), 30, "history", :not_old?, :ask_old),
       note_action("fresh", gettext_noop("Mark it fresh"), 30, "history", :old?, :fresh),
       note_action("move", gettext_noop("Move"), 40, "folder", :live?, :move),
@@ -176,6 +186,14 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
   @spec live?(map()) :: boolean()
   def live?(%{record: %{state: state}}), do: state != :archived
   def live?(_context), do: false
+
+  @doc "Whether the page's note may ask to be shared wider: fresh or held, and asking nothing yet."
+  @spec may_ask?(map()) :: boolean()
+  def may_ask?(%{record: %{state: state, open_share_id: nil}})
+      when state in [:fresh, :needs_approval],
+      do: true
+
+  def may_ask?(_context), do: false
 
   @doc "Whether the page's note is marked old."
   @spec old?(map()) :: boolean()

@@ -63,6 +63,12 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   defp then_text(%{purpose: :hub}, _kind, _answer), do: gettext("The agent's call is refused")
 
+  defp then_text(%{purpose: :share}, :approved, _answer),
+    do: gettext("Shared. Runs can read the note from now on")
+
+  defp then_text(%{purpose: :share}, _kind, _answer),
+    do: gettext("Kept narrow. The note stays where it is")
+
   defp then_text(%{purpose: :level}, :rejected, _answer),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 

@@ -667,27 +667,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
           label: gettext("Its checks"),
           navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "checks")
         },
-        read_link(read_notes)
+        read_link(read_notes, run.id)
       ]
       |> Enum.reject(&is_nil/1)
 
-  # "What it read": the one note it read, on the note's "Used by runs" tab, or Knowledge, whose
-  # "Read by runs today" lists its searches; no link when it read nothing.
-  defp read_link([]), do: nil
+  # "What it read": the one note it read, on the note's "Used by runs" tab, or Knowledge's notes
+  # kept to the ones this run read; no link when it read nothing.
+  defp read_link([], _run_id), do: nil
 
-  defp read_link([note_id]),
+  defp read_link([note_id], _run_id),
     do: %{
       key: "read",
       label: gettext("What it read"),
       navigate: MishkaAutomationWeb.Routes.knowledge_note_path(note_id, "runs")
     }
 
-  # TODO: open Knowledge filtered to the notes this run read once its notes list filters by run (#228)
-  defp read_link(_notes),
+  defp read_link(_notes, run_id),
     do: %{
       key: "read",
       label: gettext("What it read"),
-      navigate: MishkaAutomationWeb.Routes.knowledge_path()
+      navigate: MishkaAutomationWeb.Routes.knowledge_path(run: run_id) <> "#notes"
     }
 
   defp version(%{version: %{number: number}}), do: gettext("v{$n}", n: number)

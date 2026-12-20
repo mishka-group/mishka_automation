@@ -33,7 +33,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-linked`
   (a memory of a linked system picked: its pages are searched where they are), the cards'
   (`MishkaAutomationWeb.Templates.KnowledgeNoteCards`), `knowledge-notes-more` and
-  `knowledge-notes-end`; `knowledge-reads-section` with `knowledge-reads-count` and the rows'
+  `knowledge-notes-end`; `knowledge-share-section` with `knowledge-share-lessons`,
+  `knowledge-share-count` (`data-count`) and the rows'
+  (`MishkaAutomationWeb.Templates.KnowledgeShareRows`); `knowledge-reads-section` with `knowledge-reads-count` and the rows'
   (`MishkaAutomationWeb.Templates.KnowledgeRunReads`).
   """
 
@@ -648,7 +650,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     kind = filters["kind"] || "all"
     per = per(filters)
     total = (kinds && Map.get(kinds, kind, 0)) || nil
-    filtered? = filters["scope"] not in [nil, ""] or filters["mem"] not in [nil, ""]
+    filtered? = Enum.any?(~w(scope mem run), &(filters[&1] not in [nil, ""]))
 
     assigns =
       assign(assigns,
@@ -803,8 +805,74 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         Atom.to_string(scope) == filters["scope"] && Words.scope_name(scope)
       end)
 
-    [memory_name, scope] |> Enum.reject(&(&1 in [nil, false, ""])) |> Enum.join(" · ")
+    run = filters["run"] not in [nil, ""] && gettext("What one run read")
+
+    [memory_name, scope, run] |> Enum.reject(&(&1 in [nil, false, ""])) |> Enum.join(" · ")
   end
+
+  ## Asking to be shared wider
+
+  @doc """
+  Asking to be shared wider (#235): the open share requests the person may read
+  (`MishkaAutomation.KnowledgeShareRequest`'s `:knowledge_share_requests` table, live), their
+  count, and Lessons, the notes of that kind.
+  """
+  def share(assigns) do
+    numbers = ok(assigns.context.numbers)
+    waiting = numbers && numbers.notes && numbers.notes.waiting
+    assigns = assign(assigns, waiting: waiting)
+
+    ~H"""
+    <section class={[card_class(), "p-5"]} id="share" data-testid="knowledge-share-section">
+      <div class="flex items-center justify-between gap-2.5">
+        <div>
+          <h2 class={h2()}>{gettext("Asking to be shared wider")}</h2>
+          <div class={["mt-[3px]", sub()]}>
+            {gettext(
+              "Shared or learned memory changes what other runs read, so a person approves it and picks how far it reaches."
+            )}
+          </div>
+        </div>
+        <span class="inline-flex flex-none items-center gap-2.5">
+          <.link
+            patch={Routes.knowledge_path(kind: "les")}
+            class="text-xs font-bold text-[#4f4bcc] no-underline"
+            data-testid="knowledge-share-lessons"
+          >
+            {gettext("Lessons")}
+          </.link>
+          <span
+            :if={@waiting}
+            class={[
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold",
+              (@waiting > 0 && "bg-[#fdf3dc] text-[#8a5a00]") || "bg-[#edf7f1] text-[#177a53]"
+            ]}
+            data-testid="knowledge-share-count"
+            data-count={@waiting}
+          >
+            {waiting_text(@waiting)}
+          </span>
+        </span>
+      </div>
+      <div class="mt-3">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="knowledge-share-table"
+          resource={MishkaAutomation.KnowledgeShareRequest}
+          current_user={@context.actor}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  defp waiting_text(0), do: gettext("all decided")
+
+  defp waiting_text(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 waiting}}\n* {{{$count} waiting}}",
+        count: count
+      )
 
   ## Read by runs today
 

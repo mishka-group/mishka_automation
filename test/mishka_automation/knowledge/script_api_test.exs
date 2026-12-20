@@ -86,7 +86,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApiTest do
 
     note = Ash.get!(KnowledgeNote, id, tenant: ctx.site.id, authorize?: false, load: [:memory])
 
-    assert %{scope: :run, added_through: :agent, run_id: run_id, memory: memory} = note
+    assert %{scope: :run, added_through: :workflow, run_id: run_id, memory: memory} = note
     assert run_id == ctx.run.id
     assert memory.project_id == ctx.project.id
   end

@@ -17,7 +17,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       new version and marks the older one old ("Saved as version n."); its text stays, so the
       message says nothing of cutting it again. A note that moved on since the form opened (an
       edit in another tab) is refused on the form, which keeps what was written.
-    * Move opens "Move the note to another memory" (`NoteMoveForm`), never to a wider one.
+    * Move opens "Move the note to another memory" (`NoteMoveForm`); a wider memory asks a
+      person instead, and the note stays.
+    * Ask to share it wider opens its window, and a held note's banner says who kept it and that
+      no search finds it yet, with Approve and Keep narrow for a person who may share notes
+      (`MishkaAutomationWeb.Knowledge.ShareActions`, #235). While a request is open the pill says
+      "Asks to be shared", and Sharing's history shows it with Take it back.
     * Mark it old and Archive ask first; their messages have Undo
       (`MishkaAutomationWeb.Knowledge.NoteActions`). Mark it fresh and Bring it back run at once.
 
@@ -47,11 +52,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Knowledge.{NoteForm, NotePage}
+  alias MishkaAutomation.Knowledge.{NoteForm, NotePage, Share}
   alias MishkaAutomation.Knowledge.Page.{NoteEditForm, NoteMoveForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, Words}
+  alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -59,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
 
   @page MishkaAutomation.Events.knowledge_note_page()
   @drawer "knowledge-note-version-drawer"
-  @blocks %{"text" => :pieces, "versions" => :versions, "runs" => :reads, "sharing" => :who}
+  @blocks %{"text" => :pieces, "versions" => :versions, "runs" => :reads, "sharing" => :sharing}
   @write_area [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
@@ -74,6 +79,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       |> assign(page_title: gettext("Note"), id: id, params: %{}, tab: nil, reader: user)
       |> assign(window: nil, opened: nil, form_round: 0, version: nil, read: MapSet.new())
       |> assign(may_write?: AccessPermissions.match?(user, %{}, permissions: @write_area))
+      |> assign(decides?: Share.may_share?(user))
+      |> ShareActions.attach()
       |> assign(numbers: AsyncResult.loading())
       |> assign(Map.new(Map.values(@blocks), &{&1, AsyncResult.loading()}))
       |> Ask.attach()
@@ -94,11 +101,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
 
         socket
         |> assign(note: note, missing: nil, page_title: note.title, context: context)
+        |> assign(share: NotePage.open_share(note))
         |> assign(tabs: PageParts.all(@page, :tab, context))
         |> assign(header_parts: PageParts.all(@page, :header_action, context))
 
       {:error, missing} ->
-        assign(socket, note: nil, missing: missing, tabs: [], header_parts: [], context: %{})
+        socket
+        |> assign(note: nil, missing: missing, tabs: [], header_parts: [], context: %{})
+        |> assign(share: nil)
     end
   end
 
@@ -180,6 +190,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     {:noreply, new_socket}
   end
 
+  def handle_event("knowledge_share_" <> _step = event, params, socket) do
+    case ShareActions.handle_event(event, params, socket) do
+      {:ok, new_socket} -> {:noreply, new_socket}
+      :skip -> {:noreply, socket}
+    end
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp trimmed(nil), do: nil
@@ -223,7 +240,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %NoteMoveForm{moved: moved?}}, socket) do
+  def handle_info({:form_saved, :create, %NoteMoveForm{moved: moved?, asked: asked?}}, socket) do
     new_socket =
       socket
       |> Windows.close(NoteActions.move_window())
@@ -234,9 +251,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     moved_to = new_socket.assigns.note && new_socket.assigns.note.memory
 
     text =
-      case moved? do
-        true -> gettext("Moved to \"{$memory}\".", memory: moved_to && moved_to.name)
-        false -> gettext("It stays in \"{$memory}\".", memory: name)
+      case {moved?, asked?} do
+        {true, _asked} ->
+          gettext("Moved to \"{$memory}\".", memory: moved_to && moved_to.name)
+
+        {false, true} ->
+          gettext(
+            "Asked. A wider memory changes what other runs read, so a person decides. It stays in \"{$memory}\" until then.",
+            memory: name
+          )
+
+        {false, false} ->
+          gettext("It stays in \"{$memory}\".", memory: name)
       end
 
     {:noreply, Toast.push(new_socket, :ok, text)}
@@ -256,7 +282,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       ),
       do: {:noreply, LivePage.heard_row(socket, message, %{}, &reload/1)}
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  def handle_info(message, socket) do
+    case ShareActions.handle_info(message, socket) do
+      {:ok, new_socket} -> {:noreply, new_socket}
+      :skip -> {:noreply, socket}
+    end
+  end
 
   defp undone(:make_fresh), do: gettext("It is fresh again. Search returns it.")
   defp undone(:bring_back), do: gettext("The note is back.")
@@ -288,7 +319,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     assigns =
       assigns
       |> assign(:kind, Words.kind(note.kind))
-      |> assign(:state, Words.state(note))
+      |> assign(:state, state_pill(note, assigns.share))
       |> assign(
         :tab_links,
         RecordPage.tab_links(
@@ -336,9 +367,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         </:pill>
         <:sub>
           {gettext("{$source} · kept {$day} by {$person}",
-            source: @note.source || gettext("Added by hand"),
+            source: Words.source(@note),
             day: Calendar.strftime(@note.inserted_at, "%-d %b"),
-            person: @note.added_by_text || gettext("a workflow")
+            person: Words.kept_by(@note)
           )}
         </:sub>
         <:actions>
@@ -353,7 +384,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
-        <NoteTabs.banner note={@note} />
+        <NoteTabs.banner note={@note} share={@share} decides?={@decides?} />
         <NoteTabs.tiles note={@note} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
@@ -377,17 +408,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         <NoteTabs.version_drawer :if={@version} note={@note} version={@version} />
       </Windows.drawer>
 
+      <ShareActions.windows
+        window={@share_window}
+        opened={@share_opened}
+        round={@form_round}
+        user={@reader}
+      />
+
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
   end
 
+  # While a request is open the pill says so, as the board's "Asks to be shared".
+  defp state_pill(%{state: state} = note, share) when state == :archived or is_nil(share),
+    do: Words.state(note)
+
+  defp state_pill(_note, _share),
+    do: %{label: gettext("Asks to be shared"), pill: "bg-[#fdf3dc] text-[#8a5a00]", tone: :warn}
+
   defp part_context(assigns),
     do:
       Map.merge(assigns.context, %{
         numbers: assigns.numbers,
         may_write?: assigns.may_write?,
+        decides?: assigns.decides?,
+        share: assigns.share,
         blocks: Map.new(Map.values(@blocks), &{&1, Map.fetch!(assigns, &1)})
       })
 

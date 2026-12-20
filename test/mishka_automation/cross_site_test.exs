@@ -441,6 +441,30 @@ defmodule MishkaAutomation.CrossSiteTest do
     {:ok, reader} = MishkaAutomation.Knowledge.Reader.for_run(run, "one", admin)
     {:ok, %{hits: [_hit]}} = MishkaAutomation.Knowledge.search("site notes", reader)
 
+    # A request to share another note with the whole site, with its card (#235), made after the
+    # search so the search finds the one note.
+    asks =
+      MishkaAutomation.Test.Knowledge.note!(site_memory,
+        title: "Asks",
+        scope: :workflow,
+        workflow_id: workflow.id,
+        text: "A note that asks to reach the site.",
+        actor: admin
+      )
+
+    {:ok, _asked} =
+      Scope.create(
+        MishkaAutomation.KnowledgeShareRequest,
+        :ask,
+        %{note_id: asks.id, to_scope: :site, why: "Every workflow needs it."},
+        admin,
+        site.id
+      )
+
+    # Its item and vector too, made here so no later site's jobs make them after the rows are read.
+    MishkaAutomation.Test.Knowledge.index!(site)
+    MishkaAutomation.Test.Knowledge.embed!(site)
+
     # A capture whose link names an address inside the network: its job ran and refused it, so
     # it keeps no note (a kept one would make the admin's notebook, which no master reads).
     MishkaAutomation.Test.Knowledge.capture!(
@@ -1215,6 +1239,28 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {MishkaAutomation.KnowledgeShareRequest, [:ask, :master_ask],
+       "asks to share a note of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.KnowledgeShareRequest,
+           :ask,
+           %{note_id: there.note.id, to_scope: :site, why: "Wider"},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.KnowledgeShareRequest, [:ask, :master_ask],
+       "asks a person of another site to decide",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.KnowledgeShareRequest,
+           :ask,
+           %{note_id: home.note.id, to_scope: :site, why: "Wider", decider_id: there.admin.id},
+           actor,
+           home.site.id
+         )
+       end},
       {KnowledgeNote, [:move, :master_move], "moves a note into a memory of another site",
        fn actor, home, there ->
          Scope.update(
@@ -1343,7 +1389,13 @@ defmodule MishkaAutomation.CrossSiteTest do
     # A capture's steps are its job's own, and where its note went is `Capture.place/4`'s.
     {KnowledgeCapture, :advance},
     {KnowledgeCapture, :placed},
-    {MishkaAutomation.KnowledgePiece, :restamp}
+    {MishkaAutomation.KnowledgePiece, :restamp},
+    # Sharing (#235): a note opens its own request and an answer keeps itself on it
+    # (`Changes.KnowledgeNoteSave`, `Changes.ShareAnswered`), and moves the note and its item.
+    {MishkaAutomation.KnowledgeShareRequest, :open_for},
+    {MishkaAutomation.KnowledgeShareRequest, :decide},
+    {KnowledgeNote, :reach},
+    {MishkaAutomation.KnowledgeItem, :restamp}
   ]
 
   defp fresh(world, resource, id),
@@ -1357,7 +1409,7 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   defp card(world) do
     Wait
-    |> Ash.Query.filter(purpose not in [:level, :hub] and state == :open)
+    |> Ash.Query.filter(purpose not in [:level, :hub, :share] and state == :open)
     |> Ash.read_one!(tenant: world.site.id, authorize?: false)
   end
 

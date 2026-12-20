@@ -238,6 +238,15 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:card_class, "hub")
     end
 
+    create :open_share do
+      description "Opens a share request's card (`MishkaAutomation.Knowledge.ShareCard`), with no run: answering it decides the request."
+      accept [:decision, :title, :asked, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :share)
+      change set_attribute(:step_id, "share")
+      change set_attribute(:card_class, "share")
+    end
+
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -261,6 +270,7 @@ defmodule MishkaAutomation.Wait do
       emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
       change MishkaAutomation.Resources.Changes.LevelAnswered
+      change MishkaAutomation.Resources.Changes.ShareAnswered
     end
 
     update :master_answer do
@@ -288,6 +298,7 @@ defmodule MishkaAutomation.Wait do
       emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
       change MishkaAutomation.Resources.Changes.LevelAnswered
+      change MishkaAutomation.Resources.Changes.ShareAnswered
     end
 
     update :close do
@@ -327,6 +338,11 @@ defmodule MishkaAutomation.Wait do
     # The person whose agent made an MCP hub call answers its card (#176).
     bypass action(:answer) do
       authorize_if MishkaAutomation.Resources.Checks.OwnHubCard
+    end
+
+    # A person who may share notes answers a share request's card from Knowledge (#235).
+    bypass action([:answer, :master_answer]) do
+      authorize_if MishkaAutomation.Resources.Checks.ShareCard
     end
 
     # An editor's own cards (`:document_cards`): the read keeps only what the actor may answer.
@@ -393,6 +409,7 @@ defmodule MishkaAutomation.Wait do
              :open_level,
              :open_alert,
              :open_hub,
+             :open_share,
              :expire,
              :close,
              :remind,
@@ -445,9 +462,9 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry, :level, :level_gate, :alert, :review, :hub]
+      constraints one_of: [:step, :retry, :level, :level_gate, :alert, :review, :hub, :share]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run."
     end
 
     attribute :key, :string do

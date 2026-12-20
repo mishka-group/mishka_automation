@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Test.Knowledge do
   Knowledge's rows for a test of Automation, or of an extension that plugs into Knowledge: a
   memory, a note, a person who reads them, the index job run at once (`index!/1`), a test
   embedder and its jobs (`stub_embedder/3`, `embed!/1`), a capture and its job (`capture!/4`,
-  `serve_page/2`, `resolve/1`), and search
+  `serve_page/2`, `resolve/1`), a note's share request and its answer (`share_request/1`,
+  `decide_share/4`), and search
   with its assertions (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`). Each row goes through its resource's own action
   (`MishkaAutomation.Dev.Generator`), so its policies, the scope's ids and the
   `"knowledge:note:before_save"` plugins all run.
@@ -367,6 +368,30 @@ defmodule MishkaAutomation.Test.Knowledge do
   @spec resolve(String.t()) :: {:ok, [:inet.ip_address()]}
   def resolve("inside." <> _rest), do: {:ok, [{10, 0, 0, 7}]}
   def resolve(_host), do: {:ok, [{93, 184, 215, 14}]}
+
+  @doc """
+  The open share request of `note` (#235), or nil: what a note that waits narrow asks for.
+  """
+  @spec share_request(map()) :: Ash.Resource.Record.t() | nil
+  def share_request(note) do
+    MishkaAutomation.KnowledgeShareRequest
+    |> Ash.Query.filter(note_id == ^note.id and state == :open)
+    |> Ash.read_one!(tenant: note.site_id, authorize?: false)
+  end
+
+  @doc """
+  Answers the share `request` as `actor` through its card, as the Knowledge page and Decisions
+  do (`MishkaAutomation.Knowledge.ShareForms.answer/3`): `answer` is `"approved"` or `"rejected"`,
+  `opts` its `to:` (a scope's name), `again:` and `note:`. Answers the request after.
+  """
+  @spec decide_share(map(), String.t(), map(), keyword()) :: {:ok, map()} | {:error, term()}
+  def decide_share(request, answer, actor, opts \\ []) do
+    given =
+      %{"answer" => answer, "to" => opts[:to], "again" => opts[:again], "note" => opts[:note]}
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+    MishkaAutomation.Knowledge.ShareForms.answer(request, given, actor)
+  end
 
   defp hit_of?(hit, %MishkaAutomation.KnowledgeItem{id: id}), do: hit.item_id == id
   defp hit_of?(hit, %MishkaAutomation.KnowledgeNote{id: id}), do: hit.note_id == id

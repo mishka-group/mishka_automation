@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   it shows only what the notes' own policies let them see:
 
     * `note/2`: the note, an archived one too, with its memory, project, workflow, the note it
-      replaced, who added it, its runs this month and its finds of the last 14 days;
+      replaced, who added it (and the workflow of the run that kept it), whether it asks to be
+      shared (`open_share_id`), its runs this month and its finds of the last 14 days;
+    * `open_share/1`: its open share request, when it has one (#235);
     * `numbers/2`: its item's pieces and its usual place in the results (one aggregate of the
       reads), for the four numbers over the tabs;
     * `pieces/2`: its pieces, in their order (the Text tab);
@@ -17,7 +19,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     * `who/2`: "Who can find it" (Sharing), each row answered by the filter search itself uses
       (`MishkaAutomation.Knowledge.Search.base/2`) and the note's own read rule
       (`MishkaAutomation.Resources.Checks.KnowledgeReach`) over the note's pieces, never a second
-      copy of either.
+      copy of either;
+    * `sharing/2`: `who/2` and the note's share requests, newest first (Sharing's history).
 
   A master reads the site picked in the head; with All sites picked there is no note to read.
   """
@@ -49,6 +52,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
              :runs_read,
              :runs_read_month,
              :finds,
+             :open_share_id,
+             added_in_run: [workflow: [:name]],
              memory: [:name, :kind],
              project: [:name],
              workflow: [:name],
@@ -59,6 +64,38 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     else
       _none -> {:error, :not_here}
     end
+  end
+
+  @doc """
+  The open share request of `note` with who asked and who decides, or nil: one read when it has
+  one. Read whoever looks: the page shows it to every reader of the note, as its pill does.
+  """
+  @spec open_share(KnowledgeNote.t()) :: MishkaAutomation.KnowledgeShareRequest.t() | nil
+  def open_share(%{open_share_id: id, site_id: site_id}) when is_binary(id) do
+    MishkaAutomation.KnowledgeShareRequest
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.load([:asked_by_text, :decider_text, :to_memory_name])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
+  def open_share(_note), do: nil
+
+  @doc """
+  Sharing's two blocks: "Who can find it" (`who/2`) and the note's share requests, newest first,
+  at most 20, with who asked, who decides and who answered. The requests are read whoever looks:
+  the history of who may read a note is the note's own.
+  """
+  @spec sharing(KnowledgeNote.t(), map()) :: {:ok, %{who: list(), requests: list()}}
+  def sharing(note, actor) do
+    {:ok, who} = who(note, actor)
+
+    requests =
+      MishkaAutomation.KnowledgeShareRequest
+      |> Ash.Query.for_read(:of_note, %{note_id: note.id})
+      |> Ash.Query.load([:asked_by_text, :decider_text, :decided_by_text, :to_memory_name])
+      |> Ash.read!(tenant: note.site_id, authorize?: false)
+
+    {:ok, %{who: who, requests: requests}}
   end
 
   @doc """

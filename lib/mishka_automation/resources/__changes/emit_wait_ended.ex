@@ -33,11 +33,12 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
     Ash.Changeset.after_action(changeset, fn changeset, wait -> emit(changeset, wait) end)
   end
 
-  # A level card, an alert's card or a hub call's card has no run to wake
+  # A level card, an alert's card, a hub call's card or a share request's card has no run to wake
   # (`MishkaAutomation.Resources.Changes.LevelAnswered`); a wait
   # `:expire` left open or closed (`MishkaAutomation.Resources.Changes.Expire`) wakes nothing.
-  defp emit(_changeset, %{purpose: purpose} = wait) when purpose in [:level, :alert, :hub],
-    do: {:ok, wait}
+  defp emit(_changeset, %{purpose: purpose} = wait)
+       when purpose in [:level, :alert, :hub, :share],
+       do: {:ok, wait}
 
   defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired] do
     {signal, fields} = ended(wait)

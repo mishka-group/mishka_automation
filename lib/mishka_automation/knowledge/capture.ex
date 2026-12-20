@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
        for a person instead (`hold_private`, on unless the caller turns it off);
     5. **Ask where it belongs**: "This workflow", "The project", "Only me" or "The whole site".
        Wider than the project asks a person: "The whole site" keeps the note for its capturer
-       alone and asks to share it (#235). A caller that knows where it goes says so in `place:`.
+       alone and opens a share request (#235). A caller that knows where it goes says so in `place:`.
 
   Nothing is shared wider until a person says so. A person has one capture running at a time:
   a second is told "It is being captured. One moment."
@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   alias MishkaAutomation.Knowledge.{Chunker, Enricher, Index, Parser, Source}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgePiece}
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
   alias MishkaCmsCore.Accounts.AdminSite
 
   @span [:mishka_cms, :automation_knowledge, :capture]
@@ -475,8 +476,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
   Places the note of `capture` (the fifth step) as `actor`, who captured it:
 
     * `:personal`, "Only me": it stays in their notebook;
-    * `:site`, "The whole site": it stays in their notebook, for them alone, and the capture asks
-      to share it with the site (#235 opens the request);
+    * `:site`, "The whole site": it stays in their notebook, for them alone, and asks to be
+      shared with the site's own memory (`MishkaAutomation.KnowledgeShareRequest`, #235);
     * `:project`, "The project", and `:workflow`, "This workflow": it goes to the project memory
       `memory_id` names (the one the capture offered when none is given, or the only one they
       may add to), as the project's note or as `workflow_id`'s
@@ -495,8 +496,10 @@ defmodule MishkaAutomation.Knowledge.Capture do
   def place(%{by_id: by_id}, _place, %{id: id}, _picked) when by_id != id,
     do: {:error, gettext("Only who captured it says where it belongs.")}
 
-  def place(capture, place, actor, _picked) when place in [:personal, :site] do
-    finished(capture, place, actor)
+  def place(capture, :personal, actor, _picked), do: finished(capture, :personal, actor)
+
+  def place(capture, :site, actor, _picked) do
+    with :ok <- ask_site(capture, actor), do: finished(capture, :site, actor)
   end
 
   def place(capture, place, actor, picked) when place in [:project, :workflow] do
@@ -550,6 +553,37 @@ defmodule MishkaAutomation.Knowledge.Capture do
       {:ok, note} -> {:ok, note}
       {:error, error} -> {:error, sentence(error)}
     end
+  end
+
+  # "The whole site": the note stays in the notebook and asks to be shared with the site's own
+  # memory (#235); a note that already asks (held) keeps its request.
+  defp ask_site(%{note_id: nil}, _actor), do: {:error, gettext("It is not kept yet.")}
+
+  defp ask_site(capture, actor) do
+    with {:ok, note} <-
+           Ash.get(KnowledgeNote, capture.note_id,
+             tenant: capture.site_id,
+             authorize?: false
+           ),
+         false <- is_binary(open_share(note)),
+         {:ok, site_memory} <- MishkaAutomation.Knowledge.site_memory(capture.site_id),
+         {:ok, _note} <-
+           KnowledgeNoteSave.open_for(
+             note,
+             %{origin: :kept, to_scope: :site, to_memory_id: site_memory.id},
+             actor
+           ) do
+      :ok
+    else
+      true -> :ok
+      {:error, error} -> {:error, sentence(error)}
+    end
+  end
+
+  defp open_share(note) do
+    note
+    |> Ash.load!([:open_share_id], authorize?: false)
+    |> Map.get(:open_share_id)
   end
 
   defp finished(capture, place, actor, picked \\ %{}) do

@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   `automation.cards.remind_after`, and never when it is `0`
   (`MishkaAutomation.Decisions.Settings.get/2`). A timer is left as it is, and so are a level
   card, whose request makes its own card (`MishkaAutomation.Resources.Changes.AskLevel`), an
-  alert's card (`MishkaAutomation.Alert.Deliver`) and an MCP hub call's card
-  (`MishkaAutomation.Hub.Call`). When the run or its
+  alert's card (`MishkaAutomation.Alert.Deliver`), an MCP hub call's card
+  (`MishkaAutomation.Hub.Call`) and a share request's (`MishkaAutomation.Knowledge.ShareCard`). When the run or its
   definition cannot be read, the card keeps the step's words and is an Approval
   (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open.
   """
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   def change(changeset, _opts, _context) do
     case {Ash.Changeset.get_attribute(changeset, :kind),
           Ash.Changeset.get_attribute(changeset, :purpose)} do
-      {:decision, purpose} when purpose in [:level, :alert, :hub] -> changeset
+      {:decision, purpose} when purpose in [:level, :alert, :hub, :share] -> changeset
       {:decision, _step} -> Ash.Changeset.before_action(changeset, &put/1)
       _timer -> changeset
     end

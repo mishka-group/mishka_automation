@@ -1,0 +1,337 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Share do
+  @moduledoc """
+  How far a note may reach and how a share request moves it (#235, the boards Knowledge and
+  Note): nothing reaches wider until a person says so.
+
+  ## The ladder
+
+  A note's place is its memory and its scope, narrow to wide: `:personal` (its owner alone),
+  `:step`, `:run`, `:workflow`, `:project`, `:site`. A note that waits for a person
+  (`:needs_approval`) is found by nobody: its place in a request is `:held`, below them all.
+
+  The places a note may ask for (`targets/3`) are those wider than its own whose ids it carries:
+  "This run" needs its run, "The workflow" its workflow, "The project" a project (its own, or the
+  memory's), and "The whole site" is the memory itself when it is shared, else the site's own
+  memory (`KnowledgeMemory` of origin `:site`), which is a move.
+
+  A person who decides picks any place up to the one asked, never wider (`options/4`); a request
+  to move to another memory offers that place alone. "Keep narrow" leaves the note where the
+  request found it (`from`), and Undo of an approval puts it back there.
+
+  ## What asks by itself
+
+  `narrow/3` keeps a new note narrow when it asks for the whole site and its writer may not share
+  notes (`may_share?/1`): a run's note stays its workflow's, anyone else's stays theirs alone. A
+  note a memory or a plugin holds waits held (`MishkaAutomation.Knowledge.BeforeSave`); each opens
+  a request in the note's own transaction (`MishkaAutomation.Resources.Changes.KnowledgeShareOpen`).
+
+  ## Events and telemetry
+
+  `"knowledge:share:asked"` and `"knowledge:share:decided"` (`opened/2`, `decided/2`), plain hooks
+  handed `%{request:, note_id:, site_id:, from:, to:, answer:}` after the request is kept, so a
+  plugin tells someone or opens a card of its own; what it answers changes nothing.
+
+  `[:mishka_cms, :automation_knowledge, :share, :asked]` and `[..., :share, :decided]`,
+  `%{count: 1}`, with `:site_id`, `:from`, `:to` (scopes) and `:answer` (`:open`, `:approved`,
+  `:kept_narrow`, `:taken_back`, `:undone`, `:again`). No event carries a title, a reason or a
+  name.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.NoteScope
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaInstaller.Event.Hook
+
+  @ladder [:personal, :step, :run, :workflow, :project, :site]
+  @offered [:run, :workflow, :project, :site]
+  @sharers [
+    "admin:dashboard:automation:knowledge:share",
+    "admin:api:automation:knowledge:share"
+  ]
+  @asked_event [:mishka_cms, :automation_knowledge, :share, :asked]
+  @decided_event [:mishka_cms, :automation_knowledge, :share, :decided]
+  @asked_hook "knowledge:share:asked"
+  @decided_hook "knowledge:share:decided"
+  @place_keys [
+    :memory_id,
+    :scope,
+    :project_id,
+    :workflow_id,
+    :run_id,
+    :step_id,
+    :owner_id,
+    :state
+  ]
+
+  @typedoc "A place a note may reach: its scope and the memory that holds it there."
+  @type target :: %{scope: atom(), memory_id: String.t()}
+
+  @doc "The permissions that decide a share request."
+  @spec sharers() :: [String.t()]
+  def sharers, do: @sharers
+
+  @doc "Whether `actor` may decide a share request, so a note of theirs needs no one else's yes."
+  @spec may_share?(map() | nil) :: boolean()
+  def may_share?(nil), do: false
+  def may_share?(actor), do: AccessPermissions.match?(actor, %{}, permissions: @sharers)
+
+  @doc """
+  How wide a scope reads, `:held` (found by nobody) first.
+
+      iex> MishkaAutomation.Knowledge.Share.rank(:held) < MishkaAutomation.Knowledge.Share.rank(:personal)
+      true
+      iex> MishkaAutomation.Knowledge.Share.rank(:site) > MishkaAutomation.Knowledge.Share.rank(:project)
+      true
+  """
+  @spec rank(atom()) :: integer()
+  def rank(:held), do: -1
+  def rank(scope), do: Enum.find_index(@ladder, &(&1 == scope)) || 0
+
+  @doc """
+  The places `note` (in `memory`) may ask to reach, narrow first: every scope wider than its own
+  whose ids it carries. `site_memory_id` is the site's own memory, for "The whole site" from a
+  memory that is not shared.
+  """
+  @spec targets(map(), map(), String.t() | nil) :: [target()]
+  def targets(note, memory, site_memory_id) do
+    from = from_rank(note)
+
+    for scope <- @offered,
+        rank(scope) > from,
+        target = target(note, memory, scope, site_memory_id),
+        do: target
+  end
+
+  defp from_rank(%{state: :needs_approval}), do: rank(:held)
+  defp from_rank(%{scope: scope}), do: rank(scope)
+
+  defp target(%{run_id: id}, %{kind: kind} = memory, :run, _site)
+       when kind != :personal and is_binary(id),
+       do: %{scope: :run, memory_id: memory.id}
+
+  defp target(%{workflow_id: id}, %{kind: kind} = memory, :workflow, _site)
+       when kind != :personal and is_binary(id),
+       do: %{scope: :workflow, memory_id: memory.id}
+
+  defp target(_note, %{kind: :project} = memory, :project, _site),
+    do: %{scope: :project, memory_id: memory.id}
+
+  defp target(%{project_id: id}, %{kind: :shared} = memory, :project, _site) when is_binary(id),
+    do: %{scope: :project, memory_id: memory.id}
+
+  defp target(_note, %{kind: :shared} = memory, :site, _site),
+    do: %{scope: :site, memory_id: memory.id}
+
+  defp target(_note, _memory, :site, site_memory_id) when is_binary(site_memory_id),
+    do: %{scope: :site, memory_id: site_memory_id}
+
+  defp target(_note, _memory, _scope, _site), do: nil
+
+  @doc """
+  The places a person who decides `request` may pick, narrow first: any the note could ask for
+  from where the request found it, up to the one asked and never wider; a move to another memory
+  offers that place alone. `note` and `memory` are where the note is now.
+  """
+  @spec options(map(), map(), map(), String.t() | nil) :: [target()]
+  def options(%{origin: :moved} = request, _note, _memory, _site), do: [asked(request)]
+
+  def options(request, note, memory, site_memory_id) do
+    asked = asked(request)
+    from = restore(request.from)
+
+    note
+    |> Map.merge(Map.take(from, [:scope, :state | NoteScope.ids()]))
+    |> targets(memory, site_memory_id)
+    |> Enum.filter(&(rank(&1.scope) <= rank(asked.scope)))
+    |> Enum.reject(&(&1.scope == asked.scope))
+    |> Kernel.++([asked])
+  end
+
+  @doc "The place `request` asks for."
+  @spec asked(map()) :: target()
+  def asked(request), do: %{scope: request.to_scope, memory_id: request.to_memory_id}
+
+  @doc """
+  Whether `scope` is one `request` offers (`options/4`), as a person picks it on the form.
+  """
+  @spec offered?([target()], atom() | String.t() | nil) :: target() | nil
+  def offered?(options, scope) when is_binary(scope),
+    do: Enum.find(options, &(Atom.to_string(&1.scope) == scope))
+
+  def offered?(options, scope) when is_atom(scope), do: Enum.find(options, &(&1.scope == scope))
+
+  @doc """
+  The attributes that put `note` at `target` (in `memory`, the target's memory): its memory, its
+  scope, the ids its scope keeps (a project memory's project for its project scope), no owner,
+  fresh.
+  """
+  @spec reach(map(), target(), map()) :: map()
+  def reach(note, %{scope: scope, memory_id: memory_id}, memory) do
+    kept = NoteScope.keeps(scope)
+
+    ids =
+      Map.new(NoteScope.ids(), fn id ->
+        {id, if(id in kept, do: Map.get(note, id))}
+      end)
+
+    ids =
+      case {scope, memory} do
+        {:project, %{kind: :project, project_id: project_id}} -> %{ids | project_id: project_id}
+        _other -> ids
+      end
+
+    Map.merge(ids, %{memory_id: memory_id, scope: scope, owner_id: nil, state: :fresh})
+  end
+
+  @doc "Where `note` is now, as a request keeps it (`from`), so Keep narrow and Undo find it again."
+  @spec place(map()) :: map()
+  def place(note) do
+    Map.new(@place_keys, fn key -> {Atom.to_string(key), text(Map.get(note, key))} end)
+  end
+
+  defp text(nil), do: nil
+  defp text(value) when is_atom(value), do: Atom.to_string(value)
+  defp text(value), do: value
+
+  @doc "A place `place/1` kept, as the note's attributes."
+  @spec restore(map()) :: map()
+  def restore(place) when is_map(place) do
+    Map.new(@place_keys, fn key ->
+      value = Map.get(place, Atom.to_string(key)) || Map.get(place, key)
+      {key, atomized(key, value)}
+    end)
+  end
+
+  defp atomized(key, value) when key in [:scope, :state] and is_binary(value),
+    do: String.to_existing_atom(value)
+
+  defp atomized(_key, value), do: value
+
+  @doc """
+  Where a new note that asks for the whole site waits while a person decides, as `{scope, ids}`:
+  a run's note (`origin`, the run's `MishkaAutomation.Engine.Origin`) stays its workflow's, anyone
+  else's theirs alone. Nil when it needs no one: it does not ask for the whole site of a shared
+  memory, `writer` may share notes, or nobody writes it (the system's own writes).
+  """
+  @spec narrow(map(), map() | nil, map() | nil) :: {atom(), map()} | nil
+  def narrow(_note, _origin, nil), do: nil
+
+  def narrow(%{scope: :site, memory_kind: :shared}, origin, writer) do
+    case {may_share?(writer), origin} do
+      {true, _origin} -> nil
+      {false, %{workflow_id: workflow_id}} when is_binary(workflow_id) -> {:workflow, %{}}
+      {false, _none} -> {:personal, %{}}
+    end
+  end
+
+  def narrow(_note, _origin, _writer), do: nil
+
+  ## Words
+
+  @doc "A place as the Ask form names it: This run, The workflow, The project, The whole site."
+  @spec ask_name(atom()) :: String.t()
+  def ask_name(:run), do: gettext("This run")
+  def ask_name(:workflow), do: gettext("The workflow")
+  def ask_name(:project), do: gettext("The project")
+  def ask_name(_site), do: gettext("The whole site")
+
+  @doc "Who reads a place, the line under its card on the Ask form."
+  @spec ask_line(atom()) :: String.t()
+  def ask_line(:run), do: gettext("Later steps of the same run.")
+  def ask_line(:workflow), do: gettext("Every run of its workflow.")
+  def ask_line(:project), do: gettext("Every workflow and bot of its project.")
+  def ask_line(_site), do: gettext("Every workflow and bot of the site.")
+
+  @doc "A place as the Approve form names it: One run, One workflow, The project, The whole site."
+  @spec approve_name(atom()) :: String.t()
+  def approve_name(:run), do: gettext("One run")
+  def approve_name(:workflow), do: gettext("One workflow")
+  def approve_name(:project), do: gettext("The project")
+  def approve_name(_site), do: gettext("The whole site")
+
+  @doc "Who reads a place, the line under its card on the Approve form."
+  @spec approve_line(atom()) :: String.t()
+  def approve_line(:run), do: gettext("Only the later steps of its run.")
+  def approve_line(:workflow), do: gettext("Only the runs of its workflow.")
+  def approve_line(:project), do: gettext("Every workflow and bot of its project.")
+  def approve_line(_site), do: gettext("Every workflow and bot of the site.")
+
+  @doc "A place in the message after an approval: its run, its workflow, the project, the whole site."
+  @spec shared_with(atom()) :: String.t()
+  def shared_with(:run), do: gettext("its run")
+  def shared_with(:workflow), do: gettext("its workflow")
+  def shared_with(:project), do: gettext("the project")
+  def shared_with(_site), do: gettext("the whole site")
+
+  @doc "The days \"Look at it again\" waits: never, 90 days (the default) or a year."
+  @spec look_again_options() :: [{String.t(), String.t()}]
+  def look_again_options,
+    do: [
+      {gettext("Never"), "never"},
+      {gettext("In 90 days"), "90"},
+      {gettext("In a year"), "365"}
+    ]
+
+  @doc "When a request approved now shows again: `again` is never, 90 or 365 days."
+  @spec look_again_at(String.t() | nil, DateTime.t()) :: DateTime.t() | nil
+  def look_again_at("never", _now), do: nil
+  def look_again_at("365", now), do: DateTime.add(now, 365, :day)
+  def look_again_at(_ninety, now), do: DateTime.add(now, 90, :day)
+
+  ## Events
+
+  @doc ~s(The installer event of a request kept open: `"knowledge:share:asked"`.)
+  @spec asked_hook() :: String.t()
+  def asked_hook, do: @asked_hook
+
+  @doc ~s(The installer event of a request decided: `"knowledge:share:decided"`.)
+  @spec decided_hook() :: String.t()
+  def decided_hook, do: @decided_hook
+
+  @doc "The telemetry event of a request kept open."
+  @spec asked_event() :: [atom()]
+  def asked_event, do: @asked_event
+
+  @doc "The telemetry event of a request decided, taken back, undone or brought back."
+  @spec decided_event() :: [atom()]
+  def decided_event, do: @decided_event
+
+  @doc "Tells that `request` is open: its telemetry, then its plugins (see the moduledoc)."
+  @spec opened(map(), atom()) :: :ok
+  def opened(request, answer \\ :open), do: told(@asked_event, @asked_hook, request, answer)
+
+  @doc "Tells that `request` was decided as `answer` (see the moduledoc)."
+  @spec decided(map(), atom()) :: :ok
+  def decided(request, answer), do: told(@decided_event, @decided_hook, request, answer)
+
+  defp told(event, hook, request, answer) do
+    from =
+      case request.from || %{} do
+        %{"state" => "needs_approval"} -> "held"
+        place -> place["scope"]
+      end
+
+    :telemetry.execute(event, %{count: 1}, %{
+      site_id: request.site_id,
+      from: from,
+      to: request.to_scope,
+      answer: answer
+    })
+
+    Hook.call(hook, %{
+      request: request,
+      note_id: request.note_id,
+      site_id: request.site_id,
+      from: from,
+      to: request.to_scope,
+      answer: answer
+    })
+
+    :ok
+  end
+end

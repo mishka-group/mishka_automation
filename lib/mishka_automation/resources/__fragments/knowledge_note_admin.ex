@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
   `:board` reads the notes of the person's own site they may read (the resource's policies, so
   another site's or another person's own never shows), the last changed first. Its arguments are
   the page's filters: `memory_id` (a memory card), `scope` (a ring), `kind` (`"art"` is an
-  article or a web page, then `"chat"`, `"file"`, `"les"`) and `by` (who added it). The page asks
+  article or a web page, then `"chat"`, `"file"`, `"les"`), `by` (who added it) and `run` (the
+  notes that run read, a run's "What it read"). The page asks
   for eight, then four more at each "Show 4 more" (its `per`, at most 48). A master reads the
   site picked in the head: Knowledge is always one site's.
 
@@ -40,16 +41,18 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
 
   actions do
     read :board do
-      description "The notes of the person's own site they may read, the last changed first, a page at a time, kept to a memory, a scope, a kind or the person who added them when those are named."
+      description "The notes of the person's own site they may read, the last changed first, a page at a time, kept to a memory, a scope, a kind, the person who added them or a run that read them when those are named."
       argument :memory_id, :uuid
       argument :scope, :atom, constraints: [one_of: MishkaAutomation.Knowledge.NoteScope.scopes()]
       argument :kind, :string, constraints: [max_length: 10]
       argument :by, :uuid
+      argument :run, :uuid
 
       filter expr(
                (is_nil(^arg(:memory_id)) or memory_id == ^arg(:memory_id)) and
                  (is_nil(^arg(:scope)) or scope == ^arg(:scope)) and
-                 (is_nil(^arg(:by)) or added_by_id == ^arg(:by))
+                 (is_nil(^arg(:by)) or added_by_id == ^arg(:by)) and
+                 (is_nil(^arg(:run)) or exists(reads, run_id == ^arg(:run)))
              )
 
       prepare MishkaAutomation.Resources.Preparations.KnowledgeNoteKind
@@ -355,6 +358,11 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
         filter :by, :text do
           visible false
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :by, value) end
+        end
+
+        filter :run, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :run, value) end
         end
       end
 

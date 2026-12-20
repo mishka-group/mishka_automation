@@ -40,14 +40,19 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn changeset, note ->
       case {note.state, changeset.action_type} do
-        {:fresh, _type} -> tracked(note, changeset.action.name in [:approve, :master_approve])
+        {:fresh, _type} -> track(note, changeset.action.name in [:approve, :master_approve])
         {_held, :create} -> {:ok, note}
-        _out -> withdrawn(note)
+        _out -> withdraw(note)
       end
     end)
   end
 
-  defp tracked(note, approved?) do
+  @doc """
+  Makes or marks `note`'s item stale with its copies and queues its index job; `approved?` lets
+  its private shapes be found (a person approved it).
+  """
+  @spec track(map(), boolean()) :: {:ok, map()} | {:error, term()}
+  def track(note, approved?) do
     KnowledgeItem
     |> Ash.Changeset.for_create(:track, Map.put(copies(note), :index_private, approved?),
       tenant: note.site_id,
@@ -87,7 +92,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
     })
   end
 
-  defp withdrawn(note) do
+  @doc "Takes `note`'s item out of search: its pieces deleted, the item `:gone`."
+  @spec withdraw(map()) :: {:ok, map()} | {:error, term()}
+  def withdraw(note) do
     opts = [tenant: note.site_id, authorize?: false, strategy: :atomic, return_errors?: true]
 
     with %Ash.BulkResult{status: :success} <-

@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   (`life/3`), each as the person on the page so the note's policies decide:
 
     * Edit and Move open their window (`MishkaAutomation.Knowledge.Page.NoteEditForm`,
-      `NoteMoveForm`);
+      `NoteMoveForm`), Ask to share it wider its own (`MishkaAutomationWeb.Knowledge.ShareActions`);
     * Mark it old asks first, a reason optional, and its message has Undo; Mark it fresh runs at
       once;
     * Archive asks first, a reason needed, and its message has Undo and Back to Knowledge; Bring
@@ -42,6 +42,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   @doc "Opens \"Edit the note\"."
   @spec edit(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def edit(socket, _params), do: open(socket, :edit, @edit_window)
+
+  @doc "Opens \"Ask to share this note wider\" (#235, `MishkaAutomationWeb.Knowledge.ShareActions`)."
+  @spec ask_share(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_share(socket, _params),
+    do: MishkaAutomationWeb.Knowledge.ShareActions.open_ask(socket, socket.assigns.note)
 
   @doc "Opens \"Move the note to another memory\"."
   @spec move(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

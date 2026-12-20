@@ -11,11 +11,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
     * `step: :old`, "Mark it old": the note turns old with the reason (`old_reason`, `old_at`);
     * `step: :fresh`, "Mark it fresh": an old note is fresh again, its reason cleared;
     * `step: :archived`, "Archive": the reason goes into the history (the archive itself is the
-      destroy's `AshArchival`);
+      destroy's `AshArchival`), and its open share request ends with its card;
     * `step: :back`, "Bring it back": an archived note returns to the state it had: old with its
       reason, waiting with its sentence, else fresh;
     * `step: :moved`, "Move": the note goes to `memory_id` with the reason
-      (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope);
+      (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope); a wider
+      memory opens a share request instead, and the history keeps nothing until it is decided;
     * `step: :placed`, Capture's "The project" or "This workflow": a captured note leaves its
       capturer's notebook for a project's memory (`MishkaAutomation.Knowledge.NoteMove.placed/2`).
 
@@ -24,8 +25,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
 
   use Ash.Resource.Change
 
+  require Ash.Query
+
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.NoteMove
+  alias MishkaAutomation.KnowledgeShareRequest
 
   @impl true
   def change(changeset, opts, context) do
@@ -50,7 +54,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
     |> Changeset.force_change_attribute(:old_at, nil)
   end
 
-  defp stepped(changeset, :archived, _actor), do: changeset
+  defp stepped(changeset, :archived, _actor),
+    do: Changeset.after_action(changeset, fn _changeset, note -> closed(note) end)
 
   defp stepped(changeset, :back, _actor) do
     changeset
@@ -61,11 +66,29 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   defp stepped(changeset, :moved, actor), do: NoteMove.moved(changeset, actor)
   defp stepped(changeset, :placed, actor), do: NoteMove.placed(changeset, actor)
 
+  # An archived note leaves: its open share request ends with its card.
+  defp closed(note) do
+    KnowledgeShareRequest
+    |> Ash.Query.filter(note_id == ^note.id and state == :open)
+    |> Ash.bulk_update(:close, %{},
+      tenant: note.site_id,
+      authorize?: false,
+      strategy: [:stream],
+      return_errors?: true
+    )
+    |> case do
+      %Ash.BulkResult{status: :success} -> {:ok, note}
+      %Ash.BulkResult{errors: errors} -> {:error, errors}
+    end
+  end
+
   defp back_to(%{old_at: %DateTime{}}), do: :old
   defp back_to(%{held_reason: reason}) when is_binary(reason), do: :needs_approval
   defp back_to(_note), do: :fresh
 
   defp logged(%{valid?: false} = changeset, _step, _actor), do: changeset
+
+  defp logged(%{context: %{share_move: true}} = changeset, :moved, _actor), do: changeset
 
   defp logged(changeset, step, actor) do
     line =

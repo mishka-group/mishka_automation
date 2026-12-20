@@ -181,5 +181,110 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   def bars(_finds), do: List.duplicate(2, 14)
 
+  ## Who kept a note, and its share requests
+
+  @doc """
+  Where a note came from, for its Source and its page's sub line: its own source line, else who
+  kept it: a workflow's step, an agent over the MCP hub, or a person by hand.
+  """
+  @spec source(map()) :: String.t()
+  def source(%{source: source}) when is_binary(source) and source != "", do: source
+  def source(%{added_through: :workflow}), do: gettext("Kept by a workflow's step")
+  def source(%{added_through: :agent}), do: gettext("Kept by an agent over the MCP hub")
+  def source(_note), do: gettext("Added by hand")
+
+  @doc """
+  Who kept a note: the workflow whose run kept it (loaded as `added_in_run.workflow`), an agent
+  as its person, or the person.
+  """
+  @spec kept_by(map()) :: String.t()
+  def kept_by(%{added_through: :workflow} = note) do
+    case note do
+      %{added_in_run: %{workflow: %{name: name}}} when is_binary(name) ->
+        gettext("the workflow {$name}", name: name)
+
+      _other ->
+        gettext("a workflow")
+    end
+  end
+
+  def kept_by(%{added_through: :agent} = note),
+    do: gettext("an agent as {$person}", person: person(note.added_by_text))
+
+  def kept_by(note), do: person(note.added_by_text)
+
+  defp person(name) when is_binary(name) and name != "", do: name
+  defp person(_none), do: gettext("someone")
+
+  @doc "A request's title: its note's."
+  @spec share_title(map()) :: String.t()
+  def share_title(%{note_title: title}) when is_binary(title), do: title
+  def share_title(%{note: %{title: title}}) when is_binary(title), do: title
+  def share_title(_request), do: gettext("A note")
+
+  @doc """
+  Where a request came from, its line under the title: asked by a person and who decides, kept
+  narrow by its writer, held for a person, a move that waits, or back on its look-again date.
+  """
+  @spec share_from(map()) :: String.t()
+  def share_from(%{again: again}) when is_integer(again) and again > 0,
+    do: gettext("Shared before, and its look-again date came")
+
+  def share_from(%{origin: :asked} = request),
+    do:
+      gettext("Asked by {$person} · {$decider} decides",
+        person: person(request.asked_by_text),
+        decider: decider(request)
+      )
+
+  def share_from(%{origin: :held} = request),
+    do:
+      gettext("Kept by {$who} · {$why}",
+        who: through(request),
+        why: request.why || gettext("it waits for a person")
+      )
+
+  def share_from(%{origin: :moved} = request),
+    do:
+      gettext("{$person} asked to move it to a wider memory",
+        person: person(request.asked_by_text)
+      )
+
+  def share_from(request),
+    do:
+      gettext("Kept by {$who} at {$time}, for them alone until a person decides",
+        who: through(request),
+        time: Calendar.strftime(request.inserted_at, "%H:%M")
+      )
+
+  @doc "Who decides a request: the person picked, or anyone who may share notes."
+  @spec decider(map()) :: String.t()
+  def decider(%{decider_text: name}) when is_binary(name) and name != "", do: name
+  def decider(_request), do: gettext("a person who may share notes")
+
+  defp through(%{asked_through: :workflow}), do: gettext("a workflow")
+
+  defp through(%{asked_through: :agent} = request),
+    do: gettext("an agent as {$person}", person: person(request.asked_by_text))
+
+  defp through(request), do: person(request.asked_by_text)
+
+  @doc "Where a request found its note: Out of search for a held one, else its scope's name."
+  @spec share_now(map()) :: String.t()
+  def share_now(%{from: from}) do
+    case MishkaAutomation.Knowledge.Share.restore(from || %{}) do
+      %{state: :needs_approval} -> gettext("Out of search")
+      %{scope: scope} when is_atom(scope) and not is_nil(scope) -> scope_name(scope)
+      _none -> gettext("Out of search")
+    end
+  end
+
+  @doc "Where a request asks to go: its scope's name, with the memory's for a move."
+  @spec share_want(map()) :: String.t()
+  def share_want(%{origin: :moved, to_memory_name: name} = request) when is_binary(name),
+    do: scope_name(request.to_scope) <> " · " <> name
+
+  def share_want(request), do: scope_name(request.to_scope)
+
   defp translate(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 end

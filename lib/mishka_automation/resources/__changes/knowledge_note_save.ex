@@ -20,9 +20,16 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       sentence; a held one is kept waiting for a person (`:needs_approval`) with the sentence in
       `held_reason`; a kept edit of an old note makes it fresh again.
 
-  A write through the MCP hub (the shared context's `hub`) or from a run (its
-  `automation_origin`, `MishkaAutomation.Engine.Origin`, as a script step's `knowledge.save`
-  writes) is an agent's; any other is a person's (`added_through`).
+  A write through the MCP hub (the shared context's `hub`) is an agent's, one from a run (its
+  `automation_origin`, `MishkaAutomation.Engine.Origin`, as Keep a note and a script step's
+  `knowledge.save` write) a workflow's, with the run kept (`added_in_run_id`); any other is a
+  person's (`added_through`).
+
+  Nothing reaches wider until a person says so (#235, `MishkaAutomation.Knowledge.Share`): a new
+  note that asks for the whole site of a shared memory, from someone who may not share notes, is
+  kept narrow (a run's for its workflow, anyone else's for them alone), and a held note waits
+  held; either opens a `MishkaAutomation.KnowledgeShareRequest` in the same transaction
+  (`:open_for`), unless the note has one open already.
 
   An edit given no text keeps the text of the version it replaces, so changing only the title,
   the summary, the tags or the end date still keeps a new version.
@@ -44,8 +51,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   import Ash.Expr
 
   alias Ash.Changeset
-  alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Systems}
-  alias MishkaAutomation.{KnowledgeMemory, Run, Workflow}
+  alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Share, Systems}
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, Run, Workflow}
 
   @fields [
     :title,
@@ -72,6 +79,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     |> Changeset.force_change_attribute(:version_number, number)
     |> Changeset.before_action(&versioned(&1, number, actor))
     |> Changeset.before_action(&save(&1, actor))
+    |> Changeset.after_action(&shared(&1, &2, actor))
   end
 
   # The version is built once the text is final: a link or a file of "Add a note" is fetched in
@@ -148,6 +156,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     changeset
     |> Changeset.force_change_attribute(:added_through, through)
     |> Changeset.force_change_attribute(:added_by_id, actor && Map.get(actor, :id))
+    |> Changeset.force_change_attribute(:added_in_run_id, origin(changeset)[:run_id])
     |> memory(actor)
     |> case do
       {:ok, memory, changeset} ->
@@ -387,8 +396,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     }
     |> BeforeSave.check()
     |> case do
-      :keep -> kept(changeset)
-      {:hold, sentence} -> held(changeset, sentence)
+      :keep -> changeset |> kept() |> narrowed(memory, actor)
+      {:hold, sentence} -> held(changeset, sentence, memory)
       {:refuse, sentence} -> Changeset.add_error(changeset, field: :text, message: sentence)
     end
   end
@@ -398,14 +407,86 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   defp kept(changeset), do: changeset
 
-  defp held(changeset, sentence) do
+  defp held(changeset, sentence, memory) do
     changeset
     |> AshStateMachine.transition_state(:needs_approval)
     |> Changeset.force_change_attribute(:held_reason, sentence)
+    |> Changeset.put_context(:share_asked, %{
+      origin: :held,
+      to_scope: Changeset.get_attribute(changeset, :scope),
+      to_memory_id: memory.id,
+      why: sentence
+    })
   end
 
+  # A new note that asks for the whole site, from someone who may not share notes, waits narrow.
+  defp narrowed(%{action_type: :create} = changeset, memory, actor) do
+    asked = %{scope: Changeset.get_attribute(changeset, :scope), memory_kind: memory.kind}
+
+    case Share.narrow(asked, origin(changeset), actor) do
+      nil ->
+        changeset
+
+      {scope, _ids} ->
+        changeset
+        |> Changeset.force_change_attribute(:scope, scope)
+        |> Changeset.force_change_attribute(:workflow_id, origin(changeset)[:workflow_id])
+        |> ids(scope)
+        |> owner(scope, actor)
+        |> Changeset.put_context(:share_asked, %{
+          origin: :kept,
+          to_scope: :site,
+          to_memory_id: memory.id
+        })
+    end
+  end
+
+  defp narrowed(changeset, _memory, _actor), do: changeset
+
+  defp shared(%{context: %{share_asked: asked}}, note, actor) do
+    KnowledgeShareRequest
+    |> Ash.Query.filter(note_id == ^note.id and state == :open)
+    |> Ash.exists?(tenant: note.site_id, authorize?: false)
+    |> case do
+      true -> {:ok, note}
+      false -> open_for(note, asked, actor)
+    end
+  end
+
+  defp shared(_changeset, note, _actor), do: {:ok, note}
+
+  @doc """
+  Opens the request `note` asks by itself (`asked`: its `origin`, `to_scope`, `to_memory_id`,
+  `why`), as `actor`, in the caller's transaction: `KnowledgeShareRequest :open_for`.
+  """
+  @spec open_for(map(), map(), map() | nil) :: {:ok, map()} | {:error, term()}
+  def open_for(note, asked, actor) do
+    input =
+      Map.merge(asked, %{
+        note_id: note.id,
+        from: Share.place(note),
+        asked_by_id: actor && Map.get(actor, :id),
+        asked_through: note.added_through
+      })
+
+    KnowledgeShareRequest
+    |> Ash.Changeset.for_create(:open_for, input,
+      tenant: note.site_id,
+      authorize?: false,
+      context: %{note: note}
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _request} -> {:ok, note}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp origin(%{context: %{shared: %{automation_origin: %{} = origin}}}), do: origin
+  defp origin(_changeset), do: %{}
+
   defp through(%{context: %{shared: %{hub: %{}}}}), do: :agent
-  defp through(%{context: %{shared: %{automation_origin: %{}}}}), do: :agent
+  defp through(%{context: %{shared: %{automation_origin: %{}}}}), do: :workflow
   defp through(_changeset), do: :person
 
   defp tenant(%{tenant: tenant}) when is_binary(tenant), do: tenant

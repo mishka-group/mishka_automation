@@ -6,9 +6,9 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm do
   @moduledoc """
   "Move the note to another memory" on the page of one note (#234): the memory, among those the
   person may add to, and why, saved through `MishkaAutomation.KnowledgeNote :move`
-  (`:master_move` for a master), whose rule (`MishkaAutomation.Knowledge.NoteMove`) refuses a
-  wider memory: that is sharing, and asks a person (stage 6, #235). Picking the memory it is in
-  saves nothing.
+  (`:master_move` for a master), whose rule (`MishkaAutomation.Knowledge.NoteMove`) keeps a note
+  where it is when the memory is wider and asks a person to share it there instead (#235): the
+  answer says so (`asked`). Picking the memory it is in saves nothing.
 
   The page opens it with the note's `note_id` and its `memory_id` in its `defaults`; the answer is
   the note, its `note`, and whether it moved, `moved`.
@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm do
       constraints: [min_length: 1, max_length: 300]
 
     attribute :moved, :boolean, public?: true, default: false
+    attribute :asked, :boolean, public?: true, default: false
 
     attribute :note, :struct,
       public?: true,
@@ -120,13 +121,16 @@ defmodule MishkaAutomation.Knowledge.Page.NoteMoveForm.Save do
     why = Changeset.get_attribute(changeset, :why)
 
     with {:ok, note} <- Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id),
-         {:ok, moved?, after_move} <- move(note, memory_id, why, actor) do
+         {:ok, tried?, after_move} <- move(note, memory_id, why, actor) do
+      moved? = tried? and after_move.memory_id == memory_id
+
       {:ok,
        struct(changeset.resource, %{
          id: Ash.UUID.generate(),
          note_id: id,
          memory_id: memory_id,
          moved: moved?,
+         asked: tried? and not moved?,
          note: after_move
        })}
     end

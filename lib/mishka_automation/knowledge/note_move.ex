@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
   A note moves to a memory of its site that the person may add to
   (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`), never wider than the one it
   is in: a personal memory is the narrowest, a project's wider, a shared one the widest. A move
-  to a wider memory widens who reads the note, so it waits for a person (stage 6, #235).
+  to a wider memory widens who reads the note, so the note stays and asks to go there
+  (`MishkaAutomation.KnowledgeShareRequest`, origin `:moved`, #235): a person decides.
 
     * To a personal memory: the note becomes the mover's own (`scope: :personal`).
     * To a project's memory: the note keeps its scope; a note of another project cannot go there.
@@ -33,6 +34,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaAutomation.KnowledgeMemory
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
 
   @width %{personal: 0, project: 1, shared: 2}
@@ -63,14 +65,39 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
 
     with :other <- if(memory_id == note.memory_id, do: :same, else: :other),
          {:ok, [from, to]} <- memories(changeset, actor, [note.memory_id, memory_id]),
-         true <- allowed?(from.kind, to.kind) || :wider,
          true <- fits?(note, to) || :project do
-      changeset
-      |> Changeset.force_change_attribute(:memory_id, to.id)
-      |> scoped(to, actor)
+      case allowed?(from.kind, to.kind) do
+        true ->
+          changeset
+          |> Changeset.force_change_attribute(:memory_id, to.id)
+          |> scoped(to, actor)
+
+        false ->
+          asked(changeset, to, actor)
+      end
     else
       reason -> Changeset.add_error(changeset, field: :memory_id, message: message(reason))
     end
+  end
+
+  @doc "Whether `changeset`'s move asks to be shared instead of moving (a wider memory)."
+  @spec asked?(Changeset.t()) :: boolean()
+  def asked?(changeset), do: changeset.context[:share_move] == true
+
+  # A move to a wider memory is a share: the note stays, and asks to go there (#235).
+  defp asked(changeset, to, actor) do
+    asked = %{
+      origin: :moved,
+      to_scope: if(to.kind == :shared, do: :site, else: :project),
+      to_memory_id: to.id,
+      why: Changeset.get_argument(changeset, :why)
+    }
+
+    changeset
+    |> Changeset.put_context(:share_move, true)
+    |> Changeset.after_action(fn _changeset, note ->
+      KnowledgeNoteSave.open_for(note, asked, actor)
+    end)
   end
 
   @doc """
@@ -175,6 +202,5 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
   defp message(:workflow), do: gettext("Pick a workflow of the memory's project.")
   defp message(:same), do: gettext("It is in this memory already.")
   defp message(:missing), do: gettext("Pick a memory you may add notes to.")
-  defp message(:wider), do: gettext("A move to a wider memory waits for a person to share it.")
   defp message(:project), do: gettext("A project's memory keeps only notes of its own project.")
 end

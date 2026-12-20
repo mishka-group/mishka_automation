@@ -95,7 +95,7 @@ defmodule MishkaAutomation.KnowledgeItem do
     :tags,
     :language
   ]
-  @engine [:engine_read, :track, :follow, :withdraw, :index, :give_up, :sweep]
+  @engine [:engine_read, :track, :follow, :withdraw, :restamp, :index, :give_up, :sweep]
   @people [
     :try_again,
     :master_try_again,
@@ -267,6 +267,11 @@ defmodule MishkaAutomation.KnowledgeItem do
       description "Marks stale the items of the site's linked memories whose records are new, changed or gone, and queues them; answers how many."
       transaction? false
       run MishkaAutomation.Resources.Actions.KnowledgeSweep
+    end
+
+    update :restamp do
+      description "Gives a fresh note's item the note's new memory, scope and ids, its state and pieces kept: a share request's answer, so search follows at once."
+      accept [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
     end
 
     update :withdraw do

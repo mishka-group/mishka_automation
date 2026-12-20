@@ -77,7 +77,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       :provision`, `:for_project`, `:notebook`), each made once by the install, the project's
       create or a person's first personal note; a note's versions (`KnowledgeNoteVersion
       :write`), written only by its add and edit; an item's mark (`KnowledgeItem :track`,
-      `:withdraw`), written only inside its note's actions; a piece's writes (`KnowledgePiece
+      `:withdraw`, `:restamp`), written only inside its note's actions; a share request's own
+      steps (`KnowledgeShareRequest :open_for`, `:decide`, `:look_again`, `:close`, #235),
+      written by the note's save, its card's answer, its trigger and its note's archive, and the
+      note's `:reach`, the answer's own; a piece's writes (`KnowledgePiece
       :keep`, `:move`, `:drop`), the index job's own (#231); search's own logs
       (`KnowledgeSearch :log`, `KnowledgeRead :keep`, `KnowledgeNoteDay :count`, #232); an
       embedding space's change of state (`KnowledgeSpace :swap`, `:hold`, `:retire`) and its
@@ -197,6 +200,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     KnowledgePiece,
     KnowledgeRead,
     KnowledgeSearch,
+    KnowledgeShareRequest,
     KnowledgeSpace,
     KnowledgeVector,
     LedgerExport,
@@ -306,6 +310,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Knowledge.Page.CapturePlaceForm, "KnowledgeNote :place"},
     {MishkaAutomation.Knowledge.Page.EvalCaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Knowledge.Page.EvalSettingsForm, "EvalSuite :configure"},
+    {MishkaAutomation.Knowledge.Page.ShareAskForm, "KnowledgeShareRequest :ask"},
+    {MishkaAutomation.Knowledge.Page.ShareApproveForm, "Wait :answer"},
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
@@ -418,6 +424,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :open,
              :open_alert,
              :open_hub,
+             :open_share,
              :close,
              :child_ended,
              :expire,
@@ -537,8 +544,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"},
           {KnowledgeItem, [:read], @primary},
           {KnowledgeItem, [:engine_read, :index, :give_up], @engine},
-          {KnowledgeItem, [:track, :withdraw],
-           "an item's mark, written only inside its note's add, edit, approve, mark_old and archive"},
+          {KnowledgeItem, [:track, :withdraw, :restamp],
+           "an item's mark, written only inside its note's add, edit, approve, reach, mark_old and archive"},
+          {KnowledgeShareRequest, [:read], @primary},
+          {KnowledgeShareRequest, [:engine_read, :open_for, :decide, :look_again, :close],
+           @engine},
+          {KnowledgeNote, [:reach], @engine},
           {KnowledgePiece, [:read], @primary},
           {KnowledgePiece, [:keep, :move, :drop],
            "a piece, written only by its item's index job"},
@@ -606,6 +617,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
     {KnowledgeNote, [:approve]},
+    {KnowledgeShareRequest, [:undo]},
     {KnowledgeSpace, [:start, :turn_off]},
     {WorkflowDraft, [:destroy]},
     {Alert, [:destroy]},

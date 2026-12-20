@@ -16,13 +16,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     * `automation:hub:key_ending`, what the maker of an MCP key hears 14 days before it ends
       (`MishkaAutomation.Resources.Changes.HubRemind`);
     * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
-      (`MishkaAutomation.Resources.Changes.HubMcpOpened`).
+      (`MishkaAutomation.Resources.Changes.HubMcpOpened`);
+    * `automation:knowledge:share_answered`, what the person who asked to share a note wider
+      hears when it is approved or kept narrow (`MishkaAutomation.Resources.Changes.ShareAnswered`).
 
   Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
   keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
   site may change for itself. The core's delivery reads it before it puts a notice in anyone's
   bell, and Automation's emails read the same key, so a switch turned off stops both. Writing it
-  takes Automation's settings area, and the card ones the decision area too, as the card settings
+  takes Automation's settings area, the card ones the decision area too and the sharing one the
+  knowledge share area, as the card settings
   do (`MishkaAutomation.Hooks.CardSettings`). Next to each, a person's own switch under
   Preferences (`MishkaCmsCore.Notify.user_pref_definition/2`) turns their copy off. Registered in
   `MishkaAutomation.Application`.
@@ -36,6 +39,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
   @runs ["admin:dashboard:automation:settings"]
   @cards ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"]
   @hub ["admin:dashboard:automation:hub:manage", "admin:dashboard:automation:settings"]
+  @share ["admin:dashboard:automation:knowledge:share", "admin:dashboard:automation:settings"]
 
   @notices [
     %{
@@ -105,6 +109,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       description:
         gettext_noop("Once for each MCP opened to anyone, with its site and why, linking it."),
       own: gettext_noop("MCPs a site opened to anyone")
+    },
+    %{
+      type: "automation:knowledge:share_answered",
+      permission: @share,
+      label: gettext_noop("Tell the person who asked to share a note how it was answered"),
+      description:
+        gettext_noop(
+          "When a request to share a note wider is approved or kept narrow, with the reason."
+        ),
+      own: gettext_noop("Answers to my requests to share notes")
     }
   ]
 

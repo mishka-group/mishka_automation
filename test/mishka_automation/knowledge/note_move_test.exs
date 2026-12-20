@@ -93,14 +93,22 @@ defmodule MishkaAutomation.Knowledge.NoteMoveTest do
     assert {:error, %Ash.Error.Invalid{}} = life(note, :bring_back, %{}, ctx.admin)
   end
 
-  test "a note moves to a narrower memory and never by itself to a wider one", ctx do
+  test "a note moves to a narrower memory; a wider one asks a person and the note stays", ctx do
     project_memory = project_memory(ctx)
     note = note!(project_memory, title: "Tone", text: "Short sentences.", actor: ctx.admin)
 
-    assert {:error, error} =
+    assert {:ok, stayed} =
              life(note, :move, %{memory_id: ctx.site_memory.id, why: "For all"}, ctx.admin)
 
-    assert Exception.message(error) =~ "wider"
+    assert stayed.memory_id == project_memory.id and stayed.history == []
+
+    assert [%{state: :open, origin: :moved, to_scope: :site, why: "For all"} = request] =
+             Ash.read!(MishkaAutomation.KnowledgeShareRequest,
+               tenant: ctx.site.id,
+               authorize?: false
+             )
+
+    assert request.to_memory_id == ctx.site_memory.id
 
     {:ok, notebook} = Knowledge.notebook(ctx.admin, ctx.site.id)
 

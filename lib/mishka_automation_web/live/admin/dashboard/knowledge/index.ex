@@ -51,6 +51,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       them, and once it asks, a press of This workflow, The project, Only me or The whole site
       places the note (`Capture.place/4`); when the press alone does not say which memory or
       workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`).
+    * Asking to be shared wider lists the open share requests (#235): Approve opens its window,
+      Keep narrow asks first, and each answer's message has Undo; whoever asked may Take it back
+      (`MishkaAutomationWeb.Knowledge.ShareActions`). Every answer goes through the request's
+      card, as Decisions answers it.
+    * `?run=<id>` keeps the notes to those that run read (a run's "What it read"), with a chip
+      that clears it.
 
   A site admin sees their site; a master the site picked in the head (Knowledge is one site's: on
   All sites the page asks for a site). Another site's notes are never read.
@@ -88,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Knowledge.{Sections, Words}
+  alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -97,14 +103,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias Phoenix.LiveView.AsyncResult
 
   @page MishkaAutomation.Events.knowledge_page()
-  @params ~w(mem scope kind by q per)
+  @params ~w(mem scope kind by run q per)
   @memory_window "knowledge-memory-window"
   @note_window "knowledge-note-window"
   @drawer "knowledge-system-drawer"
   @place_window "knowledge-capture-place-window"
   @notes [
     prefix: "kn",
-    filters: [:mem, :scope, :kind, :by],
+    filters: [:mem, :scope, :kind, :by, :run],
     page_size: "per",
     defaults: %{"per" => "8"}
   ]
@@ -133,6 +139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
       |> assign(place_defaults: nil)
+      |> ShareActions.attach()
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
@@ -301,12 +308,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       {:noreply, patch(socket, %{"kind" => if(kind == "all", do: nil, else: kind), "per" => nil})}
 
   def handle_event("knowledge_clear", _params, socket),
-    do: {:noreply, patch(socket, %{"mem" => nil, "scope" => nil, "by" => nil, "per" => nil})}
+    do:
+      {:noreply,
+       patch(socket, %{"mem" => nil, "scope" => nil, "by" => nil, "run" => nil, "per" => nil})}
 
   def handle_event("knowledge_clear_all", _params, socket),
     do:
       {:noreply,
-       patch(socket, %{"mem" => nil, "scope" => nil, "by" => nil, "kind" => nil, "per" => nil})}
+       patch(socket, %{
+         "mem" => nil,
+         "scope" => nil,
+         "by" => nil,
+         "run" => nil,
+         "kind" => nil,
+         "per" => nil
+       })}
 
   def handle_event("knowledge_more", _params, socket) do
     per = min(Sections.per(socket.assigns.filters) + 4, NoteForm.max_page())
@@ -362,6 +378,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
       _gone ->
         {:noreply, socket}
+    end
+  end
+
+  def handle_event("knowledge_share_" <> _step = event, params, socket) do
+    case ShareActions.handle_event(event, params, socket) do
+      {:ok, new_socket} -> {:noreply, new_socket}
+      :skip -> {:noreply, socket}
     end
   end
 
@@ -460,7 +483,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       socket
       |> Windows.close(@note_window)
       |> Toast.push(elem(done, 0), elem(done, 1))
-      |> patch(%{"mem" => nil, "scope" => nil, "by" => nil, "kind" => nil, "per" => nil})
+      |> patch(%{
+        "mem" => nil,
+        "scope" => nil,
+        "by" => nil,
+        "run" => nil,
+        "kind" => nil,
+        "per" => nil
+      })
 
     {:noreply, new_socket}
   end
@@ -501,7 +531,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       ),
       do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  def handle_info(:knowledge_note_changed, socket), do: {:noreply, read_soon(socket)}
+
+  def handle_info(message, socket) do
+    case ShareActions.handle_info(message, socket) do
+      {:ok, new_socket} -> {:noreply, new_socket}
+      :skip -> {:noreply, socket}
+    end
+  end
 
   defp captured(socket, %{state: state} = capture, _shown) when state in [:running, :asking] do
     socket
@@ -742,6 +779,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           memories={@drawer_memories}
         />
       </Windows.drawer>
+
+      <ShareActions.windows
+        window={@share_window}
+        opened={@share_opened}
+        round={@form_round}
+        user={@reader}
+      />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
