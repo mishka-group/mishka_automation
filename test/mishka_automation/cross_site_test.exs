@@ -59,6 +59,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     KnowledgeMemory,
     KnowledgeNote,
     KnowledgeNoteVersion,
+    KnowledgeSource,
+    KnowledgeSourceEntry,
     LevelChange,
     LogExport,
     ProjectMember,
@@ -489,6 +491,26 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     eval_run = MishkaAutomation.Test.KnowledgeEval.run!(eval_suite)
 
+    # A source that captures by itself (#238): a feed into the Site memory, added by the admin and
+    # never run here, with what its run would remember of one entry it found over the day's cap
+    # (its run's own write), and a folder of the media library a folder source may name.
+    folder = MishkaCmsCore.Test.Factory.create_media_category!(site_id: site.id, name: "Policies")
+    source = MishkaAutomation.Test.Knowledge.source!(site_memory, admin)
+
+    Ash.create!(
+      KnowledgeSourceEntry,
+      %{
+        source_id: source.id,
+        key: "https://docs.example.com/news/1",
+        title: "News",
+        state: :waiting,
+        seen_at: DateTime.utc_now()
+      },
+      action: :keep,
+      tenant: site.id,
+      authorize?: false
+    )
+
     %{
       site: site,
       admin: admin,
@@ -511,7 +533,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       note: note,
       eval_suite: eval_suite,
       eval_case: eval_case,
-      eval_run: eval_run
+      eval_run: eval_run,
+      folder: folder,
+      source: source
     }
     |> with_rows()
   end
@@ -1378,7 +1402,50 @@ defmodule MishkaAutomation.CrossSiteTest do
            %{memory_id: there.site_memory.id},
            actor
          )
-       end}
+       end},
+      {KnowledgeSource, [:add, :master_add],
+       "adds a source whose notes go to a memory of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeSource,
+           :add,
+           %{
+             kind: "feed",
+             address: "https://docs.example.com/feed.xml",
+             memory_id: there.site_memory.id
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeSource, [:add, :master_add], "adds a source reading a folder of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeSource,
+           :add,
+           %{kind: "folder", folder_id: there.folder.id, memory_id: home.site_memory.id},
+           actor,
+           home.site.id
+         )
+       end},
+      # A master edits a source as a site admin does, on the site it is of (the page's one form).
+      {KnowledgeSource, [:edit], "points a source at a memory of another site",
+       fn actor, home, there ->
+         home
+         |> fresh(KnowledgeSource, home.source.id)
+         |> Ash.Changeset.for_update(:edit, %{memory_id: there.site_memory.id},
+           actor: actor,
+           tenant: home.site.id
+         )
+         |> Ash.update()
+       end},
+      # A person's notebook is made on their own site; a master has one on each site they work in.
+      {KnowledgeMemory, [:notebook], "makes a notebook of their own on another site",
+       fn actor, _home, there ->
+         KnowledgeMemory
+         |> Ash.Changeset.for_create(:notebook, %{}, actor: actor, tenant: there.site.id)
+         |> Ash.create()
+       end, only: :site}
     ]
   end
 
@@ -1463,7 +1530,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     {EvalSuite, :asked},
     {EvalCase, :ship},
     {EvalRun, :begin},
-    {EvalResult, :keep}
+    {EvalResult, :keep},
+    # A source's run keeps what it found of each page and captures it as the person who added
+    # the source (`MishkaAutomation.Knowledge.Sources`).
+    {KnowledgeSourceEntry, :keep},
+    {KnowledgeCapture, :from_source}
   ]
 
   defp fresh(world, resource, id),
