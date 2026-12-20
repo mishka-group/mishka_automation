@@ -377,9 +377,10 @@ runs against the dev database. To end a card without waiting, set its `until` in
 is local) and the `:expire` trigger ends it within a minute, or run the Wait `:expire` action as
 `test/mishka_automation/decisions/card_test.exs` does.
 
-**A new or changed route**: the router reads the extension's routes when it compiles, with no
-tracked dependency, so a new address answers 404 until `MIX_ENV=test mix compile --force` (tests)
-and `mix compile --force` in the host. Touching the router file does not help.
+**A new or changed route**: a router reads the extension's routes when it compiles, through a
+module name the core builds from the config, which Mix does not track. The test router names
+`routes.ex` as its `@external_resource`, so the suite follows a new route on a plain `mix test`.
+The host's router has no such line: run `mix compile --force` in the host after a route changes.
 
 **Fast, always**: run `mix test --slowest 10` on what changed; a slow test is found, its cause named
 and refactored before the commit.

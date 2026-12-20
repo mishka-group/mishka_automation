@@ -19,6 +19,10 @@ defmodule MishkaAutomation.TestRouter do
   import MishkaCmsCore.ExtensionRouter
   import MishkaCmsCore.Runtime.Plugs.SiteLookupPlug, only: [confirm_tenant: 2]
 
+  # `extension_routes/1` reads the routes through a module name it builds from the config, which
+  # Mix does not track: naming its file here makes a route added there recompile this router.
+  @external_resource Path.expand("../../lib/mishka_automation_web/routes.ex", __DIR__)
+
   pipeline :browser do
     plug(:accepts, ["html"])
     plug(:fetch_session)
