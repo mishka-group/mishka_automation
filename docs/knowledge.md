@@ -442,6 +442,8 @@ number, and a number that is not among the hits is removed before it is shown.
 The rule: a reader never gets a piece of a record they may not read, and the filter runs before
 anything is ranked.
 
+Each fence, its answer and the test that holds it: `docs/knowledge-security-review.md` (#246).
+
 - **Site.** Every row carries `site_id` (attribute multitenancy) and the piece and vector tables
   are partitioned by it, so a query touches one partition.
 - **Memory and scope.** A shared memory is read by the site's workflows, bots and people; a

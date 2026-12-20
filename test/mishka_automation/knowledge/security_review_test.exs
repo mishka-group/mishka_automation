@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
     * a linked record whose source gives it no reach tag is read by nobody before ranking, not by
       everyone;
     * an eval run keeps no title of its reader's personal notes, which every reader of the suite
-      sees.
+      sees;
+    * a secret in a note's text reaches no log line and no Knowledge event: a capture, a note, its
+      index job and a search of it.
   """
 
   use MishkaAutomation.Test.Case, async: true
@@ -22,7 +24,8 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
   import MishkaAutomation.Test.KnowledgeEval
 
   alias MishkaAutomation.{Knowledge, KnowledgeNote}
-  alias MishkaAutomation.Knowledge.{Reader, Source}
+  alias MishkaAutomation.Knowledge.{Capture, Index, Reader, Search, Source}
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
   alias MishkaAutomation.Test.Factory
 
   @writer "admin:dashboard:automation:knowledge:write"
@@ -139,6 +142,52 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
       assert "Refund policy" in result.top
       refute "My salary talk" in result.top
       assert length(result.top) == 2
+    end
+  end
+
+  describe "a secret in a note's text" do
+    test "reaches no log line and no Knowledge event", ctx do
+      secret = "sk_live_" <> String.duplicate("Q7x", 12)
+      text = "The shop's key is #{secret}, keep it safe."
+
+      ref =
+        watch_telemetry([
+          Capture.span_event() ++ [:start],
+          Capture.span_event() ++ [:stop],
+          Index.span_event() ++ [:start],
+          Index.span_event() ++ [:stop],
+          Index.failed_event(),
+          KnowledgeNoteItem.stale_event(),
+          KnowledgeNoteItem.gone_event(),
+          Search.span_event() ++ [:start],
+          Search.span_event() ++ [:stop],
+          Source.refused_event()
+        ])
+
+      log =
+        ExUnit.CaptureLog.capture_log([level: :debug], fn ->
+          capture!("text", %{text: text}, ctx.admin)
+          note!(ctx.memory, title: "Shop keys", text: text, actor: ctx.admin)
+          index!(ctx.site)
+          search(ctx.admin, secret, site_id: ctx.site.id)
+        end)
+
+      refute log =~ secret
+      told = told(ref, [])
+      assert told != []
+
+      refute Enum.any?(
+               told,
+               &(inspect(&1, limit: :infinity, printable_limit: :infinity) =~ secret)
+             )
+    end
+  end
+
+  defp told(ref, seen) do
+    receive do
+      {_event, ^ref, measurements, metadata} -> told(ref, [{measurements, metadata} | seen])
+    after
+      0 -> seen
     end
   end
 end

@@ -1214,6 +1214,7 @@ _Avoid_: rate limit, quota
 **Lock reach**:
 The reach tags of a CMS lock (`reach: {:locks, field}`, `Source.lock_reach/1`): one
 `permission:<name>` for every name a reader may hold that opens the lock, wildcards included.
+A record its source gives no tag at all carries `nobody`, a tag no reader holds.
 _Avoid_: permission tags, ACL
 
 **Item**:

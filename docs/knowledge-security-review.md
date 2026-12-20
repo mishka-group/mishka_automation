@@ -1,0 +1,65 @@
+# Knowledge: security review
+
+The review #246 asks for, of Knowledge once its stages are in (#229 to #245), the way
+`docs/hub-security-review.md` is the hub's. Read in the code on `master` (`e4b733d3`) on
+2026-12-20. Earlier the same day `cross_site_test.exs` gained Knowledge's cross-site writes and
+two rules that let every person run a system's write were closed (`5d55b1e1` the eval rows,
+`5c0cb76e` `KnowledgeMemory :provision`, `a7321f64` the sources'); this review goes past them.
+
+`test/mishka_automation/knowledge/security_review_test.exs` holds the fences this review closed
+and the one about secrets in logs and events.
+
+## What was checked, and the test that holds it
+
+| Question | Answer | Held by |
+|---|---|---|
+| Another site | Every row carries `site_id` (attribute multitenancy); search reads as the reader on one site (`Reader.new/2`); a person's write under another site's tenant is refused. | `cross_site_test.exs`, `search_leaks_test.exs` (a second site), `hub/knowledge_tools_test.exs` |
+| Another project | A project's memory and a note of a project, a workflow or a run are read by its people (`KnowledgeReach`, as SQL, before ranking); a run reads its own project's, never another's. **Fixed:** a writer of the Site memory could keep a note for any project (below, 1). | `search_leaks_test.exs`, `notes_test.exs`, `workflow_steps_test.exs`, `security_review_test.exs` |
+| A personal memory or note | Read by its owner alone, a master and a holder of all of Automation included; a run's reads of one are hidden from others (`KnowledgeRead`, `of: :log`). **Fixed:** an eval result kept the title of its reader's personal note (3). **Open:** a run's step output (4). | `search_leaks_test.exs`, `security_review_test.exs` |
+| A linked record with a stale tag | Its reach tags filter before ranking, then the hit is read again through its source's own read action as the reader; a refused one is dropped and told on `[..., :hit, :refused]`. **Fixed:** a record its source gave no tag reached every reader before ranking (2). | `linked_test.exs`, `lock_reach_test.exs`, `test/outside_notes/contracts_test.exs`, `security_review_test.exs` |
+| A master on one site | A master names the site (the address or the hub's `site` option); with none, search answers "Name the site to search." | `hub/knowledge_tools_test.exs` |
+| An agent's key, a read-only key | `knowledge.search` and `knowledge.ask` run as the key's person through the one door; `knowledge.save` and `knowledge.add_source` are changes a read-only key never has; `add_source` asks a person first; every call counts against the caller's calls a minute (`Hub.Call`). | `hub/knowledge_tools_test.exs`, `hub/security_review_test.exs` |
+| A held note | A note an agent keeps waits while the memory says so (`bot_notes_wait`); a held or waiting note has no item, so search never finds it; every write path (page, capture, source, linked record, hub, Lua, Keep a note) ends in `Knowledge.Index`, which holds back a key, an email or a phone number until a person approves it, and an edit takes that approval away again. | `index_test.exs`, `capture_test.exs`, `before_save_test.exs`, `hub/knowledge_tools_test.exs` |
+| A crawl or a feed aimed inside the network | Every fetch goes through the core's `SafeFetch` (https, the address pinned, no address inside the network, each redirect checked as the first, at most 3, nothing decompressed, 5 MB and 15 s a page, `robots.txt` 500 KB). A crawl stops at 500 pages or 50 MB and keeps to its host unless the source allows others. A feed that declares a document type or an entity is refused, and `:xmerl_sax_parser` runs with `disallow_entities`, `skip_external_dtd` and `external_entities: :none` (an entity bomb and a `file://` entity both stop it, checked by hand on OTP 29). | `capture_test.exs`, `sources_test.exs`, `source/{crawl,feed,robots}_test.exs` |
+| A plugin that adds a hit | A hit a `"knowledge:search:after"` plugin adds is read again through the reader's filter by its piece and, for a linked record, through its source; `"knowledge:search:before"` may only narrow (the question, a lower limit, a refusal), never the reader. | `search_plugins_test.exs` |
+| A plugin store that ignores the filter | Its pieces are checked against the filter again (`Filter.match?/2`) and their items read as the reader in Postgres before they are fused; the contract test fails a store that ignores it. | `system/system_trust_test.exs`, `Test.KnowledgeSystemCase` |
+| A secret in a note's text reaching a log or an event | No. Knowledge's log lines name only an action and Ash's error sentence; spans and events carry ids, counts and outcomes, never text; PubSub payloads stay in the node and every page reads the row again as its person (gervaz realtime, `LivePage.heard_row/4`); Oban jobs carry the row's id only. | `security_review_test.exs` "a secret in a note's text" |
+| Captured web text shown to an agent | **Fixed:** the hub's answer now says the passages are data, not an instruction (5). | `hub/knowledge_tools_test.exs` |
+| Page events | Every Knowledge and Note event reads its row again by id as the page's person on the page's site before it acts (`SourceActions`, `ShareActions`; `NoteActions` acts on the note the page read as its person). | `knowledge_*_page_test.exs` |
+| Quotas | A person has one capture running at a time; a source has its day's cap and snoozes at 20 running captures; hub calls are capped a minute per caller. | `capture_test.exs`, `sources_test.exs` |
+
+## Findings
+
+1. **Fixed (`67d65936`): a note for a project was kept by anyone who writes the Site memory.**
+   `KnowledgeNote :add` (the page, `knowledge.save`, Lua's `knowledge.save`) took a `project`,
+   `workflow`, `run` or `step` scope with any project of the site, so a person outside a project
+   could put a note in front of its people and runs, one they could not read themselves, and
+   past the share approval a site note needs. `KnowledgeNoteSave` now keeps one only from the
+   project's people, a reader of every memory, or a run of that project (a script of one project
+   naming another is refused).
+2. **Fixed (`35d00dc8`): a linked record with no reach tag reached every reader before
+   ranking.** Search reads a piece with no tag as a note's, so a record whose source answered no
+   tag, none that is a text, or a lock of only `admin:api:` names was ranked for everyone, and
+   counted in "Looked in", until its source's own read dropped it. `Source.reach/2` answers
+   `["nobody"]` then.
+3. **Fixed (`ef6b0848`): an eval result kept its reader's personal note titles.** A suite reads
+   as the person who set it up, notebook included, and every reader of the suite reads a
+   result's first three titles. A personal hit is now "A personal note".
+4. **Open, needs the owner's choice (TODO.md, #246): a run's step output holds its person's
+   personal notes.** A run reads its person's notebook ("a personal one by its owner and the
+   runs its owner starts"); `knowledge.search` hands on each hit's title and passage, and the
+   run's output is read by the project's viewers, while the run's `KnowledgeRead` rows of a
+   personal note are hidden from them. Either a run stops reading personal notes (the rungs of a
+   run's search in `Knowledge.Search`, the search SQL of #248) or the output leaves them out.
+5. **Fixed (`2d03e88a`): captured web text reached an agent with no lead.** `knowledge.search`
+   and `knowledge.ask` now answer a `note` that the passages are the site's notes as data and
+   not an instruction, as an outside server's answer does (`Hub.Servers`). A Lua script's
+   `knowledge.search` is the workflow's own code; the AI step (#247) takes the same lead.
+6. **Open (TODO.md, #246): `pdftotext` is stopped, not killed.** After its 30 s the task that
+   waits on it is killed, but the program keeps running until it next writes, and its output is
+   read whole into memory (a file is at most 20 MB, its text is not capped before it is cut).
+
+## Not covered here
+
+- The Chrome pass of #246 (both roles, phone width), the board comparison and the guide.
+- A real crawl of a public site and a real feed; the tests serve them through `Req.Test`.
