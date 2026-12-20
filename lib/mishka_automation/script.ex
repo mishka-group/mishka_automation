@@ -39,10 +39,16 @@ defmodule MishkaAutomation.Script do
 
     * **time**: the process is killed once it ran longer than its time limit, and the VM counts
       the instructions it runs (`max_instructions`, 20,000 a millisecond of the limit), so a busy
-      loop stops on its own;
+      loop stops on its own. The limit is for the script's own work: a script API function that
+      waits on something outside it, such as Knowledge's search on its provider, waits with the
+      clock stopped (`uncounted/2`), and the step's log says how long. Those waits together have
+      a bound of their own, 60 s unless the app env names another
+      (`config :mishka_automation, MishkaAutomation.Script, wait_ms: 60_000`), past which the
+      script is stopped; each wait is also bounded by its own timeouts (the provider's, the
+      database's);
     * **memory**: the process has a `max_heap_size` of its memory limit, and no one string may
       grow past a quarter of it (`max_string_bytes`). A script API function's own heavy work, such
-      as Knowledge's search, runs with the limit set aside (`uncounted/1`), so the limit counts what
+      as Knowledge's search, runs with the limit set aside (`uncounted/2`), so the limit counts what
       the script holds;
     * **depth**: no more than 200 nested calls.
 
@@ -67,7 +73,8 @@ defmodule MishkaAutomation.Script do
 
     * `[:mishka_cms, :automation_script, :start | :stop]`, a span around each script, with
       `:site_id`, `:run_id`, `:step_id`, `:time_ms` and `:memory_mb`; `:stop` adds `:outcome`
-      (`:ok` or `:failed`) and `:limit` (`:time`, `:instructions`, `:memory` or nil).
+      (`:ok` or `:failed`), `:limit` (`:time`, `:instructions`, `:wait`, `:memory` or nil) and
+      `:waited_ms`, how long its host calls waited outside its clock.
     * `[:mishka_cms, :automation_script, :failed]` when a script failed, with the measurement
       `:duration` and the span's metadata plus `:reason` (`:off`, `:time`, `:memory`, `:compile`,
       `:script` or `:crashed`) and `:limit`.
@@ -96,6 +103,8 @@ defmodule MishkaAutomation.Script do
   @warm {__MODULE__, :warm}
   @tasks MishkaAutomation.Script.Tasks
   @private __MODULE__
+  @clock {__MODULE__, :clock}
+  @wait_ms 60_000
   @instructions_per_ms 20_000
   @call_depth 200
   @lines 100
@@ -124,7 +133,7 @@ defmodule MishkaAutomation.Script do
   @typedoc "A failed script: why, the limit it hit, and the sentence the step fails with."
   @type failure :: %{
           reason: reason(),
-          limit: :time | :instructions | :memory | nil,
+          limit: :time | :instructions | :wait | :memory | nil,
           message: String.t()
         }
 
@@ -190,6 +199,8 @@ defmodule MishkaAutomation.Script do
     * `:instructions`: the VM's instruction budget, `:infinity` to leave only the clock (a test
       of the time limit); 20,000 a millisecond of the limit when not given;
     * `:dry`: `true` rolls back whatever the script wrote (a Test run, `test_run/2`);
+    * `:wait_ms`: how long its host calls may wait outside its clock in all (`uncounted/2`), the
+      app env's `wait_ms` (60 s) when not given;
     * `:manifest` and `:apis`: the actions and the `Lua.API` modules the script may call, when a
       caller hands it another surface than a script step's (`manifest/0`, `api_modules/1`), as
       the MCP hub's code mode does (`MishkaAutomation.Hub.Lua`);
@@ -210,29 +221,128 @@ defmodule MishkaAutomation.Script do
 
     :telemetry.span(@span, meta, fn ->
       started = System.monotonic_time()
-      answer = site_id |> enabled?() |> answer(code, opts, limits)
+      {answer, waits} = site_id |> enabled?() |> answer(code, opts, limits)
       told(answer, meta, System.monotonic_time() - started)
-      {answer, Map.merge(meta, %{outcome: outcome(answer), limit: limit(answer)})}
+
+      {answer,
+       Map.merge(meta, %{
+         outcome: outcome(answer),
+         limit: limit(answer),
+         waited_ms: waits |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.sum()
+       })}
     end)
   end
 
   defp answer(false, _code, _opts, _limits),
     do:
-      {:error,
-       %{
-         reason: :off,
-         limit: nil,
-         message: gettext("Lua scripts are turned off on this site.")
-       }}
+      {{:error,
+        %{
+          reason: :off,
+          limit: nil,
+          message: gettext("Lua scripts are turned off on this site.")
+        }}, %{}}
 
   defp answer(true, code, opts, limits) do
     :ok = warm()
     apis = Keyword.get_lazy(opts, :apis, fn -> api_modules(opts[:site_id]) end)
-    task = Task.Supervisor.async_nolink(@tasks, fn -> evaluate(code, opts, limits, apis) end)
+    clock = {self(), make_ref()}
+    limits = Map.put(limits, :wait, opts[:wait_ms] || wait_ms())
 
-    answered = Task.yield(task, limits.ms) || Task.shutdown(task, :brutal_kill)
-    answered |> ended(limits) |> compiled(code)
+    task =
+      Task.Supervisor.async_nolink(@tasks, fn ->
+        Process.put(@clock, clock)
+        evaluate(code, opts, limits, apis)
+      end)
+
+    {answered, waits} = awaited(task, clock, limits.ms, limits.wait, %{})
+    flushed(clock)
+    {answered |> ended(limits) |> compiled(code) |> waited(waits), waits}
   end
+
+  defp wait_ms,
+    do:
+      :mishka_automation |> Application.get_env(__MODULE__, []) |> Keyword.get(:wait_ms, @wait_ms)
+
+  # The script's clock (`left`, its time limit) runs only while it does its own work. A host call
+  # that waits outside it (`uncounted/2`) tells this process when it starts and ends; meanwhile
+  # the clock is stopped and the wait counts against `wait`, every host call's share together.
+  # The script's answer and its end are the task's own messages (`Task`'s reply and monitor).
+  defp awaited(%Task{ref: ref} = task, {_waiter, tag} = clock, left, wait, waits) do
+    started = now()
+
+    receive do
+      {@private, ^tag, :paused, call} ->
+        waiting(task, clock, left - (now() - started), wait, waits, call)
+
+      {^ref, reply} ->
+        Process.demonitor(ref, [:flush])
+        {{:ok, reply}, waits}
+
+      {:DOWN, ^ref, :process, _pid, reason} ->
+        {{:exit, reason}, waits}
+    after
+      max(left, 0) -> {Task.shutdown(task, :brutal_kill), waits}
+    end
+  end
+
+  defp waiting(%Task{ref: ref} = task, {_waiter, tag} = clock, left, wait, waits, call) do
+    started = now()
+
+    receive do
+      {@private, ^tag, :resumed, ^call} ->
+        took = now() - started
+        waits = Map.update(waits, call, {took, 1}, fn {ms, count} -> {ms + took, count + 1} end)
+        awaited(task, clock, left, wait - took, waits)
+
+      {:DOWN, ^ref, :process, _pid, reason} ->
+        {{:exit, reason}, waits}
+    after
+      max(wait, 0) -> {Task.shutdown(task, :brutal_kill) || {:waited, call}, waits}
+    end
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
+
+  # What a script killed mid-wait told this process before it ended.
+  defp flushed({_waiter, tag} = clock) do
+    receive do
+      {@private, ^tag, _event, _call} -> flushed(clock)
+    after
+      0 -> :ok
+    end
+  end
+
+  # The step's log says how long each host call waited outside the script's clock, after the
+  # lines the script logged.
+  defp waited({:ok, done}, waits) when map_size(waits) > 0 do
+    lines =
+      waits
+      |> Enum.sort()
+      |> Enum.map(fn {call, {ms, count}} -> waited_line(call, ms, count) end)
+
+    {:ok, %{done | log: done.log ++ lines}}
+  end
+
+  defp waited(answer, _waits), do: answer
+
+  defp waited_line(call, ms, 1),
+    do:
+      plain("default", gettext_noop("{$call} waited {$ms} ms, outside the script's time limit."),
+        call: call,
+        ms: ms
+      )
+
+  defp waited_line(call, ms, count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$call} waited {$ms} ms in {$count} calls, outside the script's time limit."
+        ),
+        call: call,
+        ms: ms,
+        count: count
+      )
 
   @doc """
   Readies the VM once per node, outside any script's time: builds the manifest and runs two tiny
@@ -458,6 +568,21 @@ defmodule MishkaAutomation.Script do
 
   defp ended({:ok, {:error, reason}}, _limits), do: {:error, crashed(reason)}
   defp ended(nil, limits), do: {:error, time(:time, limits)}
+
+  defp ended({:waited, call}, limits),
+    do:
+      {:error,
+       %{
+         reason: :time,
+         limit: :wait,
+         message:
+           plain(
+             "default",
+             gettext_noop("The script waited on {$call} past {$time} and was stopped."),
+             call: call,
+             time: duration(limits.wait)
+           )
+       }}
 
   defp ended({:exit, :killed}, limits),
     do:
@@ -818,33 +943,63 @@ defmodule MishkaAutomation.Script do
   end
 
   @doc """
-  Runs `work` (a function of no argument) inside a script's process with its memory limit set
-  aside, and answers what it answered, for an `"automation:script_api"` function whose own work
-  is heavy (#251): a Knowledge search embeds the question and reads vectors of thousands of
-  numbers. Once the work answers, the process is collected and its limit is put back before the
-  answer goes into the VM, so the limit counts what the script holds, never the work done for it.
-  No Lua runs while the limit is aside, and the time limit still holds.
+  Runs `work` (a function of no argument) inside a script's process outside the script's limits,
+  and answers what it answered, for an `"automation:script_api"` function `call` (its name, as
+  the step's log shows it) whose own work is heavy or waits on something outside the script: a
+  Knowledge search embeds the question at its provider and reads vectors of thousands of numbers.
+
+    * **memory** (#251): the limit is set aside; once the work answers, the process is collected
+      and its limit is put back before the answer goes into the VM, so the limit counts what the
+      script holds, never the work done for it;
+    * **time** (#252): the script's clock stops while the work runs, so a search that waits a
+      second on its provider does not stop a script with a 1 s limit. The wait counts against
+      the bound of every host call's waits together (`run/2`'s `:wait_ms`), is bounded by the
+      work's own timeouts, and the step's log says how long `call` waited.
+
+  No Lua runs meanwhile, so a busy loop is never set free: the clock runs again the moment the
+  work answers. A call inside another's work tells the clock nothing more.
 
   The work runs in the script's own process, so a Test run's search reads and writes inside the
-  Test run's transaction and keeps nothing, as the rest of it. Outside a script (no limit set)
-  it only runs `work`.
+  Test run's transaction and keeps nothing, as the rest of it. Outside a script (no limit, no
+  clock) it only runs `work`.
 
       deflua search(question), lua do
-        fn -> my_search(question) end |> Script.uncounted() |> answered(lua)
+        fn -> my_search(question) end |> Script.uncounted("my_extension.search") |> answered(lua)
       end
   """
-  @spec uncounted((-> answer)) :: answer when answer: term()
-  def uncounted(work) when is_function(work, 0) do
+  @spec uncounted((-> answer), String.t()) :: answer when answer: term()
+  def uncounted(work, call \\ "a host call") when is_function(work, 0) and is_binary(call) do
     limit = Process.flag(:max_heap_size, 0)
+    clock = paused(call)
 
-    # The limit goes back even when the work raises, before the VM's protected call turns the
-    # error into the script's: a script never runs on without it.
+    # The limit and the clock go back even when the work raises, before the VM's protected call
+    # turns the error into the script's: a script never runs on without them.
     try do
       work.()
     after
+      resumed(clock, call)
       :erlang.garbage_collect()
       Process.flag(:max_heap_size, limit)
     end
+  end
+
+  # The clock is taken off the process while the work runs, so a call inside it tells nothing.
+  defp paused(call) do
+    case Process.delete(@clock) do
+      {waiter, tag} = clock ->
+        send(waiter, {@private, tag, :paused, call})
+        clock
+
+      nil ->
+        nil
+    end
+  end
+
+  defp resumed(nil, _call), do: :ok
+
+  defp resumed({waiter, tag} = clock, call) do
+    send(waiter, {@private, tag, :resumed, call})
+    Process.put(@clock, clock)
   end
 
   @doc """

@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Test.KnowledgeStubEmbedder do
   by the concepts, at most 16 texts a call, and a price of one dollar a million tokens; a text
   costs a token a word.
 
+  Its setting `delay_ms` (none unless named) makes every call take that long first, as a slow
+  provider does, for a test of what waits on the provider (#252).
+
   A test scripts its next answers with `script/1` (`{:snooze, 5}`, `{:error, "Down."}`), each
   used once by the next call made in the test's process or in a job it runs inline, so a
   provider's "slow down" or failure is a line of the test.
@@ -30,11 +33,12 @@ defmodule MishkaAutomation.Test.KnowledgeStubEmbedder do
   """
 
   defmodule Settings do
-    @moduledoc "The stub's settings: the lists of words that mean one thing."
+    @moduledoc "The stub's settings: the lists of words that mean one thing, and how long a call takes."
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
       field :concepts, list(), derives: "validate(list, max_len=4096)"
+      field :delay_ms, integer(), derives: "validate(integer, min_len=0, max_len=30000)"
     end
   end
 
@@ -56,6 +60,8 @@ defmodule MishkaAutomation.Test.KnowledgeStubEmbedder do
 
   @impl true
   def embed(texts, _ask, %{settings: settings}) do
+    delayed(settings)
+
     case next() do
       nil ->
         lists = concepts(settings)
@@ -104,6 +110,10 @@ defmodule MishkaAutomation.Test.KnowledgeStubEmbedder do
     end) ++
       [0.05]
   end
+
+  # A slow provider: the wait itself is what the test measures, so it is a real one.
+  defp delayed(%{"delay_ms" => ms}) when is_integer(ms) and ms > 0, do: Process.sleep(ms)
+  defp delayed(_settings), do: :ok
 
   defp concepts(settings) do
     case Map.get(settings || %{}, "concepts") do

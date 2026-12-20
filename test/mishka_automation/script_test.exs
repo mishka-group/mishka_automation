@@ -45,6 +45,23 @@ defmodule MishkaAutomation.ScriptTest.AddsMaker do
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.ScriptTest.Maker]}}
 end
 
+defmodule MishkaAutomation.ScriptTest.Waiter do
+  @moduledoc false
+  use Lua.API, scope: "waiter"
+
+  alias MishkaAutomation.Script
+
+  # A host call that waits on something outside the script, as Knowledge's search waits on its
+  # provider: the wait itself is what the tests measure, so it is a real one.
+  deflua wait(ms) do
+    fn ->
+      Process.sleep(trunc(ms))
+      "waited"
+    end
+    |> Script.uncounted("waiter.wait")
+  end
+end
+
 defmodule MishkaAutomation.ScriptTest do
   @moduledoc """
   The Lua sandbox (#94): the sandbox refuses the OS, the time and the memory limits stop a script
@@ -196,6 +213,79 @@ defmodule MishkaAutomation.ScriptTest do
 
     assert duration > 0
     assert_received {@stop, ^ref, _measures, %{site_id: ^site_id, outcome: :failed, limit: :time}}
+  end
+
+  describe "a host call's wait (#252)" do
+    setup ctx do
+      %{apis: Script.api_modules(ctx.site.id) ++ [MishkaAutomation.ScriptTest.Waiter]}
+    end
+
+    test "does not count against the script's time limit, and the log says how long it took",
+         ctx do
+      ref = watch_telemetry([@stop])
+      site_id = ctx.site.id
+
+      assert {:ok, %{result: "waited", log: ["mine", waited]}} =
+               Script.run(~S|log("mine") return waiter.wait(400)|,
+                 site_id: site_id,
+                 apis: ctx.apis,
+                 time_ms: 200
+               )
+
+      assert waited =~ "waiter.wait waited"
+      assert waited =~ "outside the script's time limit"
+
+      assert_received {@stop, ^ref, _measures,
+                       %{site_id: ^site_id, outcome: :ok, waited_ms: waited_ms}}
+
+      assert waited_ms >= 350
+    end
+
+    test "leaves the clock on for the script's own work: a busy loop after it is still stopped",
+         ctx do
+      ref = watch_telemetry([@failed])
+
+      assert {:error, %{reason: :time, limit: :time}} =
+               Script.run("waiter.wait(300) while true do end",
+                 site_id: ctx.site.id,
+                 apis: ctx.apis,
+                 time_ms: 200,
+                 instructions: :infinity
+               )
+
+      # Stopped at the script's own 200 ms, which the 300 ms wait did not use up.
+      assert_received {@failed, ^ref, %{duration: duration}, %{reason: :time}}
+      assert System.convert_time_unit(duration, :native, :millisecond) >= 450
+    end
+
+    test "still has an outer bound: a wait past every host call's share stops the script", ctx do
+      assert {:error, %{reason: :time, limit: :wait, message: message}} =
+               Script.run("return waiter.wait(5000)",
+                 site_id: ctx.site.id,
+                 apis: ctx.apis,
+                 time_ms: 200,
+                 wait_ms: 100
+               )
+
+      assert message =~ "waiter.wait"
+      assert message =~ "100 ms"
+    end
+
+    test "nested host calls tell the clock once" do
+      test = self()
+
+      Task.start(fn ->
+        tag = make_ref()
+        Process.put({Script, :clock}, {test, tag})
+        answer = Script.uncounted(fn -> Script.uncounted(fn -> :inner end, "inner") end, "outer")
+        send(test, {:nested, tag, answer})
+      end)
+
+      assert_receive {:nested, tag, :inner}
+      assert_received {Script, ^tag, :paused, "outer"}
+      assert_received {Script, ^tag, :resumed, "outer"}
+      refute_received {Script, ^tag, _event, "inner"}
+    end
   end
 
   test "a busy loop runs out of its instruction budget", ctx do

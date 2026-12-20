@@ -641,7 +641,12 @@ there: it reads every scope its memories and the notes' rules let it. The script
 `knowledge.search(question, options)` and `knowledge.save(note)` are
 `MishkaAutomation.Knowledge.ScriptApi`: the run's step as the reader with `caller: :lua`, a note
 kept in the run's project memory by default, as an agent's (the run's `automation_origin`), so it
-waits like one. `knowledge.add_source` (built, #238) is `KnowledgeSource :add` (`:master_add`
+waits like one. A script's `knowledge.search` counts against neither its memory (#251) nor its
+time (#252, `Script.uncounted/2`): a cold question waits on the provider to embed it (1,114 ms
+on a Gemini space) with the script's clock stopped, bounded by the embedder's own timeout and by
+every host call's waits together (60 s, `config :mishka_automation, MishkaAutomation.Script,
+wait_ms:`), and the step's log says how long the search waited. A busy Lua loop still stops at
+the script's own limit. `knowledge.add_source` (built, #238) is `KnowledgeSource :add` (`:master_add`
 for a master): a crawl, a feed or a folder into a memory the person may write, run as them.
 
 Two step types in a new `knowledge` family, as the Library board lists them: `knowledge.search`

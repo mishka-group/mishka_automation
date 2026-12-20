@@ -28,7 +28,9 @@ defmodule MishkaAutomation.StepType.Script do
 
   `time_limit_ms` and `memory_mb` may only lower the site's limits
   (`MishkaAutomation.Settings.Defaults.script_limits/1`, 1 s and 16 MB unless the site set them);
-  empty, the step runs with the site's. A site that turned Lua off (`automation.scripts.enabled`)
+  empty, the step runs with the site's. The time limit is the script's own work: a call that waits
+  outside it, such as `knowledge.search` on its provider, does not count, and the step's log says
+  how long it waited (`MishkaAutomation.Script.uncounted/2`). A site that turned Lua off (`automation.scripts.enabled`)
   fails every script step with a sentence that says so.
 
   Writing or changing a script needs `admin:dashboard:automation:script`

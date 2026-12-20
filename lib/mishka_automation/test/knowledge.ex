@@ -138,7 +138,8 @@ defmodule MishkaAutomation.Test.Knowledge do
   word lists `concepts` that mean one thing each, as Settings starts a model
   (`MishkaAutomation.KnowledgeSpace :start`): live at once when the site has no space, else
   building beside the live one. `opts`: `model:` (`"concepts"`, or `"concepts.v2"` for a change
-  of model). Answers the space; `embed!/1` embeds what waits.
+  of model) and `delay_ms:` (how long each call to the stub takes, as a slow provider's).
+  Answers the space; `embed!/1` embeds what waits.
 
       stub_embedder(site, [["refund", "money back"], ["shipping", "delivery"]])
       note!(memory, title: "Refunds", text: "Refunds take 14 days.")
@@ -152,7 +153,11 @@ defmodule MishkaAutomation.Test.Knowledge do
   def stub_embedder(site, concepts, opts \\ []) do
     space!(site, "test.stub",
       model: Keyword.get(opts, :model, "concepts"),
-      settings: %{"concepts" => concepts}
+      settings:
+        opts
+        |> Keyword.take([:delay_ms])
+        |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
+        |> Map.put("concepts", concepts)
     )
   end
 
