@@ -251,6 +251,17 @@ defmodule MishkaAutomation.Knowledge.LinkedTest do
     end
   end
 
+  describe "a text read from a calculation" do
+    test "is loaded with the record, so its words are found", %{site: site, admin: admin} do
+      page = page!(site, %{title: "Shipping", lead: "Parcels leave", body: "on every weekday"})
+      memory = linked_memory!(site, "test.shelf_words", name: "Worded", actor: admin)
+      sweep!(site)
+
+      assert [%{state: :fresh}] = items(memory)
+      admin |> search("weekday", memories: [memory.id]) |> assert_found(page)
+    end
+  end
+
   describe "freshness" do
     setup %{site: site, admin: admin} do
       memory = linked_memory!(site, "test.shelf", actor: admin)

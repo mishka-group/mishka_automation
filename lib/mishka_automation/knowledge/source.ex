@@ -42,8 +42,10 @@ defmodule MishkaAutomation.Knowledge.Source do
       by the system to index (`authorize?: false`, so a record that read leaves out, a draft, is
       never indexed), and as the reader at search time, on the best candidates, so a record the
       reader may not read is never answered (`MishkaAutomation.Knowledge.Search`);
-    * `title` and `text`: the attributes the title and the text are read from, the text's joined
-      by a blank line, written in `format` (`:markdown`, `:html` or `:text`);
+    * `title` and `text`: the attribute the title is read from, and the attributes or
+      calculations the text is (a page's words drawn from its template, say), joined by a blank
+      line, written in `format` (`:markdown`, `:html` or `:text`); a calculation is loaded with
+      the record it is read from;
     * `url`: where a person opens a record, `{module, function, args}` called with the record and
       the site's id first;
     * `reach`: the reach tags of a record (`"public"`, `"permission:<name>"`, `"user:<id>"`), a
@@ -123,7 +125,8 @@ defmodule MishkaAutomation.Knowledge.Source do
 
     field :text, list(atom()),
       derives: "validate(list, not_empty)",
-      doc: "A linked source's attributes the text is read from, joined by a blank line."
+      doc:
+        "A linked source's attributes or calculations the text is read from, joined by a blank line."
 
     field :format, atom(),
       default: :markdown,
@@ -272,7 +275,8 @@ defmodule MishkaAutomation.Knowledge.Source do
     with :ok <- linked_facts(source),
          :ok <- resource(source.resource),
          :ok <- read_action(source),
-         :ok <- fields(source, [source.title | source.text]),
+         :ok <- fields(source, [source.title]),
+         :ok <- text_fields(source),
          :ok <- updated(source),
          :ok <- mfa(source.url, :url),
          :ok <- reach_shape(source.reach, source) do
@@ -305,6 +309,16 @@ defmodule MishkaAutomation.Knowledge.Source do
     case Enum.reject(names, &Info.attribute(resource, &1)) do
       [] -> :ok
       missing -> {:error, "#{inspect(resource)} has no attribute #{inspect(missing)}."}
+    end
+  end
+
+  defp text_fields(%{resource: resource, text: names}) do
+    case Enum.reject(names, &(Info.attribute(resource, &1) || Info.calculation(resource, &1))) do
+      [] ->
+        :ok
+
+      missing ->
+        {:error, "#{inspect(resource)} has no attribute or calculation #{inspect(missing)}."}
     end
   end
 
@@ -341,15 +355,15 @@ defmodule MishkaAutomation.Knowledge.Source do
 
   @doc """
   The record of `id` on `site_id`, read by the system through the source's read action, so a
-  record that read leaves out (a draft) answers `:gone`. A lock that is a calculation is loaded
-  with it. One query.
+  record that read leaves out (a draft) answers `:gone`. A lock or a text field that is a
+  calculation is loaded with it. One query.
   """
   @spec record(source(), String.t(), String.t()) :: {:ok, struct()} | :gone
   def record(%{source: source}, site_id, id) do
     source.resource
     |> Ash.Query.for_read(source.read, %{}, tenant: site_id, authorize?: false)
     |> Ash.Query.do_filter(id: id)
-    |> Ash.Query.load(lock_load(source))
+    |> Ash.Query.load(lock_load(source) ++ text_load(source))
     |> Ash.read_one()
     |> case do
       {:ok, %{} = record} -> {:ok, record}
@@ -514,6 +528,9 @@ defmodule MishkaAutomation.Knowledge.Source do
   end
 
   defp lock_load(_source), do: []
+
+  defp text_load(%{resource: resource, text: names}),
+    do: Enum.filter(names, &Info.calculation(resource, &1))
 
   defp page(source, count) do
     case Info.action(source.resource, source.read).pagination do

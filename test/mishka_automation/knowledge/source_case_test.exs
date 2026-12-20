@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Knowledge.SourceCaseTest do
   test "a source that does not meet the contract fails with its reason" do
     broken = %{hd(KnowledgeShelf.sources([])) | text: [:nope]}
 
-    assert_raise ExUnit.AssertionError, ~r/has no attribute \[:nope\]/, fn ->
+    assert_raise ExUnit.AssertionError, ~r/has no attribute or calculation \[:nope\]/, fn ->
       assert_linked_source(broken)
     end
   end

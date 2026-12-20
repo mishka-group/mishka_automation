@@ -23,8 +23,8 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
 
   `source:` is the module, or the plain map a package hands on `"knowledge:sources"`. The test
   the case writes checks it meets the contract: it builds, its resource is an Ash resource with
-  that read action, its title and text are attributes, and its `url` and `reach` are a list or
-  `{module, function, args}`. The assertions need only the developer's own resource and data:
+  that read action, its title is an attribute and its text attributes or calculations, and its
+  `url` and `reach` are a list or `{module, function, args}`. The assertions need only the developer's own resource and data:
 
     * `assert_indexed/3` and `refute_indexed/3`: the record is, or is not, read by the system
       through the source's read action, which is what Knowledge indexes (a draft never is), with

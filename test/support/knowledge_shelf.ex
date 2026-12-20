@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
   `sources/1` answers the linked sources as plain maps on `"knowledge:sources"`: `"test.shelf"`
   with honest reach tags, and `"test.shelf_loose"` whose tags call every page public, wrong on
   purpose, so only the read as the reader keeps an owned page from someone else; and
-  `"test.shelf_locks"`, whose tags are a CMS lock read from a calculation (`{:locks, :lock}`).
+  `"test.shelf_locks"`, whose tags are a CMS lock read from a calculation (`{:locks, :lock}`); and
+  `"test.shelf_words"`, whose text is a calculation (`:words`), as a core page's is drawn from
+  its template.
   """
   use Ash.Domain, validate_config_inclusion?: false
 
@@ -51,7 +53,8 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
       [
         honest,
         %{honest | key: "test.shelf_loose", label: "Loose shelf", reach: ["public"]},
-        %{honest | key: "test.shelf_locks", label: "Locked shelf", reach: {:locks, :lock}}
+        %{honest | key: "test.shelf_locks", label: "Locked shelf", reach: {:locks, :lock}},
+        %{honest | key: "test.shelf_words", label: "Worded shelf", text: [:words]}
       ]
   end
 
@@ -119,5 +122,6 @@ defmodule MishkaAutomation.Test.KnowledgeShelf.ShelfPage do
 
   calculations do
     calculate :lock, {:array, :string}, expr(permissions), public?: true
+    calculate :words, :string, expr(lead <> " " <> body), public?: true
   end
 end
