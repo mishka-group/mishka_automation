@@ -21,7 +21,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
   it), each with a name the site has not used yet in any case
   (`MishkaAutomation.Resources.Validations.KnowledgeMemoryName`); they change any of them, and
   only a made one can be deleted. `notes_count` counts its notes that are not archived, as the
-  reader may read them. Who reads one is
+  reader may read them; `pages_count` counts the records a memory of a linked system searches. Who reads one is
   `MishkaAutomation.Resources.Checks.KnowledgeReach`; who adds notes to it is its kind and, for a
   project's, `writer_roles`. A note from an agent or a workflow waits for a person while
   `bot_notes_wait` is on.
@@ -357,6 +357,10 @@ defmodule MishkaAutomation.KnowledgeMemory do
     has_many :notes, MishkaAutomation.KnowledgeNote,
       destination_attribute: :memory_id,
       public?: true
+
+    has_many :items, MishkaAutomation.KnowledgeItem,
+      destination_attribute: :memory_id,
+      public?: true
   end
 
   signals_in do
@@ -394,6 +398,13 @@ defmodule MishkaAutomation.KnowledgeMemory do
       public? true
       filter expr(is_nil(archived_at))
       description "Its notes that are not archived, as the reader may read them."
+    end
+
+    count :pages_count, :items do
+      public? true
+      filter expr(not is_nil(record_id) and state != :gone)
+
+      description "For a memory of a linked system, the records it searches where they are: its items that are not gone."
     end
   end
 

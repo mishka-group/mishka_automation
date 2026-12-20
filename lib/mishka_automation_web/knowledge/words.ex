@@ -147,6 +147,19 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
       )
 
   @doc ~S"""
+  How many records a memory of a linked system searches where they are: "no pages yet", "1 page",
+  "318 pages".
+  """
+  @spec pages(non_neg_integer() | nil) :: String.t()
+  def pages(count) when count in [nil, 0], do: gettext("no pages yet")
+
+  def pages(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 page}}\n* {{{$count} pages}}",
+        count: count
+      )
+
+  @doc ~S"""
   How many runs read a note: "not read yet", "read in 1 run", "read in 14 runs".
   """
   @spec runs_read(non_neg_integer() | nil) :: String.t()

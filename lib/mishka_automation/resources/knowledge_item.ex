@@ -54,7 +54,8 @@ defmodule MishkaAutomation.KnowledgeItem do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin]
 
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaAutomation.Resources.Changes.KnowledgeRetry
@@ -180,14 +181,16 @@ defmodule MishkaAutomation.KnowledgeItem do
     end
 
     read :list do
-      description "The items of one memory of the person's own site, the ones that wait or failed first when `states` names them; a page at a time."
+      description "The items of the person's own site, of one memory or one source (`\"note\"`, a linked source's key) when named, in the `states` named; a page at a time."
       argument :memory_id, :uuid
+      argument :source, :string, constraints: [max_length: 200]
 
       argument :states, {:array, :atom},
         constraints: [items: [one_of: [:fresh, :stale, :indexing, :failed, :gone, :skipped]]]
 
       filter expr(is_nil(^arg(:memory_id)) or memory_id == ^arg(:memory_id))
       filter expr(is_nil(^arg(:states)) or state in ^arg(:states))
+      filter expr(is_nil(^arg(:source)) or source == ^arg(:source))
       prepare build(sort: [updated_at: :desc, id: :desc])
       validate {TenantContext, require_master: false}
 

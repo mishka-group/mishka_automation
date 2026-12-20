@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
 
   require Ash.Query
 
-  alias MishkaAutomation.Knowledge.NoteScope
+  alias MishkaAutomation.Knowledge.{NoteScope, Source}
   alias MishkaAutomation.KnowledgeMemory
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaAutomationWeb.{FormState, Pickers}
@@ -121,15 +121,18 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
 
   @doc """
   The memories `actor` may add notes to on `site_id`, the site's first, then the projects', then
-  their own, by name (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`). One read.
+  their own, by name; a memory of a linked system keeps no notes and is left out (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`). One read.
   """
   @spec writable(map() | nil, String.t() | nil) :: [KnowledgeMemory.t()]
   def writable(nil, _site_id), do: []
   def writable(_actor, nil), do: []
 
   def writable(actor, site_id) do
+    linked = Enum.map(Source.linked(), & &1.source.key)
+
     KnowledgeMemory
     |> Ash.Query.filter(^KnowledgeReach.writable(actor))
+    |> Ash.Query.filter(system not in ^linked)
     |> Ash.Query.select([:id, :name, :kind, :project_id, :origin])
     |> Ash.read!(actor: actor, tenant: site_id)
     |> Enum.sort_by(&{order(&1.kind), String.downcase(&1.name)})

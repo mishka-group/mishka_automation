@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Preparations.KnowledgeMemoryCards do
   @moduledoc """
   The read of Knowledge's Memories cards (`MishkaAutomation.KnowledgeMemory :cards`): the Site
   memory first, then the projects' memories, the made ones and the person's own, each by name;
-  each with its notes counted and, for a project's, its project's name, its people counted and
+  each with its notes (or, for a linked system's, its pages) counted and, for a project's, its project's name, its people counted and
   the first three of them by name, in the same read (one query for the memories with their
   counts, one for the projects with theirs, one for the people).
   """
@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Resources.Preparations.KnowledgeMemoryCards do
     query
     |> Ash.Query.load([
       :notes_count,
+      :pages_count,
       :owner_text,
       project: [:name, :member_count, members: members]
     ])

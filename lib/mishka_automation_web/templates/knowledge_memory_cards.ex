@@ -6,8 +6,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   @moduledoc """
   Knowledge's Memories (#233), the template of `MishkaAutomation.KnowledgeMemory`'s
   `:knowledge_memories` table: four cards in a row, each its icon, name, system, a kind pill
-  (Shared with the site, One project, Yours alone), how many notes it holds, who reads it and the
-  people who use it. Pressing a card keeps the notes to it (`knowledge_memory`, the page's, which
+  (Shared with the site, One project, Yours alone), how many notes it holds (a memory of a linked
+  system: how many pages it searches where they are, and that it is read only), who reads it and
+  the people who use it. Pressing a card keeps the notes to it (`knowledge_memory`, the page's, which
   writes `mem` in the address) and lights it (the table's `picked`, read from the same `mem`);
   pressing it again clears the filter. A memory just
   made shows a short highlight.
@@ -15,7 +16,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   ## Test ids
 
   `knowledge-memories`, `knowledge-memory` (with `data-kind` and `aria-pressed`),
-  `knowledge-memory-name`, `knowledge-memory-count`, `knowledge-memories-skeleton`.
+  `knowledge-memory-name`, `knowledge-memory-count`, `knowledge-memory-used`, `knowledge-memories-skeleton`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -146,11 +147,14 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
           {Words.memory_kind_text(@record.kind)}
         </span>
         <Components.chip testid="knowledge-memory-count">
-          {Words.notes(@record.notes_count)}
+          {count(@system, @record)}
         </Components.chip>
       </span>
-      <span class="mt-[9px] block text-[11.5px] font-medium text-[#6f6d68]">
-        {used(@record)}
+      <span
+        class="mt-[9px] block text-[11.5px] font-medium text-[#6f6d68]"
+        data-testid="knowledge-memory-used"
+      >
+        {used(@system, @record)}
       </span>
       <span class="mt-[9px] flex items-center gap-1">
         <Components.avatar :for={name <- @people} name={name} />
@@ -166,6 +170,14 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
     do: members |> Enum.map(& &1.user_text) |> Enum.reject(&is_nil/1)
 
   defp people(_memory), do: []
+
+  defp count(%{linked: true}, memory), do: Words.pages(memory.pages_count)
+  defp count(_system, memory), do: Words.notes(memory.notes_count)
+
+  defp used(%{linked: true}, memory),
+    do: gettext("{$used} · read only", used: used(memory))
+
+  defp used(_system, memory), do: used(memory)
 
   defp used(%{kind: :shared}), do: gettext("Read by every workflow and bot of the site")
 

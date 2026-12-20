@@ -30,7 +30,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `data-scope`), `knowledge-find-empty` and each `knowledge-try`; `knowledge-scopes` with each
   `knowledge-ring-<scope>` (`aria-pressed`, `data-count`); `knowledge-trail` with each
   `knowledge-trail-note` and `knowledge-trail-empty`; `knowledge-notes-section` with
-  `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, the cards'
+  `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-linked`
+  (a memory of a linked system picked: its pages are searched where they are), the cards'
   (`MishkaAutomationWeb.Templates.KnowledgeNoteCards`), `knowledge-notes-more` and
   `knowledge-notes-end`; `knowledge-reads-section` with `knowledge-reads-count` and the rows'
   (`MishkaAutomationWeb.Templates.KnowledgeRunReads`).
@@ -658,7 +659,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         shown: total && min(per, total),
         more: total && min(4, max(total - per, 0)),
         segments: segments(kinds),
-        chip: chip_text(filters, assigns.context[:memory_name])
+        chip: chip_text(filters, assigns.context[:memory_name]),
+        linked: linked(assigns.context[:memory])
       )
 
     ~H"""
@@ -682,6 +684,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             <Components.glyph name="x" size={12} stroke="2.2" />
           </button>
           <Components.segmented
+            :if={!@linked}
             options={@segments}
             value={@kind}
             event="knowledge_kind"
@@ -692,6 +695,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         </div>
       </div>
       <.live_component
+        :if={!@linked}
         module={MishkaGervaz.Table.Web.Live}
         id="knowledge-notes-table"
         resource={MishkaAutomation.KnowledgeNote}
@@ -699,7 +703,18 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         url_state={@context.notes_state}
       />
       <div
-        :if={@more && @more > 0 && @per < NoteForm.max_page()}
+        :if={@linked}
+        class="mt-3.5 flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-[26px] text-center"
+        data-testid="knowledge-notes-linked"
+      >
+        <span class="flex size-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
+          <Components.glyph name="book" size={18} />
+        </span>
+        <div class="text-sm font-bold text-[#17161a]">{gettext("Searched where they are")}</div>
+        <div class={[sub(), "max-w-[420px]"]}>{linked_text(@linked)}</div>
+      </div>
+      <div
+        :if={!@linked && @more && @more > 0 && @per < NoteForm.max_page()}
         class="mt-3.5 flex items-center justify-center gap-2.5"
       >
         <button
@@ -712,7 +727,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         </button>
       </div>
       <div
-        :if={@total && @total > @per && @per >= NoteForm.max_page()}
+        :if={!@linked && @total && @total > @per && @per >= NoteForm.max_page()}
         class={[sub(), "mt-3.5 text-center"]}
         data-testid="knowledge-notes-end"
       >
@@ -724,6 +739,29 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     </section>
     """
   end
+
+  defp linked(%{system: %{linked: true}} = memory), do: memory
+  defp linked(_memory), do: nil
+
+  @doc """
+  The Notes list's words for a memory of a linked system, which keeps no notes: "This memory reads
+  Mishka Document. Its 318 pages are searched where they are, and are not listed as notes."
+  """
+  @spec linked_text(%{system: map(), pages: non_neg_integer() | nil}) :: String.t()
+  def linked_text(%{system: system, pages: pages}) when is_integer(pages) and pages > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{This memory reads {$system}. Its 1 page is searched where it is, and is not listed as a note.}}\n* {{This memory reads {$system}. Its {$count} pages are searched where they are, and are not listed as notes.}}",
+        count: pages,
+        system: Systems.label(system)
+      )
+
+  def linked_text(%{system: system}),
+    do:
+      gettext(
+        "This memory reads {$system}. Its pages are searched where they are, once they are indexed, and are not listed as notes.",
+        system: Systems.label(system)
+      )
 
   @doc "How many notes the cards show at once from the address's `per`: 8, then 4 more at a time, at most 48."
   @spec per(map()) :: pos_integer()

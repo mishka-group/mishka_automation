@@ -40,8 +40,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       example question is searched as it is pressed. A hit opens its note.
     * Add a memory and Add a note open their gervaz forms in a window; a saved one slides into
       its cards with a toast.
-    * A memory system's chip opens a drawer: what the built-in one keeps, and how a plugin adds
-      another (#243).
+    * A memory system's chip opens a drawer: what the built-in one keeps, what a linked one is
+      and which memories read it, and how a plugin adds another (#243). The built-in and the
+      linked drawers list the items that wait or failed, with Try again and Skip
+      (`MishkaAutomation.KnowledgeItem`'s `:knowledge_waiting_items`).
+    * With a memory of a linked system picked, the Notes say its pages are searched where they
+      are, and Add a note is not offered: such a memory keeps no notes.
 
   A site admin sees their site; a master the site picked in the head (Knowledge is one site's: on
   All sites the page asks for a site). Another site's notes are never read.
@@ -57,11 +61,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   `automation-knowledge-page`, `knowledge-section-<key>`, `knowledge-head-<key>`,
   `knowledge-pick-site`, `knowledge-memory-window`, `knowledge-memory-save`,
-  `knowledge-note-window`, `knowledge-note-save`, `knowledge-system-drawer`; the sections' own in
+  `knowledge-note-window`, `knowledge-note-save`, `knowledge-system-drawer` (with
+  `knowledge-system-drawer-<built-in|linked|plugin>`, `knowledge-system-pages`,
+  `knowledge-system-memory`, `knowledge-system-waiting`); the sections' own in
   `MishkaAutomationWeb.Knowledge.Sections`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
+
+  require Ash.Query
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
@@ -73,7 +81,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomation.Knowledge.{NoteForm, PageReads, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Knowledge.Sections
+  alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -112,7 +120,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(page_title: gettext("Knowledge"), reader: user, filters: %{}, started?: false)
       |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
-      |> assign(notes_state: nil, memories_state: nil, drawer: nil, form_round: 0)
+      |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
+      |> assign(form_round: 0)
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
@@ -248,9 +257,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     do: {:noreply, patch(socket, %{"q" => question})}
 
   def handle_event("knowledge_system", %{"key" => key}, socket) when is_binary(key) do
+    drawer = drawer_for(key)
+
     new_socket =
       socket
-      |> assign(drawer: drawer_for(key))
+      |> assign(drawer: drawer, drawer_memories: linked_memories(socket.assigns.reader, drawer))
       |> Windows.open(@drawer, :drawer)
 
     {:noreply, new_socket}
@@ -358,6 +369,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         find: assigns.find,
         filters: assigns.filters,
         memory_name: memory_name(assigns.kinds),
+        memory: memory(assigns.kinds),
         memories_state: assigns.memories_state,
         notes_state: assigns.notes_state,
         may: assigns.may,
@@ -391,7 +403,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         <:actions>
           <Components.action_button
             :for={part <- @header_parts}
-            :if={@current_user.site_id}
+            :if={is_binary(@current_user.site_id) and not read_only?(part, @context.memory)}
             variant={:primary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
@@ -507,7 +519,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         sub={drawer_sub(@drawer)}
         icon="hero-circle-stack"
       >
-        <.system_drawer :if={@drawer} drawer={@drawer} numbers={@numbers} />
+        <.system_drawer
+          :if={@drawer}
+          drawer={@drawer}
+          numbers={@numbers}
+          reader={@reader}
+          memories={@drawer_memories}
+        />
       </Windows.drawer>
 
       <Ask.window question={@question} />
@@ -525,6 +543,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp memory_name(%AsyncResult{ok?: true, result: %{memory_name: name}}), do: name
   defp memory_name(_kinds), do: nil
+
+  defp memory(%AsyncResult{ok?: true, result: %{memory: memory}}), do: memory
+  defp memory(_kinds), do: nil
+
+  # A memory of a linked system keeps no notes: with one picked, Add a note is not offered.
+  defp read_only?(%{key: "automation.knowledge.add_note"}, %{system: %{linked: true}}), do: true
+  defp read_only?(_part, _memory), do: false
 
   # A new note starts in the memory the cards are kept to, when the person picked one.
   defp note_defaults(site_id, %{"mem" => memory_id}),
@@ -589,11 +614,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp drawer_title(nil), do: ""
 
   defp drawer_sub(:plugin), do: gettext("A plugin point, not a setting")
+  defp drawer_sub(%{linked: true}), do: gettext("Its published pages, read as a memory")
   defp drawer_sub(%{}), do: gettext("The memory system that comes with Automation")
   defp drawer_sub(nil), do: nil
 
   attr(:drawer, :any, required: true)
   attr(:numbers, AsyncResult, required: true)
+  attr(:reader, :map, default: nil)
+  attr(:memories, :list, default: [])
 
   defp system_drawer(%{drawer: :plugin} = assigns) do
     ~H"""
@@ -620,6 +648,55 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           "No installed plugin adds a system yet. The built-in one is the one this site has. The plugin point comes with #243."
         )}
       </div>
+    </div>
+    """
+  end
+
+  defp system_drawer(%{drawer: %{linked: true}} = assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-linked">
+      <div class="flex flex-wrap gap-1.5">
+        <span
+          class="rounded-[20px] bg-[#f2f1fc] px-2.5 py-[3px] text-[10.5px] font-bold text-[#4f4bcc]"
+          data-testid="knowledge-system-pages"
+        >
+          {Words.pages(Enum.sum_by(@memories, &(&1.pages_count || 0)))}
+        </span>
+        <span class="rounded-[20px] bg-[#f2f1ec] px-2.5 py-[3px] text-[10.5px] font-bold text-[#5c5a54]">
+          {gettext("read only")}
+        </span>
+      </div>
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("What it is")}</h3>
+        <p class="mt-1 text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {gettext(
+            "{$system} registers its published pages as a memory system. A step can search them like notes. Nothing is copied: the pages stay where they are, a search reads each one again as its reader, and a draft is never found.",
+            system: Systems.label(@drawer)
+          )}
+        </p>
+      </section>
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Used by")}</h3>
+        <ul class="mt-2 flex list-none flex-col gap-2 p-0">
+          <li
+            :for={memory <- @memories}
+            class="flex items-start gap-2.5"
+            data-testid="knowledge-system-memory"
+          >
+            <span class="mt-[5px] size-2 flex-none rounded-full bg-[#1f9d6b]"></span>
+            <span>
+              <span class="block text-[12.5px] font-bold text-[#17161a]">{memory.name}</span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {Words.memory_kind_text(memory.kind)} · {Words.pages(memory.pages_count)}
+              </span>
+            </span>
+          </li>
+          <li :if={@memories == []} class="text-[12px] font-medium text-[#6f6d68]">
+            {gettext("No memory of this site reads it yet. Pick it as the system of a new memory.")}
+          </li>
+        </ul>
+      </section>
+      <.waiting reader={@reader} source={@drawer.key} />
     </div>
     """
   end
@@ -657,9 +734,46 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           </dd>
         </dl>
       </section>
+      <.waiting reader={@reader} source="note" />
     </div>
     """
   end
+
+  attr(:reader, :map, required: true)
+  attr(:source, :string, required: true)
+
+  # "Waiting or failed": the items of the system that wait for their index job or failed, with
+  # Try again and Skip (`MishkaAutomation.KnowledgeItem`'s `:knowledge_waiting_items`).
+  defp waiting(assigns) do
+    ~H"""
+    <section data-testid="knowledge-system-waiting">
+      <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Waiting or failed")}</h3>
+      <div class="mt-2">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"knowledge-waiting-" <> @source}
+          resource={MishkaAutomation.KnowledgeItem}
+          current_user={@reader}
+          fixed_filters={%{system: @source}}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  # The memories of the site picked that read the linked system of the drawer, each with its pages,
+  # as the person may read them. One query, when the drawer opens.
+  defp linked_memories(%{site_id: site_id} = reader, %{linked: true, key: key})
+       when is_binary(site_id) do
+    KnowledgeMemory
+    |> Ash.Query.filter(system == ^key)
+    |> Ash.Query.select([:id, :name, :kind, :system])
+    |> Ash.Query.load(:pages_count)
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.read!(actor: reader, tenant: site_id)
+  end
+
+  defp linked_memories(_reader, _drawer), do: []
 
   defp built_in_steps,
     do: [

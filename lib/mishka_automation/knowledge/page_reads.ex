@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Knowledge.PageReads do
 
     * `numbers/2`: the five numbers, the Scopes rings' counts and Read by runs today's count
       (`MishkaAutomation.Knowledge.Numbers`); four queries;
-    * `kinds/3`: the notes of each kind for the filters of the address, and the name of the memory
-      picked; one query, two with a memory;
+    * `kinds/3`: the notes of each kind for the filters of the address, and the memory picked (its
+      name, its system, the pages of a linked one); one query, two with a memory;
     * `trail/2`: Nothing is overwritten, the newest note that replaced another and the notes it
       replaced, newest first; one read of the note with two levels of what it replaced loaded;
     * `find/3`: Find by meaning's search (`MishkaAutomation.Knowledge.search/3`, caller `:page`),
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Knowledge.PageReads do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.{Numbers, Reader}
+  alias MishkaAutomation.Knowledge.{Numbers, Reader, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
 
   @doc "The page's numbers: `%{notes:, pieces:, searches:, reads:}`."
@@ -39,24 +39,31 @@ defmodule MishkaAutomation.Knowledge.PageReads do
 
   @doc """
   The notes of each kind for `filters` (`"mem"`, `"scope"`, `"by"`), keyed by the kind words and
-  `"all"`, with `:memory_name`, the name of the memory `"mem"` names when the person may read it.
+  `"all"`, with `:memory_name`, the name of the memory `"mem"` names when the person may read it,
+  and `:memory`, that memory's `name`, its `system` (`MishkaAutomation.Knowledge.Systems.get/1`)
+  and the `pages` a memory of a linked system searches where they are.
   """
   @spec kinds(map(), String.t(), map()) :: {:ok, map()}
   def kinds(actor, site_id, filters) do
     counts = Numbers.kinds(actor, site_id, filters)
-    {:ok, Map.put(counts, :memory_name, memory_name(actor, site_id, filters["mem"]))}
+    memory = memory(actor, site_id, filters["mem"])
+    {:ok, Map.merge(counts, %{memory_name: memory && memory.name, memory: memory})}
   end
 
-  defp memory_name(actor, site_id, id) when is_binary(id) and id != "" do
+  defp memory(actor, site_id, id) when is_binary(id) and id != "" do
     case Ecto.UUID.cast(id) do
       {:ok, uuid} ->
         KnowledgeMemory
         |> Ash.Query.filter(id == ^uuid)
-        |> Ash.Query.select([:id, :name])
+        |> Ash.Query.select([:id, :name, :system])
+        |> Ash.Query.load(:pages_count)
         |> Ash.read_one(actor: actor, tenant: site_id)
         |> case do
-          {:ok, %{name: name}} -> name
-          _none -> nil
+          {:ok, %{} = memory} ->
+            %{name: memory.name, system: Systems.get(memory.system), pages: memory.pages_count}
+
+          _none ->
+            nil
         end
 
       :error ->
@@ -64,7 +71,7 @@ defmodule MishkaAutomation.Knowledge.PageReads do
     end
   end
 
-  defp memory_name(_actor, _site_id, _id), do: nil
+  defp memory(_actor, _site_id, _id), do: nil
 
   @doc """
   The trail of Nothing is overwritten: the newest note `actor` may read that replaced another,

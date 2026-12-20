@@ -262,6 +262,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
             :project_id,
             :owner_id,
             :notes_count,
+            :pages_count,
             :inserted_at,
             :project,
             :owner

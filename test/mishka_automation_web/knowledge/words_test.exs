@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Knowledge.WordsTest do
-  @moduledoc "The words the Knowledge pages say about a note, a memory and a scope (#233, #234)."
+  @moduledoc "The words the Knowledge pages say about a note, a memory, an item and a scope (#233, #234, #239)."
 
   use ExUnit.Case, async: true
 
-  alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Knowledge.{Sections, Words}
+  alias MishkaAutomationWeb.Templates.KnowledgeWaitingItems
 
   doctest Words
 
@@ -21,6 +22,30 @@ defmodule MishkaAutomationWeb.Knowledge.WordsTest do
     assert Words.notes(0) == "no notes yet"
     assert Words.notes(nil) == "no notes yet"
     assert Words.notes(1) == "1 note"
+  end
+
+  test "a linked memory's page count reads in words" do
+    assert Words.pages(nil) == "no pages yet"
+    assert Words.pages(1) == "1 page"
+    assert Words.pages(3912) == "3,912 pages"
+  end
+
+  test "a linked memory's Notes say its pages are searched where they are" do
+    system = %{label: "Mishka Document", linked: true}
+
+    said = Sections.linked_text(%{system: system, pages: 318})
+    assert said =~ "Mishka Document"
+    assert said =~ "Its 318 pages are searched where they are, and are not listed as notes."
+
+    assert Sections.linked_text(%{system: system, pages: 0}) =~ "once they are indexed"
+  end
+
+  test "an item says why it waits or failed" do
+    assert KnowledgeWaitingItems.why(%{state: :failed, failure: "It holds an email address."}) ==
+             "It holds an email address."
+
+    assert KnowledgeWaitingItems.why(%{state: :failed, failure: nil}) == "It could not be indexed"
+    assert KnowledgeWaitingItems.why(%{state: :stale}) == "It is indexed in a moment"
   end
 
   test "a personal note's scope is the person's alone" do
