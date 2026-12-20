@@ -101,6 +101,34 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     end
   end
 
+  test "the model picked in the list reaches See what it costs, picked again too", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      picker = "#search-select-knowledge-embedding-0-model"
+      form = element(view, "#knowledge-embedding-0-form")
+      render_change(form, %{"form" => %{"embedder" => "test.stub"}})
+
+      for _round <- 1..2 do
+        view |> element(picker) |> render_hook("relation_focus", %{"filter" => "model"})
+        view |> element("#{picker} [role=option][phx-value-id=concepts]") |> render_click()
+      end
+
+      assert view |> element("#{picker} input[type=hidden]") |> render() =~ ~s(value="concepts")
+
+      # The button is pressed before the pick's redraw reaches the page: the form posts the
+      # hidden input as it was, empty.
+      render_submit(form, %{"form" => %{"embedder" => "test.stub", "model" => ""}})
+      settled(view)
+
+      refute render(view) =~ "Model is required"
+      assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+      assert estimate =~ "concepts would embed 1 piece"
+    end
+  end
+
   test "a model the embedder does not offer is refused under Model, and nothing starts", ctx do
     view = open(ctx.keeper_conn)
     see_cost(view, "no-such-model")
