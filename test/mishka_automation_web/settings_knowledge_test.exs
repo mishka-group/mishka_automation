@@ -267,6 +267,49 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     end
   end
 
+  test "Cancel of a price puts the saved model back in the picker", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+
+    view = open(ctx.keeper_conn)
+    see_cost(view, "concepts")
+    view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+    render_submit(view, "question_confirm", %{})
+    settled(view)
+    assert %{model: "concepts"} = Spaces.live(ctx.site.id)
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      assert picked_model(view) == ["concepts"]
+
+      picker = "[data-testid=settings-knowledge-estimate-form] [id^=search-select-][id$=-model]"
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "model"})
+      view |> element("#{picker} [role=option][phx-value-id='concepts.v2']") |> render_click()
+
+      view
+      |> element("[data-testid=settings-knowledge-estimate-form] form")
+      |> render_submit(%{"form" => %{"embedder" => "test.stub", "model" => ""}})
+
+      settled(view)
+      assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+      assert estimate =~ "concepts.v2 would embed"
+      assert picked_model(view) == ["concepts.v2"]
+
+      view |> element("[data-testid=settings-knowledge-estimate-cancel]") |> render_click()
+      refute has_element?(view, "[data-testid=settings-knowledge-estimate]")
+      assert picked_model(view) == ["concepts"]
+      refute has_element?(view, "[data-testid=settings-knowledge-see-cost][disabled]")
+    end
+  end
+
+  defp picked_model(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[id^=search-select-knowledge-embedding-][id$=-model] input[type=hidden]")
+    |> LazyHTML.attribute("value")
+  end
+
   test "a model the embedder does not offer is refused under Model, and nothing starts", ctx do
     view = open(ctx.keeper_conn)
     see_cost(view, "no-such-model")

@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   beside the live one shows how far it got, and why it waits to go live when a plugin holds it.
   The form (`MishkaAutomation.Knowledge.Page.EmbeddingForm`) picks an installed embedder, one of
   its models and the connection with its key, and answers what a start would embed and cost (See
-  what it costs waits until a model is picked); Start
+  what it costs waits until a model is picked, and the form opens on the live model, Cancel of a
+  price too); Start
   asks first, then starts the space (`KnowledgeSpace :start`): live at once on a site with none,
   else built beside the live one and swapped in when whole. Turn off and Stop building ask first
   (`KnowledgeSpace :turn_off`); search is by words again.
@@ -429,7 +430,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               resource={EmbeddingForm}
               current_user={@context.actor}
               submit={:external}
-              defaults={embedding_defaults(@estimate, @site_id)}
+              defaults={embedding_defaults(@estimate, @status, @site_id)}
             >
               <:body :let={form}>
                 <MishkaGervaz.Form.Web.Live.group form={form} name={:model} />
@@ -609,7 +610,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp picked?(_form), do: false
 
-  defp embedding_defaults(%EmbeddingForm{} = asked, site_id),
+  # The form opens on the model just priced, else on the site's saved choice (its live model), so
+  # Cancel of a price puts the saved model back instead of an empty picker.
+  defp embedding_defaults(%EmbeddingForm{} = asked, _status, site_id),
     do: %{
       site_id: site_id,
       embedder: asked.embedder,
@@ -617,7 +620,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       connection: asked.connection
     }
 
-  defp embedding_defaults(_none, site_id), do: %{site_id: site_id}
+  defp embedding_defaults(_none, %{live: %{space: space}}, site_id),
+    do: %{
+      site_id: site_id,
+      embedder: space.embedder,
+      model: space.model,
+      connection: (space.settings || %{})["connection"]
+    }
+
+  defp embedding_defaults(_none, _status, site_id), do: %{site_id: site_id}
 
   defp reranker_defaults(%{key: key, model: model, settings: settings}, site_id),
     do: %{site_id: site_id, reranker: key, model: model, connection: settings["connection"]}
