@@ -193,7 +193,9 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
 
   @doc """
   The notes of the form's site the person may read, newest first, by title: searched and paged
-  in memory by the picker. One read of their titles.
+  in memory by the picker. One read of their titles. A note the case already names that the
+  person may not read is kept, named "A note you can't read", so it shows as one and stays in the
+  case when it is saved.
   """
   @spec note_options(map()) :: [{String.t(), String.t()}]
   def note_options(state) do
@@ -202,13 +204,31 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
         []
 
       site_id ->
-        MishkaAutomation.KnowledgeNote
-        |> Ash.Query.for_read(:list, %{}, actor: Map.get(state, :current_user), tenant: site_id)
-        |> Ash.Query.select([:id, :title])
-        |> Ash.Query.limit(1000)
-        |> Ash.read!()
-        |> Enum.map(&{&1.title, &1.id})
+        readable =
+          MishkaAutomation.KnowledgeNote
+          |> Ash.Query.for_read(:list, %{}, actor: Map.get(state, :current_user), tenant: site_id)
+          |> Ash.Query.select([:id, :title])
+          |> Ash.Query.limit(1000)
+          |> Ash.read!()
+          |> Enum.map(&{&1.title, &1.id})
+
+        readable ++ unreadable(picked(state), readable)
     end
+  end
+
+  defp picked(state) do
+    [Map.get(state, :field_values), Map.get(state, :defaults)]
+    |> Enum.find_value([], &(is_map(&1) && Map.get(&1, :note_ids)))
+    |> List.wrap()
+  end
+
+  defp unreadable(picked, readable) do
+    known = MapSet.new(readable, &elem(&1, 1))
+
+    for id <- picked,
+        is_binary(id) and id != "",
+        not MapSet.member?(known, id),
+        do: {dgettext("mishka_gervaz", "A note you can't read"), id}
   end
 
   @doc "How many places a case's note must come within."

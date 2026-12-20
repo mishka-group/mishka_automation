@@ -142,6 +142,29 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert [] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
   end
 
+  test "a case's note the person may not read is named as one, never by its id", ctx do
+    writer = [
+      "admin:dashboard:automation:knowledge",
+      "admin:dashboard:automation:knowledge:write"
+    ]
+
+    owner = MishkaAutomation.Test.Knowledge.reader(ctx.site, permissions: writer)
+    other = MishkaAutomation.Test.Knowledge.reader(ctx.site, permissions: writer)
+    hidden = note!(ctx, title: "Owner's own", text: "For one person.", actor: owner)
+    seen = note!(ctx, title: "Everyone's", text: "For the site.")
+
+    options =
+      MishkaAutomation.Knowledge.Page.EvalCaseForm.note_options(%{
+        current_user: other,
+        defaults: %{site_id: ctx.site.id, note_ids: [hidden.id, seen.id]},
+        field_values: %{}
+      })
+
+    assert {"A note you can't read", hidden.id} in options
+    assert {"Everyone's", seen.id} in options
+    refute Enum.any?(options, &(elem(&1, 0) == "Owner's own"))
+  end
+
   test "a person who only reads Knowledge sees the suite with no button to change it", ctx do
     reader =
       create_user_with_permissions!(["admin:dashboard:automation:knowledge:write"],
