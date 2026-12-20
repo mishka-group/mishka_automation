@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Knowledge.Share do
   memory's), and "The whole site" is the memory itself when it is shared, else the site's own
   memory (`KnowledgeMemory` of origin `:site`), which is a move.
 
-  A person who decides picks any place up to the one asked, never wider (`options/4`); a request
+  A person who decides picks any place up to the one asked, never wider (`options/5`); a request
   to move to another memory offers that place alone. "Keep narrow" leaves the note where the
   request found it (`from`), and Undo of an approval puts it back there.
 
@@ -135,32 +135,69 @@ defmodule MishkaAutomation.Knowledge.Share do
   The places a person who decides `request` may pick, narrow first: any the note could ask for
   from where the request found it, up to the one asked and never wider; a move to another memory
   offers that place alone. `note` and `memory` are where the note is now.
-  """
-  @spec options(map(), map(), map(), String.t() | nil) :: [target()]
-  def options(%{origin: :moved} = request, _note, _memory, _site), do: [asked(request)]
 
-  def options(request, note, memory, site_memory_id) do
+  A request for the whole site of a note no project holds also offers the projects of whoever
+  asked, each a move to that project's memory, between where it is and the whole site:
+  `projects` answers those memories (`%{id:, name:}`, of the note's site), called only then.
+  """
+  @spec options(map(), map(), map(), String.t() | nil, (-> [map()])) :: [target()]
+  def options(request, note, memory, site_memory_id, projects \\ fn -> [] end)
+
+  def options(%{origin: :moved} = request, _note, _memory, _site, _projects),
+    do: [asked(request)]
+
+  def options(request, note, memory, site_memory_id, projects) do
     asked = asked(request)
     from = restore(request.from)
 
-    note
-    |> Map.merge(Map.take(from, [:scope, :state | NoteScope.ids()]))
-    |> targets(memory, site_memory_id)
-    |> Enum.filter(&(rank(&1.scope) <= rank(asked.scope)))
-    |> Enum.reject(&(&1.scope == asked.scope))
-    |> Kernel.++([asked])
+    narrower =
+      note
+      |> Map.merge(Map.take(from, [:scope, :state | NoteScope.ids()]))
+      |> targets(memory, site_memory_id)
+      |> Enum.filter(&(rank(&1.scope) <= rank(asked.scope)))
+      |> Enum.reject(&(&1.scope == asked.scope))
+
+    narrower ++ moves(asked, narrower, memory, projects) ++ [asked]
   end
+
+  defp moves(%{scope: :site}, narrower, memory, projects) do
+    case Enum.any?(narrower, &(&1.scope == :project)) do
+      true ->
+        []
+
+      false ->
+        for %{id: id, name: name} <- projects.(),
+            id != memory.id,
+            do: %{scope: :project, memory_id: id, name: name}
+    end
+  end
+
+  defp moves(_asked, _narrower, _memory, _projects), do: []
+
+  @doc """
+  How a form names `target`: its scope (`"project"`), or `"project:<memory id>"` for a move to
+  one project's memory among several (`options/5`).
+
+      iex> MishkaAutomation.Knowledge.Share.value(%{scope: :site, memory_id: "m"})
+      "site"
+      iex> MishkaAutomation.Knowledge.Share.value(%{scope: :project, memory_id: "m", name: "Docs"})
+      "project:m"
+  """
+  @spec value(target()) :: String.t()
+  def value(%{scope: :project, memory_id: id, name: _name}), do: "project:" <> id
+  def value(%{scope: scope}), do: Atom.to_string(scope)
 
   @doc "The place `request` asks for."
   @spec asked(map()) :: target()
   def asked(request), do: %{scope: request.to_scope, memory_id: request.to_memory_id}
 
   @doc """
-  Whether `scope` is one `request` offers (`options/4`), as a person picks it on the form.
+  Whether `scope` is one `request` offers (`options/5`), as a person picks it on the form
+  (`value/1`).
   """
   @spec offered?([target()], atom() | String.t() | nil) :: target() | nil
   def offered?(options, scope) when is_binary(scope),
-    do: Enum.find(options, &(Atom.to_string(&1.scope) == scope))
+    do: Enum.find(options, &(value(&1) == scope))
 
   def offered?(options, scope) when is_atom(scope), do: Enum.find(options, &(&1.scope == scope))
 

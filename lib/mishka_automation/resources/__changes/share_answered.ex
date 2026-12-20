@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
 
     * approved: the note goes to the place the answer picks (`"to"`, the place asked when none),
       which must be one the request offers, never wider than asked
-      (`MishkaAutomation.Knowledge.Share.options/4`), fresh, with its pieces
+      (`MishkaAutomation.Knowledge.Share.options/5`; a project of whoever asked is a move to its
+      memory), fresh, with its pieces
       (`MishkaAutomation.KnowledgeNote :reach`), so search follows at once; the request keeps the
       place, the note for the log (`"note"`) and when to look at it again (`"again"`: `"never"`,
       `"90"` (the default) or `"365"`);
@@ -87,7 +88,9 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
     site_memory_id = KnowledgeShareOpen.site_memory_id(memory, note.site_id)
 
     case request
-         |> Share.options(note, memory, site_memory_id)
+         |> Share.options(note, memory, site_memory_id, fn ->
+           KnowledgeShareOpen.asker_projects(request, note)
+         end)
          |> Share.offered?(answer["to"] || request.to_scope) do
       nil ->
         Helpers.refuse_answer(gettext("It can be shared narrower than asked, never wider."))

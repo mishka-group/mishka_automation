@@ -50,21 +50,32 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
   defp memory(note),
     do: Ash.get!(KnowledgeMemory, note.memory_id, tenant: note.site_id, authorize?: false)
 
-  @doc "The places a person may approve `request` for, its note (`note`) where it is now."
+  @doc """
+  The places a person may approve `request` for, its note (`note`) where it is now; a project of
+  whoever asked is named by its memory and moves the note there. Two reads, three when a request
+  for the whole site also offers the asker's projects.
+  """
   @spec approve_options(map(), map()) :: [keyword()]
   def approve_options(request, note) do
     memory = Ash.get!(KnowledgeMemory, note.memory_id, tenant: note.site_id, authorize?: false)
 
     request
-    |> Share.options(note, memory, KnowledgeShareOpen.site_memory_id(memory, note.site_id))
-    |> Enum.map(
-      &[
-        label: Share.approve_name(&1.scope),
-        value: Atom.to_string(&1.scope),
-        description: Share.approve_line(&1.scope)
-      ]
-    )
+    |> Share.options(note, memory, KnowledgeShareOpen.site_memory_id(memory, note.site_id), fn ->
+      KnowledgeShareOpen.asker_projects(request, note)
+    end)
+    |> Enum.map(&[label: approve_name(&1), value: Share.value(&1), description: approve_line(&1)])
   end
+
+  defp approve_name(%{name: name}) when is_binary(name), do: name
+  defp approve_name(target), do: Share.approve_name(target.scope)
+
+  defp approve_line(%{name: name}) when is_binary(name),
+    do:
+      gettext("Every workflow and bot of {$project}. It moves to that project's memory.",
+        project: name
+      )
+
+  defp approve_line(target), do: Share.approve_line(target.scope)
 
   @doc "The cards of a share window's place field: the window's `share_options`."
   @spec options(map()) :: [keyword()]

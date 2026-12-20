@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
   require Ecto.Query
 
   alias MishkaAutomation.{Knowledge, KnowledgeNote, KnowledgeShareRequest, Wait}
-  alias MishkaAutomation.Knowledge.Share
+  alias MishkaAutomation.Knowledge.{Share, ShareForms}
 
   doctest Share
 
@@ -59,6 +59,17 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
     MishkaCmsCore.Notify.Notification
     |> Ash.Query.filter(user_id == ^person.id and type == "automation:knowledge:share_answered")
     |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+  end
+
+  defp member!(ctx, project, person) do
+    MishkaAutomation.ProjectMember
+    |> Ash.Changeset.for_create(
+      :add,
+      %{project_id: project.id, user_id: person.id, role: :viewer},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.create!()
   end
 
   defp reload(note), do: Ash.get!(KnowledgeNote, note.id, tenant: note.site_id, authorize?: false)
@@ -112,6 +123,58 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
                |> Ash.create()
 
       assert Exception.message(error) =~ "wider than where it is"
+    end
+  end
+
+  describe "a note no project holds" do
+    setup ctx do
+      note =
+        note!(ctx.site_memory,
+          title: "Release checklist",
+          text: "Tag, then publish the notes.",
+          scope: :site,
+          actor: ctx.writer
+        )
+
+      %{note: note, request: share_request(note)}
+    end
+
+    test "offers only the whole site while whoever asked is in no project", ctx do
+      assert [[label: "The whole site", value: "site", description: _line]] =
+               ShareForms.approve_options(ctx.request, ctx.note)
+    end
+
+    test "offers each project of whoever asked, and approving one moves it there", ctx do
+      member!(ctx, ctx.project, ctx.writer)
+      value = "project:" <> ctx.project_memory.id
+
+      assert [project, site] = ShareForms.approve_options(ctx.request, ctx.note)
+      assert project[:value] == value and project[:label] == ctx.project_memory.name
+      assert site[:value] == "site"
+
+      assert {:ok, %{state: :approved, decided_scope: :project} = decided} =
+               decide_share(ctx.request, "approved", ctx.admin, to: value)
+
+      assert decided.decided_memory_id == ctx.project_memory.id
+      assert %{scope: :project, owner_id: nil, state: :fresh} = moved = reload(ctx.note)
+      assert moved.memory_id == ctx.project_memory.id and moved.project_id == ctx.project.id
+    end
+
+    test "a site admin cannot pick another site's project", ctx do
+      member!(ctx, ctx.project, ctx.writer)
+      other = automation_site(%{})
+
+      other_memory =
+        MishkaAutomation.KnowledgeMemory
+        |> Ash.Query.filter(project_id == ^other.project.id)
+        |> Ash.read_one!(actor: other.admin, tenant: other.site.id)
+
+      assert {:error, _refused} =
+               decide_share(ctx.request, "approved", ctx.admin, to: "project:" <> other_memory.id)
+
+      assert %{state: :open} = share_request(ctx.note)
+      assert %{scope: :personal} = moved = reload(ctx.note)
+      assert moved.memory_id == ctx.site_memory.id
     end
   end
 

@@ -125,6 +125,26 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareOpen do
     end
   end
 
+  @doc """
+  The memories of the projects whoever asked `request` (else the note's owner) belongs to, on the
+  note's site, by name: the narrower places a request for the whole site also offers
+  (`MishkaAutomation.Knowledge.Share.options/5`). One read; none when nobody asked.
+  """
+  @spec asker_projects(map(), map()) :: [map()]
+  def asker_projects(request, note) do
+    case Map.get(request, :asked_by_id) || Map.get(note, :owner_id) do
+      nil ->
+        []
+
+      person ->
+        KnowledgeMemory
+        |> Ash.Query.filter(origin == :project and exists(project.members, user_id == ^person))
+        |> Ash.Query.select([:id, :name, :project_id])
+        |> Ash.Query.sort(name: :asc, id: :asc)
+        |> Ash.read!(tenant: note.site_id, authorize?: false)
+    end
+  end
+
   defp decider(changeset, tenant) do
     case Changeset.get_attribute(changeset, :decider_id) do
       nil ->
