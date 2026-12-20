@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   plug and a resolver there).
 
   `check/1` refuses what the fetch would before anything is kept: an address that is not
-  `https://` or names no site, and through `SafeFetch.check/2` (which connects to nothing) one
+  `https://` or names no site, one on `localhost` or a `*.localhost` name, and through
+  `SafeFetch.check/2` (which connects to nothing) one
   whose host is, or resolves to, an address inside a private network ("The address points inside
   a private network."). A capture, a feed's or a crawl's source and the hub's
   `knowledge.add_source` all check through it as they are added; the fetch checks again.
@@ -63,12 +64,26 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   defp shaped(url) do
     case URI.new(url) do
       {:ok, %URI{scheme: "https", host: host}} when is_binary(host) ->
-        if String.contains?(host, [".", ":"]), do: :ok, else: refused()
+        host |> String.downcase() |> String.trim_trailing(".") |> named()
 
       _other ->
         refused()
     end
   end
+
+  # `localhost` and every `*.localhost` name this machine (RFC 6761), so they are refused as a
+  # private address, not as a link that names no site.
+  defp named("localhost"), do: inside()
+
+  defp named(host) do
+    cond do
+      String.ends_with?(host, ".localhost") -> inside()
+      String.contains?(host, [".", ":"]) -> :ok
+      true -> refused()
+    end
+  end
+
+  defp inside, do: {:error, dgettext("errors", "The address points inside a private network.")}
 
   defp refused, do: {:error, gettext("A link starts with https:// and names a site.")}
 

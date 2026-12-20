@@ -16,8 +16,14 @@ defmodule MishkaAutomation.Knowledge.Source.LinkTest do
     assert :ok = Source.Link.check(%{url: "https://ash-hq.org/blog/mcp"})
     assert :ok = Source.Link.check(%{url: "  https://docs.example.com  "})
 
-    for url <- ["http://example.com", "https://localhost", "ftp://example.com", "example.com", ""] do
+    for url <- ["http://example.com", "https://intranet", "ftp://example.com", "example.com", ""] do
       assert {:error, "A link starts with https:// and names a site."} =
+               Source.Link.check(%{url: url}),
+             url
+    end
+
+    for url <- ["https://localhost/x", "https://localhost.", "https://shop.LOCALHOST/"] do
+      assert {:error, "The address points inside a private network."} =
                Source.Link.check(%{url: url}),
              url
     end

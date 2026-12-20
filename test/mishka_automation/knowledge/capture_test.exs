@@ -124,7 +124,10 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
             "https://inside.example.com/admin",
             "https://127.0.0.1/admin",
             "https://10.0.0.7/",
-            "https://[::1]/"
+            "https://[::1]/",
+            "https://localhost/x",
+            "https://LocalHost:4030/x",
+            "https://app.localhost/x"
           ] do
         assert {:error, "The address points inside a private network."} =
                  Capture.start("link", %{url: url}, ctx.admin)
@@ -170,7 +173,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
                Capture.start("link", %{url: "http://example.com"}, ctx.admin)
 
       assert {:error, "A link starts with https:// and names a site."} =
-               Capture.start("link", %{url: "https://localhost"}, ctx.admin)
+               Capture.start("link", %{url: "https://intranet"}, ctx.admin)
 
       assert {:error, "There is nothing to save yet."} =
                Capture.start("text", %{text: "   "}, ctx.admin)
