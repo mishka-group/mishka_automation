@@ -13,6 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
     * its memory is one the person may add notes to on the site
       (`MishkaAutomation.Knowledge.NoteForm.writable/2`), and its folder is of the site: one read
       each, only when they are given or change;
+    * the memory does not follow the same address (or folder) already, a removed source aside
+      ("This memory already follows that address."): one read on an add, and on an edit that
+      moves it to another memory;
     * on add, its name (the site and path of its address, or `Media · <folder>`), its person
       (`by`) and its first time (`MishkaAutomation.Knowledge.Sources.next_run/3`); on an edit
       that changes `every`, the next time again.
@@ -21,8 +24,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+  import Ash.Expr
+
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.{NoteForm, Source, Sources}
+  alias MishkaAutomation.KnowledgeSource
   alias MishkaCmsCore.Runtime.MediaCategory
 
   @impl true
@@ -36,6 +43,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
       with {:ok, source} <- running(changeset),
            :ok <- checked(changeset, source),
            :ok <- memory(changeset, actor, site_id),
+           :ok <- followed(changeset, site_id),
            {:ok, folder} <- folder(changeset, actor, site_id) do
         filled(changeset, source, folder, actor_id, site_id)
       else
@@ -108,6 +116,44 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
           true -> :ok
           false -> {:error, :memory_id, gettext("Pick a memory you may add notes to.")}
         end
+    end
+  end
+
+  # One source per address (or folder) of a memory, a removed one aside: checked on an add and on
+  # an edit that moves it to another memory, one read; the identities keep a race out.
+  defp followed(%{action_type: :update} = changeset, site_id) do
+    case Changeset.changing_attribute?(changeset, :memory_id) do
+      true -> taken(changeset, site_id, changeset.data.id)
+      false -> :ok
+    end
+  end
+
+  defp followed(changeset, site_id), do: taken(changeset, site_id, nil)
+
+  defp taken(changeset, site_id, id) do
+    memory_id = Changeset.get_attribute(changeset, :memory_id)
+    kind = Changeset.get_attribute(changeset, :kind)
+
+    {field, value} =
+      case Changeset.get_attribute(changeset, :folder_id) do
+        nil -> {:address, Changeset.get_attribute(changeset, :address)}
+        folder_id -> {:folder_id, folder_id}
+      end
+
+    KnowledgeSource
+    |> Ash.Query.filter(memory_id == ^memory_id and kind == ^kind and is_nil(archived_at))
+    |> Ash.Query.filter(^ref(field) == ^value)
+    |> then(&if(id, do: Ash.Query.filter(&1, id != ^id), else: &1))
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+    |> case do
+      false ->
+        :ok
+
+      true when field == :address ->
+        {:error, :address, gettext("This memory already follows that address.")}
+
+      true ->
+        {:error, :folder_id, gettext("This memory already follows that folder.")}
     end
   end
 

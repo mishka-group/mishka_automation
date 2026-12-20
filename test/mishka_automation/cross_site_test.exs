@@ -1411,7 +1411,7 @@ defmodule MishkaAutomation.CrossSiteTest do
            :add,
            %{
              kind: "feed",
-             address: "https://docs.example.com/feed.xml",
+             address: "https://docs.example.com/other-feed.xml",
              memory_id: there.site_memory.id
            },
            actor,

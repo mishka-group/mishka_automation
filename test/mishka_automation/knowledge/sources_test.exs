@@ -382,6 +382,56 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     end
   end
 
+  describe "one address per memory" do
+    defp add(ctx, memory, input) do
+      KnowledgeSource
+      |> Ash.Changeset.for_create(:add, Map.put(input, :memory_id, memory.id), opts(ctx))
+      |> Ash.create()
+    end
+
+    test "the same feed twice in one memory is refused on the address, once removed it is not",
+         ctx do
+      address = "https://elixir-lang.org/atom.xml"
+      first = source!(ctx.memory, ctx.admin, address: address)
+
+      assert {:error, %Ash.Error.Invalid{errors: [error]}} =
+               add(ctx, ctx.memory, %{kind: "feed", address: "  #{address} "})
+
+      assert %{field: :address, message: "This memory already follows that address."} = error
+
+      {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+      assert {:ok, _other_memory} = add(ctx, site_memory, %{kind: "feed", address: address})
+      assert {:ok, _crawl} = add(ctx, ctx.memory, %{kind: "crawl", address: address})
+
+      first |> Ash.Changeset.for_update(:remove, %{}, opts(ctx)) |> Ash.update!()
+      assert {:ok, _again} = add(ctx, ctx.memory, %{kind: "feed", address: address})
+    end
+
+    test "the database keeps one live row per address, so a race cannot add two", ctx do
+      first = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+
+      row =
+        first
+        |> Map.take([:site_id, :memory_id, :by_id, :kind, :name, :address, :every])
+        |> Map.put(:id, Ash.UUIDv7.generate())
+
+      error = assert_raise Ash.Error.Invalid, fn -> Ash.Seed.seed!(KnowledgeSource, row) end
+      assert Exception.message(error) =~ "This memory already follows that address."
+    end
+
+    test "the same folder twice in one memory is refused on the folder", ctx do
+      folder =
+        MishkaCmsCore.Test.Factory.create_media_category!(site_id: ctx.site.id, name: "Policies")
+
+      source!(ctx.memory, ctx.admin, kind: "folder", folder_id: folder.id, address: nil)
+
+      assert {:error, %Ash.Error.Invalid{errors: [error]}} =
+               add(ctx, ctx.memory, %{kind: "folder", folder_id: folder.id})
+
+      assert %{field: :folder_id, message: "This memory already follows that folder."} = error
+    end
+  end
+
   describe "what leaks" do
     test "another site's admin reads none of the sources, and may not add one to this memory",
          ctx do

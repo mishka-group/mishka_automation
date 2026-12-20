@@ -20,8 +20,10 @@ defmodule MishkaAutomation.KnowledgeSource do
       permissions then.
 
   `:add` (`:master_add` for a master on All sites) checks the source's own rules
-  (`check_source/1`), that the memory is one the person may add notes to and that a folder is of
-  the site. The trigger `:run` (on `knowledge_capture`, its scheduler on `automation`) runs a
+  (`check_source/1`), that the memory is one the person may add notes to, that a folder is of
+  the site, and that the memory does not follow the same address or folder already ("This memory
+  already follows that address."; a removed source does not count, the identities `one_address`
+  and `one_folder` keep it so in the database). The trigger `:run` (on `knowledge_capture`, its scheduler on `automation`) runs a
   source that is on when its time comes; `:run_now` brings that time to now. `:remove` takes it
   away and keeps its notes, `:bring_back` undoes that, and a source removed a day ago is deleted
   by the trigger `:purge`.
@@ -89,6 +91,9 @@ defmodule MishkaAutomation.KnowledgeSource do
       index [:next_run_at], where: "\"on\" AND archived_at IS NULL", all_tenants?: true
       index [:archived_at], where: "archived_at IS NOT NULL", all_tenants?: true
     end
+
+    identity_wheres_to_sql one_address: "archived_at IS NULL AND address IS NOT NULL",
+                           one_folder: "archived_at IS NULL AND folder_id IS NOT NULL"
   end
 
   oban do
@@ -390,5 +395,15 @@ defmodule MishkaAutomation.KnowledgeSource do
     calculate :memory_name, :string, expr(memory.name) do
       public? true
     end
+  end
+
+  identities do
+    identity :one_address, [:memory_id, :kind, :address],
+      where: expr(is_nil(archived_at) and not is_nil(address)),
+      message: "This memory already follows that address."
+
+    identity :one_folder, [:memory_id, :kind, :folder_id],
+      where: expr(is_nil(archived_at) and not is_nil(folder_id)),
+      message: "This memory already follows that folder."
   end
 end
