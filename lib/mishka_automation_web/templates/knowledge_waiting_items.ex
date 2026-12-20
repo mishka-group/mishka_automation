@@ -7,7 +7,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
   "Waiting or failed" in a memory system's drawer on Knowledge (#239), the template of
   `MishkaAutomation.KnowledgeItem`'s `:knowledge_waiting_items` table: a small table with the
   item, its state (Waits, Failed), why and, for a failed one, Try again and Skip. An item that
-  starts to wait slides in; one that is indexed or skipped leaves.
+  starts to wait slides in; one that is indexed or skipped leaves. Its view `:memory_pages` (the
+  pages of a memory of a linked system) is drawn by
+  `MishkaAutomationWeb.Templates.KnowledgeMemoryPages`.
 
   ## Test ids
 
@@ -21,6 +23,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
     features [:paginate]
   end
 
+  alias MishkaAutomationWeb.Templates.KnowledgeMemoryPages
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -39,6 +42,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
   def description, do: gettext("The items a memory system waits on or could not index")
 
   @impl true
+  def render(%{static: %{view: :memory_pages}} = assigns),
+    do: KnowledgeMemoryPages.render(assigns)
+
   def render(assigns) do
     state = assigns.state
 
@@ -105,6 +111,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
   end
 
   @impl true
+  def render_item(%{static: %{view: :memory_pages}} = assigns),
+    do: KnowledgeMemoryPages.render_item(assigns)
+
   def render_item(assigns) do
     item = assigns.record
 
@@ -157,6 +166,9 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
   def why(_item), do: gettext("It is indexed in a moment")
 
   @impl true
+  def render_loading(%{static: %{view: :memory_pages}} = assigns),
+    do: KnowledgeMemoryPages.render_loading(assigns)
+
   def render_loading(assigns) do
     ~H"""
     <div class="mk-late flex flex-col gap-1" data-testid="knowledge-waiting-skeleton">

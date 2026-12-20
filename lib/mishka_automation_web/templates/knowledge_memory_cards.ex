@@ -8,15 +8,16 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   `:knowledge_memories` table: four cards in a row, each its icon, name, system, a kind pill
   (Shared with the site, One project, Yours alone), how many notes it holds (a memory of a linked
   system: how many pages it searches where they are, and that it is read only), who reads it and
-  the people who use it. Pressing a card keeps the notes to it (`knowledge_memory`, the page's, which
-  writes `mem` in the address) and lights it (the table's `picked`, read from the same `mem`);
-  pressing it again clears the filter. A memory just
+  the people who use it. Pressing a card, or Enter or Space on it, keeps the notes to it
+  (`knowledge_memory`, the page's, which writes `mem` in the address) and lights it (the table's
+  `picked`, read from the same `mem`): a two-pixel indigo border, a tint and a "Showing" badge with
+  a check, which a hover's shadow cannot hide. Pressing it again clears the filter. A memory just
   made shows a short highlight.
 
   ## Test ids
 
   `knowledge-memories`, `knowledge-memory` (with `data-kind` and `aria-pressed`),
-  `knowledge-memory-name`, `knowledge-memory-count`, `knowledge-memory-used`, `knowledge-memories-skeleton`.
+  `knowledge-memory-showing` (on the picked one), `knowledge-memory-name`, `knowledge-memory-count`, `knowledge-memory-used`, `knowledge-memories-skeleton`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -110,17 +111,26 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
       phx-click="knowledge_memory"
       phx-value-id={@record.id}
       aria-pressed={to_string(@on?)}
+      aria-controls="notes"
+      title={(@on? && gettext("Showing its notes. Press again to show all notes.")) || nil}
       class={[
-        "mk-card block cursor-pointer rounded-[14px] border p-3.5 text-left text-[#1b1a18]",
-        (@on? && "border-[#5b57d6] bg-[#faf9ff] shadow-[0_0_0_3px_rgba(109,105,230,0.14)]") ||
-          (@new? && "border-[#c3c1f0] bg-white [animation:mk-new_2.4s_ease-out]") ||
-          "border-[#ecebe6] bg-white"
+        "mk-card relative block cursor-pointer rounded-[14px] text-left text-[#1b1a18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b57d6]",
+        (@on? && "border-2 border-[#5b57d6] bg-[#f4f3ff] p-[13px]") ||
+          (@new? && "border border-[#c3c1f0] bg-white p-3.5 [animation:mk-new_2.4s_ease-out]") ||
+          "border border-[#ecebe6] bg-white p-3.5"
       ]}
       data-testid="knowledge-memory"
       data-id={@record.id}
       data-kind={@record.kind}
     >
-      <span class="flex items-center gap-[9px]">
+      <span
+        :if={@on?}
+        class="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-[20px] bg-[#5b57d6] py-[3px] pr-2 pl-1.5 text-[10.5px] font-bold text-white"
+        data-testid="knowledge-memory-showing"
+      >
+        <Components.glyph name="check" size={11} stroke="2.6" />{gettext("Showing")}
+      </span>
+      <span class={["flex items-center gap-[9px]", @on? && "pr-[78px]"]}>
         <span class={[
           "flex size-[34px] flex-none items-center justify-center rounded-[10px]",
           @look.tile

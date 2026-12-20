@@ -32,9 +32,12 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `data-scope`), `knowledge-find-empty` and each `knowledge-try`; `knowledge-scopes` with each
   `knowledge-ring-<scope>` (`aria-pressed`, `data-count`); `knowledge-trail` with each
   `knowledge-trail-note` and `knowledge-trail-empty`; `knowledge-notes-section` with
-  `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-linked`
-  (a memory of a linked system picked: its pages are searched where they are), the cards'
-  (`MishkaAutomationWeb.Templates.KnowledgeNoteCards`), `knowledge-notes-more` and
+  `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-of` and
+  `knowledge-notes-show-all` (a memory's card pressed: "Notes in Blog check", focused when it
+  appears, so the page brings the list into view instead of leaving the reader where the cards
+  were), `knowledge-notes-linked` (a memory of a linked system picked: read only, its pages
+  searched where they are, listed by `MishkaAutomationWeb.Templates.KnowledgeMemoryPages`), the
+  cards' (`MishkaAutomationWeb.Templates.KnowledgeNoteCards`), `knowledge-notes-more` and
   `knowledge-notes-end`; `knowledge-share-section` with `knowledge-share-lessons`,
   `knowledge-share-count` (`data-count`) and the rows'
   (`MishkaAutomationWeb.Templates.KnowledgeShareRows`); `knowledge-reads-section` with `knowledge-reads-count` and the rows'
@@ -47,6 +50,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
+  alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -711,16 +715,50 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         more: total && min(4, max(total - per, 0)),
         segments: segments(kinds),
         chip: chip_text(filters, assigns.context[:memory_name]),
-        linked: linked(assigns.context[:memory])
+        linked: linked(assigns.context[:memory]),
+        mem: filters["mem"],
+        memory_name: assigns.context[:memory_name]
       )
 
     ~H"""
     <section class={[card_class(), "p-5"]} id="notes" data-testid="knowledge-notes-section">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div>
+        <div :if={!@mem}>
           <h2 class={h2()}>{gettext("Notes")}</h2>
           <div class={["mt-[3px]", sub()]} data-testid="knowledge-notes-count">
             {count_line(@shown, @total, @filtered? or @kind != "all")}
+          </div>
+        </div>
+        <div :if={@mem} class="min-w-0">
+          <h2
+            id={"notes-of-" <> @mem}
+            tabindex="-1"
+            phx-mounted={JS.focus()}
+            class={[h2(), "scroll-mt-4 outline-none"]}
+            data-testid="knowledge-notes-of"
+          >
+            {notes_of(@memory_name)}
+          </h2>
+          <div class={["mt-[3px] flex flex-wrap items-center gap-x-1.5", sub()]}>
+            <span :if={!@linked} data-testid="knowledge-notes-count">
+              {count_line(@shown, @total, true)}
+            </span>
+            <span :if={@linked} data-testid="knowledge-notes-count">
+              {gettext("{$pages} · read only, from {$system}",
+                pages: Words.pages(@linked.pages),
+                system: Systems.label(@linked.system)
+              )}
+            </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              phx-click="knowledge_memory"
+              phx-value-id={@mem}
+              class="cursor-pointer border-none bg-transparent p-0 font-bold text-[#4f4bcc] hover:underline"
+              data-testid="knowledge-notes-show-all"
+            >
+              {gettext("Show all")}
+            </button>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -753,16 +791,31 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         current_user={@context.actor}
         url_state={@context.notes_state}
       />
-      <div
-        :if={@linked}
-        class="mt-3.5 flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-[26px] text-center"
-        data-testid="knowledge-notes-linked"
-      >
-        <span class="flex size-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
-          <Components.glyph name="book" size={18} />
-        </span>
-        <div class="text-sm font-bold text-[#17161a]">{gettext("Searched where they are")}</div>
-        <div class={[sub(), "max-w-[420px]"]}>{linked_text(@linked)}</div>
+      <div :if={@linked && @mem} class="mt-3.5 flex flex-col gap-2.5">
+        <div
+          class="flex items-start gap-2.5 rounded-xl border border-[#e4e2f7] bg-[#faf9ff] px-3.5 py-3"
+          data-testid="knowledge-notes-linked"
+        >
+          <span class="flex size-[30px] flex-none items-center justify-center rounded-[9px] bg-[#f2f1fc] text-[#4f4bcc]">
+            <Components.glyph name="lock" size={14} />
+          </span>
+          <span class="min-w-0">
+            <span class="block text-[13px] font-bold text-[#17161a]">
+              {gettext("Read only · searched where they are in {$system}",
+                system: Systems.label(@linked.system)
+              )}
+            </span>
+            <span class={["block", sub()]}>{linked_text(@linked)}</span>
+          </span>
+        </div>
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"knowledge-memory-pages-" <> @mem}
+          resource={MishkaAutomation.KnowledgeItem}
+          view={:memory_pages}
+          current_user={@context.actor}
+          fixed_filters={%{memory: @mem}}
+        />
       </div>
       <div
         :if={!@linked && @more && @more > 0 && @per < NoteForm.max_page()}
@@ -793,6 +846,16 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   defp linked(%{system: %{linked: true}} = memory), do: memory
   defp linked(_memory), do: nil
+
+  @doc """
+  The Notes list's heading while a memory's card is pressed: "Notes in Blog check", or "Notes in
+  this memory" while its name is read.
+  """
+  @spec notes_of(String.t() | nil) :: String.t()
+  def notes_of(name) when is_binary(name) and name != "",
+    do: gettext("Notes in {$name}", name: name)
+
+  def notes_of(_name), do: gettext("Notes in this memory")
 
   @doc """
   The Notes list's words for a memory of a linked system, which keeps no notes: "This memory reads

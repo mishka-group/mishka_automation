@@ -96,7 +96,16 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
       render_async(view)
 
       assert [said] = text(view, "[data-testid=knowledge-notes-linked]")
+      assert said =~ "Read only · searched where they are in"
       assert said =~ "Its 3 pages are searched where they are"
+      assert text(view, "[data-testid=knowledge-notes-of]") == ["Notes in Shelf answers"]
+      assert [count] = text(view, "[data-testid=knowledge-notes-count]")
+      assert count =~ "3 pages · read only, from"
+
+      assert view |> text("[data-testid=knowledge-memory-page-title]") |> Enum.sort() ==
+               ["Page 1", "Page 2", "Page 3"]
+
+      assert has_element?(view, "[data-testid=knowledge-memory-page][data-state]")
       refute has_element?(view, "[data-testid=knowledge-note-title]")
       refute has_element?(view, "[data-testid='knowledge-head-automation.knowledge.add_note']")
 

@@ -14,6 +14,12 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
   memories (the resource's policies). The rows are what the person may read of the items of the
   site picked: a master reads the site picked in the head, as on the rest of Knowledge.
 
+  Its view `:memory_pages` is the Notes list of a memory of a linked system (Blog, Document, Site
+  pages) when its card is pressed: the pages it searches where they are (`memory`, a `visible
+  false` filter fixed by the mount, every state but gone), each with its title, its address and
+  whether it is in search yet, drawn by `MishkaAutomationWeb.Templates.KnowledgeMemoryPages`. A
+  page is read by whoever may read it in its own system (the reach tags, as search does).
+
   ## Live
 
   Every change of an item publishes `automation:knowledge_item:<site_id>:changed`, which the rows
@@ -27,6 +33,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   @waiting [:stale, :indexing, :failed]
+  @pages [:fresh, :stale, :indexing, :failed, :skipped]
   @button "mk-b2 inline-flex! h-[26px] cursor-pointer items-center rounded-lg border border-[#ecebe6] bg-white px-[9px] text-[11.5px] font-bold text-[#3a382f] [&>.lbl]:inline"
   @danger "mk-b2 inline-flex! h-[26px] cursor-pointer items-center rounded-lg border border-[#f0d5dc] bg-white px-[9px] text-[11.5px] font-bold text-[#a23a52] [&>.lbl]:inline"
 
@@ -61,6 +68,33 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
             query
             |> Ash.Query.set_argument(:source, value)
             |> Ash.Query.set_argument(:states, @waiting)
+          end
+        end
+
+        filter :memory, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            query
+            |> Ash.Query.set_argument(:memory_id, value)
+            |> Ash.Query.set_argument(:states, @pages)
+          end
+        end
+      end
+
+      view :memory_pages do
+        empty_state message:
+                      dgettext_noop(
+                        "mishka_gervaz",
+                        "No page is indexed yet. They show here after their first index."
+                      ),
+                    icon: "book"
+
+        columns do
+          column :title do
+            static true
+            requires [:id, :site_id, :source, :title, :address, :state, :failure, :indexed_at]
+            label fn -> dgettext("mishka_gervaz", "Page") end
           end
         end
       end

@@ -98,6 +98,85 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     assert length(titles(view)) == 4
   end
 
+  test "a memory card keeps the notes to it, lights up, lives in the address and clears", ctx do
+    {:ok, other} =
+      KnowledgeMemory
+      |> Ash.Changeset.for_create(:create, %{name: "Blog check", kind: :shared},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.create()
+
+    note!(ctx, title: "Site article")
+    note!(ctx, title: "Blog article", memory: other)
+    card = "[data-testid=knowledge-memory][data-id='#{other.id}']"
+    query = "/admin/dashboard/automation/knowledge?mem=#{other.id}"
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      assert has_element?(view, card <> "[aria-pressed=false][aria-controls=notes]")
+      refute has_element?(view, "[data-testid=knowledge-memory-showing]")
+      refute has_element?(view, "[data-testid=knowledge-notes-of]")
+
+      view |> element(card) |> render_click()
+      render_async(view)
+      assert_patched(view, query)
+
+      assert has_element?(view, card <> "[aria-pressed=true]")
+      assert text(view, card <> " [data-testid=knowledge-memory-showing]") == ["Showing"]
+      assert text(view, "[data-testid=knowledge-memory][aria-pressed=true]") |> length() == 1
+      assert titles(view) == ["Blog article"]
+
+      assert has_element?(
+               view,
+               "#notes-of-#{other.id}[data-testid=knowledge-notes-of][tabindex='-1'][phx-mounted]"
+             )
+
+      assert text(view, "[data-testid=knowledge-notes-of]") == ["Notes in Blog check"]
+      assert text(view, "[data-testid=knowledge-notes-count]") == ["Showing 1 of 1 that match"]
+
+      view |> element("[data-testid=knowledge-notes-show-all]") |> render_click()
+      render_async(view)
+      assert_patched(view, "/admin/dashboard/automation/knowledge")
+      assert has_element?(view, card <> "[aria-pressed=false]")
+      refute has_element?(view, "[data-testid=knowledge-notes-of]")
+      assert length(titles(view)) == 2
+
+      view |> element(card) |> render_click()
+      render_async(view)
+      view |> element(card) |> render_click()
+      render_async(view)
+      assert_patched(view, "/admin/dashboard/automation/knowledge")
+      assert has_element?(view, card <> "[aria-pressed=false]")
+      assert length(titles(view)) == 2
+    end
+  end
+
+  test "an address with a memory opens with its card lit and its notes alone", ctx do
+    {:ok, other} =
+      KnowledgeMemory
+      |> Ash.Changeset.for_create(:create, %{name: "Blog check", kind: :shared},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.create()
+
+    note!(ctx, title: "Site article")
+    note!(ctx, title: "Blog article", memory: other)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn, :knowledge, nil, mem: other.id)
+
+      assert has_element?(
+               view,
+               "[data-testid=knowledge-memory][data-id='#{other.id}'][aria-pressed=true]"
+             )
+
+      assert titles(view) == ["Blog article"]
+      assert text(view, "[data-testid=knowledge-notes-of]") == ["Notes in Blog check"]
+    end
+  end
+
   test "Show 4 more adds four cards, up to the count", ctx do
     for n <- 1..10, do: note!(ctx, title: "Note #{n}")
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
