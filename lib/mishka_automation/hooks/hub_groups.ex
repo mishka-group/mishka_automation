@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Hooks.HubGroups do
     * `content`: the pages, posts and documents of the CMS (the core's pages, layouts, components,
       error pages and media, Blog, Document and the page builder), for staff, listed in full;
     * `dev`: Automation's own tools (workflows, runs, decisions), for staff, listed in full;
+    * `knowledge`: Knowledge (#240): `knowledge.search`, `knowledge.ask` and `knowledge.save`,
+      and the actions of its memories, notes, searches and spaces, for staff, listed in full;
     * `account`: the tools an extension opens to every signed-in user of a site (their own
       orders, their own downloads), for site users when the site allows them (#176); only the
       ones that read (`reads_only`), so a buyer's key never changes anything; in search mode.
@@ -30,6 +32,10 @@ defmodule MishkaAutomation.Hooks.HubGroups do
   @core_content ~w(runtime:page runtime:page_draft runtime:layout runtime:layout_draft
                    runtime:component runtime:error_page runtime:error_page_draft runtime:media
                    runtime:media_category)
+
+  @knowledge ~w(automation:knowledge_memory automation:knowledge_note automation:knowledge_item
+                automation:knowledge_search automation:knowledge_read automation:knowledge_note_day
+                automation:knowledge_space)
 
   @impl true
   def call(%{groups: groups} = data) when is_list(groups),
@@ -68,6 +74,13 @@ defmodule MishkaAutomation.Hooks.HubGroups do
         label: gettext_noop("Automation"),
         summary: gettext_noop("Workflows, runs and decisions."),
         apps: [:mishka_automation]
+      },
+      %{
+        key: "knowledge",
+        mode: :full,
+        label: gettext_noop("Knowledge"),
+        summary: gettext_noop("Search, ask and keep notes."),
+        also: @knowledge
       },
       %{
         key: "account",

@@ -127,4 +127,35 @@ defmodule MishkaAutomation.Knowledge do
     with {:ok, reader} <- Reader.new(actor, Keyword.take(opts, [:site_id, :caller])),
          do: Search.run(question, reader, opts)
   end
+
+  @doc """
+  Asks `question` as `reader`: the same search as `search/3`, with the same options and rules,
+  answered as numbered `sources`, the best passage of each hit with its citation, best first.
+  With no model `answer` is nil: the AI step (#247) writes it from these sources, each sentence
+  naming its source's `n`.
+
+      {:ok, asked} = MishkaAutomation.Knowledge.ask("how long does a refund take", reader, limit: 3)
+      asked.answer        #=> nil
+      hd(asked.sources)   #=> %{n: 1, title: "Refund policy", passage: "…", cite: %{note_id: "…", version: 2, ...}}
+  """
+  @spec ask(String.t(), Reader.t() | map(), keyword()) :: {:ok, map()} | {:error, String.t()}
+  def ask(question, reader, opts \\ []) do
+    with {:ok, found} <- search(question, reader, opts) do
+      sources =
+        found.hits
+        |> Enum.with_index(1)
+        |> Enum.map(fn {hit, n} ->
+          %{n: n, title: hit.title, scope: hit.scope, passage: hit.cite.passage, cite: hit.cite}
+        end)
+
+      {:ok,
+       %{
+         mode: found.mode,
+         looked_in: found.looked_in,
+         answer: nil,
+         sources: sources,
+         search_id: found.search_id
+       }}
+    end
+  end
 end

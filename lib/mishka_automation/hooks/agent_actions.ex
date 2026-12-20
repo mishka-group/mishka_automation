@@ -71,6 +71,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **A whole draft written around the builder** (`Workflow :save_draft`): an agent keeps one
       with `workflows.draft`, which holds the stamp it read and goes through the builder's session
       a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
+    * **Knowledge's search for an agent** (`MishkaAutomation.Knowledge.Agent`, #240): the
+      hand-written `knowledge.search` and `knowledge.ask` are its two actions' own.
     * **Knowledge's own rows** (#230): the three memories every site has (`KnowledgeMemory
       :provision`, `:for_project`, `:notebook`), each made once by the install, the project's
       create or a person's first personal note; a note's versions (`KnowledgeNoteVersion
@@ -308,6 +310,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubDoor, :all, "the hub's own six tools: find_tools, call_tool and the rest"},
           {MishkaAutomation.Builder.Agent, :all,
            "the workflow builder's own tools, hand-written: workflows.read_graph, .apply, .undo, .check and .draft"},
+          {MishkaAutomation.Knowledge.Agent, :all,
+           "Knowledge's own tools for an agent, hand-written: knowledge.search and knowledge.ask"},
           {DurableRecord, :all, "Jido.Durable's own records of a run's pieces"},
           {Effect, :all,
            "the engine's outbox of a step's effects, written and delivered by its jobs"},

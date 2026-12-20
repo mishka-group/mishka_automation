@@ -161,7 +161,12 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
     end
 
     test "a server's tools another built-in MCP holds are named beside its count, by that MCP" do
-      own = Enum.filter(Catalog.tools(), &(&1.source == "Mishka Automation"))
+      own =
+        Enum.filter(
+          Catalog.tools(),
+          &(&1.source == "Mishka Automation" and &1.group != "knowledge")
+        )
+
       mine = own |> Catalog.offered_on(nil) |> Enum.take(2)
       rest = own -- mine
       regrouped = Enum.map(mine, &%{&1 | group: "account"}) ++ rest

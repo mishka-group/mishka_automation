@@ -613,6 +613,21 @@ defmodule MishkaAutomationWeb.ToolPageTest do
         do: refute(has_element?(view, "[data-testid=#{testid}]"))
   end
 
+  test "knowledge.search, which the Knowledge page links under its search field, is a read tool",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.search"))
+
+    assert has_element?(view, "h1", "knowledge.search")
+    assert has_element?(view, "[data-testid=tool-risk]", "Read")
+    refute has_element?(view, "[data-testid=tool-state]", "Not installed")
+
+    assert has_element?(
+             view,
+             "[data-testid=tool-facts]",
+             "MishkaAutomation.Knowledge.Agent.read_hits"
+           )
+  end
+
   test "a person without the settings area reads it and is refused a change", ctx do
     conn =
       narrow_conn(ctx.site, [

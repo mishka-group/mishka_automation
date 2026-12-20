@@ -29,7 +29,20 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `runs.start`: starts a run (`Run :start`), as a bot named after the agent's client and in
       the chain of the run a call comes from (`MishkaAutomation.Resources.Changes.HubStart`).
 
-  They are Automation's, so they are in `dev` and `all`, the reads also in `read`. A draft and a
+  Knowledge (#240), in its own group `knowledge` (`MishkaAutomation.Hooks.HubGroups`) and in
+  `all`, the two reads also in `read`:
+
+    * `knowledge.search`: the notes the person may read, best first, each with its citation
+      (`MishkaAutomation.Knowledge.Agent :read_hits`, through `MishkaAutomation.Knowledge.search/3`);
+    * `knowledge.ask`: the same search as numbered sources for an answer
+      (`MishkaAutomation.Knowledge.Agent :read_answer`);
+    * `knowledge.save`: keeps a note (`MishkaAutomation.KnowledgeNote :add`, a master's
+      `:master_add`), as the memory's writers allow; a note an agent keeps waits for a person
+      while the memory says so (`bot_notes_wait`, `MishkaAutomation.Knowledge.BeforeSave`). It is
+      a change, so a read-only key never has it, and it asks first or runs alone as the
+      Library's risk scoring and the site's policy say.
+
+  The others are Automation's, so they are in `dev` and `all`, the reads also in `read`. A draft and a
   try in the sandbox run alone, a real start asks a person first, until the site sets the tool's
   policy (alone, ask first, never). Publishing a version,
   answering a card, raising a level and changing a tool's policy are a person's: their derived
@@ -39,10 +52,23 @@ defmodule MishkaAutomation.Hooks.HubTools do
   use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 10}
 
   alias MishkaAutomation.Builder.Agent
-  alias MishkaAutomation.{Run, Workflow}
+  alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
+  alias MishkaAutomation.{KnowledgeNote, Run, Workflow}
 
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
+  @knowledge_writers [
+    "admin:dashboard:automation:knowledge:write",
+    "admin:api:automation:knowledge:write"
+  ]
+  @knowledge [
+               "admin:dashboard:automation:knowledge",
+               "admin:api:automation:knowledge",
+               "admin:dashboard:automation:knowledge:memory",
+               "admin:api:automation:knowledge:memory",
+               "admin:dashboard:automation:knowledge:share",
+               "admin:api:automation:knowledge:share"
+             ] ++ @knowledge_writers
 
   @impl true
   def call(%{tools: tools} = data) when is_list(tools),
@@ -137,6 +163,34 @@ defmodule MishkaAutomation.Hooks.HubTools do
         default: :ask,
         needs: @workflows,
         summary: "Starts a run of a workflow by its id, with its input; read it with runs.read."
+      },
+      %{
+        name: "knowledge.search",
+        resource: KnowledgeAgent,
+        action: :read_hits,
+        group: "knowledge",
+        needs: @knowledge,
+        summary:
+          "Searches the notes you may read on this site: the best hits with their passages, each citing its note, version and piece. Works with no AI key."
+      },
+      %{
+        name: "knowledge.ask",
+        resource: KnowledgeAgent,
+        action: :read_answer,
+        group: "knowledge",
+        needs: @knowledge,
+        summary:
+          "Asks the notes you may read a question: the best passages as numbered sources with their citations, to write the answer from."
+      },
+      %{
+        name: "knowledge.save",
+        resource: KnowledgeNote,
+        action: :add,
+        master_action: :master_add,
+        group: "knowledge",
+        needs: @knowledge_writers,
+        summary:
+          "Keeps a note in a memory you may write (memory_id from automation:knowledge_memory:read, or scope personal for your own notebook), with its text and tags. A note from an agent waits for a person while the memory says so."
       }
     ]
 end
