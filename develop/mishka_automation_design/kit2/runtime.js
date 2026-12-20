@@ -207,7 +207,8 @@
       if (s.list) { o.list = s.list.map(function (r) { var t = TONE[r.tone || 'mute']; return { t: r.t, n: r.n || '', hasN: !!r.n, r: r.r || '', hasR: !!r.r, dot: t[2] }; }); }
       if (s.bars) { o.bars = s.bars.map(function (b) { return { k: b[0], v: b[1], pct: b[2] + '%', bg: b[3] || '#5b57d6' }; }); }
       if (s.chips) { o.chips = s.chips; }
-      if (s.table) { o.grid = s.table.grid || 'repeat(' + s.table.cols.length + ', minmax(0, 1fr))'; o.heads = s.table.cols; o.cells = [].concat.apply([], s.table.rows); }
+      if (s.table) { o.grid = s.table.grid || 'repeat(' + s.table.cols.length + ', minmax(0, 1fr))'; o.heads = s.table.cols; o.cells = [].concat.apply([], s.table.rows).map(function (c) { var cell = typeof c === 'string' ? { t: c } : (c || {});
+        return { t: cell.t || '', fg: cell.fg || '#3a382f', acts: (cell.acts || []).map(function (a) { return { label: a.label, fg: a.danger ? '#a23a52' : '#3a382f', bd: a.danger ? '#f0d5dc' : '#ecebe6', run: function () { if (a.do) { a.do(); } } }; }) }; }); }
       if (s.note) { var n = TONE[s.tone || 'mute']; o.note = s.note; o.nBg = n[0]; o.nFg = n[1]; }
       return o;
     });
