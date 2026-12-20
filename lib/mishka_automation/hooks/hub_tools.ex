@@ -37,10 +37,16 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `knowledge.ask`: the same search as numbered sources for an answer
       (`MishkaAutomation.Knowledge.Agent :read_answer`);
     * `knowledge.save`: keeps a note (`MishkaAutomation.KnowledgeNote :add`, a master's
-      `:master_add`), as the memory's writers allow; a note an agent keeps waits for a person
-      while the memory says so (`bot_notes_wait`, `MishkaAutomation.Knowledge.BeforeSave`). It is
-      a change, so a read-only key never has it, and it asks first or runs alone as the
-      Library's risk scoring and the site's policy say;
+      `:master_add`), as the memory's writers allow; with no `memory_id` it goes to the person's
+      own notebook, and the answer names the memory (`memory_name`). A note an agent keeps waits
+      for a person while the memory says so (`bot_notes_wait`,
+      `MishkaAutomation.Knowledge.BeforeSave`). It is a change, so a read-only key never has it,
+      and it asks first or runs alone as the Library's risk scoring and the site's policy say; an
+      input the note's add certainly refuses (a memory not on the site, no text) is refused
+      before any card opens (`MishkaAutomation.Hooks.KnowledgePrechecks`). It is the one way an
+      agent keeps a note: the derived `automation:knowledge_note:add` is left out of the hub
+      (`MishkaAutomation.Hooks.AgentActions`), as `automation:knowledge_source:add` is for
+      `knowledge.add_source`;
     * `knowledge.add_source`: adds a source that captures by itself, a crawl, a feed or a folder
       (`MishkaAutomation.KnowledgeSource :add`, a master's `:master_add`, #238), into a memory
       the person may write; it runs on its schedule as that person. It asks a person first until
@@ -192,9 +198,10 @@ defmodule MishkaAutomation.Hooks.HubTools do
         action: :add,
         master_action: :master_add,
         group: "knowledge",
+        loads: [:memory_name],
         needs: @knowledge_writers,
         summary:
-          "Keeps a note in a memory you may write (memory_id from automation:knowledge_memory:read, or scope personal for your own notebook), with its text and tags. A note from an agent waits for a person while the memory says so."
+          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook); to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
       },
       %{
         name: "knowledge.add_source",

@@ -31,10 +31,14 @@ An agent searches, asks and keeps notes as its person (#240), through the group 
   a read-only key has it, and it runs alone.
 - **`knowledge.ask`**: the same search as numbered `sources`; `answer` is null until the AI step
   writes one.
-- **`knowledge.save`**: keeps a note (`memory_id` from `automation:knowledge_memory:read`, or
-  `scope: personal` for the person's notebook). A change: never on a read-only key, and it asks
-  a person first until the site lets it run alone. The note waits for a person while its memory
-  says "a note from an agent waits" (on by default).
+- **`knowledge.save`**: keeps a note. With no `memory_id` it goes to the person's own notebook;
+  a shared memory's `memory_id` comes from `automation:knowledge_memory:read`. The answer names
+  the memory (`memory_name`). A change: never on a read-only key, and it asks a person first
+  until the site lets it run alone; an input the add refuses (a memory not on the site, no text,
+  no title) is refused before any card opens. The note waits for a person while its memory says
+  "a note from an agent waits" (on by default). It is the one way to keep a note: the derived
+  `automation:knowledge_note:add` and `automation:knowledge_source:add` are left out of the hub
+  (`AgentActions`' skip, with that reason).
 
 Search never reads past the person: the pieces' own policy filters before anything is ranked,
 the same rule as the Knowledge page. In code mode the same tools are `cms.knowledge.search({...})`.

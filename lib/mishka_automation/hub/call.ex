@@ -282,7 +282,7 @@ defmodule MishkaAutomation.Hub.Call do
              {:ok, args} <- arranged(caller, tool, args),
              {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
              {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
-             {:ok, _ask?} <- checked(caller, tool, args, verdict) do
+             {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
           {tenant, args} = Tool.on_site(tool, site_id, Map.delete(args, "site"))
 
           tool
@@ -328,7 +328,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, args} <- arranged(caller, tool, args),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
-         {:ok, ask?} <- checked(caller, tool, args, verdict) do
+         {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
       case {ask?, asked?} do
         {true, false} -> ask(caller, tool, args, verdict)
         _alone_or_asked -> ran(caller, tool, args, site_id, started, asked?)
@@ -505,7 +505,7 @@ defmodule MishkaAutomation.Hub.Call do
         what: what
       )
 
-  defp checked(caller, tool, args, verdict) do
+  defp checked(caller, tool, args, site_id, verdict) do
     ask? = verdict.cap == :ask
 
     data = %{caller: caller, tool: tool, args: args, rule: verdict, ask: ask?, refused: nil}
@@ -513,8 +513,8 @@ defmodule MishkaAutomation.Hub.Call do
     case Hook.call(Events.hub_checks(), data) do
       %{refused: sentence} when is_binary(sentence) -> {:refused, {:check, sentence}}
       %{ask: true} when caller.open -> {:refused, {:check, nobody_asks()}}
-      %{ask: true} -> prechecked(caller, tool, args)
-      _passed when ask? -> prechecked(caller, tool, args)
+      %{ask: true} -> prechecked(caller, tool, args, site_id)
+      _passed when ask? -> prechecked(caller, tool, args, site_id)
       _passed -> {:ok, false}
     end
   end
@@ -523,16 +523,18 @@ defmodule MishkaAutomation.Hub.Call do
   # card opens: a call the action certainly refuses is refused now, with the action's sentence,
   # and nobody is asked about it. A call that runs alone is left to the action itself. An outside
   # MCP's tool has no action to ask.
-  defp prechecked(_caller, %Tool{server_id: server_id}, _args) when is_binary(server_id),
-    do: {:ok, true}
+  defp prechecked(_caller, %Tool{server_id: server_id}, _args, _site_id)
+       when is_binary(server_id),
+       do: {:ok, true}
 
-  defp prechecked(caller, tool, args) do
+  # `site_id` is the site the call acts on: the address's, or the one a master's `site` names.
+  defp prechecked(caller, tool, args, site_id) do
     with :ok <- on_own_site(caller, tool, args) do
       %{
         resource: tool.resource,
         action: tool.action,
         input: args["input"],
-        site_id: caller.site_id,
+        site_id: site_id,
         actor: caller.user
       }
       |> Prechecks.check()
@@ -1378,7 +1380,7 @@ defmodule MishkaAutomation.Hub.Call do
          args = opened(claimed.pending),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
-         {:ok, _ask?} <- checked(caller, tool, args, verdict) do
+         {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
       {outcome, answer, kept} = executed(caller, tool, args, site_id, true)
       {reason, failed} = failure(answer)
       settle(claimed, outcome, reason, (failed && HubCall.failed(failed)) || kept, started)

@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubLimits,
     MishkaAutomation.Hooks.HubTools,
     MishkaAutomation.Hooks.AgentActions,
+    MishkaAutomation.Hooks.KnowledgePrechecks,
     MishkaAutomation.Hooks.HubDefaultRules
   ]
 

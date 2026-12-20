@@ -52,6 +52,12 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
 
   defp titles(%{"hits" => hits}), do: Enum.map(hits, & &1["title"])
 
+  defp note_add(skipped),
+    do: Enum.find(skipped, &match?({KnowledgeNote, :add, _reason}, &1))
+
+  defp cards(site_id),
+    do: MishkaAutomation.Wait |> Ash.read!(tenant: site_id, authorize?: false) |> length()
+
   describe "the catalogue" do
     test "the three tools are in knowledge and all, the two reads also in read", ctx do
       in_group = fn key ->
@@ -85,6 +91,39 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
 
       takes = Tool.schema(tool)["properties"]["input"]["properties"]
       assert Map.has_key?(takes, "text") and Map.has_key?(takes, "memory_id")
+    end
+
+    test "knowledge.save is the one way to keep a note: the derived adds are left out, with their reason",
+         ctx do
+      names = MapSet.new(Catalog.tools(), & &1.name)
+
+      for name <- ~w(automation:knowledge_note:add automation:knowledge_note:master_add
+                     automation:knowledge_source:add automation:knowledge_source:master_add),
+          do: refute(MapSet.member?(names, name), name)
+
+      skipped = MishkaCmsCore.Agent.Actions.report(MishkaAutomation.Hooks.AgentActions).skipped
+
+      assert {KnowledgeNote, :add, reason} = note_add(skipped)
+      assert reason =~ "knowledge.save"
+
+      caller = hub(ctx.admin, ctx.site.id, read_only: false)
+      assert [%Tool{name: "knowledge.save"} | _rest] = Catalog.find(caller, "all", "save a note")
+
+      assert [%Tool{name: "knowledge.save"} | _rest] =
+               Catalog.find(caller, "knowledge", "save a note")
+    end
+
+    test "describe_tool says a note with no memory_id goes to the person's notebook", ctx do
+      {:ok, tool} =
+        ctx.admin
+        |> hub(ctx.site.id, group: "knowledge", read_only: false)
+        |> Catalog.describe("knowledge", "knowledge.save")
+
+      schema = Tool.schema(tool)
+
+      refute "memory_id" in (schema["properties"]["input"]["required"] || [])
+      assert tool.summary =~ "With no memory_id it goes to your own notebook"
+      assert %{"input" => %{"title" => _title}} = MishkaAutomation.Hub.Hints.example(schema)
     end
 
     test "describe_tool and lua_docs show the schema and an example call", ctx do
@@ -281,6 +320,92 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       index!(ctx.site)
       answer = ctx.admin |> hub(ctx.site.id) |> search("agent") |> assert_allowed()
       assert titles(answer) == []
+    end
+
+    test "an agent that names no memory keeps the note in its person's notebook, the answer naming it",
+         ctx do
+      alone!(ctx, ctx.site.id)
+
+      for user <- [ctx.admin, ctx.master] do
+        assert %{"id" => id, "scope" => "personal", "memory_name" => "My notebook"} =
+                 user
+                 |> hub(ctx.site.id, read_only: false)
+                 |> call_tool("knowledge.save", %{
+                   "input" => %{"title" => "Orders ship on Monday", "text" => "On Monday."}
+                 })
+                 |> assert_allowed()
+
+        note =
+          KnowledgeNote
+          |> Ash.get!(id, tenant: ctx.site.id, authorize?: false)
+          |> Ash.load!([:memory], authorize?: false)
+
+        assert %{scope: :personal, memory: %{kind: :personal, owner_id: owner_id}} = note
+        assert owner_id == user.id
+      end
+    end
+
+    test "with no memory it asks first as any save does, and the card's yes keeps it in the notebook",
+         ctx do
+      caller = hub(ctx.admin, ctx.site.id, read_only: false)
+
+      assert {:asked, %{call: call_id, card: card_id}} =
+               call_tool(caller, "knowledge.save", %{
+                 "input" => %{"title" => "Asked, no memory", "text" => "Kept after a yes."}
+               })
+
+      {:ok, _answered} =
+        MishkaAutomation.Wait
+        |> Ash.get!(card_id, authorize?: false, tenant: ctx.site.id)
+        |> MishkaAutomation.Scope.update(
+          :answer,
+          %{answer: %{"answer" => "approved"}},
+          ctx.master
+        )
+
+      assert {:ok, %{"memory_name" => "My notebook", "scope" => "personal"}} =
+               MishkaAutomation.Hub.Call.status(caller, call_id)
+    end
+
+    test "an input the add refuses is answered at once, before any card opens", ctx do
+      {:ok, theirs} = Knowledge.site_memory(ctx.other.id)
+      caller = hub(ctx.admin, ctx.site.id, read_only: false)
+      cards = cards(ctx.site.id)
+
+      for {input, said} <- [
+            {%{"memory_id" => theirs.id}, "memory_id: This memory is not on this site."},
+            {%{"memory_id" => Ash.UUID.generate()},
+             "memory_id: This memory is not on this site."},
+            {%{"memory_id" => "not-an-id"}, "memory_id"},
+            {%{"memory_id" => ctx.memory.id, "text" => nil}, "text: Write the text."},
+            {%{"memory_id" => ctx.memory.id, "title" => nil}, "title"}
+          ] do
+        input = Map.merge(%{"title" => "Refused", "text" => "Never kept."}, input)
+
+        assert {:refused, {:check, sentence}} =
+                 call_tool(caller, "knowledge.save", %{"input" => input})
+
+        assert sentence =~ said
+      end
+
+      assert cards(ctx.site.id) == cards
+    end
+
+    test "a master naming another site is checked on that site", ctx do
+      {:ok, theirs} = Knowledge.site_memory(ctx.other.id)
+
+      assert {:asked, _card} =
+               ctx.master
+               |> hub(ctx.site.id, read_only: false)
+               |> call_tool(
+                 "knowledge.save",
+                 on_site(
+                   %{
+                     "input" => %{"memory_id" => theirs.id, "title" => "Theirs", "text" => "Ok."}
+                   },
+                   ctx.other
+                 )
+               )
     end
 
     test "another site's user cannot keep a note in this site's memory", ctx do

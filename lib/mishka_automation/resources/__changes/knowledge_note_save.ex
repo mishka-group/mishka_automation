@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       its version are kept together or not at all; the older versions stay readable, each one
       `old` once a newer one is kept;
     * on an add, reads the memory (a memory of a linked system keeps no notes and refuses it;
-      a personal note with no memory goes to the writer's notebook,
-      made on first use, `MishkaAutomation.KnowledgeMemory :notebook`), checks the scope fits it,
+      a personal note with no memory, and an agent's note with none (`knowledge.save` over the
+      MCP hub), goes to the writer's notebook, made on first use,
+      `MishkaAutomation.KnowledgeMemory :notebook`), checks the scope fits it,
       and fills the scope's ids: a run's workflow and project, a workflow's project, a project
       memory's own project, and clears the ids the scope does not read by
       (`MishkaAutomation.Knowledge.NoteScope`); a note of a project, a workflow, a run or a step
@@ -184,18 +185,19 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     tenant = tenant(changeset)
 
     case {Changeset.get_attribute(changeset, :memory_id),
-          Changeset.get_attribute(changeset, :scope)} do
-      {nil, :personal} ->
+          Changeset.get_attribute(changeset, :scope),
+          Changeset.get_attribute(changeset, :added_through)} do
+      {nil, scope, through} when scope == :personal or through == :agent ->
         KnowledgeMemory
         |> Ash.Changeset.for_create(:notebook, %{}, actor: actor, tenant: tenant)
         |> Ash.create()
         |> picked(changeset)
 
-      {nil, _scope} ->
+      {nil, _scope, _through} ->
         {:error,
          Changeset.add_error(changeset, field: :memory_id, message: gettext("Pick a memory."))}
 
-      {memory_id, _scope} ->
+      {memory_id, _scope, _through} ->
         KnowledgeMemory
         |> Ash.Query.filter(id == ^memory_id)
         |> Ash.read_one(tenant: tenant, authorize?: false)

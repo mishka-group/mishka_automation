@@ -595,7 +595,7 @@ them, hand-written tools keep the names the design uses, all through `Hub.Call.r
 |---|---|---|
 | `knowledge.search` | hits with citations, for the caller's person | runs alone |
 | `knowledge.ask` | search and an answer with citations | runs alone |
-| `knowledge.save` | keeps a note; an agent's note waits for a person when the memory says so | runs alone, a change |
+| `knowledge.save` | keeps a note, in the person's notebook when it names no memory; an agent's note waits for a person when the memory says so | asks first, a change |
 | `knowledge.add_source` | adds a capturing source to a memory | asks first |
 
 A Lua script calls the same tools in code mode, and a workflow's script step gets
@@ -606,7 +606,12 @@ As built (#240): `knowledge.search` and `knowledge.ask` are the two generic acti
 counts them as reads), which make the reader from the call's person and site with
 `caller: :hub` and call the one door; `knowledge.save` is `KnowledgeNote :add` itself (a
 master's `:master_add`), so its risk scoring asks first until a site sets it to run alone, and a
-note through the hub is `added_through: :agent` and waits while `bot_notes_wait`. They sit in
+note through the hub is `added_through: :agent` and waits while `bot_notes_wait`. With no
+`memory_id` an agent's note goes to its person's notebook and the answer names the memory
+(`memory_name`, the tool's `loads`); `MishkaAutomation.Hooks.KnowledgePrechecks` refuses an
+input the add would refuse before an Ask first card opens, and the derived
+`automation:knowledge_note:add` and `:knowledge_source:add` are skipped, so an agent has one way
+to keep a note (the owner's Claude Code test, 2026-12-20). They sit in
 their own group `knowledge` and in `all`. A hub reader has no run, so `widest` is not taken
 there: it reads every scope its memories and the notes' rules let it. The script step's
 `knowledge.search(question, options)` and `knowledge.save(note)` are

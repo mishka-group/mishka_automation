@@ -73,6 +73,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
     * **Knowledge's search for an agent** (`MishkaAutomation.Knowledge.Agent`, #240): the
       hand-written `knowledge.search` and `knowledge.ask` are its two actions' own.
+    * **Knowledge's writes with a tool of their own**: a note's add (`KnowledgeNote :add`,
+      `:master_add`) is `knowledge.save` and a source's add (`KnowledgeSource :add`,
+      `:master_add`) is `knowledge.add_source` (`MishkaAutomation.Hooks.HubTools`), so an agent
+      finds one way to keep a note, the one that picks its memory when the call names none.
     * **Knowledge's own rows** (#230): the three memories every site has (`KnowledgeMemory
       :provision`, `:for_project`, `:notebook`), each made once by the install, the project's
       create or a person's first personal note; a note's versions (`KnowledgeNoteVersion
@@ -539,6 +543,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeMemory, [:notebook],
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
+          {KnowledgeNote, [:add, :master_add],
+           "Knowledge's own tool keeps a note: knowledge.save, which keeps it in the person's notebook when the call names no memory"},
+          {KnowledgeSource, [:add, :master_add],
+           "Knowledge's own tool adds a source: knowledge.add_source"},
           {KnowledgeNote, [:engine_read, :mark_old, :purge], @engine},
           {KnowledgeNote, [:place, :master_place],
            "a captured note's place, written only by the capture of the person who captured it"},
@@ -656,7 +664,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:configure, :master_configure]},
     {EvalCase, [:remove, :master_remove]},
-    {KnowledgeSource, [:add, :master_add, :edit, :turn, :run_now, :remove, :bring_back]},
+    {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},

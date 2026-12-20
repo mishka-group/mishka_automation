@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
   @built [:mishka_cms, :automation_hub, :catalog, :built]
   @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args]
-  @own [:get_by, :fixed, :default, :master_action]
+  @own [:get_by, :fixed, :loads, :default, :master_action]
   @kept {__MODULE__, :offered}
   @stamped [
     "agent:operations",
@@ -689,7 +689,8 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc """
   The tools of the group `key` that `caller` may find whose words match `text`, the best first, at
-  most #{@found}: a word of the name counts twice a word of the summary. An empty `text` finds the
+  most #{@found}: a word of the name counts twice a word of the summary, and a word of three
+  letters or more matches the start of a tool's word, a shorter one only the same word. An empty `text` finds the
   first #{@found} by name.
   """
   @spec find(Caller.t(), String.t(), String.t() | nil) :: [Tool.t()]
@@ -856,6 +857,10 @@ defmodule MishkaAutomation.Hub.Catalog do
       score + 2 * matches(named, word) + matches(told, word)
     end)
   end
+
+  # A word of three letters or more matches the start of a tool's word (`note` finds `notes`); a
+  # shorter one only itself, so the `a` of "save a note" does not match every `automation` tool.
+  defp matches(set, word) when byte_size(word) < 3, do: if(word in set, do: 1, else: 0)
 
   defp matches(set, word),
     do: if(Enum.any?(set, &String.starts_with?(&1, word)), do: 1, else: 0)

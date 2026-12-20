@@ -752,6 +752,11 @@ defmodule MishkaAutomation.KnowledgeNote do
   end
 
   aggregates do
+    first :memory_name, :memory, :name do
+      public? true
+      description "The name of the memory it is kept in, as `knowledge.save`'s answer names it."
+    end
+
     first :open_share_id, :share_requests, :id do
       public? true
       authorize? false
