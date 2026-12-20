@@ -143,7 +143,8 @@ defmodule MishkaAutomation.Knowledge.ParsersTest do
     assert Parser.for_media_type("text/markdown; charset=utf-8") == Parser.Markdown
     assert Parser.for_media_type("TEXT/HTML") == Parser.Html
     assert Parser.for_media_type("text/csv") == Parser.Csv
-    assert Parser.for_media_type("application/pdf") == Parser.Text
+    assert Parser.for_media_type("application/pdf") == Parser.Pdf
+    assert Parser.for_media_type("image/png") == Parser.Text
     assert Parser.for_media_type(nil) == Parser.Text
   end
 

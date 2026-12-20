@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Plugins do
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
-  | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv` |
+  | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
@@ -230,7 +230,7 @@ defmodule MishkaAutomation.Plugins do
     knowledge_parsers: %{
       event: Events.knowledge_parsers(),
       behaviour: Parser,
-      core: [Parser.Text, Parser.Markdown, Parser.Html, Parser.Csv]
+      core: [Parser.Text, Parser.Markdown, Parser.Html, Parser.Csv, Parser.Pdf]
     },
     knowledge_chunkers: %{
       event: Events.knowledge_chunkers(),
