@@ -13,10 +13,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   and held runs (`MishkaAutomation.Builder.TellOwner`, the workflow's own setting, saved at once
   as on One workflow's Settings tab, read once when the tab opens); "What a run starts with", the
   workflow's inputs (`MishkaAutomation.Builder.WorkflowInputs`), saved as you type, with a press
-  that moves a field up or down (one undo step each); and how the canvas is used. Choosing a step,
+  that moves a field up or down (one undo step each); "Knowledge", the memories its Knowledge
+  steps read and the one they write (`MishkaAutomation.Builder.WorkflowKnowledge`, the memories
+  the person may read read once when the tab opens); and how the canvas is used. Choosing a step,
   a group or a pipe opens its own tab in this one's place.
 
-  The inputs form keeps what is being typed while the shape changes from its own typing; when the
+  The inputs and Knowledge forms keep what is being typed while the shape changes from its own typing; when the
   shape changes from anywhere else (the Code view, undo and redo, a move, a step of the History)
   or the canvas shows another snapshot, it opens again on the shape as it is now
   (`MishkaAutomation.Builder.Typed.edited/3`).
@@ -24,7 +26,14 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{Publishing, Typed, WorkflowInputs}
+  alias MishkaAutomation.Builder.{
+    KnowledgeSetup,
+    Publishing,
+    Typed,
+    WorkflowInputs,
+    WorkflowKnowledge
+  }
+
   alias MishkaAutomationWeb.Builder.{Parts, Snapshot, StepRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Template.Origin
@@ -54,6 +63,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       |> assign(:origin, origin(assigns))
       |> assign_new(:tell_owner, fn -> tell_owner(session, assigns[:current_user]) end)
       |> keep_inputs(session)
+      |> assign_new(:memories, fn ->
+        KnowledgeSetup.choices(%{
+          site_id: (session.meta || %{})[:site_id] || session.site_id,
+          actor: assigns[:current_user]
+        })
+      end)
+      |> keep_knowledge(session)
 
     {:ok, new_socket}
   end
@@ -83,6 +99,46 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       nil ->
         assign(socket, :inputs, opened(inputs, looked, 0))
     end
+  end
+
+  # The Knowledge form opens again as the inputs form does.
+  defp keep_knowledge(socket, session) do
+    knowledge = WorkflowKnowledge.of(session.document)
+    looked = Snapshot.looked(session)
+
+    case socket.assigns[:knowledge] do
+      %{looked: ^looked, mark: mark, round: round} = kept ->
+        case Typed.edited(session, mark, knowledge) do
+          :same -> socket
+          :typed -> assign(socket, :knowledge, %{kept | mark: Typed.mark(knowledge)})
+          :moved -> assign(socket, :knowledge, knowing(knowledge, looked, round + 1))
+        end
+
+      %{round: round} ->
+        assign(socket, :knowledge, knowing(knowledge, looked, round + 1))
+
+      nil ->
+        assign(socket, :knowledge, knowing(knowledge, looked, 0))
+    end
+  end
+
+  defp knowing(knowledge, looked, round),
+    do: %{looked: looked, mark: Typed.mark(knowledge), round: round, chosen: knowledge}
+
+  defp knowledge_defaults(assigns) do
+    session = assigns.session
+
+    %{
+      token: session.token,
+      actor: assigns[:current_user],
+      workflow_id: session.resource_id,
+      site_id: (session.meta || %{})[:site_id] || session.site_id,
+      subject: "knowledge",
+      looked: assigns.knowledge.looked,
+      memories: assigns.memories,
+      reads: assigns.knowledge.chosen["reads"],
+      writes: assigns.knowledge.chosen["writes"]
+    }
   end
 
   defp opened(inputs, looked, round),
@@ -351,6 +407,20 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
               </button>
             </li>
           </ol>
+        </section>
+
+        <section data-testid="workflow-rail-knowledge">
+          <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-(--pb-text-muted-3)">
+            {gettext("Knowledge")}
+          </h4>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={StepRail.form_id("workflow-knowledge", "draft", @knowledge.looked, @knowledge.round)}
+            resource={WorkflowKnowledge}
+            current_user={assigns[:current_user]}
+            submit={:external}
+            defaults={knowledge_defaults(assigns)}
+          />
         </section>
 
         <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)">

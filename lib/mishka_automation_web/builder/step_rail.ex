@@ -49,9 +49,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomationWeb.Builder.Parts
 
-  alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Builder.{KnowledgeSetup, Typed, WorkflowKnowledge}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
+  alias MishkaAutomation.Knowledge.StepMemories
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
@@ -147,7 +148,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         |> Map.merge(setup(step, data))
         |> Map.merge(%{round: round, starts: starts(step, session)})
         |> Map.merge(readable(step, session))
-        |> completing(step.type),
+        |> completing(step.type)
+        |> remembering(step.type),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
@@ -169,6 +171,55 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     case type == MishkaAutomation.Plugins.key(MishkaAutomation.StepType.Script) do
       true -> Map.put(defaults, :completions, %{script: Help.completions(:script, site_id)})
       false -> defaults
+    end
+  end
+
+  # A Knowledge step's memory pickers and its Knowledge lines read the memories the person may
+  # read once, as the step is chosen.
+  defp remembering(defaults, "knowledge." <> _rest),
+    do: Map.put(defaults, :memories, KnowledgeSetup.choices(defaults))
+
+  defp remembering(defaults, _type), do: defaults
+
+  @doc """
+  The builder inspector's "Knowledge it reads" and "Knowledge it writes" of a Knowledge step
+  (`step`'s type and its settings), in words, from what the step and the workflow's `knowledge`
+  name (`MishkaAutomation.Knowledge.StepMemories`) and the `memories` (`{name, id}`) the person
+  may read; nil for a step of another type.
+  """
+  @spec knowledge_lines(map(), map(), [{String.t(), String.t()}]) ::
+          {String.t(), String.t()} | nil
+  def knowledge_lines(%{type: "knowledge.search", data: data}, knowledge, memories) do
+    settings = (data || %{})["settings"] || %{}
+
+    reads =
+      case StepMemories.reads(settings["memory_ids"], knowledge["reads"]) do
+        nil -> gettext("Every memory the run's person may read")
+        [] -> gettext("None: the step names no memory the workflow reads")
+        ids -> Enum.map_join(ids, ", ", &memory_name(&1, memories))
+      end
+
+    {reads, gettext("Nothing")}
+  end
+
+  def knowledge_lines(%{type: "knowledge.save", data: data}, knowledge, memories) do
+    settings = (data || %{})["settings"] || %{}
+
+    writes =
+      case StepMemories.writes(settings["memory_id"], knowledge["writes"]) do
+        nil -> gettext("Its project's memory")
+        id -> memory_name(id, memories)
+      end
+
+    {gettext("Nothing"), writes}
+  end
+
+  def knowledge_lines(_step, _knowledge, _memories), do: nil
+
+  defp memory_name(id, memories) do
+    case List.keyfind(memories, id, 1) do
+      {name, _id} -> name
+      nil -> gettext("A memory you may not read")
     end
   end
 
@@ -474,6 +525,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
         ready: ready(assigns),
         uses: Values.uses(assigns.session.document, assigns.step),
+        knowledge:
+          knowledge_lines(
+            assigns.step,
+            WorkflowKnowledge.of(assigns.session.document),
+            assigns.kept.setup[:memories] || []
+          ),
         gives: Values.gives(assigns.step),
         fields: FormWindow.text_fields(assigns.step)
       )
@@ -572,6 +629,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           {@info.summary}
         </p>
         <.flows :if={@info} uses={@uses} gives={@gives} />
+        <.knowledge :if={@knowledge} lines={@knowledge} />
         <div :if={@info && @fields != [] && is_nil(@kept.setup[:looked])} class="mb-2">
           <Parts.small id="step-value-pick" click="open" value="value_pick" target={@myself}>
             {gettext("+ Value from a step")}
@@ -662,6 +720,34 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         close={{__MODULE__, @id}}
       />
     </div>
+    """
+  end
+
+  attr(:lines, :any, required: true)
+
+  # A Knowledge step's "Knowledge it reads" and "Knowledge it writes", as the Editor board draws
+  # them under the step's settings.
+  defp knowledge(assigns) do
+    ~H"""
+    <dl
+      class="m-0 mb-2 flex flex-col gap-[7px] rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5 text-[12px] font-medium"
+      data-testid="step-knowledge"
+    >
+      <div
+        :for={
+          {key, label, value} <- [
+            {"reads", gettext("Knowledge it reads"), elem(@lines, 0)},
+            {"writes", gettext("Knowledge it writes"), elem(@lines, 1)}
+          ]
+        }
+        class="flex justify-between gap-2"
+      >
+        <dt class="text-(--pb-text-hint)">{label}</dt>
+        <dd class="m-0 text-right font-bold text-(--pb-text-2)" data-testid={"step-knowledge-#{key}"}>
+          {value}
+        </dd>
+      </div>
+    </dl>
     """
   end
 
