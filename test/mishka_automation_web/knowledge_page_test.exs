@@ -135,6 +135,37 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
            |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
   end
 
+  test "Add a memory names the site's model for embeddings, set in Settings, and saves with it",
+       ctx do
+    model = fn view ->
+      view
+      |> render()
+      |> unmarked()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=knowledge-memory-form] select[name='form[model]'] option")
+      |> Enum.map(&LazyHTML.text/1)
+    end
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      view |> element("[data-testid=knowledge-add-memory]") |> render_click()
+      assert model.(view) == ["The one of the site: none yet, search is by words"]
+    end
+
+    Kit.stub_embedder(ctx.site, [["refund", "money back"]])
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    view |> element("[data-testid=knowledge-add-memory]") |> render_click()
+    assert model.(view) == ["The one of the site: concepts"]
+
+    view
+    |> form("[id^=knowledge-memory-form] form")
+    |> render_submit(%{"form" => %{"name" => "Refunds", "kind" => "shared", "model" => "site"}})
+
+    assert KnowledgeMemory
+           |> Ash.Query.filter(name == "Refunds")
+           |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
+  end
+
   test "Add a note saves it, and Find by meaning finds it by its words after the index job",
        ctx do
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)

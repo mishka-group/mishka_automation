@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
         end
 
         group :who do
-          fields [:writer_roles, :bot_notes_wait, :keep_days]
+          fields [:writer_roles, :bot_notes_wait, :keep_days, :model]
 
           ui do
             columns 2
@@ -224,6 +224,25 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
             span 2
             label fn -> dgettext("mishka_gervaz", "Keep a note for") end
             placeholder fn -> dgettext("mishka_gervaz", "As long as it is fresh") end
+          end
+        end
+
+        field :model, :select do
+          virtual true
+          default "site"
+          readonly true
+          options &MemoryForm.model_options/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Model for embeddings") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Every memory of the site uses the site's model, set in Settings, Knowledge. A model of its own for one memory is not there yet."
+              )
+            end
           end
         end
       end

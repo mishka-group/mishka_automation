@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Knowledge.MemoryForm do
   @moduledoc """
   The choices of Knowledge's "Add a memory" (#233,
   `MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin`): who can read it, its project,
-  where the notes are kept, who may add notes and how long a note is kept.
+  where the notes are kept, who may add notes, how long a note is kept and the model for
+  embeddings it uses.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -76,4 +77,23 @@ defmodule MishkaAutomation.Knowledge.MemoryForm do
       {gettext("One year, then mark it old"), "365"},
       {gettext("90 days, then mark it old"), "90"}
     ]
+
+  @doc """
+  "Model for embeddings": the one of the site, set in Settings, Knowledge
+  (`MishkaAutomation.Knowledge.Spaces.live/1`, read from the node's cache), or none while the
+  site searches by words. Every memory of a site uses the site's model; a smaller one for one
+  memory needs an embedding space per memory (#236).
+  """
+  @spec model_options(map()) :: [{String.t(), String.t()}]
+  def model_options(state) do
+    case state |> Pickers.site_id() |> live_space() do
+      %{model: model} -> [{gettext("The one of the site: {$model}", model: model), "site"}]
+      nil -> [{gettext("The one of the site: none yet, search is by words"), "site"}]
+    end
+  end
+
+  defp live_space(site_id) when is_binary(site_id),
+    do: MishkaAutomation.Knowledge.Spaces.live(site_id)
+
+  defp live_space(_none), do: nil
 end
