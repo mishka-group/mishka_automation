@@ -42,10 +42,14 @@ defmodule MishkaAutomation.Knowledge.Source.Text do
        }}
 
   @doc """
-  The first line of `text` with words in it, its Markdown marks left out, cut to 80 characters.
+  The first line of `text` with words in it, its Markdown marks left out. A line longer than 80
+  characters is cut after its last whole word that fits, with "…".
 
       iex> MishkaAutomation.Knowledge.Source.Text.first_line("\\n# Refunds\\nThey take 14 days.")
       "Refunds"
+
+      iex> MishkaAutomation.Knowledge.Source.Text.first_line(String.duplicate("word ", 20))
+      "word word word word word word word word word word word word word word word word…"
   """
   @spec first_line(String.t()) :: String.t()
   def first_line(text) do
@@ -53,6 +57,20 @@ defmodule MishkaAutomation.Knowledge.Source.Text do
     |> String.split(~r/\R/u)
     |> Enum.map(&(&1 |> String.replace(~r/^[\s#>*\-]+/u, "") |> String.trim()))
     |> Enum.find("", &(&1 != ""))
-    |> String.slice(0, 80)
+    |> cut(80)
+  end
+
+  defp cut(line, most) do
+    case String.length(line) > most do
+      false ->
+        line
+
+      true ->
+        line
+        |> String.slice(0, most)
+        |> String.replace(~r/\s+\S*$/u, "")
+        |> String.trim_trailing(",.;:")
+        |> Kernel.<>("…")
+    end
   end
 end
