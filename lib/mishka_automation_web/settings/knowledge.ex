@@ -19,6 +19,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   else built beside the live one and swapped in when whole. Turn off and Stop building ask first
   (`KnowledgeSpace :turn_off`); search is by words again.
 
+  **Reading files.** Every installed parser (`MishkaAutomation.Knowledge.Parser.states/0`) with
+  Read or Off, and for one that is off its sentence, which names what to install (the core's PDF
+  parser needs Poppler's `pdftotext`). It is the server's, so it shows on All sites too, and it
+  is checked at each read of the part (a `PATH` lookup, no query), so a tool installed later shows at once.
+
   **Reranker.** Which installed reranker orders the best hits again, and its model
   (`MishkaAutomation.Knowledge.Page.RerankerForm`, `MishkaAutomation.Knowledge.Reranker.pick/3`).
   It is optional: while it is off its form is not on the page, so nothing of it is asked or
@@ -39,13 +44,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   `settings-knowledge-estimate`, `settings-knowledge-start`, `settings-knowledge-estimate-cancel`,
   `settings-knowledge-reranker`, `settings-knowledge-reranker-state`,
   `settings-knowledge-reranker-turn-on`, `settings-knowledge-reranker-cancel`,
-  `settings-knowledge-reranker-save`, `settings-knowledge-reranker-off`.
+  `settings-knowledge-reranker-save`, `settings-knowledge-reranker-off`,
+  `settings-knowledge-reading-part`, `settings-knowledge-reading-state`,
+  `settings-knowledge-reading`, `settings-knowledge-reading-off`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.{Embedder, Embedding, Reranker, Spaces}
+  alias MishkaAutomation.Knowledge.{Embedder, Embedding, Parser, Reranker, Spaces}
   alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, RerankerForm}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomationWeb.Components
@@ -104,11 +111,17 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp heard(socket, _message), do: socket
 
-  # The site's spaces with their progress and its reranker: three counts and the node's settings.
+  # The site's spaces with their progress and its reranker: three counts and the node's settings;
+  # and the parsers this server can run, with no query.
   defp read(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id),
-    do: assign(socket, status: Embedding.status(site_id), reranker: Reranker.site(site_id))
+    do:
+      assign(socket,
+        status: Embedding.status(site_id),
+        reranker: Reranker.site(site_id),
+        parsers: Parser.states()
+      )
 
-  defp read(socket), do: assign(socket, status: nil, reranker: nil)
+  defp read(socket), do: assign(socket, status: nil, reranker: nil, parsers: Parser.states())
 
   # A fresh reranker form on the next opening, so a refusal or a half-filled pick does not stay.
   defp closed_reranker(socket),
@@ -275,6 +288,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   def render(assigns) do
     assigns =
       assign(assigns,
+        unread: Enum.count(assigns.parsers, & &1.sentence),
         site_id: assigns.context[:site_id],
         form_id: "knowledge-embedding-#{assigns.round}",
         reranker_form: "knowledge-reranker-#{assigns.reranker_round}"
@@ -293,6 +307,32 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       >
         <Frame.note :if={is_nil(@site_id)} testid="settings-knowledge-pick-site">
           {gettext("Embeddings and the reranker are one site's. Pick a site in Settings for.")}
+        </Frame.note>
+      </Frame.part>
+
+      <Frame.part
+        title={gettext("Reading files")}
+        sub={
+          gettext(
+            "The formats a captured file or a linked record is read in. A format a tool reads needs that tool on this server, for every site."
+          )
+        }
+        testid="settings-knowledge-reading-part"
+      >
+        <:tools>
+          <Frame.pill
+            tone={(@unread == 0 && :ok) || :warn}
+            label={reading_label(@unread)}
+            testid="settings-knowledge-reading-state"
+          />
+        </:tools>
+        <Frame.facts rows={reading_rows(@parsers)} testid="settings-knowledge-reading" />
+        <Frame.note
+          :for={parser <- @parsers}
+          :if={parser.sentence}
+          testid="settings-knowledge-reading-off"
+        >
+          {parser.label}: {parser.sentence}
         </Frame.note>
       </Frame.part>
 
@@ -515,6 +555,22 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     </div>
     """
   end
+
+  defp reading_label(0), do: gettext("Every format is read")
+
+  defp reading_label(count),
+    do:
+      gettext(
+        ".input {$n :number}\n.match $n\none {{1 format is off}}\n* {{{$n} formats are off}}",
+        n: count
+      )
+
+  defp reading_rows(parsers),
+    do:
+      for(
+        parser <- parsers,
+        do: {parser.label, (parser.sentence && gettext("Off")) || gettext("Read")}
+      )
 
   defp state_label(%{live: %{space: %{model: model}}}), do: gettext("On: {$model}", model: model)
   defp state_label(_status), do: gettext("Off: search by words")

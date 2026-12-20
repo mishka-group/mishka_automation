@@ -245,6 +245,11 @@ It answers `{:ok, %{title:, language:, blocks:}}` or `{:error, sentence}` (the s
 reads on the failed item), never raises, and reads no database: the index job runs it inside its
 transaction.
 
+- **A tool on the server:** a parser that runs one (the core's `pdf` runs Poppler's `pdftotext`)
+  adds `ready/0`, answering `:ok` or `{:error, sentence}` with what to install. Settings,
+  Knowledge, "Reading files", lists every parser as Read or Off and shows that sentence
+  (`MishkaAutomation.Knowledge.Parser.states/0`). It runs at each read of that part: a `PATH`
+  lookup, no query.
 - **Telemetry:** `[:plugin, :dropped]` (`what: :block`) for a block of another shape;
   `[:item, :failed]` (`reason: :unreadable`) for an error.
 - **Prove it:** `use MishkaAutomation.Test.KnowledgeParserCase, module: ..., samples: [...]` reads a

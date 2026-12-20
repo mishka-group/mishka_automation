@@ -222,9 +222,10 @@ file with another size or time is changed. A plugin source captures by itself by
 A parser answers `%{title, language, blocks}`: an ordered list of blocks (`heading` with its
 level, `paragraph`, `list`, `table`, `code`), so the chunker can cut on structure. Built in: plain
 text, Markdown, HTML (through `lazy_html`, with navigation, scripts and styles dropped), CSV (a
-table block per sheet, the header kept with every group of rows) and PDF (through `pdftotext`
-when the server has it; without it the file is kept and the capture says "PDF reading is not set
-up on this server"). A spreadsheet or another format is a parser plugin keyed by media type.
+table block per sheet, the header kept with every group of rows) and PDF (through Poppler's
+`pdftotext` when the server has it; without it the file is kept, the capture says "PDF reading is
+not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows
+PDF as Off; the install note is in the README). A spreadsheet or another format is a parser plugin keyed by media type.
 
 ### Chunking
 

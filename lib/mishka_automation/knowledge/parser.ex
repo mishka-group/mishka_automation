@@ -29,6 +29,10 @@ defmodule MishkaAutomation.Knowledge.Parser do
     * `%{type: :table, header: [text] | nil, rows: [[text]]}`;
     * `%{type: :code, text: text, language: text | nil}`.
 
+  A parser that needs a tool on the server (the core's `pdf` runs `pdftotext`) may say whether it
+  can run with `ready/0`: `:ok`, or `{:error, sentence}` naming what to install. Settings,
+  Knowledge lists every parser and shows that sentence for one that is not ready (`unready/0`).
+
   A block of another shape is dropped and told (`[:mishka_cms, :automation_knowledge, :plugin,
   :dropped]`, `blocks/2`). The test kit is `MishkaAutomation.Test.KnowledgeParserCase`.
   """
@@ -55,6 +59,35 @@ defmodule MishkaAutomation.Knowledge.Parser do
              [binary :: binary(), options :: map()],
              {:ok, parsed()} | {:error, String.t()},
              doc: "Reads `binary` into its title, language and blocks, or answers why it cannot."
+
+    callback :ready, [], :ok | {:error, String.t()},
+      doc:
+        "Whether this server can run it: `:ok`, or the sentence a person reads in Settings, naming what to install.",
+      optional: true
+  end
+
+  @doc """
+  Every installed parser with whether this server can run it: `%{module:, label:, sentence:}`,
+  `sentence` nil for one that is ready (or has no `ready/0`). No query.
+  """
+  @spec states() :: [%{module: module(), label: String.t(), sentence: String.t() | nil}]
+  def states do
+    for parser <- Plugins.all(:knowledge_parsers) do
+      %{module: parser, label: parser.info().label, sentence: sentence(parser)}
+    end
+  end
+
+  @doc "The installed parsers this server cannot run, as `states/0` gives them."
+  @spec unready() :: [%{module: module(), label: String.t(), sentence: String.t()}]
+  def unready, do: Enum.filter(states(), & &1.sentence)
+
+  defp sentence(parser) do
+    with true <- function_exported?(parser, :ready, 0),
+         {:error, sentence} when is_binary(sentence) <- parser.ready() do
+      sentence
+    else
+      _ready -> nil
+    end
   end
 
   @doc """

@@ -19,6 +19,27 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
 
+  defmodule ToolLessParser do
+    @moduledoc false
+    use MishkaAutomation.Knowledge.Parser,
+      key: "test.tool_less",
+      label: "Org files",
+      summary: "Reads Org files through a tool this server lacks.",
+      media_types: ["text/org"]
+
+    @impl true
+    def parse(_binary, _options), do: {:error, "Org reading is not set up on this server."}
+
+    @impl true
+    def ready, do: {:error, "Org reading is not set up on this server. Install org-tool."}
+  end
+
+  defmodule ToolLessParsers do
+    @moduledoc false
+    def call(%{modules: modules} = data),
+      do: {:reply, %{data | modules: modules ++ [ToolLessParser]}}
+  end
+
   setup ctx do
     keeper =
       Factory.create_user_with_permissions!(["admin:dashboard:automation:*"],
@@ -195,6 +216,34 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       refute render(view) =~ "Model is required"
       assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
       assert estimate =~ "concepts would embed 1 piece"
+    end
+  end
+
+  test "Reading files says which formats the server reads, and what to install for one it cannot",
+       ctx do
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+
+      assert text(view, "[data-testid=settings-knowledge-reading-state]") == [
+               "Every format is read"
+             ]
+
+      assert [rows] = text(view, "[data-testid=settings-knowledge-reading]")
+      assert rows =~ "PDF Read"
+      refute has_element?(view, "[data-testid=settings-knowledge-reading-off]")
+    end
+
+    :ok = plug_in(:knowledge_parsers, ToolLessParsers)
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      assert text(view, "[data-testid=settings-knowledge-reading-state]") == ["1 format is off"]
+      assert [rows] = text(view, "[data-testid=settings-knowledge-reading]")
+      assert rows =~ "Org files Off"
+
+      assert text(view, "[data-testid=settings-knowledge-reading-off]") == [
+               "Org files: Org reading is not set up on this server. Install org-tool."
+             ]
     end
   end
 

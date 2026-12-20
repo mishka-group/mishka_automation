@@ -6,7 +6,9 @@ defmodule MishkaAutomation.Knowledge.Parser.Pdf do
   @moduledoc """
   The core parser `pdf`: a PDF's text through `pdftotext` (Poppler), when the server has it, a
   paragraph between blank lines and a page break as a break between paragraphs. A server without
-  it answers "PDF reading is not set up on this server." and the file stays where it is; a PDF
+  it answers "PDF reading is not set up on this server." with what to install (Poppler: `brew
+  install poppler`, or `apt install poppler-utils`), and the file stays where it is; Settings,
+  Knowledge shows PDF reading as off (`ready/0`). A PDF
   the tool cannot read (no text in it, a broken file, one that takes too long) answers its own
   sentence.
 
@@ -49,14 +51,26 @@ defmodule MishkaAutomation.Knowledge.Parser.Pdf do
     end
   end
 
-  @doc "Whether this server can read a PDF: `pdftotext` (or the `command` set) is found."
-  @spec available?() :: boolean()
-  def available?, do: match?({:ok, _path}, command(%{}))
+  @doc """
+  Whether this server can read a PDF: `pdftotext` (or the `command` set, or `options`'
+  `command`) is found on the `PATH` now, else the sentence that says what to install.
+  """
+  @impl true
+  @spec ready(map()) :: :ok | {:error, String.t()}
+  def ready(options \\ %{}) do
+    with {:ok, _path} <- command(options), do: :ok
+  end
 
   defp command(options) do
     case options |> setting(:command, "pdftotext") |> System.find_executable() do
-      nil -> {:error, gettext("PDF reading is not set up on this server.")}
-      path -> {:ok, path}
+      nil ->
+        {:error,
+         gettext(
+           "PDF reading is not set up on this server. Install Poppler, which gives pdftotext (brew install poppler, or apt install poppler-utils), then try again."
+         )}
+
+      path ->
+        {:ok, path}
     end
   end
 

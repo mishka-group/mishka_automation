@@ -32,9 +32,22 @@ defmodule MishkaAutomation.Knowledge.Parser.PdfTest do
     assert Enum.map(blocks, & &1.text) == ["Prices", "Basic is 9 dollars.", "Pro is 29."]
   end
 
-  test "says so when the server cannot read a PDF" do
-    assert {:error, "PDF reading is not set up on this server."} =
+  test "says so when the server cannot read a PDF, and what to install" do
+    assert {:error, sentence} =
              Parser.parse(Parser.Pdf, "%PDF-1.7", %{command: "no-such-pdftotext-here"})
+
+    assert sentence =~ "PDF reading is not set up on this server."
+    assert sentence =~ "pdftotext"
+    assert sentence =~ "poppler-utils"
+  end
+
+  test "says whether the server can read a PDF, for Settings" do
+    assert Parser.Pdf.ready() == :ok
+
+    assert {:error, "PDF reading is not set up on this server." <> _how} =
+             Parser.Pdf.ready(%{command: "no-such-pdftotext-here"})
+
+    refute Parser.Pdf in Enum.map(Parser.unready(), & &1.module)
   end
 
   test "says so when the tool cannot read the file, or finds no text in it" do
