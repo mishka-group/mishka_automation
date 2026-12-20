@@ -57,6 +57,13 @@ defmodule MishkaAutomation.Knowledge.Language do
   ]
 
   @doc """
+  Every text search configuration `search_config/1` answers, `simple` last: a closed list of
+  Postgres's own, so a query may name one as a literal.
+  """
+  @spec configs() :: [String.t()]
+  def configs, do: (@configs |> Map.values() |> Enum.uniq() |> Enum.sort()) ++ ["simple"]
+
+  @doc """
   The Postgres text search configuration of `language` (its first part, `"en-GB"` is `"en"`);
   `"simple"` for one Postgres does not stem.
 

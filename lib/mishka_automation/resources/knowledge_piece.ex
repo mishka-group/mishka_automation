@@ -16,8 +16,10 @@ defmodule MishkaAutomation.KnowledgePiece do
   `MishkaAutomation.Knowledge.Language.search_config/1`).
 
   The table is hash-partitioned by `site_id` (eight partitions, ADR 0037, proved in #229): a
-  query names its site and reads one partition, and each partition has its own GIN index. Its
-  primary key is (`id`, `site_id`), which Postgres asks of a partitioned table, and it has no
+  query names its site and reads one partition, and each partition has its own GIN indexes: one
+  of the pieces in `simple` and one of every other config, so the `simple` arm of a question on a
+  site written in a language Postgres stems reads a small index, not the whole one again (#248).
+  Its primary key is (`id`, `site_id`), which Postgres asks of a partitioned table, and it has no
   identity: a piece is only ever inserted, moved or deleted by the index job
   (`MishkaAutomation.Knowledge.Index`), never upserted. Its `site_id` has no foreign key: the
   generator writes one as an `ALTER COLUMN` when the sites table comes later in the same
@@ -125,7 +127,18 @@ defmodule MishkaAutomation.KnowledgePiece do
       index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
-      index [:search], using: "gin", all_tenants?: true
+
+      index [:search],
+        using: "gin",
+        where: "search_config <> 'simple'",
+        name: "mishka_automation_knowledge_pieces_search_index",
+        all_tenants?: true
+
+      index [:search],
+        using: "gin",
+        where: "search_config = 'simple'",
+        name: "mishka_automation_knowledge_pieces_search_simple_index",
+        all_tenants?: true
     end
   end
 
@@ -298,20 +311,6 @@ defmodule MishkaAutomation.KnowledgePiece do
     calculate :bytes, :integer, expr(fragment("octet_length(?)", text)) do
       description "The size of the piece's text in bytes: what the built-in system's drawer adds up as its size."
       public? true
-    end
-
-    calculate :rank,
-              :float,
-              expr(
-                fragment(
-                  "ts_rank_cd(?, to_tsquery(?::regconfig, ?), 32)",
-                  search,
-                  search_config,
-                  ^arg(:query)
-                )
-              ) do
-      description "How well the piece answers a query text (`MishkaAutomation.Knowledge.Question`), 0 to 1: `ts_rank_cd` in the piece's own config."
-      argument :query, :string, allow_nil?: false
     end
   end
 end

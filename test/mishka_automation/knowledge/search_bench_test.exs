@@ -10,9 +10,9 @@ defmodule MishkaAutomation.Knowledge.SearchBenchTest do
 
   What it holds, so it never fails on a slow moment (#245):
 
-    * the work, exactly: the queries (six by words, eight in hybrid mode: a question matches
-      more pieces than an arm answers, so the words arm counts them per scope in a query of its
-      own), and each read of the pieces or the vectors reads one partition and can be answered
+    * the work, exactly: the queries (five by words, seven in hybrid mode, though a question
+      matches more pieces than an arm answers: the words arm counts them per scope in its ranking
+      query, #248), and each read of the pieces or the vectors reads one partition and can be answered
       without reading it whole, the words arm through the GIN index
       (`MishkaAutomation.Test.KnowledgeScale.plans/2`);
     * the time, with a margin: the median of ten searches after one warm one, read from the
@@ -43,13 +43,13 @@ defmodule MishkaAutomation.Knowledge.SearchBenchTest do
 
   setup :automation_site
 
-  test "a search of a site of 10,000 pieces: six queries, one partition, the GIN index, and the time",
+  test "a search of a site of 10,000 pieces: five queries, one partition, the GIN index, and the time",
        %{site: site, admin: admin} do
     corpus!(site, admin)
-    held!(admin, [arms: ["words"]], 6, "search of 10,000 pieces")
+    held!(admin, [arms: ["words"]], 5, "search of 10,000 pieces")
   end
 
-  test "a hybrid search of a site of 10,000 embedded pieces: eight queries, one partition, and the time",
+  test "a hybrid search of a site of 10,000 embedded pieces: seven queries, one partition, and the time",
        %{site: site, admin: admin} do
     corpus!(site, admin)
 
@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Knowledge.SearchBenchTest do
     MishkaAutomation.Repo.query!("ANALYZE mishka_automation_knowledge_vectors")
     {:ok, reader} = Reader.new(admin)
     assert {:ok, %{mode: :hybrid}} = Knowledge.search(KnowledgeScale.question(1), reader)
-    held!(admin, [], 8, "hybrid search of 10,000 pieces")
+    held!(admin, [], 7, "hybrid search of 10,000 pieces")
   end
 
   defp held!(admin, opts, count, label) do

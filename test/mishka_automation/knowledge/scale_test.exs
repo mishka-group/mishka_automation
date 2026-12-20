@@ -14,9 +14,8 @@ defmodule MishkaAutomation.Knowledge.ScaleTest do
     * the words arm of the large site reads the GIN index (a site of a few thousand pieces may
       read its memories' index, as cheap there); the meaning arm of the large site reads its HNSW index,
       and a small site's few vectors are sorted exactly (no HNSW scan);
-    * the queries of a search (five by words, seven with meaning, one more of each where a
-      question matches more pieces than an arm answers, past the transaction of search's
-      settings, `MishkaAutomation.Knowledge.Retriever.planned/2`);
+    * the queries of a search (five by words, seven with meaning, however many pieces match,
+      past the transaction of search's settings, `MishkaAutomation.Knowledge.Retriever.planned/2`);
     * the 95th percentile of 40 searches by words and in hybrid mode, as an Automation admin and
       as a member of one project (the permission filter), under the budgets below.
 
@@ -103,17 +102,16 @@ defmodule MishkaAutomation.Knowledge.ScaleTest do
     ]
   end
 
-  # The queries: five by words and seven in hybrid mode, one more of each where a question
-  # matches more pieces than an arm answers (the "Looked in" counts in a query of their own).
-  defp queries(:small, :words), do: 5
-  defp queries(:small, :hybrid), do: 7
-  defp queries(_kind, :words), do: 6
-  defp queries(_kind, :hybrid), do: 8
+  # The queries: five by words and seven in hybrid mode, on every site (the "Looked in" counts
+  # are a window of the ranking query, #248).
+  defp queries(_kind, :words), do: 5
+  defp queries(_kind, :hybrid), do: 7
 
-  # The budgets of the 95th percentile, in ms. The mark is 150 ms for the hybrid search of the
-  # large site (#245); its words arm answers in 250 to 500 ms today, so it is held at 750 until
-  # #248 brings it under 150. The others under 100 ms.
-  defp budget(:large, _mode), do: 750
+  # The budgets of the 95th percentile, in ms. The large site measured 180 to 200 ms (p50 110 to
+  # 125) on the owner's laptop under other work (#248, `docs/knowledge.md` "Measured"); its
+  # budget is half as much again, 300, so a loaded machine does not fail it and a plan that goes
+  # back to the old shape (500 to 1,100 ms) does. The others measured under 40 ms and keep 100.
+  defp budget(:large, _mode), do: 300
   defp budget(_kind, _mode), do: 100
 
   defp partitioned?(nil), do: false

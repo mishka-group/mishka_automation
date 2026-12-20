@@ -75,15 +75,13 @@ defmodule MishkaAutomation.Knowledge.Search do
   ## Queries and telemetry
 
   A page's search makes **five** queries once its reader is made (one more to make it): the
-  words arm's two (the ranked ids, then those pieces), the hits' items, the log row
-  (`MishkaAutomation.KnowledgeSearch`) and one upsert of the notes' finds of the day
-  (`MishkaAutomation.KnowledgeNoteDay`). When a question matches more pieces than the arm answers,
-  the "Looked in" counts per scope are one query of their own, **six** (a window over every match
-  spilled to disk on a site of 200,000 pieces, #245). A run's search adds one insert of what the
-  step read (`MishkaAutomation.KnowledgeRead`). A question with no word makes none. Whether the
+  words arm's two (the ranked ids with the "Looked in" counts per scope, then those pieces), the
+  hits' items, the log row (`MishkaAutomation.KnowledgeSearch`) and one upsert of the notes' finds
+  of the day (`MishkaAutomation.KnowledgeNoteDay`), however many pieces match (#248). A run's
+  search adds one insert of what the step read (`MishkaAutomation.KnowledgeRead`). A question with no word makes none. Whether the
   site has a live embedding space is kept in the node's memory
   (`MishkaAutomation.Knowledge.Spaces`), so a site with none makes no more. With one, the
-  `meaning` arm adds two (the ranked vector ids, then those pieces), **seven** (eight), and the
+  `meaning` arm adds two (the ranked vector ids, then those pieces), **seven**, and the
   question's vector is asked of the embedder once a space and text on the node (one more read,
   of its connection, when it is asked). The arms run in one transaction of search's settings
   (`MishkaAutomation.Knowledge.Retriever.planned/2`: its start, one `set_config`, its end), so
@@ -435,7 +433,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Ash.Query.filter(memory_id in ^options.memory_ids)
     |> Ash.Query.filter(item.state == :fresh)
     |> Ash.Query.filter(
-      fragment("cardinality(?) = 0", reach) or fragment("? && ?::text[]", reach, ^reader.tags)
+      fragment("? = '{}'::text[]", reach) or fragment("? && ?::text[]", reach, ^reader.tags)
     )
     |> ladder(reader, options.widest)
     |> own(reader)

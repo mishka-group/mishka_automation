@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
     * the meaning arm sorts a small space exactly (`path/2` is `:exact`) and reads the HNSW
       index of a large one (`:index`), past `exact_up_to/0` vectors;
     * the queries: five by words, seven in hybrid mode on either path, past the transaction of
-      search's settings (`MishkaAutomation.Knowledge.Retriever.planned/2`).
+      search's settings (`MishkaAutomation.Knowledge.Retriever.planned/2`), however many pieces
+      match: the words arm counts "Looked in" in its ranking query and names each text search
+      config as a literal, so the question's `to_tsquery` is a constant of the plan (#248).
   """
 
   use MishkaAutomation.Test.Case, async: false
@@ -189,6 +191,36 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
     {queries, plans} = searched(ctx.admin, [arms: ["words"]], @no_scans)
     assert length(queries) == 5
     one_partition!(plans, true)
+  end
+
+  test "by words, past the pieces an arm answers: every scope's matches counted in the ranking query, each config a literal",
+       ctx do
+    {:ok, reader} = Reader.new(ctx.admin)
+    word = Enum.at(KnowledgeScale.vocabulary(), 0)
+
+    %{rows: [[matches]]} =
+      MishkaAutomation.Repo.query!(
+        "SELECT count(*) FROM mishka_automation_knowledge_pieces WHERE site_id = $1::uuid AND search @@ to_tsquery('english', $2)",
+        [Ecto.UUID.dump!(ctx.site.id), word]
+      )
+
+    assert matches > MishkaAutomation.Settings.SiteLimits.knowledge_candidates(ctx.site.id)
+
+    {{:ok, result}, tables} = queries(fn -> Knowledge.search(word, reader, arms: ["words"]) end)
+    assert length(Enum.reject(tables, &is_nil/1)) == 5
+
+    assert result.looked_in == %{
+             step: 0,
+             run: 0,
+             workflow: 0,
+             project: 0,
+             site: matches,
+             personal: 0
+           }
+
+    {_queries, [ranked | _plans]} = searched(ctx.admin, arms: ["words"])
+    assert ranked.sql =~ "to_tsquery('english', " and ranked.sql =~ "OVER ()"
+    refute ranked.sql =~ "regconfig"
   end
 
   test "a small space is sorted exactly: seven queries, no HNSW scan", ctx do

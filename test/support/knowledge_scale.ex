@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
   @memories_table "mishka_automation_knowledge_memories"
   @spaces_table "mishka_automation_knowledge_spaces"
   @gin "mishka_automation_knowledge_pieces_search_index"
+  @gin_simple "mishka_automation_knowledge_pieces_search_simple_index"
   @hnsw "mishka_automation_knowledge_vectors_hnsw_384"
   @per_note 20
 
@@ -80,6 +81,7 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
     {written, _ok} =
       :timer.tc(fn ->
         sql!("DROP INDEX IF EXISTS #{@gin}")
+        sql!("DROP INDEX IF EXISTS #{@gin_simple}")
         sql!("DROP INDEX IF EXISTS #{@hnsw}")
 
         sql!(
@@ -97,7 +99,13 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
 
     {gin, _ok} =
       :timer.tc(fn ->
-        sql!("CREATE INDEX #{@gin} ON #{@pieces_table} USING gin (search)")
+        sql!(
+          "CREATE INDEX #{@gin} ON #{@pieces_table} USING gin (search) WHERE search_config <> 'simple'"
+        )
+
+        sql!(
+          "CREATE INDEX #{@gin_simple} ON #{@pieces_table} USING gin (search) WHERE search_config = 'simple'"
+        )
       end)
 
     {hnsw, _ok} =
