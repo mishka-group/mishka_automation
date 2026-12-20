@@ -38,6 +38,6 @@ master again.
 
 ## Open
 
-- The Knowledge button does not follow a run while the page is open (TODO.md, #242).
+- The Knowledge button does not follow a run while the page is open (TODO.md, #228).
 - Cost is "Free"; judge graders, Models tab, Evals list: Stage 9 (#25).
 - New routes need `mix compile --force` in the host (FRICTION).
