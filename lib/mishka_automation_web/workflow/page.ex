@@ -456,7 +456,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   "Knowledge it reads" (#241): the memories the workflow's Search Knowledge steps read, for
   `actor`, each `%{label:, href:}` linking to Knowledge filtered to it: the ones the workflow names
   (`MishkaAutomation.Workflow.Definition.Knowledge`), else every one a run of it may read (the
-  site's and its own project's, `MishkaAutomation.Knowledge.RunReaders`), the ones `actor` may read
+  site's and its own project's, never a notebook, `MishkaAutomation.Knowledge.RunReaders`), the ones `actor` may read
   among them, at most twenty. `[]` with no search step, with no query.
   """
   @spec knowledge_reads(Workflow.t(), map()) :: [%{label: String.t(), href: String.t()}]
@@ -477,7 +477,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp memories(reads, %{site_id: site_id, project_id: project_id}, actor) do
     MishkaAutomation.KnowledgeMemory
-    |> Ash.Query.filter(is_nil(project_id) or project_id == ^project_id)
+    |> Ash.Query.filter(kind != :personal and (is_nil(project_id) or project_id == ^project_id))
     |> then(fn query ->
       if reads == [], do: query, else: Ash.Query.filter(query, id in ^reads)
     end)

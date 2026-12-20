@@ -12,8 +12,12 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
       runs and people with a note they may not read themselves;
     * a linked record whose source gives it no reach tag is read by nobody before ranking, not by
       everyone;
-    * an eval run keeps no title of its reader's personal notes, which every reader of the suite
-      sees;
+    * an eval run never reads its reader's personal notes, whose titles every reader of the suite
+      would see;
+    * a workflow run never reads a personal note, not even of the person who started it: its
+      project's people read what it found (`workflow_steps_test.exs`, `script_api_test.exs`,
+      `search_test.exs`);
+    * `pdftotext` is killed past its time or its text's cap (`parser/pdf_test.exs`);
     * a secret in a note's text reaches no log line and no Knowledge event: a capture, a note, its
       index job and a search of it.
   """
@@ -123,7 +127,7 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
   end
 
   describe "an eval run" do
-    test "keeps no title of its reader's personal note", ctx do
+    test "never reads its reader's personal note, so no title of it is kept", ctx do
       note!(nil, title: "My salary talk", text: "Refunds of my salary advance.", actor: ctx.admin)
 
       shared =
@@ -139,9 +143,7 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
 
       result = suite |> run!() |> assert_case("refunds", passed: true)
 
-      assert "Refund policy" in result.top
-      refute "My salary talk" in result.top
-      assert length(result.top) == 2
+      assert result.top == ["Refund policy"]
     end
   end
 

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Knowledge.ScriptApiTest do
   @moduledoc """
   `knowledge.search` and `knowledge.save` inside a workflow's Lua script step (#240,
   `MishkaAutomation.Knowledge.ScriptApi` on `"automation:script_api"`): the run's step reads as
-  the run's person, with `caller: :lua`; a note it keeps is the run's, in its project's memory,
+  the run's person, with `caller: :lua`, and never reads a personal note (a script outside a run,
+  the person's own test, does); a note it keeps is the run's, in its project's memory,
   and waits for a person; another site's notes are never found.
   """
   # The script API is a plugin on a global event.
@@ -75,6 +76,31 @@ defmodule MishkaAutomation.Knowledge.ScriptApiTest do
 
     assert [%{title: "Refund policy", step_id: "one"}] =
              Ash.read!(KnowledgeRead, tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "a script inside a run never reads its person's personal notes; outside a run it does",
+       ctx do
+    note!(nil,
+      title: "My refunds",
+      text: "My refunds go through the blue form.",
+      actor: ctx.admin
+    )
+
+    index!(ctx.site)
+
+    code = ~S"""
+    local found = assert(knowledge.search("refunds", { limit = 5 }))
+    local titles = {}
+    for i, hit in ipairs(found.hits) do titles[i] = hit.title end
+    return { titles = titles }
+    """
+
+    assert {:ok, %{result: %{"titles" => ["Refund policy"]}}} = script(ctx, code)
+
+    assert {:ok, %{result: %{"titles" => titles}}} =
+             Script.run(code, site_id: ctx.site.id, actor: ctx.admin)
+
+    assert Enum.sort(titles) == ["My refunds", "Refund policy"]
   end
 
   test "a script step keeps a note of its run in the project's memory, waiting for a person",

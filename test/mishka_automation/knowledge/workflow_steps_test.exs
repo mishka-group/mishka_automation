@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
   @moduledoc """
   Knowledge in workflows (#241), end to end: a published workflow keeps a note in one run and
-  finds it in a later one, as a site person; a workflow of another project, a person who does not
-  own a notebook and another site never find it; a step run again after a crash keeps one note; a
+  finds it in a later one, as a site person; a workflow of another project and another site never
+  find it, and no run reads or writes a personal note or a notebook, not even its own person's; a step run again after a crash keeps one note; a
   run's job makes its reader once; and Knowledge's "Read by runs today" hears each search.
   """
   # Runs go through the job queue, and the step types are plugins on global events.
@@ -218,21 +218,60 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
     assert memory_id == named.id
   end
 
-  test "a personal memory is read only by the runs its owner starts", ctx do
+  test "a run never reads a personal note, not even of the person who started it", ctx do
     note!(nil,
       title: "My shortcut",
       text: "My shortcut for refunds is the blue form.",
       actor: ctx.person
     )
 
+    {:ok, site_memory} = Knowledge.site_memory(ctx.site.id)
+
+    note!(site_memory,
+      title: "My other shortcut",
+      text: "My other shortcut for refunds is the blue form too.",
+      scope: :personal,
+      actor: ctx.person
+    )
+
     index!(ctx.site)
+    assert {:ok, %{hits: [_, _]}} = Knowledge.search("blue form shortcut", ctx.person)
+
     workflow = workflow!(ctx, [search_step(%{"query" => "blue form shortcut"})])
 
-    mine = run!(ctx, workflow, %{}, ctx.person)
-    assert %{"outcome" => "found"} = mine.data["steps"]["find"]
+    for actor <- [ctx.person, ctx.admin] do
+      run = run!(ctx, workflow, %{}, actor)
+      assert run.data["steps"]["find"]["outcome"] == "nothing"
+    end
+  end
 
-    theirs = run!(ctx, workflow, %{}, ctx.admin)
-    assert theirs.data["steps"]["find"]["outcome"] == "nothing"
+  test "a run keeps no note in a notebook, not even its own person's", ctx do
+    %{memory_id: notebook_id} = note!(nil, title: "Mine", text: "My own.", actor: ctx.person)
+    notebook = Ash.get!(KnowledgeMemory, notebook_id, tenant: ctx.site.id, authorize?: false)
+    assert notebook.kind == :personal
+
+    run = run!(ctx, workflow!(ctx, [save_step(%{"memory_id" => notebook.id})]), %{"order" => 5})
+
+    refute run.data["steps"]["keep"]["outcome"] == "saved"
+    assert [%{title: "Mine"}] = notes(ctx)
+  end
+
+  test "the Builder's memory pickers offer no notebook", ctx do
+    note!(nil, title: "Mine", text: "My own note.", actor: ctx.person)
+
+    choices =
+      MishkaAutomation.Builder.KnowledgeSetup.choices(%{site_id: ctx.site.id, actor: ctx.person})
+
+    names = Enum.map(choices, &elem(&1, 0))
+    assert names != []
+
+    kinds =
+      KnowledgeMemory
+      |> Ash.Query.filter(id in ^Enum.map(choices, &elem(&1, 1)))
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(& &1.kind)
+
+    refute :personal in kinds
   end
 
   test "another site's notes are never found", ctx do

@@ -133,7 +133,7 @@ defmodule MishkaAutomation.EvalResult do
       public? true
       default []
 
-      description "The titles of the first three hits, as its reader saw them; a hit of its reader's personal notes is \"A personal note\"."
+      description "The titles of the first three hits, as its reader saw them; a suite reads no personal note."
     end
 
     create_timestamp :inserted_at, public?: true

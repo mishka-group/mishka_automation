@@ -23,10 +23,19 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   plan (`:knowledge` in the step's context). A step outside a run (a Test run in the Builder)
   reads on the site with no run's scopes.
 
-  A run reads the memories of the site (the Site memory, the person's own notebook, a memory made
-  for the whole site) and of its own project, never another project's, whatever else its person
-  may read: "an admin adds a memory for one project, a workflow of that project reads it, and a
-  workflow of another project cannot".
+  A run reads the memories of the site (the Site memory, a memory made for the whole site) and of
+  its own project, never another project's, whatever else its person may read: "an admin adds a
+  memory for one project, a workflow of that project reads it, and a workflow of another project
+  cannot".
+
+  A run is shared work: its project's people read what it found and what it wrote. So a run
+  reads no personal note, not even of the person who started it (ADR 0037): its reader is made
+  with `personal: false`, which search turns into a filter before ranking, and it holds no
+  personal memory (notebook), so Search Knowledge, Keep a note's choice of memory and a Lua
+  script's `knowledge.search` inside a run never reach one. A person's
+  personal notes are found by that person's own searches alone: the Knowledge page, their own
+  agent key over the hub, a Lua script they test outside a run (a Test run in the Builder, read
+  with no run, below).
 
   Making one reads the run with its workflow and version (a sandbox run's draft), the memories the
   person may read, and those of them the run's project reaches: a few queries for each job.
@@ -90,7 +99,8 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
              project_id: workflow.project_id,
              workflow_id: workflow.id,
              step_id: context[:step_id],
-             caller: caller
+             caller: caller,
+             personal: false
            ) do
       told(site_id, nil, false)
 
@@ -153,7 +163,8 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
              site_id: run.site_id,
              project_id: run.workflow.project_id,
              workflow_id: run.workflow_id,
-             run_id: run.id
+             run_id: run.id,
+             personal: false
            ) do
       told(run.site_id, run.id, false)
 
@@ -165,14 +176,17 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
     end
   end
 
-  # A run reads the memories of the site and its own project's, never another project's, whatever
-  # the person may read elsewhere: one query over the ids the reader already holds.
+  # A run reads the memories of the site and its own project's, never another project's and never
+  # a personal one, whatever the person may read elsewhere: one query over the ids the reader
+  # already holds.
   defp in_project(%Reader{memory_ids: []} = reader), do: reader
 
   defp in_project(%Reader{memory_ids: ids, project_id: project_id} = reader) do
     kept =
       KnowledgeMemory
-      |> Ash.Query.filter(id in ^ids and (is_nil(project_id) or project_id == ^project_id))
+      |> Ash.Query.filter(
+        id in ^ids and kind != :personal and (is_nil(project_id) or project_id == ^project_id)
+      )
       |> Ash.Query.select([:id])
       |> Ash.read!(tenant: reader.site_id, authorize?: false)
       |> Enum.map(& &1.id)

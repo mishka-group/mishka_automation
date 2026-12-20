@@ -16,8 +16,9 @@ defmodule MishkaAutomation.Knowledge.Search do
      read, or the ones the caller picked among them (`:memories`); only the pieces of a fresh
      item (`MishkaAutomation.KnowledgeItem`), so a piece a note's old, archived or held state
      left behind, or one cut from an older text while the new one waits, is never found; for a
-     reader of a run, the scopes from its step out to `:widest` (`:site` unless named); and a linked record's reach
-     tags overlapping the reader's. Every retriever reads through it.
+     reader of a run, the scopes from its step out to `:widest` (`:site` unless named); no
+     personal note for a reader made with `personal: false` (a run, an eval suite); and a linked
+     record's reach tags overlapping the reader's. Every retriever reads through it.
   3. **The arms** (`MishkaAutomation.Knowledge.Retriever`, `"knowledge:retrievers"`): each ready
      one answers its best 50 pieces: `words` always, `meaning` when the site has a live
      embedding space (`MishkaAutomation.Knowledge.Retriever.Meaning`). An arm that fails (an
@@ -437,6 +438,7 @@ defmodule MishkaAutomation.Knowledge.Search do
       fragment("cardinality(?) = 0", reach) or fragment("? && ?::text[]", reach, ^reader.tags)
     )
     |> ladder(reader, options.widest)
+    |> own(reader)
     |> Ash.Query.select([
       :id,
       :item_id,
@@ -455,6 +457,11 @@ defmodule MishkaAutomation.Knowledge.Search do
       :reach
     ])
   end
+
+  # A reader whose answers others read (a run, an eval suite) reads no personal note, not even
+  # its own person's (`MishkaAutomation.Knowledge.Reader`, `personal`).
+  defp own(query, %Reader{personal: false}), do: Ash.Query.filter(query, scope != :personal)
+  defp own(query, _reader), do: query
 
   defp ladder(query, reader, widest) do
     case Reader.in_run?(reader) do

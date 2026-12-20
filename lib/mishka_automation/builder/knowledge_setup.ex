@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Builder.{AskSetup, KnowledgeSetup, Typed}
 
   mishka_gervaz do
@@ -85,11 +87,14 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
 
   @doc """
   The memories of `context` (`:site_id`, `:actor`) the person may read, as `{name, id}`, for a
-  memory picker; one query. A master with no site, or a site they may not read, has none.
+  memory picker of a workflow or a step; one query. A notebook is not offered: a run never reads
+  a personal memory (`MishkaAutomation.Knowledge.RunReaders`). A master with no site, or a site
+  they may not read, has none.
   """
   @spec choices(map()) :: [{String.t(), String.t()}]
   def choices(%{site_id: site_id, actor: actor}) when is_binary(site_id) and is_map(actor) do
     MishkaAutomation.KnowledgeMemory
+    |> Ash.Query.filter(kind != :personal)
     |> Ash.Query.select([:id, :name])
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.read(tenant: site_id, actor: actor, page: false)

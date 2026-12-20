@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Test.KnowledgeSystemCase do
     * two sites never mix: a site person finds nothing of another, a master only on the site it
       names;
     * two scopes never mix: a project's note is found by its project's runs and not by another
-      project's; a personal note only by its owner and the owner's runs; a run reads out to the
+      project's; a personal note only by its owner's own searches, never by a run, not even the
+      owner's (`Filter`, `personal`); a run reads out to the
       widest scope it is allowed, its own notes first;
     * an archived note is not found and its pieces are forgotten (`read/2` answers none); an
       item that is not fresh is never found while its pieces are still in the store;
@@ -109,7 +110,7 @@ defmodule MishkaAutomation.Test.KnowledgeSystemCase do
        :two_sites},
       {"a project's note is found by its project's runs, not by another project's", :projects},
       {"a run reads its scopes out to the widest, and its own notes come first", :ladder},
-      {"a personal note is found only by its owner and the owner's runs", :personal},
+      {"a personal note is found only by its owner, never by a run", :personal},
       {"an archived note is not found and its pieces are forgotten", :archived},
       {"a piece of an item that is no longer fresh is never found", :not_fresh},
       {"the memories a caller picks narrow the search to them", :picked},
@@ -283,7 +284,7 @@ defmodule MishkaAutomation.Test.KnowledgeSystemCase do
     ctx.admin |> search("refunds") |> refute_found(mine)
 
     {reader, _run} = run_reader(ctx, ctx.project, owner)
-    reader |> search("refunds") |> assert_found(mine)
+    reader |> search("refunds") |> refute_found(mine)
     {reader, _run} = run_reader(ctx, ctx.project, ctx.admin)
     reader |> search("refunds") |> refute_found(mine)
   end

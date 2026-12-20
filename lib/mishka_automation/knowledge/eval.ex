@@ -17,9 +17,11 @@ defmodule MishkaAutomation.Knowledge.Eval do
   ## A run
 
   The `:run` job of the suite (queue `knowledge_eval`, this module is its change) reads as the
-  suite's reader, a person (`MishkaAutomation.Knowledge.Reader`, `caller: :eval`), so a case is
-  found only where that person may find it, through the same door every search takes
-  (`MishkaAutomation.Knowledge.search/3`, `log: false`, so no search is counted as a person's):
+  suite's reader, a person (`MishkaAutomation.Knowledge.Reader`, `caller: :eval`, `personal:
+  false`), so a case is found only where that person may find it, and never in a personal note:
+  everyone who reads the suite reads its results (ADR 0037). It searches through the same door
+  every search takes (`MishkaAutomation.Knowledge.search/3`, `log: false`, so no search is
+  counted as a person's):
 
     1. the cases plugins ship on `"knowledge:eval:cases"` are kept in step (`ship/2`);
     2. each case's question is searched in its memory (or the memories of its linked `source`, or
@@ -506,7 +508,7 @@ defmodule MishkaAutomation.Knowledge.Eval do
          user = AccessPermissions.with_permissions(user),
          true <-
            AdminSite.master?(user) or AccessPermissions.match?(user, %{}, permissions: readers()),
-         {:ok, reader} <- Reader.new(user, site_id: suite.site_id, caller: :eval) do
+         {:ok, reader} <- Reader.new(user, site_id: suite.site_id, caller: :eval, personal: false) do
       {:ok, reader}
     else
       false -> {:error, gettext("The person it reads as may not read Knowledge any more.")}
@@ -700,16 +702,11 @@ defmodule MishkaAutomation.Knowledge.Eval do
       ranks: ranks,
       passed: passed,
       worse: not passed and MapSet.member?(before, kase.id),
-      top: hybrid |> Enum.take(3) |> Enum.map(&top/1),
+      top: hybrid |> Enum.take(3) |> Enum.map(&(&1.title || "")),
       words: words && graded_of(words, kase),
       unranked: unranked && graded_of(unranked, kase)
     }
   end
-
-  # Every reader of the suite reads a result's first titles, so a hit of its reader's own
-  # personal notes is named by what it is, never by its title.
-  defp top(%{scope: :personal}), do: gettext("A personal note")
-  defp top(hit), do: hit.title || ""
 
   defp unranked(question, reader, memories, nil),
     do: searched(question, reader, memories, rerank: false)

@@ -198,17 +198,30 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
     |> refute_found(site_note)
   end
 
-  test "a personal note is found only by its owner and the owner's runs", ctx do
+  test "a personal note is found only by its owner's own searches, never by a run", ctx do
     owner = reader(ctx.site, permissions: ["admin:dashboard:automation:knowledge:write"])
     mine = note!(nil, title: "Mine", text: "Refunds of my own shop take a week.", actor: owner)
+
+    in_site =
+      note!(ctx.memory,
+        title: "Mine too",
+        text: "Refunds of my own shop are paid by hand.",
+        scope: :personal,
+        actor: owner
+      )
+
     index!(ctx.site)
 
-    owner |> search("refunds") |> assert_found(mine)
-    ctx.admin |> search("refunds") |> refute_found(mine)
+    owner |> search("refunds") |> assert_found(mine) |> assert_found(in_site)
+    ctx.admin |> search("refunds") |> refute_found(mine) |> refute_found(in_site)
 
     run = run_of(ctx)
-    run |> run_reader(owner) |> search("refunds") |> assert_found(mine)
-    run |> run_reader(ctx.admin) |> search("refunds") |> refute_found(mine)
+
+    for actor <- [owner, ctx.admin] do
+      result = run |> run_reader(actor) |> search("refunds") |> refute_found(mine)
+      refute_found(result, in_site)
+      assert result.looked_in.personal == 0
+    end
   end
 
   test "an old or archived note is not found, and a run's past read still shows it", ctx do

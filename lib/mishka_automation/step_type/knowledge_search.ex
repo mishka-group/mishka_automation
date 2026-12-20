@@ -14,8 +14,9 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   first, and the search widens from the step out to `widest` (`"site"` unless set). It looks in
   the memories the workflow reads (`MishkaAutomation.Workflow.Definition.Knowledge`), narrowed to
   the step's own `memory_ids` when it names some (`MishkaAutomation.Knowledge.StepMemories`); the
-  person's own rights hold over both, so a personal memory is read only by the runs its owner
-  starts. What it read is kept with the run (`MishkaAutomation.KnowledgeRead`): the run page's
+  person's own rights hold over both. It never reads a personal note or a notebook, not even of
+  the person who started the run: a run is shared work, read by its project's people (ADR 0037).
+  What it read is kept with the run (`MishkaAutomation.KnowledgeRead`): the run page's
   "What it read", the note's "Used by runs".
 
   Its `query` may hold `{{path}}` placeholders, filled from the run

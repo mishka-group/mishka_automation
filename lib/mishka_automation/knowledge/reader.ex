@@ -15,6 +15,12 @@ defmodule MishkaAutomation.Knowledge.Reader do
   with no run (a page, an agent over the hub) reads every scope its memories and the notes' own
   rules let it.
 
+  A personal note is found only by its owner's own searches: the page, their own agent key over
+  the hub, their own Lua outside a run. A run is shared work (its project's people read what it
+  found) and an eval suite's results are read by everyone who reads the suite, so their readers
+  are made with `personal: false` (`MishkaAutomation.Knowledge.RunReaders`, `for_run/4`,
+  `MishkaAutomation.Knowledge.Eval`) and read no personal note, not even their own person's.
+
   `tags` are the reach tags the reader holds (`public`, `user:<id>`, `permission:<name>` for each
   permission held, read once when the actor came without them), matched against a linked record's tags (#239); a note has none, its own rule
   is its policy.
@@ -46,12 +52,19 @@ defmodule MishkaAutomation.Knowledge.Reader do
         "The system of each of those memories that is not the built-in one, by memory id (`MishkaAutomation.Knowledge.System`)."
 
     field :tags, list(String.t()), default: [], doc: "The reach tags the actor holds."
+
+    field :personal, boolean(),
+      default: true,
+      derives: "validate(boolean)",
+      doc:
+        "Whether it reads its person's own personal notes: never for a workflow run or an eval suite, whose answers other people read (ADR 0037)."
   end
 
   @doc """
   The reader `actor` searches as: on their own site, or on the one a master names
   (`site_id:`), with what a run adds (`project_id:`, `workflow_id:`, `run_id:`, `step_id:`) and
-  who asks (`caller:`, `:page` unless named, `:eval` for an eval suite's run). Reads the memories `actor` may read, once.
+  who asks (`caller:`, `:page` unless named, `:eval` for an eval suite's run), and `personal:
+  false` for a reader whose answers others read. Reads the memories `actor` may read, once.
   """
   @spec new(map(), keyword()) :: {:ok, t()} | {:error, String.t()}
   def new(actor, opts \\ []) do
@@ -83,7 +96,8 @@ defmodule MishkaAutomation.Knowledge.Reader do
   @doc """
   The reader of one step of `run` (its workflow loaded, or read here), as `actor`: the run's
   project, workflow, run and the step's id, `caller: :step` unless another is named (`:lua`
-  for a script step's own call, `MishkaAutomation.Knowledge.ScriptApi`).
+  for a script step's own call, `MishkaAutomation.Knowledge.ScriptApi`). A run reads no
+  personal note (`personal: false`).
   """
   @spec for_run(map(), String.t() | nil, map(), atom()) :: {:ok, t()} | {:error, String.t()}
   def for_run(run, step_id, actor, caller \\ :step) do
@@ -95,7 +109,8 @@ defmodule MishkaAutomation.Knowledge.Reader do
       workflow_id: run.workflow_id,
       run_id: run.id,
       step_id: step_id,
-      caller: caller
+      caller: caller,
+      personal: false
     )
   end
 

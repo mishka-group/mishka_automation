@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Knowledge.System.Filter do
     * its `memory_id` is one of `memory_ids`, the memories of this system the search reads,
       among the ones the reader may read (already the memory's own rule);
     * its `reach` is empty, or shares a tag with `tags`;
-    * its scope: `site` always; `personal` only when its `owner_id` is `actor_id`; `project`,
+    * its scope: `site` always; `personal` only when its `owner_id` is `actor_id` and `personal`
+      is true (false for a run or an eval suite, which read no personal note); `project`,
       `workflow`, `run` and `step` when its `project_id` is one of `project_ids` (the reader's
       projects), or for every project when `wide` (a master or a holder of all of Automation);
     * for a reader of a run (`rungs` not nil), a personal piece, or one that matches a rung:
@@ -35,6 +36,7 @@ defmodule MishkaAutomation.Knowledge.System.Filter do
     memory_ids: [],
     tags: [],
     wide: false,
+    personal: true,
     project_ids: [],
     rungs: nil
   ]
@@ -46,6 +48,7 @@ defmodule MishkaAutomation.Knowledge.System.Filter do
           memory_ids: [String.t()],
           tags: [String.t()],
           wide: boolean(),
+          personal: boolean(),
           project_ids: [String.t()],
           rungs: [map()] | nil
         }
@@ -67,6 +70,7 @@ defmodule MishkaAutomation.Knowledge.System.Filter do
       memory_ids: memory_ids,
       tags: reader.tags,
       wide: wide,
+      personal: reader.personal,
       project_ids: if(wide, do: [], else: projects(reader)),
       rungs: if(Reader.in_run?(reader), do: rungs(reader, widest))
     }
@@ -114,7 +118,7 @@ defmodule MishkaAutomation.Knowledge.System.Filter do
   end
 
   defp scope?(filter, %{scope: :personal} = piece),
-    do: Map.get(piece, :owner_id) == filter.actor_id
+    do: filter.personal and Map.get(piece, :owner_id) == filter.actor_id
 
   defp scope?(_filter, %{scope: :site}), do: true
   defp scope?(%{wide: true}, %{scope: scope}) when scope in @projects, do: true
