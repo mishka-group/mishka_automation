@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Each memory names the database that keeps its notes. A step may read memories in different databases: its search reads each and merges the hits. None picked reads every memory the workflow reads, and a run reads only what its person may."
+                "None picked reads every memory the workflow reads. A run still reads only what its person may."
               )
             end
           end

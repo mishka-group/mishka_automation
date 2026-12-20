@@ -129,6 +129,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       name: :memory_id,
       type: :select,
       mode: :search,
+      span: 2,
       options: [
         {gettext("The one the workflow writes"), ""}
         | MishkaAutomation.Builder.KnowledgeSetup.writable(%{defaults: context})
