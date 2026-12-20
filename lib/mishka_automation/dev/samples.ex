@@ -46,6 +46,14 @@ defmodule MishkaAutomation.Dev.Samples do
   among the sites that may run workflows in memory (`MishkaAutomation.Memory.sites_key/0`) before
   any workflow is made, so "Route a payment event" can be published in memory.
 
+  ## Knowledge
+
+  The site gets the memories every site has (`MishkaAutomation.Knowledge.ensure_memories/1`), then
+  notes through `Generator.knowledge_note/1` as the master: five in the Site memory (three pricing
+  tables, each newer one replacing the one before, which is marked old, so "Nothing is
+  overwritten" has a trail) and three in the Content project's memory (a lesson, an article, a
+  chat message). A note already there by its title is left as it is.
+
   ## The dates
 
   The engine stamps everything it writes with the time it runs, so a run made today says today.
@@ -84,6 +92,8 @@ defmodule MishkaAutomation.Dev.Samples do
     BlockRule,
     Connection,
     ConnectionCall,
+    KnowledgeMemory,
+    KnowledgeNote,
     Project,
     ProjectMember,
     Provision,
@@ -143,6 +153,7 @@ defmodule MishkaAutomation.Dev.Samples do
     connections(site_id, master)
     connection_calls(site_id, master)
     signals(site_id, made)
+    knowledge(site_id, master, projects)
     filled = design(opts[:scale], site_id, master, %{people: people, projects: projects}, opts)
 
     %{workflows: made ++ filled}
@@ -881,6 +892,101 @@ defmodule MishkaAutomation.Dev.Samples do
 
   # A memory version is published only on a site a master named in `Memory.sites_key/0`, so the
   # master adds the site before any workflow is made; the sites already named stay.
+  ## Knowledge
+
+  # The notes Knowledge shows (#233): the Site memory's and Content's, the three pricing tables a
+  # trail of replaced notes, each older one marked old. A note already there by its title is left.
+  @site_notes [
+    {"Pricing table, launch",
+     "Starter is free for one site. Team is $19 a month for up to five sites. Agency is $79 a month with no limit on sites.",
+     ["pricing"], nil, "Prices changed"},
+    {"Pricing table, October",
+     "Starter stays free for one site. Team is $24 a month for up to five sites. Agency is $89 a month with no limit on sites, and a year paid at once gets two months free.",
+     ["pricing"], "Pricing table, launch", "Replaced by a newer note"},
+    {"Pricing table, November",
+     "Starter stays free for one site. Team is $24 a month for up to ten sites. Agency is $89 a month with no limit on sites. A year paid at once gets two months free.",
+     ["pricing"], "Pricing table, October", nil},
+    {"Multi-site: one install, many domains",
+     "One install serves many sites. Each site has its own domain, its own admins and its own content. A search is filtered by site before it ranks anything, so one site never reads another's notes.",
+     ["cms", "tenancy"], nil, nil},
+    {"Rules for comments",
+     "A comment with a link from a new account waits for a person. A comment that names a price or a refund is answered from the pricing note. Insults are hidden at once and the author is told why.",
+     ["moderation", "comments"], nil, nil}
+  ]
+  @content_notes [
+    {"Reviewer said: cite the changelog",
+     "A post about a release names the changelog entry it comes from, with its version. A draft without it goes back to the writer.",
+     ["writing", "release"], :lesson},
+    {"House style for posts",
+     "Short sentences. One idea a paragraph. A heading is a full sentence. Numbers are written as digits, and a product name is linked to its page once.",
+     ["writing", "style"], :article},
+    {"Voice note from the editor, written out",
+     "We publish the release post on the day of the release, before noon. The teaser for social goes out an hour later.",
+     ["release", "schedule"], :chat}
+  ]
+
+  defp knowledge(site_id, master, projects) do
+    {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(site_id)
+
+    memories =
+      KnowledgeMemory
+      |> Ash.Query.filter(origin in [:site, :project])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    there =
+      KnowledgeNote
+      |> Ash.Query.select([:id, :title])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Map.new(&{&1.title, &1})
+
+    site_memory = Enum.find(memories, &(&1.origin == :site))
+    content = Enum.find(memories, &(&1.project_id == projects["Content"]))
+
+    kept =
+      Enum.reduce(@site_notes, there, fn {title, text, tags, replaces, old}, kept ->
+        Map.put_new_lazy(kept, title, fn ->
+          [
+            memory_id: site_memory.id,
+            title: title,
+            text: text,
+            tags: tags,
+            summary: text,
+            replaces_id: kept[replaces] && kept[replaces].id
+          ]
+          |> by(master, site_id)
+          |> Generator.knowledge_note()
+          |> Generator.generate()
+          |> made_old(old, master)
+        end)
+      end)
+
+    for {title, text, tags, kind} <- @content_notes, content, not Map.has_key?(kept, title) do
+      [
+        memory_id: content.id,
+        title: title,
+        text: text,
+        tags: tags,
+        kind: kind,
+        summary: text,
+        scope: :project,
+        project_id: content.project_id
+      ]
+      |> by(master, site_id)
+      |> Generator.knowledge_note()
+      |> Generator.generate()
+    end
+
+    :ok
+  end
+
+  defp made_old(note, nil, _master), do: note
+
+  defp made_old(note, why, master),
+    do:
+      note
+      |> Generator.knowledge_note_life(:make_old, why: why, actor: master)
+      |> Generator.generate()
+
   defp memory_on(site_id, master) do
     named = List.wrap(MishkaCmsCore.Settings.get(MishkaAutomation.Memory.sites_key(), []))
 

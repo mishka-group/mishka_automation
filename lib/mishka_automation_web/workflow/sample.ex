@@ -247,12 +247,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     for name <- ai ++ agent, do: %{label: name, href: Routes.settings_path()}
   end
 
-  # TODO: read the knowledge scopes the workflow reads once knowledge exists, and link each to its
-  # Knowledge page (Projects until then)
+  # TODO: read the memories the workflow's steps read once the step types search Knowledge (#241),
+  # and link each to its memory on the Knowledge page
   defp knowledge(%{project: %{name: name}}) when is_binary(name),
     do: [
-      %{label: gettext("{$project} project notes", project: name), href: Routes.projects_path()},
-      %{label: gettext("Lessons of this workflow"), href: Routes.projects_path()}
+      %{label: gettext("{$project} project notes", project: name), href: Routes.knowledge_path()},
+      %{label: gettext("Lessons of this workflow"), href: Routes.knowledge_path(kind: "les")}
     ]
 
   defp knowledge(_workflow), do: []

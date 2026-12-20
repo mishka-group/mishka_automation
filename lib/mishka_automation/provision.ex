@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Provision do
   components, pages or snippets: every agent key and sign-in of every person is made and managed
   by an admin on the MCP hub's dashboard pages, never on a page of the site (owner, 2026-12-13).
   Each install also makes sure the site has its Site memory
-  (`MishkaAutomation.Knowledge.site_memory/1`).
+  and the memory of each of its projects (`MishkaAutomation.Knowledge.ensure_memories/1`).
 
   The module is the extension's plugin on `installer:extension:install`
   (`MishkaCmsCore.Install.Extensions`): subscribing is what makes the extension installable, and
@@ -181,7 +181,7 @@ defmodule MishkaAutomation.Provision do
 
   defp installed({site_id, nil}) do
     created = ExtensionProvision.ensure_permissions(manifest())
-    MishkaAutomation.Knowledge.site_memory(site_id)
+    MishkaAutomation.Knowledge.ensure_memories(site_id)
     report(created)
   end
 

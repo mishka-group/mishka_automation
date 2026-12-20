@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
+  @moduledoc """
+  What a person does to a `MishkaAutomation.KnowledgeNote` besides editing it, on the Note page
+  (#234): each one sets the note's state and appends one line to its `history` (what, why, who,
+  when), in the note's own action, with no read but a move's one read of the memory it goes to.
+
+    * `step: :old`, "Mark it old": the note turns old with the reason (`old_reason`, `old_at`);
+    * `step: :fresh`, "Mark it fresh": an old note is fresh again, its reason cleared;
+    * `step: :archived`, "Archive": the reason goes into the history (the archive itself is the
+      destroy's `AshArchival`);
+    * `step: :back`, "Bring it back": an archived note returns to the state it had: old with its
+      reason, waiting with its sentence, else fresh;
+    * `step: :moved`, "Move": the note goes to `memory_id` with the reason
+      (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope).
+
+  `MishkaAutomation.Resources.Changes.KnowledgeNoteItem` then puts its pieces in or out of search.
+  """
+
+  use Ash.Resource.Change
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Knowledge.NoteMove
+
+  @impl true
+  def change(changeset, opts, context) do
+    step = Keyword.fetch!(opts, :step)
+
+    changeset
+    |> stepped(step, context.actor)
+    |> logged(step, context.actor)
+  end
+
+  defp stepped(changeset, :old, _actor) do
+    changeset
+    |> AshStateMachine.transition_state(:old)
+    |> Changeset.force_change_attribute(:old_reason, Changeset.get_argument(changeset, :why))
+    |> Changeset.force_change_attribute(:old_at, DateTime.utc_now())
+  end
+
+  defp stepped(changeset, :fresh, _actor) do
+    changeset
+    |> AshStateMachine.transition_state(:fresh)
+    |> Changeset.force_change_attribute(:old_reason, nil)
+    |> Changeset.force_change_attribute(:old_at, nil)
+  end
+
+  defp stepped(changeset, :archived, _actor), do: changeset
+
+  defp stepped(changeset, :back, _actor) do
+    changeset
+    |> Changeset.force_change_attribute(:archived_at, nil)
+    |> Changeset.force_change_attribute(:state, back_to(changeset.data))
+  end
+
+  defp stepped(changeset, :moved, actor), do: NoteMove.moved(changeset, actor)
+
+  defp back_to(%{old_at: %DateTime{}}), do: :old
+  defp back_to(%{held_reason: reason}) when is_binary(reason), do: :needs_approval
+  defp back_to(_note), do: :fresh
+
+  defp logged(%{valid?: false} = changeset, _step, _actor), do: changeset
+
+  defp logged(changeset, step, actor) do
+    line =
+      %{
+        "what" => Atom.to_string(step),
+        "why" => Changeset.get_argument(changeset, :why),
+        "by_id" => actor && Map.get(actor, :id),
+        "at" => DateTime.to_iso8601(DateTime.utc_now()),
+        "from" => from(changeset, step)
+      }
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+    Changeset.force_change_attribute(
+      changeset,
+      :history,
+      (changeset.data.history || []) ++ [line]
+    )
+  end
+
+  defp from(changeset, :moved), do: changeset.data.memory_id
+  defp from(_changeset, _step), do: nil
+end

@@ -645,12 +645,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       read_link()
     ]
 
-  # TODO: open the knowledge this run read once knowledge exists (the Projects page until then)
+  # TODO: open only the notes this run read once its steps search Knowledge (#241)
   defp read_link,
     do: %{
       key: "read",
       label: gettext("What it read"),
-      navigate: MishkaAutomationWeb.Routes.projects_path()
+      navigate: MishkaAutomationWeb.Routes.knowledge_path()
     }
 
   defp version(%{version: %{number: number}}), do: gettext("v{$n}", n: number)

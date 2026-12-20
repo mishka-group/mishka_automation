@@ -1201,6 +1201,15 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {KnowledgeNote, [:move, :master_move], "moves a note into a memory of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, KnowledgeNote, home.note.id),
+           :move,
+           %{memory_id: project_memory(there).id, why: "Theirs"},
+           actor
+         )
+       end},
       {KnowledgeNote, [:add, :master_add], "keeps a note that replaces one of another site",
        fn actor, home, there ->
          Scope.create(
@@ -1285,6 +1294,12 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   defp fresh(world, resource, id),
     do: Ash.get!(resource, id, tenant: world.site.id, authorize?: false)
+
+  defp project_memory(world) do
+    KnowledgeMemory
+    |> Ash.Query.filter(project_id == ^world.project.id)
+    |> Ash.read_one!(tenant: world.site.id, authorize?: false)
+  end
 
   defp card(world) do
     Wait

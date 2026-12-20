@@ -1,0 +1,688 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
+  @moduledoc """
+  Knowledge (#39, #233, design board Knowledge) at
+  `/admin/dashboard/automation/knowledge?mem=&scope=&kind=&by=&q=&per=`: the second brain every
+  run can read. Its memories, five numbers, Find by meaning, the scopes from narrow to wide, the
+  trail of replaced notes, the notes themselves and what runs read today.
+
+  The page is a frame. Every section is a `:panel` part of `automation.knowledge`
+  (`MishkaAutomation.Events.knowledge_page/0`) on the core's `"dashboard:page_parts"`: the page's
+  own come from `MishkaAutomation.Hooks.KnowledgePage` (`MishkaAutomationWeb.Knowledge.Sections`),
+  and an extension adds its own the same way. A plugin on `"knowledge:sections"`
+  (`MishkaAutomation.Events.knowledge_sections/0`) is handed `%{page:, context:, sections:}` and
+  answers the sections to draw. The head's buttons are `:header_action` parts of the same page.
+
+  ## The address
+
+  The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): `mem` (a memory card),
+  `scope` (a ring), `kind` (`art`, `chat`, `file`, `les`), `by` (who added a note), `q` (Find by
+  meaning's question) and `per` (how many notes show, 8, then 4 more at a time, at most 48).
+  The notes' cards (`MishkaAutomation.KnowledgeNote`'s `:knowledge_notes`) and the memory cards
+  (`MishkaAutomation.KnowledgeMemory`'s `:knowledge_memories`) are gervaz tables that read it.
+
+  ## The reads
+
+  Each block reads off the first paint (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`, through
+  `MishkaAutomation.Knowledge.PageReads`): the numbers (four queries), the kinds of the notes for
+  the filters (one, two with a memory), the trail (one) and, for a question, the search. The three
+  tables read their own rows, a page at a time, streamed.
+
+  ## What the presses do
+
+    * A memory card shows only its notes; pressed again, all of them. A ring does the same for a
+      scope, and the chip above the notes clears both. The kind segments keep to one kind.
+    * Show 4 more adds four cards (`per`); past 48 the page says to use the search.
+    * Find by meaning searches as the person (`caller: :page`) after a short pause in typing; an
+      example question is searched as it is pressed. A hit opens its note.
+    * Add a memory and Add a note open their gervaz forms in a window; a saved one slides into
+      its cards with a toast.
+    * A memory system's chip opens a drawer: what the built-in one keeps, and how a plugin adds
+      another (#243).
+
+  A site admin sees their site; a master the site picked in the head (Knowledge is one site's: on
+  All sites the page asks for a site). Another site's notes are never read.
+
+  Live: it follows the site's notes, memories and searches (`MishkaAutomation.Topics.knowledge/1`):
+  a new note or memory slides into its cards, a search of a run into Read by runs today, and the
+  numbers are read again once for a burst. The Live button of the head holds them.
+
+  Below 1100px the side column goes under the notes; below 640px it is the phone design, one
+  column.
+
+  ## Test ids
+
+  `automation-knowledge-page`, `knowledge-section-<key>`, `knowledge-head-<key>`,
+  `knowledge-pick-site`, `knowledge-memory-window`, `knowledge-memory-save`,
+  `knowledge-note-window`, `knowledge-note-save`, `knowledge-system-drawer`; the sections' own in
+  `MishkaAutomationWeb.Knowledge.Sections`.
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.knowledge")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  alias MishkaAutomation.Knowledge.{NoteForm, PageReads, Systems}
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Topics}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Knowledge.Sections
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
+  alias MishkaGervaz.Toast
+  alias MishkaGervaz.UIAdapters.Tailwind
+  alias MishkaInstaller.Event.Hook
+  alias Phoenix.LiveView.AsyncResult
+
+  @page MishkaAutomation.Events.knowledge_page()
+  @params ~w(mem scope kind by q per)
+  @memory_window "knowledge-memory-window"
+  @note_window "knowledge-note-window"
+  @drawer "knowledge-system-drawer"
+  @notes [
+    prefix: "kn",
+    filters: [:mem, :scope, :kind, :by],
+    page_size: "per",
+    defaults: %{"per" => "8"}
+  ]
+  @memories [prefix: "km", filters: [:picked]]
+  @memory_area [
+    "admin:dashboard:automation:knowledge:memory",
+    "admin:api:automation:knowledge:memory"
+  ]
+  @write_area [
+    "admin:dashboard:automation:knowledge:write",
+    "admin:api:automation:knowledge:write"
+  ]
+
+  @impl true
+  def mount(_params, _session, socket) do
+    user = AccessPermissions.with_permissions(socket.assigns.current_user)
+    context = %{actor: user, site_id: user.site_id}
+
+    new_socket =
+      socket
+      |> assign(page_title: gettext("Knowledge"), reader: user, filters: %{}, started?: false)
+      |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
+      |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
+      |> assign(notes_state: nil, memories_state: nil, drawer: nil, form_round: 0)
+      |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
+      |> assign(sections: sections(context))
+      |> Ask.attach()
+      |> Windows.attach(start_over: :form_round)
+      |> Toast.attach()
+      |> MishkaAutomationWeb.Live.tables(&Topics.knowledge/1, &read_soon/1, halt: false)
+
+    {:ok, new_socket}
+  end
+
+  defp may(user),
+    do: %{
+      memory?: AccessPermissions.match?(user, %{}, permissions: @memory_area),
+      write?: AccessPermissions.match?(user, %{}, permissions: @write_area)
+    }
+
+  @doc """
+  The sections of the page for `context`: the `:panel` parts of `automation.knowledge`, as the
+  plugins of `"knowledge:sections"` leave them.
+  """
+  @spec sections(map()) :: [PageParts.Part.t()]
+  def sections(context) do
+    parts = PageParts.all(@page, :panel, context)
+
+    case Hook.call(MishkaAutomation.Events.knowledge_sections(), %{
+           page: @page,
+           context: context,
+           sections: parts
+         }) do
+      %{sections: kept} when is_list(kept) -> Enum.filter(kept, &is_struct(&1, PageParts.Part))
+      _other -> parts
+    end
+  end
+
+  @impl true
+  def handle_params(params, uri, socket) do
+    filters =
+      params |> Map.take(@params) |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+
+    before = socket.assigns.filters
+
+    new_socket =
+      socket
+      |> assign(filters: filters)
+      |> assign(notes_state: UrlNames.decode(filters, uri, KnowledgeNote, @notes))
+      |> assign(
+        memories_state:
+          UrlNames.decode(%{"picked" => filters["mem"]}, uri, KnowledgeMemory, @memories)
+      )
+      |> read_first()
+      |> read_kinds(Map.drop(before, ~w(q per kind)) != Map.drop(filters, ~w(q per kind)))
+      |> read_find(before["q"] != filters["q"])
+
+    {:noreply, new_socket}
+  end
+
+  defp read_first(%{assigns: %{started?: false}} = socket) do
+    case connected?(socket) and site_id(socket) != nil do
+      true -> socket |> assign(started?: true) |> read_blocks() |> read_kinds(true)
+      false -> socket
+    end
+  end
+
+  defp read_first(socket), do: socket
+
+  defp read_blocks(socket) do
+    user = socket.assigns.reader
+    site_id = site_id(socket)
+
+    socket
+    |> Panel.read(:numbers, fn -> PageReads.numbers(user, site_id) end)
+    |> Panel.read(:trail, fn -> PageReads.trail(user, site_id) end)
+  end
+
+  defp read_kinds(%{assigns: %{started?: true}} = socket, true) do
+    user = socket.assigns.reader
+    site_id = site_id(socket)
+    filters = socket.assigns.filters
+    Panel.read(socket, :kinds, fn -> PageReads.kinds(user, site_id, filters) end)
+  end
+
+  defp read_kinds(socket, _changed?), do: socket
+
+  defp read_find(%{assigns: %{started?: true, filters: %{"q" => question}}} = socket, true) do
+    user = socket.assigns.reader
+    site_id = site_id(socket)
+    Panel.read(socket, :find, fn -> PageReads.find(user, site_id, question) end)
+  end
+
+  defp read_find(%{assigns: %{started?: true}} = socket, true),
+    do: assign(socket, find: AsyncResult.ok(nil))
+
+  defp read_find(socket, _changed?), do: socket
+
+  defp read_soon(socket) do
+    socket
+    |> read_blocks()
+    |> read_kinds(true)
+  end
+
+  defp site_id(socket), do: socket.assigns.current_user.site_id
+
+  ## Presses
+
+  @impl true
+  def handle_event("knowledge_memory", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, patch(socket, %{"mem" => toggled(socket, "mem", id), "per" => nil})}
+
+  def handle_event("knowledge_scope", %{"scope" => scope}, socket) when is_binary(scope),
+    do: {:noreply, patch(socket, %{"scope" => toggled(socket, "scope", scope), "per" => nil})}
+
+  def handle_event("knowledge_kind", %{"kind" => kind}, socket) when is_binary(kind),
+    do:
+      {:noreply, patch(socket, %{"kind" => if(kind == "all", do: nil, else: kind), "per" => nil})}
+
+  def handle_event("knowledge_clear", _params, socket),
+    do: {:noreply, patch(socket, %{"mem" => nil, "scope" => nil, "by" => nil, "per" => nil})}
+
+  def handle_event("knowledge_clear_all", _params, socket),
+    do:
+      {:noreply,
+       patch(socket, %{"mem" => nil, "scope" => nil, "by" => nil, "kind" => nil, "per" => nil})}
+
+  def handle_event("knowledge_more", _params, socket) do
+    per = min(Sections.per(socket.assigns.filters) + 4, NoteForm.max_page())
+    {:noreply, patch(socket, %{"per" => Integer.to_string(per)})}
+  end
+
+  def handle_event("knowledge_find", %{"q" => question}, socket) when is_binary(question),
+    do: {:noreply, patch(socket, %{"q" => question |> String.trim() |> String.slice(0, 1000)})}
+
+  def handle_event("knowledge_try", %{"q" => question}, socket) when is_binary(question),
+    do: {:noreply, patch(socket, %{"q" => question})}
+
+  def handle_event("knowledge_system", %{"key" => key}, socket) when is_binary(key) do
+    new_socket =
+      socket
+      |> assign(drawer: drawer_for(key))
+      |> Windows.open(@drawer, :drawer)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(
+        "knowledge_add_memory",
+        _params,
+        %{assigns: %{may: %{memory?: true}}} = socket
+      ),
+      do: {:noreply, socket |> update(:form_round, &(&1 + 1)) |> Windows.open(@memory_window)}
+
+  def handle_event("head_automation.knowledge.add_note", _params, socket) do
+    case Enum.any?(socket.assigns.header_parts, &(&1.key == "automation.knowledge.add_note")) do
+      true -> {:noreply, socket |> update(:form_round, &(&1 + 1)) |> Windows.open(@note_window)}
+      false -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("head_" <> key, params, socket),
+    do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp toggled(socket, key, value),
+    do: if(socket.assigns.filters[key] == value, do: nil, else: value)
+
+  defp patch(socket, changes) do
+    query = socket.assigns.filters |> Map.merge(changes) |> UrlNames.query()
+
+    push_patch(socket,
+      to:
+        if(query == "",
+          do: Routes.knowledge_path(),
+          else: Routes.knowledge_path() <> "?" <> query
+        )
+    )
+  end
+
+  defp drawer_for("plugin"), do: :plugin
+  defp drawer_for(key), do: Systems.get(key)
+
+  ## What the page hears
+
+  @impl true
+  def handle_info({:form_saved, :create, %KnowledgeMemory{} = memory}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@memory_window)
+      |> Toast.push(
+        :ok,
+        gettext("The memory \"{$name}\" was added. It is empty.", name: memory.name)
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %KnowledgeNote{} = note}, socket) do
+    done =
+      case note.state do
+        :needs_approval ->
+          {:warn,
+           gettext("\"{$title}\" waits for a person before runs can read it.", title: note.title)}
+
+        _fresh ->
+          {:ok,
+           gettext("\"{$title}\" was saved. Search finds it in a moment.", title: note.title)}
+      end
+
+    new_socket =
+      socket
+      |> Windows.close(@note_window)
+      |> Toast.push(elem(done, 0), elem(done, 1))
+      |> patch(%{"mem" => nil, "scope" => nil, "by" => nil, "kind" => nil, "per" => nil})
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, resource}, socket)
+      when resource in [KnowledgeMemory, KnowledgeNote] do
+    window = if resource == KnowledgeMemory, do: @memory_window, else: @note_window
+    {:noreply, Windows.close(socket, window)}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:knowledge_" <> _rest} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  ## Drawing
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assigns
+      |> assign(:context, %{
+        actor: assigns.reader,
+        site_id: assigns.current_user.site_id,
+        numbers: assigns.numbers,
+        kinds: assigns.kinds,
+        trail: assigns.trail,
+        find: assigns.find,
+        filters: assigns.filters,
+        memory_name: memory_name(assigns.kinds),
+        memories_state: assigns.memories_state,
+        notes_state: assigns.notes_state,
+        may: assigns.may,
+        live_held: assigns[:live_held]
+      })
+      |> assign(:areas, Enum.group_by(assigns.sections, &area/1))
+
+    ~H"""
+    <div class="relative flex flex-col gap-4" data-testid="automation-knowledge-page">
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+        counts={assigns[:sidebar_counts]}
+      />
+
+      <Components.page_head
+        live_held={@live_held}
+        title={gettext("Knowledge")}
+        crumbs={[
+          %{label: gettext("Automation"), navigate: Routes.overview_path()},
+          %{label: gettext("Library"), navigate: Routes.library_path()},
+          %{label: gettext("Knowledge")}
+        ]}
+      >
+        <:sub>
+          {gettext(
+            "Save a link, an article, a file or a chat message once. Later runs find it by meaning, inside the scope they are allowed to see."
+          )}
+        </:sub>
+        <:actions>
+          <Components.action_button
+            :for={part <- @header_parts}
+            :if={@current_user.site_id}
+            variant={:primary}
+            icon={part.icon}
+            phx-click={"head_" <> part.key}
+            class="max-[640px]:h-11 phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            data-testid={"knowledge-head-" <> part.key}
+          >
+            {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+          </Components.action_button>
+        </:actions>
+      </Components.page_head>
+
+      <Components.banner :if={is_nil(@current_user.site_id)} tone={:info} testid="knowledge-pick-site">
+        {gettext(
+          "Knowledge is one site's. Pick a site in the head to see its memories and notes, and to add to them."
+        )}
+      </Components.banner>
+
+      <%= if @current_user.site_id do %>
+        <.part_box :for={part <- Map.get(@areas, "top", [])} part={part} context={@context} />
+
+        <div class="grid grid-cols-[340px_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+          <div class="flex min-w-0 flex-col gap-4 max-[1100px]:order-2">
+            <.part_box :for={part <- Map.get(@areas, "side", [])} part={part} context={@context} />
+          </div>
+          <div class="flex min-w-0 flex-col gap-4">
+            <.part_box :for={part <- Map.get(@areas, "main", [])} part={part} context={@context} />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+          <div
+            :for={part <- Map.get(@areas, "foot", [])}
+            class={["min-w-0", length(Map.get(@areas, "foot", [])) == 1 && "col-span-full"]}
+          >
+            <.part_box part={part} context={@context} />
+          </div>
+        </div>
+
+        <.part_box :for={part <- Map.get(@areas, "other", [])} part={part} context={@context} />
+      <% end %>
+
+      <UIAdapter.window
+        id={memory_window()}
+        icon="book"
+        title={gettext("Add a memory")}
+        sub={gettext("A shelf of notes with its own readers and writers.")}
+        request_close={Windows.ask_close(memory_window())}
+        class="sm:w-[min(760px,calc(100vw-48px))]"
+      >
+        <.live_component
+          :if={@current_user.site_id && @may.memory?}
+          module={MishkaGervaz.Form.Web.Live}
+          id={"knowledge-memory-form-#{@form_round}"}
+          resource={KnowledgeMemory}
+          current_user={@reader}
+          defaults={%{site_id: @current_user.site_id}}
+          navigation={:free}
+          submit={:external}
+          notify_dirty
+        />
+        <:footer>
+          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:hidden">
+            {gettext(
+              "An empty memory costs nothing. Steps and bots read it only after you pick it for them."
+            )}
+          </span>
+          <.cancel id={memory_window()} testid="knowledge-memory-cancel" />
+          <.save
+            form={"knowledge-memory-form-#{@form_round}-form"}
+            label={gettext("Add the memory")}
+            busy={gettext("Adding…")}
+            testid="knowledge-memory-save"
+          />
+        </:footer>
+      </UIAdapter.window>
+
+      <UIAdapter.window
+        id={note_window()}
+        icon="book"
+        title={gettext("Add a note")}
+        sub={gettext("It is cut into pieces and indexed. Then runs can find it by its words.")}
+        request_close={Windows.ask_close(note_window())}
+        class="sm:w-[min(760px,calc(100vw-48px))]"
+      >
+        <.live_component
+          :if={@current_user.site_id && @may.write?}
+          module={MishkaGervaz.Form.Web.Live}
+          id={"knowledge-note-form-#{@form_round}"}
+          resource={KnowledgeNote}
+          current_user={@reader}
+          defaults={note_defaults(@current_user.site_id, @filters)}
+          navigation={:free}
+          submit={:external}
+          notify_dirty
+        />
+        <:footer>
+          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:hidden">
+            {gettext("Sharing wider than the project asks a person first.")}
+          </span>
+          <.cancel id={note_window()} testid="knowledge-note-cancel" />
+          <.save
+            form={"knowledge-note-form-#{@form_round}-form"}
+            label={gettext("Save the note")}
+            busy={gettext("Saving…")}
+            testid="knowledge-note-save"
+          />
+        </:footer>
+      </UIAdapter.window>
+
+      <Windows.drawer
+        id={drawer_id()}
+        title={drawer_title(@drawer)}
+        sub={drawer_sub(@drawer)}
+        icon="hero-circle-stack"
+      >
+        <.system_drawer :if={@drawer} drawer={@drawer} numbers={@numbers} />
+      </Windows.drawer>
+
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  defp memory_window, do: @memory_window
+  defp note_window, do: @note_window
+  defp drawer_id, do: @drawer
+
+  defp area(%{area: area}) when area in ~w(top side main foot), do: area
+  defp area(_part), do: "other"
+
+  defp memory_name(%AsyncResult{ok?: true, result: %{memory_name: name}}), do: name
+  defp memory_name(_kinds), do: nil
+
+  # A new note starts in the memory the cards are kept to, when the person picked one.
+  defp note_defaults(site_id, %{"mem" => memory_id}),
+    do: %{site_id: site_id, memory_id: memory_id}
+
+  defp note_defaults(site_id, _filters), do: %{site_id: site_id}
+
+  attr(:part, PageParts.Part, required: true)
+  attr(:context, :map, required: true)
+
+  defp part_box(assigns) do
+    ~H"""
+    <div class="min-w-0" data-testid={"knowledge-section-" <> @part.key}>
+      <PageParts.part
+        part={@part}
+        id={"knowledge-part-" <> String.replace(@part.key, ".", "-")}
+        context={@context}
+      />
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  defp cancel(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={Windows.ask_close(@id)}
+      data-testid={@testid}
+      class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+    >
+      {gettext("Cancel")}
+    </button>
+    """
+  end
+
+  attr(:form, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:busy, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  defp save(assigns) do
+    ~H"""
+    <button
+      type="submit"
+      form={@form}
+      data-testid={@testid}
+      class={[
+        "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+        Tailwind.working_class()
+      ]}
+    >
+      <Tailwind.working label={@busy}>{@label}</Tailwind.working>
+    </button>
+    """
+  end
+
+  defp drawer_title(:plugin), do: gettext("Add a memory system")
+  defp drawer_title(%{} = system), do: Systems.label(system)
+  defp drawer_title(nil), do: ""
+
+  defp drawer_sub(:plugin), do: gettext("A plugin point, not a setting")
+  defp drawer_sub(%{}), do: gettext("The memory system that comes with Automation")
+  defp drawer_sub(nil), do: nil
+
+  attr(:drawer, :any, required: true)
+  attr(:numbers, AsyncResult, required: true)
+
+  defp system_drawer(%{drawer: :plugin} = assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-plugin">
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("How it works")}</h3>
+        <p class="mt-1 text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {gettext(
+            "A plugin registers a memory system on the event \"automation:memory\". It answers four calls: keep pieces, search, read and forget. Everything on this page then works for it: scopes, sharing and the run record. The search hands it the reader's filter, which it applies before it ranks anything."
+          )}
+        </p>
+      </section>
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">
+          {gettext("What a plugin developer writes")}
+        </h3>
+        <pre class={[
+          "mt-1.5 overflow-x-auto rounded-xl bg-[#17161a] p-3.5 text-[11.5px] leading-[1.6] text-[#e8e6f8]",
+          Components.mono_font()
+        ]}>{plugin_code()}</pre>
+      </section>
+      <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-semibold text-[#5c5a54]">
+        {gettext(
+          "No installed plugin adds a system yet. The built-in one is the one this site has. The plugin point comes with #243."
+        )}
+      </div>
+    </div>
+    """
+  end
+
+  defp system_drawer(assigns) do
+    numbers = (assigns.numbers.ok? && assigns.numbers.result) || nil
+    assigns = assign(assigns, numbers: numbers)
+
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-built-in">
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("How it keeps a note")}</h3>
+        <ul class="mt-2 flex list-none flex-col gap-2 p-0">
+          <li :for={{title, note} <- built_in_steps()} class="flex items-start gap-2.5">
+            <span class="mt-[5px] size-2 flex-none rounded-full bg-[#1f9d6b]"></span>
+            <span>
+              <span class="block text-[12.5px] font-bold text-[#17161a]">{title}</span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">{note}</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+      <section :if={@numbers}>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Numbers")}</h3>
+        <dl class="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-[12.5px]">
+          <dt class="font-medium text-[#6f6d68]">{gettext("Notes")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]">{Sections.number(@numbers.notes.total)}</dd>
+          <dt class="font-medium text-[#6f6d68]">{gettext("Pieces")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]">{Sections.number(@numbers.pieces.count)}</dd>
+          <dt class="font-medium text-[#6f6d68]">{gettext("Embedded")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]">{Sections.embedded(@numbers.pieces)}</dd>
+          <dt class="font-medium text-[#6f6d68]">{gettext("Usual search time")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]">
+            {Sections.usual(@numbers.searches.usual_ms)}
+          </dd>
+        </dl>
+      </section>
+    </div>
+    """
+  end
+
+  defp built_in_steps,
+    do: [
+      {gettext("The text is cut into pieces"),
+       gettext("By its headings and paragraphs, with a little overlap")},
+      {gettext("Each piece is kept with its words"),
+       gettext("So a search finds it by the words in it, in its language")},
+      {gettext("A search is filtered first"),
+       gettext("By site, memory and scope, before it ranks anything")}
+    ]
+
+  defp plugin_code,
+    do: """
+    defmodule MyExtension.Knowledge.Qdrant do
+      use MishkaAutomation.Knowledge.System,
+        key: "my_extension.qdrant",
+        label: "Qdrant"
+
+      @impl true
+      def keep(pieces, context), do: ...
+      def search(%{words: words, filter: filter, limit: limit}, context), do: ...
+      def read(piece_ids, context), do: ...
+      def forget(piece_ids, context), do: ...
+    end
+    """
+end

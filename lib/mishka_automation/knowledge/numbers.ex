@@ -1,0 +1,168 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Numbers do
+  @moduledoc """
+  The numbers of the Knowledge page (#233), each from one function, each read as the person who
+  looks, so a number counts only what they may read (the resources' own policies, filtered before
+  anything is counted):
+
+    * `notes/2`: the notes that are not archived, by scope (the Scopes rings), how many scopes
+      hold one, and how many wait for a person (Asking to be shared); one query;
+    * `pieces/2`: the pieces search reads, and how many of them are embedded (none until an
+      embedder is set: "full text only"); one query;
+    * `searches/2`: today's searches (UTC), how many found something, and their usual time (the
+      average of the timed ones); one query;
+    * `reads/2`: the notes runs read today (UTC), "Read by runs today"'s count; one query;
+    * `kinds/3`: the notes of each kind filter word, for the Notes cards' segments, kept to the
+      memory, scope and person the page filters by; one query.
+
+  A master counts the site picked in the head, a person their own site.
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.{NoteForm, NoteScope}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgePiece, KnowledgeRead, KnowledgeSearch}
+
+  @typedoc "The notes' numbers: `by_scope` holds every scope, 0 when it holds none."
+  @type notes :: %{
+          total: non_neg_integer(),
+          scopes: non_neg_integer(),
+          waiting: non_neg_integer(),
+          by_scope: %{atom() => non_neg_integer()}
+        }
+
+  @doc "The notes of `site_id` that `actor` may read, by scope; see the moduledoc."
+  @spec notes(map(), String.t()) :: notes()
+  def notes(actor, site_id) do
+    aggregates =
+      Enum.map(NoteScope.scopes(), fn scope ->
+        {scope, :count, query: Ash.Query.filter(KnowledgeNote, scope == ^scope)}
+      end) ++
+        [{:waiting, :count, query: Ash.Query.filter(KnowledgeNote, state == :needs_approval)}]
+
+    counts =
+      KnowledgeNote
+      |> Ash.aggregate!(aggregates, actor: actor, tenant: site_id)
+      |> Map.new(fn {key, count} -> {key, count || 0} end)
+
+    by_scope = Map.take(counts, NoteScope.scopes())
+
+    %{
+      total: by_scope |> Map.values() |> Enum.sum(),
+      scopes: Enum.count(by_scope, fn {_scope, count} -> count > 0 end),
+      waiting: counts.waiting,
+      by_scope: by_scope
+    }
+  end
+
+  @doc """
+  The pieces of `site_id` that `actor` may read and how many are embedded: `embedded` is `nil`
+  while no embedder is set, which the page says as "full text only".
+  """
+  @spec pieces(map(), String.t()) :: %{count: non_neg_integer(), embedded: nil}
+  def pieces(actor, site_id),
+    do: %{count: Ash.count!(KnowledgePiece, actor: actor, tenant: site_id), embedded: nil}
+
+  @doc """
+  Today's searches of `site_id` (UTC) that `actor` may see: how many, how many found something,
+  `found` as a whole percent of them (`nil` with none), and `usual_ms`, their average time.
+  """
+  @spec searches(map(), String.t()) :: %{
+          count: non_neg_integer(),
+          found: non_neg_integer() | nil,
+          usual_ms: non_neg_integer() | nil
+        }
+  def searches(actor, site_id) do
+    today = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
+    of_today = Ash.Query.filter(KnowledgeSearch, inserted_at >= ^today)
+
+    counts =
+      KnowledgeSearch
+      |> Ash.Query.filter(inserted_at >= ^today)
+      |> Ash.aggregate!(
+        [
+          {:count, :count, query: of_today},
+          {:hit, :count, query: Ash.Query.filter(of_today, hits > 0)},
+          {:usual_ms, :avg, field: :ms, query: Ash.Query.filter(of_today, not is_nil(ms))}
+        ],
+        actor: actor,
+        tenant: site_id
+      )
+
+    count = counts[:count] || 0
+
+    %{count: count, found: percent(counts[:hit] || 0, count), usual_ms: usual(counts[:usual_ms])}
+  end
+
+  @doc "The notes runs of `site_id` read today (UTC), as `actor` may see them."
+  @spec reads(map(), String.t()) :: non_neg_integer()
+  def reads(actor, site_id) do
+    today = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
+
+    KnowledgeRead
+    |> Ash.Query.filter(inserted_at >= ^today and outcome == :read)
+    |> Ash.count!(actor: actor, tenant: site_id)
+  end
+
+  @doc """
+  The notes of `site_id` that `actor` may read of each kind filter word
+  (`MishkaAutomation.Knowledge.NoteForm.kind_words/0`), and `"all"`, kept to `filters`: the
+  page's `mem` (a memory id), `scope` and `by` (a person's id).
+  """
+  @spec kinds(map(), String.t(), map()) :: %{String.t() => non_neg_integer()}
+  def kinds(actor, site_id, filters) do
+    base = filtered(KnowledgeNote, filters)
+
+    aggregates =
+      Enum.map(NoteForm.kind_words(), fn word ->
+        kinds = NoteForm.kinds(word)
+        {word, :count, query: Ash.Query.filter(base, kind in ^kinds)}
+      end)
+
+    counts =
+      base
+      |> Ash.aggregate!(aggregates, actor: actor, tenant: site_id)
+      |> Map.new(fn {word, count} -> {word, count || 0} end)
+
+    Map.put(counts, "all", counts |> Map.values() |> Enum.sum())
+  end
+
+  defp filtered(query, filters) do
+    query
+    |> on(:memory_id, uuid(filters["mem"]))
+    |> on(:added_by_id, uuid(filters["by"]))
+    |> on(:scope, Enum.find(NoteScope.scopes(), &(Atom.to_string(&1) == filters["scope"])))
+  end
+
+  defp on(query, _field, nil), do: query
+  defp on(query, field, value), do: Ash.Query.filter(query, ^[{field, value}])
+
+  defp uuid(value) when is_binary(value) do
+    case Ecto.UUID.cast(value) do
+      {:ok, uuid} -> uuid
+      :error -> nil
+    end
+  end
+
+  defp uuid(_value), do: nil
+
+  @doc """
+  `part` of `whole` as a whole percent, `nil` of nothing.
+
+      iex> MishkaAutomation.Knowledge.Numbers.percent(87, 100)
+      87
+      iex> MishkaAutomation.Knowledge.Numbers.percent(0, 0)
+      nil
+  """
+  @spec percent(non_neg_integer(), non_neg_integer()) :: non_neg_integer() | nil
+  def percent(_part, 0), do: nil
+  def percent(part, whole), do: round(part * 100 / whole)
+
+  defp usual(nil), do: nil
+  defp usual(%Decimal{} = average), do: average |> Decimal.round(0) |> Decimal.to_integer()
+  defp usual(average) when is_float(average), do: round(average)
+  defp usual(average) when is_integer(average), do: average
+end

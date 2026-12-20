@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.NoteMove do
+  @moduledoc """
+  Where a note may move ("Move the note to another memory", #234), and what the move changes.
+
+  A note moves to a memory of its site that the person may add to
+  (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`), never wider than the one it
+  is in: a personal memory is the narrowest, a project's wider, a shared one the widest. A move
+  to a wider memory widens who reads the note, so it waits for a person (stage 6, #235).
+
+    * To a personal memory: the note becomes the mover's own (`scope: :personal`).
+    * To a project's memory: the note keeps its scope; a note of another project cannot go there.
+    * To a shared memory: only from a shared one, its scope kept.
+
+  Runs that read the old memory and not the new one lose the note; the Note page says so before
+  it moves. One read: the memory it goes to.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Knowledge.NoteScope
+  alias MishkaAutomation.KnowledgeMemory
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
+
+  @width %{personal: 0, project: 1, shared: 2}
+
+  @doc "How wide a memory of `kind` reads: personal 0, a project's 1, shared 2."
+  @spec width(atom()) :: non_neg_integer()
+  def width(kind), do: Map.fetch!(@width, kind)
+
+  @doc """
+  Whether a note in a memory of kind `from` may move by itself to one of kind `to`: never wider.
+
+      iex> MishkaAutomation.Knowledge.NoteMove.allowed?(:project, :personal)
+      true
+      iex> MishkaAutomation.Knowledge.NoteMove.allowed?(:project, :shared)
+      false
+  """
+  @spec allowed?(atom(), atom()) :: boolean()
+  def allowed?(from, to), do: width(to) <= width(from)
+
+  @doc """
+  Moves the note of `changeset` to the memory its `memory_id` argument names, as `actor`, or adds
+  the error that says why it cannot (see the moduledoc).
+  """
+  @spec moved(Changeset.t(), map() | nil) :: Changeset.t()
+  def moved(changeset, actor) do
+    memory_id = Changeset.get_argument(changeset, :memory_id)
+    note = changeset.data
+
+    with :other <- if(memory_id == note.memory_id, do: :same, else: :other),
+         {:ok, [from, to]} <- memories(changeset, actor, [note.memory_id, memory_id]),
+         true <- allowed?(from.kind, to.kind) || :wider,
+         true <- fits?(note, to) || :project do
+      changeset
+      |> Changeset.force_change_attribute(:memory_id, to.id)
+      |> scoped(to, actor)
+    else
+      reason -> Changeset.add_error(changeset, field: :memory_id, message: message(reason))
+    end
+  end
+
+  # The memory the note is in, read as the system (the note's own policy let the person see
+  # it), and the one it goes to, only when the person may add to it.
+  defp memories(changeset, actor, [from_id, to_id]) do
+    tenant = changeset.tenant || changeset.data.site_id
+
+    KnowledgeMemory
+    |> Ash.Query.filter(id in ^[from_id, to_id])
+    |> Ash.Query.select([:id, :kind, :project_id, :owner_id])
+    |> Ash.read(tenant: tenant, authorize?: false)
+    |> case do
+      {:ok, rows} ->
+        from = Enum.find(rows, &(&1.id == from_id))
+
+        case {from, writable(rows, to_id, actor, tenant)} do
+          {%KnowledgeMemory{} = from, %KnowledgeMemory{} = to} -> {:ok, [from, to]}
+          _none -> :missing
+        end
+
+      _error ->
+        :missing
+    end
+  end
+
+  defp writable(rows, to_id, actor, tenant) do
+    case Enum.find(rows, &(&1.id == to_id)) do
+      nil ->
+        nil
+
+      to ->
+        KnowledgeMemory
+        |> Ash.Query.filter(id == ^to_id)
+        |> Ash.Query.filter(^KnowledgeReach.writable(actor))
+        |> Ash.exists?(actor: actor, tenant: tenant, authorize?: false)
+        |> then(&if(&1, do: to))
+    end
+  end
+
+  defp fits?(_note, %{kind: kind}) when kind in [:personal, :shared], do: true
+  defp fits?(%{project_id: nil}, %{kind: :project}), do: true
+  defp fits?(%{project_id: project_id}, %{kind: :project, project_id: project_id}), do: true
+  defp fits?(_note, _memory), do: false
+
+  defp scoped(changeset, %{kind: :personal}, actor) do
+    NoteScope.ids()
+    |> Enum.reduce(changeset, &Changeset.force_change_attribute(&2, &1, nil))
+    |> Changeset.force_change_attribute(:scope, :personal)
+    |> Changeset.force_change_attribute(:owner_id, actor && Map.get(actor, :id))
+  end
+
+  defp scoped(changeset, _memory, _actor), do: changeset
+
+  defp message(:same), do: gettext("It is in this memory already.")
+  defp message(:missing), do: gettext("Pick a memory you may add notes to.")
+  defp message(:wider), do: gettext("A move to a wider memory waits for a person to share it.")
+  defp message(:project), do: gettext("A project's memory keeps only notes of its own project.")
+end

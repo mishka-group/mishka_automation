@@ -16,8 +16,12 @@ defmodule MishkaAutomation.KnowledgeMemory do
     * **a person's notebook** (`:person`, personal): the first time they keep a note of their
       own, `:notebook` (`MishkaAutomation.Knowledge.notebook/2`).
 
-  An admin with `admin:dashboard:automation:knowledge:memory` makes more (`origin: :made`) and
-  changes any of them; only a made one can be deleted. Who reads one is
+  An admin with `admin:dashboard:automation:knowledge:memory` makes more (`origin: :made`):
+  shared with the site, of one project, or their own (`:personal`, its owner the admin who made
+  it), each with a name the site has not used yet in any case
+  (`MishkaAutomation.Resources.Validations.KnowledgeMemoryName`); they change any of them, and
+  only a made one can be deleted. `notes_count` counts its notes that are not archived, as the
+  reader may read them. Who reads one is
   `MishkaAutomation.Resources.Checks.KnowledgeReach`; who adds notes to it is its kind and, for a
   project's, `writer_roles`. A note from an agent or a workflow waits for a person while
   `bot_notes_wait` is on.
@@ -33,12 +37,14 @@ defmodule MishkaAutomation.KnowledgeMemory do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Signals
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, ProjectRole}
+  alias MishkaAutomation.Resources.Validations.KnowledgeMemoryName
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -58,7 +64,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
     "admin:api:automation:knowledge:memory"
   ]
 
-  @settings [:name, :holds, :writer_roles, :bot_notes_wait, :keep_days, :embedder]
+  @settings [:name, :system, :holds, :writer_roles, :bot_notes_wait, :keep_days, :embedder]
 
   postgres do
     table "mishka_automation_knowledge_memories"
@@ -103,30 +109,34 @@ defmodule MishkaAutomation.KnowledgeMemory do
     end
 
     create :create do
-      description "Makes a memory of the person's own site: shared with the site, or of one project."
+      description "Makes a memory of the person's own site: shared with the site, of one project, or their own."
       primary? true
       accept [:kind, :project_id | @settings]
       validate {TenantContext, require_master: false}
-      validate attribute_in(:kind, [:shared, :project])
       validate present(:project_id), where: [attribute_equals(:kind, :project)]
-      validate absent(:project_id), where: [attribute_equals(:kind, :shared)]
+      validate absent(:project_id), where: [attribute_in(:kind, [:shared, :personal])]
       validate present(:name)
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      validate KnowledgeMemoryName
+      validate attribute_in(:system, MishkaAutomation.Knowledge.Systems.keys())
       change set_attribute(:origin, :made)
+      change relate_actor(:owner), where: [attribute_equals(:kind, :personal)]
     end
 
     create :master_create do
-      description "Makes a memory on the site a master names: shared with the site, or of one project."
+      description "Makes a memory on the site a master names: shared with the site, of one project, or the master's own."
       accept [:kind, :project_id, :site_id | @settings]
       validate present(:site_id)
       validate {TenantContext, require_master: true}
-      validate attribute_in(:kind, [:shared, :project])
       validate present(:project_id), where: [attribute_equals(:kind, :project)]
-      validate absent(:project_id), where: [attribute_equals(:kind, :shared)]
+      validate absent(:project_id), where: [attribute_in(:kind, [:shared, :personal])]
       validate present(:name)
       change set_attribute(:origin, :made)
+      change relate_actor(:owner), where: [attribute_equals(:kind, :personal)]
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      validate KnowledgeMemoryName
+      validate attribute_in(:system, MishkaAutomation.Knowledge.Systems.keys())
     end
 
     create :provision do
@@ -145,8 +155,11 @@ defmodule MishkaAutomation.KnowledgeMemory do
     end
 
     create :for_project do
-      description "Makes a project's memory, in the project's own transaction (the :project_made signal)."
+      description "Makes a project's memory, in the project's own transaction (the :project_made signal); a second call keeps the first."
       accept [:project_id, :name]
+      upsert? true
+      upsert_identity :one_project_memory
+      upsert_fields []
       change set_attribute(:kind, :project)
       change set_attribute(:origin, :project)
       change set_attribute(:writer_roles, [:editor, :publisher])
@@ -173,6 +186,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       require_atomic? false
       accept @settings
       validate {TenantContext, require_master: false}
+      validate KnowledgeMemoryName
     end
 
     update :master_update do
@@ -182,6 +196,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate KnowledgeMemoryName
     end
 
     destroy :destroy do
@@ -345,6 +360,38 @@ defmodule MishkaAutomation.KnowledgeMemory do
   signals_in do
     from Signals do
       on :project_made, :for_project
+    end
+  end
+
+  calculations do
+    calculate :shelf,
+              :integer,
+              expr(
+                cond do
+                  origin == :site -> 0
+                  origin == :project -> 1
+                  kind != :personal -> 2
+                  true -> 3
+                end
+              ) do
+      public? true
+
+      description "Where its card sits on Knowledge: the Site memory, the projects', the made ones, a person's own."
+    end
+
+    calculate :owner_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :owner} do
+      public? true
+      description "The name of the person whose own memory it is, as the reader may see it."
+    end
+  end
+
+  aggregates do
+    count :notes_count, :notes do
+      public? true
+      filter expr(is_nil(archived_at))
+      description "Its notes that are not archived, as the reader may read them."
     end
   end
 

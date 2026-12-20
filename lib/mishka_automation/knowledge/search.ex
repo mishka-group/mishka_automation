@@ -188,6 +188,7 @@ defmodule MishkaAutomation.Knowledge.Search do
        %{mode: :words, hits: [], looked_in: looked(nil), arms: [], dropped: 0, search_id: nil}}
 
   defp answered({:ok, question, options}, reader) do
+    started = System.monotonic_time()
     base = base(reader, options)
 
     arms =
@@ -210,7 +211,8 @@ defmodule MishkaAutomation.Knowledge.Search do
         hits: hits,
         arms: keys,
         dropped: dropped,
-        looked_in: looked_in
+        looked_in: looked_in,
+        ms: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
       })
 
     found(reader, hits, search)
@@ -427,7 +429,8 @@ defmodule MishkaAutomation.Knowledge.Search do
         dropped: found.dropped,
         looked_in: found.looked_in,
         run_id: reader.run_id,
-        step_id: reader.step_id
+        step_id: reader.step_id,
+        ms: found.ms
       },
       tenant: reader.site_id,
       authorize?: false
@@ -451,7 +454,8 @@ defmodule MishkaAutomation.Knowledge.Search do
 
     if is_binary(reader.run_id) do
       hits
-      |> Enum.map(fn hit ->
+      |> Enum.with_index(1)
+      |> Enum.map(fn {hit, rank} ->
         %{
           run_id: reader.run_id,
           step_id: reader.step_id,
@@ -462,6 +466,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           title: hit.title,
           scope: hit.scope,
           place: hit.cite.piece,
+          rank: rank,
           outcome: :read,
           by_id: reader.actor.id
         }

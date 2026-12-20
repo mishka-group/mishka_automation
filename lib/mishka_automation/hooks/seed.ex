@@ -11,12 +11,18 @@ defmodule MishkaAutomation.Hooks.Seed do
   | --- | --- | --- |
   | `roles` | ticked at the start | dev |
   | `samples` | ticked at the start | dev |
+  | `knowledge` | ticked at the start | dev, prod |
 
   `roles` runs `MishkaAutomation.Dev.Seeds.roles/1` on each site: an `automation_viewer` account
   that reads Automation and changes nothing. `samples` runs `MishkaAutomation.Dev.Samples.seed/3`
   on each site as the first master of the seed's `users`: a workflow for every state the pages
   draw, with its runs. Under its own key (`"mishka_automation"`) it appends one report to
   `reports`; any other key goes back untouched.
+
+  `knowledge` gives each site the memories every site has
+  (`MishkaAutomation.Knowledge.ensure_memories/1`): its Site memory and one for each project. A
+  site set up, or a project made, before Knowledge has none; it writes no sample, so it runs in a
+  production build too, and a second run makes nothing. Its report is `%{memories: made}`.
 
   SAMPLE DATA NEVER REACHES A PRODUCTION BUILD: a call there is answered with
   `%{error: :dev_in_production}` and writes nothing (`MishkaCmsCore.Install.Seeds.production_build?/0`).
@@ -45,6 +51,16 @@ defmodule MishkaAutomation.Hooks.Seed do
             ),
           envs: [:dev],
           default: true
+        },
+        %{
+          id: "knowledge",
+          label: gettext_noop("Knowledge memories"),
+          summary:
+            gettext_noop(
+              "The Site memory and one memory for each project, on a site set up before Knowledge"
+            ),
+          envs: [:dev, :prod],
+          default: true
         }
       ]
     }
@@ -62,6 +78,13 @@ defmodule MishkaAutomation.Hooks.Seed do
   end
 
   def call(payload), do: {:reply, payload}
+
+  defp run("knowledge", %{site_id: site_id}) when is_binary(site_id) do
+    case MishkaAutomation.Knowledge.ensure_memories(site_id) do
+      {:ok, made} -> %{memories: made}
+      {:error, _error} -> %{error: :memories_not_made}
+    end
+  end
 
   defp run(part, payload) do
     if Seeds.production_build?(), do: %{error: :dev_in_production}, else: dev(part, payload)

@@ -48,6 +48,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @project_area ["admin:dashboard:automation:project"]
   @people_area ["admin:dashboard:automation:project" | @workflow_area]
   @hub_area [{:under, "admin:dashboard:automation:hub"}]
+  @knowledge_area [{:under, "admin:dashboard:automation:knowledge"}]
 
   @items Sidebar.items!([
            %{
@@ -175,6 +176,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              parent: "automation.library",
              order: 10,
              permissions: @hub_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.knowledge",
+             label: gettext_noop("Knowledge"),
+             icon: "hero-book-open",
+             path: "/admin/dashboard/automation/knowledge",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index,
+             parent: "automation.library",
+             order: 20,
+             permissions: @knowledge_area
            },
            %{
              extension: :mishka_automation,

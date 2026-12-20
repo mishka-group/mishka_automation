@@ -242,6 +242,18 @@ defmodule MishkaAutomation.Topics do
   @spec tool_calls(String.t() | nil) :: [String.t()]
   def tool_calls(site_id), do: site(site_id, "automation:step_run", ["tool_called"])
 
+  @doc """
+  Knowledge of a site (#233): its notes and memories changed
+  (`automation:knowledge_note:<site>:changed`, `automation:knowledge_memory:<site>:changed`) and
+  its searches kept (`automation:knowledge_search:<site>:logged`). `nil` is every site's.
+  """
+  @spec knowledge(String.t() | nil) :: [String.t()]
+  def knowledge(site_id),
+    do:
+      site(site_id, "automation:knowledge_note", ~w(changed)) ++
+        site(site_id, "automation:knowledge_memory", ~w(changed)) ++
+        site(site_id, "automation:knowledge_search", ~w(logged))
+
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
 end

@@ -149,10 +149,31 @@ defmodule MishkaAutomation.Dev.Generator do
         replaces_id: nil,
         text: sequence(:automation_knowledge_note_text, &"What the team agreed, take #{&1}."),
         what_changed: nil,
+        tag_line: nil,
+        old_after: nil,
+        reach: nil,
         site_id: nil
       )
     )
   end
+
+  @doc """
+  A step of a note's life (`MishkaAutomation.KnowledgeNote`): `action` is `:make_old`,
+  `:make_fresh`, `:archive` or `:bring_back` (or a master's twin of one, by `actor`), with `why`
+  when it takes one, or `:move` with `memory_id` and `why`.
+  """
+  @spec knowledge_note_life(KnowledgeNote.t(), atom(), keyword()) :: Ash.Generator.stream_data()
+  def knowledge_note_life(%KnowledgeNote{} = note, action, opts \\ []) do
+    changeset_generator(
+      subject(note, opts),
+      twin(KnowledgeNote, action, opts),
+      options(opts, life_input(action), note)
+    )
+  end
+
+  defp life_input(action) when action in [:move, :master_move], do: [memory_id: nil, why: nil]
+  defp life_input(action) when action in [:make_fresh, :master_make_fresh], do: []
+  defp life_input(_action), do: [why: nil]
 
   @doc """
   A person's role in a project (`MishkaAutomation.ProjectMember`, `:add`): `project_id` and

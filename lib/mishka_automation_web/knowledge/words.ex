@@ -1,0 +1,172 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Knowledge.Words do
+  @moduledoc """
+  How Knowledge's pages (#233, #234) say a note and a memory, as the boards Knowledge and Note
+  draw them: a kind's icon and colours, a state's pill, a scope in a line ("Project · Content"),
+  a memory's kind pill and tile, and the counts' words ("3,912 notes", "read in 4 runs").
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsCore.Runtime.States.SiteState
+
+  @kinds %{
+    article: %{icon: "doc", tile: "bg-[#fbf0e3] text-[#8a5a00]", label: gettext_noop("Article")},
+    web_page: %{
+      icon: "globe",
+      tile: "bg-[#eef1fb] text-[#3d55b8]",
+      label: gettext_noop("Article")
+    },
+    chat: %{icon: "chat", tile: "bg-[#e9f6ef] text-[#177a53]", label: gettext_noop("Chat")},
+    file: %{icon: "copy", tile: "bg-[#eef1fb] text-[#3d55b8]", label: gettext_noop("File")},
+    lesson: %{icon: "spark", tile: "bg-[#eeedfb] text-[#4f4bcc]", label: gettext_noop("Lesson")}
+  }
+
+  @states %{
+    fresh: %{label: gettext_noop("Fresh"), pill: "bg-[#edf7f1] text-[#177a53]", tone: :ok},
+    old: %{label: gettext_noop("Marked old"), pill: "bg-[#f2f1ec] text-[#5c5a54]", tone: :mute},
+    needs_approval: %{
+      label: gettext_noop("Needs approval"),
+      pill: "bg-[#fdf3dc] text-[#8a5a00]",
+      tone: :warn
+    },
+    private: %{label: gettext_noop("Private"), pill: "bg-[#f2f1fc] text-[#4f4bcc]", tone: :info},
+    archived: %{label: gettext_noop("Archived"), pill: "bg-[#f2f1ec] text-[#5c5a54]", tone: :mute}
+  }
+
+  @memory_kinds %{
+    shared: %{
+      pill: "bg-[#edf7f1] text-[#177a53]",
+      tile: "bg-[#e9f6ef] text-[#177a53]",
+      icon: "globe"
+    },
+    project: %{
+      pill: "bg-[#f2f1fc] text-[#4f4bcc]",
+      tile: "bg-[#eeedfb] text-[#4f4bcc]",
+      icon: "flow"
+    },
+    personal: %{
+      pill: "bg-[#fbf0e3] text-[#8a5a00]",
+      tile: "bg-[#fbf0e3] text-[#8a5a00]",
+      icon: "user"
+    }
+  }
+
+  @doc "A note kind's icon, tile colours and word."
+  @spec kind(atom()) :: %{icon: String.t(), tile: String.t(), label: String.t()}
+  def kind(kind) do
+    entry = Map.get(@kinds, kind, @kinds.article)
+    %{entry | label: translate(entry.label)}
+  end
+
+  @doc """
+  A note's pill: its state, and "Private" for a fresh note of someone's own (the board's word).
+  """
+  @spec state(map()) :: %{label: String.t(), pill: String.t(), tone: atom()}
+  def state(%{state: :fresh, scope: :personal}), do: state_entry(:private)
+  def state(%{state: state}), do: state_entry(state)
+
+  defp state_entry(key) do
+    entry = Map.get(@states, key, @states.fresh)
+    %{entry | label: translate(entry.label)}
+  end
+
+  @doc "A memory kind's pill and tile colours and icon."
+  @spec memory_kind(atom()) :: map()
+  def memory_kind(kind), do: Map.get(@memory_kinds, kind, @memory_kinds.shared)
+
+  @doc "A memory kind as its pill says it."
+  @spec memory_kind_text(atom()) :: String.t()
+  def memory_kind_text(:shared), do: gettext("Shared with the site")
+  def memory_kind_text(:project), do: gettext("One project")
+  def memory_kind_text(:personal), do: gettext("Yours alone")
+
+  @doc "A scope's own name, as the rings and \"Looked in\" say it."
+  @spec scope_name(atom()) :: String.t()
+  def scope_name(:site), do: gettext("Site")
+  def scope_name(:project), do: gettext("Project")
+  def scope_name(:workflow), do: gettext("Workflow")
+  def scope_name(:run), do: gettext("Run")
+  def scope_name(:step), do: gettext("Step")
+  def scope_name(:personal), do: gettext("Yours alone")
+  def scope_name(_scope), do: gettext("Site")
+
+  @doc """
+  Where a note reaches, in a line: "Site · <site>", "Project · <project>", "Workflow ·
+  <workflow>", "Run · <workflow>", "Step · <step>" or "Yours alone". Reads only what the note
+  carries (its project and workflow loaded) and the site's cached name.
+  """
+  @spec scope_line(map()) :: String.t()
+  def scope_line(%{scope: :personal}), do: gettext("Yours alone")
+  def scope_line(%{scope: :site} = note), do: with_name(:site, site_name(note.site_id))
+  def scope_line(%{scope: :project} = note), do: with_name(:project, name(note, :project))
+
+  def scope_line(%{scope: scope} = note) when scope in [:workflow, :run],
+    do: with_name(scope, name(note, :workflow))
+
+  def scope_line(%{scope: :step} = note), do: with_name(:step, note.step_id)
+  def scope_line(_note), do: gettext("Site")
+
+  defp with_name(scope, nil), do: scope_name(scope)
+  defp with_name(scope, name), do: scope_name(scope) <> " · " <> name
+
+  defp name(note, relationship) do
+    case Map.get(note, relationship) do
+      %{name: name} when is_binary(name) -> name
+      _not_loaded -> nil
+    end
+  end
+
+  @doc "A site's name, from the cached sites, or none."
+  @spec site_name(String.t() | nil) :: String.t() | nil
+  def site_name(nil), do: nil
+
+  def site_name(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} when is_binary(name) -> name
+      _gone -> nil
+    end
+  end
+
+  @doc ~S"""
+  How many notes a memory holds: "no notes yet", "1 note", "3,912 notes".
+
+      iex> MishkaAutomationWeb.Knowledge.Words.notes(3912)
+      "3,912 notes"
+  """
+  @spec notes(non_neg_integer() | nil) :: String.t()
+  def notes(count) when count in [nil, 0], do: gettext("no notes yet")
+
+  def notes(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 note}}\n* {{{$count} notes}}",
+        count: count
+      )
+
+  @doc ~S"""
+  How many runs read a note: "not read yet", "read in 1 run", "read in 14 runs".
+  """
+  @spec runs_read(non_neg_integer() | nil) :: String.t()
+  def runs_read(count) when count in [nil, 0], do: gettext("not read yet")
+
+  def runs_read(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{read in 1 run}}\n* {{read in {$count} runs}}",
+        count: count
+      )
+
+  @doc "The height in pixels of each bar of a card's 14-day chart (2 to 16), as tall as it is against the top."
+  @spec bars([non_neg_integer()] | nil) :: [pos_integer()]
+  def bars(finds) when is_list(finds) and finds != [] do
+    top = Enum.max([1 | finds])
+    Enum.map(finds, &(div(&1 * 14, top) + 2))
+  end
+
+  def bars(_finds), do: List.duplicate(2, 14)
+
+  defp translate(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
+end

@@ -44,10 +44,18 @@ defmodule MishkaAutomation.KnowledgeNote do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshArchival.Resource, AshStateMachine, AshOban, GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin]
 
   alias MishkaAutomation.Knowledge.NoteScope
-  alias MishkaAutomation.Resources.Changes.{KnowledgeNoteItem, KnowledgeNoteSave}
+
+  alias MishkaAutomation.Resources.Changes.{
+    KnowledgeNoteInput,
+    KnowledgeNoteItem,
+    KnowledgeNoteLife,
+    KnowledgeNoteSave
+  }
+
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -90,6 +98,16 @@ defmodule MishkaAutomation.KnowledgeNote do
   ]
   @editable [:title, :source, :summary, :tags, :language, :ends_at]
   @engine [:engine_read, :mark_old, :purge]
+  @life [
+    :make_old,
+    :master_make_old,
+    :make_fresh,
+    :master_make_fresh,
+    :move,
+    :master_move,
+    :bring_back,
+    :master_bring_back
+  ]
 
   postgres do
     table "mishka_automation_knowledge_notes"
@@ -118,7 +136,7 @@ defmodule MishkaAutomation.KnowledgeNote do
   end
 
   archive do
-    exclude_read_actions([:engine_read])
+    exclude_read_actions([:engine_read, :with_archived])
     exclude_destroy_actions([:purge])
   end
 
@@ -138,6 +156,10 @@ defmodule MishkaAutomation.KnowledgeNote do
       transition :approve, from: :needs_approval, to: :fresh
       transition :master_approve, from: :needs_approval, to: :fresh
       transition :mark_old, from: :fresh, to: :old
+      transition :make_old, from: [:fresh, :needs_approval], to: :old
+      transition :master_make_old, from: [:fresh, :needs_approval], to: :old
+      transition :make_fresh, from: :old, to: :fresh
+      transition :master_make_fresh, from: :old, to: :fresh
     end
   end
 
@@ -237,8 +259,12 @@ defmodule MishkaAutomation.KnowledgeNote do
       allow_nil_input [:memory_id]
       argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
       argument :what_changed, :string, constraints: [max_length: 300]
+      argument :tag_line, :string, constraints: [max_length: 300]
+      argument :old_after, :string, constraints: [max_length: 10]
+      argument :reach, :string, constraints: [match: ~r/^(project|workflow)$/]
       validate {TenantContext, require_master: false}
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change KnowledgeNoteInput
       change KnowledgeNoteSave
       change KnowledgeNoteItem
     end
@@ -249,20 +275,24 @@ defmodule MishkaAutomation.KnowledgeNote do
       allow_nil_input [:memory_id]
       argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
       argument :what_changed, :string, constraints: [max_length: 300]
+      argument :tag_line, :string, constraints: [max_length: 300]
+      argument :old_after, :string, constraints: [max_length: 10]
+      argument :reach, :string, constraints: [match: ~r/^(project|workflow)$/]
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change KnowledgeNoteInput
       change KnowledgeNoteSave
       change KnowledgeNoteItem
     end
 
     update :edit do
-      description "Keeps a new version of a note of the person's own site; the older ones stay readable, each one old."
+      description "Keeps a new version of a note of the person's own site; the older ones stay readable, each one old. With no text it keeps the current text."
       primary? true
       require_atomic? false
       accept @editable
-      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      argument :text, :string, constraints: [max_length: 200_000]
       argument :what_changed, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
       change KnowledgeNoteSave
@@ -270,11 +300,11 @@ defmodule MishkaAutomation.KnowledgeNote do
     end
 
     update :master_edit do
-      description "Keeps a new version of a note of any site: a master."
+      description "Keeps a new version of a note of any site: a master. With no text it keeps the current text."
       require_atomic? false
       multitenancy :bypass
       accept @editable
-      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      argument :text, :string, constraints: [max_length: 200_000]
       argument :what_changed, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -313,11 +343,13 @@ defmodule MishkaAutomation.KnowledgeNote do
     end
 
     destroy :archive do
-      description "Archives a note of the person's own site: it leaves every list and search at once, and is deleted with its versions after 90 days."
+      description "Archives a note of the person's own site: it leaves every list and search at once, and is deleted with its versions after 90 days. `why` goes into its history."
       primary? true
       require_atomic? false
+      argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
       change set_attribute(:state, :archived)
+      change {KnowledgeNoteLife, step: :archived}
       change KnowledgeNoteItem
     end
 
@@ -325,9 +357,104 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "Archives a note of any site: a master."
       require_atomic? false
       multitenancy :bypass
+      argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change set_attribute(:state, :archived)
+      change {KnowledgeNoteLife, step: :archived}
+      change KnowledgeNoteItem
+    end
+
+    read :with_archived do
+      description "One note of the person's own site, an archived one too: the Note page, so an archived note shows Bring it back."
+      get_by [:id]
+    end
+
+    update :make_old do
+      description "Marks a note of the person's own site old: search stops returning it, and a past run still shows what it read. `why` is kept."
+      require_atomic? false
+      accept []
+      argument :why, :string, constraints: [max_length: 300]
+      validate {TenantContext, require_master: false}
+      change {KnowledgeNoteLife, step: :old}
+      change KnowledgeNoteItem
+    end
+
+    update :master_make_old do
+      description "Marks a note of any site old: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :why, :string, constraints: [max_length: 300]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {KnowledgeNoteLife, step: :old}
+      change KnowledgeNoteItem
+    end
+
+    update :make_fresh do
+      description "Makes an old note of the person's own site fresh again: search returns it."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change {KnowledgeNoteLife, step: :fresh}
+      change KnowledgeNoteItem
+    end
+
+    update :master_make_fresh do
+      description "Makes an old note of any site fresh again: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {KnowledgeNoteLife, step: :fresh}
+      change KnowledgeNoteItem
+    end
+
+    update :move do
+      description "Moves a note of the person's own site to another memory they may add to, never a wider one (`MishkaAutomation.Knowledge.NoteMove`); `why` is required and kept."
+      require_atomic? false
+      accept []
+      argument :memory_id, :uuid, allow_nil?: false
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 300]
+      validate {TenantContext, require_master: false}
+      change {KnowledgeNoteLife, step: :moved}
+      change KnowledgeNoteItem
+    end
+
+    update :master_move do
+      description "Moves a note of any site to another memory of its site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :memory_id, :uuid, allow_nil?: false
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 300]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {KnowledgeNoteLife, step: :moved}
+      change KnowledgeNoteItem
+    end
+
+    update :bring_back do
+      description "Brings an archived note of the person's own site back, in the state it had."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:state, :archived)
+      change {KnowledgeNoteLife, step: :back}
+      change KnowledgeNoteItem
+    end
+
+    update :master_bring_back do
+      description "Brings an archived note of any site back: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      validate {TenantContext, require_master: true}
+      validate attribute_equals(:state, :archived)
+      change TenantFromSite
+      change {KnowledgeNoteLife, step: :back}
       change KnowledgeNoteItem
     end
 
@@ -350,7 +477,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy action([:add, :master_add, :edit, :master_edit, :archive, :master_archive]) do
+    policy action([:add, :master_add, :edit, :master_edit, :archive, :master_archive | @life]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
@@ -466,6 +593,25 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "Why it waits for a person."
     end
 
+    attribute :old_reason, :string do
+      public? true
+      constraints max_length: 300
+      description "Why a person marked it old."
+    end
+
+    attribute :old_at, :utc_datetime_usec do
+      public? true
+      description "When a person marked it old."
+    end
+
+    attribute :history, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "What people did to it besides editing, oldest first: `what` (old, fresh, archived, back, moved), `why`, `by_id`, `at`, and for a move `from` (the memory it left)."
+    end
+
     attribute :version_number, :integer do
       allow_nil? false
       public? true
@@ -509,10 +655,48 @@ defmodule MishkaAutomation.KnowledgeNote do
       sort: [number: :desc],
       public?: true
 
+    has_many :reads, MishkaAutomation.KnowledgeRead,
+      destination_attribute: :note_id,
+      public?: true
+
     has_one :current_version, MishkaAutomation.KnowledgeNoteVersion do
       destination_attribute :note_id
       sort number: :desc
       public? true
+    end
+  end
+
+  calculations do
+    calculate :added_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :added_by} do
+      public? true
+      description "The name of the person who kept it, as the reader may see it."
+    end
+
+    calculate :finds,
+              {:array, :integer},
+              MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds do
+      public? true
+      description "How often search found it on each of the last 14 days, today last."
+    end
+  end
+
+  aggregates do
+    count :runs_read, :reads do
+      public? true
+      field :run_id
+      uniq? true
+      filter expr(outcome == :read)
+      description "The runs that read it."
+    end
+
+    count :runs_read_month, :reads do
+      public? true
+      field :run_id
+      uniq? true
+      filter expr(outcome == :read and inserted_at >= ago(30, :day))
+      description "The runs that read it in the last 30 days."
     end
   end
 end

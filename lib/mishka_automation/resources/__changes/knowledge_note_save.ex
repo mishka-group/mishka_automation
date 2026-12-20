@@ -22,8 +22,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   A write through the MCP hub (the shared context's `hub`) is an agent's; any other is a
   person's (`added_through`).
 
+  An edit given no text keeps the text of the version it replaces, so changing only the title,
+  the summary, the tags or the end date still keeps a new version.
+
   Queries: an add reads its memory once, and the run or workflow its scope names and the note it
-  replaces when it names them; an edit reads its memory once.
+  replaces when it names them; an edit reads its memory once, and its current text when it is
+  given none.
   """
 
   use Ash.Resource.Change
@@ -54,6 +58,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   def change(changeset, _opts, context) do
     number = NoteScope.next_version(changeset.data.version_number)
     actor = context.actor
+    changeset = kept_text(changeset)
 
     changeset
     |> Changeset.force_change_attribute(:version_number, number)
@@ -73,6 +78,33 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     )
     |> Changeset.before_action(&save(&1, actor))
   end
+
+  # An edit that changes only the title, the summary, the tags or the end date keeps the text of
+  # the version it replaces (the Note page's "Edit the note" has no text field): one read.
+  defp kept_text(%{action_type: :update} = changeset) do
+    case Changeset.get_argument(changeset, :text) do
+      text when is_binary(text) and text != "" ->
+        changeset
+
+      _none ->
+        note_id = changeset.data.id
+        number = changeset.data.version_number
+
+        MishkaAutomation.KnowledgeNoteVersion
+        |> Ash.Query.filter(note_id == ^note_id and number == ^number)
+        |> Ash.Query.select([:text])
+        |> Ash.read_one(tenant: tenant(changeset), authorize?: false)
+        |> case do
+          {:ok, %{text: text}} ->
+            Changeset.set_argument(changeset, :text, text)
+
+          _none ->
+            Changeset.add_error(changeset, field: :text, message: gettext("Write the text."))
+        end
+    end
+  end
+
+  defp kept_text(changeset), do: changeset
 
   defp save(%{action_type: :create} = changeset, actor) do
     through = through(changeset)
@@ -134,7 +166,28 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
          message: gettext("This memory is not on this site.")
        )}
 
-  defp scope(changeset, memory, actor) do
+  # A personal memory holds only personal notes, so a note kept in one is personal whatever
+  # scope it was given ("Add a note" picks the memory, not the scope, for it).
+  defp scope(changeset, %{kind: :personal} = memory, actor) do
+    changeset
+    |> Changeset.force_change_attribute(:scope, :personal)
+    |> fitted(memory, actor)
+  end
+
+  defp scope(changeset, memory, actor), do: changeset |> reached(memory) |> fitted(memory, actor)
+
+  # "Add a note" asks how far a note reaches (`reach`) only for a project's memory: a project's
+  # note is the project's or one workflow's, a shared memory's note is the site's.
+  defp reached(changeset, memory) do
+    case {Changeset.get_argument(changeset, :reach), memory.kind} do
+      {nil, _kind} -> changeset
+      {_reach, :shared} -> Changeset.force_change_attribute(changeset, :scope, :site)
+      {"workflow", :project} -> Changeset.force_change_attribute(changeset, :scope, :workflow)
+      {_reach, :project} -> Changeset.force_change_attribute(changeset, :scope, :project)
+    end
+  end
+
+  defp fitted(changeset, memory, actor) do
     scope = Changeset.get_attribute(changeset, :scope)
     changeset = project_memory(changeset, scope, memory)
     missing = Enum.filter(NoteScope.needs(scope), &is_nil(Changeset.get_attribute(changeset, &1)))

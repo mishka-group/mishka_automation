@@ -1,0 +1,202 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
+  @moduledoc """
+  Knowledge's Memories (#233), the template of `MishkaAutomation.KnowledgeMemory`'s
+  `:knowledge_memories` table: four cards in a row, each its icon, name, system, a kind pill
+  (Shared with the site, One project, Yours alone), how many notes it holds, who reads it and the
+  people who use it. Pressing a card keeps the notes to it (`knowledge_memory`, the page's, which
+  writes `mem` in the address) and lights it (the table's `picked`, read from the same `mem`);
+  pressing it again clears the filter. A memory just
+  made shows a short highlight.
+
+  ## Test ids
+
+  `knowledge-memories`, `knowledge-memory` (with `data-kind` and `aria-pressed`),
+  `knowledge-memory-name`, `knowledge-memory-count`, `knowledge-memories-skeleton`.
+  """
+
+  use MishkaCmsCoreWeb.TableTemplate
+
+  table_template do
+    features [:paginate]
+  end
+
+  alias MishkaAutomation.Knowledge.Systems
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaCmsCoreWeb.TableTemplate
+  alias MishkaGervaz.Table.Templates.Shared
+
+  @impl true
+  def name, do: :knowledge_memory_cards
+
+  @impl true
+  def label, do: gettext("Memories")
+
+  @impl true
+  def icon, do: "hero-book-open"
+
+  @impl true
+  def description, do: gettext("Knowledge's memories as cards, four in a row")
+
+  @impl true
+  def render(assigns) do
+    state = assigns.state
+
+    assigns =
+      assign(assigns, :loading?, state.loading == :loading and state.loading_type != :more)
+
+    ~H"""
+    <div id={@static.id} data-testid="knowledge-memories">
+      <div
+        :if={@loading?}
+        class="mk-late mt-3.5 grid grid-cols-4 gap-3 max-[1100px]:grid-cols-2 max-[640px]:grid-cols-1"
+        data-testid="knowledge-memories-skeleton"
+      >
+        <span :for={_ <- 1..4} class="mk-skel h-[150px] rounded-[14px]"></span>
+      </div>
+      <div :if={@failed?}>{render_error(assigns)}</div>
+      <div
+        id={"#{@static.id}-cards"}
+        phx-update="stream"
+        class={[
+          "mt-3.5 grid grid-cols-4 gap-3 max-[1100px]:grid-cols-2 max-[640px]:grid-cols-1",
+          @loading? && "mk-stale"
+        ]}
+      >
+        <.render_item
+          :for={{id, record} <- @stream}
+          id={id}
+          record={record}
+          static={@static}
+          state={@state}
+        />
+      </div>
+      <div :if={@state.has_more?} class="mt-3 flex justify-center">
+        <Shared.render_load_more
+          static={@static}
+          state={@state}
+          myself={@myself}
+          label={gettext("Show more memories")}
+          class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+        />
+      </div>
+      {Shared.render_overlays(assigns)}
+    </div>
+    """
+  end
+
+  @impl true
+  def render_item(assigns) do
+    memory = assigns.record
+    picked = Map.get(assigns.state.filter_values || %{}, :picked)
+
+    assigns =
+      assigns
+      |> assign(:new?, TableTemplate.just_arrived?(memory))
+      |> assign(:on?, picked == memory.id)
+      |> assign(:look, Words.memory_kind(memory.kind))
+      |> assign(:people, people(memory))
+      |> assign(:system, Systems.get(memory.system))
+
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click="knowledge_memory"
+      phx-value-id={@record.id}
+      aria-pressed={to_string(@on?)}
+      class={[
+        "mk-card block cursor-pointer rounded-[14px] border p-3.5 text-left text-[#1b1a18]",
+        (@on? && "border-[#5b57d6] bg-[#faf9ff] shadow-[0_0_0_3px_rgba(109,105,230,0.14)]") ||
+          (@new? && "border-[#c3c1f0] bg-white [animation:mk-new_2.4s_ease-out]") ||
+          "border-[#ecebe6] bg-white"
+      ]}
+      data-testid="knowledge-memory"
+      data-id={@record.id}
+      data-kind={@record.kind}
+    >
+      <span class="flex items-center gap-[9px]">
+        <span class={[
+          "flex size-[34px] flex-none items-center justify-center rounded-[10px]",
+          @look.tile
+        ]}>
+          <Components.glyph name={@look.icon} size={16} />
+        </span>
+        <span class="min-w-0 flex-auto">
+          <span
+            class={[
+              "block truncate text-[14.5px] font-semibold text-[#17161a]",
+              Components.space_font()
+            ]}
+            data-testid="knowledge-memory-name"
+          >
+            {@record.name}
+          </span>
+          <span class="block text-[11px] font-medium text-[#6f6d68]">
+            {Systems.label(@system)}
+          </span>
+        </span>
+      </span>
+      <span class="mt-2.5 flex flex-wrap gap-[5px]">
+        <span class={["rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold", @look.pill]}>
+          {Words.memory_kind_text(@record.kind)}
+        </span>
+        <Components.chip testid="knowledge-memory-count">
+          {Words.notes(@record.notes_count)}
+        </Components.chip>
+      </span>
+      <span class="mt-[9px] block text-[11.5px] font-medium text-[#6f6d68]">
+        {used(@record)}
+      </span>
+      <span class="mt-[9px] flex items-center gap-1">
+        <Components.avatar :for={name <- @people} name={name} />
+        <span class="ml-1 text-[11px] font-medium text-[#6f6d68]">{who(@record)}</span>
+      </span>
+    </button>
+    """
+  end
+
+  defp people(%{kind: :personal} = memory), do: List.wrap(memory.owner_text)
+
+  defp people(%{kind: :project, project: %{members: members}}) when is_list(members),
+    do: members |> Enum.map(& &1.user_text) |> Enum.reject(&is_nil/1)
+
+  defp people(_memory), do: []
+
+  defp used(%{kind: :shared}), do: gettext("Read by every workflow and bot of the site")
+
+  defp used(%{kind: :project, project: %{name: name}}),
+    do: gettext("Read by the workflows of {$project}", project: name)
+
+  defp used(%{kind: :project}), do: gettext("Read by the workflows of its project")
+  defp used(%{kind: :personal}), do: gettext("Read only by runs you start")
+
+  defp who(%{kind: :shared} = memory) do
+    case Words.site_name(memory.site_id) do
+      nil -> gettext("everyone on this site")
+      site -> gettext("everyone on {$site}", site: site)
+    end
+  end
+
+  defp who(%{kind: :project, project: %{member_count: count}}) when is_integer(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+        count: count
+      )
+
+  defp who(%{kind: :personal}), do: gettext("only you")
+  defp who(_memory), do: ""
+
+  @impl true
+  def render_loading(assigns) do
+    ~H"""
+    <div class="mk-late mt-3.5 grid grid-cols-4 gap-3" data-testid="knowledge-memories-skeleton">
+      <span :for={_ <- 1..4} class="mk-skel h-[150px] rounded-[14px]"></span>
+    </div>
+    """
+  end
+end

@@ -117,6 +117,9 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
+  # Knowledge's own sections, buttons and one note's tabs (`dashboard:page_parts`, #233, #234).
+  @knowledge_page [MishkaAutomation.Hooks.KnowledgePage]
+
   # People hear an account of their site written, its CMS permissions included
   # (`cms_core:user:after_save`).
   @people [MishkaAutomation.Hooks.PeoplePermissions]
@@ -162,6 +165,7 @@ defmodule MishkaAutomation.Application do
         @runs_page ++
         @templates_page ++
         @projects_page ++
+        @knowledge_page ++
         @people ++
         @topbar_search ++
         @activity_sources ++

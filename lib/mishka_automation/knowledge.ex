@@ -31,8 +31,9 @@ defmodule MishkaAutomation.Knowledge do
 
   alias MishkaAutomation.Knowledge.{Reader, Search}
 
-  alias MishkaAutomation.KnowledgeMemory
+  alias MishkaAutomation.{KnowledgeMemory, Project}
 
+  require Ash.Query
   require Logger
 
   @doc """
@@ -45,6 +46,44 @@ defmodule MishkaAutomation.Knowledge do
     |> Ash.Changeset.for_create(:provision, %{}, tenant: site_id)
     |> Ash.create()
     |> logged(site_id)
+  end
+
+  @doc """
+  Makes what `site_id` lacks of the memories every site has: its Site memory and the memory of
+  each of its projects. A site set up, or a project made, before Knowledge (#230) has none;
+  Automation's install (`MishkaAutomation.Provision`) and the installer's `knowledge` seed part
+  (`MishkaAutomation.Hooks.Seed`) call this, so such a site gets them. Two reads, then one write
+  for each memory missing; a second call writes nothing. Answers how many it made.
+  """
+  @spec ensure_memories(String.t()) :: {:ok, non_neg_integer()} | {:error, term()}
+  def ensure_memories(site_id) do
+    with {:ok, _site_memory} <- site_memory(site_id) do
+      kept =
+        KnowledgeMemory
+        |> Ash.Query.filter(origin == :project)
+        |> Ash.Query.select([:project_id])
+        |> Ash.read!(tenant: site_id, authorize?: false)
+        |> MapSet.new(& &1.project_id)
+
+      Project
+      |> Ash.Query.select([:id, :name])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.reject(&MapSet.member?(kept, &1.id))
+      |> Enum.reduce_while({:ok, 0}, &project_memory(&1, &2, site_id))
+    end
+  end
+
+  defp project_memory(project, {:ok, made}, site_id) do
+    KnowledgeMemory
+    |> Ash.Changeset.for_create(:for_project, %{project_id: project.id, name: project.name},
+      tenant: site_id,
+      authorize?: false
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _memory} -> {:cont, {:ok, made + 1}}
+      {:error, error} -> {:halt, logged({:error, error}, site_id)}
+    end
   end
 
   @doc """

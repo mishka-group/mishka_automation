@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_retrievers/0` | `"knowledge:retrievers"` | `MishkaAutomation.Plugins`: the `:knowledge_retrievers` kind |
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
+  | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
 
   ## Page keys
 
@@ -112,6 +113,8 @@ defmodule MishkaAutomation.Events do
   | `hub_mcp_page/0` | `"automation.hub.mcp"` | One MCP of the hub |
   | `tool_page/0` | `"automation.tool"` | One tool of the Library |
   | `person_page/0` | `"automation.person"` | One person |
+  | `knowledge_page/0` | `"automation.knowledge"` | Knowledge |
+  | `knowledge_note_page/0` | `"automation.knowledge.note"` | One note of Knowledge |
 
   A function here is read where the name is needed, and in a module attribute where a pattern
   matches on it (`@page Events.workflow_page()`, then `%{page: @page}`).
@@ -317,6 +320,18 @@ defmodule MishkaAutomation.Events do
   @doc ~s(Where a finished hub call is written: `"hub:call_sinks"`.)
   @spec hub_call_sinks() :: String.t()
   def hub_call_sinks, do: "hub:call_sinks"
+
+  @doc ~s(The sections of the Knowledge page to hide or reorder: `"knowledge:sections"`.)
+  @spec knowledge_sections() :: String.t()
+  def knowledge_sections, do: "knowledge:sections"
+
+  @doc ~s(The page key of Knowledge: `"automation.knowledge"`.)
+  @spec knowledge_page() :: String.t()
+  def knowledge_page, do: "automation.knowledge"
+
+  @doc ~s(The page key of one note of Knowledge: `"automation.knowledge.note"`.)
+  @spec knowledge_note_page() :: String.t()
+  def knowledge_note_page, do: "automation.knowledge.note"
 
   @doc ~s(The sections of the hub's pages to hide or reorder: `"hub:sections"`.)
   @spec hub_sections() :: String.t()

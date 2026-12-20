@@ -1,0 +1,238 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.KnowledgePageTest do
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  require Ash.Query
+
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
+  alias MishkaAutomation.Test.Knowledge, as: Kit
+
+  defp text(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
+  end
+
+  defp titles(view), do: text(view, "[data-testid=knowledge-note-title]")
+
+  test "a master and a site admin see the page with its sections and numbers", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes 14 days.")
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+
+      for key <- ~w(numbers memories find scopes trail notes reads) do
+        assert has_element?(view, "[data-testid='knowledge-section-automation.knowledge.#{key}']")
+      end
+
+      assert [_value] = text(view, "[data-testid=knowledge-number-notes] .mk-tick")
+      assert text(view, "[data-testid=knowledge-number-notes] .mk-tick") == ["1"]
+      assert text(view, "[data-testid=knowledge-number-pieces]") |> hd() =~ "full text only"
+      assert titles(view) == ["Refund policy"]
+
+      assert text(view, "[data-testid=knowledge-notes-count]") == [
+               "Showing 1 of 1 · newest first"
+             ]
+
+      assert has_element?(view, "[data-testid=knowledge-memory]", "Site memory")
+    end
+  end
+
+  test "a master on All sites is asked to pick a site", ctx do
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, "all")
+    conn = log_in(build_conn_for_host(), ctx.master)
+    {:ok, view, _html} = live(conn, "/admin/dashboard/automation/knowledge")
+    assert has_element?(view, "[data-testid=knowledge-pick-site]")
+    refute has_element?(view, "[data-testid=knowledge-notes-section]")
+  end
+
+  test "the scope, the memory and the kind filters combine and clear", ctx do
+    {:ok, other} =
+      KnowledgeMemory
+      |> Ash.Changeset.for_create(:create, %{name: "Release notes", kind: :shared},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.create()
+
+    note!(ctx, title: "Site article")
+    note!(ctx, title: "Site chat", kind: :chat)
+    note!(ctx, title: "Release article", memory: other)
+    note!(ctx, title: "Mine alone", memory: nil, scope: :personal)
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    assert length(titles(view)) == 4
+
+    view |> element("[data-testid=knowledge-ring-personal]") |> render_click()
+    render_async(view)
+    assert_patched(view, "/admin/dashboard/automation/knowledge?scope=personal")
+    assert titles(view) == ["Mine alone"]
+    assert text(view, "[data-testid=knowledge-filter-clear]") == ["Yours alone only"]
+
+    view |> element("[data-testid=knowledge-filter-clear]") |> render_click()
+    render_async(view)
+    assert length(titles(view)) == 4
+
+    view
+    |> element("[data-testid=knowledge-memory][data-id='#{other.id}']")
+    |> render_click()
+
+    render_async(view)
+    assert titles(view) == ["Release article"]
+    assert text(view, "[data-testid=knowledge-filter-clear]") == ["Release notes only"]
+
+    view |> element("[data-testid=knowledge-memory][data-id='#{other.id}']") |> render_click()
+    render_async(view)
+    view |> element("[data-testid=knowledge-kinds-chat]") |> render_click()
+    render_async(view)
+    assert titles(view) == ["Site chat"]
+    assert text(view, "[data-testid=knowledge-notes-count]") == ["Showing 1 of 1 that match"]
+
+    view |> element("[data-testid=knowledge-kinds-all]") |> render_click()
+    render_async(view)
+    assert length(titles(view)) == 4
+  end
+
+  test "Show 4 more adds four cards, up to the count", ctx do
+    for n <- 1..10, do: note!(ctx, title: "Note #{n}")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+    assert length(titles(view)) == 8
+    assert text(view, "[data-testid=knowledge-notes-count]") == ["Showing 8 of 10 · newest first"]
+    assert text(view, "[data-testid=knowledge-notes-more]") == ["Show 2 more"]
+
+    view |> element("[data-testid=knowledge-notes-more]") |> render_click()
+    render_async(view)
+    assert length(titles(view)) == 10
+    refute has_element?(view, "[data-testid=knowledge-notes-more]")
+  end
+
+  test "Add a memory refuses a name the site has, then adds the card", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    view |> element("[data-testid=knowledge-add-memory]") |> render_click()
+
+    html =
+      view
+      |> form("[id^=knowledge-memory-form] form")
+      |> render_submit(%{"form" => %{"name" => "site memory", "kind" => "shared"}})
+
+    assert html =~ "A memory with this name exists."
+
+    view
+    |> form("[id^=knowledge-memory-form] form")
+    |> render_submit(%{"form" => %{"name" => "Release notes", "kind" => "shared"}})
+
+    assert unmarked(render(view)) =~
+             "The memory &quot;Release notes&quot; was added. It is empty."
+
+    assert KnowledgeMemory
+           |> Ash.Query.filter(name == "Release notes")
+           |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "Add a note saves it, and Find by meaning finds it by its words after the index job",
+       ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+    view
+    |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+    |> render_click()
+
+    view
+    |> form("[id^=knowledge-note-form] form")
+    |> render_submit(%{
+      "form" => %{
+        "kind" => "article",
+        "title" => "Refund policy",
+        "text" => "A refund takes fourteen days from the day the order is cancelled.",
+        "tag_line" => "refunds, orders",
+        "memory_id" => ctx.memory.id
+      }
+    })
+
+    assert unmarked(render(view)) =~ "&quot;Refund policy&quot; was saved."
+    note = KnowledgeNote |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    assert note.tags == ["refunds", "orders"]
+
+    Kit.index!(note)
+
+    view |> element("[data-testid=knowledge-try]", "rules for comments") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-testid=knowledge-find-empty]", "Nothing was found")
+
+    view |> form("#knowledge-find-form") |> render_change(%{"q" => "refund fourteen days"})
+    render_async(view)
+
+    assert text(view, "[data-testid=knowledge-hit] .font-bold")
+           |> Enum.any?(&(&1 =~ "Refund policy"))
+  end
+
+  test "a second tab sees a new note with no reload", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    assert titles(view) == []
+    note!(ctx, title: "Arrived live")
+    render_async(view)
+    assert titles(view) == ["Arrived live"]
+  end
+
+  test "another site's notes never show here", ctx do
+    note!(ctx, title: "Only here")
+    other = create_site!()
+    :ok = MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+    {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(other.id)
+    {:ok, elsewhere} = MishkaAutomation.Knowledge.site_memory(other.id)
+    note!(ctx, title: "Kept elsewhere", memory: elsewhere, actor: ctx.master, site_id: other.id)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      assert titles(view) == ["Only here"]
+      refute render(view) =~ "Kept elsewhere"
+    end
+  end
+
+  test "the trail shows a note that replaced another, the older one marked old", ctx do
+    first = note!(ctx, title: "Pricing, launch")
+    note!(ctx, title: "Pricing, now", replaces_id: first.id)
+
+    first
+    |> Ash.Changeset.for_update(:make_old, %{why: "Prices changed"},
+      actor: ctx.site_admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+    assert text(view, "[data-testid=knowledge-trail-note] .font-bold") == [
+             "Pricing, now",
+             "Pricing, launch"
+           ]
+
+    assert text(view, "[data-testid=knowledge-trail]") |> hd() =~ "Prices changed"
+  end
+
+  test "the page's reads stay few", ctx do
+    for n <- 1..6, do: note!(ctx, title: "Note #{n}")
+    user = MishkaCmsCore.Accounts.Checks.AccessPermissions.with_permissions(ctx.site_admin)
+
+    {_numbers, counted} =
+      queries(fn -> MishkaAutomation.Knowledge.PageReads.numbers(user, ctx.site.id) end)
+
+    assert length(counted) <= 6
+
+    {_kinds, counted} =
+      queries(fn -> MishkaAutomation.Knowledge.PageReads.kinds(user, ctx.site.id, %{}) end)
+
+    assert length(counted) <= 2
+
+    {_trail, counted} =
+      queries(fn -> MishkaAutomation.Knowledge.PageReads.trail(user, ctx.site.id) end)
+
+    assert length(counted) <= 3
+  end
+end

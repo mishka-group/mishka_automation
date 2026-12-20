@@ -63,6 +63,8 @@ defmodule MishkaAutomationWeb.Routes do
        :show},
       {:live, "/automation/projects", MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
        :index},
+      {:live, "/automation/knowledge", MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index,
+       :index},
       {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
       {:live, "/automation/hub/clients", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients,
        :index},
@@ -313,6 +315,25 @@ defmodule MishkaAutomationWeb.Routes do
       kept -> path <> "?" <> URI.encode_query(kept)
     end
   end
+
+  @doc """
+  The address of Knowledge (#39, #233), with `query` (`scope`, `kind`, `q`, `mem`, `by`, `per`)
+  in it, its empty values left out.
+  """
+  @spec knowledge_path(map() | keyword()) :: String.t()
+  def knowledge_path(query \\ [])
+
+  def knowledge_path(query) do
+    case query |> Enum.reject(fn {_name, value} -> value in [nil, ""] end) |> Enum.sort() do
+      [] -> "/admin/dashboard/automation/knowledge"
+      kept -> "/admin/dashboard/automation/knowledge?" <> URI.encode_query(kept)
+    end
+  end
+
+  @doc "The address of one note of Knowledge (#68, #234), on its tab `tab` when one is given."
+  @spec knowledge_note_path(String.t(), String.t() | nil) :: String.t()
+  def knowledge_note_path(note_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/knowledge/notes/#{URI.encode(note_id)}", tab)
 
   @doc "The address of one outside server of the MCP hub (#66), on its tab `tab` when one is given."
   @spec hub_server_path(String.t(), String.t() | nil) :: String.t()

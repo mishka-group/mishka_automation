@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Knowledge.NoteScopeTest do
     moves = fn state -> AshStateMachine.possible_next_states(%KnowledgeNote{state: state}) end
 
     assert Enum.sort(moves.(:fresh)) == [:fresh, :needs_approval, :old]
-    assert Enum.sort(moves.(:needs_approval)) == [:fresh, :needs_approval]
+    assert Enum.sort(moves.(:needs_approval)) == [:fresh, :needs_approval, :old]
     assert Enum.sort(moves.(:old)) == [:fresh, :needs_approval]
     assert moves.(:archived) == []
 

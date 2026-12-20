@@ -33,7 +33,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **What it uses:** (#27)
   - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills` (#27)
   - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models` (#27)
-  - [ ] **Knowledge:** linked to the Projects page until a Knowledge page exists. `workflow/sample.ex` `knowledge` (#27)
+  - [ ] **Knowledge:** sample memories linked to the Knowledge page until the step types search it. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241). `workflow/sample.ex` `knowledge` (#27)
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
 
 ### Checks and evals tab
@@ -69,7 +69,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Cost** of a run and of each step. Needs recorded spend. `workflow/sample.ex` `run_cost`, `step_costs` (#29, #57)
 - [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent` (#29, #57)
 - [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
-- [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link` (#29, #57)
+- [ ] **What it read** link: goes to the whole Knowledge page until a run's steps search it. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241). `live/admin/dashboard/runs/show.ex` `read_link` (#29, #57)
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
@@ -198,12 +198,13 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model) and search (#232: one door, full text, filtered before it ranks, with its logs). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model) search (#232: one door, full text, filtered before it ranks, with its logs) and the Knowledge page (#233: memories, notes, scopes, the trail and Find by meaning). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
 - [ ] **The index's speed bar:** `mix test --slowest 10` shows no index test over 100 ms. The job itself takes 4 to 7 ms; on the owner's Mac the tests take 30 to 140 ms, mostly making sites and people, so the bar is read on CI once it runs again (#229). Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
 - [ ] **Search's speed bar:** a search of 10,000 pieces under 50 ms on CI, read from the span. It passes on the owner's Mac (median about 25 ms, `search_bench_test.exs`, tagged `:bench`); the bar is read on CI once it runs again (#229). Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
-- [ ] **The Knowledge page** (#39). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
-- [ ] **A site set up, or a project made, before #230 has no Site memory or project memory:** the Knowledge page makes the missing ones when it opens (`MishkaAutomation.Knowledge.site_memory/1`, `KnowledgeMemory :for_project`). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
+- [ ] **The Knowledge page's Capture, Sources and "Add a source"** sections are not drawn: they come with capture (#237) and linked sources (#238). Issue: [#237](https://github.com/mishka-group/mishka_automation/issues/237). `lib/mishka_automation/hooks/knowledge_page.ex`
+- [ ] **"Asking to be shared wider"** and the Numbers' "waiting" link have no list yet: the sharing requests come with stage 6. Issue: [#235](https://github.com/mishka-group/mishka_automation/issues/235). `lib/mishka_automation_web/knowledge/sections.ex`
+- [ ] **The memory form's "Model for embeddings" and "Bots of the project" writers** are left out: no embedder (#236) and no bots yet. Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236). `lib/mishka_automation/resources/__fragments/knowledge_memory_admin.ex`
 - [ ] **One note's page** (#68). Issue: [#234](https://github.com/mishka-group/mishka_automation/issues/234).
 - [ ] **Sharing wider.** Issue: [#235](https://github.com/mishka-group/mishka_automation/issues/235).
 - [ ] **Embeddings, hybrid search and a model change.** Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236).

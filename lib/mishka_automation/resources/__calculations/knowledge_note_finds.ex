@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds do
+  @moduledoc """
+  How often search found each note on each of the last 14 days, the oldest first and today last
+  (`MishkaAutomation.KnowledgeNoteDay`): the small chart of a note card on Knowledge and the
+  "Found" number of the Note page. A day nothing found it is 0. One query for every note of the
+  read, read as the system: the notes themselves were read as the person.
+
+      calculate :finds, {:array, :integer}, MishkaAutomation.Resources.Calculations.KnowledgeNoteFinds
+  """
+
+  use Ash.Resource.Calculation
+
+  require Ash.Query
+
+  @days 14
+
+  @doc "How many days the chart holds."
+  @spec days() :: pos_integer()
+  def days, do: @days
+
+  @impl true
+  def load(_query, _opts, _context), do: [:site_id]
+
+  @impl true
+  def calculate([], _opts, _context), do: []
+
+  def calculate(records, _opts, context) do
+    today = Date.utc_today()
+    first = Date.add(today, 1 - @days)
+    ids = Enum.map(records, & &1.id)
+
+    finds =
+      records
+      |> Enum.map(&(context.tenant || &1.site_id))
+      |> Enum.uniq()
+      |> Enum.flat_map(fn site_id ->
+        MishkaAutomation.KnowledgeNoteDay
+        |> Ash.Query.filter(note_id in ^ids and day >= ^first)
+        |> Ash.Query.select([:note_id, :day, :finds])
+        |> Ash.read!(tenant: site_id, authorize?: false)
+      end)
+      |> Map.new(&{{&1.note_id, &1.day}, &1.finds})
+
+    days = Enum.map(0..(@days - 1), &Date.add(first, &1))
+
+    Enum.map(records, fn note -> Enum.map(days, &Map.get(finds, {note.id, &1}, 0)) end)
+  end
+end

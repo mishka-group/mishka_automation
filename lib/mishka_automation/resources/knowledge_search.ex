@@ -10,7 +10,9 @@ defmodule MishkaAutomation.KnowledgeSearch do
   `keep_question_days/0` days (30 unless the app env names another,
   `config :mishka_automation, MishkaAutomation.KnowledgeSearch, keep_question_days: 7`), then
   the `:forget` trigger clears it and keeps the numbers. The Knowledge page's numbers read these
-  rows (#233).
+  rows (#233), and its "Read by runs today" lists the searches of run steps
+  (`MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin`); each search kept publishes
+  `automation:knowledge_search:<site_id>:logged`.
 
   A person reads their own searches; a master and a holder of all of Automation read the site's.
   Written only by search.
@@ -21,7 +23,9 @@ defmodule MishkaAutomation.KnowledgeSearch do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshOban]
+    extensions: [AshOban],
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin]
 
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -125,7 +129,8 @@ defmodule MishkaAutomation.KnowledgeSearch do
         :dropped,
         :looked_in,
         :run_id,
-        :step_id
+        :step_id,
+        :ms
       ]
 
       change MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
@@ -162,6 +167,13 @@ defmodule MishkaAutomation.KnowledgeSearch do
     end
   end
 
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:knowledge_search"
+
+    publish :log, [:site_id, "logged"]
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -191,6 +203,12 @@ defmodule MishkaAutomation.KnowledgeSearch do
     attribute :dropped, :integer, allow_nil?: false, public?: true, default: 0
     attribute :looked_in, :map, allow_nil?: false, public?: true, default: %{}
     attribute :step_id, :string, public?: true, constraints: [max_length: 120]
+
+    attribute :ms, :integer do
+      public? true
+      constraints min: 0
+      description "How long it took, in milliseconds: Knowledge's \"usual time\"."
+    end
 
     create_timestamp :inserted_at, public?: true
   end

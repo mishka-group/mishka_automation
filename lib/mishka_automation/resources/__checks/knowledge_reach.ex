@@ -57,6 +57,16 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
   def wide?(actor),
     do: AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all)
 
+  @doc """
+  The memories `actor` may add notes to, as a filter on `MishkaAutomation.KnowledgeMemory`: the
+  same rule `of: :note, write: true` asks of a note's memory, for a move to another memory to
+  ask before it moves (`MishkaAutomation.Knowledge.NoteMove`) and the note form to offer. The
+  actor is filled in, so the filter is used as it is in a query.
+  """
+  @spec writable(map() | nil) :: Ash.Expr.t()
+  def writable(actor),
+    do: actor |> wide?() |> memory_write() |> Ash.Expr.fill_template(actor: actor)
+
   defp rule(:memory, _write?, wide?), do: memory_read(wide?)
 
   defp rule(of, false, wide?) when of in [:note, :item, :piece],

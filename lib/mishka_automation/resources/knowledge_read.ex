@@ -82,6 +82,7 @@ defmodule MishkaAutomation.KnowledgeRead do
         :title,
         :scope,
         :place,
+        :rank,
         :outcome,
         :by_id
       ]
@@ -130,6 +131,13 @@ defmodule MishkaAutomation.KnowledgeRead do
     end
 
     attribute :place, :integer, public?: true
+
+    attribute :rank, :integer do
+      public? true
+      constraints min: 1
+
+      description "Where the note came among the search's hits, 1 the first: the Note page's \"usual place\"."
+    end
 
     attribute :outcome, :atom do
       allow_nil? false
