@@ -382,6 +382,28 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     end
   end
 
+  describe "Edit" do
+    test "changes how the source runs and leaves the notes it kept as they were", ctx do
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      run_source!(source)
+      [note] = notes(ctx.memory)
+
+      edited =
+        source
+        |> Ash.Changeset.for_update(:edit, %{cap: 5, hold_private: false}, opts(ctx))
+        |> Ash.update!()
+
+      assert %{cap: 5, hold_private: false} = edited
+      assert [same] = notes(ctx.memory)
+
+      assert Map.take(same, [:id, :title, :memory_id, :scope, :state, :updated_at]) ==
+               Map.take(note, [:id, :title, :memory_id, :scope, :state, :updated_at])
+
+      assert versions(same) == 1
+    end
+  end
+
   describe "one address per memory" do
     defp add(ctx, memory, input) do
       KnowledgeSource
