@@ -920,6 +920,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
         |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
         |> Enum.map(& &1.name)
 
+      snapshot = MishkaCmsCore.Runtime.States.SettingsState.snapshot()
+      on_exit(fn -> MishkaCmsCore.Runtime.States.SettingsState.restore(snapshot) end)
       {:ok, _set} = StandIns.set_tool(ctx.master, nil, Tools.of(off), false)
 
       {:ok, %{groups: groups, server_rows: rows}} =
