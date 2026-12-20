@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
   A test extension whose published pages Knowledge links (#239), declared as Blog and Document
   declare theirs: one resource kept in ETS with the core's notifier, so a write fires its
   `"automation:shelf_page:after_save"` and `after_destroy` events. `:published` reads the published
-  pages a reader may open: one with no owner opens for anyone, an owned one only for its owner.
+  pages a reader may open: one with no owner opens for anyone, an owned one only for its owner. It
+  must be paged, two at a time, as Blog's `:public_list` must, so the sweep and the reader's read
+  are proven on a read that refuses `page: false`.
   `sources/1` answers the linked sources as plain maps on `"knowledge:sources"`: `"test.shelf"`
   with honest reach tags, and `"test.shelf_loose"` whose tags call every page public, wrong on
   purpose, so only the read as the reader keeps an owned page from someone else.
@@ -68,6 +70,7 @@ defmodule MishkaAutomation.Test.KnowledgeShelf.ShelfPage do
 
     read :published do
       filter expr(published == true)
+      pagination offset?: true, default_limit: 2, max_page_size: 2, countable: true
     end
 
     create :write do

@@ -159,14 +159,10 @@ defmodule MishkaAutomation.Knowledge.Follow do
     followed
   end
 
-  defp changed(memory, %{source: source}, site_id) do
-    updated = source.updated
-
+  defp changed(memory, %{source: %{updated: updated}} = source, site_id) do
     records =
-      source.resource
-      |> Ash.Query.for_read(source.read, %{}, tenant: site_id, authorize?: false)
-      |> Ash.Query.select(List.wrap(updated))
-      |> Ash.read!(page: false)
+      source
+      |> Source.stream(site_id, List.wrap(updated))
       |> Map.new(&{&1.id, updated && Map.get(&1, updated)})
 
     items =

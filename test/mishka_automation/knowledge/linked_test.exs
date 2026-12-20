@@ -132,8 +132,9 @@ defmodule MishkaAutomation.Knowledge.LinkedTest do
       owned =
         page!(site, %{title: "Refund notes", body: "<p>My refunds list.</p>", owner_id: owner.id})
 
+      page!(site, %{title: "Shipping", body: "<p>Parcels leave on Monday.</p>"})
       memory = linked_memory!(site, "test.shelf", actor: admin)
-      assert sweep!(site) == 2
+      assert sweep!(site) == 3
       assert Enum.all?(items(memory), &(&1.state == :fresh))
 
       found =

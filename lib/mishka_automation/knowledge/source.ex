@@ -364,10 +364,32 @@ defmodule MishkaAutomation.Knowledge.Source do
            |> Ash.Query.for_read(source.read, %{}, actor: reader.actor, tenant: reader.site_id)
            |> Ash.Query.filter(id in ^Enum.uniq(ids))
            |> Ash.Query.select([])
-           |> Ash.read(page: false) do
-      Enum.map(records, & &1.id)
+           |> Ash.read(page: page(source, length(ids))) do
+      records |> rows() |> Enum.map(& &1.id)
     else
       _refused -> []
     end
+  end
+
+  defp page(source, count) do
+    case Info.action(source.resource, source.read).pagination do
+      %{required?: true, max_page_size: max} -> [limit: min(count, max || count)]
+      _optional -> false
+    end
+  end
+
+  defp rows(%{results: rows}), do: rows
+  defp rows(rows) when is_list(rows), do: rows
+
+  @doc """
+  Every record of `site_id` the source's read answers the system, `fields` selected beside the
+  id, page by page when the read must be paged. Used by the sweep.
+  """
+  @spec stream(source(), String.t(), [atom()]) :: Enumerable.t()
+  def stream(%{source: source}, site_id, fields) do
+    source.resource
+    |> Ash.Query.for_read(source.read, %{}, tenant: site_id, authorize?: false)
+    |> Ash.Query.select(fields)
+    |> Ash.stream!(batch_size: 500, allow_stream_with: :full_read)
   end
 end
