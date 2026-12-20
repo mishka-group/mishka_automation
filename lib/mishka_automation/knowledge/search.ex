@@ -13,8 +13,10 @@ defmodule MishkaAutomation.Knowledge.Search do
   2. **The filter, before ranking**: a query on `MishkaAutomation.KnowledgePiece` as the reader,
      so the piece's own read policy (`MishkaAutomation.Resources.Checks.KnowledgeReach`: the
      memory's readers and the scope) runs in the database as SQL; the memories the reader may
-     read, or the ones the caller picked among them (`:memories`); for a reader of a run, the
-     scopes from its step out to `:widest` (`:site` unless named); and a linked record's reach
+     read, or the ones the caller picked among them (`:memories`); only the pieces of a fresh
+     item (`MishkaAutomation.KnowledgeItem`), so a piece a note's old, archived or held state
+     left behind, or one cut from an older text while the new one waits, is never found; for a
+     reader of a run, the scopes from its step out to `:widest` (`:site` unless named); and a linked record's reach
      tags overlapping the reader's. Every retriever reads through it.
   3. **The arms** (`MishkaAutomation.Knowledge.Retriever`, `"knowledge:retrievers"`): each ready
      one answers its best 50 pieces: `words` always, `meaning` when the site has a live
@@ -252,6 +254,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     KnowledgePiece
     |> Ash.Query.for_read(:read, %{}, actor: reader.actor, tenant: reader.site_id)
     |> Ash.Query.filter(memory_id in ^options.memory_ids)
+    |> Ash.Query.filter(item.state == :fresh)
     |> Ash.Query.filter(
       fragment("cardinality(?) = 0", reach) or fragment("? && ?::text[]", reach, ^reader.tags)
     )

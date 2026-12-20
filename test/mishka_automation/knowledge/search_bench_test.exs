@@ -105,6 +105,7 @@ defmodule MishkaAutomation.Knowledge.SearchBenchTest do
 
     assert Ash.count!(KnowledgePiece, tenant: site.id, authorize?: false) >= 10_000
     MishkaAutomation.Repo.query!("ANALYZE mishka_automation_knowledge_pieces")
+    MishkaAutomation.Repo.query!("ANALYZE mishka_automation_knowledge_items")
   end
 
   # Ten searches after one warm one, each timed by its own span. Questions of two to five words: a

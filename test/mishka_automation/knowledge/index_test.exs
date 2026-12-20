@@ -186,6 +186,75 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
     assert %{state: :gone} = item(archived)
   end
 
+  describe "a job that read its item before the note moved on" do
+    defp run_read(read),
+      do: read |> Ash.Changeset.for_update(:index, %{}, authorize?: false) |> Ash.update()
+
+    test "the note was archived: the job ends gone and writes no piece, run after run", ctx do
+      archived = note(ctx)
+      read = item(archived)
+      assert read.state == :stale
+
+      archived
+      |> Ash.Changeset.for_destroy(:archive, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.destroy!()
+
+      assert %{state: :gone} = item(archived)
+
+      ref = watch_index()
+      assert {:ok, %{state: :gone, pieces_count: 0}} = run_read(read)
+      assert %{outcome: :gone, written: 0} = indexed(ref)
+      assert pieces(archived) == []
+
+      assert {:ok, %{state: :gone}} = run_read(read)
+      assert pieces(archived) == []
+      assert %{state: :gone, pieces_count: 0} = item(archived)
+    end
+
+    test "the note was marked old after its pieces were cut: they leave with the run", ctx do
+      old = note(ctx)
+      read = item(old)
+      index!(ctx.site)
+      assert length(pieces(old)) == 3
+
+      old
+      |> Ash.Changeset.for_update(:make_old, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      KnowledgePiece
+      |> Ash.Changeset.for_create(
+        :keep,
+        %{
+          item_id: read.id,
+          memory_id: read.memory_id,
+          scope: read.scope,
+          place: 9,
+          text: "Left behind.",
+          title: "Refunds",
+          language: "en",
+          search_config: "english",
+          hash: "left-behind"
+        },
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+      assert {:ok, %{state: :gone}} = run_read(%{read | pieces_count: 0})
+      assert pieces(old) == []
+    end
+
+    test "the note was edited: the job cuts the note's current version", ctx do
+      note = note(ctx)
+      read = item(note)
+      edit!(note, ctx, "The second text, the one search should return.")
+      assert %{state: :stale, version_number: 2} = item(note)
+
+      assert {:ok, %{state: :fresh, version_number: 2}} = run_read(read)
+      assert [%{text: "The second text, the one search should return."}] = pieces(note)
+    end
+  end
+
   test "a note that waits for a person has no pieces until it is approved", ctx do
     memory = memory!(ctx.site, name: "Bots", bot_notes_wait: true, actor: ctx.admin)
     Ash.Seed.update!(memory, %{bot_notes_wait: true})
@@ -374,12 +443,13 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
       Enum.reject(queries, &(&1 in [nil, "oban_jobs"]))
     end
 
-    test "a new note: its item's read, the text, the pieces, one insert, the item's update, then the spaces it wakes",
+    test "a new note: its item's read, its note locked, the text, the pieces, one insert, the item's update, then the spaces it wakes",
          ctx do
       note(ctx)
 
       assert job_queries(fn -> index!(ctx.site) end) == [
                "mishka_automation_knowledge_items",
+               "mishka_automation_knowledge_notes",
                "mishka_automation_knowledge_note_versions",
                "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_pieces",
@@ -394,7 +464,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
       index!(ctx.site)
       edit!(note, ctx, String.replace(@text, "one hundred", "two hundred"))
 
-      assert length(job_queries(fn -> index!(ctx.site) end)) == 6
+      assert length(job_queries(fn -> index!(ctx.site) end)) == 7
 
       item = item(note)
       Ash.Seed.update!(item, %{state: :stale})
@@ -402,6 +472,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
       assert job_queries(fn -> index!(ctx.site) end) == [
                "mishka_automation_knowledge_items",
+               "mishka_automation_knowledge_notes",
                "mishka_automation_knowledge_note_versions",
                "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_items"

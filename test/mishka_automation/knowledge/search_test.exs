@@ -236,6 +236,18 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
     reader |> search("refunds") |> refute_found(old)
   end
 
+  test "a piece left behind by an item that is no longer fresh is never found", ctx do
+    note = note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
+    index!(ctx.site)
+    ctx.admin |> search("refund") |> assert_found(note)
+
+    for state <- [:gone, :stale, :failed, :skipped] do
+      note |> item() |> Ash.Seed.update!(%{state: state})
+      assert [_ | _] = pieces(note), "the pieces stay, as an orphan row would"
+      ctx.admin |> search("refund") |> refute_found(note)
+    end
+  end
+
   test "the memories a caller picks narrow the search to them", ctx do
     shelf = memory!(ctx.site, name: "Shelf", actor: ctx.admin)
 

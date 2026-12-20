@@ -21,20 +21,32 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   ## Queries
 
-  One job makes at most **six** queries inside its transaction, and three when nothing changed:
+  One job makes at most **seven** queries inside its transaction, and four when nothing changed:
 
-    1. the note version's text, or a linked record read through its source's read action
+    1. for a note, the note itself, locked until the transaction ends (its state and current
+       version);
+    2. that version's text, or a linked record read through its source's read action
        (`MishkaAutomation.Knowledge.Source.record/3`; a record that read no longer answers makes
        the item `gone`, and a source whose URL needs its own reads, such as Document's page tree,
        adds those);
-    2. the item's pieces (their ids, hashes and places);
-    3. one delete of the pieces that left (only when some did);
-    4. one insert of the new pieces (only when there are some);
-    5. one update of the kept pieces that moved (only when some did);
-    6. the item's own update.
+    3. the item's pieces (their ids, hashes and places);
+    4. one delete of the pieces that left (only when some did);
+    5. one insert of the new pieces (only when there are some);
+    6. one update of the kept pieces that moved (only when some did);
+    7. the item's own update.
 
-  A failed, skipped or gone item makes at most three: the text, one delete of the pieces it had
-  (only when it had some), and its update. `index_test.exs` holds both counts.
+  A failed or skipped note's item makes at most four: the note, the text, one delete of the
+  pieces it had (only when it had some), and its update; a gone one three: the note, one delete
+  of any piece of it, and its update. `index_test.exs` holds the counts.
+
+  ## Never a piece of a note search must not return
+
+  The job reads its note first and locks its row (`FOR UPDATE`). Every change of a note's life
+  (an edit, old, archived, held, moved) updates that row before it touches the item
+  (`MishkaAutomation.Resources.Changes.KnowledgeNoteItem`), so the two never interleave: a job
+  that read its item while it was stale, then finds its note no longer fresh, ends `:gone` and
+  deletes every piece of it, and one whose note was edited since cuts the version that is current
+  then. Run again, it does the same and writes nothing more.
 
   Once it committed, a job that wrote new pieces wakes the site's embedding spaces
   (`MishkaAutomation.Knowledge.Embedding.wake/1`): no query while the node keeps the site's
@@ -48,7 +60,8 @@ defmodule MishkaAutomation.Knowledge.Index do
       check this text."), or it holds a private shape the settings hold back (`:hold`, below) and
       nobody said it may be found (`index_private`). Its pieces are deleted.
     * `:skipped`: a plugin skipped it with a reason. Its pieces are deleted.
-    * `:gone`: its note version is no longer there.
+    * `:gone`: its note is no longer fresh (old, archived, held), its note's version or its
+      record is no longer there. Every piece of it is deleted.
 
   ## Events and telemetry
 
@@ -83,7 +96,7 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   alias MishkaAutomation.Events
   alias MishkaAutomation.Knowledge.{Chunker, Enricher, Language, Parser, Source}
-  alias MishkaAutomation.{KnowledgeNoteVersion, KnowledgePiece}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion, KnowledgePiece}
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
   alias MishkaInstaller.Event.Hook
 
@@ -174,7 +187,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   # media type are the record's as it is now.
   defp read(%{source: "note"} = item) do
     case text(item) do
-      {:ok, text} -> {:ok, text, item}
+      {:ok, text, number} -> {:ok, text, %{item | version_number: number}}
       gone -> gone
     end
   end
@@ -210,19 +223,37 @@ defmodule MishkaAutomation.Knowledge.Index do
         source: item.source
       })
 
-  defp text(%{source: "note", note_id: note_id, version_number: number} = item)
-       when is_binary(note_id) and is_integer(number) do
-    KnowledgeNoteVersion
-    |> Ash.Query.filter(note_id == ^note_id and number == ^number)
-    |> Ash.Query.select([:text])
-    |> Ash.read_one(tenant: item.site_id, authorize?: false)
-    |> case do
-      {:ok, %{text: text}} -> {:ok, text}
+  # The note is read first and locked until the job's transaction ends: every change of a note's
+  # life (an edit, old, archived, held) updates the note's row before it touches its item, so the
+  # job and that change never interleave, and the job cuts the version that is current then.
+  defp text(%{source: "note", note_id: note_id} = item) when is_binary(note_id) do
+    with {:ok, number} <- current(item),
+         {:ok, %{text: text}} <-
+           KnowledgeNoteVersion
+           |> Ash.Query.filter(note_id == ^note_id and number == ^number)
+           |> Ash.Query.select([:text])
+           |> Ash.read_one(tenant: item.site_id, authorize?: false) do
+      {:ok, text, number}
+    else
+      {:gone, sentence} -> {:gone, sentence}
       _gone -> {:gone, gettext("Its note's version is no longer there.")}
     end
   end
 
   defp text(_item), do: {:gone, gettext("It has no text to read.")}
+
+  defp current(item) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: item.site_id, authorize?: false)
+    |> Ash.Query.filter(id == ^item.note_id)
+    |> Ash.Query.select([:state, :version_number])
+    |> Ash.Query.lock(:for_update)
+    |> Ash.read_one()
+    |> case do
+      {:ok, %{state: :fresh, version_number: number}} -> {:ok, number}
+      _out -> {:gone, gettext("Its note is no longer one search returns.")}
+    end
+  end
 
   defp plugged(item, parsed) do
     data = %{
@@ -361,7 +392,7 @@ defmodule MishkaAutomation.Knowledge.Index do
       failed_at: nil
     }
 
-    changes = Map.merge(changes, Map.take(item, [:address, :reach, :media_type]))
+    changes = Map.merge(changes, Map.take(item, [:address, :reach, :media_type, :version_number]))
 
     {changes,
      %{
@@ -470,10 +501,13 @@ defmodule MishkaAutomation.Knowledge.Index do
     ended(item, :failed, Map.merge(%{failure: sentence, failed_at: DateTime.utc_now()}, extra))
   end
 
-  # An item that ends with no pieces: every one it had is deleted.
+  # An item that ends with no pieces: every one it had is deleted. A gone one deletes them even
+  # when it counts none, so a piece a past race left behind goes too.
   defp ended(item, state, changes) do
     dropped = item.pieces_count
-    if dropped > 0, do: KnowledgePiece |> Ash.Query.filter(item_id == ^item.id) |> drop_all(item)
+
+    if dropped > 0 or state == :gone,
+      do: KnowledgePiece |> Ash.Query.filter(item_id == ^item.id) |> drop_all(item)
 
     {Map.merge(%{state: state, pieces_count: 0}, changes),
      %{outcome: state, written: 0, kept: 0, dropped: dropped}}
