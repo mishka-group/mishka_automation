@@ -376,6 +376,41 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
     refute docs.id in Enum.map(opts[:options], &elem(&1, 1))
   end
 
+  test "a sandbox run's Lua knowledge.save writes down the note and keeps none, a real run keeps it",
+       ctx do
+    lua = %{
+      "id" => "lua",
+      "group" => "g",
+      "type" => "script.lua",
+      "name" => "Lua",
+      "settings" => %{
+        "code" => ~S"""
+        local kept = assert(knowledge.save({ title = "Lua refund", text = "Lua refund note." }))
+        return { id = kept.id, state = kept.state, title = kept.title }
+        """
+      }
+    }
+
+    workflow = workflow!(ctx, [lua])
+    tried = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.person))
+    drain()
+    tried = Ash.get!(Run, tried.id, tenant: ctx.site.id, authorize?: false)
+
+    assert tried.state == :succeeded
+
+    assert %{"state" => "recorded", "title" => "Lua refund"} =
+             result =
+             tried.data["steps"]["lua"]["output"]["result"]
+
+    refute Map.has_key?(result, "id")
+    assert Enum.any?(tried.data["steps"]["lua"]["output"]["log"], &(&1 =~ "recorded, not kept"))
+    assert notes(ctx) == []
+
+    real = run!(ctx, workflow, %{})
+    assert %{"state" => "fresh", "id" => id} = real.data["steps"]["lua"]["output"]["result"]
+    assert [%{id: ^id, title: "Lua refund"}] = notes(ctx)
+  end
+
   test "a note waits for a person while its memory says so", ctx do
     {:ok, _waits} =
       ctx.memory

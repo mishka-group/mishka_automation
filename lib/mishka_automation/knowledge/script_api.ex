@@ -19,7 +19,9 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
       `tags`, `summary`, `source`, `kind`, and `memory_id` (the run's project memory unless
       named). The run's ids fill what the scope names. A note a run keeps is an agent's: it waits
       for a person while the memory says so (`bot_notes_wait`). Answers `{ id, state }` (`state`
-      is `"needs_approval"` when it waits), or `nil` and a sentence.
+      is `"needs_approval"` when it waits), or `nil` and a sentence. In a sandbox run it keeps
+      nothing: it answers `{ state = "recorded", title, memory_id, scope }` with no id and logs a
+      line, as Keep a note writes down what it would keep.
 
           local found = assert(knowledge.search("refund policy", { limit = 3, widest = "project" }))
           if #found.hits == 0 then
@@ -79,7 +81,10 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   end
 
   deflua save(note), lua do
-    note |> decoded(lua) |> saved(lua) |> answered(lua)
+    case note |> decoded(lua) |> saved(lua) do
+      {:recorded, value, logged} -> answered({:ok, value}, logged)
+      answer -> answered(answer, lua)
+    end
   end
 
   defp searched(question, options, lua) when is_binary(question) do
@@ -125,8 +130,35 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
     with {:ok, reader, origin} <- reader(given),
          input = note |> Map.take(@note) |> filled(reader),
          {:ok, input} <- memory(input, reader) do
-      input |> kept(reader, origin) |> stated()
+      case given[:sandbox] do
+        true -> recorded(input, lua)
+        _real -> input |> kept(reader, origin) |> stated()
+      end
     end
+  end
+
+  # A sandbox run writes down the note it would keep, as Keep a note does, and keeps nothing: the
+  # script's log says so, and the answer has no id.
+  defp recorded(input, lua) do
+    line =
+      gettext("knowledge.save in the sandbox: recorded, not kept: \"{$title}\"",
+        title: input["title"] || ""
+      )
+
+    logged =
+      case Lua.call_function(lua, [:print], [line]) do
+        {:ok, _none, printed} -> printed
+        {:error, _exception, _lua} -> lua
+      end
+
+    {:recorded,
+     %{
+       id: nil,
+       state: "recorded",
+       title: input["title"],
+       memory_id: input["memory_id"],
+       scope: input["scope"]
+     }, logged}
   end
 
   # The run's step reads as the run, through the reader its job keeps

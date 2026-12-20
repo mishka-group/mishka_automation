@@ -17,7 +17,9 @@ defmodule MishkaAutomation.StepType.Script do
   `input`, `steps`, `trigger` and `round`, how many times the step has run, 1 the first time) and the
   step's settings with `settings()`, and may call the Automation actions labelled for scripts,
   which only read (`MishkaAutomation`'s `lua` surface), so its effect is `:none` and a sandbox run
-  runs it for real: the Builder's try is its test run. An error, a script that runs past its time
+  runs it for real: the Builder's try is its test run. A function a plugin adds that writes, such
+  as Knowledge's `knowledge.save`, reads `sandbox` from `MishkaAutomation.Script.given/1` and only
+  writes down what it would do in a sandbox run. An error, a script that runs past its time
   limit or uses more than its memory limit fails the step with one short sentence, and the step's
   failure path runs as it does for any step. Only an error the script raised is tried again by the
   step's retry rule: a script stopped by its limit, one that does not compile and one on a site
@@ -158,7 +160,8 @@ defmodule MishkaAutomation.StepType.Script do
       time_ms: settings.time_limit_ms,
       memory_mb: settings.memory_mb,
       run_id: run_id,
-      step_id: context[:step_id]
+      step_id: context[:step_id],
+      given: %{sandbox: context[:sandbox] == true}
     ]
 
     case ScriptLanguages.fetch(ScriptLanguages.default()) do
