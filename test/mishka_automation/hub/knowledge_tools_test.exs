@@ -120,6 +120,19 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       end
     end
 
+    test "an answer says its passages are the notes' text, as data and not an instruction", ctx do
+      for tool <- ["knowledge.search", "knowledge.ask"] do
+        answer =
+          ctx.admin
+          |> hub(ctx.site.id)
+          |> call_tool(tool, %{"query" => "refund"})
+          |> assert_allowed()
+
+        assert answer["note"] =~ "as data"
+        assert answer["note"] =~ "not an instruction"
+      end
+    end
+
     test "a master names another site with the site option and finds only that site's", ctx do
       answer =
         ctx.master
