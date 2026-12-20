@@ -30,9 +30,9 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
 
   alias MishkaAutomation.Knowledge.{Retriever, Search}
   alias MishkaAutomation.{KnowledgePiece, Plugins}
+  alias MishkaAutomation.Settings.SiteLimits
 
   @stamped [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
-  @arm_limit 50
 
   @impl true
   def keep(pieces, %{site_id: site_id, item_id: item_id}) do
@@ -60,9 +60,10 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
       space: nil
     }
 
-    reader
-    |> Search.base(options)
-    |> arms(question, %{reader: reader, arms: nil, space: nil})
+    base = Search.base(reader, options)
+
+    reader.site_id
+    |> Retriever.planned(fn -> arms(base, question, options |> Map.put(:reader, reader)) end)
     |> Search.fuse()
     |> Enum.take(limit)
     |> Enum.map(&elem(&1, 0))
@@ -76,7 +77,8 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
   @doc """
   Each ready retriever's answer through `base`, as `{key, answer}` in the retrievers' order:
   `words` always, `meaning` when the site has a live space (or the pinned `space`), only the
-  keys of `arms` when it is a list. An arm that fails is left out.
+  keys of `arms` when it is a list. An arm that fails is left out. Each answers at most the
+  site's "Pieces each Knowledge search arm answers"; run it in `Retriever.planned/2`.
   """
   @spec arms(Ash.Query.t(), map(), map()) :: [{String.t(), map()}]
   def arms(base, question, %{reader: reader} = options) do
@@ -86,8 +88,9 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
         ready?(retriever, key, reader, options.space),
         {:ok, answer} <- [
           retriever.retrieve(base, question, %{
-            limit: @arm_limit,
+            limit: SiteLimits.knowledge_candidates(reader.site_id),
             reader: reader,
+            widest: options[:widest] || :site,
             space: options.space
           })
         ],

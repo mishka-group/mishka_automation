@@ -33,6 +33,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Run Lua scripts | `automation.scripts.enabled` | on or off | a Run a Lua script step as it runs (`MishkaAutomation.Script`) |
   | Longest Lua script | `automation.scripts.max_ms` | seconds, 1 to 10 | a Run a Lua script step as it runs; a step may ask for less |
   | Memory of one Lua script | `automation.scripts.max_mb` | MB, 2 to 64 | a Run a Lua script step as it runs; a step may ask for less |
+  | Pieces each Knowledge search arm answers | `automation.knowledge.candidates` | pieces, 50 to 200 | a search as it runs its arms (`MishkaAutomation.Knowledge.Search`) |
+  | Candidates the meaning index looks at | `automation.knowledge.ef_search` | candidates, 40 to 1,000 | the meaning arm's HNSW scan (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`) |
+  | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
 
   ## Another extension's row
 
@@ -91,6 +94,12 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @case_days "automation.evals.case_keep_days"
   @hub_calls "automation.hub.calls_per_minute"
   @hub_calls_shipped 120
+  @ef_search "automation.knowledge.ef_search"
+  @ef_search_shipped 100
+  @candidates "automation.knowledge.candidates"
+  @candidates_shipped 50
+  @search_days "automation.knowledge.search_days"
+  @search_days_shipped 365
 
   defmodule Row do
     @moduledoc """
@@ -170,6 +179,40 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@hub_calls, nil, site_id) do
       calls when is_integer(calls) and calls > 0 -> calls
       _unset -> @hub_calls_shipped
+    end
+  end
+
+  @doc """
+  How many candidates the HNSW index of `site_id`'s live embedding space looks at in one search
+  (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`): more finds a closer match
+  and reads more of the index. Never below the candidates each arm answers.
+  """
+  @spec knowledge_ef_search(String.t() | nil) :: pos_integer()
+  def knowledge_ef_search(site_id) do
+    case Settings.get(@ef_search, nil, site_id) do
+      set when is_integer(set) and set > 0 -> max(set, knowledge_candidates(site_id))
+      _unset -> max(@ef_search_shipped, knowledge_candidates(site_id))
+    end
+  end
+
+  @doc """
+  How many pieces each arm of a search of `site_id` answers before they are fused
+  (`MishkaAutomation.Knowledge.Search`), at least the hits a search answers (50).
+  """
+  @spec knowledge_candidates(String.t() | nil) :: pos_integer()
+  def knowledge_candidates(site_id) do
+    case Settings.get(@candidates, nil, site_id) do
+      set when is_integer(set) and set > 0 -> max(set, 50)
+      _unset -> @candidates_shipped
+    end
+  end
+
+  @doc "How many days `site_id` keeps its search log (`MishkaAutomation.KnowledgeSearch`)."
+  @spec knowledge_search_days(String.t() | nil) :: pos_integer()
+  def knowledge_search_days(site_id) do
+    case Settings.get(@search_days, nil, site_id) do
+      days when is_integer(days) and days > 0 -> days
+      _unset -> @search_days_shipped
     end
   end
 
@@ -490,6 +533,51 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: Map.get(shipped.ceilings, :memory_per_second, 20_000),
         default: shipped.memory.per_second,
         order: 170
+      },
+      %Row{
+        name: "knowledge_candidates",
+        key: @candidates,
+        type: :integer,
+        label: gettext_noop("Pieces each Knowledge search arm answers"),
+        note:
+          gettext_noop(
+            "the words arm and the meaning arm each answer this many before they are fused"
+          ),
+        unit: gettext_noop("pieces"),
+        min: 50,
+        max: 200,
+        default: @candidates_shipped,
+        order: 180
+      },
+      %Row{
+        name: "knowledge_ef_search",
+        key: @ef_search,
+        type: :integer,
+        label: gettext_noop("Candidates the meaning index looks at"),
+        note:
+          gettext_noop(
+            "more finds closer matches on a large site and reads more of its index; never fewer than the pieces each arm answers"
+          ),
+        unit: gettext_noop("candidates"),
+        min: 40,
+        max: 1000,
+        default: @ef_search_shipped,
+        order: 190
+      },
+      %Row{
+        name: "knowledge_search_days",
+        key: @search_days,
+        type: :integer,
+        label: gettext_noop("Keep the Knowledge search log for"),
+        note:
+          gettext_noop(
+            "then the searches are deleted; the questions go after 30 days, a note's finds of each day stay"
+          ),
+        unit: gettext_noop("days"),
+        min: 30,
+        max: 730,
+        default: @search_days_shipped,
+        order: 200
       }
     ]
   end

@@ -437,6 +437,33 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
     end
   end
 
+  describe "the job's speed (#231)" do
+    # The bar is the job's own time, read from its span, not the test's: making a site and its
+    # people is most of a test's time. The job takes 4 to 7 ms on the owner's Mac; the bar of
+    # 100 ms leaves a margin of more than ten for a shared CI runner, and the median of five
+    # notes is read, so one slow moment never fails it.
+    test "the job of a note of three pieces answers under 100 ms, the median of five notes",
+         ctx do
+      note(ctx)
+      index!(ctx.site)
+      ref = watch_index()
+
+      times =
+        for at <- 1..5 do
+          note(ctx, String.replace(@text, "one hundred", "#{at} hundred"), title: "Refunds #{at}")
+          index!(ctx.site)
+
+          assert_received {[:mishka_cms, :automation_knowledge, :index, :stop], ^ref,
+                           %{duration: duration}, %{outcome: :indexed}}
+
+          System.convert_time_unit(duration, :native, :millisecond)
+        end
+
+      # The median of five: three of them under 100 ms.
+      assert Enum.count(times, &(&1 < 100)) >= 3, "index job times: #{inspect(times)} ms"
+    end
+  end
+
   describe "the job's queries, as its moduledoc names them" do
     defp job_queries(fun) do
       {_result, queries} = queries(fun)

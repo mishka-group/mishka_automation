@@ -302,21 +302,5 @@ defmodule MishkaAutomation.KnowledgePiece do
       description "How well the piece answers a query text (`MishkaAutomation.Knowledge.Question`), 0 to 1: `ts_rank_cd` in the piece's own config."
       argument :query, :string, allow_nil?: false
     end
-
-    calculate :looked,
-              :map,
-              expr(
-                fragment(
-                  "jsonb_build_object('step', count(*) FILTER (WHERE ? = 'step') OVER (), 'run', count(*) FILTER (WHERE ? = 'run') OVER (), 'workflow', count(*) FILTER (WHERE ? = 'workflow') OVER (), 'project', count(*) FILTER (WHERE ? = 'project') OVER (), 'site', count(*) FILTER (WHERE ? = 'site') OVER (), 'personal', count(*) FILTER (WHERE ? = 'personal') OVER ())",
-                  scope,
-                  scope,
-                  scope,
-                  scope,
-                  scope,
-                  scope
-                )
-              ) do
-      description "The matches of each scope among every row of the query, before its limit: search's \"Looked in\"."
-    end
   end
 end

@@ -77,6 +77,9 @@ defmodule MishkaAutomation.KnowledgeMemory do
     end
 
     custom_indexes do
+      # (site_id, kind): every search reads the memories of its site it may read (#245); with a
+      # notebook a person, a site of many people has thousands, and this keeps it off the table
+      index [:kind]
       index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
     end

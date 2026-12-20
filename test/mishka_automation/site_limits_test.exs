@@ -339,7 +339,10 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "script_seconds",
                "script_memory",
                "memory_at_once",
-               "memory_per_second"
+               "memory_per_second",
+               "knowledge_candidates",
+               "knowledge_ef_search",
+               "knowledge_search_days"
              ]
 
       rows = SiteLimits.rows(ctx.site.id)
