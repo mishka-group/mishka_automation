@@ -107,11 +107,13 @@ defmodule MishkaAutomation.Knowledge.ScaleTest do
   defp queries(_kind, :words), do: 5
   defp queries(_kind, :hybrid), do: 7
 
-  # The budgets of the 95th percentile, in ms. The large site measured 180 to 200 ms (p50 110 to
-  # 125) on the owner's laptop under other work (#248, `docs/knowledge.md` "Measured"); its
-  # budget is half as much again, 300, so a loaded machine does not fail it and a plan that goes
-  # back to the old shape (500 to 1,100 ms) does. The others measured under 40 ms and keep 100.
-  defp budget(:large, _mode), do: 300
+  # The budgets of the 95th percentile, in ms (#248, `docs/knowledge.md` "Measured"). On the
+  # owner's laptop under other work (load 3 to 15) the large site measured 180 to 245 by words
+  # and 190 to 420 in hybrid mode, the rest of a hybrid search being the HNSW pages read from disk
+  # when they left memory; the budgets are about half as much again, so a loaded laptop passes and
+  # the shape before #248 (1,000 to 1,100 ms) fails. The others measured under 40 ms and keep 100.
+  defp budget(:large, :words), do: 400
+  defp budget(:large, :hybrid), do: 600
   defp budget(_kind, _mode), do: 100
 
   defp partitioned?(nil), do: false

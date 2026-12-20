@@ -425,7 +425,7 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    place and the passage.
 
 With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
-changes for a caller. A search costs about six queries and, in hybrid mode, one embedding of the
+changes for a caller. A search costs five queries and, in hybrid mode, one embedding of the
 question, kept in a small per-node cache by space and text. As built (#236): the `meaning` arm is
 two more queries (seven in all on a page): the vectors of the live space ranked by cosine distance
 as narrow rows, filtered by the reader's filter moved onto each vector's piece and naming the site
@@ -736,34 +736,48 @@ is proved by the reference store in `test/support/knowledge_reference_system.ex`
   default run holds the same shapes on a few hundred rows (`plans_test.exs`) and on 10,000
   (`search_bench_test.exs`, `:bench`).
 
-### Measured (2026-12-20, #245)
+### Measured (2026-12-20, #245 and #248)
 
-The owner's Mac (Apple silicon, Postgres 18.7, pgvector 0.8.7), warm, with other work running
-(load 7 to 18); 999,665 pieces of 60 words drawn by Zipf's law from 3,000 words, each embedded at
-384 by the stub embedder; 500 sites in 8 hash partitions; the large site holds 200,000 pieces in
-six memories (60% the site's, 8% each of five projects), the middle one 2,000, the small one
-100. Questions are three to five common words; 40 searches each, the search's own span.
+The owner's Mac (Apple silicon, 16 GB, Postgres 18.7 with its default 128 MB `shared_buffers`,
+pgvector 0.8.7), with other work running (load 3 to 15); 999,665 pieces of 60 words drawn by
+Zipf's law from 3,000 words, each embedded at 384 by the stub embedder; 500 sites in 8 hash
+partitions; the large site holds 200,000 pieces in six memories (60% the site's, 8% each of five
+projects), the middle one 2,000, the small one 100. Questions are three to five common words; 40
+searches each, the search's own span, without the embedding call (the stub embedder).
 
-| What | p50 | p95 | Mark |
+| What | Before #248, p50 / p95 | Now, p50 / p95 | Mark (p50) |
 |---|---|---|---|
-| Large site, words, Automation admin | 290 to 340 ms | 500 to 640 ms | 150 ms: missed, #248 |
-| Large site, hybrid, Automation admin | 290 ms | 440 to 520 ms | 150 ms: missed, #248 |
-| Large site, words, project member (permission filter) | 140 to 150 ms | 240 to 270 ms | #248 |
-| Large site, hybrid, project member | 145 to 165 ms | 250 to 270 ms | #248 |
-| Middle site (2,000), words / hybrid | 16 / 25 ms | 23 / 35 ms | 100 ms |
-| Small site (100), words / hybrid | 3 / 6 ms | 4 / 7 ms | 100 ms |
+| Large site, words, Automation admin | 290 to 526 / 500 to 1,011 ms | 85 to 117 / 126 to 245 ms | 150 ms: met |
+| Large site, hybrid, Automation admin | 290 to 619 / 440 to 1,108 ms | 125 to 197 / 190 to 416 ms | 150 ms: met warm |
+| Large site, words, project member (permission filter) | 140 to 293 / 240 to 508 ms | 47 to 66 / 69 to 105 ms | 150 ms: met |
+| Large site, hybrid, project member | 145 to 391 / 250 to 613 ms | 58 to 76 / 79 to 113 ms | 150 ms: met |
+| Middle site (2,000), words / hybrid | 16 / 25 ms | 17 / 28 ms | 100 ms |
+| Small site (100), words / hybrid | 3 / 6 ms | 4 / 8 ms | 100 ms |
 
 Before #245 the large site took 1.3 s by words and 2.7 s in hybrid mode: the meaning arm read
 840,000 blocks of pieces and sorted them (it never reached HNSW), and the "Looked in" window
-spilled to disk. Now the HNSW read is 3 to 11 ms (3,300 blocks) and the meaning arm adds 5 to
-15 ms to a search; what is left is the words arm: about 13,000 of the 200,000 pieces match a
-question of common words, and ranking them by `ts_rank_cd` over both text-search configs is 130
-to 180 ms, their counts per scope 50 to 100 ms more (#248 has the plan).
+spilled to disk. #245 brought the HNSW read to 2 to 11 ms (3,100 blocks). #248 the words arm:
+about 13,000 of the 200,000 pieces match a question of common words, and its two queries of 130
+to 180 ms (the ranking) and 50 to 100 ms (the counts per scope) are now one of 40 to 90 ms
+(`Retriever.Words`): each text search config is a literal, so the question's `to_tsquery` is a
+constant of the plan instead of parsed for every match (a third of the time); the counts are a
+window of the ranking query; the reach filter is one the planner estimates; and the `simple`
+pieces have a GIN index of their own (6 of 52 ms). The 10,000-piece bar (`search_bench_test.exs`)
+answers in 8 ms by words and 14 ms in hybrid mode (median).
+
+What is left on the laptop is the meaning arm read cold: the large partition's HNSW index is
+352 MB and its vectors 2 GB against 128 MB of `shared_buffers` and little free memory, so a
+question whose part of the graph left memory reads 100 to 300 ms from disk, where a warm one
+takes 2 to 8 ms (the same question asked again). The range of "hybrid, Automation admin" is that:
+125 ms warm, 197 ms in the committed run. A server whose memory holds the index (or a larger
+`shared_buffers`) answers as the warm one. The `:scale` test holds the large site's 95th
+percentile at 400 ms by words and 600 ms in hybrid mode, about half as much again as the loaded
+laptop measured, so the shape before #248 (1,000 to 1,100 ms) fails it.
 
 | Build | Time |
 |---|---|
 | Writing a million pieces and vectors (set-based SQL) | 669 s |
-| GIN index on the pieces' `tsvector` | 63 s (158 MB) |
+| GIN indexes on the pieces' `tsvector` (`simple` and the rest) | 7 to 63 s (158 MB) |
 | HNSW index at 384 (`halfvec`, `maintenance_work_mem` 1 GB) | 436 s (1.1 GB) |
 | Embed job, stub embedder (16 texts a call) | 100 to 120 pieces a second |
 | On disk | 1.5 GB pieces, 2 GB vectors, 5.1 GB in all |
