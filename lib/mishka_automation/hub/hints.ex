@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Hub.Hints do
       so its validation is left out; a message with a placeholder too. At most #{5}.
     * `"example"`: one call the schema takes: each required argument (and when the input
       requires none, one of its fields, so its shape shows) with its default, its first choice or
-      a value of its type and bounds. An id is `"<id from a read>"`: read one first.
+      a value of its type and bounds. An id is `"<id from a read>"`: read one first. A tool that
+      names its own `example` (`MishkaAutomation.Hub.Tool`) shows that one.
 
   Either is left out when it is empty, so a tool with neither answers as before.
 
@@ -38,8 +39,12 @@ defmodule MishkaAutomation.Hub.Hints do
   def put(answer, %Tool{} = tool, schema) when is_map(answer) and is_map(schema) do
     answer
     |> said("rules", rules(tool.resource, tool.action || tool.master_action))
-    |> said("example", example(schema))
+    |> said("example", own(tool.example) || example(schema))
   end
+
+  # A tool's own example with string keys, as a call sends it (its struct keeps atom keys).
+  defp own(nil), do: nil
+  defp own(example), do: example |> JSON.encode!() |> JSON.decode!()
 
   defp said(answer, _key, empty) when empty in [[], %{}], do: answer
   defp said(answer, key, value), do: Map.put(answer, key, value)

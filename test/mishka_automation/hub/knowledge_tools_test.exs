@@ -126,6 +126,21 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       assert %{"input" => %{"title" => _title}} = MishkaAutomation.Hub.Hints.example(schema)
     end
 
+    test "describe_tool's example of knowledge.save is a whole note that passes the prechecks",
+         ctx do
+      caller = hub(ctx.admin, ctx.site.id, group: "knowledge", read_only: false)
+      {:ok, tool} = Catalog.describe(caller, "knowledge", "knowledge.save")
+
+      assert %{"example" => %{"input" => %{"title" => title, "text" => text}} = example} =
+               MishkaAutomation.Hub.Hints.put(%{}, tool, Tool.schema(tool))
+
+      assert title != "" and text != ""
+
+      # Sent as it is, it is not refused before its card: it asks a person (or runs alone).
+      assert {kept, _answer} = call_tool(caller, "knowledge.save", example)
+      assert kept in [:asked, :ok]
+    end
+
     test "describe_tool and lua_docs show the schema and an example call", ctx do
       page = ctx.admin |> hub(ctx.site.id, group: "knowledge") |> lua_docs("knowledge.search")
 

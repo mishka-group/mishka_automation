@@ -63,6 +63,10 @@ defmodule MishkaAutomation.Hub.Tool do
       `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox);
     * `loads`: the public calculations and aggregates its answer loads beside the record when the
       call names no `fields` (`[:memory_name]` names the memory `knowledge.save` kept a note in);
+    * `example`: the call `describe_tool` and `lua_docs` show instead of the one built from the
+      schema (`MishkaAutomation.Hub.Hints`), for a tool whose action needs a field its schema
+      cannot mark required: a note needs its text or a link, so `knowledge.save` shows a title and
+      a text;
     * `rule` and `rule_when`: a derived tool's own rule (`:ask`, `:person` or `:never`), a
       default the site's rules may make stricter, never looser (`MishkaAutomation.Hub.Rules`),
       and the input values it is about (nil for every call): the door makes a call stricter by it
@@ -80,7 +84,7 @@ defmodule MishkaAutomation.Hub.Tool do
       listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
       answers that schema as it is.
 
-  `get_by`, `fixed`, `loads` and `default` are a new tool's own; a map that names an operation adds only
+  `get_by`, `fixed`, `loads`, `example` and `default` are a new tool's own; a map that names an operation adds only
   `group`, `open_to`, `summary`, `needs`, `open_fields` and `open_args`, and keeps the Library's
   `default`.
 
@@ -247,6 +251,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :get_by, list(atom()), default: [], derives: "validate(list)"
     field :fixed, map(), default: %{}, derives: "validate(map)"
     field :loads, list(atom()), default: [], derives: "validate(list)"
+    field :example, map(), derives: "validate(optional=[map])"
     field :server_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :remote, String.t(), derives: "validate(optional=[string, max_len=200])"
     field :input_schema, map(), derives: "validate(optional=[map])"

@@ -200,6 +200,12 @@ defmodule MishkaAutomation.Hooks.HubTools do
         group: "knowledge",
         loads: [:memory_name],
         needs: @knowledge_writers,
+        example: %{
+          "input" => %{
+            "title" => "Orders ship on Monday",
+            "text" => "Orders placed by Friday ship on the next Monday."
+          }
+        },
         summary:
           "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook); to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
       },
