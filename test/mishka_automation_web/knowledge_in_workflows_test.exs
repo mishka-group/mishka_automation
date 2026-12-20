@@ -13,7 +13,6 @@ defmodule MishkaAutomationWeb.KnowledgeInWorkflowsTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
-  import MishkaAutomation.Test.EditorSession
   import MishkaAutomation.Test.Knowledge, only: [memory!: 2, note!: 2, index!: 1]
   import MishkaCmsCore.Test.Admin
 
