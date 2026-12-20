@@ -69,6 +69,7 @@ defmodule MishkaAutomation.Decisions.Card do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Engine.Walk
+  alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.Trust.Gate
 
   @max_next 12
@@ -571,10 +572,20 @@ defmodule MishkaAutomation.Decisions.Card do
   The toast after a person answered `card` (a `MishkaAutomation.Wait`, or `nil` when it is gone)
   with `kind` (`:approved` or `:rejected`). A level card (`purpose: :level`) says what came of
   the workflow: raised to the level it asked for, or kept at its own with the reason in the
-  ledger. Any other card says what came of its run: it goes on, stops, takes its path for a
-  rejection, or the group counts it.
+  ledger. A share card (`purpose: :share`) says where its note reaches now: the place it asked,
+  or where it was for a Keep narrow. Any other card says what came of its run: it goes on, stops,
+  takes its path for a rejection, or the group counts it.
   """
   @spec answered_text(map() | nil, :approved | :rejected) :: String.t()
+  def answered_text(%{purpose: :share, decision: decision}, :approved),
+    do:
+      gettext("Approved. It is shared with {$place}.",
+        place: (decision || %{})["to"] |> share_scope() |> Share.shared_with()
+      )
+
+  def answered_text(%{purpose: :share}, :rejected),
+    do: gettext("Kept narrow. It stays where it is.")
+
   def answered_text(%{purpose: :level, decision: decision}, :approved),
     do: gettext("Approved. The workflow is raised to level {$to}.", to: (decision || %{})["to"])
 
@@ -751,4 +762,10 @@ defmodule MishkaAutomation.Decisions.Card do
       :error -> key
     end
   end
+
+  defp share_scope(scope) when is_binary(scope) do
+    Enum.find(NoteScope.scopes(), :site, &(Atom.to_string(&1) == scope))
+  end
+
+  defp share_scope(_scope), do: :site
 end

@@ -123,9 +123,11 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc "The first sentence an Ash error carries, as a person reads it."
   @spec sentence(term()) :: String.t()
-  def sentence(%{errors: [%{message: message} | _rest]}) when is_binary(message), do: message
   def sentence(%{errors: [error | _rest]}), do: sentence(error)
-  def sentence(%{message: message}) when is_binary(message), do: message
+
+  def sentence(%{message: message} = error) when is_binary(message),
+    do: MishkaGervaz.Errors.translate_error(message, Map.get(error, :vars))
+
   def sentence(_error), do: gettext("It could not be captured.")
 
   @doc """

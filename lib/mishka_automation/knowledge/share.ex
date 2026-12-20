@@ -203,8 +203,8 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   @doc """
   The attributes that put `note` at `target` (in `memory`, the target's memory): its memory, its
-  scope, the ids its scope keeps (a project memory's project for its project scope), no owner,
-  fresh.
+  scope, the ids its scope keeps (a project memory's project for its project scope), fresh, and
+  no owner unless it stays personal (a held note of a notebook stays its owner's).
   """
   @spec reach(map(), target(), map()) :: map()
   def reach(note, %{scope: scope, memory_id: memory_id}, memory) do
@@ -221,7 +221,9 @@ defmodule MishkaAutomation.Knowledge.Share do
         _other -> ids
       end
 
-    Map.merge(ids, %{memory_id: memory_id, scope: scope, owner_id: nil, state: :fresh})
+    owner_id = if scope == :personal, do: note.owner_id
+
+    Map.merge(ids, %{memory_id: memory_id, scope: scope, owner_id: owner_id, state: :fresh})
   end
 
   @doc "Where `note` is now, as a request keeps it (`from`), so Keep narrow and Undo find it again."
@@ -283,8 +285,13 @@ defmodule MishkaAutomation.Knowledge.Share do
   def ask_line(:project), do: gettext("Every workflow and bot of its project.")
   def ask_line(_site), do: gettext("Every workflow and bot of the site.")
 
-  @doc "A place as the Approve form names it: One run, One workflow, The project, The whole site."
+  @doc """
+  A place as the Approve form names it: Only its owner, One step, One run, One workflow, The
+  project, The whole site. A held note of a notebook asks for its owner alone.
+  """
   @spec approve_name(atom()) :: String.t()
+  def approve_name(:personal), do: gettext("Only its owner")
+  def approve_name(:step), do: gettext("One step")
   def approve_name(:run), do: gettext("One run")
   def approve_name(:workflow), do: gettext("One workflow")
   def approve_name(:project), do: gettext("The project")
@@ -292,13 +299,20 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   @doc "Who reads a place, the line under its card on the Approve form."
   @spec approve_line(atom()) :: String.t()
+  def approve_line(:personal), do: gettext("Its owner alone, as before it waited.")
+  def approve_line(:step), do: gettext("Only its own step of the run.")
   def approve_line(:run), do: gettext("Only the later steps of its run.")
   def approve_line(:workflow), do: gettext("Only the runs of its workflow.")
   def approve_line(:project), do: gettext("Every workflow and bot of its project.")
   def approve_line(_site), do: gettext("Every workflow and bot of the site.")
 
-  @doc "A place in the message after an approval: its run, its workflow, the project, the whole site."
+  @doc """
+  A place in the message after an approval: only its owner, its step, its run, its workflow, the
+  project, the whole site.
+  """
   @spec shared_with(atom()) :: String.t()
+  def shared_with(:personal), do: gettext("only its owner")
+  def shared_with(:step), do: gettext("its step")
   def shared_with(:run), do: gettext("its run")
   def shared_with(:workflow), do: gettext("its workflow")
   def shared_with(:project), do: gettext("the project")

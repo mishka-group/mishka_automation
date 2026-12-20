@@ -112,7 +112,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
-  alias MishkaGervaz.Toast
+  alias MishkaGervaz.{Errors, Toast}
 
   @page MishkaAutomation.Events.decisions_page()
   @path "/admin/dashboard/automation/decisions"
@@ -949,8 +949,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp toast_refusal(socket, error),
     do: Toast.push(socket, :error, error_text(error))
 
+  # The refusal's own sentence, its `%{...}` filled from its vars (`MishkaGervaz.Errors`).
   defp error_text(%{errors: [first | _]}), do: error_text(first)
-  defp error_text(%{message: message}) when is_binary(message), do: message
+
+  defp error_text(%{message: message} = error) when is_binary(message),
+    do: Errors.extract_error_message(error)
+
   defp error_text(_error), do: gettext("This card could not be answered.")
 
   # The waiting card to open after `answered`: the one of the same site and workflow first, then

@@ -482,8 +482,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp text(value) when is_atom(value) and not is_nil(value), do: Atom.to_string(value)
   defp text(_value), do: ""
 
-  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]}) when is_binary(message),
-    do: message
+  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} = error | _rest]})
+       when is_binary(message),
+       do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp refusal(_error), do: gettext("It could not be done.")
 

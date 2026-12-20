@@ -357,6 +357,59 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     end
   end
 
+  describe "an agent's note in a personal notebook" do
+    setup ctx do
+      {:ok, notebook} = MishkaAutomation.Knowledge.notebook(ctx.writer)
+      hub = [context: %{shared: %{hub: %{client_id: Ash.UUID.generate()}}}]
+
+      {:ok, note} =
+        KnowledgeNote
+        |> Ash.Changeset.for_create(
+          :add,
+          %{memory_id: notebook.id, title: "From the hub", text: "An agent saved this."},
+          [actor: ctx.writer, tenant: ctx.site.id] ++ hub
+        )
+        |> Ash.create()
+
+      %{note: note, request: share_request(note)}
+    end
+
+    test "a master approves its card on Decisions and it stays its owner's", ctx do
+      {:ok, view, _html} = live(ctx.master_conn, Decisions.address(%{"tab" => "waiting"}))
+      render_async(view)
+
+      view |> element("[data-testid=deck-card]", "From the hub") |> render_click()
+      assert has_element?(view, "[data-testid=chosen-approve]")
+      assert view |> render() |> unmarked() =~ "shared with only its owner."
+
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+
+      refute toast?(view, "%{")
+      assert toast?(view, "Approved. It is shared with only its owner.")
+      assert %{state: :fresh, scope: :personal} = kept = reload(ctx.note)
+      assert kept.owner_id == ctx.writer.id
+      assert nil == share_request(ctx.note)
+    end
+
+    test "Knowledge's Approve offers only its notebook, as a site admin", ctx do
+      {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+      assert has_element?(view, "[data-testid=knowledge-share-row]", "From the hub")
+      view |> element("[data-testid=knowledge-share-approve]") |> render_click()
+
+      window = view |> element("#knowledge-share-approve-window") |> render() |> unmarked()
+      assert window =~ "Only its owner"
+      refute window =~ "The whole site"
+      refute window =~ "One workflow"
+
+      view
+      |> form("#knowledge-share-approve-window form")
+      |> render_submit(%{"form" => %{"to_scope" => "personal", "again" => "90", "why" => ""}})
+
+      assert %{state: :fresh, scope: :personal} = reload(ctx.note)
+    end
+  end
+
   test "a run's What it read opens the notes that run read, and the chip clears it", ctx do
     first = note!(ctx, title: "Refund window", text: "Refunds take fourteen days.")
     second = note!(ctx, title: "Refund owner", text: "Refunds go to the billing team.")

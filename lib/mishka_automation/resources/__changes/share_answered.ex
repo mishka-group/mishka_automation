@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
       memory), fresh, with its pieces
       (`MishkaAutomation.KnowledgeNote :reach`), so search follows at once; the request keeps the
       place, the note for the log (`"note"`) and when to look at it again (`"again"`: `"never"`,
-      `"90"` (the default) or `"365"`);
+      `"90"` (the default) or `"365"`; never for a held note of a notebook, kept its owner's);
     * rejected, "Keep narrow": the note stays where the request found it (back there when its
       look-again date brought an approved one back), and the request keeps the reason.
 
@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
             decided_scope: target.scope,
             decided_memory_id: target.memory_id,
             answer_reason: reason(answer),
-            look_again_at: Share.look_again_at(answer["again"], DateTime.utc_now())
+            look_again_at: look_again_at(target, answer)
           })
         end
     end
@@ -117,6 +117,12 @@ defmodule MishkaAutomation.Resources.Changes.ShareAnswered do
       decided(request, actor, %{answer: :kept_narrow, answer_reason: reason(answer)})
     end
   end
+
+  # A note kept its owner's alone is shared with nobody, so it never ages under a person's eye.
+  defp look_again_at(%{scope: :personal}, _answer), do: nil
+
+  defp look_again_at(_target, answer),
+    do: Share.look_again_at(answer["again"], DateTime.utc_now())
 
   defp target_memory(%{memory_id: id}, %{id: id} = memory, _site_id), do: memory
 

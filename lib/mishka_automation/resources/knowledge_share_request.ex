@@ -369,7 +369,9 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
 
     attribute :decided_scope, :atom do
       public? true
-      constraints one_of: [:run, :workflow, :project, :site]
+      constraints one_of: [:personal, :step, :run, :workflow, :project, :site]
+
+      description "The place the answer picked: any the request offers, its owner's alone for a held note of a notebook."
     end
 
     attribute :answer_reason, :string do

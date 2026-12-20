@@ -435,8 +435,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     |> read_gallery()
   end
 
-  defp why(%Ash.Error.Invalid{errors: [%{message: message} | _rest]}) when is_binary(message),
-    do: message
+  defp why(%Ash.Error.Invalid{errors: [%{message: message} = error | _rest]})
+       when is_binary(message),
+       do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp why(_error), do: gettext("You may not change this template.")
 

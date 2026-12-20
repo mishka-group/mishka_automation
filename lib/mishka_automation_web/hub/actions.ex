@@ -436,9 +436,9 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   defp switched_text(false, name),
     do: gettext("\"{$name}\" is on. Its keys work again.", name: name)
 
-  defp switch_refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
+  defp switch_refusal(%Ash.Error.Invalid{errors: [%{message: message} = error | _rest]})
        when is_binary(message),
-       do: message
+       do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp switch_refusal(_error), do: gettext("You may not turn MCPs off or on here.")
 

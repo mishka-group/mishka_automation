@@ -44,19 +44,24 @@ defmodule MishkaAutomation.Decisions.CardForm do
   def refused(%{errors: [_ | _] = errors}, resource),
     do: Enum.flat_map(errors, &refused(&1, resource))
 
-  def refused(%{field: field, message: message}, resource)
+  def refused(%{field: field, message: message} = error, resource)
       when is_atom(field) and is_binary(message),
-      do: [under(resource, field, message)]
+      do: [under(resource, field, filled(error))]
 
-  def refused(%{fields: [field | _], message: message}, resource)
+  def refused(%{fields: [field | _], message: message} = error, resource)
       when is_atom(field) and is_binary(message),
-      do: [under(resource, field, message)]
+      do: [under(resource, field, filled(error))]
 
-  def refused(%{message: message}, resource) when is_binary(message),
-    do: [under(resource, nil, message)]
+  def refused(%{message: message} = error, resource) when is_binary(message),
+    do: [under(resource, nil, filled(error))]
 
   def refused(_error, resource),
     do: [under(resource, nil, gettext("This card could not be answered."))]
+
+  # The error's own sentence with its `%{...}` placeholders filled from its vars, so a refusal of
+  # Ash's own (an atom out of its list) never shows raw placeholder text.
+  defp filled(error),
+    do: MishkaGervaz.Errors.translate_error(error.message, Map.get(error, :vars))
 
   defp under(resource, field, message) do
     case field && Ash.Resource.Info.attribute(resource, field) do

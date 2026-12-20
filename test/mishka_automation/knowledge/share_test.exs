@@ -381,6 +381,38 @@ defmodule MishkaAutomation.Knowledge.ShareTest do
       index!(ctx.site)
       ctx.someone |> search("a bot learned", site_id: ctx.site.id) |> assert_found(note)
     end
+
+    test "an agent's note in a personal notebook offers only that notebook, and approving it keeps it its owner's",
+         ctx do
+      {:ok, %{bot_notes_wait: true} = notebook} = Knowledge.notebook(ctx.writer)
+
+      hub = [context: %{shared: %{hub: %{client_id: Ash.UUID.generate()}}}]
+
+      {:ok, note} =
+        KnowledgeNote
+        |> Ash.Changeset.for_create(
+          :add,
+          %{memory_id: notebook.id, title: "From the hub", text: "An agent saved this."},
+          [actor: ctx.writer, tenant: ctx.site.id] ++ hub
+        )
+        |> Ash.create()
+
+      assert %{state: :needs_approval, scope: :personal, run_id: nil} = note
+      assert %{origin: :held, to_scope: :personal} = request = share_request(note)
+
+      assert [[label: "Only its owner", value: "personal", description: _line]] =
+               ShareForms.approve_options(request, note)
+
+      card = Ash.get!(Wait, request.card_id, tenant: ctx.site.id, authorize?: false)
+      assert card.decision["prompt"] == ~s(May "From the hub" be shared with only its owner?)
+
+      assert {:ok, %{state: :approved, decided_scope: :personal}} =
+               decide_share(request, "approved", ctx.admin)
+
+      assert %{state: :fresh, scope: :personal, held_reason: nil} = kept = reload(note)
+      assert kept.owner_id == ctx.writer.id
+      assert kept.memory_id == notebook.id
+    end
   end
 
   describe "the look-again date" do

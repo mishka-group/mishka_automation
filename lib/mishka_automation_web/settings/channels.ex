@@ -174,8 +174,9 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   def remove(actor, channel),
     do: MishkaAutomation.destroy_channel(channel, actor: actor, tenant: actor.site_id)
 
-  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _]}) when is_binary(message),
-    do: message
+  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} = error | _]})
+       when is_binary(message),
+       do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp refusal(_error), do: gettext("You may not remove this channel.")
 

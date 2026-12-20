@@ -823,9 +823,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp refusal(%Ash.Error.Forbidden{}),
     do: gettext("You may not do this. It needs a full admin of Automation or a master.")
 
-  defp refusal(%{errors: [%{message: message} | _rest]}) when is_binary(message), do: message
-
-  defp refusal(%{errors: [error | _rest]}), do: Exception.message(error)
+  defp refusal(%{errors: [error | _rest]}), do: MishkaGervaz.Errors.extract_error_message(error)
   defp refusal(_error), do: gettext("It could not be done.")
 
   @impl true

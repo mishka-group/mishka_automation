@@ -337,9 +337,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp tested_text(%{message: message}),
     do: gettext("Nothing came back: {$why}", why: message)
 
-  defp refused_text(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
+  defp refused_text(%Ash.Error.Invalid{errors: [%{message: message} = error | _rest]})
        when is_binary(message),
-       do: message
+       do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp refused_text(%Ash.Error.Forbidden{}), do: gettext("You may not test this connection.")
   defp refused_text(_error), do: gettext("The test could not run.")
@@ -594,8 +594,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]}) when is_binary(message),
-    do: message
+  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} = error | _rest]})
+       when is_binary(message),
+       do: MishkaGervaz.Errors.extract_error_message(error)
 
   defp refusal(_error), do: gettext("You may not change this connection.")
 
