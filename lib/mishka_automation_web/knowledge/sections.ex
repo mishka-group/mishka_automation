@@ -8,12 +8,14 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `automation.knowledge` (`MishkaAutomation.Hooks.KnowledgePage`), drawn with the page's
   `context`:
 
-      %{actor:, site_id:, numbers:, kinds:, trail:, find:, filters:, memories_state:,
+      %{actor:, site_id:, numbers:, kinds:, trail:, find:, meaning?:, filters:, memories_state:,
         notes_state:, may:, live_held:}
 
   `numbers`, `kinds`, `trail` and `find` are `Phoenix.LiveView.AsyncResult`s of the page's reads
   (`MishkaAutomation.Knowledge.Numbers`, the trail of replaced notes, a search); `filters` the
-  address's `scope`, `kind`, `mem`, `by`, `q` and `per`; the two `*_state`s the gervaz
+  address's `scope`, `kind`, `mem`, `by`, `q` and `per`; `meaning?` whether the site has a live
+  embedding space (`MishkaAutomation.Knowledge.Spaces.live/1`, the node's cache), without which
+  search finds by words alone and Find by meaning is "Find a note"; the two `*_state`s the gervaz
   `url_state`s of the memories' and the notes' tables; `may` what the person may do
   (`memory?`, `write?`). A press sends the page an event (`knowledge_memory`, `knowledge_scope`,
   `knowledge_kind`, `knowledge_clear`, `knowledge_clear_all`, `knowledge_more`,
@@ -273,7 +275,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   ## Find by meaning
 
-  @doc "Find by meaning: the question, its time, \"Looked in\" and the hits, best first."
+  @doc """
+  Find by meaning: the question, its time, \"Looked in\" and the hits, best first, each with its
+  match strength. While no model for embeddings is on it finds by words alone: titled "Find a
+  note", it says so in place of the meaning and exact words legend.
+  """
   def find(assigns) do
     find = assigns.context.find
     question = assigns.context.filters["q"] || ""
@@ -281,6 +287,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
     assigns =
       assign(assigns,
+        meaning?: Map.get(assigns.context, :meaning?, true),
         question: question,
         finding?: question != "" and find.loading != nil,
         result: result,
@@ -292,8 +299,21 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     ~H"""
     <section class={[card_class(), "h-full p-5"]} data-testid="knowledge-find">
       <div class="flex items-center justify-between gap-2.5">
-        <h2 class={h2()}>{gettext("Find by meaning")}</h2>
-        <span class={[sub(), "flex items-center gap-2.5 text-[11px]"]}>
+        <h2 class={h2()} data-testid="knowledge-find-title">
+          {(@meaning? && gettext("Find by meaning")) || gettext("Find a note")}
+        </h2>
+        <span
+          :if={!@meaning?}
+          class={[sub(), "text-[11px]"]}
+          data-testid="knowledge-find-words-only"
+        >
+          {gettext("By words until a model for embeddings is on")}
+        </span>
+        <span
+          :if={@meaning?}
+          class={[sub(), "flex items-center gap-2.5 text-[11px]"]}
+          data-testid="knowledge-find-legend"
+        >
           <span class="inline-flex items-center gap-[5px]">
             <span class="size-[9px] rounded-[3px] bg-[#5b57d6]"></span>{gettext("meaning")}
           </span>
@@ -316,7 +336,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           phx-debounce="400"
           autocomplete="off"
           placeholder={gettext("Ask in your own words…")}
-          aria-label={gettext("Find a note by meaning")}
+          aria-label={(@meaning? && gettext("Find a note by meaning")) || gettext("Find a note")}
           class="mk-in h-[42px] w-full rounded-[11px] border border-[#e2e0d9] bg-white pe-[70px] ps-[38px] text-[13px] font-medium text-[#3a382f] outline-none"
           data-testid="knowledge-find-input"
         />
@@ -362,9 +382,18 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             data-testid="knowledge-hit"
             data-scope={hit.scope}
           >
-            <div class="w-[46px] flex-none">
-              <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            <div
+              class="w-[46px] flex-none"
+              title={gettext("Match strength: 1.00 is the best a search can give")}
+            >
+              <div
+                class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+                data-testid="knowledge-hit-score"
+              >
                 {hit.score}
+              </div>
+              <div class="text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]">
+                {gettext("match")}
               </div>
               <div class="mt-[5px] flex h-[5px] overflow-hidden rounded-[3px] bg-[#ecebe6]">
                 <span class="bg-[#5b57d6]" style={"width: #{hit.meaning}%"}></span>
@@ -389,7 +418,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
               {(@question == "" && gettext("Ask something")) || gettext("Nothing was found")}
             </div>
             <div class={[sub(), "max-w-[380px]"]}>
-              {no_hits(@question, @result)}
+              {no_hits(@question, @result, @meaning?)}
             </div>
             <div class="mt-1.5 flex flex-wrap justify-center gap-1.5">
               <button
@@ -430,11 +459,19 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       gettext("rules for comments")
     ]
 
-  defp no_hits("", _result),
+  defp no_hits("", _result, true),
     do:
       gettext(
         "Write what you look for in your own words. The search works by meaning, not only by exact words."
       )
+
+  defp no_hits("", _result, false),
+    do:
+      gettext(
+        "Write the words you look for. Once a model for embeddings is on, the search works by meaning too."
+      )
+
+  defp no_hits(question, result, _meaning?), do: no_hits(question, result)
 
   defp no_hits(question, %{refused: sentence}) when is_binary(sentence),
     do: gettext("\"{$question}\" was not searched: {$why}", question: question, why: sentence)
@@ -446,9 +483,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         question: question
       )
 
-  # A hit as Find by meaning draws it: its score against the best a search can give (the fused
-  # rank of the first place in every arm, `Search`'s RRF with k = 60), shown as 0.00 to 1.00, and
-  # its two shares in percent.
+  # A hit as Find by meaning draws it: its match strength, its score against the best a search can
+  # give (the fused rank of the first place in every arm, `Search`'s RRF with k = 60), shown as
+  # 0.00 to 1.00, and its two shares in percent.
   defp hit(hit) do
     %{
       score: :erlang.float_to_binary(min(hit.score * 61, 1.0) * 1.0, decimals: 2),

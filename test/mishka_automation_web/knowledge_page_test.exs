@@ -203,6 +203,32 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
            |> Enum.any?(&(&1 =~ "Refund policy"))
   end
 
+  test "Find a note says it finds by words while no model for embeddings is on", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.") |> Kit.index!()
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      assert text(view, "[data-testid=knowledge-find-title]") == ["Find a note"]
+
+      assert text(view, "[data-testid=knowledge-find-words-only]") == [
+               "By words until a model for embeddings is on"
+             ]
+
+      refute has_element?(view, "[data-testid=knowledge-find-legend]")
+
+      view |> form("#knowledge-find-form") |> render_change(%{"q" => "refund fourteen days"})
+      render_async(view)
+      assert [hit | _rest] = text(view, "[data-testid=knowledge-hit]")
+      assert hit =~ "match" and hit =~ "Refund policy"
+    end
+
+    Kit.stub_embedder(ctx.site, [["refund", "money back"]])
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    assert text(view, "[data-testid=knowledge-find-title]") == ["Find by meaning"]
+    assert has_element?(view, "[data-testid=knowledge-find-legend]")
+    refute has_element?(view, "[data-testid=knowledge-find-words-only]")
+  end
+
   test "a second tab sees a new note with no reload", ctx do
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
     assert titles(view) == []

@@ -731,6 +731,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         kinds: assigns.kinds,
         trail: assigns.trail,
         find: assigns.find,
+        meaning?: assigns.reader.site_id != nil and Spaces.live(assigns.reader.site_id) != nil,
         filters: assigns.filters,
         memory_name: memory_name(assigns.kinds),
         memory: memory(assigns.kinds),
