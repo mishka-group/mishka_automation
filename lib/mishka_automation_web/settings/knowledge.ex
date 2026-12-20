@@ -19,8 +19,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   (`KnowledgeSpace :turn_off`); search is by words again.
 
   **Reranker.** Which installed reranker orders the best hits again, and its model
-  (`MishkaAutomation.Knowledge.Page.RerankerForm`, `MishkaAutomation.Knowledge.Reranker.pick/3`);
-  Turn off asks first (`Reranker.off/2`). Each change runs the site's eval suite again.
+  (`MishkaAutomation.Knowledge.Page.RerankerForm`, `MishkaAutomation.Knowledge.Reranker.pick/3`).
+  It is optional: while it is off its form is not on the page, so nothing of it is asked or
+  checked until the person presses Turn on a reranker, and Cancel closes it again. Turn it on
+  saves it; while it is on the form changes it with Save the reranker, and Turn off asks first
+  (`Reranker.off/2`). Each change runs the site's eval suite again.
 
   Live: the page follows the site's spaces (`MishkaAutomation.MishkaAutomation.Topics.knowledge_spaces/1`) and hands
   each broadcast here, so the numbers move while a model embeds; a reranker changed elsewhere
@@ -34,6 +37,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   `settings-knowledge-stop`, `settings-knowledge-estimate-form`, `settings-knowledge-see-cost`,
   `settings-knowledge-estimate`, `settings-knowledge-start`, `settings-knowledge-estimate-cancel`,
   `settings-knowledge-reranker`, `settings-knowledge-reranker-state`,
+  `settings-knowledge-reranker-turn-on`, `settings-knowledge-reranker-cancel`,
   `settings-knowledge-reranker-save`, `settings-knowledge-reranker-off`.
   """
 
@@ -50,7 +54,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   @impl true
   def mount(socket),
-    do: {:ok, assign(socket, round: 0, reranker_round: 0, estimate: nil, status: nil)}
+    do:
+      {:ok,
+       assign(socket,
+         round: 0,
+         reranker_round: 0,
+         reranker_open: false,
+         estimate: nil,
+         status: nil
+       )}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -78,8 +90,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       )
     )
 
-    socket |> update(:reranker_round, &(&1 + 1)) |> read()
+    socket |> closed_reranker() |> read()
   end
+
+  defp heard(socket, :knowledge_reranker_off), do: socket |> closed_reranker() |> read()
 
   defp heard(socket, {:settings_changed, "automation.knowledge.reranker"}), do: read(socket)
   defp heard(socket, :knowledge_read), do: read(socket)
@@ -94,6 +108,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do: assign(socket, status: Embedding.status(site_id), reranker: Reranker.site(site_id))
 
   defp read(socket), do: assign(socket, status: nil, reranker: nil)
+
+  # A fresh reranker form on the next opening, so a refusal or a half-filled pick does not stay.
+  defp closed_reranker(socket),
+    do: socket |> assign(reranker_open: false) |> update(:reranker_round, &(&1 + 1))
 
   @doc "Whether the site searches by meaning (1 or 0): its live space, from the node's cache."
   @spec count(map()) :: non_neg_integer()
@@ -146,6 +164,18 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     {:noreply, socket}
   end
 
+  def handle_event("knowledge_reranker_open", _params, socket) do
+    new_socket =
+      socket
+      |> assign(reranker_open: true)
+      |> update(:reranker_round, &(&1 + 1))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("knowledge_reranker_cancel", _params, socket),
+    do: {:noreply, closed_reranker(socket)}
+
   def handle_event("knowledge_reranker_off", _params, socket) do
     context = socket.assigns.context
     part = socket.assigns.id
@@ -164,7 +194,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     off = fn page_socket ->
       case Reranker.off(context.actor, context.site_id) do
         :ok ->
-          send_update(__MODULE__, id: part, heard: :knowledge_read)
+          send_update(__MODULE__, id: part, heard: :knowledge_reranker_off)
           Toast.push(page_socket, :warn, gettext("The reranker is off."))
 
         {:error, sentence} ->
@@ -436,7 +466,17 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
             {gettext("Turn off")}
           </Components.action_button>
         </:tools>
-        <div class="mt-3">
+        <div :if={is_nil(@reranker) and not @reranker_open} class="mt-3 flex justify-end">
+          <Components.action_button
+            phx-click="knowledge_reranker_open"
+            phx-target={@myself}
+            class="h-8! text-[12.5px]!"
+            data-testid="settings-knowledge-reranker-turn-on"
+          >
+            {gettext("Turn on a reranker")}
+          </Components.action_button>
+        </div>
+        <div :if={@reranker || @reranker_open} class="mt-3">
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={@reranker_form}
@@ -446,7 +486,16 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
             defaults={reranker_defaults(@reranker, @site_id)}
           />
         </div>
-        <div class="mt-2 flex justify-end">
+        <div :if={@reranker || @reranker_open} class="mt-2 flex flex-wrap justify-end gap-2">
+          <Components.action_button
+            :if={is_nil(@reranker)}
+            phx-click="knowledge_reranker_cancel"
+            phx-target={@myself}
+            class="h-8! text-[12.5px]!"
+            data-testid="settings-knowledge-reranker-cancel"
+          >
+            {gettext("Cancel")}
+          </Components.action_button>
           <Components.action_button
             variant={:primary}
             type="submit"
@@ -454,7 +503,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
             class="h-8! text-[12.5px]!"
             data-testid="settings-knowledge-reranker-save"
           >
-            {gettext("Save the reranker")}
+            {(@reranker && gettext("Save the reranker")) || gettext("Turn it on")}
           </Components.action_button>
         </div>
       </Frame.part>

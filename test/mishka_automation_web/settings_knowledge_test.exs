@@ -138,19 +138,71 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     assert Spaces.live(ctx.site.id) == nil
   end
 
+  test "with the reranker off, its form waits for Turn on and never blocks the embeddings", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      refute has_element?(view, "#knowledge-reranker-0-form")
+      refute has_element?(view, "[data-testid=settings-knowledge-reranker-save]")
+      assert has_element?(view, "[data-testid=settings-knowledge-reranker-turn-on]")
+
+      see_cost(view, "concepts")
+      refute render(view) =~ "Model is required"
+      assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+      assert estimate =~ "concepts would embed 1 piece"
+
+      view |> element("[data-testid=settings-knowledge-start]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      assert %{model: "concepts"} = Spaces.live(ctx.site.id)
+      assert Reranker.site(ctx.site.id) == nil
+      refute render(view) =~ "Model is required"
+
+      view |> element("[data-testid=settings-knowledge-turn-off]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+    end
+  end
+
+  test "Turn on without a model is refused under the reranker's Model alone, and Cancel closes it",
+       ctx do
+    view = open(ctx.keeper_conn)
+    view |> element("[data-testid=settings-knowledge-reranker-turn-on]") |> render_click()
+
+    params = %{"form" => %{"reranker" => "test.stub", "model" => "", "connection" => ""}}
+    view |> element("#knowledge-reranker-1-form") |> render_submit(params)
+    settled(view)
+
+    assert [reranker] = text(view, "[data-testid=settings-knowledge-reranker]")
+    assert reranker =~ "Model is required"
+    assert [embeddings] = text(view, "[data-testid=settings-knowledge-embeddings]")
+    refute embeddings =~ "is required"
+    assert Reranker.site(ctx.site.id) == nil
+
+    view |> element("[data-testid=settings-knowledge-reranker-cancel]") |> render_click()
+    refute has_element?(view, "#knowledge-reranker-2-form")
+    refute render(view) =~ "Model is required"
+    assert has_element?(view, "[data-testid=settings-knowledge-reranker-turn-on]")
+  end
+
   test "a reranker is picked with its model, then turned off after a question", ctx do
     for conn <- [ctx.master_conn, ctx.keeper_conn] do
       view = open(conn)
       assert text(view, "[data-testid=settings-knowledge-reranker-state]") == ["Off"]
+      view |> element("[data-testid=settings-knowledge-reranker-turn-on]") |> render_click()
 
       params = %{"form" => %{"reranker" => "test.stub", "model" => "prefer", "connection" => ""}}
-      form = element(view, "#knowledge-reranker-0-form")
+      form = element(view, "#knowledge-reranker-1-form")
       render_change(form, params)
       render_submit(form, params)
       settled(view)
 
       assert %{key: "test.stub", model: "prefer"} = Reranker.site(ctx.site.id)
       assert text(view, "[data-testid=settings-knowledge-reranker-state]") == ["On: prefer"]
+      assert text(view, "[data-testid=settings-knowledge-reranker-save]") == ["Save the reranker"]
 
       view |> element("[data-testid=settings-knowledge-reranker-off]") |> render_click()
       assert render(view) =~ "Turn the reranker off?"
@@ -159,6 +211,8 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
       assert Reranker.site(ctx.site.id) == nil
       assert text(view, "[data-testid=settings-knowledge-reranker-state]") == ["Off"]
+      refute has_element?(view, "[data-testid=settings-knowledge-reranker-save]")
+      assert has_element?(view, "[data-testid=settings-knowledge-reranker-turn-on]")
     end
   end
 
