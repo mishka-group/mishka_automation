@@ -1183,3 +1183,19 @@ _Avoid_: result (in code), match, document
 A note asking for a wider scope; a person approves it, as far as asked or narrower, or keeps it
 narrow.
 _Avoid_: promotion, publish request, approval (that is a decision card's)
+
+**Who can find it** (of a note):
+The Note page's answer, for each kind of reader (its own scope, its project's workflows, another
+project, a person in none of its projects, another site), whether a search of theirs returns the
+note: asked of the database with search's own filter and the note's read rule, over its pieces.
+_Avoid_: visibility, audience
+
+**Usual place** (of a note):
+Where the note usually came among a run's search hits (the average of its reads' `rank`), shown
+as 1st, 2nd, 3rd; "n/a" before a run read it.
+_Avoid_: position, rank (that is one read's)
+
+**Marked old**:
+A note search no longer returns, by hand (Mark it old, with an optional reason) or at its end
+date; its versions and past runs' reads stay. Mark it fresh brings it back.
+_Avoid_: stale (that is an item's mark), expired, deprecated

@@ -1,0 +1,808 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
+  @moduledoc """
+  The page of one note (#234, design board Note): the banner its state shows, its four numbers,
+  and its four tabs, each a `:tab` part of `automation.knowledge.note`
+  (`MishkaAutomation.Hooks.KnowledgePage.note_tabs/0`):
+
+    * `text/1`: what was kept, about it, and its pieces;
+    * `versions/1`: every version, each opening its drawer, and the notes that replaced it;
+    * `runs/1`: the latest reads, Read or Not allowed, each opening its run;
+    * `sharing/1`: "Who can find it" and its history.
+
+  Each tab is given the note as `record` and the page's `context`, whose `blocks` holds the
+  tab's own read (`MishkaAutomation.Knowledge.NotePage`) as an async result, read when the tab
+  opens.
+
+  ## Test ids
+
+  `knowledge-note-banner`, `knowledge-note-number-<key>`, `knowledge-note-kept`,
+  `knowledge-note-facts`, `knowledge-note-piece`, `knowledge-note-pieces-empty`,
+  `knowledge-note-version`, `knowledge-note-replaced-by`, `knowledge-note-edit-version`,
+  `knowledge-note-read`, `knowledge-note-reads-empty`, `knowledge-note-who`,
+  `knowledge-note-history`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.NoteForm
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Knowledge.{Sections, Words}
+  alias Phoenix.LiveView.{AsyncResult, JS}
+
+  @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
+  @sub "text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]"
+  @th "grid gap-3 border-b border-[#ecebe6] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]"
+  @tr "mk-row relative grid gap-3 border-b border-[#f0efea] px-5 py-[11px] text-[12.5px] last:border-b-0"
+  @b2 "mk-b2 inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-bold text-[#3a382f]"
+  @pills %{
+    ok: "bg-[#edf7f1] text-[#177a53]",
+    no: "bg-[#fbeef1] text-[#a23a52]",
+    mute: "bg-[#f2f1ec] text-[#5c5a54]"
+  }
+
+  ## Banner and numbers
+
+  @doc """
+  The banner over the numbers: Marked old, Archived or It waits for a person, each with its
+  button; a fresh note has none.
+  """
+  attr(:note, :map, required: true)
+
+  def banner(assigns) do
+    assigns = assign(assigns, :banner, banner_for(assigns.note))
+
+    ~H"""
+    <section
+      :if={@banner}
+      class={[
+        "mk-in flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-3.5",
+        @banner.frame
+      ]}
+      data-testid="knowledge-note-banner"
+      data-state={@note.state}
+    >
+      <span class={[
+        "flex size-9 flex-none items-center justify-center rounded-[10px]",
+        @banner.tile
+      ]}>
+        <Components.glyph name={@banner.icon} size={18} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {@banner.title}
+        </div>
+        <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {@banner.text}
+        </div>
+      </div>
+      <.link
+        :if={@banner[:navigate]}
+        navigate={@banner.navigate}
+        class={[b2(), "no-underline"]}
+        data-testid="knowledge-note-banner-link"
+      >
+        {@banner.button}
+      </.link>
+      <button
+        :if={@banner[:event]}
+        type="button"
+        class={b2()}
+        phx-click={"head_" <> @banner.event}
+        data-testid="knowledge-note-banner-button"
+      >
+        {@banner.button}
+      </button>
+    </section>
+    """
+  end
+
+  defp banner_for(%{state: :old}),
+    do: %{
+      frame: "border-[#ecebe6] bg-[#faf9f6]",
+      tile: "bg-[#f2f1ec] text-[#5c5a54]",
+      icon: "history",
+      title: gettext("Marked old"),
+      text:
+        gettext(
+          "Search no longer returns it. Past runs still show it. A newer note may have replaced it: see Versions."
+        ),
+      button: gettext("Mark it fresh"),
+      event: "fresh"
+    }
+
+  defp banner_for(%{state: :archived}),
+    do: %{
+      frame: "border-[#ecebe6] bg-[#faf9f6]",
+      tile: "bg-[#f2f1ec] text-[#5c5a54]",
+      icon: "trash",
+      title: gettext("Archived"),
+      text: gettext("It is out of Knowledge and out of search. It is deleted after 90 days."),
+      button: gettext("Bring it back"),
+      event: "back"
+    }
+
+  defp banner_for(%{state: :needs_approval} = note),
+    do: %{
+      frame: "border-[#f3e2b8] bg-[#fdf8ec]",
+      tile: "bg-[#fdf3dc] text-[#8a5a00]",
+      icon: "user",
+      title: gettext("It waits for a person"),
+      text:
+        gettext(
+          "Until someone approves it and picks how far it reaches, only its own {$scope} can read it.",
+          scope: note.scope |> Words.scope_name() |> String.downcase()
+        ),
+      button: gettext("Open the requests"),
+      navigate: Routes.knowledge_path()
+    }
+
+  defp banner_for(_note), do: nil
+
+  @doc "The four numbers: Read in, Found, Pieces and Usual place."
+  attr(:note, :map, required: true)
+  attr(:numbers, AsyncResult, required: true)
+
+  def tiles(assigns) do
+    numbers = ok(assigns.numbers)
+    assigns = assign(assigns, tiles: tiles_of(assigns.note, numbers), read?: numbers != nil)
+
+    ~H"""
+    <div
+      class="grid grid-cols-4 gap-3.5 max-[900px]:grid-cols-2"
+      data-testid="knowledge-note-numbers"
+    >
+      <div
+        :for={tile <- @tiles}
+        class={[Sections.card_class(), "px-4 py-3.5"]}
+        data-testid={"knowledge-note-number-" <> tile.key}
+      >
+        <div class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]">
+          {tile.label}
+        </div>
+        <div class={[
+          "mt-1 h-[27px] overflow-hidden text-[22px] font-semibold tracking-[-0.02em] text-[#17161a]",
+          Components.space_font()
+        ]}>
+          <span :if={@read? or tile.ready?} class="mk-tick" id={"note-tick-#{tile.key}-#{tile.value}"}>
+            {tile.value}
+          </span>
+          <span :if={!@read? and !tile.ready?} class="mk-skel mk-late block h-5 w-12 rounded-md"></span>
+        </div>
+        <div class={["mt-0.5 text-[11.5px]", sub()]}>{tile.note}</div>
+      </div>
+    </div>
+    """
+  end
+
+  defp tiles_of(note, numbers) do
+    gone? = note.state == :archived
+    quiet? = note.state in [:old, :archived]
+    runs = if gone?, do: 0, else: note.runs_read_month || 0
+    found = if quiet?, do: 0, else: Enum.sum(note.finds || [])
+
+    [
+      %{
+        key: "read_in",
+        label: gettext("Read in"),
+        value: gettext(".input {$n :number}\n.match $n\none {{1 run}}\n* {{{$n} runs}}", n: runs),
+        note: gettext("this month"),
+        ready?: true
+      },
+      %{
+        key: "found",
+        label: gettext("Found"),
+        value:
+          gettext(".input {$n :number}\n.match $n\none {{1 time}}\n* {{{$n} times}}", n: found),
+        note: gettext("in 14 days"),
+        ready?: true
+      },
+      %{
+        key: "pieces",
+        label: gettext("Pieces"),
+        value: Sections.number(numbers && numbers.pieces),
+        note: pieces_note(numbers),
+        ready?: false
+      },
+      %{
+        key: "place",
+        label: gettext("Usual place"),
+        value: place(numbers && numbers.place),
+        note: gettext("in the results"),
+        ready?: false
+      }
+    ]
+  end
+
+  defp pieces_note(%{item: :indexing}), do: gettext("being cut again")
+  defp pieces_note(%{pieces: 0}), do: gettext("none yet")
+  defp pieces_note(_numbers), do: gettext("full text only")
+
+  @doc "A place among the results in words: 1st, 2nd, 3rd, 4th…, or n/a."
+  @spec place(pos_integer() | nil) :: String.t()
+  def place(nil), do: gettext("n/a")
+  def place(1), do: gettext("1st")
+  def place(2), do: gettext("2nd")
+  def place(3), do: gettext("3rd")
+  def place(n), do: gettext("{$n}th", n: n)
+
+  ## Text
+
+  @doc "The Text tab: what was kept, about it, and its pieces."
+  def text(assigns) do
+    note = assigns.record
+    assigns = assign(assigns, note: note, pieces: assigns.context.blocks[:pieces])
+
+    ~H"""
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="knowledge-note-text">
+      <section class={[Sections.card_class(), "col-span-7 overflow-hidden max-[900px]:col-span-12"]}>
+        <.card_head
+          title={gettext("What was kept")}
+          sub={gettext("The summary is what a search shows and what a step reads first.")}
+        />
+        <div
+          class="whitespace-pre-line px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          data-testid="knowledge-note-kept"
+        >
+          {@note.summary || gettext("No summary was kept yet. Edit the note to write one.")}
+        </div>
+      </section>
+      <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
+        <.card_head title={gettext("About it")} />
+        <div class="px-5 pb-3.5" data-testid="knowledge-note-facts">
+          <.fact label={gettext("Source")} value={@note.source || gettext("Added by hand")} />
+          <.fact label={gettext("Kind")} value={Words.kind(@note.kind).label} />
+          <.fact label={gettext("Tags")} value={tags(@note.tags)} />
+          <.fact
+            label={gettext("Memory")}
+            value={memory_line(@note.memory)}
+            navigate={Routes.knowledge_path(mem: @note.memory_id)}
+          />
+          <.fact label={gettext("Scope")} value={Words.scope_line(@note)} />
+          <.fact
+            label={gettext("Added by")}
+            value={@note.added_by_text || gettext("a workflow")}
+            navigate={@note.added_by_id && Routes.person_path(@note.added_by_id)}
+          />
+          <.fact label={gettext("Added")} value={day(@note.inserted_at)} />
+        </div>
+      </section>
+      <section
+        class={[Sections.card_class(), "col-span-12 overflow-hidden"]}
+        data-testid="knowledge-note-pieces"
+      >
+        <.card_head
+          title={gettext("Its pieces")}
+          sub={
+            gettext(
+              "A note is cut into pieces, and each piece is embedded so a search can find it by meaning."
+            )
+          }
+        />
+        <div class={[th(), "grid-cols-[70px_minmax(0,1fr)_100px_130px]"]}>
+          <span>{gettext("Piece")}</span>
+          <span>{gettext("First words")}</span>
+          <span class="text-right">{gettext("Size")}</span>
+          <span>{gettext("Embedded")}</span>
+        </div>
+        <.skeleton :if={loading?(@pieces)} />
+        <div
+          :for={piece <- ok(@pieces) || []}
+          class={[tr(), "grid-cols-[70px_minmax(0,1fr)_100px_130px]"]}
+          data-testid="knowledge-note-piece"
+        >
+          <span class={["font-semibold text-[#17161a]", Components.mono_font()]}>
+            #{piece.place + 1}
+          </span>
+          <span class="truncate font-medium text-[#3a382f]">{first_words(piece.text)}</span>
+          <span class={["text-right text-[#5c5a54]", Components.mono_font()]}>
+            {gettext("{$n} tokens", n: piece.tokens)}
+          </span>
+          <span>
+            <span class={pill(:mute)}>{gettext("full text")}</span>
+          </span>
+        </div>
+        <.empty
+          :if={ok(@pieces) == []}
+          title={gettext("No pieces yet")}
+          text={pieces_empty(@note)}
+          testid="knowledge-note-pieces-empty"
+        />
+        <div class={["border-t border-[#f0efea] px-5 py-[11px] text-[11.5px]", sub()]}>
+          {gettext(
+            "Model for embeddings: none is set in Settings yet, so search finds the pieces by their words."
+          )}
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  defp pieces_empty(%{state: :archived}), do: gettext("An archived note keeps no pieces.")
+
+  defp pieces_empty(%{state: :old}),
+    do: gettext("A note marked old leaves search, so its pieces are taken out until it is fresh.")
+
+  defp pieces_empty(_note),
+    do: gettext("They show here once the note is cut, a moment after it is saved.")
+
+  ## Versions
+
+  @doc "The Versions tab: every version, newest first, and the notes it replaced or that replaced it."
+  def versions(assigns) do
+    block = assigns.context.blocks[:versions]
+    read = ok(block)
+
+    assigns =
+      assign(assigns,
+        note: assigns.record,
+        block: block,
+        versions: (read && read.versions) || [],
+        replaced_by: (read && read.replaced_by) || [],
+        drawer: assigns.context[:drawer]
+      )
+
+    ~H"""
+    <section
+      class={[Sections.card_class(), "overflow-hidden"]}
+      data-testid="knowledge-note-versions"
+    >
+      <.card_head
+        title={gettext("Nothing is overwritten")}
+        sub={
+          gettext(
+            "An edit adds a version and marks the older one old, so a past run can still show what it read."
+          )
+        }
+      >
+        <:actions>
+          <button
+            :if={@note.state != :archived and @context[:may_write?]}
+            type="button"
+            class={[b2(), "border-[#5b57d6] bg-[#5b57d6] text-white hover:bg-[#4f4bcc]"]}
+            phx-click="head_edit"
+            data-testid="knowledge-note-edit-version"
+          >
+            {gettext("Edit the note")}
+          </button>
+        </:actions>
+      </.card_head>
+      <div class={[th(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px]"]}>
+        <span>{gettext("Version")}</span>
+        <span>{gettext("What")}</span>
+        <span>{gettext("By")}</span>
+        <span>{gettext("When")}</span>
+        <span>{gettext("State")}</span>
+      </div>
+      <.skeleton :if={loading?(@block)} />
+      <.link
+        :for={newer <- @replaced_by}
+        navigate={Routes.knowledge_note_path(newer.id)}
+        class={[tr(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px] text-inherit no-underline"]}
+        data-testid="knowledge-note-replaced-by"
+      >
+        <span class="font-bold text-[#17161a]">{gettext("A newer note")}</span>
+        <span class="truncate font-medium text-[#3a382f]">{newer.title}</span>
+        <span class="text-[#5c5a54]">–</span>
+        <span class="text-[#5c5a54]">{day(newer.inserted_at)}</span>
+        <span><span class={pill(:ok)}>{gettext("Replaces this one")}</span></span>
+      </.link>
+      <button
+        :for={version <- @versions}
+        type="button"
+        class={[
+          tr(),
+          "w-full cursor-pointer border-x-0 border-t-0 bg-transparent text-left grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px]"
+        ]}
+        phx-click={JS.push("knowledge_version", value: %{number: version.number})}
+        data-testid="knowledge-note-version"
+        data-number={version.number}
+      >
+        <span class="font-bold text-[#17161a]">{gettext("v{$n}", n: version.number)}</span>
+        <span class="truncate font-medium text-[#3a382f]">
+          {version.what_changed || first_version(version)}
+        </span>
+        <span class="truncate text-[#5c5a54]">{by_text(version)}</span>
+        <span class="text-[#5c5a54]">{day(version.inserted_at)}</span>
+        <span>
+          <span class={pill((live_version?(@note, version) && :ok) || :mute)}>
+            {(live_version?(@note, version) && gettext("The one search returns")) ||
+              gettext("Marked old")}
+          </span>
+        </span>
+      </button>
+      <.link
+        :if={@note.replaces}
+        navigate={Routes.knowledge_note_path(@note.replaces_id)}
+        class={[tr(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px] text-inherit no-underline"]}
+        data-testid="knowledge-note-replaces"
+      >
+        <span class="font-bold text-[#17161a]">{gettext("An older note")}</span>
+        <span class="truncate font-medium text-[#3a382f]">{@note.replaces.title}</span>
+        <span class="text-[#5c5a54]">–</span>
+        <span class="text-[#5c5a54]">–</span>
+        <span><span class={pill(:mute)}>{gettext("Replaced by this one")}</span></span>
+      </.link>
+      <div class={["border-t border-[#f0efea] px-5 py-[11px] text-[11.5px]", sub()]}>
+        {gettext("Old versions are kept as long as a run record points to them.")}
+      </div>
+    </section>
+    """
+  end
+
+  defp live_version?(note, version),
+    do: version.number == note.version_number and note.state == :fresh
+
+  defp by_text(%{calculations: %{by_text: text}}) when is_binary(text), do: text
+  defp by_text(_version), do: gettext("a workflow")
+
+  defp first_version(%{number: 1}), do: gettext("Kept")
+  defp first_version(_version), do: gettext("Edited")
+
+  @doc "The drawer of one version: what it says, the change, and whether search returns it."
+  attr(:note, :map, required: true)
+  attr(:version, :map, required: true)
+
+  def version_drawer(assigns) do
+    assigns = assign(assigns, :live?, live_version?(assigns.note, assigns.version))
+
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="knowledge-note-version-drawer">
+      <section>
+        <h3 class={h2()}>{gettext("What it says")}</h3>
+        <p class="mt-2 whitespace-pre-line text-[13px] leading-[1.6] text-[#3a382f]">
+          {@version.summary || @version.text}
+        </p>
+      </section>
+      <section>
+        <h3 class={h2()}>{gettext("Change")}</h3>
+        <.fact label={gettext("What")} value={@version.what_changed || first_version(@version)} />
+        <.fact label={gettext("By")} value={by_text(@version)} />
+        <.fact label={gettext("When")} value={day(@version.inserted_at)} />
+      </section>
+      <p class={["rounded-xl bg-[#faf9f6] px-3 py-2.5", sub()]}>
+        {(@live? && gettext("This is the version a search returns.")) ||
+          gettext("An old version. Only runs that read it then still show it.")}
+      </p>
+    </div>
+    """
+  end
+
+  ## Used by runs
+
+  @doc "The Used by runs tab: the latest reads, each opening its run."
+  def runs(assigns) do
+    block = assigns.context.blocks[:reads]
+    read = ok(block)
+
+    assigns =
+      assign(assigns,
+        note: assigns.record,
+        block: block,
+        reads: (assigns.record.state != :archived && read && read.reads) || [],
+        month: (read && read.month) || 0
+      )
+
+    ~H"""
+    <section class={[Sections.card_class(), "overflow-hidden"]} data-testid="knowledge-note-runs">
+      <.card_head
+        title={gettext("Read by")}
+        sub={
+          gettext(
+            "A run keeps what it read, so a past run can still show it. \"Not allowed\" means the search never returned it to that caller."
+          )
+        }
+      />
+      <div class={[th(), "grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_130px_130px]"]}>
+        <span>{gettext("Run or bot")}</span>
+        <span>{gettext("Step")}</span>
+        <span>{gettext("When")}</span>
+        <span>{gettext("It was")}</span>
+      </div>
+      <.skeleton :if={loading?(@block)} />
+      <.link
+        :for={read <- @reads}
+        navigate={Routes.run_path(read.run_id, step: read.step_id)}
+        class={[
+          tr(),
+          "grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_130px_130px] text-inherit no-underline"
+        ]}
+        data-testid="knowledge-note-read"
+        data-outcome={read.outcome}
+      >
+        <span class="min-w-0">
+          <span class="block truncate font-bold text-[#17161a]">{workflow_name(read)}</span>
+          <span class={["block truncate text-[11.5px]", sub()]}>
+            {gettext("run {$id}", id: String.slice(read.run_id, 0, 8))}
+          </span>
+        </span>
+        <span class="truncate text-[#3a382f]">{read.step_id || "–"}</span>
+        <span class="text-[#5c5a54]">{day(read.inserted_at)}</span>
+        <span>
+          <span class={pill((read.outcome == :read && :ok) || :no)}>
+            {(read.outcome == :read && gettext("Read")) || gettext("Not allowed")}
+          </span>
+        </span>
+      </.link>
+      <.empty
+        :if={ok(@block) && @reads == []}
+        title={runs_empty_title(@note)}
+        text={runs_empty_text(@note)}
+        testid="knowledge-note-reads-empty"
+      />
+      <div
+        :if={@reads != []}
+        class={["border-t border-[#f0efea] px-5 py-[11px] text-[11.5px]", sub()]}
+      >
+        {gettext("Showing the latest {$shown} of {$total} this month.",
+          shown: length(@reads),
+          total: @month
+        )}
+      </div>
+    </section>
+    """
+  end
+
+  defp workflow_name(%{run: %{workflow: %{name: name}}}) when is_binary(name), do: name
+  defp workflow_name(_read), do: gettext("A run")
+
+  defp runs_empty_title(%{state: :archived}), do: gettext("Archived")
+  defp runs_empty_title(_note), do: gettext("No run read it yet")
+
+  defp runs_empty_text(%{state: :archived}), do: gettext("An archived note is read by nothing.")
+
+  defp runs_empty_text(%{state: :needs_approval} = note),
+    do:
+      gettext("It waits for a person. Until then only its own {$scope} can find it.",
+        scope: note.scope |> Words.scope_name() |> String.downcase()
+      )
+
+  defp runs_empty_text(_note), do: gettext("It shows here the first time a step finds it.")
+
+  ## Sharing
+
+  @doc "The Sharing tab: who can find the note, and every change of who can read it."
+  def sharing(assigns) do
+    block = assigns.context.blocks[:who]
+    note = assigns.record
+
+    assigns =
+      assign(assigns,
+        note: note,
+        block: block,
+        rows: who_rows(note, ok(block) || []),
+        history: history(note)
+      )
+
+    ~H"""
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="knowledge-note-sharing">
+      <section class={[Sections.card_class(), "col-span-7 overflow-hidden max-[900px]:col-span-12"]}>
+        <.card_head
+          title={gettext("Who can find it")}
+          sub={
+            gettext(
+              "A note is never found outside its memory and its site. Search is filtered before it ranks anything."
+            )
+          }
+        />
+        <div class={[th(), "grid-cols-[minmax(0,1fr)_120px]"]}>
+          <span>{gettext("Who")}</span>
+          <span>{gettext("Finds it")}</span>
+        </div>
+        <.skeleton :if={loading?(@block)} />
+        <div
+          :for={row <- @rows}
+          class={[tr(), "grid-cols-[minmax(0,1fr)_120px]"]}
+          data-testid="knowledge-note-who"
+          data-key={row.key}
+          data-answer={row.answer}
+        >
+          <span class="font-bold text-[#17161a]">{row.who}</span>
+          <span><span class={pill(row.tone)}>{row.text}</span></span>
+        </div>
+      </section>
+      <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
+        <.card_head title={gettext("Its history")} sub={gettext("Every change of who can read it.")} />
+        <div class="flex flex-col gap-2 px-5 pb-4">
+          <div
+            :for={line <- @history}
+            class="flex flex-wrap items-start gap-2.5 rounded-xl bg-[#faf9f6] px-3 py-2.5"
+            data-testid="knowledge-note-history"
+          >
+            <span class={["mt-[5px] size-2 flex-none rounded-full", line.dot]}></span>
+            <span class="min-w-0 flex-[1_1_200px]">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">{line.title}</span>
+              <span :if={line.note} class={["block text-[11.5px]", sub()]}>{line.note}</span>
+            </span>
+            <span class={[
+              "mt-0.5 whitespace-nowrap text-[10.5px] text-[#6f6d68]",
+              Components.mono_font()
+            ]}>
+              {line.when}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  @doc """
+  The rows of "Who can find it" for `note` from `answers`
+  (`MishkaAutomation.Knowledge.NotePage.who/2`), in the board's words.
+  """
+  @spec who_rows(map(), keyword()) :: [map()]
+  def who_rows(note, answers) do
+    Enum.map(answers, fn {key, answer} ->
+      %{
+        key: key,
+        answer: answer,
+        who: who_text(key, note),
+        text: answer_text(answer),
+        tone: (answer == :yes && :ok) || :no
+      }
+    end)
+  end
+
+  defp who_text(:own, %{scope: :personal} = note),
+    do: gettext("Runs that {$person} starts", person: note.added_by_text || gettext("its owner"))
+
+  defp who_text(:own, note),
+    do: gettext("Its own {$scope}", scope: note.scope |> Words.scope_name() |> String.downcase())
+
+  defp who_text(:project, _note), do: gettext("Workflows of its project")
+  defp who_text(:other_project, _note), do: gettext("Bots of other projects")
+  defp who_text(:outsider, _note), do: gettext("A person without this project")
+  defp who_text(:other_site, _note), do: gettext("Another site")
+
+  defp answer_text(:yes), do: gettext("Yes")
+  defp answer_text(:no), do: gettext("No")
+  defp answer_text(:never), do: gettext("Never")
+
+  @doc """
+  The lines of "Its history": the note kept, then each step of its life (`history`), newest
+  last, in the board's words.
+  """
+  @spec history(map()) :: [map()]
+  def history(note) do
+    kept = %{
+      title: gettext("Kept: {$source}", source: note.source || gettext("added by hand")),
+      note: gettext("Saved by {$person}", person: note.added_by_text || gettext("a workflow")),
+      when: day(note.inserted_at),
+      dot: "bg-[#1f9d6b]"
+    }
+
+    [kept | Enum.map(note.history || [], &history_line/1)]
+  end
+
+  defp history_line(line) do
+    %{
+      title: history_title(line["what"]),
+      note: line["why"],
+      when: line["at"] |> at() |> day(),
+      dot: "bg-[#cfcdc6]"
+    }
+  end
+
+  defp history_title("old"), do: gettext("Marked old")
+  defp history_title("fresh"), do: gettext("Marked fresh again")
+  defp history_title("archived"), do: gettext("Archived")
+  defp history_title("back"), do: gettext("Brought back")
+  defp history_title("moved"), do: gettext("Moved to another memory")
+  defp history_title(_what), do: gettext("Changed")
+
+  defp at(text) when is_binary(text) do
+    case DateTime.from_iso8601(text) do
+      {:ok, at, _offset} -> at
+      _error -> nil
+    end
+  end
+
+  defp at(_text), do: nil
+
+  ## Parts
+
+  attr(:title, :string, required: true)
+  attr(:sub, :string, default: nil)
+  slot(:actions)
+
+  defp card_head(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+      <div class="min-w-0">
+        <h2 class={h2()}>{@title}</h2>
+        <div :if={@sub} class={["mt-[3px]", sub()]}>{@sub}</div>
+      </div>
+      <div :if={@actions != []} class="flex flex-wrap items-center gap-2">
+        {render_slot(@actions)}
+      </div>
+    </div>
+    """
+  end
+
+  attr(:label, :string, required: true)
+  attr(:value, :string, default: nil)
+  attr(:navigate, :string, default: nil)
+
+  defp fact(assigns) do
+    ~H"""
+    <div class="flex items-baseline justify-between gap-3.5 border-t border-[#f0efea] py-[9px]">
+      <span class={["flex-none", sub()]}>{@label}</span>
+      <.link
+        :if={@navigate}
+        navigate={@navigate}
+        class="min-w-0 text-right text-[12.5px] font-extrabold text-[#4f4bcc] no-underline [overflow-wrap:anywhere]"
+      >
+        {@value}
+      </.link>
+      <span
+        :if={!@navigate}
+        class="min-w-0 text-right text-[12.5px] font-bold text-[#17161a] [overflow-wrap:anywhere]"
+      >
+        {@value || "–"}
+      </span>
+    </div>
+    """
+  end
+
+  attr(:title, :string, required: true)
+  attr(:text, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  defp empty(assigns) do
+    ~H"""
+    <div class="flex flex-col items-center gap-2 px-5 py-[30px] text-center" data-testid={@testid}>
+      <span class="flex size-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
+        <Components.glyph name="inbox" size={18} />
+      </span>
+      <div class="text-sm font-bold text-[#17161a]">{@title}</div>
+      <div class={["max-w-[440px]", sub()]}>{@text}</div>
+    </div>
+    """
+  end
+
+  defp skeleton(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-[11px] px-5 py-4">
+      <span
+        :for={width <- ~w(w-3/4 w-2/3 w-4/5 w-1/2)}
+        class={["mk-skel mk-late block h-4 rounded", width]}
+      ></span>
+    </div>
+    """
+  end
+
+  defp memory_line(%{name: name, kind: kind}),
+    do: "#{name} (#{kind |> NoteForm.kind_text() |> String.downcase()})"
+
+  defp memory_line(_memory), do: nil
+
+  defp tags([]), do: nil
+  defp tags(tags) when is_list(tags), do: Enum.join(tags, ", ")
+  defp tags(_tags), do: nil
+
+  defp first_words(text) when is_binary(text), do: String.slice(text, 0, 140)
+  defp first_words(_text), do: ""
+
+  defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y")
+  defp day(_at), do: "–"
+
+  defp pill(tone),
+    do: ["rounded-full px-[9px] py-[3px] text-[11px] font-bold", Map.fetch!(@pills, tone)]
+
+  defp ok(%AsyncResult{ok?: true, result: result}), do: result
+  defp ok(_async), do: nil
+
+  defp loading?(%AsyncResult{loading: loading}), do: loading != nil
+  defp loading?(_block), do: true
+
+  defp th, do: @th
+  defp tr, do: @tr
+  defp h2, do: @h2
+  defp sub, do: @sub
+  defp b2, do: @b2
+end

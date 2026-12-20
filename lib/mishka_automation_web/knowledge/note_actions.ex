@@ -1,0 +1,172 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Knowledge.NoteActions do
+  @moduledoc """
+  What the head buttons of one note do (#234), each a `handle` of its part
+  (`MishkaAutomation.Hooks.KnowledgePage.note_actions/0`) on the socket of
+  `MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note`, and the life steps they run
+  (`life/3`), each as the person on the page so the note's policies decide:
+
+    * Edit and Move open their window (`MishkaAutomation.Knowledge.Page.NoteEditForm`,
+      `NoteMoveForm`);
+    * Mark it old asks first, a reason optional, and its message has Undo; Mark it fresh runs at
+      once;
+    * Archive asks first, a reason needed, and its message has Undo and Back to Knowledge; Bring
+      it back runs at once.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import Phoenix.Component, only: [assign: 3, update: 3]
+
+  require Logger
+
+  alias MishkaAutomation.KnowledgeNote
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
+  alias MishkaGervaz.Toast
+
+  @edit_window "knowledge-note-edit-window"
+  @move_window "knowledge-note-move-window"
+
+  @doc "The window of \"Edit the note\"."
+  @spec edit_window() :: String.t()
+  def edit_window, do: @edit_window
+
+  @doc "The window of \"Move the note to another memory\"."
+  @spec move_window() :: String.t()
+  def move_window, do: @move_window
+
+  @doc "Opens \"Edit the note\"."
+  @spec edit(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def edit(socket, _params), do: open(socket, :edit, @edit_window)
+
+  @doc "Opens \"Move the note to another memory\"."
+  @spec move(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def move(socket, _params), do: open(socket, :move, @move_window)
+
+  defp open(socket, window, id) do
+    socket
+    |> assign(:window, window)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(id)
+  end
+
+  @doc "Asks \"Mark this note old?\", a reason optional; yes sends `knowledge_do_old`."
+  @spec ask_old(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_old(%{assigns: %{note: note}} = socket, _params) do
+    confirm = [
+      title: gettext("Mark this note old?"),
+      body:
+        gettext(
+          "Search stops returning it, and steps no longer read it. Past runs still show what they read. You can mark it fresh again."
+        ),
+      confirm_label: gettext("Mark it old"),
+      reason: [label: gettext("Why"), placeholder: gettext("The prices changed")]
+    ]
+
+    Ask.ask(socket, confirm, note, "knowledge_do_old", %{"id" => note.id})
+  end
+
+  @doc "Asks \"Archive this note?\", a reason needed; yes sends `knowledge_do_archive`."
+  @spec ask_archive(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_archive(%{assigns: %{note: note}} = socket, _params) do
+    confirm = [
+      title: gettext("Archive this note?"),
+      body:
+        gettext(
+          "It leaves Knowledge and search. Run records that read it keep their copy. After 90 days it is deleted with its pieces."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Archive it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("It was saved by mistake"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, note, "knowledge_do_archive", %{"id" => note.id})
+  end
+
+  @doc "Marks the page's old note fresh again."
+  @spec fresh(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def fresh(socket, _params),
+    do:
+      done(
+        socket,
+        life(socket, :make_fresh, %{}),
+        gettext("It is fresh again. Search returns it.")
+      )
+
+  @doc "Brings the page's archived note back, in the state it had."
+  @spec bring_back(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def bring_back(socket, _params),
+    do: done(socket, life(socket, :bring_back, %{}), gettext("The note is back."))
+
+  @doc "Marks the page's note old with `why`; its message offers Undo."
+  @spec old(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
+  def old(socket, why),
+    do:
+      done(socket, life(socket, :make_old, %{why: why}), gettext("The note is marked old."),
+        undo: {:knowledge_note_undo, :make_fresh, socket.assigns.note.id}
+      )
+
+  @doc "Archives the page's note with `why`; its message offers Undo and Back to Knowledge."
+  @spec archive(Phoenix.LiveView.Socket.t(), String.t() | nil) :: Phoenix.LiveView.Socket.t()
+  def archive(socket, why),
+    do:
+      done(socket, life(socket, :archive, %{why: why}), gettext("The note was archived."),
+        tone: :warn,
+        undo: {:knowledge_note_undo, :bring_back, socket.assigns.note.id},
+        navigate: Routes.knowledge_path(),
+        link_label: gettext("Back to Knowledge")
+      )
+
+  @doc """
+  Runs the life step `action` (`:make_old`, `:make_fresh`, `:archive`, `:bring_back`) on the
+  page's note with `input`, as the person on the page in the note's site (a master on All sites
+  through the twin, with no tenant).
+  """
+  @spec life(Phoenix.LiveView.Socket.t(), atom(), map()) :: {:ok, term()} | {:error, term()}
+  def life(%{assigns: %{note: note, reader: user}}, action, input) do
+    {name, tenant} =
+      if is_nil(user.site_id),
+        do: {:"master_#{action}", nil},
+        else: {action, note.site_id}
+
+    note = Ash.Resource.put_metadata(note, :tenant, tenant)
+
+    case action do
+      :archive ->
+        note
+        |> Ash.Changeset.for_destroy(name, input, actor: user, tenant: tenant)
+        |> Ash.destroy(return_destroyed?: true)
+
+      _update ->
+        note
+        |> Ash.Changeset.for_update(name, input, actor: user, tenant: tenant)
+        |> Ash.update()
+    end
+  end
+
+  defp done(socket, result, text, opts \\ []) do
+    {tone, opts} = Keyword.pop(opts, :tone, :ok)
+
+    case result do
+      {:ok, %KnowledgeNote{}} ->
+        send(self(), :knowledge_note_changed)
+        Toast.push(socket, tone, text, opts)
+
+      {:error, error} ->
+        Logger.warning(
+          "[mishka_automation] a note's life step failed: " <>
+            Exception.message(Ash.Error.to_error_class(error))
+        )
+
+        Toast.push(socket, :error, gettext("It could not be done. Try again."))
+    end
+  end
+end

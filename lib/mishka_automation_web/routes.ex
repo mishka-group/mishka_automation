@@ -65,6 +65,8 @@ defmodule MishkaAutomationWeb.Routes do
        :index},
       {:live, "/automation/knowledge", MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index,
        :index},
+      {:live, "/automation/knowledge/notes/:id",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note, :show},
       {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
       {:live, "/automation/hub/clients", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients,
        :index},

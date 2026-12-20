@@ -402,6 +402,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubDoor
     resource MishkaAutomation.Hub.Page.ScopeForm
     resource MishkaAutomation.Hub.Page.ServerKeyForm
+    resource MishkaAutomation.Knowledge.Page.NoteEditForm
+    resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.HubOAuthCode
     resource MishkaAutomation.HubOAuthToken
     resource MishkaAutomation.HubOAuthConsent

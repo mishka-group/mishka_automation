@@ -1,0 +1,295 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
+  @moduledoc """
+  The page of one note (#234): its head by state, its tabs, Edit, Mark it old with Undo, Archive
+  and Bring it back, Move, who can find it, for a master and a site admin; another site's note
+  and a wrong id are "not here".
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Knowledge,
+    only: [index!: 1, search: 3, assert_found: 2, refute_found: 2]
+
+  alias MishkaAutomation.Knowledge.Reader
+  alias MishkaAutomationWeb.Knowledge.NoteTabs
+
+  @draft %{
+    "meta" => %{"name" => "Answers"},
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [%{"key" => "all", "name" => "All"}],
+    "steps" => [
+      %{
+        "id" => "one",
+        "group" => "all",
+        "type" => "condition",
+        "name" => "One",
+        "settings" => %{"rules" => [%{"path" => "trigger.type", "op" => "not_empty"}]}
+      }
+    ]
+  }
+
+  defp heads(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid^=knowledge-note-head-]")
+    |> Enum.map(
+      &(&1
+        |> LazyHTML.attribute("data-testid")
+        |> hd()
+        |> String.replace_prefix("knowledge-note-head-", ""))
+    )
+  end
+
+  defp texts(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
+  end
+
+  defp toast?(view, text),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> unmarked()
+      |> String.contains?(text)
+
+  defp reload(note) do
+    MishkaAutomation.KnowledgeNote
+    |> Ash.Query.for_read(:with_archived, %{id: note.id}, tenant: note.site_id, authorize?: false)
+    |> Ash.read_one!()
+  end
+
+  defp read_in_run(ctx, question) do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    opts = [actor: admin, tenant: ctx.site.id]
+    project = create_project!(%{name: "Content"}, opts)
+    workflow = published_workflow!(%{project_id: project.id, draft: @draft}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
+    {:ok, reader} = Reader.for_run(run, "one", admin)
+    {search(reader, question, []), run}
+  end
+
+  test "a master and a site admin open a note with its pill, chips, buttons, numbers and tabs",
+       ctx do
+    note =
+      note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.", tags: ["refunds"])
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn, :note, note)
+
+      assert texts(view, "[data-testid=knowledge-note-state]") == ["Fresh"]
+      assert heads(view) == ["edit", "old", "move", "archive"]
+      assert has_element?(view, "[data-testid=knowledge-note-number-read_in]", "0 runs")
+      assert has_element?(view, "[data-testid=record-tabs-versions-count]", "1")
+      assert has_element?(view, "[data-testid=knowledge-note-facts]", "refunds")
+      refute has_element?(view, "[data-testid=knowledge-note-banner]")
+    end
+  end
+
+  test "a note card on Knowledge opens the note's page by its id", ctx do
+    note = note!(ctx, title: "Refund policy")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+    {:ok, page, _html} =
+      view
+      |> element("a[data-testid=knowledge-note][href*='#{note.id}']")
+      |> render_click()
+      |> follow_redirect(ctx.site_admin_conn)
+
+    assert has_element?(page, "[data-testid=knowledge-note-state]")
+  end
+
+  test "a wrong id, a missing note and another site's note are not here", ctx do
+    other = create_site!()
+    :ok = MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+    {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(other.id)
+    {:ok, theirs} = MishkaAutomation.Knowledge.site_memory(other.id)
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+    elsewhere = note!(%{ctx | site: other, site_admin: admin}, title: "Theirs", memory: theirs)
+
+    for id <- ["not-an-id", Ecto.UUID.generate(), elsewhere.id] do
+      {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, id)
+      assert has_element?(view, "[data-testid=knowledge-note-not-here]")
+    end
+  end
+
+  test "a master on All sites is asked to pick the note's site", ctx do
+    note = note!(ctx, title: "Refund policy")
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, "all")
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
+    assert has_element?(view, "[data-testid=knowledge-note-pick-site]")
+  end
+
+  test "Edit validates its fields, keeps a new version and marks the old one old", ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "versions")
+
+    view |> element("[data-testid=knowledge-note-head-edit]") |> render_click()
+    form = "#knowledge-note-edit-window form"
+
+    view
+    |> form(form)
+    |> render_submit(%{"form" => %{"title" => "Refunds", "summary" => "", "what_changed" => ""}})
+
+    assert reload(note).version_number == 1
+
+    view
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{
+        "title" => "Refunds",
+        "summary" => "A refund takes ten days.",
+        "tag_line" => "a, b, c, d, e, f, g",
+        "what_changed" => "Shorter"
+      }
+    })
+
+    assert reload(note).version_number == 1
+    assert render(view) =~ "At most 6 tags."
+
+    view
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{
+        "title" => "Refunds",
+        "summary" => "A refund takes ten days.",
+        "tag_line" => "refunds",
+        "what_changed" => "Shorter"
+      }
+    })
+
+    assert toast?(view, "Saved as version 2.")
+    render_async(view)
+    assert texts(view, "[data-testid=knowledge-note-version]") |> length() == 2
+    assert [first | _rest] = texts(view, "[data-testid=knowledge-note-version]")
+    assert first =~ "v2" and first =~ "Shorter" and first =~ "The one search returns"
+    assert List.last(texts(view, "[data-testid=knowledge-note-version]")) =~ "Marked old"
+  end
+
+  test "Mark it old asks, takes the note out of search, and Undo brings it back", ctx do
+    note = note!(ctx, title: "Winter prices", text: "Ten off every plan in winter.")
+    index!(ctx.site)
+    {_result, _run} = read_in_run(ctx, "winter prices")
+
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note, tab: "runs")
+    render_async(view)
+    assert has_element?(view, "[data-testid=knowledge-note-read][data-outcome=read]")
+
+    view |> element("[data-testid=knowledge-note-head-old]") |> render_click()
+    assert render(view) =~ "Mark this note old?"
+    render_submit(view, "question_confirm", %{"reason" => ""})
+
+    assert reload(note).state == :old
+    assert toast?(view, "The note is marked old.")
+    assert texts(view, "[data-testid=knowledge-note-state]") == ["Marked old"]
+    assert has_element?(view, "[data-testid=knowledge-note-banner][data-state=old]")
+    assert has_element?(view, "[data-testid=knowledge-note-number-found]", "0 times")
+    ctx.site_admin |> search("winter prices", site_id: ctx.site.id) |> refute_found(note)
+    render_async(view)
+    assert has_element?(view, "[data-testid=knowledge-note-read]")
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    assert reload(note).state == :fresh
+    index!(ctx.site)
+    ctx.site_admin |> search("winter prices", site_id: ctx.site.id) |> assert_found(note)
+  end
+
+  test "Archive needs a reason, and Bring it back returns the note", ctx do
+    note = note!(ctx, title: "Old rule", text: "Comments wait a day.")
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
+
+    view |> element("[data-testid=knowledge-note-head-archive]") |> render_click()
+    assert render(view) =~ "Archive this note?"
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    refute reload(note).state == :archived
+
+    render_submit(view, "question_confirm", %{"reason" => "It was saved by mistake"})
+    assert reload(note).state == :archived
+    assert toast?(view, "The note was archived.")
+    assert heads(view) == ["back"]
+
+    view |> element("[data-testid=knowledge-note-head-back]") |> render_click()
+    assert reload(note).state == :fresh
+    assert toast?(view, "The note is back.")
+  end
+
+  test "Move keeps a note where it is, or moves it to a narrower memory", ctx do
+    note = note!(ctx, title: "Tone", text: "Short sentences.")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note)
+
+    view |> element("[data-testid=knowledge-note-head-move]") |> render_click()
+    form = "#knowledge-note-move-window form"
+
+    view
+    |> form(form)
+    |> render_submit(%{"form" => %{"memory_id" => ctx.memory.id, "why" => "Stay"}})
+
+    assert toast?(view, ~s(It stays in "#{ctx.memory.name}".))
+
+    {:ok, notebook} = MishkaAutomation.Knowledge.notebook(ctx.site_admin, ctx.site.id)
+    view |> element("[data-testid=knowledge-note-head-move]") |> render_click()
+
+    view
+    |> form(form)
+    |> render_submit(%{"form" => %{"memory_id" => notebook.id, "why" => "Only mine"}})
+
+    assert reload(note).memory_id == notebook.id
+    assert toast?(view, "Moved to")
+  end
+
+  test "Who can find it answers from the search's own filter for each scope", ctx do
+    note = note!(ctx, title: "Site rule", text: "Every page has a title.")
+    index!(ctx.site)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "sharing")
+    render_async(view)
+
+    answers =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=knowledge-note-who]")
+      |> Enum.map(
+        &{hd(LazyHTML.attribute(&1, "data-key")), hd(LazyHTML.attribute(&1, "data-answer"))}
+      )
+
+    assert answers == [
+             {"own", "yes"},
+             {"project", "yes"},
+             {"other_project", "yes"},
+             {"outsider", "yes"},
+             {"other_site", "never"}
+           ]
+
+    assert has_element?(view, "[data-testid=knowledge-note-history]", "Kept")
+  end
+
+  test "a personal note is found by its owner alone" do
+    rows =
+      NoteTabs.who_rows(%{scope: :personal, added_by_text: "ana@example.com"},
+        own: :yes,
+        project: :no
+      )
+
+    assert [%{who: who, tone: :ok}, %{tone: :no}] = rows
+    assert unmarked(who) == "Runs that ana@example.com starts"
+  end
+
+  test "the usual place reads as the board says" do
+    assert Enum.map([nil, 1, 2, 3, 7], &(&1 |> NoteTabs.place() |> unmarked())) == [
+             "n/a",
+             "1st",
+             "2nd",
+             "3rd",
+             "7th"
+           ]
+  end
+end

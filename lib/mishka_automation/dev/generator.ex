@@ -111,6 +111,7 @@ defmodule MishkaAutomation.Dev.Generator do
       options(opts,
         name: sequence(:automation_knowledge_memory_name, &"Memory #{&1}"),
         kind: :shared,
+        system: "built_in",
         project_id: nil,
         holds: nil,
         writer_roles: [:editor, :publisher],

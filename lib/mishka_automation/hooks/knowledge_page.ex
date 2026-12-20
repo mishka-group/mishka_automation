@@ -20,6 +20,15 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
       `automation.knowledge.reads` (70, foot). A part with no area goes under them all.
     * `:header_action`: `automation.knowledge.add_note` (10, for a writer of Knowledge).
 
+  One note (`automation.knowledge.note`, `MishkaAutomation.Events.knowledge_note_page/0`), each
+  part given the note as `record` and `%{actor:, site_id:, record:, numbers:, blocks:}`:
+
+    * `:tab`: `text` (10), `versions` (20, counted), `runs` (30, counted), `sharing` (40), drawn by
+      `MishkaAutomationWeb.Knowledge.NoteTabs`;
+    * `:header_action`, for a writer of Knowledge, by the note's state: `edit` (10), `old` or
+      `fresh` (30), `move` (40), `archive` (50); an archived note shows `back` (10) alone
+      (`MishkaAutomationWeb.Knowledge.NoteActions`).
+
   An extension's own section:
 
       defmodule MyExtension.KnowledgeTile do
@@ -38,9 +47,10 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Knowledge.Sections
+  alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, Sections}
 
   @knowledge MishkaAutomation.Events.knowledge_page()
+  @note MishkaAutomation.Events.knowledge_note_page()
   @write ["admin:dashboard:automation:knowledge:write", "admin:api:automation:knowledge:write"]
 
   @impl true
@@ -49,6 +59,12 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
 
   def call(%{page: @knowledge, kind: :header_action, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ knowledge_actions()}}
+
+  def call(%{page: @note, kind: :tab, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ note_tabs()}}
+
+  def call(%{page: @note, kind: :header_action, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ note_actions()}}
 
   def call(data), do: {:reply, data}
 
@@ -87,4 +103,84 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
         permissions: @write
       }
     ]
+
+  @doc "One note's tabs: Text, Versions (its versions), Used by runs (its runs) and Sharing."
+  @spec note_tabs() :: [map()]
+  def note_tabs,
+    do: [
+      %{key: "text", label: gettext_noop("Text"), order: 10, render: {NoteTabs, :text}},
+      %{
+        key: "versions",
+        label: gettext_noop("Versions"),
+        order: 20,
+        count: {__MODULE__, :versions},
+        render: {NoteTabs, :versions}
+      },
+      %{
+        key: "runs",
+        label: gettext_noop("Used by runs"),
+        order: 30,
+        count: {__MODULE__, :runs},
+        render: {NoteTabs, :runs}
+      },
+      %{key: "sharing", label: gettext_noop("Sharing"), order: 40, render: {NoteTabs, :sharing}}
+    ]
+
+  @doc "The tab count of Versions: a note's versions are numbered from 1 and none is deleted."
+  @spec versions(map()) :: non_neg_integer()
+  def versions(%{version_number: number}) when is_integer(number), do: number
+  def versions(_note), do: 0
+
+  @doc "The tab count of Used by runs: the runs that read the note."
+  @spec runs(map()) :: non_neg_integer()
+  def runs(%{runs_read: count}) when is_integer(count), do: count
+  def runs(_note), do: 0
+
+  @doc """
+  One note's head buttons, each for a writer of Knowledge and shown by the note's state: Edit,
+  Mark it old or Mark it fresh, Move and Archive; an archived note shows Bring it back alone.
+  "Ask to share it wider" comes with the share requests (stage 6, #235).
+  """
+  @spec note_actions() :: [map()]
+  def note_actions,
+    do: [
+      note_action("edit", gettext_noop("Edit"), 10, "edit", :live?, :edit),
+      note_action("old", gettext_noop("Mark it old"), 30, "history", :not_old?, :ask_old),
+      note_action("fresh", gettext_noop("Mark it fresh"), 30, "history", :old?, :fresh),
+      note_action("move", gettext_noop("Move"), 40, "folder", :live?, :move),
+      note_action("archive", gettext_noop("Archive"), 50, "trash", :live?, :ask_archive)
+      |> Map.put(:tone, :danger),
+      note_action("back", gettext_noop("Bring it back"), 10, "undo", :archived?, :bring_back)
+    ]
+
+  defp note_action(key, label, order, icon, shown, handle),
+    do: %{
+      key: key,
+      label: label,
+      order: order,
+      icon: icon,
+      permissions: @write,
+      shown?: {__MODULE__, shown},
+      handle: {NoteActions, handle}
+    }
+
+  @doc "Whether the page's note is not archived."
+  @spec live?(map()) :: boolean()
+  def live?(%{record: %{state: state}}), do: state != :archived
+  def live?(_context), do: false
+
+  @doc "Whether the page's note is marked old."
+  @spec old?(map()) :: boolean()
+  def old?(%{record: %{state: :old}}), do: true
+  def old?(_context), do: false
+
+  @doc "Whether the page's note is fresh or waits for a person: it can be marked old."
+  @spec not_old?(map()) :: boolean()
+  def not_old?(%{record: %{state: state}}), do: state in [:fresh, :needs_approval]
+  def not_old?(_context), do: false
+
+  @doc "Whether the page's note is archived: it can be brought back."
+  @spec archived?(map()) :: boolean()
+  def archived?(%{record: %{state: :archived}}), do: true
+  def archived?(_context), do: false
 end

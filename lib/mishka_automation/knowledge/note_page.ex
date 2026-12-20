@@ -1,0 +1,228 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.NotePage do
+  @moduledoc """
+  What the page of one note reads (#234), each block in one read as the person on the page, so
+  it shows only what the notes' own policies let them see:
+
+    * `note/2`: the note, an archived one too, with its memory, project, workflow, the note it
+      replaced, who added it, its runs this month and its finds of the last 14 days;
+    * `numbers/2`: its item's pieces and its usual place in the results (one aggregate of the
+      reads), for the four numbers over the tabs;
+    * `pieces/2`: its pieces, in their order (the Text tab);
+    * `versions/2`: its versions, newest first, and the notes that replaced it (the Versions tab);
+    * `reads/2`: the latest reads of it, with the runs and their workflows (Used by runs);
+    * `who/2`: "Who can find it" (Sharing), each row answered by the filter search itself uses
+      (`MishkaAutomation.Knowledge.Search.base/2`) and the note's own read rule
+      (`MishkaAutomation.Resources.Checks.KnowledgeReach`) over the note's pieces, never a second
+      copy of either.
+
+  A master reads the site picked in the head; with All sites picked there is no note to read.
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.{Reader, Search}
+  alias MishkaAutomation.{KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion, KnowledgePiece}
+  alias MishkaAutomation.KnowledgeRead
+  alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
+
+  @reads_shown 20
+
+  @doc """
+  The note `id` as `actor` reads it on their site: `{:ok, note}`, `{:error, :pick_site}` for a
+  master on All sites, or `{:error, :not_here}` for a wrong id or one of another site.
+  """
+  @spec note(map(), String.t()) :: {:ok, KnowledgeNote.t()} | {:error, :pick_site | :not_here}
+  def note(%{site_id: nil}, _id), do: {:error, :pick_site}
+
+  def note(actor, id) do
+    with {:ok, _uuid} <- Ecto.UUID.cast(id),
+         {:ok, %KnowledgeNote{} = note} <-
+           KnowledgeNote
+           |> Ash.Query.for_read(:with_archived, %{id: id}, actor: actor, tenant: actor.site_id)
+           |> Ash.Query.load([
+             :added_by_text,
+             :runs_read,
+             :runs_read_month,
+             :finds,
+             memory: [:name, :kind],
+             project: [:name],
+             workflow: [:name],
+             replaces: [:title, :state]
+           ])
+           |> Ash.read_one() do
+      {:ok, note}
+    else
+      _none -> {:error, :not_here}
+    end
+  end
+
+  @doc """
+  The note's pieces and its usual place among a search's hits (the average of the places its
+  reads had, `nil` before a run read it): one read of its item, one aggregate of its reads.
+  """
+  @spec numbers(KnowledgeNote.t(), map()) ::
+          {:ok, %{pieces: non_neg_integer(), place: pos_integer() | nil, item: atom() | nil}}
+  def numbers(note, actor) do
+    item =
+      KnowledgeItem
+      |> Ash.Query.filter(note_id == ^note.id)
+      |> Ash.Query.select([:id, :state, :pieces_count])
+      |> Ash.read_one!(actor: actor, tenant: note.site_id)
+
+    place =
+      KnowledgeRead
+      |> Ash.Query.filter(note_id == ^note.id and outcome == :read and not is_nil(rank))
+      |> Ash.avg!(:rank, actor: actor, tenant: note.site_id)
+
+    {:ok,
+     %{
+       pieces: (item && item.pieces_count) || 0,
+       item: item && item.state,
+       place: whole(place)
+     }}
+  end
+
+  defp whole(nil), do: nil
+  defp whole(%Decimal{} = place), do: place |> Decimal.round() |> Decimal.to_integer()
+  defp whole(place) when is_number(place), do: round(place)
+
+  @doc "The note's pieces, in their order: their place, first words and size."
+  @spec pieces(KnowledgeNote.t(), map()) :: {:ok, [KnowledgePiece.t()]}
+  def pieces(note, actor) do
+    KnowledgePiece
+    |> Ash.Query.filter(item.note_id == ^note.id)
+    |> Ash.Query.sort(place: :asc)
+    |> Ash.Query.select([:id, :place, :text, :tokens])
+    |> Ash.Query.limit(50)
+    |> Ash.read(actor: actor, tenant: note.site_id)
+  end
+
+  @doc """
+  The note's versions, newest first, each with who wrote it, and the notes that replaced it
+  (a newer pricing table), each a link on the Versions tab.
+  """
+  @spec versions(KnowledgeNote.t(), map()) ::
+          {:ok, %{versions: [KnowledgeNoteVersion.t()], replaced_by: [KnowledgeNote.t()]}}
+  def versions(note, actor) do
+    versions =
+      KnowledgeNoteVersion
+      |> Ash.Query.for_read(:of_note, %{note_id: note.id}, actor: actor, tenant: note.site_id)
+      |> Ash.Query.calculate(:by_text, :string, {PersonText, relationship: :by})
+      |> Ash.Query.load(:old)
+      |> Ash.read!()
+
+    replaced_by =
+      KnowledgeNote
+      |> Ash.Query.filter(replaces_id == ^note.id)
+      |> Ash.Query.select([:id, :title, :state, :inserted_at])
+      |> Ash.read!(actor: actor, tenant: note.site_id)
+
+    {:ok, %{versions: versions, replaced_by: replaced_by}}
+  end
+
+  @doc """
+  The latest reads of the note, newest first, with each run's workflow, and how many it had in
+  the last 30 days: one read with its count.
+  """
+  @spec reads(KnowledgeNote.t(), map()) ::
+          {:ok, %{reads: [KnowledgeRead.t()], month: non_neg_integer()}}
+  def reads(note, actor) do
+    month = DateTime.add(DateTime.utc_now(), -30, :day)
+
+    page =
+      KnowledgeRead
+      |> Ash.Query.filter(note_id == ^note.id and inserted_at >= ^month)
+      |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+      |> Ash.Query.load(run: [workflow: [:name]])
+      |> Ash.read!(
+        actor: actor,
+        tenant: note.site_id,
+        page: [limit: @reads_shown, count: true]
+      )
+
+    {:ok, %{reads: page.results, month: page.count || length(page.results)}}
+  end
+
+  @doc """
+  "Who can find it": for each kind of reader, whether a search of theirs can return the note,
+  as `[{key, :yes | :no | :never}]`. Each row asks the database whether one of the note's pieces
+  passes that reader's filter, so a note with no pieces (old, archived, or not cut yet) is found
+  by nobody:
+
+    * `:own`, a run of the note's own step, run, workflow or project (or the person themselves,
+      for their own note);
+    * `:project`, another workflow of its project;
+    * `:other_project`, a run of another project;
+    * `:outsider`, a person of the site who is in none of its projects;
+    * `:other_site`, never: a search reads only its own site.
+  """
+  @spec who(KnowledgeNote.t(), map()) :: {:ok, [{atom(), :yes | :no | :never}]}
+  def who(%KnowledgeNote{scope: :personal} = note, actor) do
+    {:ok,
+     [
+       own: found?(note, page_reader(note, actor)),
+       project: :no,
+       other_project: :no,
+       outsider: :no,
+       other_site: :never
+     ]}
+  end
+
+  def who(note, actor) do
+    {:ok,
+     [
+       own: found?(note, run_reader(note, actor, own_ids(note))),
+       project:
+         found?(note, run_reader(note, actor, %{project_id: note.project_id || stranger()})),
+       other_project: found?(note, run_reader(note, actor, %{project_id: stranger()})),
+       outsider: outsider(note),
+       other_site: :never
+     ]}
+  end
+
+  defp own_ids(note),
+    do: %{
+      project_id: note.project_id || stranger(),
+      workflow_id: note.workflow_id,
+      run_id: note.run_id,
+      step_id: note.step_id
+    }
+
+  defp page_reader(note, actor),
+    do: %Reader{actor: actor, site_id: note.site_id, memory_ids: [note.memory_id], caller: :page}
+
+  defp run_reader(note, actor, ids),
+    do: struct(page_reader(note, actor), Map.put(ids, :caller, :step))
+
+  defp found?(note, reader) do
+    reader
+    |> Search.base(%{memory_ids: reader.memory_ids, widest: :site})
+    |> Ash.Query.filter(item.note_id == ^note.id)
+    |> Ash.exists?()
+    |> then(&if(&1, do: :yes, else: :no))
+  end
+
+  # A person of the site with no project and no notebook: the note's own read rule, filled for
+  # an account that holds nothing, over its pieces.
+  defp outsider(note) do
+    nobody = %{id: stranger(), site_id: note.site_id, permissions: []}
+
+    rule =
+      nobody
+      |> KnowledgeReach.filter(nil, of: :piece)
+      |> Ash.Expr.fill_template(actor: nobody)
+
+    KnowledgePiece
+    |> Ash.Query.filter(item.note_id == ^note.id)
+    |> Ash.Query.filter(^rule)
+    |> Ash.exists?(tenant: note.site_id, authorize?: false)
+    |> then(&if(&1, do: :yes, else: :no))
+  end
+
+  defp stranger, do: Ash.UUID.generate()
+end

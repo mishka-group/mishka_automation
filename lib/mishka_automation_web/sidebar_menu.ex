@@ -190,6 +190,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.knowledge.note",
+             label: gettext_noop("Note"),
+             icon: "hero-document-text",
+             path: "/admin/dashboard/automation/knowledge",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note,
+             nav: false,
+             mark: "automation.knowledge",
+             permissions: @knowledge_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.hub.clients",
              label: gettext_noop("Hub clients"),
              icon: "hero-key",
