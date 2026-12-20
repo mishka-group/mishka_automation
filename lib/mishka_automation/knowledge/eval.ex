@@ -700,11 +700,16 @@ defmodule MishkaAutomation.Knowledge.Eval do
       ranks: ranks,
       passed: passed,
       worse: not passed and MapSet.member?(before, kase.id),
-      top: hybrid |> Enum.take(3) |> Enum.map(&(&1.title || "")),
+      top: hybrid |> Enum.take(3) |> Enum.map(&top/1),
       words: words && graded_of(words, kase),
       unranked: unranked && graded_of(unranked, kase)
     }
   end
+
+  # Every reader of the suite reads a result's first titles, so a hit of its reader's own
+  # personal notes is named by what it is, never by its title.
+  defp top(%{scope: :personal}), do: gettext("A personal note")
+  defp top(hit), do: hit.title || ""
 
   defp unranked(question, reader, memories, nil),
     do: searched(question, reader, memories, rerank: false)
