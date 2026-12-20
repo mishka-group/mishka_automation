@@ -349,6 +349,32 @@ defmodule MishkaAutomation.Knowledge.NotesTest do
       assert [] = Ash.read!(KnowledgeNoteVersion, tenant: ctx.site.id, authorize?: false)
     end
 
+    test "an archived note's versions stay readable by its readers alone, each marked old or not",
+         ctx do
+      memory = project_memory(ctx.project)
+
+      note =
+        note!(memory, title: "Ops runbook", scope: :project, text: "Restart.", actor: ctx.admin)
+
+      :ok = MishkaAutomation.archive_note!(note, actor: ctx.admin)
+      member = reader(ctx.site, project: ctx.project, role: :viewer)
+
+      for person <- [ctx.admin, member] do
+        assert [%{number: 1, old: false}] =
+                 MishkaAutomation.note_versions!(note.id,
+                   actor: person,
+                   tenant: ctx.site.id,
+                   load: [:old]
+                 )
+      end
+
+      assert [] =
+               MishkaAutomation.note_versions!(note.id,
+                 actor: reader(ctx.site),
+                 tenant: ctx.site.id
+               )
+    end
+
     test "a note goes old at its end date, and an edit makes it fresh again", ctx do
       note =
         note!(ctx.site_memory,

@@ -518,6 +518,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeCapture, [:engine_read, :run, :advance, :placed, :fail], @engine},
           {KnowledgeCapture, [:start, :master_start, :today],
            "a person's own capture on the Knowledge page; an agent keeps a note with knowledge.save, and a bot captures through Knowledge.Capture.start/4"},
+          {KnowledgeNote, [:of_version],
+           "the read a version reaches its note through, archived ones too; an agent reads the note itself"},
           {KnowledgeNoteVersion, [:read], @primary},
           {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"},
           {KnowledgeItem, [:read], @primary},

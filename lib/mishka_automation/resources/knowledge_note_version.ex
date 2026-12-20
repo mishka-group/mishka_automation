@@ -11,8 +11,9 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
 
   A version is `old` once a newer one is kept (its number is below the note's
   `version_number`), and stays readable: a run that read it shows what it read. It is read by
-  whoever reads its note (`MishkaAutomation.Resources.Checks.KnowledgeReach`), and goes when the
-  note is deleted.
+  whoever reads its note (`MishkaAutomation.Resources.Checks.KnowledgeReach`), an archived note
+  too (its `note` reads through the note's `:of_version`, which keeps archived ones), and goes
+  when the note is deleted.
   """
 
   use Ash.Resource,
@@ -135,7 +136,11 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
       public? true
     end
 
-    belongs_to :note, MishkaAutomation.KnowledgeNote, allow_nil?: false, public?: true
+    belongs_to :note, MishkaAutomation.KnowledgeNote do
+      allow_nil? false
+      public? true
+      read_action :of_version
+    end
 
     belongs_to :by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts

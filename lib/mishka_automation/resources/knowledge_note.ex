@@ -142,7 +142,7 @@ defmodule MishkaAutomation.KnowledgeNote do
   end
 
   archive do
-    exclude_read_actions([:engine_read, :with_archived])
+    exclude_read_actions([:engine_read, :with_archived, :of_version])
     exclude_destroy_actions([:purge])
   end
 
@@ -304,24 +304,26 @@ defmodule MishkaAutomation.KnowledgeNote do
     end
 
     update :edit do
-      description "Keeps a new version of a note of the person's own site; the older ones stay readable, each one old. With no text it keeps the current text."
+      description "Keeps a new version of a note of the person's own site; the older ones stay readable, each one old. With no text it keeps the current text; with `opened_version` it refuses when the note moved on since then."
       primary? true
       require_atomic? false
       accept @editable
       argument :text, :string, constraints: [max_length: 200_000]
       argument :what_changed, :string, constraints: [max_length: 300]
+      argument :opened_version, :integer, constraints: [min: 0]
       validate {TenantContext, require_master: false}
       change KnowledgeNoteSave
       change KnowledgeNoteItem
     end
 
     update :master_edit do
-      description "Keeps a new version of a note of any site: a master. With no text it keeps the current text."
+      description "Keeps a new version of a note of any site: a master. With no text it keeps the current text; with `opened_version` it refuses when the note moved on since then."
       require_atomic? false
       multitenancy :bypass
       accept @editable
       argument :text, :string, constraints: [max_length: 200_000]
       argument :what_changed, :string, constraints: [max_length: 300]
+      argument :opened_version, :integer, constraints: [min: 0]
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change KnowledgeNoteSave
@@ -384,6 +386,10 @@ defmodule MishkaAutomation.KnowledgeNote do
     read :with_archived do
       description "One note of the person's own site, an archived one too: the Note page, so an archived note shows Bring it back."
       get_by [:id]
+    end
+
+    read :of_version do
+      description "The notes of the person's own site, archived ones too: the read a version reaches its note through, so an archived note's versions stay readable by its readers."
     end
 
     update :make_old do
