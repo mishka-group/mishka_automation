@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Events do
   | Function | Event | Fired by |
   |---|---|---|
   | `knowledge_note_before_save/0` | `"knowledge:note:before_save"` | `MishkaAutomation.Knowledge.BeforeSave`: hold a note for a person or refuse it |
+  | `knowledge_sources/0` | `"knowledge:sources"` | `MishkaAutomation.Plugins`: the `:knowledge_sources` kind; a package that must not depend on Automation adds plain maps (`MishkaAutomation.Knowledge.Source`) |
   | `knowledge_parsers/0` | `"knowledge:parsers"` | `MishkaAutomation.Plugins`: the `:knowledge_parsers` kind |
   | `knowledge_chunkers/0` | `"knowledge:chunkers"` | `MishkaAutomation.Plugins`: the `:knowledge_chunkers` kind |
   | `knowledge_enrichers/0` | `"knowledge:enrichers"` | `MishkaAutomation.Plugins`: the `:knowledge_enrichers` kind |
@@ -386,6 +387,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a plugin hears once an item's pieces are kept: `"knowledge:item:indexed"`.)
   @spec knowledge_item_indexed() :: String.t()
   def knowledge_item_indexed, do: "knowledge:item:indexed"
+
+  @doc ~s(The event of the `:knowledge_sources` kind: `"knowledge:sources"`.)
+  @spec knowledge_sources() :: String.t()
+  def knowledge_sources, do: "knowledge:sources"
 
   @doc ~s(The event of the `:knowledge_retrievers` kind: `"knowledge:retrievers"`.)
   @spec knowledge_retrievers() :: String.t()

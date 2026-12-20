@@ -60,6 +60,13 @@ defmodule MishkaAutomation.Triggers.Taps do
   under one `Task.Supervisor` with at most `:tasks` children (500); over that the event is dropped
   with a warning.
 
+  ## Linked memories
+
+  A site's set also holds `"knowledge:<source key>"` for each linked system its memories use
+  (`MishkaAutomation.Knowledge.Follow`), which covers the source resource's `after_save` and
+  destroy events. A tap hands those keys to `MishkaAutomation.Knowledge.Follow.heard/3` in a task
+  of its own, whatever the site's switch and a run's depth: it starts no run.
+
   ## Loops
 
   An event a workflow run caused carries the run's origin in its `meta`
@@ -83,7 +90,8 @@ defmodule MishkaAutomation.Triggers.Taps do
 
     * `[:mishka_cms, :automation_tap, :heard]` once for each event a tap heard, with the
       measurement `:queued` (the `:hear` jobs queued) and the metadata `:event`, `:site_id` and
-      `:outcome`: `:no_site`, `:not_listening`, `:off` (the site's Automation is off), `:too_deep`
+      `:outcome`: `:no_site`, `:not_listening`, `:followed` (only a linked memory listens,
+      `MishkaAutomation.Knowledge.Follow`), `:off` (the site's Automation is off), `:too_deep`
       (a run's change that would start a run past the site's chain depth), `:queued`
       (from the task, once it ended) or `:dropped` (the tasks were full).
     * `[:mishka_cms, :automation_tap, :synced]` after this node took a site's set, with the
@@ -98,6 +106,7 @@ defmodule MishkaAutomation.Triggers.Taps do
   require Logger
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Knowledge.Follow
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.Events
@@ -167,11 +176,14 @@ defmodule MishkaAutomation.Triggers.Taps do
   @doc "Whether `event` has a tap registered with the installer. `false` for an unknown event."
   @spec tapped?(String.t()) :: boolean()
   def tapped?(event),
-    do: Events.known?(event) and not is_nil(Event.get(:name, tap_module(event)))
+    do:
+      (Events.known?(event) or Follow.event?(event)) and
+        not is_nil(Event.get(:name, tap_module(event)))
 
   @doc """
   The events `site_id` listens on: its event triggers that are on, not removed, of a live
-  workflow. One query.
+  workflow, and the linked sources of its memories (`MishkaAutomation.Knowledge.Follow`). Two
+  queries.
   """
   @spec listened(String.t()) :: events()
   def listened(site_id) do
@@ -179,6 +191,7 @@ defmodule MishkaAutomation.Triggers.Taps do
     |> Ash.Query.for_read(:listened)
     |> Ash.read!(tenant: site_id, context: @engine)
     |> Map.new(&{&1.settings["event"], :background})
+    |> Map.merge(Follow.listened(site_id))
   end
 
   @doc """
@@ -196,7 +209,7 @@ defmodule MishkaAutomation.Triggers.Taps do
   def put(site_id, events),
     do: Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_taps, :site, site_id, events})
 
-  @doc "Reads every site's set in one query and hands them to every node, as when a node starts."
+  @doc "Reads every site's set in two queries and hands them to every node, as when a node starts."
   @spec sync_all() :: :ok
   def sync_all do
     by_site =
@@ -206,6 +219,9 @@ defmodule MishkaAutomation.Triggers.Taps do
       |> Enum.group_by(& &1.site_id)
       |> Map.new(fn {site_id, rows} ->
         {site_id, Map.new(rows, &{&1.settings["event"], :background})}
+      end)
+      |> Map.merge(Follow.listened_all(), fn _site_id, triggers, linked ->
+        Map.merge(triggers, linked)
       end)
 
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_taps, :all, by_site})
@@ -225,11 +241,35 @@ defmodule MishkaAutomation.Triggers.Taps do
   defp hear(event, nil, _data, _origin), do: told(event, nil, :no_site, 0)
 
   defp hear(event, site_id, data, origin) do
-    case reaches(event, site_id) do
-      [] -> told(event, site_id, :not_listening, 0)
-      keys -> switched_on(keys, event, site_id, data, origin)
+    case event |> reaches(site_id) |> Enum.split_with(&Follow.key?/1) do
+      {[], []} ->
+        told(event, site_id, :not_listening, 0)
+
+      {linked, keys} ->
+        followed(linked, event, site_id, data)
+        switched_on(keys, event, site_id, data, origin)
     end
   end
+
+  # A linked memory follows its records whatever the site's Automation switch and a run's chain
+  # depth say: it starts no run, it only marks an index stale.
+  defp followed([], _event, _site_id, _data), do: :ok
+
+  defp followed(keys, event, site_id, data) do
+    case Task.Supervisor.start_child(@tasks, fn -> Follow.heard(keys, data, site_id) end) do
+      {:ok, _pid} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning(
+          "automation: #{event} on site #{site_id} was not followed: #{inspect(reason)}"
+        )
+
+        :ok
+    end
+  end
+
+  defp switched_on([], event, site_id, _data, _origin), do: told(event, site_id, :followed, 0)
 
   defp switched_on(keys, event, site_id, data, origin) do
     case Switch.on?(site_id) do
@@ -427,9 +467,16 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   defp cover(events) do
     for key <- events |> Map.keys() |> Enum.sort(),
-        event <- Events.covers(key),
+        event <- covers(key),
         reduce: %{} do
       covered -> Map.update(covered, event, [key], &(&1 ++ [key]))
+    end
+  end
+
+  defp covers(key) do
+    case Follow.key?(key) do
+      true -> Follow.covers(key)
+      false -> Events.covers(key)
     end
   end
 
@@ -452,7 +499,7 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   defp tap(event) do
     outcome =
-      case Events.known?(event) do
+      case Events.known?(event) or Follow.event?(event) do
         true -> register(tap_module(event), event)
         false -> :unknown
       end

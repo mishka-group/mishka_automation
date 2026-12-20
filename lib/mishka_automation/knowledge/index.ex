@@ -78,8 +78,9 @@ defmodule MishkaAutomation.Knowledge.Index do
   require Ash.Query
 
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Knowledge.{Chunker, Enricher, Language, Parser}
+  alias MishkaAutomation.Knowledge.{Chunker, Enricher, Language, Parser, Source}
   alias MishkaAutomation.{KnowledgeNoteVersion, KnowledgePiece}
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
   alias MishkaInstaller.Event.Hook
 
   @span [:mishka_cms, :automation_knowledge, :index]
@@ -143,12 +144,13 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   # What the item becomes and what was written; every piece write happens here.
   defp run(item) do
-    with {:ok, text} <- text(item),
+    with {:ok, text, item} <- read(item),
          {:ok, parsed} <- Parser.parse(Parser.for_media_type(item.media_type), text),
          {:ok, parsed} <- plugged(item, parsed) do
       kept(item, parsed, text)
     else
       {:gone, sentence} ->
+        left(item)
         ended(item, :gone, %{failure: sentence})
 
       {:skip, reason} ->
@@ -161,6 +163,47 @@ defmodule MishkaAutomation.Knowledge.Index do
         failed(item, :unreadable, sentence)
     end
   end
+
+  # A linked record is read by the system through its source's read action, so a record that
+  # read leaves out (a draft, an unpublished page) is gone; its title, address, reach tags and
+  # media type are the record's as it is now.
+  defp read(%{source: "note"} = item) do
+    case text(item) do
+      {:ok, text} -> {:ok, text, item}
+      gone -> gone
+    end
+  end
+
+  defp read(%{source: key, record_id: record_id} = item) when is_binary(record_id) do
+    with {:ok, source} <- Source.fetch(key),
+         {:ok, record} <- Source.record(source, item.site_id, record_id) do
+      %{title: title, text: text} = Source.text(source, record)
+
+      {:ok, text,
+       %{
+         item
+         | title: title,
+           address: Source.url(source, record, item.site_id),
+           reach: Source.reach(source, record),
+           media_type: Source.media_type(source.source)
+       }}
+    else
+      :error -> {:gone, gettext("No installed plugin links its records any more.")}
+      :gone -> {:gone, gettext("Its record is no longer published.")}
+    end
+  end
+
+  defp read(_item), do: {:gone, gettext("It has no text to read.")}
+
+  defp left(%{source: "note"}), do: :ok
+
+  defp left(item),
+    do:
+      :telemetry.execute(KnowledgeNoteItem.gone_event(), %{count: 1}, %{
+        site_id: item.site_id,
+        memory_id: item.memory_id,
+        source: item.source
+      })
 
   defp text(%{source: "note", note_id: note_id, version_number: number} = item)
        when is_binary(note_id) and is_integer(number) do
@@ -252,7 +295,7 @@ defmodule MishkaAutomation.Knowledge.Index do
         title: facts.title,
         language: facts.language,
         search_config: config,
-        hash: hash([facts.title, piece.heading_path, piece.text, facts.language])
+        hash: hash([facts.title, piece.heading_path, piece.text, facts.language | reach(item)])
       })
     end)
     |> Enum.uniq_by(& &1.hash)
@@ -273,6 +316,11 @@ defmodule MishkaAutomation.Knowledge.Index do
         :reach
       ])
       |> Map.put(:item_id, item.id)
+
+  # A linked record's reach tags are part of its pieces' hash, so a record whose lock changed
+  # gets pieces with its new tags; a note has none.
+  defp reach(%{reach: []}), do: []
+  defp reach(%{reach: reach}), do: [reach]
 
   defp hash(parts),
     do: :crypto.hash(:sha256, :erlang.term_to_binary(parts)) |> Base.encode16(case: :lower)
@@ -302,6 +350,8 @@ defmodule MishkaAutomation.Knowledge.Index do
       failure: nil,
       failed_at: nil
     }
+
+    changes = Map.merge(changes, Map.take(item, [:address, :reach, :media_type]))
 
     {changes,
      %{

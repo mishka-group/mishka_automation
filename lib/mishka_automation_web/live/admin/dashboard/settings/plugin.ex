@@ -1180,6 +1180,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:script_languages),
     do: gettext("adds languages a workflow's code is written in")
 
+  defp kind_text_of(:knowledge_sources),
+    do: gettext("links an extension's records, searched where they are")
+
   defp kind_text_of(:knowledge_parsers), do: gettext("adds kinds of files Knowledge reads")
   defp kind_text_of(:knowledge_chunkers), do: gettext("adds ways Knowledge cuts text into pieces")
   defp kind_text_of(:knowledge_enrichers), do: gettext("adds what Knowledge keeps beside a piece")

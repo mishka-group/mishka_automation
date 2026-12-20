@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Plugins do
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
+  | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | none: an extension links its records (a plain map in `maps` for a package that must not depend on Automation) |
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
@@ -82,7 +83,7 @@ defmodule MishkaAutomation.Plugins do
     Template
   }
 
-  alias MishkaAutomation.Knowledge.{Chunker, Embedder, Enricher, Parser, Retriever}
+  alias MishkaAutomation.Knowledge.{Chunker, Embedder, Enricher, Parser, Retriever, Source}
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
 
   @kinds %{
@@ -227,6 +228,11 @@ defmodule MishkaAutomation.Plugins do
       behaviour: ScriptLanguage,
       core: [ScriptLanguage.Lua]
     },
+    knowledge_sources: %{
+      event: Events.knowledge_sources(),
+      behaviour: Source,
+      core: []
+    },
     knowledge_parsers: %{
       event: Events.knowledge_parsers(),
       behaviour: Parser,
@@ -270,6 +276,7 @@ defmodule MishkaAutomation.Plugins do
           | :pipe_colours
           | :risk_classes
           | :script_languages
+          | :knowledge_sources
           | :knowledge_parsers
           | :knowledge_chunkers
           | :knowledge_enrichers

@@ -180,6 +180,9 @@ defmodule MishkaAutomation.PluginPointsTest do
     knowledge_item_indexed:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
        "plug_in(Index.indexed_event(), Heard)"},
+    knowledge_sources:
+      {"test/mishka_automation/knowledge/linked_test.exs",
+       "plug_in(Source.event(), KnowledgeShelf.Sources)"},
     knowledge_embedders:
       {"test/test_helper.exs", "MishkaAutomation.Test.KnowledgeStubEmbedder.Hook"},
     knowledge_space_before_swap:

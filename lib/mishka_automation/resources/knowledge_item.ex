@@ -5,7 +5,9 @@
 defmodule MishkaAutomation.KnowledgeItem do
   @moduledoc """
   One thing Knowledge indexes, whatever its source: a note (`source: "note"`, its note and the
-  number of its current version) or, from #239, a linked record (`record_id`). Its pieces
+  number of its current version) or a linked record (`source`: its linked source's key,
+  `record_id`, one item per memory of that system, `MishkaAutomation.Knowledge.Source`), whose
+  title, address and reach tags are the record's when it was last indexed. Its pieces
   (`MishkaAutomation.KnowledgePiece`) are what search finds; it keeps what they are cut from: the
   title, the address, the media type, a hash of the text last indexed (`content_hash`), the reach
   tags of a linked record (`reach`), a copy of the note's memory and scope, and the facts its
@@ -15,8 +17,9 @@ defmodule MishkaAutomation.KnowledgeItem do
 
     * `:stale`: waiting for its `:index` job (queue `knowledge_index`,
       `MishkaAutomation.Knowledge.Index`). Saving a note version marks it so and queues the job in
-      the same transaction (`MishkaAutomation.Resources.Changes.KnowledgeNoteItem`); a trigger
-      every five minutes picks up any whose job was lost.
+      the same transaction (`MishkaAutomation.Resources.Changes.KnowledgeNoteItem`); a write to a
+      linked record does it after the write (`MishkaAutomation.Knowledge.Follow`, `:follow`); a
+      trigger every five minutes picks up any whose job was lost.
     * `:fresh`: its pieces are those of its current text.
     * `:failed`: it could not be indexed, with the sentence why in `failure`: its text could not
       be read, a plugin could not check it, or it holds a private shape (a key, a phone number,
@@ -27,7 +30,8 @@ defmodule MishkaAutomation.KnowledgeItem do
     * `:skipped`: a person skipped it, or a plugin on `"knowledge:item:before_index"` did, with
       its reason in `skip_reason`.
     * `:gone`: its note is old, archived or waits for a person; its pieces were deleted in the
-      same transaction, so it left search at once.
+      same transaction, so it left search at once. A linked record is gone once its source's read
+      no longer answers it (a draft again, deleted), found by its index job.
     * `:indexing`: kept for the sources that fetch before they cut (#238); a note's item goes
       from stale to fresh in one transaction, so it is never seen indexing.
 
@@ -90,7 +94,7 @@ defmodule MishkaAutomation.KnowledgeItem do
     :tags,
     :language
   ]
-  @engine [:engine_read, :track, :withdraw, :index, :give_up]
+  @engine [:engine_read, :track, :follow, :withdraw, :index, :give_up, :sweep]
   @people [
     :try_again,
     :master_try_again,
@@ -105,7 +109,7 @@ defmodule MishkaAutomation.KnowledgeItem do
   postgres do
     table "mishka_automation_knowledge_items"
     repo Application.compile_env!(:mishka_cms_core, :repo)
-    identity_wheres_to_sql one_note: "note_id IS NOT NULL"
+    identity_wheres_to_sql one_note: "note_id IS NOT NULL", one_record: "record_id IS NOT NULL"
 
     references do
       reference :site, on_delete: :delete
@@ -154,6 +158,16 @@ defmodule MishkaAutomation.KnowledgeItem do
 
         worker_module_name(MishkaAutomation.Knowledge.Workers.Index)
         scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.Index)
+      end
+    end
+
+    scheduled_actions do
+      schedule :sweep, "*/15 * * * *" do
+        action :sweep
+        queue(:automation)
+        priority 3
+        list_tenants(MishkaAutomation.Resources.Actions.KnowledgeSweep)
+        worker_module_name(MishkaAutomation.Knowledge.Workers.Sweep)
       end
     end
   end
@@ -217,6 +231,37 @@ defmodule MishkaAutomation.KnowledgeItem do
       change set_attribute(:index_private, false)
       change set_attribute(:stale_at, &DateTime.utc_now/0)
       change MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
+    end
+
+    create :follow do
+      description "Makes or marks a linked record's item stale: its record was written, or the sweep found it new, changed or gone."
+      accept [:memory_id, :source, :record_id]
+      upsert? true
+      upsert_identity :one_record
+
+      upsert_fields [
+        :state,
+        :failure,
+        :stale_at,
+        :skipped_at,
+        :skipped_by_id,
+        :skip_reason,
+        :updated_at
+      ]
+
+      change set_attribute(:state, :stale)
+      change set_attribute(:failure, nil)
+      change set_attribute(:skipped_at, nil)
+      change set_attribute(:skipped_by_id, nil)
+      change set_attribute(:skip_reason, nil)
+      change set_attribute(:stale_at, &DateTime.utc_now/0)
+      change MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
+    end
+
+    action :sweep, :integer do
+      description "Marks stale the items of the site's linked memories whose records are new, changed or gone, and queues them; answers how many."
+      transaction? false
+      run MishkaAutomation.Resources.Actions.KnowledgeSweep
     end
 
     update :withdraw do
@@ -304,7 +349,10 @@ defmodule MishkaAutomation.KnowledgeItem do
   end
 
   policies do
-    bypass [action([:engine_read, :index, :give_up]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:engine_read, :index, :give_up, :sweep]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -501,5 +549,6 @@ defmodule MishkaAutomation.KnowledgeItem do
 
   identities do
     identity :one_note, [:note_id], where: expr(not is_nil(note_id))
+    identity :one_record, [:memory_id, :record_id], where: expr(not is_nil(record_id))
   end
 end

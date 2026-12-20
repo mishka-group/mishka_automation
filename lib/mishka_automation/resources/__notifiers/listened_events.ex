@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Resources.Notifiers.ListenedEvents do
       switch or `removed_at` changed. A fire, which moves only its times, changes nothing.
     * On `MishkaAutomation.Workflow`: a workflow deleted, made live, or one whose `state` changed
       (published, paused, archived, restored).
+    * On `MishkaAutomation.KnowledgeMemory`: a memory of a linked system made or deleted, or one
+      whose `system` changed (`MishkaAutomation.Knowledge.Follow`).
 
   It is an Ash notifier, so it runs after the outermost transaction commits, in the process that
   made the change, and never for a change that was rolled back.
@@ -24,7 +26,8 @@ defmodule MishkaAutomation.Resources.Notifiers.ListenedEvents do
 
   @watched %{
     MishkaAutomation.Trigger => [:type, :settings, :on, :removed_at],
-    MishkaAutomation.Workflow => [:state]
+    MishkaAutomation.Workflow => [:state],
+    MishkaAutomation.KnowledgeMemory => [:system]
   }
 
   @impl true
@@ -35,6 +38,13 @@ defmodule MishkaAutomation.Resources.Notifiers.ListenedEvents do
   end
 
   def notify(_notification), do: :ok
+
+  defp moves?(
+         %Notification{resource: MishkaAutomation.KnowledgeMemory, action: %{type: type}} = memory,
+         _watched
+       )
+       when type in [:create, :destroy],
+       do: memory.data.system != "built_in"
 
   defp moves?(%Notification{action: %{type: :destroy}}, _watched), do: true
 

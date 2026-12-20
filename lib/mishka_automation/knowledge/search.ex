@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   import Ash.Expr
 
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Knowledge.{Question, Reader, Retriever}
+  alias MishkaAutomation.Knowledge.{Question, Reader, Retriever, Source}
 
   alias MishkaAutomation.{
     KnowledgeItem,
@@ -85,11 +85,13 @@ defmodule MishkaAutomation.Knowledge.Search do
   @ladder [:step, :run, :workflow, :project, :site]
   @depth %{step: 4, run: 3, workflow: 2, personal: 2, project: 1, site: 0}
   @passage 300
+  @rounds 3
 
   @typedoc "One hit: an item, its best passages and its citation."
   @type hit :: %{
           item_id: String.t(),
           note_id: String.t() | nil,
+          record_id: String.t() | nil,
           title: String.t() | nil,
           source: String.t(),
           scope: atom(),
@@ -205,8 +207,8 @@ defmodule MishkaAutomation.Knowledge.Search do
           ],
           do: {Plugins.key(retriever), answer}
 
-    hits = arms |> fuse() |> hits(reader, options.limit)
-    {hits, dropped} = plugged(hits, reader, question, base)
+    {hits, refused} = arms |> fuse() |> hits(reader, options.limit)
+    {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
     looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
     keys = Enum.map(arms, &elem(&1, 0))
     mode = if keys -- ["words"] == [], do: :words, else: :hybrid
@@ -221,7 +223,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         ms: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
       })
 
-    found(reader, hits, search)
+    found(reader, hits, refused, search)
 
     {:ok,
      %{
@@ -326,23 +328,41 @@ defmodule MishkaAutomation.Knowledge.Search do
     }
   end
 
-  # The pieces of one item folded into one hit, in the order of their best piece.
-  defp hits([], _reader, _limit), do: []
+  # The pieces of one item folded into one hit, in the order of their best piece; a linked
+  # record's hit is kept only when its source's read, as the reader, still answers it, and the
+  # next best ones refill the answer, for at most three rounds.
+  defp hits([], _reader, _limit), do: {[], []}
 
   defp hits(scored, reader, limit) do
-    folded =
-      scored
-      |> Enum.group_by(fn {piece, _score, _share} -> piece.item_id end)
-      |> Enum.map(fn {item_id, [{best, score, share} | _rest] = pieces} ->
-        {item_id, best, score, share, pieces}
-      end)
-      |> Enum.sort_by(fn {_item_id, best, score, _share, _pieces} -> {-score, best.id} end)
-      |> Enum.take(limit)
+    scored
+    |> Enum.group_by(fn {piece, _score, _share} -> piece.item_id end)
+    |> Enum.map(fn {item_id, [{best, score, share} | _rest] = pieces} ->
+      {item_id, best, score, share, pieces}
+    end)
+    |> Enum.sort_by(fn {_item_id, best, score, _share, _pieces} -> {-score, best.id} end)
+    |> rounds(reader, limit, {[], []}, @rounds)
+  end
 
+  defp rounds(_folded, _reader, _limit, {kept, refused}, 0), do: {kept, refused}
+  defp rounds([], _reader, _limit, {kept, refused}, _left), do: {kept, refused}
+
+  defp rounds(folded, reader, limit, {kept, refused}, left) do
+    {window, rest} = Enum.split(folded, limit - length(kept))
+    {allowed, dropped} = window |> built(reader) |> Source.allowed(reader)
+    found = {kept ++ allowed, refused ++ dropped}
+
+    case length(elem(found, 0)) < limit and dropped != [] do
+      true -> rounds(rest, reader, limit, found, left - 1)
+      false -> found
+    end
+  end
+
+  defp built(folded, reader) do
     items = items(reader, Enum.map(folded, &elem(&1, 0)))
 
     for {item_id, best, score, share, pieces} <- folded, item = items[item_id], item != nil do
       %{
+        record_id: item.record_id,
         item_id: item_id,
         note_id: item.note_id,
         title: item.title || best.title,
@@ -358,6 +378,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           title: item.title || best.title,
           source: item.source,
           note_id: item.note_id,
+          record_id: item.record_id,
           version: item.version_number,
           address: item.address,
           piece: best.place,
@@ -372,7 +393,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp items(reader, ids) do
     KnowledgeItem
     |> Ash.Query.filter(id in ^ids)
-    |> Ash.Query.select([:id, :note_id, :title, :source, :version_number, :address])
+    |> Ash.Query.select([:id, :note_id, :record_id, :title, :source, :version_number, :address])
     |> Ash.read!(tenant: reader.site_id, authorize?: false)
     |> Map.new(&{&1.id, &1})
   end
@@ -389,29 +410,35 @@ defmodule MishkaAutomation.Knowledge.Search do
     end
   end
 
-  defp plugged(hits, reader, question, base) do
+  defp plugged(hits, reader, question, base, refused) do
     data = %{hits: hits, reader: reader, question: question.text}
 
     case Hook.call(after_event(), data) do
-      %{hits: answered} when is_list(answered) -> verified(answered, hits, base)
-      _cannot -> {hits, 0}
+      %{hits: answered} when is_list(answered) -> verified(answered, hits, base, reader, refused)
+      _cannot -> {hits, length(refused), refused}
     end
   end
 
-  defp verified(answered, hits, base) do
+  defp verified(answered, hits, base, reader, refused) do
     known = MapSet.new(hits, & &1.cite.piece_id)
     added = for %{cite: %{piece_id: id}} <- answered, not MapSet.member?(known, id), do: id
     readable = readable(base, added)
 
     kept = Enum.filter(answered, &match?(%{cite: %{piece_id: _id}}, &1))
 
-    kept =
-      Enum.filter(
-        kept,
+    {kept, refused_added} =
+      kept
+      |> Enum.filter(
         &(MapSet.member?(known, &1.cite.piece_id) or MapSet.member?(readable, &1.cite.piece_id))
       )
+      |> Enum.split_with(&MapSet.member?(known, &1.cite.piece_id))
+      |> then(fn {own, plugged} ->
+        {allowed, dropped} = Source.allowed(plugged, reader)
+        {Enum.filter(answered, &(&1 in own or &1 in allowed)), dropped}
+      end)
 
-    {kept, length(hits) + length(added) - length(kept)}
+    {kept, length(hits) + length(added) - length(kept) + length(refused),
+     refused ++ refused_added}
   end
 
   defp readable(_base, []), do: MapSet.new()
@@ -451,9 +478,9 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Ash.create!()
   end
 
-  defp found(_reader, [], _search), do: :ok
+  defp found(_reader, [], [], _search), do: :ok
 
-  defp found(reader, hits, search) do
+  defp found(reader, hits, refused, search) do
     today = Date.utc_today()
 
     notes =
@@ -467,8 +494,10 @@ defmodule MishkaAutomation.Knowledge.Search do
 
     if is_binary(reader.run_id) do
       hits
+      |> Enum.map(&{&1, :read})
+      |> Kernel.++(Enum.map(refused, &{&1, :not_allowed}))
       |> Enum.with_index(1)
-      |> Enum.map(fn {hit, rank} ->
+      |> Enum.map(fn {{hit, outcome}, rank} ->
         %{
           run_id: reader.run_id,
           step_id: reader.step_id,
@@ -476,11 +505,11 @@ defmodule MishkaAutomation.Knowledge.Search do
           item_id: hit.item_id,
           note_id: hit.note_id,
           version_number: hit.cite.version,
-          title: hit.title,
+          title: if(outcome == :read, do: hit.title),
           scope: hit.scope,
           place: hit.cite.piece,
           rank: rank,
-          outcome: :read,
+          outcome: outcome,
           by_id: reader.actor.id
         }
       end)

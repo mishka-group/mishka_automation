@@ -1,0 +1,373 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Source do
+  @moduledoc """
+  Where Knowledge's text comes from (`docs/knowledge.md`, "Sources"). A linked source names an
+  extension's Ash resource and its read action: its records stay the truth, Knowledge keeps only
+  a search index of them, and a memory whose system is the source's key is read only. The
+  developer writes no search, no chunking and no call to a model.
+
+  A source is one module, or one plain map for a package that must not depend on Automation;
+  both are added on `"knowledge:sources"`, whose data is `%{modules: [...], maps: [...]}`:
+
+      defmodule MyDocs.Knowledge do
+        use MishkaInstaller.Event.Hook, event: "knowledge:sources", initial: %{priority: 50}
+
+        @impl true
+        def call(%{maps: maps} = data) do
+          pages = %{
+            key: "my_docs.pages",
+            label: "My Docs",
+            summary: "Published pages, read only",
+            mode: :linked,
+            resource: MyDocs.Page,
+            read: :public_list,
+            title: :title,
+            text: [:body],
+            format: :markdown,
+            url: {MyDocs.Paths, :page, []},
+            reach: {MyDocs.Paths, :reach, []}
+          }
+
+          {:reply, %{data | maps: maps ++ [pages]}}
+        end
+      end
+
+  The same facts as a module are `use MishkaAutomation.Knowledge.Source, key: ..., ...`, with
+  `url/2` and `reach/1` as functions instead of `{module, function, args}`.
+
+    * `resource` and `read`: the Ash read action of the published records. It is run twice:
+      by the system to index (`authorize?: false`, so a record that read leaves out, a draft, is
+      never indexed), and as the reader at search time, on the best candidates, so a record the
+      reader may not read is never answered (`MishkaAutomation.Knowledge.Search`);
+    * `title` and `text`: the attributes the title and the text are read from, the text's joined
+      by a blank line, written in `format` (`:markdown`, `:html` or `:text`);
+    * `url`: where a person opens a record, `{module, function, args}` called with the record and
+      the site's id first;
+    * `reach`: the reach tags of a record (`"public"`, `"permission:<name>"`, `"user:<id>"`), a
+      list, or `{module, function, args}` called with the record first. They filter before
+      ranking against the reader's tags (`MishkaAutomation.Knowledge.Reader`); a tag that is out
+      of date costs a refill, never a leak, since the read as the reader has the last word;
+    * `updated`: the attribute that says when a record last changed (`:updated_at`), what the
+      sweep compares.
+
+  A map that does not build, or names a resource or a field that is not there, is dropped with
+  `[:mishka_cms, :automation_knowledge, :plugin, :dropped]` (`what: :source`) and its reason.
+  The test kit is `MishkaAutomation.Test.KnowledgeSourceCase`.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+
+  require Ash.Query
+
+  alias Ash.Resource.Info
+  alias MishkaAutomation.Knowledge.Parser
+  alias MishkaAutomation.Plugins
+
+  @formats %{markdown: "text/markdown", html: "text/html", text: "text/plain"}
+  @refused [:mishka_cms, :automation_knowledge, :hit, :refused]
+
+  guardedstruct do
+    field :mode, atom(), default: :linked, derives: "validate(enum=Atom[linked])"
+
+    field :resource, module(),
+      enforce: true,
+      derives: "validate(atom)",
+      doc: "The Ash resource of the records."
+
+    field :read, atom(),
+      enforce: true,
+      derives: "validate(atom)",
+      doc: "The read action of the published records, run by the system and as the reader."
+
+    field :title, atom(), enforce: true, derives: "validate(atom)"
+
+    field :text, list(atom()),
+      enforce: true,
+      derives: "validate(list, not_empty)",
+      doc: "The attributes the text is read from, joined by a blank line."
+
+    field :format, atom(),
+      default: :markdown,
+      derives: "validate(enum=Atom[markdown::html::text])"
+
+    field :url, tuple(),
+      doc: "`{module, function, args}`, called with the record and the site's id."
+
+    field :reach, any(),
+      default: ["public"],
+      doc: "A list of reach tags, or `{module, function, args}` called with the record."
+
+    field :updated, atom(),
+      default: :updated_at,
+      derives: "validate(atom)",
+      doc: "When a record last changed; nil when the resource does not say."
+
+    callback :url, [record :: struct(), site_id :: String.t()], String.t() | nil,
+      doc: "Where a person opens `record`, instead of the `url` option.",
+      optional: true
+
+    callback :reach, [record :: struct()], [String.t()],
+      doc: "The reach tags of `record`, instead of the `reach` option.",
+      optional: true
+  end
+
+  @typedoc "A source, from a module or a map, with the module that declared it (nil for a map)."
+  @type source :: %{required(:source) => t(), required(:module) => module() | nil}
+
+  @doc "The telemetry event of a hit its source's read refused the reader."
+  @spec refused_event() :: [atom()]
+  def refused_event, do: @refused
+
+  @doc "The event sources are added on."
+  @spec event() :: String.t()
+  def event, do: MishkaAutomation.Events.knowledge_sources()
+
+  @doc """
+  Every source, after the plugins of `"knowledge:sources"` had their say: the modules first, then
+  the maps, one per key; a map or a module that does not meet the contract is dropped and told.
+  """
+  @spec all() :: [source()]
+  def all do
+    {modules, reply} = Plugins.answer(:knowledge_sources, %{maps: []})
+
+    declared =
+      Enum.map(modules, &{Plugins.values(&1), &1}) ++
+        Enum.map(maps(reply), &{&1, nil})
+
+    declared
+    |> Enum.flat_map(fn {facts, module} -> checked(facts, module) end)
+    |> Enum.uniq_by(& &1.source.key)
+  end
+
+  defp maps(%{maps: maps}) when is_list(maps), do: maps
+  defp maps(_reply), do: []
+
+  @doc "The linked sources only: what a memory's system may be besides the built-in one."
+  @spec linked() :: [source()]
+  def linked, do: Enum.filter(all(), &(&1.source.mode == :linked))
+
+  @doc "The source of `key`, or `:error` when no plugin answers it."
+  @spec fetch(String.t()) :: {:ok, source()} | :error
+  def fetch(key) when is_binary(key) do
+    case Enum.find(all(), &(&1.source.key == key)) do
+      nil -> :error
+      source -> {:ok, source}
+    end
+  end
+
+  def fetch(_key), do: :error
+
+  defp among(key, nil), do: fetch(key)
+
+  defp among(key, sources) do
+    case Enum.find(sources, &(&1.source.key == key)) do
+      nil -> :error
+      source -> {:ok, source}
+    end
+  end
+
+  @doc """
+  Checks `facts`, a module's values or a map, against the contract and the resource it names:
+  `{:ok, source}`, or `{:error, reason}`, the reason a developer reads.
+  """
+  @spec check(map(), module() | nil) :: {:ok, source()} | {:error, String.t()}
+  def check(%__MODULE__{} = source, module), do: resource_checked(source, module)
+
+  def check(facts, module) when is_map(facts) do
+    case builder(facts) do
+      {:ok, source} -> resource_checked(source, module)
+      {:error, errors} -> {:error, "It does not build: #{inspect(errors)}"}
+    end
+  end
+
+  def check(_facts, _module), do: {:error, "A source is a map or a module."}
+
+  defp checked(facts, module) do
+    case check(facts, module) do
+      {:ok, source} ->
+        [source]
+
+      {:error, reason} ->
+        :telemetry.execute(Parser.dropped_event(), %{count: 1}, %{
+          module: module,
+          what: :source,
+          key: facts |> Map.new() |> Map.get(:key),
+          reason: reason
+        })
+
+        []
+    end
+  end
+
+  defp resource_checked(source, module) do
+    with :ok <- resource(source.resource),
+         :ok <- read_action(source),
+         :ok <- fields(source, [source.title | source.text]),
+         :ok <- updated(source),
+         :ok <- mfa(source.url, :url),
+         :ok <- reach_shape(source.reach) do
+      {:ok, %{source: source, module: module}}
+    end
+  end
+
+  defp resource(resource) do
+    case Code.ensure_loaded?(resource) and Info.resource?(resource) do
+      true -> :ok
+      false -> {:error, "#{inspect(resource)} is not an Ash resource."}
+    end
+  end
+
+  defp read_action(%{resource: resource, read: read}) do
+    case Info.action(resource, read) do
+      %{type: :read} -> :ok
+      _other -> {:error, "#{inspect(resource)} has no read action #{inspect(read)}."}
+    end
+  end
+
+  defp fields(%{resource: resource}, names) do
+    case Enum.reject(names, &Info.attribute(resource, &1)) do
+      [] -> :ok
+      missing -> {:error, "#{inspect(resource)} has no attribute #{inspect(missing)}."}
+    end
+  end
+
+  defp updated(%{updated: nil}), do: :ok
+  defp updated(source), do: fields(source, [source.updated])
+
+  defp mfa(nil, _what), do: :ok
+
+  defp mfa({module, function, args}, _what)
+       when is_atom(module) and is_atom(function) and is_list(args),
+       do: :ok
+
+  defp mfa(_other, what), do: {:error, "#{what} is {module, function, args}."}
+
+  defp reach_shape(reach) when is_list(reach) do
+    case Enum.all?(reach, &is_binary/1) do
+      true -> :ok
+      false -> {:error, "reach is a list of texts."}
+    end
+  end
+
+  defp reach_shape(reach), do: mfa(reach, :reach)
+
+  @doc "The media type a source's text is parsed as (`MishkaAutomation.Knowledge.Parser`)."
+  @spec media_type(t()) :: String.t()
+  def media_type(%__MODULE__{format: format}), do: Map.fetch!(@formats, format)
+
+  @doc """
+  The record of `id` on `site_id`, read by the system through the source's read action, so a
+  record that read leaves out (a draft) answers `:gone`. One query.
+  """
+  @spec record(source(), String.t(), String.t()) :: {:ok, struct()} | :gone
+  def record(%{source: source}, site_id, id) do
+    source.resource
+    |> Ash.Query.for_read(source.read, %{}, tenant: site_id, authorize?: false)
+    |> Ash.Query.do_filter(id: id)
+    |> Ash.read_one()
+    |> case do
+      {:ok, %{} = record} -> {:ok, record}
+      _none -> :gone
+    end
+  end
+
+  @doc "The title and the text of `record`, the text's fields joined by a blank line."
+  @spec text(source(), struct()) :: %{title: String.t() | nil, text: String.t()}
+  def text(%{source: source}, record) do
+    %{
+      title: text_or_nil(Map.get(record, source.title)),
+      text:
+        source.text
+        |> Enum.map(&Map.get(record, &1))
+        |> Enum.filter(&(is_binary(&1) and &1 != ""))
+        |> Enum.join("\n\n")
+    }
+  end
+
+  @doc "Where a person opens `record` of `site_id`, or nil."
+  @spec url(source(), struct(), String.t()) :: String.t() | nil
+  def url(%{module: module} = source, record, site_id) do
+    case module && function_exported?(module, :url, 2) do
+      true -> module.url(record, site_id)
+      _no -> called(source.source.url, [record, site_id])
+    end
+    |> text_or_nil()
+  end
+
+  @doc "The reach tags of `record`: `[\"public\"]` unless the source says."
+  @spec reach(source(), struct()) :: [String.t()]
+  def reach(%{module: module} = source, record) do
+    case module && function_exported?(module, :reach, 1) do
+      true -> module.reach(record)
+      _no -> reach_of(source.source.reach, record)
+    end
+    |> List.wrap()
+    |> Enum.filter(&is_binary/1)
+    |> Enum.uniq()
+  end
+
+  defp reach_of(reach, _record) when is_list(reach), do: reach
+  defp reach_of(mfa, record), do: called(mfa, [record])
+
+  defp called(nil, _first), do: nil
+  defp called({module, function, args}, first), do: apply(module, function, first ++ args)
+
+  defp text_or_nil(text) when is_binary(text) and text != "", do: text
+  defp text_or_nil(_none), do: nil
+
+  @doc """
+  Splits search `hits` into the ones `reader` may read and the ones it may not: a note's hit is
+  kept (its piece's own policy already filtered it), and a linked record's is kept only when its
+  source's read action, run as the reader on the reader's site, answers it. One read per source
+  among the hits; a source no plugin answers any more, or a read that fails, keeps none of its
+  hits. Each refused hit is told on `refused_event/0` (`%{count: 1}`, `site_id`, `source`): its
+  reach tags were out of date. `sources` are the sources to look the keys up in, `all/0` unless
+  given.
+  """
+  @spec allowed([map()], MishkaAutomation.Knowledge.Reader.t(), [source()] | nil) ::
+          {[map()], [map()]}
+  def allowed(hits, reader, sources \\ nil) do
+    readable =
+      hits
+      |> Enum.filter(&is_binary(&1[:record_id]))
+      |> Enum.group_by(& &1.source, & &1.record_id)
+      |> Enum.flat_map(fn {key, ids} ->
+        Enum.map(readable(key, ids, reader, sources), &{key, &1})
+      end)
+      |> MapSet.new()
+
+    {kept, refused} =
+      Enum.split_with(
+        hits,
+        &(not is_binary(&1[:record_id]) or MapSet.member?(readable, {&1.source, &1.record_id}))
+      )
+
+    for hit <- refused,
+        do:
+          :telemetry.execute(@refused, %{count: 1}, %{
+            site_id: reader.site_id,
+            source: hit.source
+          })
+
+    {kept, refused}
+  end
+
+  defp readable(_key, [], _reader, _sources), do: []
+
+  defp readable(key, ids, reader, sources) do
+    with {:ok, %{source: source}} <- among(key, sources),
+         {:ok, records} <-
+           source.resource
+           |> Ash.Query.for_read(source.read, %{}, actor: reader.actor, tenant: reader.site_id)
+           |> Ash.Query.filter(id in ^Enum.uniq(ids))
+           |> Ash.Query.select([])
+           |> Ash.read(page: false) do
+      Enum.map(records, & &1.id)
+    else
+      _refused -> []
+    end
+  end
+end

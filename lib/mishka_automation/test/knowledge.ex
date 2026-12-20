@@ -42,6 +42,28 @@ defmodule MishkaAutomation.Test.Knowledge do
   end
 
   @doc """
+  A memory of `site` that reads the linked source of `source_key` (`MishkaAutomation.Knowledge.Source`):
+  read only, its records searched where they are. `opts` as `memory!/2`'s; the source's plugin
+  must be on.
+  """
+  @spec linked_memory!(map(), String.t(), keyword()) :: Ash.Resource.Record.t()
+  def linked_memory!(site, source_key, opts \\ []) do
+    memory!(site, Keyword.merge([system: source_key, name: "Linked #{source_key}"], opts))
+  end
+
+  @doc """
+  Sweeps `site`'s linked memories now (`MishkaAutomation.Knowledge.Follow.sweep/1`): the records
+  that are new, changed or gone are marked stale and queued; then runs the index jobs
+  (`index!/1`). Answers how many items the sweep marked.
+  """
+  @spec sweep!(map()) :: non_neg_integer()
+  def sweep!(site) do
+    marked = MishkaAutomation.Knowledge.Follow.sweep(site.id)
+    index!(site)
+    marked
+  end
+
+  @doc """
   A note kept in `memory` with its first version (`MishkaAutomation.KnowledgeNote :add`). `opts`
   are the action's input (`text`, `title`, `scope` and its ids…) and `:actor`, `:authorize?`. A
   memory of `nil` with `scope: :personal` keeps it in the actor's notebook.
@@ -238,10 +260,10 @@ defmodule MishkaAutomation.Test.Knowledge do
   end
 
   @doc """
-  Asserts every hit of `result` (made by `search/3`, which names its site) is a note `reader` reads through `MishkaAutomation.KnowledgeNote`
-  itself (its own policies, its own read), so search never answers more than the notes' rules
-  let the reader see; a hit of a linked record (#239) has no note and is left to its source's
-  own read. Answers `result`.
+  Asserts every hit of `result` (made by `search/3`, which names its site) is a note `reader`
+  reads through `MishkaAutomation.KnowledgeNote` itself (its own policies, its own read), or a
+  linked record its source's read action answers as that reader, so search never answers more
+  than the records' own rules let the reader see. Answers `result`.
   """
   @spec refute_leaks(map(), map()) :: map()
   def refute_leaks(result, reader) do
@@ -259,6 +281,20 @@ defmodule MishkaAutomation.Test.Knowledge do
           ExUnit.Assertions.assert(
             MapSet.member?(readable, id),
             "a hit of note #{id} is not readable by its reader"
+          )
+
+    linked = Enum.filter(result.hits, &is_binary(&1[:record_id]))
+
+    {_allowed, refused} =
+      MishkaAutomation.Knowledge.Source.allowed(
+        linked,
+        as_reader(Map.get(result, :reader) || reader, site_id: site_id)
+      )
+
+    for hit <- refused,
+        do:
+          ExUnit.Assertions.flunk(
+            "a hit of record #{hit.record_id} is not readable by its reader"
           )
 
     result

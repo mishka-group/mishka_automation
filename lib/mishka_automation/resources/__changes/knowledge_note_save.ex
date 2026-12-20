@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       note's current one (the first is 1), through the `:versions` relationship, so the note and
       its version are kept together or not at all; the older versions stay readable, each one
       `old` once a newer one is kept;
-    * on an add, reads the memory (a personal note with no memory goes to the writer's notebook,
+    * on an add, reads the memory (a memory of a linked system keeps no notes and refuses it;
+      a personal note with no memory goes to the writer's notebook,
       made on first use, `MishkaAutomation.KnowledgeMemory :notebook`), checks the scope fits it,
       and fills the scope's ids: a run's workflow and project, a workflow's project, a project
       memory's own project, and clears the ids the scope does not read by
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope}
+  alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Systems}
   alias MishkaAutomation.{KnowledgeMemory, Run, Workflow}
 
   @fields [
@@ -156,8 +157,19 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     end
   end
 
-  defp picked({:ok, %KnowledgeMemory{} = memory}, changeset),
-    do: {:ok, memory, Changeset.force_change_attribute(changeset, :memory_id, memory.id)}
+  defp picked({:ok, %KnowledgeMemory{} = memory}, changeset) do
+    case Systems.linked?(memory.system) do
+      false ->
+        {:ok, memory, Changeset.force_change_attribute(changeset, :memory_id, memory.id)}
+
+      true ->
+        {:error,
+         Changeset.add_error(changeset,
+           field: :memory_id,
+           message: gettext("This memory reads its pages where they are, so it keeps no notes.")
+         )}
+    end
+  end
 
   defp picked(_none, changeset),
     do:

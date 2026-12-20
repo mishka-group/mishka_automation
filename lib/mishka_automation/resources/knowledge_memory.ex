@@ -37,14 +37,14 @@ defmodule MishkaAutomation.KnowledgeMemory do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.ListenedEvents],
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Signals
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, ProjectRole}
-  alias MishkaAutomation.Resources.Validations.KnowledgeMemoryName
+  alias MishkaAutomation.Resources.Validations.{KnowledgeMemoryName, KnowledgeMemorySystem}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -108,6 +108,12 @@ defmodule MishkaAutomation.KnowledgeMemory do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :linked do
+      description "The memories of a linked system, of one site or of every site when no tenant is given: what the taps and the sweep follow (the system's own)."
+      multitenancy :allow_global
+      filter expr(system != "built_in")
+    end
+
     create :create do
       description "Makes a memory of the person's own site: shared with the site, of one project, or their own."
       primary? true
@@ -118,7 +124,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       validate present(:name)
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       validate KnowledgeMemoryName
-      validate attribute_in(:system, MishkaAutomation.Knowledge.Systems.keys())
+      validate KnowledgeMemorySystem
       change set_attribute(:origin, :made)
       change relate_actor(:owner), where: [attribute_equals(:kind, :personal)]
     end
@@ -136,7 +142,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       validate KnowledgeMemoryName
-      validate attribute_in(:system, MishkaAutomation.Knowledge.Systems.keys())
+      validate KnowledgeMemorySystem
     end
 
     create :provision do
@@ -181,6 +187,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       accept @settings
       validate {TenantContext, require_master: false}
       validate KnowledgeMemoryName
+      validate KnowledgeMemorySystem
     end
 
     update :master_update do
@@ -191,6 +198,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate KnowledgeMemoryName
+      validate KnowledgeMemorySystem
     end
 
     destroy :destroy do
@@ -216,7 +224,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       authorize_if always()
     end
 
-    policy action(:for_project) do
+    policy action([:for_project, :linked]) do
       forbid_if always()
     end
 
