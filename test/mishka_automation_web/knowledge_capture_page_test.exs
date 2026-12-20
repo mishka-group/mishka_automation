@@ -188,6 +188,64 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert note.scope == :workflow and note.workflow_id == workflow.id
   end
 
+  defp toasts(view, text),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-role=gervaz-toast]")
+      |> Enum.count(&(&1 |> LazyHTML.text() |> unmarked() |> String.contains?(text)))
+
+  defp asking!(ctx, text) do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    save(view, %{"source" => "text", "text" => text})
+    run_captures!()
+    render_async(view)
+    assert has_element?(view, "[data-testid=knowledge-capture-ask]")
+    {view, Ash.read_one!(KnowledgeCapture, tenant: ctx.site.id, authorize?: false)}
+  end
+
+  test "Only me pressed again on a page still showing the question answers once", ctx do
+    {view, capture} = asking!(ctx, "Pressed twice.")
+    press = "[data-testid=knowledge-capture-place][data-place=personal]"
+    view |> element(press) |> render_click()
+
+    send(view.pid, %Phoenix.Socket.Broadcast{
+      topic: "automation:knowledge_capture:#{ctx.site.id}:changed",
+      event: "update",
+      payload: %{data: capture}
+    })
+
+    view |> element(press) |> render_click()
+
+    assert toasts(view, "is kept for you alone.") == 1
+    refute has_element?(view, "[data-testid=knowledge-capture-ask]")
+
+    assert %{state: :saved, place: :personal} =
+             Ash.get!(KnowledgeCapture, capture.id, tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "Cancel at where it belongs keeps nothing: the capture ends and its note is archived",
+       ctx do
+    {view, capture} = asking!(ctx, "Not worth keeping.")
+
+    view |> element("[data-testid=knowledge-capture-cancel]") |> render_click()
+
+    assert toasts(view, "was not kept.") == 1
+    refute has_element?(view, "[data-testid=knowledge-capture-ask]")
+    assert has_element?(view, "[data-testid=knowledge-capture-save][data-busy=false]")
+    assert has_element?(view, "[data-testid=knowledge-captured-row]", "Cancelled")
+
+    assert %{state: :cancelled, input: nil} =
+             Ash.get!(KnowledgeCapture, capture.id, tenant: ctx.site.id, authorize?: false)
+
+    assert {:ok, %{state: :archived}} =
+             KnowledgeNote
+             |> Ash.Query.for_read(:with_archived, %{id: capture.note_id})
+             |> Ash.read_one(tenant: ctx.site.id, authorize?: false)
+  end
+
   test "a capture under way is shown again after a reload", ctx do
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
     render_async(view)

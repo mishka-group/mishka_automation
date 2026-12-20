@@ -484,10 +484,11 @@ defmodule MishkaAutomation.Knowledge.Capture do
       (`MishkaAutomation.KnowledgeNote :place`).
 
   The capture is then saved and its input forgotten. Answers the capture, or the sentence that
-  says why not (a choice the person must still make answers `{:error, :choose}`).
+  says why not (a choice the person must still make answers `{:error, :choose}`, one placed or
+  cancelled meanwhile `{:error, :answered}`).
   """
   @spec place(KnowledgeCapture.t(), atom(), map(), map()) ::
-          {:ok, KnowledgeCapture.t()} | {:error, String.t() | :choose}
+          {:ok, KnowledgeCapture.t()} | {:error, String.t() | :choose | :answered}
   def place(capture, place, actor, picked \\ %{})
 
   def place(%{state: state}, _place, _actor, _picked) when state != :asking,
@@ -602,11 +603,64 @@ defmodule MishkaAutomation.Knowledge.Capture do
       authorize?: false
     )
     |> Ash.update()
-    |> case do
-      {:ok, placed} -> {:ok, placed}
+    |> ended()
+  end
+
+  @doc """
+  Cancels `capture` where it asks where it belongs, as `actor`, who captured it: it ends
+  `:cancelled` and its note is archived, so nothing it kept is found (the note's page can bring
+  it back). Answers the capture, `{:error, :answered}` when it was placed or cancelled meanwhile
+  (another tab, a second press), or the sentence that says why not.
+  """
+  @spec cancel(KnowledgeCapture.t(), map()) ::
+          {:ok, KnowledgeCapture.t()} | {:error, String.t() | :answered}
+  def cancel(%{state: state}, _actor) when state != :asking, do: {:error, :answered}
+
+  def cancel(%{by_id: by_id}, %{id: id}) when by_id != id,
+    do: {:error, gettext("Only who captured it may cancel it.")}
+
+  def cancel(capture, actor) do
+    with {:ok, cancelled} <-
+           capture
+           |> Ash.Changeset.for_update(:cancel, %{},
+             actor: actor,
+             tenant: capture.site_id,
+             authorize?: false
+           )
+           |> Ash.update()
+           |> ended(),
+         :ok <- archived(capture, actor) do
+      {:ok, cancelled}
+    end
+  end
+
+  defp archived(%{note_id: nil}, _actor), do: :ok
+
+  defp archived(capture, actor) do
+    with {:ok, note} <-
+           Ash.get(KnowledgeNote, capture.note_id, actor: actor, tenant: capture.site_id),
+         :ok <-
+           MishkaAutomation.Scope.destroy(note, :archive, actor, %{
+             why: gettext("Its capture was cancelled.")
+           }) do
+      :ok
+    else
       {:error, error} -> {:error, sentence(error)}
     end
   end
+
+  # The end of a capture's placing: a capture that no longer asks (placed or cancelled meanwhile)
+  # is `:answered`, so a page that showed it says nothing twice.
+  defp ended({:ok, capture}), do: {:ok, capture}
+
+  defp ended({:error, %{errors: errors} = error}) do
+    case Enum.any?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
+      true -> {:error, :answered}
+      false -> {:error, sentence(error)}
+    end
+  end
+
+  defp ended({:error, error}), do: {:error, sentence(error)}
 
   ## What a page shows
 

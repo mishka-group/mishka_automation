@@ -9,7 +9,8 @@ defmodule MishkaAutomation.KnowledgeCapture do
   `said` and its `values`), the note it kept (`note_id`) and where the note belongs (`place`).
 
   `state` is `:running` while its job works, `:asking` once the note is kept and waits to be
-  placed, `:saved` once it is placed, `:failed` with `failure` when a step could not be done.
+  placed, `:saved` once it is placed, `:cancelled` when the person cancelled it there (its note
+  archived), `:failed` with `failure` when a step could not be done.
   `input` (the link, the pasted text, the file's id, where a message was said) is kept only
   until the capture ends, then cleared.
 
@@ -42,7 +43,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
   ]
-  @engine [:engine_read, :run, :advance, :placed, :fail, :from_source]
+  @engine [:engine_read, :run, :advance, :placed, :cancel, :fail, :from_source]
   @started [:source, :title, :hold_private, :asked_place, :memory_id, :workflow_id]
 
   postgres do
@@ -169,10 +170,20 @@ defmodule MishkaAutomation.KnowledgeCapture do
     end
 
     update :placed do
-      description "Keeps where a capture's note belongs and ends it: `MishkaAutomation.Knowledge.Capture.place/4`'s own."
+      description "Keeps where a capture's note belongs and ends it, only while it still asks: `MishkaAutomation.Knowledge.Capture.place/4`'s own."
       require_atomic? false
       accept [:place, :steps, :memory_id, :workflow_id]
+      change filter(expr(state == :asking))
       change set_attribute(:state, :saved)
+      change set_attribute(:input, nil)
+    end
+
+    update :cancel do
+      description "Ends a capture that asks where it belongs with nothing kept, only while it still asks: `MishkaAutomation.Knowledge.Capture.cancel/2`'s own."
+      require_atomic? false
+      accept []
+      change filter(expr(state == :asking))
+      change set_attribute(:state, :cancelled)
       change set_attribute(:input, nil)
     end
 
@@ -261,7 +272,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
       allow_nil? false
       public? true
       default :running
-      constraints one_of: [:running, :asking, :saved, :failed]
+      constraints one_of: [:running, :asking, :saved, :cancelled, :failed]
     end
 
     attribute :steps, {:array, :map}, allow_nil?: false, public?: true, default: []

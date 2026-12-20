@@ -156,6 +156,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   @spec pill(map()) :: {atom(), String.t()}
   def pill(%{state: :running} = capture), do: {:run, running(capture)}
   def pill(%{state: :failed}), do: {:bad, gettext("Could not be captured")}
+  def pill(%{state: :cancelled}), do: {:bad, gettext("Cancelled")}
 
   def pill(%{progress: %{state: :embedding} = progress}),
     do:

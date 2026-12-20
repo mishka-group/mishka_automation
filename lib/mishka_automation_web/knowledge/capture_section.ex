@@ -19,14 +19,15 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   (`MishkaAutomation.Knowledge.Capture.current/2`, `nil` for none); `capture_error`, the sentence
   of the last one that could not be captured; `capture_round`, which starts the form over once a
   capture found its place. A press sends the page `knowledge_capture_busy` (Save while one is
-  under way) or `knowledge_capture_place` with `place` (`workflow`, `project`, `personal`,
-  `site`).
+  under way), `knowledge_capture_place` with `place` (`workflow`, `project`, `personal`,
+  `site`) or `knowledge_capture_cancel` (Cancel: nothing is kept).
 
   ## Test ids
 
   `knowledge-capture` with `knowledge-capture-save` (`data-busy`), `knowledge-capture-error`,
   `knowledge-capture-steps` with each `knowledge-capture-step` (`data-key`, `data-state`),
-  `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`),
+  `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`) and
+  `knowledge-capture-cancel`,
   `knowledge-add-source`, and the rows' (`MishkaAutomationWeb.Templates.KnowledgeCapturedToday`,
   `MishkaAutomationWeb.Templates.KnowledgeSourceRows`).
   """
@@ -162,6 +163,15 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             data-place={place}
           >
             {label}
+          </button>
+          <button
+            type="button"
+            phx-click="knowledge_capture_cancel"
+            phx-value-id={@under_way.id}
+            class="ms-auto cursor-pointer self-center border-0 bg-transparent p-0 text-[12px] font-bold text-[#6f6d68] hover:underline phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            data-testid="knowledge-capture-cancel"
+          >
+            {gettext("Cancel")}
           </button>
         </div>
       </div>

@@ -50,7 +50,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       `MishkaAutomation.Knowledge.Capture.start/4`; its five steps light up as the job reaches
       them, and once it asks, a press of This workflow, The project, Only me or The whole site
       places the note (`Capture.place/4`); when the press alone does not say which memory or
-      workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`).
+      workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`). Cancel
+      keeps nothing (`Capture.cancel/2`), and a press on a capture placed meanwhile says nothing
+      twice.
     * Asking to be shared wider lists the open share requests (#235): Approve opens its window,
       Keep narrow asks first, and each answer's message has Undo; whoever asked may Take it back
       (`MishkaAutomationWeb.Knowledge.ShareActions`). Every answer goes through the request's
@@ -428,6 +430,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  def handle_event("knowledge_capture_cancel", %{"id" => id}, socket) do
+    case under_way(socket) do
+      %{id: ^id} = capture -> {:noreply, cancel(socket, capture)}
+      _gone -> {:noreply, socket}
+    end
+  end
+
   def handle_event("knowledge_share_" <> _step = event, params, socket) do
     case ShareActions.handle_event(event, params, socket) do
       {:ok, new_socket} -> {:noreply, new_socket}
@@ -466,9 +475,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         |> update(:form_round, &(&1 + 1))
         |> Windows.open(@place_window)
 
+      {:error, :answered} ->
+        answered(socket)
+
       {:error, sentence} ->
         Toast.push(socket, :warn, sentence)
     end
+  end
+
+  defp cancel(socket, capture) do
+    case Capture.cancel(capture, socket.assigns.reader) do
+      {:ok, cancelled} ->
+        socket
+        |> answered()
+        |> Toast.push(
+          :info,
+          gettext("\"{$title}\" was not kept. Its note is archived.", title: cancelled.title),
+          navigate: Routes.knowledge_note_path(cancelled.note_id),
+          link_label: gettext("Open it")
+        )
+
+      {:error, :answered} ->
+        answered(socket)
+
+      {:error, sentence} ->
+        Toast.push(socket, :warn, sentence)
+    end
+  end
+
+  # A capture placed or cancelled meanwhile (a second press, another tab) is not shown again,
+  # and says nothing twice.
+  defp answered(socket) do
+    socket
+    |> assign(capture: AsyncResult.ok(nil), capture_error: nil, place_defaults: nil)
+    |> update(:capture_round, &(&1 + 1))
   end
 
   # A capture that found its place: the form starts over, and a toast says where it went.
@@ -476,8 +516,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     tone = if capture.place == :site, do: :warn, else: :ok
 
     socket
-    |> assign(capture: AsyncResult.ok(nil), capture_error: nil, place_defaults: nil)
-    |> update(:capture_round, &(&1 + 1))
+    |> answered()
     |> Toast.push(tone, placed_text(capture))
   end
 
