@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   ## Idempotent by hash
 
-  Each piece has a hash of its title, heading path, text and language. A piece whose hash is
+  Each piece has a hash of its title, heading path, text and language, and a linked record's
+  reach tags. A piece whose hash is
   still there keeps its row and its vectors, moved to its new place when it moved;
   pieces that left are deleted (and their vectors with them); only the new ones are inserted, and
   only they are embedded. Two pieces of one item with the
@@ -22,7 +23,10 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   One job makes at most **six** queries inside its transaction, and three when nothing changed:
 
-    1. the note version's text;
+    1. the note version's text, or a linked record read through its source's read action
+       (`MishkaAutomation.Knowledge.Source.record/3`; a record that read no longer answers makes
+       the item `gone`, and a source whose URL needs its own reads, such as Document's page tree,
+       adds those);
     2. the item's pieces (their ids, hashes and places);
     3. one delete of the pieces that left (only when some did);
     4. one insert of the new pieces (only when there are some);

@@ -5,7 +5,7 @@ Mishka Automation: what a person, a source or an agent keeps once, and what a ru
 the MCP hub or a person finds later, inside what they may read. This page says what was decided
 and why, from the newest primary sources (read 2026-12-19). The build order is the plan issue
 #228 and its sub-issues; the decisions in short are ADR 0037; the pages are #39 (Knowledge) and
-#68 (one note). Nothing here is built yet.
+#68 (one note). Each section says when it is built.
 
 **Status:** plan. Each part becomes current when its stage merges, and its section here is then
 rewritten to say what the code does.
@@ -75,7 +75,7 @@ compiles.
 
 | Kind | Event | Contract | Built in |
 |---|---|---|---|
-| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`, and the linked `cms.pages` |
+| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none yet (Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories; the core's `cms.pages` waits, see Freshness) |
 | Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
 | Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
 | Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
@@ -127,41 +127,43 @@ the message does not change the note (#39). A linked source follows its records:
 truth and the index is only a search index, so nothing is listed as a note and the memory is read
 only.
 
-A linked source is one module, or one plain map for a package that must not depend on Automation:
+A linked source is one plain map on `"knowledge:sources"` for a package that must not depend on
+Automation (built, #239), or the same facts as a module (`use MishkaAutomation.Knowledge.Source`,
+with `url/2` and `reach/1` as functions):
 
 ```elixir
-defmodule MyDocs.Knowledge.Pages do
-  use MishkaAutomation.Knowledge.Source,
-    key: "my_docs.pages",
-    label: "Published pages",
-    summary: "The published pages of My Docs, searched where they are.",
-    mode: :linked,
-    resource: MyDocs.Page,
-    read: :published,
-    title: :title,
-    text: [:body],
-    format: :markdown,
-    reach: ["public"]
-
-  @impl true
-  def url(page, _site), do: "/docs/" <> page.slug
-end
-
 defmodule MyDocs.Knowledge do
   use MishkaInstaller.Event.Hook, event: "knowledge:sources", initial: %{priority: 50}
 
   @impl true
-  def call(%{modules: modules} = data),
-    do: {:reply, %{data | modules: modules ++ [MyDocs.Knowledge.Pages]}}
+  def call(%{maps: maps} = data) do
+    pages = %{
+      key: "my_docs.pages", label: "My Docs", summary: "Published pages, read only",
+      mode: :linked, resource: MyDocs.Page, read: :public_list,
+      title: :title, text: [:body], format: :html,
+      url: {MyDocs.Paths, :page, []}, reach: {:locks, :permissions}
+    }
+
+    {:reply, %{data | maps: maps ++ [pages]}}
+  end
 end
 ```
 
-The event hands `%{modules: [...], maps: [...]}`: a package that must not depend on Automation adds
-the same facts to `maps` as a plain map, as a hub tool is declared (#239).
+The event hands `%{modules: [...], maps: [...]}`. A map that does not build, or names a resource,
+read or field that is not there, is dropped with `[:plugin, :dropped]` (`what: :source`) and its
+reason. Each source becomes a memory system (`Knowledge.Systems`), picked in the memory form; a
+memory of one keeps no notes.
 
-That is all the developer writes. Knowledge does the rest: it reads the records through the named
-read action (so a draft is never indexed), cuts, embeds, follows changes, and at search time asks
-the same resource, as the reader, which of the found records the reader may read.
+`reach` is a list, `{module, function, args}` called with the record, or `{:locks, field}`: an
+attribute or a calculation holding a CMS lock (a list of permission names), turned into the tags
+of every name a reader may hold that covers it, wildcards included (`Source.lock_reach/1`, proven
+against `AccessPermissions.covers?/2` by a property). Blog uses `{:locks, :permissions}`, Document
+`{:locks, :effective_permissions}` (the lock a page inherits).
+
+That is all the developer writes. Knowledge reads the records through the named read action as
+the system (so a draft is never indexed), page by page when the read must be paged, cuts,
+embeds, follows changes, and at search time reads the best candidates again through the same
+action as the reader.
 
 Reading a link or crawling a site goes through `MishkaAutomation.StepType.Net`, the one checked
 way out the HTTP step already uses: no address inside the network, no followed redirect. A crawl
@@ -331,7 +333,7 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
 5. **Narrow first.** A piece of a narrower scope gets a small bonus, so the step's own notes come
    before the site's when they are as good. "Looked in" counts the hits per scope from the same
    query.
-6. **Verify.** For the best candidates of linked sources, one read per source resource asks the
+6. **Verify** (built, #239). For the best candidates of linked sources, one read per source resource asks the
    source, as the reader, which records it may read (`Ash.read` on the source's own read action
    with `authorize?: true`). What does not come back is dropped, written as "Not allowed" in the
    run's reads, and counted in `[:hit, :refused]`. If that leaves too few, the next candidates
@@ -402,11 +404,19 @@ every hit of a search is a record the reader can read through the resource itsel
 - **A note**: saving a version queues its item. The index job is idempotent by content hash: a
   piece whose hash did not change keeps its row and its vector, so an edit of one paragraph embeds
   one piece.
-- **A linked record**: the core already fires `"<app>:<resource>:after_<action>"` for a resource
-  with its notifier. Knowledge taps those events for the resources of the sources a site uses
-  (the taps the CMS event trigger already has) and marks the item stale; a destroy marks it gone.
-  A sweep (an AshOban trigger) reads what changed since the last mark for sources whose resource
-  has no notifier, and repairs a missed event.
+- **A linked record** (built, #239): the core fires `"<app>:<resource>:after_save"` and
+  `after_<destroy>` for a resource with its notifier. A site with a linked memory listens on them
+  through the CMS event trigger's own taps (`Triggers.Taps`), under the key
+  `"knowledge:<source key>"` beside the workflows' keys, so one runtime hook serves both; a heard
+  event upserts the record's item (`KnowledgeItem :follow`) stale and queues its index job, which
+  reads it again and marks it gone when the read no longer answers it. A sweep
+  (`KnowledgeItem :sweep`, an AshOban scheduled action every 15 minutes, one job per site with a
+  linked memory) reads every record's id and `updated` time through the source's read and follows
+  what is new, changed since its item was seen, or gone: it repairs a missed event and serves a
+  resource with no notifier. It reads all ids of a memory's source each time (FRICTION.md).
+- **The core's pages** (`cms.pages`) are not a linked source yet: `MishkaCmsCore.Runtime.Page`
+  has no read a visitor runs (its reads are the admin's), and its content is the builder's tree,
+  not text, so neither the read as the reader nor the text has a place to come from (TODO.md).
 - **Archived, old, expired**: an old or archived note leaves search at once (its pieces are
   deleted in the note's own transaction and its item is `gone`; an edit makes them again) and
   stays in the run records that read it. A note with an end date goes old by a

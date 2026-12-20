@@ -25,8 +25,14 @@ defmodule MishkaAutomation.Knowledge.Search do
      (`scope_bonus/1`), so a step's own notes come before the site's when they are as good.
      `share` is each arm's part of the score.
   5. **Hits**: the pieces of one item fold into one hit, its best passages with it, and each hit
-     carries its citation: the title, the source, the note and its version or the address, the
-     piece's place and the passage.
+     carries its citation: the title, the source, the note and its version or the address (and
+     a linked record's `record_id`), the piece's place and the passage.
+  6. **Verify**: the hits of linked records are read again through their source's own read
+     action as the reader, one read per source (`MishkaAutomation.Knowledge.Source.allowed/3`),
+     and a hit that read does not answer is dropped and counted on
+     `[:mishka_cms, :automation_knowledge, :hit, :refused]`. While that leaves fewer than
+     `:limit`, the next hits refill the answer, three rounds at most. A run's refused hits are
+     written as "Not allowed" reads (`KnowledgeRead`, `outcome: :not_allowed`, no title).
 
   ## Options
 
@@ -56,7 +62,8 @@ defmodule MishkaAutomation.Knowledge.Search do
   `meaning` arm adds two (the ranked vector ids, then those pieces), **seven**, and the
   question's vector is asked of the embedder once a space and text on the node (one more read,
   of its connection, when it is asked). `search_test.exs` and `hybrid_test.exs` hold the counts;
-  `search_bench_test.exs` the speed, under 50 ms on 10,000 pieces, in both modes.
+  `search_bench_test.exs` the speed, under 50 ms on 10,000 pieces, in both modes. A search
+  whose hits hold linked records adds one read per source and round (`linked_test.exs`).
 
   Span `[:mishka_cms, :automation_knowledge, :search]`: start metadata `site_id`, `caller`; stop
   measurements `hits`, `arms`, `dropped` and metadata `mode`. Never the question.

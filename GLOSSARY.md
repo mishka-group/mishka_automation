@@ -1098,6 +1098,18 @@ What brings text in. A capturing source makes notes and the note is then the tru
 source indexes an extension's own records where they are, read only, and makes no note.
 _Avoid_: connector, loader, importer, memory system (that is the store)
 
+**Linked source**:
+An extension's records searched where they are (`Knowledge.Source`, `mode: :linked`), a plain map
+or a module on `"knowledge:sources"`: indexed through its own read action as the system, followed
+by its save events and a sweep, and read again as the reader before a hit is answered. A memory
+of one is read only.
+_Avoid_: external memory, mirror, synced source
+
+**Lock reach**:
+The reach tags of a CMS lock (`reach: {:locks, field}`, `Source.lock_reach/1`): one
+`permission:<name>` for every name a reader may hold that opens the lock, wildcards included.
+_Avoid_: permission tags, ACL
+
 **Item**:
 One indexed thing: a note (its current version) or one record of a linked source, with its hash,
 reach and state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`)
