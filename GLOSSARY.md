@@ -1054,7 +1054,23 @@ Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code'
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
-Capturing source, Capture and Place (#237).
+Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242).
+
+**Eval suite**:
+The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
+one per site (#242). It passes when its bar (a share of cases) passes, and says what a failure
+stops (a new space, a model going live).
+_Avoid_: test suite, benchmark
+
+**Eval case**:
+One question of a suite and what must come back (`EvalCase`, `expect`), graded by its rule; added
+by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
+_Avoid_: test, sample question
+
+**Eval run**:
+One run of a suite as its reader (`EvalRun`): passing cases, recall at 3 and at 10, MRR and the
+cases that got worse, for the suite and per memory, and words alone beside hybrid.
+_Avoid_: eval job, benchmark run
 
 **Knowledge step**:
 A step of the Knowledge shelf (#241): Search Knowledge (`knowledge.search`), which reads as the

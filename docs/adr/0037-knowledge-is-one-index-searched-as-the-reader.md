@@ -57,7 +57,8 @@ with, each one writing its own permission check.
    hash changed.
    **Built 2026-12-20 (#236):** a space is one site's, not one memory's; a site's first space is
    live at once and fills while search uses what is embedded. The swap waits for no plugin hold
-   (`"knowledge:space:before_swap"`); the eval gate comes with #242. The meaning arm keeps point 5
+   (`"knowledge:space:before_swap"`); the eval gate is in since #242: the swap asks the
+   site's suite to run on the new space and waits, and a run under the bar holds the space. The meaning arm keeps point 5
    with one change of means: it ranks the vectors as the system under the reader's own filter
    (memories, tags, ladder, moved onto the piece), so the vectors' policy does not join the pieces
    a second time, then reads the ranked pieces as the reader; the hybrid leak property holds it.

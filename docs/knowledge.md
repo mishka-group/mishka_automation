@@ -285,7 +285,7 @@ may hold it (a sentence kept as `held`, the sweep asks again); else one update o
 it live and retires the old one, every node forgets the old one, and the old vectors are deleted
 by its `:purge` job two minutes later, so a search that took the old space a moment before still
 reads them. Search answers from the old space until the swap and from the new one after, with no
-moment of no space (`embedding_test.exs`). The eval gate before a swap is #242.
+moment of no space (`embedding_test.exs`). Before a swap the suite runs on the new space and holds it when it falls under its bar (#242).
 
 **For a page.** `Embedding.status/1` (mode, pieces, and the live and building spaces with their
 share embedded and waiting), `Embedding.estimate/4` (pieces, tokens and cost from the price before
@@ -487,6 +487,34 @@ later from use. The Knowledge page's "Evals: n of m pass" button reads the last 
 Only the rule grader is built here. The judge and verifier graders, the model table and the other
 suites belong to Stage 9 (#25); this stage builds the suite, case, run and result rows in the
 shape those issues give, so Stage 9 adds to them.
+
+As built (#242): one suite per site, the row `MishkaAutomation.EvalSuite` with `part: :knowledge`,
+made the first time it is asked for (`Knowledge.Eval.suite/1`); its cases (`EvalCase`), runs
+(`EvalRun`) and each case's result in a run (`EvalResult`) are the Evals boards' rows, with `part`
+and `kind` so Stage 9's other suites are rows of the same tables. A case's `expect` names notes by
+`note_id`, a linked record by `record_id`, an item by `item_id`, or a page by `title`, `address` or
+`slug`; it passes when one of them is within its `within` (3 by default). A run reads as the
+suite's reader (whoever first pressed Run it now, or the person Settings names) through
+`Knowledge.Search.run/3` with `log: false`, so it obeys the reader's permissions and adds nothing
+to the search log, and keeps for the suite and per memory: passing cases, recall at 3 and at 10,
+MRR and the cases that got worse. With an embedder set it also searches with words alone and
+keeps that next to hybrid (`words`), so the page shows what meaning adds.
+
+Runs go through AshOban on `knowledge_eval` (two at a time across sites, one at a time per suite:
+the trigger is unique on the suite, executing jobs included). An ask sets `asked_at` and the job
+starts after a debounce (`debounce_seconds`, 30 by default); asks while one waits fold into it.
+What asks: Run it now (`:hand`), `after_notes` new notes (`Index.told/2` counts them), a new
+space waiting to go live (`Embedding.swap/1` asks and waits, `:space`), a model that just went
+live (`:model`), a change of the chunker, sizes or arms (`settings_key`, checked at boot), and
+each night at 02:17. A run on a new space that falls under the bar holds it with
+`Embedding.hold/2` and the sentence of its numbers; one that passes swaps it. A plugin's cases come
+on `"knowledge:eval:cases"` (`Eval.Case` structs), are kept by name with `origin: :plugin`, may be
+held back but not edited, and go when the plugin stops shipping them; a person's case with the
+same name wins. The span is `[:mishka_cms, :automation_knowledge, :eval]`. The suite page is
+`/automation/evals/knowledge` (Cases, Runs and Settings, `Hooks.EvalSuitePage`); the Knowledge
+page's button is `Eval.last_run/2`, one read. `MishkaAutomation.Test.KnowledgeEval` gives an
+outside developer `suite!/3`, `case!/3`, `run!/2`, `drain!/0`, `results/1` and `assert_case/3`.
+The dev seed keeps 24 cases over its notes (`Dev.EvalSamples`).
 
 ## MCP, Lua and workflows
 
