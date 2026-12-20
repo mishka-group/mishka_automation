@@ -75,7 +75,7 @@ compiles.
 
 | Kind | Event | Contract | Built in |
 |---|---|---|---|
-| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none yet (Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories; the core's `cms.pages` waits, see Freshness) |
+| Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none here (the core's `cms.pages`, Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories) |
 | Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
 | Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
 | Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
@@ -430,9 +430,15 @@ every hit of a search is a record the reader can read through the resource itsel
   linked memory) reads every record's id and `updated` time through the source's read and follows
   what is new, changed since its item was seen, or gone: it repairs a missed event and serves a
   resource with no notifier. It reads all ids of a memory's source each time (FRICTION.md).
-- **The core's pages** (`cms.pages`) are not a linked source yet: `MishkaCmsCore.Runtime.Page`
-  has no read a visitor runs (its reads are the admin's), and its content is the builder's tree,
-  not text, so neither the read as the reader nor the text has a place to come from (TODO.md).
+- **The core's pages** (`cms.pages`, built, #239) are declared by the core itself
+  (`MishkaCmsCore.Runtime.KnowledgePages`), read through `Page :public_list`: the live pages at an
+  address of their own, each only while its lock opens for the reader. Their text is the page's
+  description and `Page :plain_text`, the words the template shows read by the editor's parser; a
+  source's text may be a calculation, loaded with the record (`Source.record/3`). A page's write
+  fires its `after_save`, so it is followed like any other record.
+- **Document's pages** are those of the version each document shows a reader
+  (`Section :public_list_shown`): when another version becomes the shown one, the old version's
+  pages leave search at the next sweep, since a version's write touches no page.
 - **Archived, old, expired**: an old or archived note leaves search at once (its pieces are
   deleted in the note's own transaction and its item is `gone`; an edit makes them again). An
   index job that read its item before the note moved on locks the note row, sees it is no longer
