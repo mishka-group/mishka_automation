@@ -117,6 +117,29 @@ defmodule MishkaAutomation.Knowledge.ScriptApiTest do
     assert memory.project_id == ctx.project.id
   end
 
+  test "in a sandbox run a script's search reads and its save keeps nothing, within the site's limits",
+       ctx do
+    assert {:ok, %{result: %{"found" => 1, "saved" => saved}, log: log}} =
+             Script.run(
+               ~S"""
+               local hits = assert(knowledge.search("refund", { limit = 3 }))
+               local saved = assert(knowledge.save({ title = "Lua refund", text = "Lua refund note" }))
+               return { found = #hits.hits, saved = saved }
+               """,
+               site_id: ctx.site.id,
+               actor: ctx.admin,
+               run_id: ctx.run.id,
+               step_id: "one",
+               given: %{sandbox: true}
+             )
+
+    assert %{"state" => "recorded", "title" => "Lua refund"} = saved
+    assert Enum.any?(log, &(&1 =~ "recorded, not kept"))
+
+    assert [%{title: "Refund policy"}] =
+             Ash.read!(KnowledgeNote, tenant: ctx.site.id, authorize?: false)
+  end
+
   test "a script with no person to act as is told so, and nothing is kept", ctx do
     assert {:ok, %{result: %{"said" => said}}} =
              ctx
