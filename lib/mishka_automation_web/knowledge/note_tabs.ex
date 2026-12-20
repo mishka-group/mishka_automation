@@ -624,8 +624,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   ## Sharing
 
   @doc """
-  The Sharing tab: who can find the note, with Ask to share it wider for a writer while it asks
-  nothing, and every change of who can read it, its share requests among them; an open one
+  The Sharing tab: who can find the note, with Ask to share it wider when the head offers it
+  (`may_ask?` of the context: a writer, while it asks nothing and has a wider place), and every
+  change of who can read it, its share requests among them; an open one
   pulses with Take it back for whoever asked and for a person who may share notes.
   """
   def sharing(assigns) do
@@ -640,9 +641,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         block: block,
         rows: who_rows(note, (read && read.who) || []),
         history: history(note, (read && read.requests) || [], actor, assigns.context[:decides?]),
-        ask?:
-          assigns.context[:may_write?] == true and
-            MishkaAutomation.Hooks.KnowledgePage.may_ask?(%{record: note})
+        ask?: assigns.context[:may_ask?] == true
       )
 
     ~H"""
@@ -716,6 +715,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             >
               {gettext("Take it back")}
             </button>
+            <button
+              :if={line[:undo]}
+              type="button"
+              class={[b2(), "h-[28px]"]}
+              phx-click="knowledge_share_undo"
+              phx-value-id={line.undo}
+              data-testid="knowledge-note-share-undo"
+            >
+              {gettext("Undo")}
+            </button>
           </div>
         </div>
       </section>
@@ -758,7 +767,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   @doc """
   The lines of "Its history": the note kept, then each step of its life (`history`) and each of
   its share `requests`, oldest first, in the board's words. An open request offers Take it back
-  to whoever asked (`actor`) and to a person who may share notes (`decides?`).
+  to whoever asked (`actor`) and to a person who may share notes (`decides?`); an answer offers
+  Undo to the person who gave it for ten minutes, as its message did.
   """
   @spec history(map(), [map()], map() | nil, boolean() | nil) :: [map()]
   def history(note, requests \\ [], actor \\ nil, decides? \\ false) do
@@ -790,7 +800,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     }
   end
 
-  defp share_line(%{state: :approved} = request, _actor, _decides?) do
+  defp share_line(%{state: :approved} = request, actor, _decides?) do
     %{
       kind: "share_approved",
       title: gettext("Shared with {$place}", place: Share.shared_with(request.decided_scope)),
@@ -798,11 +808,12 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         answered(gettext("Approved by {$person}", person: by(request)), request.answer_reason),
       when: day(request.decided_at),
       at: request.decided_at,
-      dot: "bg-[#1f9d6b]"
+      dot: "bg-[#1f9d6b]",
+      undo: undo(request, actor)
     }
   end
 
-  defp share_line(%{state: :kept_narrow} = request, _actor, _decides?) do
+  defp share_line(%{state: :kept_narrow} = request, actor, _decides?) do
     %{
       kind: "share_narrow",
       title: gettext("Asked to be shared with {$place}", place: share_place(request)),
@@ -810,7 +821,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         answered(gettext("Kept narrow by {$person}", person: by(request)), request.answer_reason),
       when: day(request.decided_at),
       at: request.decided_at,
-      dot: "bg-[#cfcdc6]"
+      dot: "bg-[#cfcdc6]",
+      undo: undo(request, actor)
     }
   end
 
@@ -824,6 +836,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       dot: "bg-[#cfcdc6]"
     }
   end
+
+  # Undo of an answer, for the person who gave it while it may still be taken back
+  # (`MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undo_seconds/0`): the request's id.
+  defp undo(%{decided_by_id: id, decided_at: %DateTime{} = at} = request, %{id: id})
+       when is_binary(id) do
+    seconds = MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undo_seconds()
+    DateTime.diff(DateTime.utc_now(), at) < seconds && request.id
+  end
+
+  defp undo(_request, _actor), do: nil
 
   defp share_place(request), do: request |> Words.share_want() |> String.downcase()
 

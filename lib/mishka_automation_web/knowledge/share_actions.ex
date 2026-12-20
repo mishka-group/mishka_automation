@@ -57,8 +57,9 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
 
   @doc """
   The page's events about a request, `id` its id: `knowledge_share_approve`,
-  `knowledge_share_narrow`, `knowledge_share_do_narrow` (Keep narrow answered) and
-  `knowledge_share_take_back`. Answers `:skip` for any other.
+  `knowledge_share_narrow`, `knowledge_share_do_narrow` (Keep narrow answered),
+  `knowledge_share_take_back` and `knowledge_share_undo` (Undo of an answer on a note's Sharing).
+  Answers `:skip` for any other.
   """
   @spec handle_event(String.t(), map(), Phoenix.LiveView.Socket.t()) ::
           {:ok, Phoenix.LiveView.Socket.t()} | :skip
@@ -73,6 +74,9 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
 
   def handle_event("knowledge_share_take_back", %{"id" => id}, socket),
     do: {:ok, with_request(socket, id, &take_back/2)}
+
+  def handle_event("knowledge_share_undo", %{"id" => id}, socket),
+    do: {:ok, with_request(socket, id, &undo/2)}
 
   def handle_event(_event, _params, _socket), do: :skip
 

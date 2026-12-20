@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
       {:ok, view, _html} = open_knowledge(conn, :note, note)
 
       assert texts(view, "[data-testid=knowledge-note-state]") == ["Fresh"]
-      assert heads(view) == ["edit", "share", "old", "move", "archive"]
+      assert heads(view) == ["edit", "old", "move", "archive"]
       assert has_element?(view, "[data-testid=knowledge-note-number-read_in]", "0 runs")
       assert has_element?(view, "[data-testid=record-tabs-versions-count]", "1")
       assert has_element?(view, "[data-testid=knowledge-note-facts]", "refunds")

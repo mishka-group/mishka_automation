@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     * `note/2`: the note, an archived one too, with its memory, project, workflow, the note it
       replaced, who added it (and the workflow of the run that kept it), whether it asks to be
       shared (`open_share_id`), its runs this month and its finds of the last 14 days;
-    * `open_share/1`: its open share request, when it has one (#235);
+    * `open_share/2`: its open share request, when it has one (#235);
     * `numbers/2`: its item's pieces and its usual place in the results (one aggregate of the
       reads), for the four numbers over the tabs;
     * `pieces/2`: its pieces, in their order (the Text tab);
@@ -70,22 +70,24 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
   @doc """
   The open share request of `note` with who asked and who decides, or nil: one read when it has
-  one. Read whoever looks: the page shows it to every reader of the note, as its pill does.
+  one. Read whoever looks: the page shows it to every reader of the note, as its pill does; the
+  names are as `actor` may see them.
   """
-  @spec open_share(KnowledgeNote.t()) :: MishkaAutomation.KnowledgeShareRequest.t() | nil
-  def open_share(%{open_share_id: id, site_id: site_id}) when is_binary(id) do
+  @spec open_share(KnowledgeNote.t(), map()) :: MishkaAutomation.KnowledgeShareRequest.t() | nil
+  def open_share(%{open_share_id: id, site_id: site_id}, actor) when is_binary(id) do
     MishkaAutomation.KnowledgeShareRequest
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.load([:asked_by_text, :decider_text, :to_memory_name])
-    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> Ash.read_one!(actor: actor, tenant: site_id, authorize?: false)
   end
 
-  def open_share(_note), do: nil
+  def open_share(_note, _actor), do: nil
 
   @doc """
   Sharing's two blocks: "Who can find it" (`who/2`) and the note's share requests, newest first,
   at most 20, with who asked, who decides and who answered. The requests are read whoever looks:
-  the history of who may read a note is the note's own.
+  the history of who may read a note is the note's own. The names are as `actor` may see them,
+  their own by name (a master's too).
   """
   @spec sharing(KnowledgeNote.t(), map()) :: {:ok, %{who: list(), requests: list()}}
   def sharing(note, actor) do
@@ -93,9 +95,9 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
     requests =
       MishkaAutomation.KnowledgeShareRequest
-      |> Ash.Query.for_read(:of_note, %{note_id: note.id})
+      |> Ash.Query.for_read(:of_note, %{note_id: note.id}, actor: actor)
       |> Ash.Query.load([:asked_by_text, :decider_text, :decided_by_text, :to_memory_name])
-      |> Ash.read!(tenant: note.site_id, authorize?: false)
+      |> Ash.read!(actor: actor, tenant: note.site_id, authorize?: false)
 
     {:ok, %{who: who, requests: requests}}
   end

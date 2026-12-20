@@ -149,6 +149,45 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert %{state: :open} = share_request(note)
     end
 
+    test "a second tab answering a request answered meanwhile is told someone already did",
+         ctx do
+      note = asked!(ctx, "Two tabs")
+      {:ok, first, _html} = open_knowledge(ctx.site_admin_conn)
+      {:ok, second, _html} = open_knowledge(ctx.site_admin_conn)
+
+      for view <- [first, second],
+          do: view |> element("[data-testid=knowledge-share-approve]") |> render_click()
+
+      first
+      |> form("#knowledge-share-approve-window form")
+      |> render_submit(%{"form" => %{"to_scope" => "site", "again" => "90", "why" => ""}})
+
+      html =
+        second
+        |> form("#knowledge-share-approve-window form")
+        |> render_submit(%{"form" => %{"to_scope" => "site", "again" => "90", "why" => ""}})
+        |> unmarked()
+
+      assert html =~ "Someone already answered this request. It is shared with the whole site."
+      refute html =~ "This card is not here any more."
+      assert %{scope: :site} = reload(note)
+    end
+
+    test "Keep narrow in a second tab after an answer says someone already answered", ctx do
+      asked!(ctx, "Narrow twice")
+      {:ok, first, _html} = open_knowledge(ctx.master_conn)
+      {:ok, second, _html} = open_knowledge(ctx.master_conn)
+
+      for view <- [first, second],
+          do: view |> element("[data-testid=knowledge-share-narrow]") |> render_click()
+
+      render_submit(first, "question_confirm", %{"reason" => "Not now"})
+      render_submit(second, "question_confirm", %{"reason" => "Not now"})
+
+      assert toast?(second, "Someone already answered this request. It stays yours alone.")
+      refute toast?(second, "This card is not here any more.")
+    end
+
     test "whoever asked sees their own and takes it back; nobody else's", ctx do
       asked!(ctx, "Mine to share")
       other = reader(ctx.site, permissions: @writer)
@@ -212,6 +251,50 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       view |> element("[data-testid=knowledge-note-take-back]") |> render_click()
       assert toast?(view, "The request was taken back.")
       assert nil == share_request(note)
+    end
+
+    test "its history names the master who answered to that master, with Undo for ten minutes",
+         ctx do
+      note = asked!(ctx, "Own answer")
+      {:ok, view, _html} = open_knowledge(ctx.master_conn)
+      view |> element("[data-testid=knowledge-share-approve]") |> render_click()
+
+      view
+      |> form("#knowledge-share-approve-window form")
+      |> render_submit(%{"form" => %{"to_scope" => "site", "again" => "90", "why" => ""}})
+
+      {:ok, page, _html} = open_knowledge(ctx.master_conn, :note, note, tab: "sharing")
+      render_async(page)
+
+      line =
+        page
+        |> element("[data-testid=knowledge-note-history][data-kind=share_approved]")
+        |> render()
+        |> unmarked()
+
+      assert line =~ "Approved by " <> MishkaAutomation.People.display(ctx.master)
+      refute line =~ "A master"
+
+      {:ok, other, _html} = open_knowledge(ctx.site_admin_conn, :note, note, tab: "sharing")
+      render_async(other)
+      refute has_element?(other, "[data-testid=knowledge-note-share-undo]")
+
+      page |> element("[data-testid=knowledge-note-share-undo]") |> render_click()
+      assert toast?(page, "The answer was taken back. The request is open again.")
+      assert %{scope: :personal} = reload(note)
+      assert %{state: :open} = share_request(note)
+    end
+
+    test "a note already shared with the whole site offers no Ask to share it wider", ctx do
+      note = note!(ctx, title: "Everyone's", text: "Shared already.", scope: :site)
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_knowledge(conn, :note, note, tab: "sharing")
+        render_async(view)
+        assert has_element?(view, "[data-testid=knowledge-note-sharing]")
+        refute has_element?(view, "[data-testid=knowledge-note-head-share]")
+        refute has_element?(view, "[data-testid=knowledge-note-share-ask]")
+      end
     end
 
     test "a held note says who kept it and that no search finds it, with Approve for a decider",

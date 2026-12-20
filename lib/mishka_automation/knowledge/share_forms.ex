@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
       Decisions does.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   require Ash.Query
 
   alias MishkaAutomation.Decisions.{Audience, CardForm}
@@ -24,10 +26,13 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
   alias MishkaAutomation.Resources.Changes.KnowledgeShareOpen
   alias MishkaAutomationWeb.Pickers
 
-  @doc "The places a note may ask for, wider than where it is. Two reads at most: its memory and the site's."
+  @doc """
+  The places a note may ask for, wider than where it is. Two reads at most: its memory (none when
+  the note carries it loaded) and the site's (none when its memory is the site's).
+  """
   @spec ask_options(map()) :: [keyword()]
   def ask_options(note) do
-    memory = Ash.get!(KnowledgeMemory, note.memory_id, tenant: note.site_id, authorize?: false)
+    memory = memory(note)
 
     note
     |> Share.targets(memory, KnowledgeShareOpen.site_memory_id(memory, note.site_id))
@@ -39,6 +44,11 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
       ]
     )
   end
+
+  defp memory(%{memory: %KnowledgeMemory{} = memory}), do: memory
+
+  defp memory(note),
+    do: Ash.get!(KnowledgeMemory, note.memory_id, tenant: note.site_id, authorize?: false)
 
   @doc "The places a person may approve `request` for, its note (`note`) where it is now."
   @spec approve_options(map(), map()) :: [keyword()]
@@ -83,9 +93,14 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
   @doc """
   Answers the card of `request` as `actor` with `answer` (`"answer"`: `"approved"` or
   `"rejected"`, and `"to"`, `"again"`, `"note"`), through the card's own `:answer` (its master
-  twin for a master), whose audience decides who may. Answers the request as it is after.
+  twin for a master), whose audience decides who may. Answers the request as it is after. A
+  request answered meanwhile is refused with what was decided: "Someone already answered this
+  request. It is shared with the whole site."
   """
   @spec answer(map(), map(), map()) :: {:ok, map()} | {:error, term()}
+  def answer(%{state: state} = request, _answer, _actor) when state != :open,
+    do: {:error, answered(request)}
+
   def answer(request, answer, actor) do
     with {:ok, card} <- card(request),
          {:ok, _answered} <-
@@ -93,6 +108,29 @@ defmodule MishkaAutomation.Knowledge.ShareForms do
       Ash.get(KnowledgeShareRequest, request.id, tenant: request.site_id, authorize?: false)
     end
   end
+
+  # A request answered meanwhile (another tab, another person): who answered is not said, what
+  # they decided is, since whoever got this far may read the request.
+  defp answered(%{state: :approved} = request),
+    do:
+      refusal(
+        gettext("Someone already answered this request. It is shared with {$place}.",
+          place: Share.shared_with(request.decided_scope)
+        )
+      )
+
+  defp answered(%{state: :kept_narrow} = request),
+    do:
+      refusal(
+        gettext("Someone already answered this request. It stays {$now}.",
+          now: request |> MishkaAutomationWeb.Knowledge.Words.share_now() |> String.downcase()
+        )
+      )
+
+  defp answered(_taken_back), do: refusal(gettext("The request was taken back."))
+
+  defp refusal(message),
+    do: Ash.Error.Changes.InvalidAttribute.exception(field: :base, message: message)
 
   # The request's card, read as the system: its answer checks the person against the card's
   # audience (`MishkaAutomation.Resources.Validations.MayAnswer`), so one who may share notes

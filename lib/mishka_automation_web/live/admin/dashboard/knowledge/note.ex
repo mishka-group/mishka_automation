@@ -29,7 +29,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   Each tab reads its own block when it opens (`MishkaAutomation.Knowledge.NotePage`, one read a
   block), off the first paint; the numbers read once. A site admin opens their site's notes, a
   master the site picked in the head (with All sites picked, they are asked to pick one).
-  Another site's note or a wrong id reads as "not here".
+  Another site's note or a wrong id reads as "not here"; so does a note a step here took out of
+  the person's reach (Undo of a share), with that step's message still shown.
 
   Live: it follows the site's notes (`MishkaAutomation.Topics.knowledge/1`); a change of the note
   (an edit here or in another tab, its pieces cut) reads it again, once for a burst.
@@ -101,7 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
 
         socket
         |> assign(note: note, missing: nil, page_title: note.title, context: context)
-        |> assign(share: NotePage.open_share(note))
+        |> assign(share: NotePage.open_share(note, user))
         |> assign(tabs: PageParts.all(@page, :tab, context))
         |> assign(header_parts: PageParts.all(@page, :header_action, context))
 
@@ -309,6 +310,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         navigate={Routes.knowledge_path()}
         testid="knowledge-note-not-here"
       />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
   end
@@ -434,6 +436,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         numbers: assigns.numbers,
         may_write?: assigns.may_write?,
         decides?: assigns.decides?,
+        may_ask?: Enum.any?(assigns.header_parts, &(&1.key == "share")),
         share: assigns.share,
         blocks: Map.new(Map.values(@blocks), &{&1, Map.fetch!(assigns, &1)})
       })

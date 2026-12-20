@@ -196,11 +196,15 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
   def live?(%{record: %{state: state}}), do: state != :archived
   def live?(_context), do: false
 
-  @doc "Whether the page's note may ask to be shared wider: fresh or held, and asking nothing yet."
+  @doc """
+  Whether the page's note may ask to be shared wider: fresh or held, asking nothing yet, and with a
+  wider place to ask for (`MishkaAutomation.Knowledge.ShareForms.ask_options/1`), so a note shared
+  with the whole site offers nothing.
+  """
   @spec may_ask?(map()) :: boolean()
-  def may_ask?(%{record: %{state: state, open_share_id: nil}})
+  def may_ask?(%{record: %{state: state, open_share_id: nil} = note})
       when state in [:fresh, :needs_approval],
-      do: true
+      do: MishkaAutomation.Knowledge.ShareForms.ask_options(note) != []
 
   def may_ask?(_context), do: false
 
