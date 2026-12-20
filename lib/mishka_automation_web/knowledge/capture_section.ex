@@ -8,8 +8,11 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   what the person has, a link, a pasted text, a file or a chat message, in one gervaz form
   (`MishkaAutomation.Knowledge.Page.CaptureForm`), the five steps of their capture as it goes
   (Fetch or Read, Summarize, Tag, Embed, Ask where it belongs), the question where it belongs
-  once it asks, and "Captured today" (`MishkaAutomation.KnowledgeCapture`'s
-  `:knowledge_captured_today`, `MishkaAutomationWeb.Templates.KnowledgeCapturedToday`).
+  once it asks, "Captured today" (`MishkaAutomation.KnowledgeCapture`'s
+  `:knowledge_captured_today`, `MishkaAutomationWeb.Templates.KnowledgeCapturedToday`), and
+  "Sources that capture by themselves" (`MishkaAutomation.KnowledgeSource`'s `:knowledge_sources`,
+  `MishkaAutomationWeb.Templates.KnowledgeSourceRows`, #238), whose Add a source sends the page
+  `knowledge_add_source`.
 
   It is drawn with the page's `context` (`MishkaAutomationWeb.Knowledge.Sections`) and these of
   its own: `capture`, the `Phoenix.LiveView.AsyncResult` of the person's capture under way
@@ -23,8 +26,9 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
 
   `knowledge-capture` with `knowledge-capture-save` (`data-busy`), `knowledge-capture-error`,
   `knowledge-capture-steps` with each `knowledge-capture-step` (`data-key`, `data-state`),
-  `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`), and the rows'
-  (`MishkaAutomationWeb.Templates.KnowledgeCapturedToday`).
+  `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`),
+  `knowledge-add-source`, and the rows' (`MishkaAutomationWeb.Templates.KnowledgeCapturedToday`,
+  `MishkaAutomationWeb.Templates.KnowledgeSourceRows`).
   """
 
   use Phoenix.Component
@@ -168,6 +172,26 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
           module={MishkaGervaz.Table.Web.Live}
           id="knowledge-captures-table"
           resource={MishkaAutomation.KnowledgeCapture}
+          current_user={@context.actor}
+        />
+      </div>
+
+      <div class="mt-4 flex items-center justify-between gap-2.5">
+        <span class={lbl()}>{gettext("Sources that capture by themselves")}</span>
+        <button
+          type="button"
+          phx-click="knowledge_add_source"
+          class="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-bold text-[#4f4bcc] hover:underline"
+          data-testid="knowledge-add-source"
+        >
+          {gettext("Add a source")}
+        </button>
+      </div>
+      <div class="mt-[7px]">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="knowledge-sources-table"
+          resource={MishkaAutomation.KnowledgeSource}
           current_user={@context.actor}
         />
       </div>

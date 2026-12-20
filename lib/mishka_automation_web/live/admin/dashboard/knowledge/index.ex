@@ -92,9 +92,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   alias MishkaAutomation.Knowledge.{Capture, NoteForm, PageReads, Systems}
   alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
-  alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote, Topics}
+
+  alias MishkaAutomation.{
+    KnowledgeCapture,
+    KnowledgeMemory,
+    KnowledgeNote,
+    KnowledgeSource,
+    Topics
+  }
+
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, Words}
+  alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -108,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   @note_window "knowledge-note-window"
   @drawer "knowledge-system-drawer"
   @place_window "knowledge-capture-place-window"
+  @source_window "knowledge-source-window"
   @notes [
     prefix: "kn",
     filters: [:mem, :scope, :kind, :by, :run],
@@ -138,7 +147,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
-      |> assign(place_defaults: nil)
+      |> assign(place_defaults: nil, source_drawer: nil, source_editing: nil)
       |> ShareActions.attach()
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
@@ -152,7 +161,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   @doc "What the page follows: the site's Knowledge, and its captures with their items and spaces."
   @spec topics(String.t() | nil) :: [String.t()]
-  def topics(site_id), do: Topics.knowledge(site_id) ++ Topics.knowledge_capture(site_id)
+  def topics(site_id),
+    do:
+      Topics.knowledge(site_id) ++
+        Topics.knowledge_capture(site_id) ++ Topics.knowledge_source(site_id)
 
   defp may(user),
     do: %{
@@ -360,6 +372,41 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  def handle_event("head_automation.knowledge.add_source", params, socket),
+    do: handle_event("knowledge_add_source", params, socket)
+
+  def handle_event("knowledge_add_source", _params, %{assigns: %{may: %{write?: true}}} = socket),
+    do: {:noreply, open_source_form(socket, nil)}
+
+  def handle_event(
+        "knowledge_edit_source",
+        %{"id" => id},
+        %{assigns: %{may: %{write?: true}}} = socket
+      )
+      when is_binary(id) do
+    new_socket =
+      socket
+      |> Windows.close(SourceActions.drawer_id())
+      |> open_source_form(id)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("knowledge_source", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, SourceActions.open(socket, id)}
+
+  def handle_event("knowledge_source_switch", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, SourceActions.switch(socket, id)}
+
+  def handle_event("knowledge_run_source", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, SourceActions.run_now(socket, id)}
+
+  def handle_event("knowledge_remove_source", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, SourceActions.ask_remove(socket, id)}
+
+  def handle_event("knowledge_do_remove_source", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, SourceActions.remove(socket, id)}
+
   def handle_event("knowledge_capture_busy", _params, socket) do
     sentence =
       case under_way(socket) do
@@ -449,6 +496,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp placed_text(%{title: title}),
     do: gettext("\"{$title}\" is kept for you alone.", title: title)
 
+  defp open_source_form(socket, id) do
+    socket
+    |> assign(source_editing: id)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(@source_window)
+  end
+
   defp drawer_for("plugin"), do: :plugin
   defp drawer_for(key), do: Systems.get(key)
 
@@ -495,6 +549,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, action, %KnowledgeSource{} = source}, socket) do
+    sentence =
+      case action do
+        :create ->
+          gettext("\"{$name}\" was added. It runs at its next time, or now with Run it now.",
+            name: source.name
+          )
+
+        _edit ->
+          gettext("\"{$name}\" was saved.", name: source.name)
+      end
+
+    new_socket =
+      socket
+      |> assign(source_editing: nil)
+      |> Windows.close(@source_window)
+      |> Toast.push(:ok, sentence)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:knowledge_source_back, id}}, socket),
+    do: {:noreply, SourceActions.bring_back(socket, id)}
+
   def handle_info({:form_saved, :create, %CaptureForm{capture: capture}}, socket),
     do: {:noreply, assign(socket, capture: AsyncResult.ok(capture), capture_error: nil)}
 
@@ -509,6 +587,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     window = if resource == KnowledgeMemory, do: @memory_window, else: @note_window
     {:noreply, Windows.close(socket, window)}
   end
+
+  def handle_info({:form_cancelled, KnowledgeSource}, socket),
+    do: {:noreply, socket |> assign(source_editing: nil) |> Windows.close(@source_window)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:knowledge_source:" <> _rest,
+          payload: %{data: %KnowledgeSource{} = source}
+        },
+        socket
+      ),
+      do: {:noreply, SourceActions.heard(socket, source)}
 
   # A step of a capture: the person's own shows at once, held or not; "Captured today" follows
   # it by itself.
@@ -787,6 +877,56 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         user={@reader}
       />
 
+      <UIAdapter.window
+        id={source_window()}
+        icon="link"
+        title={(@source_editing && gettext("Change the source")) || gettext("Add a source")}
+        sub={
+          gettext(
+            "It brings notes in by itself, on its schedule, through the same steps as a note you add."
+          )
+        }
+        request_close={Windows.ask_close(source_window())}
+        class="sm:w-[min(760px,calc(100vw-48px))]"
+      >
+        <.live_component
+          :if={@current_user.site_id && @may.write?}
+          module={MishkaGervaz.Form.Web.Live}
+          id={"knowledge-source-form-#{@form_round}"}
+          resource={KnowledgeSource}
+          current_user={@reader}
+          record_id={@source_editing}
+          defaults={%{site_id: @current_user.site_id}}
+          navigation={:free}
+          submit={:external}
+          notify_dirty
+        />
+        <:footer>
+          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68] max-[640px]:hidden">
+            {gettext("It follows robots.txt and reads one page a second.")}
+          </span>
+          <.cancel id={source_window()} testid="knowledge-source-cancel" />
+          <.save
+            form={"knowledge-source-form-#{@form_round}-form"}
+            label={(@source_editing && gettext("Save the source")) || gettext("Add the source")}
+            busy={gettext("Saving…")}
+            testid="knowledge-source-save"
+          />
+        </:footer>
+      </UIAdapter.window>
+
+      <Windows.drawer
+        id={SourceActions.drawer_id()}
+        title={@source_drawer && @source_drawer.source.name}
+        sub={@source_drawer && source_sub(@source_drawer.source)}
+        icon="hero-globe-alt"
+      >
+        <SourceActions.drawer :if={@source_drawer} drawer={@source_drawer} />
+        <:footer>
+          <SourceActions.drawer_actions :if={@source_drawer} drawer={@source_drawer} />
+        </:footer>
+      </Windows.drawer>
+
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -797,6 +937,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp note_window, do: @note_window
   defp drawer_id, do: @drawer
   defp place_window, do: @place_window
+  defp source_window, do: @source_window
+
+  defp source_sub(%{kind: "crawl"}), do: gettext("A site it crawls")
+  defp source_sub(%{kind: "feed"}), do: gettext("A feed it reads")
+  defp source_sub(%{kind: "folder"}), do: gettext("A folder of files it reads")
+  defp source_sub(_source), do: gettext("A source that captures by itself")
 
   defp area(%{area: area}) when area in ~w(top pair side main foot), do: area
   defp area(_part), do: "other"

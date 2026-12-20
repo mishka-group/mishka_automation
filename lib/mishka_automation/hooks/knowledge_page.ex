@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
       `automation.knowledge.scopes` (40, side),
       `automation.knowledge.trail` (50, side), `automation.knowledge.notes` (60, main),
       `automation.knowledge.share` (65, foot, #235), `automation.knowledge.reads` (70, foot). A part with no area goes under them all.
-    * `:header_action`: `automation.knowledge.add_note` (10, for a writer of Knowledge).
+    * `:header_action`: `automation.knowledge.add_source` (5, `tone: :secondary`) and
+      `automation.knowledge.add_note` (10), each for a writer of Knowledge.
 
   One note (`automation.knowledge.note`, `MishkaAutomation.Events.knowledge_note_page/0`), each
   part given the note as `record` and `%{actor:, site_id:, record:, numbers:, blocks:}`:
@@ -105,6 +106,14 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
   @spec knowledge_actions() :: [map()]
   def knowledge_actions,
     do: [
+      %{
+        key: "automation.knowledge.add_source",
+        label: gettext_noop("Add a source"),
+        icon: "link",
+        order: 5,
+        tone: :secondary,
+        permissions: @write
+      },
       %{
         key: "automation.knowledge.add_note",
         label: gettext_noop("Add a note"),
