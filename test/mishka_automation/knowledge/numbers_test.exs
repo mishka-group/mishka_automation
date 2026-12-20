@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Knowledge.NumbersTest do
   @moduledoc """
   The Knowledge page's numbers (#233): each counts only what the person may read, of their own
-  site, in one query.
+  site, in one query; the pieces' embedded count is the live space's (#236).
   """
 
   use MishkaAutomation.Test.Case, async: true
@@ -83,5 +83,29 @@ defmodule MishkaAutomation.Knowledge.NumbersTest do
     assert %{count: count, embedded: nil} = Numbers.pieces(ctx.admin, ctx.site.id)
     assert count > 0
     assert Numbers.reads(ctx.admin, ctx.site.id) == 0
+  end
+
+  test "pieces counts those with a vector in the live space, of what the person may read", ctx do
+    note!(ctx.site_memory,
+      title: "Refunds",
+      text: "A refund takes fourteen days.",
+      actor: ctx.admin
+    )
+
+    note!(nil, title: "Mine", text: "My own refund notes.", actor: ctx.admin)
+    index!(ctx.site)
+    stub_embedder(ctx.site, [["refund"]])
+    embed!(ctx.site)
+
+    note!(ctx.site_memory,
+      title: "Late",
+      text: "Shipping waits for the embed job.",
+      actor: ctx.admin
+    )
+
+    index!(ctx.site)
+
+    assert %{count: 3, embedded: 2} = Numbers.pieces(ctx.admin, ctx.site.id)
+    assert %{count: 2, embedded: 1} = Numbers.pieces(reader(ctx.site), ctx.site.id)
   end
 end

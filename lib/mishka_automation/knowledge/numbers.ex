@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Knowledge.Numbers do
 
     * `notes/2`: the notes that are not archived, by scope (the Scopes rings), how many scopes
       hold one, and how many wait for a person (Asking to be shared); one query;
-    * `pieces/2`: the pieces search reads, and how many of them are embedded (none until an
-      embedder is set: "full text only"); one query;
+    * `pieces/2`: the pieces search reads, and how many of them have a vector in the site's live
+      space (none until an embedder is set: "full text only"); one query, and a read of the
+      site's spaces when the node does not keep them (`Knowledge.Spaces`);
     * `searches/2`: today's searches (UTC), how many found something, and their usual time (the
       average of the timed ones); one query;
     * `reads/2`: the notes runs read today (UTC), "Read by runs today"'s count; one query;
@@ -23,7 +24,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
 
   require Ash.Query
 
-  alias MishkaAutomation.Knowledge.{NoteForm, NoteScope}
+  alias MishkaAutomation.Knowledge.{NoteForm, NoteScope, Spaces}
   alias MishkaAutomation.{KnowledgeNote, KnowledgePiece, KnowledgeRead, KnowledgeSearch}
 
   @typedoc "The notes' numbers: `by_scope` holds every scope, 0 when it holds none."
@@ -59,12 +60,32 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   end
 
   @doc """
-  The pieces of `site_id` that `actor` may read and how many are embedded: `embedded` is `nil`
-  while no embedder is set, which the page says as "full text only".
+  The pieces of `site_id` that `actor` may read and how many have a vector in the site's live
+  space: `embedded` is `nil` while no space is live, which the page says as "full text only".
   """
-  @spec pieces(map(), String.t()) :: %{count: non_neg_integer(), embedded: nil}
-  def pieces(actor, site_id),
+  @spec pieces(map(), String.t()) :: %{
+          count: non_neg_integer(),
+          embedded: non_neg_integer() | nil
+        }
+  def pieces(actor, site_id) do
+    site_id
+    |> Spaces.live()
+    |> pieces(actor, site_id)
+  end
+
+  defp pieces(nil, actor, site_id),
     do: %{count: Ash.count!(KnowledgePiece, actor: actor, tenant: site_id), embedded: nil}
+
+  defp pieces(%{id: space_id}, actor, site_id) do
+    embedded = Ash.Query.filter(KnowledgePiece, exists(vectors, space_id == ^space_id))
+
+    KnowledgePiece
+    |> Ash.aggregate!([{:count, :count}, {:embedded, :count, query: embedded}],
+      actor: actor,
+      tenant: site_id
+    )
+    |> Map.new(fn {key, count} -> {key, count || 0} end)
+  end
 
   @doc """
   Today's searches of `site_id` (UTC) that `actor` may see: how many, how many found something,
