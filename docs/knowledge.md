@@ -182,8 +182,14 @@ private shapes. Add a note takes a link or a file the same way, fetched when it 
 A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
 address pinned, no address inside the network, at most 5 MB in 15 seconds, text, HTML or PDF): it
 follows at most three redirects and checks every hop as the first, rather than refusing every
-redirect, since most public pages answer one (FRICTION, 2026-12-20). A file is read from the
-site's media library through the core's storage, up to 20 MB.
+redirect, since most public pages answer one (FRICTION, 2026-12-20). The same check runs when a
+link, a feed or a crawl is added, so an address inside a private network (the name resolved too)
+is refused then with "The address points inside a private network.", and again at each fetch. A
+link that a note the person reads keeps already is said with that note, Open it and Keep another
+copy (`Capture.kept_link/4`; Add a note's `again`), never kept twice in silence. A file is read from
+the site's media library through the core's storage, up to 20 MB; a person who may add media
+files may upload a new one in Capture, File, through the core Media `:upload` action, and the
+capture reads it.
 
 A source that captures by itself (built, #238) is a `KnowledgeSource` row: a site to crawl, a
 feed, or a folder of the media library (a core `MediaCategory`), its memory, when it is read
