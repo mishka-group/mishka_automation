@@ -36,6 +36,16 @@ end
     sweep: ["Elixir.MishkaAutomation.Test.Hooks."]
   )
 
+# The test embedder (`MishkaAutomation.Test.KnowledgeStubEmbedder`) is installed for the whole
+# suite, as a host installs a plugin, so the tests that embed stay async.
+{:ok, _embedder} =
+  Supervisor.start_child(
+    MishkaInstaller.Supervisor,
+    MishkaAutomation.Test.KnowledgeStubEmbedder.Hook
+  )
+
+:ok = MishkaCmsCore.Test.Installer.await([MishkaAutomation.Test.KnowledgeStubEmbedder.Hook])
+
 # The scale benchmark runs only when asked (`--include scale`); the query benchmarks (`:bench`,
 # test/mishka_automation/engine/step_cost_test.exs) run on CI, and locally when asked
 # (`--include bench`).

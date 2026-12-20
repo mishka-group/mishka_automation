@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   require Ash.Query
   import Ash.Expr
 
-  alias MishkaAutomation.Knowledge.Language
+  alias MishkaAutomation.Knowledge.{Language, Retriever}
   alias MishkaCmsCore.Runtime.Languages
 
   @impl true
@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     matched = Ash.Query.filter(base, ^matched(configs(question, options), question.tsquery))
 
     with {:ok, ranked} <- ranked(matched, question.tsquery, limit),
-         {:ok, pieces} <- read(base, ranked) do
+         {:ok, pieces} <- Retriever.in_order(base, Enum.map(ranked, & &1.id)) do
       {:ok, %{pieces: pieces, looked_in: looked(ranked)}}
     end
   end
@@ -55,21 +55,6 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
 
   defp looked([%{looked: looked} | _rest]),
     do: Map.new(looked, fn {scope, count} -> {String.to_existing_atom(scope), count} end)
-
-  defp read(_base, []), do: {:ok, []}
-
-  defp read(base, ranked) do
-    ids = Enum.map(ranked, & &1.id)
-
-    case base |> Ash.Query.filter(id in ^ids) |> Ash.read() do
-      {:ok, pieces} ->
-        by_id = Map.new(pieces, &{&1.id, &1})
-        {:ok, for(id <- ids, piece = by_id[id], piece != nil, do: piece)}
-
-      {:error, error} ->
-        {:error, error}
-    end
-  end
 
   @doc "The text search configurations a question is matched in for `options.reader`'s site."
   @spec configs(map(), map()) :: [String.t()]

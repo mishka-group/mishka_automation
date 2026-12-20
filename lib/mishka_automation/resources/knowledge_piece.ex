@@ -39,7 +39,6 @@ defmodule MishkaAutomation.KnowledgePiece do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @table "mishka_automation_knowledge_pieces"
-  @partitions 8
   @readers [
     "admin:dashboard:automation:knowledge",
     "admin:api:automation:knowledge",
@@ -88,21 +87,8 @@ defmodule MishkaAutomation.KnowledgePiece do
 
     custom_statements do
       statement :partitions do
-        up """
-        DO $$ BEGIN
-          FOR i IN 0..#{@partitions - 1} LOOP
-            EXECUTE format('CREATE TABLE IF NOT EXISTS %I PARTITION OF #{@table} FOR VALUES WITH (MODULUS #{@partitions}, REMAINDER %s)', '#{@table}_p' || i, i);
-          END LOOP;
-        END $$;
-        """
-
-        down """
-        DO $$ BEGIN
-          FOR i IN 0..#{@partitions - 1} LOOP
-            EXECUTE format('DROP TABLE IF EXISTS %I', '#{@table}_p' || i);
-          END LOOP;
-        END $$;
-        """
+        up MishkaAutomation.Knowledge.Partitions.up(@table)
+        down MishkaAutomation.Knowledge.Partitions.down(@table)
       end
 
       statement :search_function do
@@ -283,6 +269,13 @@ defmodule MishkaAutomation.KnowledgePiece do
     belongs_to :owner, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+    end
+
+    has_many :vectors, MishkaAutomation.KnowledgeVector do
+      destination_attribute :piece_id
+      public? true
+
+      description "Its vector in each embedding space of its site (`MishkaAutomation.KnowledgeSpace`)."
     end
   end
 

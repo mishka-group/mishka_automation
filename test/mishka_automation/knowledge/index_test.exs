@@ -374,7 +374,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
       Enum.reject(queries, &(&1 in [nil, "oban_jobs"]))
     end
 
-    test "a new note: its item's read, then the text, the pieces, one insert and the item's update",
+    test "a new note: its item's read, the text, the pieces, one insert, the item's update, then the spaces it wakes",
          ctx do
       note(ctx)
 
@@ -383,7 +383,8 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
                "mishka_automation_knowledge_note_versions",
                "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_pieces",
-               "mishka_automation_knowledge_items"
+               "mishka_automation_knowledge_items",
+               "mishka_automation_knowledge_spaces"
              ]
     end
 

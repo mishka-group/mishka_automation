@@ -431,6 +431,10 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     MishkaAutomation.Test.Knowledge.index!(site)
 
+    # Embeddings: a live space on the test embedder and the note's piece's vector in it.
+    MishkaAutomation.Test.Knowledge.stub_embedder(site, [["notes", "keeps"]])
+    MishkaAutomation.Test.Knowledge.embed!(site)
+
     # A search of the run's step: its log, the note's finds of the day, and what the step read.
     {:ok, reader} = MishkaAutomation.Knowledge.Reader.for_run(run, "one", admin)
     {:ok, %{hits: [_hit]}} = MishkaAutomation.Knowledge.search("site notes", reader)
@@ -1289,7 +1293,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     # A search keeps its own log, finds and reads (`MishkaAutomation.Knowledge.Search`).
     {MishkaAutomation.KnowledgeSearch, :log},
     {MishkaAutomation.KnowledgeRead, :keep},
-    {MishkaAutomation.KnowledgeNoteDay, :count}
+    {MishkaAutomation.KnowledgeNoteDay, :count},
+    # A space's vectors and its swap are its embed job's own (`MishkaAutomation.Knowledge.Embedding`).
+    {MishkaAutomation.KnowledgeVector, :keep},
+    {MishkaAutomation.KnowledgeSpace, :swap}
   ]
 
   defp fresh(world, resource, id),

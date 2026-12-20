@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Knowledge.Retriever do
   @moduledoc """
   One arm of search (`docs/knowledge.md`, "Search"): what finds the best pieces for a question.
-  The core's is `words` (full text); `meaning` comes with embeddings (#236); an extension adds
+  The core's are `words` (full text) and `meaning` (the site's live embedding space, #236); an extension adds
   its own on `"knowledge:retrievers"` (`MishkaAutomation.Plugins`):
 
       defmodule MyExtension.Knowledge.Titles do
@@ -42,6 +42,8 @@ defmodule MishkaAutomation.Knowledge.Retriever do
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
+  require Ash.Query
+
   alias MishkaAutomation.Knowledge.Question
 
   @typedoc "What a retriever answers."
@@ -56,6 +58,26 @@ defmodule MishkaAutomation.Knowledge.Retriever do
     callback :ready?, [site_id :: String.t()], boolean(),
       doc: "Whether it can answer for the site now; true when not given.",
       optional: true
+  end
+
+  @doc """
+  The pieces of `ids` read through `base` (so through the reader's filter once more), in the
+  order of `ids`: what an arm that ranked narrow rows first answers. One query; a piece the
+  filter refuses is left out.
+  """
+  @spec in_order(Ash.Query.t(), [String.t()]) ::
+          {:ok, [Ash.Resource.Record.t()]} | {:error, term()}
+  def in_order(_base, []), do: {:ok, []}
+
+  def in_order(base, ids) do
+    case base |> Ash.Query.filter(id in ^ids) |> Ash.read() do
+      {:ok, pieces} ->
+        by_id = Map.new(pieces, &{&1.id, &1})
+        {:ok, for(id <- ids, piece = by_id[id], piece != nil, do: piece)}
+
+      {:error, error} ->
+        {:error, error}
+    end
   end
 
   @doc "Whether `retriever` answers for `site_id` now."

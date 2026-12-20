@@ -85,6 +85,8 @@ defmodule MishkaAutomation.Events do
   | `knowledge_item_before_index/0` | `"knowledge:item:before_index"` | `MishkaAutomation.Knowledge.Index`: change an item's text or skip it with a reason |
   | `knowledge_item_indexed/0` | `"knowledge:item:indexed"` | `MishkaAutomation.Knowledge.Index`: an item was indexed; react, never change it |
   | `knowledge_retrievers/0` | `"knowledge:retrievers"` | `MishkaAutomation.Plugins`: the `:knowledge_retrievers` kind |
+  | `knowledge_embedders/0` | `"knowledge:embedders"` | `MishkaAutomation.Plugins`: the `:knowledge_embedders` kind |
+  | `knowledge_space_before_swap/0` | `"knowledge:space:before_swap"` | `MishkaAutomation.Knowledge.Embedding`: hold a new space before it goes live |
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
@@ -388,6 +390,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:knowledge_retrievers` kind: `"knowledge:retrievers"`.)
   @spec knowledge_retrievers() :: String.t()
   def knowledge_retrievers, do: "knowledge:retrievers"
+
+  @doc ~s(The event of the `:knowledge_embedders` kind: `"knowledge:embedders"`.)
+  @spec knowledge_embedders() :: String.t()
+  def knowledge_embedders, do: "knowledge:embedders"
+
+  @doc ~s(Where a plugin holds a new space before it goes live: `"knowledge:space:before_swap"`.)
+  @spec knowledge_space_before_swap() :: String.t()
+  def knowledge_space_before_swap, do: "knowledge:space:before_swap"
 
   @doc ~s(Where a plugin rewrites, narrows or refuses a search: `"knowledge:search:before"`.)
   @spec knowledge_search_before() :: String.t()

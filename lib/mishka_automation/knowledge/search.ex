@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @moduledoc """
   The one door of search, `MishkaAutomation.Knowledge.search/3`: the page, a step, the MCP hub
   and Lua all call it, so one place holds the rules, the log and the telemetry. It needs no AI
-  key: with no embedder it runs the `words` arm alone and says `mode: :words`.
+  key: with no embedder it runs the `words` arm alone and says `mode: :words`; with one, `:hybrid`.
 
   1. **The reader** (`MishkaAutomation.Knowledge.Reader`): the person, one site, what a run adds,
      and the memories they may read.
@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Knowledge.Search do
      scopes from its step out to `:widest` (`:site` unless named); and a linked record's reach
      tags overlapping the reader's. Every retriever reads through it.
   3. **The arms** (`MishkaAutomation.Knowledge.Retriever`, `"knowledge:retrievers"`): each ready
-     one answers its best 50 pieces.
+     one answers its best 50 pieces: `words` always, `meaning` when the site has a live
+     embedding space (`MishkaAutomation.Knowledge.Retriever.Meaning`). An arm that fails (an
+     embedder that cannot answer the question) is left out, and the others answer.
   4. **Fusion and narrow first**: reciprocal rank fusion (`k = 60`): a piece scores
      `1 / (60 + place)` in each arm, plus a small bonus for a narrower scope
      (`scope_bonus/1`), so a step's own notes come before the site's when they are as good.
@@ -48,9 +50,13 @@ defmodule MishkaAutomation.Knowledge.Search do
   words arm's two (the ranked ids with their "Looked in" counts, then those pieces), the hits'
   items, the log row (`MishkaAutomation.KnowledgeSearch`) and one upsert of the notes' finds of
   the day (`MishkaAutomation.KnowledgeNoteDay`); a run's search adds one insert of what the step
-  read (`MishkaAutomation.KnowledgeRead`), six. A question with no word makes none.
-  `search_test.exs` holds the count; `search_bench_test.exs` the speed, under 50 ms on 10,000
-  pieces.
+  read (`MishkaAutomation.KnowledgeRead`), six. A question with no word makes none. Whether the
+  site has a live embedding space is kept in the node's memory
+  (`MishkaAutomation.Knowledge.Spaces`), so a site with none makes no more. With one, the
+  `meaning` arm adds two (the ranked vector ids, then those pieces), **seven**, and the
+  question's vector is asked of the embedder once a space and text on the node (one more read,
+  of its connection, when it is asked). `search_test.exs` and `hybrid_test.exs` hold the counts;
+  `search_bench_test.exs` the speed, under 50 ms on 10,000 pieces, in both modes.
 
   Span `[:mishka_cms, :automation_knowledge, :search]`: start metadata `site_id`, `caller`; stop
   measurements `hits`, `arms`, `dropped` and metadata `mode`. Never the question.
@@ -199,7 +205,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           ],
           do: {Plugins.key(retriever), answer}
 
-    hits = arms |> fused() |> hits(reader, options.limit)
+    hits = arms |> fuse() |> hits(reader, options.limit)
     {hits, dropped} = plugged(hits, reader, question, base)
     looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
     keys = Enum.map(arms, &elem(&1, 0))
@@ -285,8 +291,15 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp rung(:site, _reader), do: expr(scope == :site)
   defp rung(_scope, _reader), do: nil
 
-  # Each piece's fused score and each arm's part of it, best first.
-  defp fused(arms) do
+  @doc """
+  Reciprocal rank fusion (`k = 60`) of `arms`, a list of `{key, %{pieces: pieces}}` in each
+  arm's order: each piece scores `1 / (60 + place)` in each arm that found it, plus its scope's
+  bonus (`scope_bonus/1`), and answers `{piece, score, share}` best first, `share` being the
+  `words` arm's part of the score and every other arm's (`meaning`), each from 0 to 1. A tie is
+  ranked by the piece's id.
+  """
+  @spec fuse([{String.t(), %{pieces: [map()]}}]) :: [{map(), float(), map()}]
+  def fuse(arms) do
     arms
     |> Enum.flat_map(fn {key, %{pieces: pieces}} ->
       pieces

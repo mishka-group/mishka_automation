@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Knowledge.Index do
   ## Idempotent by hash
 
   Each piece has a hash of its title, heading path, text and language. A piece whose hash is
-  still there keeps its row (and, from #236, its vector), moved to its new place when it moved;
-  pieces that left are deleted; only the new ones are inserted. Two pieces of one item with the
+  still there keeps its row and its vectors, moved to its new place when it moved;
+  pieces that left are deleted (and their vectors with them); only the new ones are inserted, and
+  only they are embedded. Two pieces of one item with the
   same hash are kept once. A second run of the same job writes no piece.
 
   ## Queries
@@ -30,6 +31,10 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   A failed, skipped or gone item makes at most three: the text, one delete of the pieces it had
   (only when it had some), and its update. `index_test.exs` holds both counts.
+
+  Once it committed, a job that wrote new pieces wakes the site's embedding spaces
+  (`MishkaAutomation.Knowledge.Embedding.wake/1`): no query while the node keeps the site's
+  spaces, else one read of them, and one job a space that embeds.
 
   ## The outcome
 
@@ -397,6 +402,9 @@ defmodule MishkaAutomation.Knowledge.Index do
         kept: changeset.context[:knowledge_index][:kept]
       })
     end
+
+    if (changeset.context[:knowledge_index][:written] || 0) > 0,
+      do: MishkaAutomation.Knowledge.Embedding.wake(item.site_id)
 
     :ok
   end

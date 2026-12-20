@@ -1,0 +1,337 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.EmbeddingTest do
+  @moduledoc """
+  Embeddings and hybrid search (#236), on the test embedder
+  (`MishkaAutomation.Test.KnowledgeStubEmbedder`), with no provider called: a note found by a
+  question that shares no word with it, a piece not embedded yet found by its words, a site with
+  no embedder searching by words, a "slow down" snoozing a batch that then embeds once, an edit
+  of one paragraph embedding one piece, and a change of model with no moment search answers
+  from no space.
+  """
+
+  use MishkaAutomation.Test.Case, async: true
+
+  import MishkaAutomation.Test.Knowledge
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Knowledge, KnowledgeSpace, KnowledgeVector}
+  alias MishkaAutomation.Knowledge.{Embedder, Embedding, Reader, Spaces}
+  alias MishkaAutomation.Test.KnowledgeStubEmbedder
+
+  @concepts [["refund", "money back", "reimburse"], ["shipping", "delivery", "parcel"]]
+
+  @text """
+  # Refund policy
+
+  Refunds take fourteen days from the day the desk hears of them.
+
+  ## Who signs
+
+  The desk signs a refund under one hundred; the owner signs the rest.
+
+  ## Late refunds
+
+  A refund later than thirty days is paid by hand, with a note to the buyer.
+  """
+
+  setup :automation_site
+
+  setup %{site: site} do
+    {:ok, memory} = Knowledge.site_memory(site.id)
+    %{memory: memory}
+  end
+
+  defp vectors(space) do
+    KnowledgeVector
+    |> Ash.Query.filter(space_id == ^space.id)
+    |> Ash.read!(tenant: space.site_id, authorize?: false)
+  end
+
+  defp space(space),
+    do: Ash.get!(KnowledgeSpace, space.id, tenant: space.site_id, authorize?: false)
+
+  defp watch_embed, do: watch_telemetry([Embedder.span_event() ++ [:stop]])
+
+  defp embedded(ref, purpose) do
+    assert_received {[:mishka_cms, :automation_knowledge, :embed, :stop], ^ref, measurements,
+                     %{purpose: ^purpose} = metadata}
+
+    Map.merge(measurements, metadata)
+  end
+
+  describe "hybrid search" do
+    test "finds a note by a question that shares no word with it", ctx do
+      stub_embedder(ctx.site, @concepts)
+
+      note =
+        note!(ctx.memory,
+          title: "Refunds",
+          text: "A refund takes fourteen days.",
+          actor: ctx.admin
+        )
+
+      note!(ctx.memory, title: "Parcels", text: "Shipping leaves on Mondays.", actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+
+      result = search(ctx.admin, "how do I get my money back")
+
+      assert result.mode == :hybrid and result.arms == ["words", "meaning"]
+      assert [%{note_id: id, share: %{words: +0.0, meaning: 1.0}} | _rest] = result.hits
+      assert id == note.id
+      refute_leaks(result, ctx.admin)
+    end
+
+    test "finds a piece not embedded yet by its words", ctx do
+      stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: "A refund takes fourteen days.", actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+
+      late = note!(ctx.memory, title: "Late", text: "Parcels leave on Mondays.", actor: ctx.admin)
+      index!(ctx.site)
+      [piece] = pieces(late)
+
+      assert Embedding.piece_states(ctx.site.id, [piece.id]) == %{piece.id => :waiting}
+
+      result = search(ctx.admin, "parcels mondays")
+      assert_found(result, late)
+      assert %{share: %{words: 1.0}} = Enum.find(result.hits, &(&1.note_id == late.id))
+
+      embed!(ctx.site)
+      assert Embedding.piece_states(ctx.site.id, [piece.id]) == %{piece.id => :embedded}
+    end
+
+    test "a site with no embedder searches by words alone", ctx do
+      note =
+        note!(ctx.memory,
+          title: "Refunds",
+          text: "A refund takes fourteen days.",
+          actor: ctx.admin
+        )
+
+      index!(ctx.site)
+      [piece] = pieces(note)
+
+      result = search(ctx.admin, "refund days")
+      assert result.mode == :words and result.arms == ["words"]
+      assert_found(result, note)
+      assert Embedding.piece_states(ctx.site.id, [piece.id]) == %{piece.id => :words}
+      assert %{mode: :words, live: nil, building: nil, pieces: 1} = Embedding.status(ctx.site.id)
+    end
+
+    test "a question's vector is asked once a space and text", ctx do
+      stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: "A refund takes fourteen days.", actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+      ref = watch_telemetry([Spaces.cached_event()])
+
+      search(ctx.admin, "money back please")
+      search(ctx.admin, "money back please")
+
+      assert_received {_event, ^ref, %{count: 1}, %{hit: false, site_id: site_id}}
+      assert_received {_event, ^ref, %{count: 1}, %{hit: true}}
+      assert site_id == ctx.site.id
+    end
+
+    test "an embedder that fails on the question leaves search to its words", ctx do
+      stub_embedder(ctx.site, @concepts)
+
+      note =
+        note!(ctx.memory,
+          title: "Refunds",
+          text: "A refund takes fourteen days.",
+          actor: ctx.admin
+        )
+
+      index!(ctx.site)
+      embed!(ctx.site)
+      KnowledgeStubEmbedder.script([{:error, "The service is down."}])
+
+      result = search(ctx.admin, "refund days unasked")
+      assert result.arms == ["words"] and result.mode == :words
+      assert_found(result, note)
+    end
+  end
+
+  describe "the embed job" do
+    test "embeds every piece in batches, and keeps its tokens and cost on the space", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      for at <- 1..3, do: note!(ctx.memory, title: "Note #{at}", text: @text, actor: ctx.admin)
+      index!(ctx.site)
+      count = Ash.count!(MishkaAutomation.KnowledgePiece, tenant: ctx.site.id, authorize?: false)
+      ref = watch_embed()
+
+      assert %{success: success, failure: 0} = embed!(ctx.site)
+      assert success >= 1
+
+      sizes = for _batch <- 1..div(count + 15, 16), do: embedded(ref, :document).count
+      assert Enum.sum(sizes) == count and Enum.all?(sizes, &(&1 <= 16))
+
+      space = space(space)
+      assert space.embedded == count and length(vectors(space)) == count
+      assert space.dimensions == 3 and space.tokens > 0
+      assert Decimal.gt?(space.cost, 0)
+      assert %{live: %{share: 100.0, waiting: 0}} = Embedding.status(ctx.site.id)
+    end
+
+    test "a provider's slow down snoozes the batch, which runs later and embeds once", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: @text, actor: ctx.admin)
+      index!(ctx.site)
+      KnowledgeStubEmbedder.script([{:snooze, 5}])
+      ref = watch_embed()
+
+      assert %{snoozed: 1} = embed!(ctx.site)
+      assert %{outcome: :snoozed} = embedded(ref, :document)
+      assert vectors(space) == []
+
+      assert %{snoozed: 0, failure: 0} = embed!(ctx.site, with_scheduled: true)
+      assert %{outcome: :ok, count: count} = embedded(ref, :document)
+      refute_received {_event, ^ref, _measurements, %{purpose: :document}}
+      assert length(vectors(space)) == count
+    end
+
+    test "an edit of one paragraph embeds one piece", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note = note!(ctx.memory, title: "Refunds", text: @text, actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+      before = vectors(space) |> MapSet.new(& &1.piece_id)
+      assert MapSet.size(before) > 1
+
+      note
+      |> Ash.Changeset.for_update(:edit, %{text: String.replace(@text, "thirty", "forty")},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      index!(ctx.site)
+      ref = watch_embed()
+      embed!(ctx.site)
+
+      assert %{count: 1} = embedded(ref, :document)
+      now = vectors(space) |> MapSet.new(& &1.piece_id)
+      assert MapSet.size(now) == MapSet.size(before)
+      assert MapSet.size(MapSet.difference(now, before)) == 1
+    end
+
+    @tag :capture_log
+    test "a failure is tried five times, then kept on the space for Settings", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: "A refund.", actor: ctx.admin)
+      index!(ctx.site)
+      KnowledgeStubEmbedder.script(for _try <- 1..5, do: {:error, "The service is down."})
+
+      assert %{failure: 4} = embed!(ctx.site, with_scheduled: true, with_safety: true)
+      assert space(space).failure == "The service is down."
+    end
+  end
+
+  describe "a change of model" do
+    test "search answers from the old space until the new one is whole, then from it", ctx do
+      old = stub_embedder(ctx.site, @concepts)
+      note = note!(ctx.memory, title: "Refunds", text: @text, actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+      {:ok, reader} = Reader.new(ctx.admin)
+      question = "where is my money back"
+
+      new = stub_embedder(ctx.site, @concepts, model: "concepts.v2")
+      assert new.state == :building and space(old).state == :live
+
+      assert %{live: %{space: %{id: live_id}}, building: %{share: +0.0}} =
+               Embedding.status(ctx.site.id)
+
+      assert live_id == old.id
+      during = search(reader, question)
+      assert during.mode == :hybrid
+      assert_found(during, note)
+
+      ref = watch_telemetry([Embedding.swapped_event(), Embedder.span_event() ++ [:stop]])
+      embed!(ctx.site)
+
+      assert_received {[:mishka_cms, :automation_knowledge, :space, :swapped], ^ref, %{count: 1},
+                       %{space_id: space_id, retired: [retired]}}
+
+      assert {space_id, retired} == {new.id, old.id}
+      assert %{state: :live} = space(new)
+      assert %{state: :retired, retired_at: %DateTime{}} = space(old)
+
+      after_swap = search(reader, question)
+      assert after_swap.mode == :hybrid
+      assert_found(after_swap, note)
+
+      assert_received {[:mishka_cms, :automation_knowledge, :embed, :stop], ^ref, _measurements,
+                       %{purpose: :query, model: "concepts.v2"}}
+
+      assert vectors(old) != []
+
+      AshOban.Test.schedule_and_run_triggers({KnowledgeSpace, :purge},
+        queue: :knowledge_embed,
+        with_safety: false,
+        with_scheduled: true
+      )
+
+      assert vectors(old) == []
+      assert %{purged_at: %DateTime{}} = space(old)
+    end
+
+    test "the same model again is refused, and a new start retires the one building", ctx do
+      stub_embedder(ctx.site, @concepts)
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               KnowledgeSpace
+               |> Ash.Changeset.for_create(
+                 :start,
+                 %{
+                   embedder: "test.stub",
+                   model: "concepts",
+                   settings: %{"concepts" => @concepts}
+                 },
+                 tenant: ctx.site.id,
+                 authorize?: false
+               )
+               |> Ash.create()
+
+      first = stub_embedder(ctx.site, @concepts, model: "concepts.v2")
+      second = stub_embedder(ctx.site, [["refund"]], model: "concepts.v2")
+
+      assert space(first).state == :retired
+      assert space(second).state == :building
+    end
+
+    test "turning off retires the live space, and search goes back to words", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: "A refund.", actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+
+      space
+      |> Ash.Changeset.for_update(:turn_off, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert search(ctx.admin, "refund").mode == :words
+    end
+  end
+
+  describe "before a start" do
+    test "the estimate counts the pieces, their tokens and the cost from the price", ctx do
+      note!(ctx.memory, title: "Refunds", text: @text, actor: ctx.admin)
+      index!(ctx.site)
+
+      assert {:ok, %{pieces: pieces, tokens: tokens, cost: cost, dimensions: 3, indexed?: false}} =
+               Embedding.estimate(ctx.site.id, "test.stub", "concepts", %{"concepts" => @concepts})
+
+      assert pieces > 1 and tokens > 0
+      assert_in_delta cost, tokens / 1_000_000, 1.0e-9
+      assert {:error, _sentence} = Embedding.estimate(ctx.site.id, "not.installed", "x")
+    end
+  end
+end

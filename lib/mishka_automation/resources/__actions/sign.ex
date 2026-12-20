@@ -143,6 +143,28 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   end
 
   @doc """
+  The connection `name` of `site_id` opened for a model call made through a library that signs
+  in itself (Knowledge's `req_llm` embedder, `MishkaAutomation.Knowledge.Embedder.ReqLlm`, which
+  hands ReqLLM its key): `{:ok, %{connection:, secret:}}`, or `{:error, why, sentence}` as the
+  action refuses. One read. The caller passes `secret` to that one call and keeps it nowhere:
+  no row, no line, no telemetry, no answer. It tells
+  `[:mishka_cms, :automation_connection, :opened]` with `:site_id`, `:connection` and
+  `run_id: nil`.
+  """
+  @spec for_model(String.t(), String.t()) ::
+          {:ok, %{connection: Connection.t(), secret: String.t()}}
+          | {:error, atom(), String.t()}
+  def for_model(site_id, name) do
+    with {:ok, connection} <- found(site_id, name),
+         {:ok, _kind} <- usable(connection),
+         {:ok, secret} <- opened(connection) do
+      meta = %{site_id: site_id, run_id: nil, connection: name}
+      :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
+      {:ok, %{connection: %{connection | sealed_secret: nil}, secret: secret}}
+    end
+  end
+
+  @doc """
   The address a request of `connection` to `url` goes to: `{:ok, address}`, `url` put under the
   connection's own address when it is a path, or `{:error, :other_host, sentence}` when it would
   leave that host. The host is compared and answered in its ACE form

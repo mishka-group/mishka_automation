@@ -101,6 +101,14 @@ defmodule MishkaAutomation do
       define :item_pieces, action: :of_item, args: [:item_id]
     end
 
+    resource MishkaAutomation.KnowledgeSpace do
+      define :start_embedding, action: :start
+      define :list_knowledge_spaces, action: :read
+      define :turn_off_embedding, action: :turn_off
+    end
+
+    resource MishkaAutomation.KnowledgeVector
+
     resource MishkaAutomation.KnowledgeSearch do
       define :list_knowledge_searches, action: :list
     end

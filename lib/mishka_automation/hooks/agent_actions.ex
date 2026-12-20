@@ -77,8 +77,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       :write`), written only by its add and edit; an item's mark (`KnowledgeItem :track`,
       `:withdraw`), written only inside its note's actions; a piece's writes (`KnowledgePiece
       :keep`, `:move`, `:drop`), the index job's own (#231); search's own logs
-      (`KnowledgeSearch :log`, `KnowledgeRead :keep`, `KnowledgeNoteDay :count`, #232); the
-      triggers' read, `:mark_old`, `:purge`, `:index`, `:give_up` and `:forget`.
+      (`KnowledgeSearch :log`, `KnowledgeRead :keep`, `KnowledgeNoteDay :count`, #232); an
+      embedding space's change of state (`KnowledgeSpace :swap`, `:hold`, `:retire`) and its
+      vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); the triggers' read,
+      `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
 
@@ -183,6 +185,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     KnowledgePiece,
     KnowledgeRead,
     KnowledgeSearch,
+    KnowledgeSpace,
+    KnowledgeVector,
     LedgerExport,
     LevelChange,
     LogExport,
@@ -516,7 +520,15 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeRead, [:read], @primary},
           {KnowledgeRead, [:keep], "what a step read, written only by search itself"},
           {KnowledgeNoteDay, [:read], @primary},
-          {KnowledgeNoteDay, [:count], "a note's finds of the day, written only by search itself"}
+          {KnowledgeNoteDay, [:count],
+           "a note's finds of the day, written only by search itself"},
+          {KnowledgeSpace, [:read], @primary},
+          {KnowledgeSpace, [:engine_read, :embed, :embed_failed, :purge], @engine},
+          {KnowledgeSpace, [:swap, :hold, :retire],
+           "a space's change of state, written only by its embed job and its start"},
+          {KnowledgeVector, [:read], @primary},
+          {KnowledgeVector, [:keep, :drop],
+           "a vector, written only by its space's embed and purge jobs"}
         ] ++
           for(form <- @builder_forms, do: {form, :all, @builder}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++
@@ -556,6 +568,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
     {KnowledgeNote, [:approve]},
+    {KnowledgeSpace, [:start, :turn_off]},
     {WorkflowDraft, [:destroy]},
     {Alert, [:destroy]},
     {SavedTemplate, [:destroy]}

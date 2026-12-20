@@ -331,5 +331,25 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
       assert length(search_queries(fn -> Knowledge.search("refund", reader) end)) == 6
       assert search_queries(fn -> Knowledge.search("?!", reader) end) == []
     end
+
+    test "a hybrid search adds the meaning arm's rank and read, and asks the question once",
+         ctx do
+      stub_embedder(ctx.site, [["refund", "money back"]])
+      note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+      {:ok, reader} = Reader.new(ctx.admin)
+      Knowledge.search("refund", reader)
+
+      assert search_queries(fn -> Knowledge.search("refund", reader) end) == [
+               "mishka_automation_knowledge_pieces",
+               "mishka_automation_knowledge_pieces",
+               "mishka_automation_knowledge_vectors",
+               "mishka_automation_knowledge_pieces",
+               "mishka_automation_knowledge_items",
+               "mishka_automation_knowledge_searches",
+               "mishka_automation_knowledge_note_days"
+             ]
+    end
   end
 end

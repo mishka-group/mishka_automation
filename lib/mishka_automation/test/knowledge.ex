@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Test.Knowledge do
   @moduledoc """
   Knowledge's rows for a test of Automation, or of an extension that plugs into Knowledge: a
-  memory, a note, a person who reads them, the index job run at once (`index!/1`), and search
+  memory, a note, a person who reads them, the index job run at once (`index!/1`), a test
+  embedder and its jobs (`stub_embedder/3`, `embed!/1`), and search
   with its assertions (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`). Each row goes through its resource's own action
   (`MishkaAutomation.Dev.Generator`), so its policies, the scope's ids and the
   `"knowledge:note:before_save"` plugins all run.
@@ -102,6 +103,53 @@ defmodule MishkaAutomation.Test.Knowledge do
     AshOban.Test.schedule_and_run_triggers({MishkaAutomation.KnowledgeItem, :index},
       queue: :knowledge_index,
       with_safety: false
+    )
+  end
+
+  @doc """
+  Starts `site` on the test embedder (`MishkaAutomation.Test.KnowledgeStubEmbedder`) with the
+  word lists `concepts` that mean one thing each, as Settings starts a model
+  (`MishkaAutomation.KnowledgeSpace :start`): live at once when the site has no space, else
+  building beside the live one. `opts`: `model:` (`"concepts"`, or `"concepts.v2"` for a change
+  of model). Answers the space; `embed!/1` embeds what waits.
+
+      stub_embedder(site, [["refund", "money back"], ["shipping", "delivery"]])
+      note!(memory, title: "Refunds", text: "Refunds take 14 days.")
+      index!(site)
+      embed!(site)
+      reader |> search("how do I get my money back") |> assert_found(note)
+
+  The stub must be installed (`MishkaAutomation.Test.KnowledgeStubEmbedder`, "Installing it").
+  """
+  @spec stub_embedder(map(), [[String.t()]], keyword()) :: Ash.Resource.Record.t()
+  def stub_embedder(site, concepts, opts \\ []) do
+    MishkaAutomation.KnowledgeSpace
+    |> Ash.Changeset.for_create(
+      :start,
+      %{
+        embedder: "test.stub",
+        model: Keyword.get(opts, :model, "concepts"),
+        settings: %{"concepts" => concepts}
+      },
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
+  @doc """
+  Wakes the embedding spaces of `site` as the hourly sweep does
+  (`MishkaAutomation.Knowledge.Embedding.wake/1`) and runs every waiting `:embed` job of the
+  test now, with the next batches they queue; a job that raises fails the test. `opts` go to
+  `Oban.drain_queue/2` (`with_scheduled: true` runs a job a "slow down" snoozed, or a `:purge`
+  queued for later). Answers the jobs' counts (`Oban.drain_queue/2`).
+  """
+  @spec embed!(map(), keyword()) :: map()
+  def embed!(site, opts \\ []) do
+    MishkaAutomation.Knowledge.Embedding.wake(site.id)
+
+    Oban.drain_queue(
+      Keyword.merge([queue: :knowledge_embed, with_safety: false, with_recursion: true], opts)
     )
   end
 

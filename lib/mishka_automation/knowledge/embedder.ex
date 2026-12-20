@@ -1,0 +1,232 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Embedder do
+  @moduledoc """
+  What turns texts into vectors (`docs/knowledge.md`, "Embedding"), so search finds a note by
+  meaning as well as by its words. None is needed: a site with no embedder searches by words. The
+  core's is `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`, every provider ReqLLM
+  embeds with, a local model on Ollama or LM Studio among them); an extension adds its own on
+  `"knowledge:embedders"` (`MishkaAutomation.Plugins`):
+
+      defmodule MyExtension.Knowledge.Embedder do
+        use MishkaAutomation.Knowledge.Embedder,
+          key: "my_extension.embedder",
+          label: "My embedding service",
+          summary: "Embeds text on our own server."
+
+        @impl true
+        def models(_settings), do: [%{id: "small-v2", dimensions: 768, max_batch: 64, max_tokens: 512}]
+
+        @impl true
+        def embed(texts, %{model: model, purpose: purpose}, _context) do
+          with {:ok, body} <- MyExtension.Api.embed(model, purpose, texts),
+               do: {:ok, %{vectors: body.vectors, tokens: body.tokens, cost: nil}}
+        end
+      end
+
+  `models/1` is handed the space's settings (a map with string keys, as `settings/2` kept them) and
+  answers the models it offers: `id`, `dimensions` (nil when the model does not say: the first
+  answer decides), `max_batch` (the texts one call takes), `max_tokens` (the tokens of one text)
+  and, when known, `price` (the cost of a million tokens, in dollars). `model/2` (optional) finds
+  a model by id among more than `models/1` lists, as a local model with any name.
+
+  `embed/3` is handed the texts, `%{model:, purpose:, dimensions:}` (`purpose` is `:document`
+  for a piece and `:query` for a question, since several providers embed the two differently)
+  and `%{site_id:, settings:}`, and answers one of:
+
+    * `{:ok, %{vectors: [[float]], tokens: integer, cost: number | nil}}`, a vector per text in
+      their order;
+    * `{:snooze, seconds}`, the provider asked to slow down: the batch runs again later, and
+      nothing is kept twice;
+    * `{:error, sentence}`, a sentence a person reads under the space.
+
+  It calls its service and nothing else: no row, no cache, no retry (the embed job retries).
+  `embed/4` here is how Knowledge calls it, inside the span below, and checks the answer: a
+  vector count or size that does not match, or a number that is not one, is refused and told on
+  `[:mishka_cms, :automation_knowledge, :plugin, :dropped]`. The test kit is
+  `MishkaAutomation.Test.KnowledgeEmbedderCase`; `MishkaAutomation.Test.Knowledge.stub_embedder/2`
+  starts a site on a test embedder whose "meaning" the test decides.
+
+  ## Telemetry
+
+  Span `[:mishka_cms, :automation_knowledge, :embed]`: start metadata `site_id`, `embedder`,
+  `model`, `purpose`, `count`; stop measurements `count`, `tokens` and `cost` (0 when unknown),
+  metadata `outcome` (`:ok`, `:snoozed`, `:failed`). Never a text.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.Parser
+
+  @span [:mishka_cms, :automation_knowledge, :embed]
+
+  @typedoc "A model an embedder offers."
+  @type model :: %{
+          required(:id) => String.t(),
+          required(:dimensions) => pos_integer() | nil,
+          required(:max_batch) => pos_integer(),
+          required(:max_tokens) => pos_integer(),
+          optional(:price) => number() | nil,
+          optional(:label) => String.t()
+        }
+
+  @typedoc "What one call is asked."
+  @type ask :: %{
+          model: String.t(),
+          purpose: :document | :query,
+          dimensions: pos_integer() | nil
+        }
+
+  @typedoc "What one call answers."
+  @type answer ::
+          {:ok, %{vectors: [[float()]], tokens: non_neg_integer(), cost: number() | nil}}
+          | {:snooze, pos_integer()}
+          | {:error, String.t()}
+
+  guardedstruct do
+    callback :models, [settings :: map()], [model()],
+      doc: "The models it offers with these settings."
+
+    callback :model, [settings :: map(), id :: String.t()], {:ok, model()} | :error,
+      doc: "Finds a model by id, among more than `models/1` lists.",
+      optional: true
+
+    callback :embed, [texts :: [String.t()], ask :: ask(), context :: map()], answer(),
+      doc: "Embeds `texts`, in their order."
+  end
+
+  @doc "The span of one call to an embedder."
+  @spec span_event() :: [atom()]
+  def span_event, do: @span
+
+  @doc "The embedder of `key`, when it is installed."
+  @spec fetch(String.t() | nil) :: {:ok, module()} | :error
+  def fetch(key), do: MishkaAutomation.Plugins.fetch(:knowledge_embedders, key)
+
+  @doc """
+  The model `id` of `embedder` with `settings`: found by its own `model/2` when it has one, else
+  among `models/1`, with its `max_batch` and `max_tokens` at least 1.
+  """
+  @spec model(module(), map(), String.t()) :: {:ok, model()} | :error
+  def model(embedder, settings, id) do
+    case function_exported?(embedder, :model, 2) do
+      true -> embedder.model(settings, id)
+      false -> embedder.models(settings) |> Enum.find(&(&1.id == id)) |> found()
+    end
+    |> case do
+      {:ok, %{id: id, max_batch: batch, max_tokens: tokens} = model}
+      when is_binary(id) and is_integer(batch) and is_integer(tokens) ->
+        {:ok, %{model | max_batch: max(batch, 1), max_tokens: max(tokens, 1)}}
+
+      _none ->
+        :error
+    end
+  end
+
+  defp found(nil), do: :error
+  defp found(model), do: {:ok, model}
+
+  @doc """
+  The settings `embedder` keeps, built by its `settings` module (a guarded_struct) from `attrs`:
+  `{:ok, map}` of plain values to keep on the space, or `{:error, sentence}`. An embedder with
+  no settings module keeps none.
+  """
+  @spec settings(module(), map()) :: {:ok, map()} | {:error, String.t()}
+  def settings(embedder, attrs) do
+    case embedder.info().settings do
+      nil ->
+        {:ok, %{}}
+
+      module ->
+        case module.builder(attrs || %{}) do
+          {:ok, built} -> {:ok, built |> Map.from_struct() |> Map.new(&kept/1)}
+          {:error, _errors} -> {:error, gettext("The embedder's settings are not right.")}
+        end
+    end
+  end
+
+  defp kept({key, value}), do: {to_string(key), value}
+
+  @doc """
+  Embeds `texts` with `embedder` (see the moduledoc), inside the span, and checks the answer.
+  `space` names the model, the settings, the site and the size the vectors must have.
+  """
+  @spec embed(module(), [String.t()], :document | :query, map()) :: answer()
+  def embed(embedder, texts, purpose, space) do
+    count = length(texts)
+
+    start = %{
+      site_id: space.site_id,
+      embedder: space.embedder,
+      model: space.model,
+      purpose: purpose,
+      count: count
+    }
+
+    :telemetry.span(@span, start, fn ->
+      ask = %{model: space.model, purpose: purpose, dimensions: space.dimensions}
+      context = %{site_id: space.site_id, settings: space.settings}
+
+      embedder.embed(texts, ask, context)
+      |> checked(embedder, count, space.dimensions)
+      |> told(start)
+    end)
+  end
+
+  defp checked({:ok, %{vectors: vectors} = answer}, embedder, count, dimensions)
+       when is_list(vectors) do
+    sizes = vectors |> Enum.map(&size/1) |> Enum.uniq()
+
+    case {length(vectors) == count, sizes} do
+      {true, [size]} when is_integer(size) and size > 0 and dimensions in [nil, size] ->
+        {:ok,
+         %{
+           vectors: vectors,
+           tokens: non_neg(answer[:tokens]),
+           cost: if(is_number(answer[:cost]), do: answer[:cost])
+         }}
+
+      _wrong ->
+        Parser.dropped(embedder, :vectors)
+        {:error, gettext("The embedder answered vectors of the wrong number or size.")}
+    end
+  end
+
+  defp checked({:snooze, seconds}, _embedder, _count, _dimensions)
+       when is_integer(seconds) and seconds > 0,
+       do: {:snooze, seconds}
+
+  defp checked({:error, sentence}, _embedder, _count, _dimensions) when is_binary(sentence),
+    do: {:error, sentence}
+
+  defp checked(_other, embedder, _count, _dimensions) do
+    Parser.dropped(embedder, :answer)
+    {:error, gettext("The embedder could not answer.")}
+  end
+
+  defp size(vector) when is_list(vector) and vector != [] do
+    case Enum.all?(vector, &is_number/1) do
+      true -> length(vector)
+      false -> nil
+    end
+  end
+
+  defp size(_vector), do: nil
+
+  defp non_neg(tokens) when is_integer(tokens) and tokens > 0, do: tokens
+  defp non_neg(_tokens), do: 0
+
+  defp told({:ok, %{tokens: tokens, cost: cost}} = answer, start),
+    do:
+      {answer, %{count: start.count, tokens: tokens, cost: cost || 0},
+       Map.put(start, :outcome, :ok)}
+
+  defp told({:snooze, _seconds} = answer, start),
+    do: {answer, %{count: start.count, tokens: 0, cost: 0}, Map.put(start, :outcome, :snoozed)}
+
+  defp told(answer, start),
+    do: {answer, %{count: start.count, tokens: 0, cost: 0}, Map.put(start, :outcome, :failed)}
+end

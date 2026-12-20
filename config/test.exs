@@ -36,8 +36,7 @@ config :mishka_automation,
     MishkaCmsCore.Accounts,
     MishkaCmsCore.Notify,
     MishkaCmsCore.Mail,
-    MishkaCmsBuilder,
-    MishkaAutomation.Test.KnowledgeSpike
+    MishkaCmsBuilder
   ]
 
 config :mishka_automation, MishkaAutomation.TestEndpoint,
@@ -182,3 +181,8 @@ config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localh
 # An answered Decisions card shows its answer, then the page opens the next one when the page's own
 # `{:settle, id}` comes. A test sends that message itself, so no clock decides when.
 config :mishka_automation, decision_settle_ms: 600_000
+
+# The `req_llm` embedder (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) calls the provider through
+# ReqLLM; in the suite every call goes to a `Req.Test` stub of that name instead of the network.
+config :mishka_automation, MishkaAutomation.Knowledge.Embedder.ReqLlm,
+  req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Embedder.ReqLlm}]

@@ -1,0 +1,481 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Embedding do
+  @moduledoc """
+  The `:embed` job of a `MishkaAutomation.KnowledgeSpace` (queue `knowledge_embed`): one batch
+  of one site's pieces that have no vector in the space, embedded by the space's embedder
+  (`MishkaAutomation.Knowledge.Embedder`) and kept (`MishkaAutomation.KnowledgeVector`), and
+  then the next batch queued while pieces wait. It also answers what a page shows of a site's
+  embeddings (`status/1`, `piece_states/2`) and what a start would cost (`estimate/4`).
+
+  ## One batch
+
+  The trigger locks the space's row for the job's transaction, so two jobs of one space take
+  turns and a piece is embedded once. A batch is the next pieces, by id, after the space's
+  `cursor` that have no vector in it, at most `batch` (64 unless the app env names another, and
+  never more than the model takes in one call). A piece inserted by an index job that committed
+  after a batch read on past its id is found again: the batch reads from five minutes before its
+  cursor's time (pieces have time-ordered ids), and every index job that wrote new pieces wakes
+  the site's spaces once it commits (`wake/1`). The text embedded is the piece's title and
+  heading path above its own text, as the words arm weighs them.
+
+  Its queries: the pieces of the batch, one insert of their vectors, and the space's update
+  (embedded, tokens, cost, cursor, and its size from the first answer when the model did not
+  say). A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
+  so sites take turns on the queue and one large import never starves the others; an hourly sweep
+  (`scheduler_cron`) repairs a missed wake.
+
+  ## Back-pressure
+
+  The queue's limit is the write limit. A provider's "slow down" answer (`{:snooze, seconds}`)
+  snoozes the job for that long: nothing of the batch is kept, and it runs again as one batch. A
+  failure is tried again with a growing wait, five times, then kept on the space (`failure`) for
+  Settings to show; the next wake tries again. Search never waits on the queue: a piece with no
+  vector yet is still found by its words.
+
+  ## A change of model
+
+  A space started while another is live builds beside it (`:building`). When a batch finds no
+  piece left, it is whole: `"knowledge:space:before_swap"` is handed `%{site_id, space, live,
+  hold: nil}` and a plugin may answer a sentence in `hold` to keep it waiting (a plugin that
+  cannot run holds it too, on the safe side; the hourly sweep asks again). Otherwise one update
+  of both rows makes it live and retires the old one (`swap/1`), every node forgets the old
+  one, and the old vectors are deleted by its `:purge` job `purge_after_seconds` later (120
+  unless the app env names another), so a search that took the old space a moment before still
+  reads its vectors. Search never answers from no space while a model changes.
+
+  ## Events and telemetry
+
+    * `"knowledge:space:before_swap"`, above;
+    * span `[:mishka_cms, :automation_knowledge, :embed]` around each call to the embedder
+      (`MishkaAutomation.Knowledge.Embedder.span_event/0`);
+    * moment `[:mishka_cms, :automation_knowledge, :space, :swapped]`, `%{count: 1}`, with
+      `site_id`, `space_id`, `retired` (the ids of the spaces it replaced), `embedder`, `model`;
+    * moment `[:mishka_cms, :automation_knowledge, :space, :held]`, `%{count: 1}`, with `site_id`,
+      `space_id`.
+
+  ## Settings
+
+      config :mishka_automation, MishkaAutomation.Knowledge.Embedding,
+        batch: 64,
+        purge_after_seconds: 120
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector}
+  alias MishkaAutomation.Knowledge.{Embedder, Spaces}
+  alias MishkaInstaller.Event.Hook
+
+  @swapped [:mishka_cms, :automation_knowledge, :space, :swapped]
+  @held [:mishka_cms, :automation_knowledge, :space, :held]
+  @window_ms 5 * 60 * 1000
+
+  @doc "Where a plugin registers to keep a whole space from going live (see the moduledoc)."
+  @spec before_swap_event() :: String.t()
+  def before_swap_event, do: Events.knowledge_space_before_swap()
+
+  @doc "The telemetry event of a space that went live in place of another."
+  @spec swapped_event() :: [atom()]
+  def swapped_event, do: @swapped
+
+  @doc "The telemetry event of a whole space a plugin held."
+  @spec held_event() :: [atom()]
+  def held_event, do: @held
+
+  @doc "The settings in force (see the moduledoc)."
+  @spec settings() :: %{batch: pos_integer(), purge_after_seconds: non_neg_integer()}
+  def settings do
+    env = Application.get_env(:mishka_automation, __MODULE__, [])
+
+    %{
+      batch: Keyword.get(env, :batch, 64),
+      purge_after_seconds: Keyword.get(env, :purge_after_seconds, 120)
+    }
+  end
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    changeset
+    |> Ash.Changeset.before_action(&batch/1)
+    |> Ash.Changeset.after_transaction(fn
+      changeset, {:ok, space} ->
+        next(space, changeset.context[:knowledge_embed])
+        {:ok, space}
+
+      _changeset, error ->
+        error
+    end)
+  end
+
+  defp batch(%{data: space} = changeset) do
+    with {:ok, embedder} <- installed(space),
+         {:ok, model} <- model(embedder, space) do
+      size = min(settings().batch, model.max_batch)
+
+      space
+      |> waiting(size)
+      |> embedded(embedder, model, space)
+      |> written(changeset, size)
+    else
+      {:error, sentence} -> failed(changeset, sentence)
+    end
+  end
+
+  defp installed(space) do
+    case Embedder.fetch(space.embedder) do
+      {:ok, embedder} -> {:ok, embedder}
+      :error -> {:error, gettext("Its embedder is not installed now.")}
+    end
+  end
+
+  defp model(embedder, space) do
+    case Embedder.model(embedder, space.settings, space.model) do
+      {:ok, model} -> {:ok, model}
+      :error -> {:error, gettext("Its embedder does not offer this model now.")}
+    end
+  end
+
+  # The next pieces of the site with no vector in the space, by id, from a little before the
+  # space's cursor (see the moduledoc).
+  defp waiting(space, size) do
+    KnowledgePiece
+    |> Ash.Query.filter(not exists(vectors, space_id == ^space.id))
+    |> floor(space.cursor)
+    |> Ash.Query.select([:id, :title, :heading_path, :text])
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.Query.limit(size)
+    |> Ash.read!(tenant: space.site_id, authorize?: false)
+  end
+
+  defp floor(query, nil), do: query
+
+  defp floor(query, cursor) do
+    from = min(cursor, since(System.os_time(:millisecond) - @window_ms))
+    Ash.Query.filter(query, id > ^from)
+  end
+
+  # The smallest time-ordered id of `ms`: its 48 bits of time and nothing else.
+  defp since(ms), do: Ecto.UUID.load!(<<ms::48, 0::80>>)
+
+  defp embedded([], _embedder, _model, _space), do: {:ok, [], nil}
+
+  defp embedded(pieces, embedder, model, space) do
+    texts = Enum.map(pieces, &text(&1, model.max_tokens))
+
+    case Embedder.embed(embedder, texts, :document, space) do
+      {:ok, answer} -> {:ok, pieces, answer}
+      {:snooze, seconds} -> {:snooze, seconds}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  @doc """
+  The text a piece is embedded by: its title and heading path above its own text, at most about
+  `max_tokens` tokens of it.
+  """
+  @spec text(map(), pos_integer()) :: String.t()
+  def text(piece, max_tokens) do
+    head =
+      [piece.title | piece.heading_path] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" > ")
+
+    [head, piece.text]
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join("\n\n")
+    |> String.slice(0, max_tokens * 3)
+  end
+
+  defp written({:ok, [], nil}, changeset, _size),
+    do: Ash.Changeset.put_context(changeset, :knowledge_embed, %{count: 0, full?: false})
+
+  defp written({:ok, pieces, %{vectors: vectors} = answer}, %{data: space} = changeset, size) do
+    dimensions = space.dimensions || length(hd(vectors))
+
+    pieces
+    |> Enum.zip_with(vectors, fn piece, vector ->
+      %{space_id: space.id, piece_id: piece.id, dimensions: dimensions, embedding: vector}
+    end)
+    |> kept(space)
+
+    changeset
+    |> Ash.Changeset.force_change_attributes(%{
+      embedded: space.embedded + length(pieces),
+      tokens: space.tokens + answer.tokens,
+      cost: Decimal.add(space.cost, cost(answer.cost)),
+      cursor: List.last(pieces).id,
+      dimensions: dimensions,
+      failure: nil
+    })
+    |> Ash.Changeset.put_context(:knowledge_embed, %{
+      count: length(pieces),
+      full?: length(pieces) == size,
+      sized?: is_nil(space.dimensions)
+    })
+  end
+
+  defp written({:snooze, seconds}, changeset, _size),
+    do:
+      Ash.Changeset.add_error(changeset, AshOban.Errors.SnoozeJob.exception(snooze_for: seconds))
+
+  defp written({:error, sentence}, changeset, _size), do: failed(changeset, sentence)
+
+  defp failed(changeset, sentence),
+    do:
+      Ash.Changeset.add_error(
+        changeset,
+        Ash.Error.Changes.InvalidChanges.exception(fields: [:embedder], message: sentence)
+      )
+
+  defp cost(cost) when is_float(cost), do: Decimal.from_float(cost)
+  defp cost(cost) when is_integer(cost), do: Decimal.new(cost)
+  defp cost(_none), do: Decimal.new(0)
+
+  defp kept(rows, space) do
+    %Ash.BulkResult{status: :success} =
+      Ash.bulk_create(rows, KnowledgeVector, :keep,
+        tenant: space.site_id,
+        authorize?: false,
+        return_records?: false,
+        return_errors?: true,
+        batch_size: 500
+      )
+
+    :ok
+  end
+
+  # After the batch committed: the next batch while pieces wait, else the swap of a whole space.
+  defp next(space, %{count: count, full?: true} = done) when count > 0 do
+    if done[:sized?], do: Spaces.forget(space.site_id)
+    AshOban.run_trigger(space, :embed, tenant: space.site_id)
+  end
+
+  defp next(%{state: :building} = space, _done), do: swap(space)
+
+  defp next(space, %{sized?: true}), do: Spaces.forget(space.site_id)
+  defp next(_space, _done), do: :ok
+
+  @doc """
+  Swaps `space`, a whole space that is building, in for its site's live one in one update of both
+  rows, unless a plugin on `"knowledge:space:before_swap"` holds it (see the moduledoc). Answers
+  `:ok` once it is live, or `{:held, sentence}`.
+  """
+  @spec swap(KnowledgeSpace.t()) :: :ok | {:held, String.t()}
+  def swap(%KnowledgeSpace{} = space) do
+    Spaces.forget(space.site_id)
+
+    case held(space, Spaces.live(space.site_id)) do
+      nil -> swapped(space)
+      sentence -> hold(space, sentence)
+    end
+  end
+
+  defp held(space, live) do
+    data = %{site_id: space.site_id, space: about(space), live: live && about(live), hold: nil}
+
+    case Hook.call(before_swap_event(), data, cannot_run: :cannot_run, raised: :raised) do
+      %{hold: nil} ->
+        nil
+
+      %{hold: sentence} when is_binary(sentence) and sentence != "" ->
+        String.slice(sentence, 0, 500)
+
+      _cannot ->
+        gettext("A plugin could not check this space.")
+    end
+  end
+
+  defp about(space),
+    do: Map.take(space, [:id, :embedder, :model, :dimensions, :pieces, :embedded, :tokens, :cost])
+
+  defp swapped(space) do
+    %Ash.BulkResult{status: :success, records: records} =
+      KnowledgeSpace
+      |> Ash.Query.filter((id == ^space.id and state == :building) or state == :live)
+      |> Ash.bulk_update(:swap, %{live_id: space.id},
+        tenant: space.site_id,
+        authorize?: false,
+        strategy: :atomic,
+        notify?: true,
+        return_records?: true,
+        return_errors?: true
+      )
+
+    retired = for %{state: :retired} = old <- records, do: old
+    Spaces.forget(space.site_id)
+    Enum.each(retired, &purge_later/1)
+
+    :telemetry.execute(@swapped, %{count: 1}, %{
+      site_id: space.site_id,
+      space_id: space.id,
+      retired: Enum.map(retired, & &1.id),
+      embedder: space.embedder,
+      model: space.model
+    })
+
+    :ok
+  end
+
+  defp hold(space, sentence) do
+    space
+    |> Ash.Changeset.for_update(:hold, %{held: sentence},
+      tenant: space.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    :telemetry.execute(@held, %{count: 1}, %{site_id: space.site_id, space_id: space.id})
+    {:held, sentence}
+  end
+
+  @doc """
+  Queues the `:purge` of a retired space's vectors `purge_after_seconds` from now (see the
+  moduledoc).
+  """
+  @spec purge_later(KnowledgeSpace.t()) :: :ok
+  def purge_later(space) do
+    AshOban.run_trigger(space, :purge,
+      tenant: space.site_id,
+      schedule_in: settings().purge_after_seconds
+    )
+
+    :ok
+  end
+
+  @doc """
+  Wakes the spaces of `site_id` that embed (building or live), after an index job wrote new
+  pieces: no read while the node keeps them (`MishkaAutomation.Knowledge.Spaces.active/1`), and
+  one job a space unless one waits already.
+  """
+  @spec wake(String.t()) :: :ok
+  def wake(site_id) do
+    site_id
+    |> Spaces.active()
+    |> Enum.each(&AshOban.run_trigger(&1, :embed, tenant: site_id))
+  end
+
+  @doc """
+  What a page shows of `site_id`'s embeddings: `mode` (`:words` with no live space, else
+  `:hybrid`), the site's `pieces`, and for its `live` and `building` spaces (or nil) the space,
+  how many of the pieces it `embedded`, their `share` in percent (one decimal) and how many are
+  `waiting`. Three queries, and one more while a space builds.
+  """
+  @spec status(String.t()) :: map()
+  def status(site_id) do
+    spaces =
+      KnowledgeSpace
+      |> Ash.Query.filter(state in [:building, :live])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+
+    pieces = Ash.count!(KnowledgePiece, tenant: site_id, authorize?: false)
+    live = Enum.find(spaces, &(&1.state == :live))
+
+    %{
+      mode: if(live, do: :hybrid, else: :words),
+      pieces: pieces,
+      live: progress(live, pieces),
+      building: spaces |> Enum.find(&(&1.state == :building)) |> progress(pieces)
+    }
+  end
+
+  defp progress(nil, _pieces), do: nil
+
+  defp progress(space, pieces) do
+    embedded =
+      KnowledgeVector
+      |> Ash.Query.filter(space_id == ^space.id)
+      |> Ash.count!(tenant: space.site_id, authorize?: false)
+
+    %{
+      space: space,
+      embedded: embedded,
+      waiting: max(pieces - embedded, 0),
+      share: if(pieces == 0, do: 100.0, else: Float.floor(embedded * 100 / pieces, 1))
+    }
+  end
+
+  @doc """
+  Whether each of `piece_ids` of `site_id` has its vector in the live space: `:embedded` or
+  `:waiting`, or `:words` for every piece when the site has no live space. One query.
+  """
+  @spec piece_states(String.t(), [String.t()]) :: %{String.t() => :embedded | :waiting | :words}
+  def piece_states(site_id, piece_ids) do
+    case Spaces.live(site_id) do
+      nil ->
+        Map.new(piece_ids, &{&1, :words})
+
+      space ->
+        embedded =
+          KnowledgeVector
+          |> Ash.Query.filter(space_id == ^space.id and piece_id in ^piece_ids)
+          |> Ash.Query.select([:piece_id])
+          |> Ash.read!(tenant: site_id, authorize?: false)
+          |> MapSet.new(& &1.piece_id)
+
+        Map.new(piece_ids, &{&1, if(MapSet.member?(embedded, &1), do: :embedded, else: :waiting)})
+    end
+  end
+
+  @doc """
+  What starting `site_id` on `embedder_key`'s model `model_id` would embed and cost, before a
+  person confirms: the site's `pieces` and their estimated `tokens`, the `cost` in dollars from the
+  model's price (nil when its price is not known), the model's `dimensions` and whether that size
+  is searched through an index (`indexed?`). Two queries.
+  """
+  @spec estimate(String.t(), String.t(), String.t(), map()) :: {:ok, map()} | {:error, String.t()}
+  def estimate(site_id, embedder_key, model_id, settings \\ %{}) do
+    with {:ok, embedder} <- installed(%{embedder: embedder_key}),
+         {:ok, model} <- model(embedder, %{settings: settings, model: model_id}) do
+      pieces = Ash.count!(KnowledgePiece, tenant: site_id, authorize?: false)
+      tokens = Ash.sum!(KnowledgePiece, :tokens, tenant: site_id, authorize?: false) || 0
+      price = model[:price]
+
+      {:ok,
+       %{
+         pieces: pieces,
+         tokens: tokens,
+         cost: if(is_number(price), do: tokens * price / 1_000_000),
+         dimensions: model.dimensions,
+         indexed?: is_nil(model.dimensions) or KnowledgeVector.indexed?(model.dimensions)
+       }}
+    end
+  end
+end
+
+defmodule MishkaAutomation.Knowledge.Embedding.Failed do
+  @moduledoc """
+  The `:embed_failed` change of a `MishkaAutomation.KnowledgeSpace`: once a batch failed its
+  tries, keeps the sentence of why on the space (`failure`), for Settings to show. The next wake
+  tries again.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    sentence =
+      changeset
+      |> Ash.Changeset.get_argument(:error)
+      |> sentence()
+
+    Ash.Changeset.force_change_attribute(changeset, :failure, String.slice(sentence, 0, 500))
+  end
+
+  defp sentence(%Ash.Error.Changes.InvalidChanges{message: message}) when is_binary(message),
+    do: message
+
+  defp sentence(%{errors: errors}) when is_list(errors),
+    do: Enum.find_value(errors, &found/1) || gettext("Its last batch could not be embedded.")
+
+  defp sentence(_error), do: gettext("Its last batch could not be embedded.")
+
+  defp found(%Ash.Error.Changes.InvalidChanges{message: message}) when is_binary(message),
+    do: message
+
+  defp found(_error), do: nil
+end

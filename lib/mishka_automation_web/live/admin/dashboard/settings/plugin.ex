@@ -94,6 +94,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @hub_connect Events.hub_connect()
   @hub_open_gate Events.hub_open_gate()
   @hub_person_actions Events.hub_person_actions()
+  @people_tiles Events.people_tiles()
+  @knowledge_note_before_save Events.knowledge_note_before_save()
+  @knowledge_item_before_index Events.knowledge_item_before_index()
+  @knowledge_item_indexed Events.knowledge_item_indexed()
+  @knowledge_space_before_swap Events.knowledge_space_before_swap()
+  @knowledge_search_before Events.knowledge_search_before()
+  @knowledge_search_after Events.knowledge_search_after()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1172,6 +1179,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:script_languages),
     do: gettext("adds languages a workflow's code is written in")
 
+  defp kind_text_of(:knowledge_parsers), do: gettext("adds kinds of files Knowledge reads")
+  defp kind_text_of(:knowledge_chunkers), do: gettext("adds ways Knowledge cuts text into pieces")
+  defp kind_text_of(:knowledge_enrichers), do: gettext("adds what Knowledge keeps beside a piece")
+  defp kind_text_of(:knowledge_retrievers), do: gettext("adds ways Knowledge searches")
+  defp kind_text_of(:knowledge_embedders), do: gettext("adds models Knowledge embeds with")
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
   defp other_event_text(@run_before_start), do: gettext("runs before a run starts")
@@ -1226,6 +1238,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@hub_person_actions),
     do: gettext("hides or adds a button on a person's agent access")
+
+  defp other_event_text(@people_tiles), do: gettext("adds numbers to the top of People")
+
+  defp other_event_text(@knowledge_note_before_save),
+    do: gettext("holds a note for a person or refuses it before it is saved")
+
+  defp other_event_text(@knowledge_item_before_index),
+    do: gettext("changes an item's text or skips it before Knowledge cuts it")
+
+  defp other_event_text(@knowledge_item_indexed),
+    do: gettext("hears that Knowledge indexed an item")
+
+  defp other_event_text(@knowledge_space_before_swap),
+    do: gettext("holds a new embedding model before Knowledge searches with it")
+
+  defp other_event_text(@knowledge_search_before),
+    do: gettext("rewrites, limits or refuses a Knowledge search")
+
+  defp other_event_text(@knowledge_search_after),
+    do: gettext("drops or marks a Knowledge search's hits")
 
   defp other_event_text(_event), do: gettext("an installer event")
 
