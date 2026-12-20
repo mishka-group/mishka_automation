@@ -26,6 +26,17 @@ mishka-group/mishka_cms_core#228 (`feat/agent-panel-parity`).
   p95 414 ms; HNSW 3.5 ms, the words ranking 98 to 111 ms. Memory is not the cause
   (`docs/knowledge.md`, "Measured", and its deploy note). #248 stays open.
 
+## The full suite
+
+`MIX_TEST_PARTITION=_close mix test --warnings-as-errors` at b11c6077: 4,911 of 4,916 passed in
+588 s. The five failures were Knowledge's and are fixed, each test green again: the eval, share
+request and source foreign keys had no index (054070ac); the eval forms' fields spanned two columns
+of a one-column grid (33b0357b); the note life generator's action was a variable the generator test
+cannot read (f5084234); the share and eval cases events had no words on the plugin page (51a03252);
+and a hub test left an All sites tool off in core's settings cache for later tests (ce1c2ad3).
+The host keeps its own migrations, so it needs `mix ash.codegen` and `mix ash.migrate` after
+054070ac.
+
 ## Checked on :4030
 
 Master (`localhost`) and site admin (`127.0.0.1`): every section loads real data; a real link
