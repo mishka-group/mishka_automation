@@ -162,22 +162,52 @@ defmodule MishkaAutomation.Dev.Generator do
   end
 
   @doc """
-  A step of a note's life (`MishkaAutomation.KnowledgeNote`): `action` is `:make_old`,
-  `:make_fresh`, `:archive` or `:bring_back` (or a master's twin of one, by `actor`), with `why`
-  when it takes one, or `:move` with `memory_id` and `why`.
+  A step of a note's life (`MishkaAutomation.KnowledgeNote`), or a master's twin of it by `actor`:
+  `:make_old` and `:archive` with `why`, `:make_fresh` and `:bring_back` with nothing, `:move` with
+  `memory_id` and `why`. One clause per action, so each names its inputs where a test reads them.
   """
   @spec knowledge_note_life(KnowledgeNote.t(), atom(), keyword()) :: Ash.Generator.stream_data()
-  def knowledge_note_life(%KnowledgeNote{} = note, action, opts \\ []) do
+  def knowledge_note_life(note, action, opts \\ [])
+
+  def knowledge_note_life(%KnowledgeNote{} = note, :make_old, opts) do
     changeset_generator(
       subject(note, opts),
-      twin(KnowledgeNote, action, opts),
-      options(opts, life_input(action), note)
+      twin(KnowledgeNote, :make_old, opts),
+      options(opts, [why: nil], note)
     )
   end
 
-  defp life_input(action) when action in [:move, :master_move], do: [memory_id: nil, why: nil]
-  defp life_input(action) when action in [:make_fresh, :master_make_fresh], do: []
-  defp life_input(_action), do: [why: nil]
+  def knowledge_note_life(%KnowledgeNote{} = note, :archive, opts) do
+    changeset_generator(
+      subject(note, opts),
+      twin(KnowledgeNote, :archive, opts),
+      options(opts, [why: nil], note)
+    )
+  end
+
+  def knowledge_note_life(%KnowledgeNote{} = note, :make_fresh, opts) do
+    changeset_generator(
+      subject(note, opts),
+      twin(KnowledgeNote, :make_fresh, opts),
+      options(opts, [], note)
+    )
+  end
+
+  def knowledge_note_life(%KnowledgeNote{} = note, :bring_back, opts) do
+    changeset_generator(
+      subject(note, opts),
+      twin(KnowledgeNote, :bring_back, opts),
+      options(opts, [], note)
+    )
+  end
+
+  def knowledge_note_life(%KnowledgeNote{} = note, :move, opts) do
+    changeset_generator(
+      subject(note, opts),
+      twin(KnowledgeNote, :move, opts),
+      options(opts, [memory_id: nil, why: nil], note)
+    )
+  end
 
   @doc """
   A person's role in a project (`MishkaAutomation.ProjectMember`, `:add`): `project_id` and
