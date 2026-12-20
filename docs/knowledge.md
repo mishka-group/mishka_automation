@@ -531,11 +531,27 @@ every hit of a search is a record the reader can read through the resource itsel
   through the CMS event trigger's own taps (`Triggers.Taps`), under the key
   `"knowledge:<source key>"` beside the workflows' keys, so one runtime hook serves both; a heard
   event upserts the record's item (`KnowledgeItem :follow`) stale and queues its index job, which
-  reads it again and marks it gone when the read no longer answers it. A sweep
+  reads it again and marks it gone when the read no longer answers it. A delete fires
+  `after_<destroy>` the same way, so Blog's and Document's deletes leave search at once. A sweep
   (`KnowledgeItem :sweep`, an AshOban scheduled action every 15 minutes, one job per site with a
-  linked memory) reads every record's id and `updated` time through the source's read and follows
-  what is new, changed since its item was seen, or gone: it repairs a missed event and serves a
-  resource with no notifier. It reads all ids of a memory's source each time (FRICTION.md).
+  linked memory) repairs a missed event and serves a resource with no notifier (#245):
+  - every 15 minutes it reads, through the source's read, only the records whose `updated` is at or
+    after the memory's cursor (`swept_at`, when the last sweep began) less five minutes of overlap
+    (a transaction that ended late, a clock a little behind), and the items of those records only;
+    what is new or changed since its item was seen is followed;
+  - every `full_sweep_hours` (24 by default, a field of the source) it reads every record's id
+    and `updated` and every item of the memory, and follows the ones gone too: deleted with no
+    event, or no longer answered by the read (`full_swept_at`);
+  - a source with no `updated` is read in full by every sweep, as before, and the memory form's
+    "Where the notes are kept" says so beside its name.
+
+  The cursors' update is one statement that tells nobody and keeps the memory's `updated_at`.
+  A record whose access changed with no write of its own (a lock it inherits) keeps its old reach
+  tags until its next write, and the read as the reader still keeps it from anyone it does not
+  open for. `sweep_test.exs` holds it on 10,000 entries: one edited, one deleted and one locked,
+  each with its event missed, the 15-minute sweep reads 1 record (the edited one), the daily one
+  9,999 and finds the deleted one gone, and the locked one never reaches a reader without the
+  lock.
 - **The core's pages** (`cms.pages`, built, #239) are declared by the core itself
   (`MishkaCmsCore.Runtime.KnowledgePages`), read through `Page :public_list`: the live pages at an
   address of their own, each only while its lock opens for the reader. Their text is the page's
@@ -544,7 +560,9 @@ every hit of a search is a record the reader can read through the resource itsel
   fires its `after_save`, so it is followed like any other record.
 - **Document's pages** are those of the version each document shows a reader
   (`Section :public_list_shown`): when another version becomes the shown one, the old version's
-  pages leave search at the next sweep, since a version's write touches no page.
+  pages leave search at the next full sweep, since a version's write touches no page; Document
+  declares `full_sweep_hours: 1` for that, and the read as the reader drops the old pages before
+  it.
 - **Archived, old, expired**: an old or archived note leaves search at once (its pieces are
   deleted in the note's own transaction and its item is `gone`; an edit makes them again). An
   index job that read its item before the note moved on locks the note row, sees it is no longer
@@ -801,6 +819,12 @@ is proved by the reference store in `test/support/knowledge_reference_system.ex`
   nightly, 1,000 rows a slice; a run's reads keep their row with no search) and the day counters
   for good. A retired space's vectors are deleted by the embed job, and an archived note past
   its 90 days by the sweep (`purge_test.exs` holds all three, and that nothing else goes).
+- **The sweep reads what changed.** A linked memory's 15-minute sweep reads the records whose
+  `updated` moved since its cursor, so its cost follows the writes, not the size of the source;
+  the read of every id runs once every `full_sweep_hours` (a day by default). The source's
+  resource should index `updated` beside its site for that read to stay an index scan. Measured
+  on 10,000 entries (`sweep_test.exs`): 10,000 records read by the first sweep, 1 by the next
+  after one edit, 9,999 by the daily one after one delete.
 - **Fair queue.** An embed job is one batch of one site, and it queues the site's next batch at
   its end, behind any other site's waiting job; so a site importing 100,000 pieces delays a small
   site's first batch by one job at most (`embed_fairness_test.exs`).

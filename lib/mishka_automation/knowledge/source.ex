@@ -55,8 +55,14 @@ defmodule MishkaAutomation.Knowledge.Source do
       first. They filter before
       ranking against the reader's tags (`MishkaAutomation.Knowledge.Reader`); a tag that is out
       of date costs a refill, never a leak, since the read as the reader has the last word;
-    * `updated`: the attribute that says when a record last changed (`:updated_at`), what the
-      sweep compares.
+    * `updated`: the attribute that says when a record last changed (`:updated_at`, by default),
+      what the sweep reads the changed records by (`MishkaAutomation.Knowledge.Follow`, "The
+      sweep"); give it an index beside the site's. `nil` when the resource does not say: every
+      sweep then reads all its records, and the memory form says so;
+    * `full_sweep_hours`: how far apart the sweep reads every record (24, by default), to find the
+      ones deleted with no event or no longer answered by the read; a source whose records can
+      leave the read with no write of their own (another version made the shown one) gives a
+      shorter one.
 
   A map that does not build, or names a resource or a field that is not there, is dropped with
   `[:mishka_cms, :automation_knowledge, :plugin, :dropped]` (`what: :source`) and its reason.
@@ -180,7 +186,14 @@ defmodule MishkaAutomation.Knowledge.Source do
     field :updated, atom(),
       default: :updated_at,
       derives: "validate(atom)",
-      doc: "When a record last changed; nil when the resource does not say."
+      doc:
+        "When a record last changed, what the sweep reads the changed records by; nil when the resource does not say, and every sweep reads all its records."
+
+    field :full_sweep_hours, integer(),
+      default: 24,
+      derives: "validate(integer, min_len=1, max_len=8760)",
+      doc:
+        "How many hours apart the sweep reads every record, to find the ones deleted or no longer published; between two, it reads only the records whose `updated` moved."
 
     field :inputs, list(atom()),
       default: [],
@@ -622,13 +635,20 @@ defmodule MishkaAutomation.Knowledge.Source do
 
   @doc """
   Every record of `site_id` the source's read answers the system, `fields` selected beside the
-  id, page by page when the read must be paged. Used by the sweep.
+  id, page by page when the read must be paged; with `since`, only those whose `updated` is at or
+  after it. Used by the sweep.
   """
-  @spec stream(source(), String.t(), [atom()]) :: Enumerable.t()
-  def stream(%{source: source}, site_id, fields) do
+  @spec stream(source(), String.t(), [atom()], DateTime.t() | nil) :: Enumerable.t()
+  def stream(%{source: source}, site_id, fields, since \\ nil) do
     source.resource
     |> Ash.Query.for_read(source.read, %{}, tenant: site_id, authorize?: false)
+    |> since(source.updated, since)
     |> Ash.Query.select(fields)
     |> Ash.stream!(batch_size: 500, allow_stream_with: :full_read)
   end
+
+  defp since(query, _updated, nil), do: query
+
+  defp since(query, updated, at),
+    do: Ash.Query.do_filter(query, [{updated, [greater_than_or_equal: at]}])
 end

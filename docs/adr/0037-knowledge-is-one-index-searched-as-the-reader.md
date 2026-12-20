@@ -127,3 +127,12 @@ candidates' items as the reader before anything is fused. A store's `read/2` and
 item ids (one note), not piece ids. Rerankers order only the best 30 verified hits and never see a
 piece the reader may not read.
 
+
+## Amended (#245, the sweep, 2026-12-20)
+
+A linked memory's 15-minute sweep reads only the records whose `updated` moved since its cursor
+(five minutes of overlap), and the read of every id runs every `full_sweep_hours` of the source
+(24 by default) to find what is gone with no event; a source with no `updated` is read in full each
+time. Freshness of a lock that changes with no write of its own rests on the read as the reader,
+which this ADR already makes the last word. Not chosen: a deletion log per source (each extension
+would keep one), and a full read every 15 minutes (its cost grows with the source, not the writes).

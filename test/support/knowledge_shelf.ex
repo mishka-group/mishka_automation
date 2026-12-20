@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
 
   resources do
     resource MishkaAutomation.Test.KnowledgeShelf.ShelfPage
+    resource MishkaAutomation.Test.KnowledgeShelf.ShelfEntry
   end
 
   @doc "The reach tags of a page: public, or its owner's."
@@ -31,6 +32,10 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
   @doc "Where a person opens a page."
   @spec url(map(), String.t()) :: String.t()
   def url(page, _site_id), do: "/shelf/" <> page.slug
+
+  @doc "Where a person opens an entry."
+  @spec entry_url(map(), String.t()) :: String.t()
+  def entry_url(entry, _site_id), do: "/shelf/entries/" <> entry.id
 
   @doc "The linked sources of the shelf, as a package that must not depend on Automation hands them."
   @spec sources([map()]) :: [map()]
@@ -62,6 +67,44 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
     @moduledoc "The shelf's hook on `\"knowledge:sources\"`, plugged in by a test."
     def call(%{maps: maps} = data),
       do: {:reply, %{data | maps: MishkaAutomation.Test.KnowledgeShelf.sources(maps)}}
+  end
+
+  @doc """
+  The sources of the sweep's test (#245): `"test.shelf_entries"`, the shelf's entries, read by
+  what changed since the last sweep and in full once a day, their reach their CMS lock; and
+  `"test.shelf_unstamped"`, the shelf's pages with no `updated`, read in full by every sweep.
+  """
+  @spec entry_sources([map()]) :: [map()]
+  def entry_sources(maps) do
+    entries = %{
+      key: "test.shelf_entries",
+      label: "Shelf entries",
+      summary: "Many entries, read by what changed",
+      mode: :linked,
+      resource: MishkaAutomation.Test.KnowledgeShelf.ShelfEntry,
+      read: :published,
+      title: :title,
+      text: [:body],
+      format: :text,
+      url: {__MODULE__, :entry_url, []},
+      reach: {:locks, :permissions},
+      updated: :updated_at,
+      full_sweep_hours: 24
+    }
+
+    unstamped =
+      maps
+      |> sources()
+      |> Enum.find(&(&1.key == "test.shelf"))
+      |> Map.merge(%{key: "test.shelf_unstamped", label: "Unstamped shelf", updated: nil})
+
+    maps ++ [entries, unstamped]
+  end
+
+  defmodule EntrySources do
+    @moduledoc "The hook of the sweep's test sources on `\"knowledge:sources\"`, plugged in by a test."
+    def call(%{maps: maps} = data),
+      do: {:reply, %{data | maps: MishkaAutomation.Test.KnowledgeShelf.entry_sources(maps)}}
   end
 end
 
@@ -124,4 +167,79 @@ defmodule MishkaAutomation.Test.KnowledgeShelf.ShelfPage do
     calculate :lock, {:array, :string}, expr(permissions), public?: true
     calculate :words, :string, expr(lead <> " " <> body), public?: true
   end
+end
+
+defmodule MishkaAutomation.Test.KnowledgeShelf.ShelfEntry do
+  @moduledoc """
+  An entry of the test shelf, many of them at once (#245): kept in ETS with the core's notifier,
+  its `:published` read answers the published entries, and as a reader only those whose lock
+  (`permissions`) opens for them, the way the CMS opens a locked page
+  (`MishkaCmsCore.Accounts.Checks.AccessPermissions.match?/3`). `:write` takes `updated_at`, so a
+  test makes entries that changed an hour ago; `:relock` changes the lock and keeps `updated_at`,
+  as a lock a record inherits changes with no write of its own.
+  """
+  use Ash.Resource,
+    domain: MishkaAutomation.Test.KnowledgeShelf,
+    otp_app: :mishka_automation,
+    data_layer: Ash.DataLayer.Ets,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  actions do
+    defaults [:read, :destroy]
+
+    read :published do
+      filter expr(published == true)
+
+      prepare fn query, context ->
+        query
+        |> Ash.Query.ensure_selected([:permissions])
+        |> Ash.Query.after_action(fn _query, entries ->
+          {:ok, Enum.filter(entries, &opens?(&1, context))}
+        end)
+      end
+    end
+
+    create :write do
+      accept [:site_id, :title, :body, :published, :permissions, :updated_at]
+    end
+
+    update :edit do
+      accept [:title, :body, :published, :permissions]
+    end
+
+    update :relock do
+      accept [:permissions]
+      change atomic_update(:updated_at, expr(updated_at))
+    end
+  end
+
+  policies do
+    policy always() do
+      authorize_if always()
+    end
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+    attribute :site_id, :uuid, allow_nil?: false, public?: true
+    attribute :title, :string, allow_nil?: false, public?: true
+    attribute :body, :string, public?: true
+    attribute :published, :boolean, default: true, public?: true
+    attribute :permissions, {:array, :string}, default: [], public?: true
+    update_timestamp :updated_at, public?: true, writable?: true
+  end
+
+  defp opens?(_entry, %{authorize?: false}), do: true
+  defp opens?(%{permissions: required}, _context) when required in [nil, []], do: true
+
+  defp opens?(%{permissions: required}, context),
+    do: AccessPermissions.match?(Map.get(context, :actor), %{}, permissions: required)
 end

@@ -25,17 +25,34 @@ defmodule MishkaAutomation.Knowledge.Follow do
 
   A resource with no notifier, or an event that was missed (a node down, a write with no
   notifier), is repaired by `sweep/1`, which `MishkaAutomation.KnowledgeItem`'s `:sweep` runs for
-  each site with a linked memory every fifteen minutes: for each such memory, one read of the
-  records' ids and change times through the source's read action, one read of its items, and one
-  bulk upsert of the ones that are new, changed since they were indexed, or gone, each then
-  queued.
+  each site with a linked memory every fifteen minutes. For each such memory it reads, through the
+  source's read action:
+
+    * **what changed** (`:changed`): the ids and change times of the records whose `updated` is at
+      or after the memory's cursor (`swept_at`, when the last sweep began) less five minutes, so a
+      write whose transaction ended late or a clock a little behind is still read; then the items
+      of those records only. A source of a million records with ten writes since reads ten rows,
+      plus the ones of the last five minutes again;
+    * **everything** (`:full`): every record's id and change time and every item of the memory, to
+      find the records that are gone with no event (deleted with no notifier, no longer answered by
+      the read). It runs once the last full read is `full_swept_at`'s `full_sweep_hours` old (24,
+      by default, `MishkaAutomation.Knowledge.Source`), the first time, and each time for a source
+      with no `updated`.
+
+  Then one bulk upsert of the items that are new, changed since they were indexed, or gone, each
+  then queued, and one update of the memory's cursors, which tells nobody (the sweep's own). A
+  record whose access changed with no write of its own (a lock it inherits) keeps its old reach
+  tags until its next write: the read as the reader at search time still keeps it from anyone it
+  does not open for (`MishkaAutomation.Knowledge.Source.allowed/3`).
 
   ## Telemetry
 
     * `[:mishka_cms, :automation_knowledge, :item, :stale]` for each item a write or the sweep
       marks (`%{count: 1}`, `site_id`, `memory_id`, `source`);
-    * `[:mishka_cms, :automation_knowledge, :swept]` once a memory is swept, with the measurement
-      `followed` and the metadata `site_id`, `memory_id` and `source`.
+    * `[:mishka_cms, :automation_knowledge, :swept]` once a memory is swept, with the
+      measurements `read` (the records the source's read answered) and `followed`, and the
+      metadata `site_id`, `memory_id`, `source` and `sweep` (`:changed` or `:full`, nil for a
+      source no plugin answers any more).
   """
 
   require Ash.Query
@@ -47,6 +64,7 @@ defmodule MishkaAutomation.Knowledge.Follow do
 
   @prefix "knowledge:"
   @swept [:mishka_cms, :automation_knowledge, :swept]
+  @overlap_seconds 300
 
   @doc "The telemetry event of one memory swept."
   @spec swept_event() :: [atom()]
@@ -110,7 +128,7 @@ defmodule MishkaAutomation.Knowledge.Follow do
   defp linked_memories(site_id) do
     KnowledgeMemory
     |> Ash.Query.for_read(:linked, %{}, tenant: site_id, authorize?: false)
-    |> Ash.Query.select([:id, :site_id, :system])
+    |> Ash.Query.select([:id, :site_id, :system, :swept_at, :full_swept_at])
     |> Ash.read!()
     |> Enum.filter(&Systems.linked?(&1.system))
   end
@@ -144,43 +162,103 @@ defmodule MishkaAutomation.Knowledge.Follow do
   end
 
   defp swept(memory, site_id) do
-    followed =
+    {sweep, read, followed} =
       case Source.fetch(memory.system) do
-        {:ok, source} -> memory |> changed(source, site_id) |> followed(site_id)
-        :error -> 0
+        {:ok, source} -> memory |> kind(source, DateTime.utc_now()) |> run(memory, source)
+        :error -> {nil, 0, 0}
       end
 
-    :telemetry.execute(@swept, %{followed: followed}, %{
+    :telemetry.execute(@swept, %{read: read, followed: followed}, %{
       site_id: site_id,
       memory_id: memory.id,
-      source: memory.system
+      source: memory.system,
+      sweep: sweep
     })
 
     followed
   end
 
-  defp changed(memory, %{source: %{updated: updated}} = source, site_id) do
+  defp run({sweep, since, started}, memory, source) do
+    {read, rows} = changed(memory, source, since)
+    followed = followed(rows, memory.site_id)
+    stamp(memory, sweep, started)
+    {sweep, read, followed}
+  end
+
+  defp kind(%{swept_at: %DateTime{} = swept_at} = memory, %{source: source}, started)
+       when not is_nil(source.updated) do
+    case full_due?(memory.full_swept_at, source.full_sweep_hours, started) do
+      true -> {:full, nil, started}
+      false -> {:changed, DateTime.add(swept_at, -@overlap_seconds, :second), started}
+    end
+  end
+
+  defp kind(_memory, _source, started), do: {:full, nil, started}
+
+  defp full_due?(nil, _hours, _started), do: true
+
+  defp full_due?(full_swept_at, hours, started),
+    do: DateTime.diff(started, full_swept_at, :second) >= hours * 3600
+
+  defp changed(memory, %{source: %{updated: updated}} = source, since) do
     records =
       source
-      |> Source.stream(site_id, List.wrap(updated))
+      |> Source.stream(memory.site_id, List.wrap(updated), since)
       |> Map.new(&{&1.id, updated && Map.get(&1, updated)})
 
-    items =
-      KnowledgeItem
-      |> Ash.Query.filter(memory_id == ^memory.id and not is_nil(record_id))
-      |> Ash.Query.select([:record_id, :state, :indexed_at, :stale_at, :failed_at, :skipped_at])
-      |> Ash.read!(tenant: site_id, authorize?: false)
-      |> Map.new(&{&1.record_id, &1})
+    items = items(memory, since, Map.keys(records))
 
     new_or_changed =
       for {id, changed_at} <- records, after?(changed_at, items[id]), do: id
 
-    gone = for {id, item} <- items, item.state != :gone, not is_map_key(records, id), do: id
+    gone =
+      for {id, item} <- items,
+          is_nil(since),
+          item.state != :gone,
+          not is_map_key(records, id),
+          do: id
 
-    Enum.map(
-      new_or_changed ++ gone,
-      &%{memory_id: memory.id, source: memory.system, record_id: &1}
-    )
+    rows =
+      Enum.map(
+        new_or_changed ++ gone,
+        &%{memory_id: memory.id, source: memory.system, record_id: &1}
+      )
+
+    {map_size(records), rows}
+  end
+
+  defp items(_memory, %DateTime{}, []), do: %{}
+
+  defp items(memory, since, record_ids) do
+    KnowledgeItem
+    |> Ash.Query.filter(memory_id == ^memory.id and not is_nil(record_id))
+    |> of_records(since, record_ids)
+    |> Ash.Query.select([:record_id, :state, :indexed_at, :stale_at, :failed_at, :skipped_at])
+    |> Ash.read!(tenant: memory.site_id, authorize?: false)
+    |> Map.new(&{&1.record_id, &1})
+  end
+
+  defp of_records(query, nil, _record_ids), do: query
+
+  defp of_records(query, _since, record_ids),
+    do: Ash.Query.filter(query, record_id in ^record_ids)
+
+  defp stamp(memory, sweep, started) do
+    stamps =
+      case sweep do
+        :full -> %{swept_at: started, full_swept_at: started}
+        :changed -> %{swept_at: started}
+      end
+
+    %Ash.BulkResult{status: :success} =
+      KnowledgeMemory
+      |> Ash.Query.do_filter(id: memory.id)
+      |> Ash.bulk_update(:swept, stamps,
+        tenant: memory.site_id,
+        authorize?: false,
+        strategy: :atomic,
+        return_errors?: true
+      )
   end
 
   defp after?(_changed_at, nil), do: true

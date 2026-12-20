@@ -56,10 +56,24 @@ defmodule MishkaAutomation.Knowledge.MemoryForm do
     end
   end
 
-  @doc "\"Where the notes are kept\": every memory system of the site (`MishkaAutomation.Knowledge.Systems`)."
+  @doc """
+  "Where the notes are kept": every memory system of the site (`MishkaAutomation.Knowledge.Systems`),
+  a linked source that does not say when its records changed with the words that every check
+  reads all of them.
+  """
   @spec system_options() :: [{String.t(), String.t()}]
   def system_options,
-    do: Enum.map(Systems.all(), &{Systems.label(&1) <> " · " <> Systems.store(&1), &1.key})
+    do: Enum.map(Systems.all(), &{system_label(&1), &1.key})
+
+  defp system_label(%{reads_all: true} = system),
+    do:
+      Systems.label(system) <>
+        " · " <>
+        Systems.store(system) <>
+        " · " <>
+        gettext("Its records do not say when they changed, so every check reads all of them")
+
+  defp system_label(system), do: Systems.label(system) <> " · " <> Systems.store(system)
 
   @doc "\"Who may add notes\" to a project's memory: its roles."
   @spec writer_options() :: [{String.t(), String.t()}]

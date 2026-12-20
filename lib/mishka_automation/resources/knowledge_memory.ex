@@ -117,6 +117,12 @@ defmodule MishkaAutomation.KnowledgeMemory do
       filter expr(system != "built_in")
     end
 
+    update :swept do
+      description "Keeps when the sweep last read a linked memory's changed records, and all of them: the sweep's own, so nobody is told."
+      accept [:swept_at, :full_swept_at]
+      change atomic_update(:updated_at, expr(updated_at))
+    end
+
     create :create do
       description "Makes a memory of the person's own site: shared with the site, of one project, or their own."
       primary? true
@@ -227,7 +233,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       authorize_if always()
     end
 
-    policy action([:for_project, :linked, :provision]) do
+    policy action([:for_project, :linked, :provision, :swept]) do
       forbid_if always()
     end
 
@@ -330,6 +336,14 @@ defmodule MishkaAutomation.KnowledgeMemory do
       public? true
       constraints max_length: 120
       description "The embedder its pieces use; none is the site's."
+    end
+
+    attribute :swept_at, :utc_datetime_usec do
+      description "For a memory of a linked system, when the sweep last began to read the records that changed: where the next one starts (`MishkaAutomation.Knowledge.Follow`)."
+    end
+
+    attribute :full_swept_at, :utc_datetime_usec do
+      description "For a memory of a linked system, when the sweep last began to read all its records, to find the ones gone."
     end
 
     create_timestamp :inserted_at, public?: true

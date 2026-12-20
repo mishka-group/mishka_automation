@@ -119,9 +119,22 @@ same facts as a plain map in `maps` (`MishkaAutomation.Knowledge.Source`, with `
 `{module, function, args}`). Each source becomes a memory system, picked in the memory form; a
 memory of one is read only.
 
+Two fields say how the sweep reads your records:
+
+- `updated` (`:updated_at` by default): the attribute that says when a record last changed. Every
+  15 minutes the sweep reads only the records whose `updated` moved since its last run, so give
+  it an index beside the site's. Set `updated: nil` when your resource has none: every sweep then
+  reads all your records, and the memory form says so beside the system's name.
+- `full_sweep_hours` (24 by default): how far apart the sweep reads every record, to find the ones
+  deleted with no event or no longer answered by your read. A delete action with the core's
+  notifier is followed at once; give a shorter time when your records can leave the read with no
+  write of their own (Document's pages leave it when another version becomes the shown one, so it
+  says `full_sweep_hours: 1`).
+
 - **Telemetry:** `[:hit, :refused]` (`site_id`, `source`) when the reader's read refused a hit its
   tags let through; `[:index]` span per record (`source`, `outcome`); `[:item, :stale]`,
-  `[:item, :gone]` as records change and leave; `[:plugin, :dropped]` (`what: :source`, `reason`)
+  `[:item, :gone]` as records change and leave; `[:swept]` per memory swept (`read`, `followed`;
+  `sweep: :changed | :full`); `[:plugin, :dropped]` (`what: :source`, `reason`)
   for a source that does not build.
 - **Prove it:** `use MishkaAutomation.Test.KnowledgeSourceCase, module: ...` writes the contract
   test; `assert_indexed/3`, `refute_indexed/3`, `assert_readable/4`, `refute_readable/4` and

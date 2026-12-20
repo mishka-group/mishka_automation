@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Knowledge.Systems do
   system holds no notes, it reads that extension's published records where they are, and is read
   only (`linked: true`). Another store is added by a plugin on `"automation:memory"`
   (`MishkaAutomation.Knowledge.System`, #243, `plugin: true`): its memories hold notes as the
-  built-in one's do, and their pieces are kept and searched there. Knowledge's "Add a system
+  built-in one's do, and their pieces are kept and searched there. A linked source whose records do
+  not say when they changed (no `updated`) is read in full by every sweep (`reads_all: true`), and
+  the memory form says so. Knowledge's "Add a system
   through a plugin" shows how a plugin adds one.
   """
 
@@ -23,6 +25,7 @@ defmodule MishkaAutomation.Knowledge.Systems do
   @built_in %{
     key: "built_in",
     linked: false,
+    reads_all: false,
     plugin: false,
     label: gettext_noop("Built in"),
     store: gettext_noop("Postgres with pgvector"),
@@ -45,6 +48,7 @@ defmodule MishkaAutomation.Knowledge.Systems do
     %{
       key: values.key,
       linked: false,
+      reads_all: false,
       plugin: true,
       label: values.label,
       store: values.store || values.label,
@@ -56,6 +60,7 @@ defmodule MishkaAutomation.Knowledge.Systems do
     %{
       key: source.key,
       linked: true,
+      reads_all: is_nil(source.updated),
       plugin: false,
       label: source.label,
       store: source.summary,
