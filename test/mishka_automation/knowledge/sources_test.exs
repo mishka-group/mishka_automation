@@ -19,8 +19,8 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Knowledge.{Capture, Sources}
   alias MishkaAutomation.Knowledge.Source.Crawl
-  alias MishkaAutomation.Knowledge.Sources
 
   alias MishkaAutomation.{
     KnowledgeCapture,
@@ -515,6 +515,32 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
                |> Ash.create()
 
       assert Exception.message(error) =~ "https://"
+    end
+
+    test "an address inside a private network, or a name that resolves to one, is refused as it is added",
+         ctx do
+      for kind <- ["feed", "crawl"],
+          address <- [
+            "https://inside.example.com/feed.xml",
+            "https://192.168.1.1/feed",
+            "https://127.0.0.1/",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[::1]/"
+          ] do
+        assert {:error, error} =
+                 KnowledgeSource
+                 |> Ash.Changeset.for_create(
+                   :add,
+                   %{kind: kind, address: address, memory_id: ctx.memory.id},
+                   opts(ctx)
+                 )
+                 |> Ash.create()
+
+        assert Capture.sentence(error) == "The address points inside a private network.",
+               "#{kind} #{address}: #{Exception.message(error)}"
+      end
+
+      assert [] = KnowledgeSource |> Ash.read!(tenant: ctx.site.id, authorize?: false)
     end
   end
 

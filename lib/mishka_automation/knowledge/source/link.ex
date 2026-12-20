@@ -20,6 +20,12 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   `fetch` is handed to `SafeFetch.download/2` over these defaults (the suite names a `Req.Test`
   plug and a resolver there).
 
+  `check/1` refuses what the fetch would before anything is kept: an address that is not
+  `https://` or names no site, and through `SafeFetch.check/2` (which connects to nothing) one
+  whose host is, or resolves to, an address inside a private network ("The address points inside
+  a private network."). A capture, a feed's or a crawl's source and the hub's
+  `knowledge.add_source` all check through it as they are added; the fetch checks again.
+
   ## Telemetry
 
   SafeFetch's own: the span `[:mishka_cms, :safe_fetch, :download]` (`host`, `result`) and the
@@ -45,16 +51,24 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
 
   @impl true
   def check(%{url: url}) when is_binary(url) do
-    case URI.new(String.trim(url)) do
+    url = String.trim(url)
+
+    with :ok <- shaped(url),
+         {:ok, _target} <- SafeFetch.check(url, options()),
+         do: :ok
+  end
+
+  def check(_input), do: refused()
+
+  defp shaped(url) do
+    case URI.new(url) do
       {:ok, %URI{scheme: "https", host: host}} when is_binary(host) ->
-        if String.contains?(host, "."), do: :ok, else: refused()
+        if String.contains?(host, [".", ":"]), do: :ok, else: refused()
 
       _other ->
         refused()
     end
   end
-
-  def check(_input), do: refused()
 
   defp refused, do: {:error, gettext("A link starts with https:// and names a site.")}
 

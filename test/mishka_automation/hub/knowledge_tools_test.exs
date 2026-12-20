@@ -493,6 +493,46 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
       |> add_source(ctx.memory)
       |> assert_denied()
     end
+
+    test "an address inside a private network is refused before a person is asked", ctx do
+      cards = cards(ctx.site.id)
+
+      assert {:refused, {:check, sentence}} =
+               ctx.admin
+               |> hub(ctx.site.id, read_only: false)
+               |> call_tool("knowledge.add_source", %{
+                 "input" => %{
+                   "kind" => "crawl",
+                   "address" => "https://10.1.2.3/docs",
+                   "memory_id" => ctx.memory.id
+                 }
+               })
+
+      assert sentence == "address: The address points inside a private network."
+      assert cards(ctx.site.id) == cards
+    end
+
+    test "an address inside a private network is refused, and no source is kept", ctx do
+      tool = %{name: "knowledge.add_source", missing?: false, locked?: false}
+
+      {:ok, _} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(ctx.master, ctx.site.id, tool, :alone)
+
+      for address <- ["https://192.168.1.1/feed", "https://inside.example.com/feed.xml"] do
+        reason =
+          ctx.admin
+          |> hub(ctx.site.id, read_only: false)
+          |> call_tool("knowledge.add_source", %{
+            "input" => %{"kind" => "feed", "address" => address, "memory_id" => ctx.memory.id}
+          })
+          |> assert_denied()
+
+        assert inspect(reason) =~ "The address points inside a private network."
+      end
+
+      assert [] =
+               Ash.read!(MishkaAutomation.KnowledgeSource, tenant: ctx.site.id, authorize?: false)
+    end
   end
 
   describe "code mode" do

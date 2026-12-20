@@ -471,13 +471,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.Test.Knowledge.index!(site)
     MishkaAutomation.Test.Knowledge.embed!(site)
 
-    # A capture whose link names an address inside the network: its job ran and refused it, so
+    # A capture of a file the media library does not hold: its job ran and could not read it, so
     # it keeps no note (a kept one would make the admin's notebook, which no master reads).
-    MishkaAutomation.Test.Knowledge.capture!(
-      "link",
-      %{url: "https://inside.example.com/x"},
-      admin
-    )
+    MishkaAutomation.Test.Knowledge.capture!("file", %{media_id: Ash.UUID.generate()}, admin)
 
     # Knowledge's eval suite (#242), read as the admin and run by hand only, so no note asks a
     # run of its own: a case that expects the note, and a run with its one result.

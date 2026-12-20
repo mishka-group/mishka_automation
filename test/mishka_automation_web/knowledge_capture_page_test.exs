@@ -98,16 +98,10 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert unmarked(render(view)) =~ "There is nothing to save yet."
 
     save(view, %{"source" => "link", "url" => "https://inside.example.com/wiki"})
-    run_captures!()
-    render_async(view)
+    assert unmarked(render(view)) =~ "The address points inside a private network."
 
-    assert has_element?(
-             view,
-             "[data-testid=knowledge-capture-error]",
-             "The address points inside a private network."
-           )
-
-    assert has_element?(view, "[data-testid=knowledge-captured-row]", "Could not be captured")
+    refute has_element?(view, "[data-testid=knowledge-captured-row]")
+    refute KnowledgeCapture |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> Enum.any?()
     refute KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> Enum.any?()
   end
 

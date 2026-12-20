@@ -19,6 +19,11 @@ defmodule MishkaAutomation.Hooks.KnowledgePrechecks do
       (`MishkaAutomation.Resources.Changes.KnowledgeNoteSave`).
 
   Who may write the memory is left to the add's own policies, which judge the call when it runs.
+
+  A source's add (`MishkaAutomation.KnowledgeSource :add`, `:master_add`, the hub's
+  `knowledge.add_source`) is refused before its card when its source's own check refuses its
+  address or folder, such as an address inside a private network
+  (`MishkaAutomation.Resources.Changes.KnowledgeSourceAdd.refusal/1`, no read).
   """
   use MishkaInstaller.Event.Hook, event: "agent:prechecks", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -26,7 +31,8 @@ defmodule MishkaAutomation.Hooks.KnowledgePrechecks do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.Systems
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeSource}
+  alias MishkaAutomation.Resources.Changes.KnowledgeSourceAdd
 
   @adds [:add, :master_add]
 
@@ -34,6 +40,19 @@ defmodule MishkaAutomation.Hooks.KnowledgePrechecks do
   def call(%{resource: KnowledgeNote, action: action, refused: nil, site_id: site_id} = data)
       when action in @adds and is_binary(site_id),
       do: {:reply, %{data | refused: refused(data)}}
+
+  def call(%{resource: KnowledgeSource, action: action, refused: nil, site_id: site_id} = data)
+      when action in @adds and is_binary(site_id) do
+    refused =
+      KnowledgeSource
+      |> Ash.Changeset.for_create(:add, data.input, actor: data.actor, tenant: site_id)
+      |> case do
+        %{valid?: false, errors: errors} -> AshAi.Tool.Errors.format(errors)
+        changeset -> KnowledgeSourceAdd.refusal(changeset)
+      end
+
+    {:reply, %{data | refused: refused}}
+  end
 
   def call(data), do: {:reply, data}
 

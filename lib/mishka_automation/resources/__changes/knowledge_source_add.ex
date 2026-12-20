@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
   before a source is kept, nothing fetched:
 
     * its kind is a source that captures by itself (`MishkaAutomation.Knowledge.Source.running/0`)
-      and the source's own `check_source/1` takes it (an `https://` address that names a site, a
-      folder);
+      and the source's own `check_source/1` takes it (an `https://` address that names a site and
+      is not, or does not resolve to, an address inside a private network; a folder);
     * its memory is one the person may add notes to on the site
       (`MishkaAutomation.Knowledge.NoteForm.writable/2`), and its folder is of the site: one read
       each, only when they are given or change;
@@ -55,6 +55,22 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSourceAdd do
 
   def change(changeset, _opts, _context),
     do: Changeset.add_error(changeset, field: :kind, message: gettext("Sign in to add a source."))
+
+  @doc """
+  What the source's own check (`check_source/1`) answers for the kind and the address or folder
+  of `changeset`, as the add refuses it (`"address: The address points inside a private
+  network."`), or `nil` when it takes them: the hub's prechecks say it before a person is asked
+  (`MishkaAutomation.Hooks.KnowledgePrechecks`). Nothing is read from the database.
+  """
+  @spec refusal(Changeset.t()) :: String.t() | nil
+  def refusal(changeset) do
+    with {:ok, source} <- running(changeset),
+         :ok <- checked(changeset, source) do
+      nil
+    else
+      {:error, field, sentence} -> "#{field}: #{sentence}"
+    end
+  end
 
   # What a create needs before its checks run, so its required fields are there: its person and a
   # first name, which a folder's name replaces once the folder is read.

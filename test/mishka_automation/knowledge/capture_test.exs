@@ -116,18 +116,21 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       refute text(note(capture)) =~ "Another text"
     end
 
-    test "naming an address inside this network is refused with a sentence, and keeps no note",
+    test "naming an address inside this network is refused as it is captured, and keeps nothing",
          ctx do
       serve_page(@page)
 
-      for url <- ["https://inside.example.com/admin", "https://127.0.0.1/admin"] do
-        capture = capture!("link", %{url: url}, ctx.admin)
-        assert capture.state == :failed
-        assert capture.failure == "The address points inside a private network."
-        assert capture.note_id == nil
-        assert capture.input == nil
-        assert [%{"key" => "fetch", "state" => "failed"}] = capture.steps
+      for url <- [
+            "https://inside.example.com/admin",
+            "https://127.0.0.1/admin",
+            "https://10.0.0.7/",
+            "https://[::1]/"
+          ] do
+        assert {:error, "The address points inside a private network."} =
+                 Capture.start("link", %{url: url}, ctx.admin)
       end
+
+      assert [] = KnowledgeCapture |> Ash.read!(tenant: ctx.site.id, authorize?: false)
     end
 
     test "a redirect is checked before it is followed: one that turns inside is refused", ctx do
