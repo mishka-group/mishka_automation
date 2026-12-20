@@ -568,6 +568,23 @@ so no reads are kept); Keep a note does not, since a memory run has no outbox. R
 archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
 run's "What it read" and the Control room's Knowledge box read the real rows.
 
+As built (#235): sharing wider is a `KnowledgeShareRequest` (`open → approved | kept_narrow |
+taken_back`), with its card a `Wait` of purpose `:share` answered through the card's own
+`:answer`, so Decisions lists it beside the Knowledge page's "Asking to be shared wider". A note
+asks by itself in its own transaction (`origin`): a site note by someone who may not share stays
+theirs alone, a run's its workflow's (`kept`); a move to a wider memory asks instead of moving
+(`moved`); a bot's or a workflow's note under `bot_notes_wait` waits held (`held`); a person asks
+from the note page (`asked`). `Knowledge.Share.options/4` offers every place up to the one asked,
+never wider; approving restamps the note's item and pieces in the answer's transaction, so search
+follows with no index job. Keep narrow asks for a reason the asker hears
+(`automation:knowledge:share_answered`); Undo (10 minutes, the person who answered) puts the note
+back and opens the request with a new card; `look_again_at` opens an approved one again by an
+AshOban trigger. A person who may share answers from Knowledge without the Decisions area
+(`Checks.ShareCard`); the card's audience still decides who. Hooks `knowledge:share:asked` and
+`knowledge:share:decided`, telemetry `[:mishka_cms, :automation_knowledge, :share, :asked |
+:decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it
+read" with more notes opens Knowledge filtered to that run (`?run=`).
+
 ## The SDK and its test kit
 
 What another developer writes, and the one line that proves it:

@@ -1107,6 +1107,12 @@ One kept thing a person, a capturing source or an agent saved, with a summary, t
 versions (`KnowledgeNote`); an edit adds a version and marks the older one old.
 _Avoid_: document, entry, record, memory (for one note)
 
+**Share request**:
+A note's ask to reach wider than it is (`KnowledgeShareRequest`): made by a person, or by the note
+itself when it was kept narrow, held, or moved to a wider memory. A person who may share approves
+it up to the place asked, never wider, or keeps it narrow; its card is a `Wait` of purpose `:share`.
+_Avoid_: share, approval, publish request
+
 **Note version**:
 One version of a note's text, numbered from 1 (`KnowledgeNoteVersion`); `old` once a newer one is
 kept, and still readable.
