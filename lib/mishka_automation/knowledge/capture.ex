@@ -577,6 +577,20 @@ defmodule MishkaAutomation.Knowledge.Capture do
   ## What a page shows
 
   @doc """
+  The capture `actor` has under way on `site_id` today, still running or asking where it belongs,
+  with its `progress`, or `nil`. One read, and the three of `progress/1` when there is one.
+  """
+  @spec current(map(), String.t()) :: KnowledgeCapture.t() | nil
+  def current(actor, site_id) do
+    KnowledgeCapture
+    |> Ash.Query.for_read(:today, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(state in [:running, :asking])
+    |> Ash.Query.limit(1)
+    |> Ash.read!(page: false)
+    |> List.first()
+  end
+
+  @doc """
   How far the notes of `captures` are kept and embedded, for the fourth step and the pill of
   "Captured today": `%{capture_id => %{state:, embedded:, pieces:}}`, `state` one of
   `:indexing`, `:embedding`, `:embedded`, `:words` (no embedder is set), `:held`, `:failed`.

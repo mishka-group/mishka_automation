@@ -46,6 +46,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       (`MishkaAutomation.KnowledgeItem`'s `:knowledge_waiting_items`).
     * With a memory of a linked system picked, the Notes say its pages are searched where they
       are, and Add a note is not offered: such a memory keeps no notes.
+    * Capture (#237) saves a link, a text, a file or a chat message through
+      `MishkaAutomation.Knowledge.Capture.start/4`; its five steps light up as the job reaches
+      them, and once it asks, a press of This workflow, The project, Only me or The whole site
+      places the note (`Capture.place/4`); when the press alone does not say which memory or
+      workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`).
 
   A site admin sees their site; a master the site picked in the head (Knowledge is one site's: on
   All sites the page asks for a site). Another site's notes are never read.
@@ -63,8 +68,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   `knowledge-pick-site`, `knowledge-memory-window`, `knowledge-memory-save`,
   `knowledge-note-window`, `knowledge-note-save`, `knowledge-system-drawer` (with
   `knowledge-system-drawer-<built-in|linked|plugin>`, `knowledge-system-pages`,
-  `knowledge-system-memory`, `knowledge-system-waiting`); the sections' own in
-  `MishkaAutomationWeb.Knowledge.Sections`.
+  `knowledge-system-memory`, `knowledge-system-waiting`), `knowledge-capture-place-window`,
+  `knowledge-capture-place-save`; the sections' own in `MishkaAutomationWeb.Knowledge.Sections`
+  and `MishkaAutomationWeb.Knowledge.CaptureSection`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -78,8 +84,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Knowledge.{NoteForm, PageReads, Systems}
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Topics}
+  alias MishkaAutomation.Knowledge.{Capture, NoteForm, PageReads, Systems}
+  alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
+  alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -94,6 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   @memory_window "knowledge-memory-window"
   @note_window "knowledge-note-window"
   @drawer "knowledge-system-drawer"
+  @place_window "knowledge-capture-place-window"
   @notes [
     prefix: "kn",
     filters: [:mem, :scope, :kind, :by],
@@ -122,15 +130,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
       |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
       |> assign(form_round: 0)
+      |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
+      |> assign(place_defaults: nil)
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&Topics.knowledge/1, &read_soon/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &read_soon/1, halt: false)
 
     {:ok, new_socket}
   end
+
+  @doc "What the page follows: the site's Knowledge, and its captures with their items and spaces."
+  @spec topics(String.t() | nil) :: [String.t()]
+  def topics(site_id), do: Topics.knowledge(site_id) ++ Topics.knowledge_capture(site_id)
 
   defp may(user),
     do: %{
@@ -180,8 +194,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp read_first(%{assigns: %{started?: false}} = socket) do
     case connected?(socket) and site_id(socket) != nil do
-      true -> socket |> assign(started?: true) |> read_blocks() |> read_kinds(true)
-      false -> socket
+      true ->
+        socket |> assign(started?: true) |> read_blocks() |> read_kinds(true) |> read_capture()
+
+      false ->
+        socket
     end
   end
 
@@ -220,7 +237,51 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     socket
     |> read_blocks()
     |> read_kinds(true)
+    |> read_progress()
   end
+
+  # The person's capture under way, for a writer of Knowledge.
+  defp read_capture(%{assigns: %{may: %{write?: true}}} = socket) do
+    user = socket.assigns.reader
+    site_id = site_id(socket)
+    Panel.read(socket, :capture, fn -> {:ok, Capture.current(user, site_id)} end)
+  end
+
+  defp read_capture(socket), do: socket
+
+  # How far the note of a capture that asks is embedded, read off the page's process. The answer
+  # is kept only while that capture still asks (`handle_async/3`).
+  defp read_progress(socket) do
+    case under_way(socket) do
+      %KnowledgeCapture{state: :asking} = capture ->
+        MishkaGervaz.Messages.start_async(socket, :capture_progress, fn ->
+          {capture.id, Map.get(Capture.progress([capture]), capture.id)}
+        end)
+
+      _none ->
+        socket
+    end
+  end
+
+  defp under_way(%{
+         assigns: %{capture: %AsyncResult{ok?: true, result: %KnowledgeCapture{} = capture}}
+       }),
+       do: capture
+
+  defp under_way(_socket), do: nil
+
+  @impl true
+  def handle_async(:capture_progress, {:ok, {id, progress}}, socket) do
+    case under_way(socket) do
+      %{id: ^id, state: :asking} = capture ->
+        {:noreply, assign(socket, capture: AsyncResult.ok(%{capture | progress: progress}))}
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_async(:capture_progress, {:exit, _reason}, socket), do: {:noreply, socket}
 
   defp site_id(socket), do: socket.assigns.current_user.site_id
 
@@ -281,6 +342,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  def handle_event("knowledge_capture_busy", _params, socket) do
+    sentence =
+      case under_way(socket) do
+        %{state: :asking} -> gettext("Pick where it belongs first.")
+        _running -> gettext("It is being captured. One moment.")
+      end
+
+    {:noreply, Toast.push(socket, :info, sentence)}
+  end
+
+  def handle_event("knowledge_capture_place", %{"place" => place, "id" => id}, socket)
+      when place in ~w(workflow project personal site) do
+    case under_way(socket) do
+      %{id: ^id} = capture ->
+        {:noreply, place(socket, capture, place)}
+
+      _gone ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("head_" <> key, params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
 
@@ -300,6 +382,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         )
     )
   end
+
+  defp place(socket, capture, place) do
+    case Capture.place(capture, String.to_existing_atom(place), socket.assigns.reader) do
+      {:ok, placed} ->
+        placed(socket, placed)
+
+      {:error, :choose} ->
+        socket
+        |> assign(place_defaults: %{capture_id: capture.id, place: place})
+        |> update(:form_round, &(&1 + 1))
+        |> Windows.open(@place_window)
+
+      {:error, sentence} ->
+        Toast.push(socket, :warn, sentence)
+    end
+  end
+
+  # A capture that found its place: the form starts over, and a toast says where it went.
+  defp placed(socket, capture) do
+    tone = if capture.place == :site, do: :warn, else: :ok
+
+    socket
+    |> assign(capture: AsyncResult.ok(nil), capture_error: nil, place_defaults: nil)
+    |> update(:capture_round, &(&1 + 1))
+    |> Toast.push(tone, placed_text(capture))
+  end
+
+  defp placed_text(%{place: :workflow, title: title}),
+    do: gettext("\"{$title}\" was saved to this workflow.", title: title)
+
+  defp placed_text(%{place: :project, title: title}),
+    do: gettext("\"{$title}\" was saved to the project.", title: title)
+
+  defp placed_text(%{place: :site, title: title}),
+    do:
+      gettext("\"{$title}\" is kept for you alone. It asks to be shared with the site.",
+        title: title
+      )
+
+  defp placed_text(%{title: title}),
+    do: gettext("\"{$title}\" is kept for you alone.", title: title)
 
   defp drawer_for("plugin"), do: :plugin
   defp drawer_for(key), do: Systems.get(key)
@@ -340,10 +463,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %CaptureForm{capture: capture}}, socket),
+    do: {:noreply, assign(socket, capture: AsyncResult.ok(capture), capture_error: nil)}
+
+  def handle_info({:form_saved, :create, %CapturePlaceForm{capture: capture}}, socket),
+    do: {:noreply, socket |> Windows.close(@place_window) |> placed(capture)}
+
+  def handle_info({:form_cancelled, CapturePlaceForm}, socket),
+    do: {:noreply, Windows.close(socket, @place_window)}
+
   def handle_info({:form_cancelled, resource}, socket)
       when resource in [KnowledgeMemory, KnowledgeNote] do
     window = if resource == KnowledgeMemory, do: @memory_window, else: @note_window
     {:noreply, Windows.close(socket, window)}
+  end
+
+  # A step of a capture: the person's own shows at once, held or not; "Captured today" follows
+  # it by itself.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:knowledge_capture:" <> _rest,
+          payload: %{data: %KnowledgeCapture{} = capture}
+        },
+        socket
+      ) do
+    case capture.by_id == socket.assigns.reader.id do
+      true -> {:noreply, captured(socket, capture, under_way(socket))}
+      false -> {:noreply, socket}
+    end
   end
 
   def handle_info(
@@ -353,6 +500,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp captured(socket, %{state: state} = capture, _shown) when state in [:running, :asking] do
+    socket
+    |> assign(capture: AsyncResult.ok(capture), capture_error: nil)
+    |> read_progress()
+  end
+
+  defp captured(socket, %{id: id, state: :failed} = capture, %{id: id}),
+    do: assign(socket, capture: AsyncResult.ok(nil), capture_error: capture.failure)
+
+  defp captured(socket, %{id: id, state: :saved}, %{id: id}),
+    do:
+      socket
+      |> assign(capture: AsyncResult.ok(nil), capture_error: nil)
+      |> update(:capture_round, &(&1 + 1))
+
+  defp captured(socket, _capture, _shown), do: socket
 
   ## Drawing
 
@@ -373,7 +537,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         memories_state: assigns.memories_state,
         notes_state: assigns.notes_state,
         may: assigns.may,
-        live_held: assigns[:live_held]
+        live_held: assigns[:live_held],
+        capture: assigns.capture,
+        capture_error: assigns.capture_error,
+        capture_round: assigns.capture_round
       })
       |> assign(:areas, Enum.group_by(assigns.sections, &area/1))
 
@@ -423,6 +590,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
       <%= if @current_user.site_id do %>
         <.part_box :for={part <- Map.get(@areas, "top", [])} part={part} context={@context} />
+
+        <div
+          :if={Map.get(@areas, "pair", []) != []}
+          class="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1"
+        >
+          <div
+            :for={part <- Map.get(@areas, "pair", [])}
+            class={[
+              "min-w-0 [&>div]:h-full",
+              length(Map.get(@areas, "pair", [])) == 1 && "col-span-full"
+            ]}
+          >
+            <.part_box part={part} context={@context} />
+          </div>
+        </div>
 
         <div class="grid grid-cols-[340px_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
           <div class="flex min-w-0 flex-col gap-4 max-[1100px]:order-2">
@@ -513,6 +695,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         </:footer>
       </UIAdapter.window>
 
+      <UIAdapter.window
+        id={place_window()}
+        icon="folder"
+        title={gettext("Where does it belong?")}
+        sub={gettext("Pick the project memory, and for this workflow the workflow.")}
+        request_close={Windows.ask_close(place_window())}
+        class="sm:w-[min(640px,calc(100vw-48px))]"
+      >
+        <.live_component
+          :if={@place_defaults}
+          module={MishkaGervaz.Form.Web.Live}
+          id={"knowledge-capture-place-form-#{@form_round}"}
+          resource={CapturePlaceForm}
+          current_user={@reader}
+          defaults={@place_defaults}
+          navigation={:free}
+          submit={:external}
+        />
+        <:footer>
+          <span class="flex-auto"></span>
+          <.cancel id={place_window()} testid="knowledge-capture-place-cancel" />
+          <.save
+            form={"knowledge-capture-place-form-#{@form_round}-form"}
+            label={gettext("Save it there")}
+            busy={gettext("Saving…")}
+            testid="knowledge-capture-place-save"
+          />
+        </:footer>
+      </UIAdapter.window>
+
       <Windows.drawer
         id={drawer_id()}
         title={drawer_title(@drawer)}
@@ -537,8 +749,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp memory_window, do: @memory_window
   defp note_window, do: @note_window
   defp drawer_id, do: @drawer
+  defp place_window, do: @place_window
 
-  defp area(%{area: area}) when area in ~w(top side main foot), do: area
+  defp area(%{area: area}) when area in ~w(top pair side main foot), do: area
   defp area(_part), do: "other"
 
   defp memory_name(%AsyncResult{ok?: true, result: %{memory_name: name}}), do: name

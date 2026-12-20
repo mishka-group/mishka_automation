@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       )
 
     ~H"""
-    <section class={[card_class(), "p-5"]} data-testid="knowledge-find">
+    <section class={[card_class(), "h-full p-5"]} data-testid="knowledge-find">
       <div class="flex items-center justify-between gap-2.5">
         <h2 class={h2()}>{gettext("Find by meaning")}</h2>
         <span class={[sub(), "flex items-center gap-2.5 text-[11px]"]}>

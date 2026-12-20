@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
+  @moduledoc """
+  Capture on the Knowledge page (#237): a link, a text or a chat message saved from the section,
+  its five steps lit as the job reaches them, the question where it belongs and the toast of each
+  answer, the window when a press alone does not say which memory, and Captured today.
+  """
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Knowledge, only: [run_captures!: 0, serve_page: 1]
+
+  require Ash.Query
+
+  alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
+
+  @page """
+  <html><head><title>Your app already has an MCP server</title></head>
+  <body><nav>Home · Blog</nav><main><h1>Your app already has an MCP server</h1>
+  <p>Ash resources describe their actions, so an MCP server can list them as tools.</p></main>
+  <footer>© Ash</footer></body></html>
+  """
+  @url "https://ash-hq.org/blog/your-app-already-has-an-mcp-server"
+
+  defp steps(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=knowledge-capture-step]")
+    |> Enum.map(
+      &{hd(LazyHTML.attribute(&1, "data-key")), hd(LazyHTML.attribute(&1, "data-state"))}
+    )
+  end
+
+  defp save(view, params) do
+    view
+    |> form("[id^=knowledge-capture-form] form")
+    |> render_submit(%{"form" => params})
+  end
+
+  test "a master and a site admin capture a link: five steps, then where it belongs", ctx do
+    serve_page(@page)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      assert has_element?(view, "[data-testid='knowledge-section-automation.knowledge.capture']")
+      assert Enum.all?(steps(view), &(elem(&1, 1) == "waiting"))
+
+      save(view, %{"source" => "link", "url" => @url})
+
+      assert has_element?(
+               view,
+               "[data-testid=knowledge-capture-save][data-busy=true]",
+               "Capturing…"
+             )
+
+      view |> element("[data-testid=knowledge-capture-save]") |> render_click()
+      assert unmarked(render(view)) =~ "It is being captured. One moment."
+
+      run_captures!()
+      render_async(view)
+
+      assert [
+               {"fetch", "done"},
+               {"summarize", "done"},
+               {"tag", "done"},
+               {"embed", _words},
+               {"place", "running"}
+             ] = steps(view)
+
+      assert unmarked(render(view)) =~
+               "Where does &quot;Your app already has an MCP server&quot; belong?"
+
+      view
+      |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+      |> render_click()
+
+      assert unmarked(render(view)) =~
+               "&quot;Your app already has an MCP server&quot; is kept for you alone."
+
+      refute has_element?(view, "[data-testid=knowledge-capture-ask]")
+      assert has_element?(view, "[data-testid=knowledge-capture-save][data-busy=false]")
+      assert has_element?(view, "[data-testid=knowledge-captured-row]", "Saved")
+    end
+  end
+
+  test "a check of the source answers under its box, and a refused link says why", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "link", "url" => "ash-hq.org"})
+    assert unmarked(render(view)) =~ "A link starts with https:// and names a site."
+
+    save(view, %{"source" => "text", "text" => "  "})
+    assert unmarked(render(view)) =~ "There is nothing to save yet."
+
+    save(view, %{"source" => "link", "url" => "https://inside.example.com/wiki"})
+    run_captures!()
+    render_async(view)
+
+    assert has_element?(
+             view,
+             "[data-testid=knowledge-capture-error]",
+             "The address points inside a private network."
+           )
+
+    assert has_element?(view, "[data-testid=knowledge-captured-row]", "Could not be captured")
+    refute KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> Enum.any?()
+  end
+
+  test "a pasted text placed in the project, and the whole site asks a person", ctx do
+    project = create_project!([name: "Content"], actor: ctx.site_admin, tenant: ctx.site.id)
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "text", "text" => "Refunds above $100 need a person."})
+    run_captures!()
+    render_async(view)
+    assert {"fetch", "done"} = hd(steps(view))
+    assert has_element?(view, "[data-testid=knowledge-capture-step]", "Read")
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=project]")
+    |> render_click()
+
+    assert unmarked(render(view)) =~ "was saved to the project."
+
+    note = KnowledgeNote |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    assert note.scope == :project
+
+    assert MishkaAutomation.KnowledgeMemory
+           |> Ash.get!(note.memory_id, tenant: ctx.site.id, authorize?: false)
+           |> Map.get(:project_id) == project.id
+
+    save(view, %{"source" => "chat_message", "message" => "Ship on Fridays, never on Mondays."})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=site]")
+    |> render_click()
+
+    assert unmarked(render(view)) =~ "It asks to be shared with the site."
+
+    assert has_element?(
+             view,
+             "[data-testid=knowledge-captured-row]",
+             "Asks: share with the site?"
+           )
+  end
+
+  test "This workflow asks which workflow in a window, then places it there", ctx do
+    project = create_project!([name: "Content"], actor: ctx.site_admin, tenant: ctx.site.id)
+
+    workflow =
+      create_workflow!([project_id: project.id, name: "Publish a post"],
+        actor: ctx.master,
+        tenant: ctx.site.id
+      )
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    save(view, %{"source" => "text", "text" => "Every post cites the changelog."})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=workflow]")
+    |> render_click()
+
+    assert has_element?(view, "[id^=knowledge-capture-place-form] form")
+
+    view
+    |> form("[id^=knowledge-capture-place-form] form")
+    |> render_submit(%{
+      "form" => %{"memory_id" => project_memory_id(ctx, project), "workflow_id" => workflow.id}
+    })
+
+    assert unmarked(render(view)) =~ "was saved to this workflow."
+    capture = KnowledgeCapture |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    assert capture.state == :saved and capture.place == :workflow
+
+    note = Ash.get!(KnowledgeNote, capture.note_id, tenant: ctx.site.id, authorize?: false)
+    assert note.scope == :workflow and note.workflow_id == workflow.id
+  end
+
+  test "a capture under way is shown again after a reload", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    save(view, %{"source" => "text", "text" => "A note that waits."})
+    run_captures!()
+
+    {:ok, again, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(again)
+    assert has_element?(again, "[data-testid=knowledge-capture-ask]", "A note that waits")
+  end
+
+  test "a reader who may not write sees no Capture", ctx do
+    reader =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() --
+          ["admin:dashboard:automation:knowledge:write"],
+        site_id: ctx.site.id
+      )
+
+    {:ok, view, _html} = open_knowledge(log_in(build_conn_for_host(), reader))
+    refute has_element?(view, "[data-testid=knowledge-capture]")
+    assert has_element?(view, "[data-testid=knowledge-find]")
+  end
+
+  test "Add a note keeps a link: its page is fetched once when it is saved", ctx do
+    serve_page(@page)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+    view
+    |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+    |> render_click()
+
+    view
+    |> form("[id^=knowledge-note-form] form")
+    |> render_change(%{"form" => %{"kind" => "web_page"}})
+
+    assert has_element?(view, "[id^=knowledge-note-form] input[name='form[link]']")
+    refute has_element?(view, "[id^=knowledge-note-form] textarea[name='form[text]']")
+
+    view
+    |> form("[id^=knowledge-note-form] form")
+    |> render_submit(%{
+      "form" => %{
+        "kind" => "web_page",
+        "title" => "MCP for Ash",
+        "link" => @url,
+        "memory_id" => ctx.memory.id
+      }
+    })
+
+    assert unmarked(render(view)) =~ "&quot;MCP for Ash&quot; was saved."
+    note = KnowledgeNote |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    assert note.kind == :web_page and note.source =~ "ash-hq.org/blog"
+  end
+
+  defp project_memory_id(ctx, project) do
+    MishkaAutomation.KnowledgeMemory
+    |> Ash.Query.filter(project_id == ^project.id)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> Map.get(:id)
+  end
+end

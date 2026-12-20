@@ -254,6 +254,19 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:knowledge_memory", ~w(changed)) ++
         site(site_id, "automation:knowledge_search", ~w(logged))
 
+  @doc """
+  The captures of a site (#237) and what moves their fourth step: a capture's step
+  (`automation:knowledge_capture:<site>:changed`), a note's item indexed
+  (`automation:knowledge_item:<site>:changed`) and the site's embedding space
+  (`automation:knowledge_space:<site>:changed`). `nil` is every site's.
+  """
+  @spec knowledge_capture(String.t() | nil) :: [String.t()]
+  def knowledge_capture(site_id),
+    do:
+      site(site_id, "automation:knowledge_capture", ~w(changed)) ++
+        site(site_id, "automation:knowledge_item", ~w(changed)) ++
+        site(site_id, "automation:knowledge_space", ~w(changed))
+
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
 end

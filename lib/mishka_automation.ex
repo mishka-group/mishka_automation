@@ -420,6 +420,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Hub.Page.ServerKeyForm
     resource MishkaAutomation.Knowledge.Page.NoteEditForm
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
+    resource MishkaAutomation.Knowledge.Page.CaptureForm
+    resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
     resource MishkaAutomation.HubOAuthCode
     resource MishkaAutomation.HubOAuthToken
     resource MishkaAutomation.HubOAuthConsent

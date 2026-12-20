@@ -1,0 +1,250 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
+  @moduledoc """
+  Capture on the Knowledge page (#237, design board Knowledge): what the person has, a link, a
+  pasted text, a file of the site's media library or a chat message, and the one box for it,
+  saved through `MishkaAutomation.Knowledge.Capture.start/4`. The answer is the capture,
+  `capture`, whose five steps the page then follows.
+
+  A source's own check answers on the box it checks ("A link starts with https:// and names a
+  site.", "Choose a file first.", "There is nothing to save yet.").
+  """
+
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.Page.CaptureForm
+  alias MishkaAutomation.Knowledge.Source
+  alias MishkaAutomationWeb.{FormState, Pickers}
+  alias MishkaCmsCore.Runtime.Media
+
+  @sources ~w(link text file chat_message)
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :knowledge_capture
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :capture do
+          fields [:source, :url, :text, :message, :media_id]
+        end
+      end
+
+      fields do
+        field :source, :segmented do
+          default "link"
+          options &CaptureForm.source_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What do you have?") end
+            label_class "sr-only"
+          end
+        end
+
+        field :url, :text do
+          max_length 2000
+          visible &CaptureForm.link?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A link to keep") end
+            label_class "sr-only"
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "https://ash-hq.org/blog/your-app-already-has-an-mcp-server"
+              )
+            end
+          end
+        end
+
+        field :text, :textarea do
+          max_length 200_000
+          visible &CaptureForm.text?/1
+
+          ui do
+            rows 3
+            label fn -> dgettext("mishka_gervaz", "Text to keep") end
+            label_class "sr-only"
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Paste the text to keep. A paragraph or a whole page.")
+            end
+          end
+        end
+
+        field :message, :textarea do
+          max_length 200_000
+          visible &CaptureForm.chat?/1
+
+          ui do
+            rows 3
+            label fn -> dgettext("mishka_gervaz", "A chat message to keep") end
+            label_class "sr-only"
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Paste the message, or forward it to a bot of your team.")
+            end
+          end
+        end
+
+        field :media_id, :relation do
+          resource Media
+          display_field :name
+          search_field :name
+          mode :search
+          load &CaptureForm.files/2
+          visible &CaptureForm.file?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A file to keep") end
+            label_class "sr-only"
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Choose a file from the media library (PDF, text, Markdown, CSV)"
+              )
+            end
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [:source, :url, :text, :message, :media_id]
+      manual MishkaAutomation.Knowledge.Page.CaptureForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+
+    attribute :source, :string,
+      allow_nil?: false,
+      public?: true,
+      default: "link",
+      constraints: [match: ~r/\A(link|text|file|chat_message)\z/]
+
+    attribute :url, :string, public?: true, constraints: [max_length: 2000]
+    attribute :text, :string, public?: true, constraints: [max_length: 200_000, trim?: false]
+    attribute :message, :string, public?: true, constraints: [max_length: 200_000, trim?: false]
+    attribute :media_id, :uuid, public?: true
+
+    attribute :capture, :struct,
+      public?: true,
+      constraints: [instance_of: MishkaAutomation.KnowledgeCapture]
+  end
+
+  @doc "The four segments of Capture: Link, Pasted text, File and Chat message."
+  @spec source_options() :: [keyword()]
+  def source_options,
+    do: [
+      [label: gettext("Link"), value: "link"],
+      [label: gettext("Pasted text"), value: "text"],
+      [label: gettext("File"), value: "file"],
+      [label: gettext("Chat message"), value: "chat_message"]
+    ]
+
+  @doc "The capture sources the segments name, in their order."
+  @spec sources() :: [String.t()]
+  def sources, do: @sources
+
+  @doc "Whether the form `state` asks for a link."
+  @spec link?(map()) :: boolean()
+  def link?(state), do: picked(state) == "link"
+
+  @doc "Whether the form `state` asks for a pasted text."
+  @spec text?(map()) :: boolean()
+  def text?(state), do: picked(state) == "text"
+
+  @doc "Whether the form `state` asks for a chat message."
+  @spec chat?(map()) :: boolean()
+  def chat?(state), do: picked(state) == "chat_message"
+
+  @doc "Whether the form `state` asks for a file of the media library."
+  @spec file?(map()) :: boolean()
+  def file?(state), do: picked(state) == "file"
+
+  defp picked(state), do: FormState.value(state, :source, "link")
+
+  @doc """
+  Keeps the media picker to the files of the form's site Knowledge reads
+  (`MishkaAutomation.Knowledge.Source.File.formats/0`), the newest first.
+  """
+  @spec files(Ash.Query.t(), map()) :: Ash.Query.t()
+  def files(query, state) do
+    formats = Source.File.formats()
+    site_id = Pickers.site_id(state)
+
+    query
+    |> Ash.Query.filter(site_id == ^site_id and format in ^formats)
+    |> Ash.Query.sort(inserted_at: :desc)
+  end
+end
+
+defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
+  @moduledoc """
+  Saves `MishkaAutomation.Knowledge.Page.CaptureForm`: starts the capture of the picked source
+  as the person on the page (`MishkaAutomation.Knowledge.Capture.start/4`). A refusal is put on
+  the box it is about.
+  """
+
+  use Ash.Resource.ManualCreate
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Knowledge.Capture
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) do
+    source = Changeset.get_attribute(changeset, :source)
+
+    case Capture.start(source, input(changeset, source), actor, site_id: actor.site_id) do
+      {:ok, capture} ->
+        {:ok,
+         struct(changeset.resource, %{id: Ash.UUID.generate(), source: source, capture: capture})}
+
+      {:error, sentence} ->
+        {:error,
+         Ash.Error.Changes.InvalidAttribute.exception(field: field(source), message: sentence)}
+    end
+  end
+
+  defp input(changeset, "link"), do: %{url: Changeset.get_attribute(changeset, :url)}
+  defp input(changeset, "file"), do: %{media_id: Changeset.get_attribute(changeset, :media_id)}
+
+  defp input(changeset, "chat_message"),
+    do: %{text: Changeset.get_attribute(changeset, :message)}
+
+  defp input(changeset, _text), do: %{text: Changeset.get_attribute(changeset, :text)}
+
+  defp field("link"), do: :url
+  defp field("file"), do: :media_id
+  defp field("chat_message"), do: :message
+  defp field(_text), do: :text
+end

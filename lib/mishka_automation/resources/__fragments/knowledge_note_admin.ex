@@ -84,7 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
 
       groups do
         group :what do
-          fields [:site_id, :kind, :text, :title, :tag_line, :old_after]
+          fields [:site_id, :kind, :link, :media_id, :text, :title, :tag_line, :old_after]
 
           ui do
             columns 2
@@ -144,10 +144,54 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
           end
         end
 
+        field :link, :text do
+          virtual true
+          required true
+          max_length 2000
+          visible &NoteForm.link?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Link") end
+            placeholder fn -> dgettext("mishka_gervaz", "https://") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It is fetched once when you save. A page that changes later does not change the note."
+              )
+            end
+          end
+        end
+
+        field :media_id, :relation do
+          virtual true
+          required true
+          resource MishkaCmsCore.Runtime.Media
+          display_field :name
+          search_field :name
+          mode :search
+          load &MishkaAutomation.Knowledge.Page.CaptureForm.files/2
+          visible &NoteForm.file?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "File") end
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Choose a file from the media library (PDF, text, Markdown, CSV)"
+              )
+            end
+          end
+        end
+
         field :text, :textarea do
           virtual true
           required true
           max_length 20_000
+          visible &NoteForm.written?/1
 
           ui do
             span 2

@@ -295,6 +295,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Hub.Page.ServerKeyForm, "HubServer :rotate_key"},
     {MishkaAutomation.Knowledge.Page.NoteEditForm, "KnowledgeNote :edit"},
     {MishkaAutomation.Knowledge.Page.NoteMoveForm, "KnowledgeNote :move"},
+    {MishkaAutomation.Knowledge.Page.CaptureForm, "KnowledgeCapture :start"},
+    {MishkaAutomation.Knowledge.Page.CapturePlaceForm, "KnowledgeNote :place"},
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,

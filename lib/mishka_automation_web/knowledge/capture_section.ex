@@ -1,0 +1,255 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
+  @moduledoc """
+  Capture, the Knowledge page's section beside Find by meaning (#237, design board Knowledge):
+  what the person has, a link, a pasted text, a file or a chat message, in one gervaz form
+  (`MishkaAutomation.Knowledge.Page.CaptureForm`), the five steps of their capture as it goes
+  (Fetch or Read, Summarize, Tag, Embed, Ask where it belongs), the question where it belongs
+  once it asks, and "Captured today" (`MishkaAutomation.KnowledgeCapture`'s
+  `:knowledge_captured_today`, `MishkaAutomationWeb.Templates.KnowledgeCapturedToday`).
+
+  It is drawn with the page's `context` (`MishkaAutomationWeb.Knowledge.Sections`) and these of
+  its own: `capture`, the `Phoenix.LiveView.AsyncResult` of the person's capture under way
+  (`MishkaAutomation.Knowledge.Capture.current/2`, `nil` for none); `capture_error`, the sentence
+  of the last one that could not be captured; `capture_round`, which starts the form over once a
+  capture found its place. A press sends the page `knowledge_capture_busy` (Save while one is
+  under way) or `knowledge_capture_place` with `place` (`workflow`, `project`, `personal`,
+  `site`).
+
+  ## Test ids
+
+  `knowledge-capture` with `knowledge-capture-save` (`data-busy`), `knowledge-capture-error`,
+  `knowledge-capture-steps` with each `knowledge-capture-step` (`data-key`, `data-state`),
+  `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`), and the rows'
+  (`MishkaAutomationWeb.Templates.KnowledgeCapturedToday`).
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.Knowledge.Page.CaptureForm
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
+  @sub "text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]"
+  @lbl "text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]"
+
+  @doc "The section: the form, its five steps, the question where it belongs and Captured today."
+  def capture(assigns) do
+    capture = under_way(assigns.context[:capture])
+
+    assigns =
+      assign(assigns,
+        under_way: capture,
+        steps: steps(capture),
+        asking?: match?(%{state: :asking}, capture),
+        error: assigns.context[:capture_error],
+        round: assigns.context[:capture_round] || 0
+      )
+
+    ~H"""
+    <section
+      class="h-full rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
+      data-testid="knowledge-capture"
+    >
+      <div class="flex items-center justify-between gap-2.5">
+        <h2 class={h2()}>{gettext("Capture")}</h2>
+        <span class={sub()}>{gettext("Nothing is shared wider until a person says so")}</span>
+      </div>
+
+      <div class="mt-3 flex items-end gap-2 max-[640px]:flex-col max-[640px]:items-stretch">
+        <div class="min-w-0 flex-auto">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={"knowledge-capture-form-#{@round}"}
+            resource={CaptureForm}
+            current_user={@context.actor}
+            defaults={%{}}
+            navigation={:free}
+            submit={:external}
+          />
+        </div>
+        <.save under_way={@under_way} asking?={@asking?} round={@round} />
+      </div>
+
+      <div
+        :if={@error}
+        role="alert"
+        class="mk-in mt-1.5 text-[11.5px] font-bold text-[#a23a52]"
+        data-testid="knowledge-capture-error"
+      >
+        {@error}
+      </div>
+
+      <ol class="m-0 mt-4 flex list-none items-start p-0" data-testid="knowledge-capture-steps">
+        <li
+          :for={{step, index} <- Enum.with_index(@steps)}
+          class="flex flex-1 basis-0 flex-col items-center gap-1.5"
+          title={step.said}
+          data-testid="knowledge-capture-step"
+          data-key={step.key}
+          data-state={step.state}
+        >
+          <div class="flex w-full items-center">
+            <span class={[
+              "h-0.5 flex-1 basis-0 transition-[background] duration-[400ms]",
+              left(step, index)
+            ]}></span>
+            <span class={[
+              "grid size-6 flex-none place-items-center rounded-full border-2 text-[10.5px] font-extrabold transition-[background,border-color] duration-[400ms]",
+              circle(step),
+              pulse(step, @asking?)
+            ]}>
+              {mark(step, index)}
+            </span>
+            <span class={[
+              "h-0.5 flex-1 basis-0 transition-[background] duration-[400ms]",
+              right(step, index)
+            ]}></span>
+          </div>
+          <span class={[
+            "text-center text-[11px] font-bold",
+            (step.state == "waiting" && "text-[#6f6d68]") || "text-[#17161a]"
+          ]}>
+            {step.label}
+          </span>
+        </li>
+      </ol>
+
+      <div
+        :if={@asking?}
+        class="mk-in mt-3.5 rounded-[13px] border border-[#f0e1b8] bg-[#fffdf6] px-3.5 py-3"
+        data-testid="knowledge-capture-ask"
+      >
+        <div class="text-[12.5px] font-bold text-[#17161a]">
+          {gettext("Where does \"{$title}\" belong?", title: @under_way.title)}
+        </div>
+        <div class={[sub(), "mt-0.5 text-[11.5px]"]}>
+          {gettext(
+            "It was summarized, tagged and embedded. Pick how far it reaches. Wider than the project asks a person."
+          )}
+        </div>
+        <div class="mt-[9px] flex flex-wrap gap-[7px]">
+          <button
+            :for={{place, label, asks?} <- places()}
+            type="button"
+            phx-click="knowledge_capture_place"
+            phx-value-place={place}
+            phx-value-id={@under_way.id}
+            class={[
+              "mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[10px] border px-[13px] text-[12.5px] font-bold phx-click-loading:cursor-wait phx-click-loading:opacity-60",
+              (asks? && "border-[#f0e1b8] bg-[#fdf8ea] text-[#7a5200]") ||
+                "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"
+            ]}
+            data-testid="knowledge-capture-place"
+            data-place={place}
+          >
+            {label}
+          </button>
+        </div>
+      </div>
+
+      <div class={["mt-4", lbl()]}>{gettext("Captured today")}</div>
+      <div class="mt-[7px]">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="knowledge-captures-table"
+          resource={MishkaAutomation.KnowledgeCapture}
+          current_user={@context.actor}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  attr(:under_way, :any, required: true)
+  attr(:asking?, :boolean, required: true)
+  attr(:round, :integer, required: true)
+
+  defp save(%{under_way: nil} = assigns) do
+    ~H"""
+    <button
+      type="submit"
+      form={"knowledge-capture-form-#{@round}-form"}
+      class={[button(), Tailwind.working_class()]}
+      data-testid="knowledge-capture-save"
+      data-busy="false"
+    >
+      <Tailwind.working label={gettext("Capturing…")}>{gettext("Save")}</Tailwind.working>
+    </button>
+    """
+  end
+
+  defp save(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="knowledge_capture_busy"
+      class={[button(), "opacity-60"]}
+      data-testid="knowledge-capture-save"
+      data-busy="true"
+    >
+      {(@asking? && gettext("Save")) || gettext("Capturing…")}
+    </button>
+    """
+  end
+
+  defp button,
+    do:
+      "inline-flex h-[42px] flex-none items-center justify-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95"
+
+  @doc "The four answers to where a capture belongs: its place, its label, and whether it asks a person."
+  @spec places() :: [{String.t(), String.t(), boolean()}]
+  def places,
+    do: [
+      {"workflow", gettext("This workflow"), false},
+      {"project", gettext("The project"), false},
+      {"personal", gettext("Only me"), false},
+      {"site", gettext("The whole site (asks a person)"), true}
+    ]
+
+  defp under_way(%Phoenix.LiveView.AsyncResult{ok?: true, result: %{} = capture}), do: capture
+  defp under_way(_async), do: nil
+
+  # No capture under way: the five steps waiting, the first named for a link.
+  defp steps(nil),
+    do:
+      Enum.map(
+        Capture.step_keys(),
+        &%{key: &1, label: Capture.label(&1, "link"), state: "waiting", said: nil}
+      )
+
+  defp steps(capture), do: Capture.shown(capture, progress(capture))
+
+  defp progress(%{progress: %{} = progress}), do: progress
+  defp progress(_capture), do: nil
+
+  defp circle(%{state: "done"}), do: "border-[#1f9d6b] bg-[#1f9d6b] text-white"
+  defp circle(%{state: "running"}), do: "border-[#5b57d6] bg-[#5b57d6] text-white"
+  defp circle(%{state: "failed"}), do: "border-[#d98a9a] bg-[#fbe9ed] text-[#a23a52]"
+  defp circle(_waiting), do: "border-[#dcdbf5] bg-white text-[#6f6d68]"
+
+  defp pulse(%{state: "running", key: "place"}, true), do: "mk-pulse-a"
+  defp pulse(%{state: "running"}, _asking?), do: "mk-pulse-i"
+  defp pulse(_step, _asking?), do: nil
+
+  defp mark(%{state: "done"}, _index), do: "✓"
+  defp mark(%{state: "failed"}, _index), do: "!"
+  defp mark(_step, index), do: Integer.to_string(index + 1)
+
+  defp left(_step, 0), do: "bg-transparent"
+  defp left(%{state: "waiting"}, _index), do: "bg-[#dcdbf5]"
+  defp left(_step, _index), do: "bg-[#1f9d6b]"
+
+  defp right(_step, 4), do: "bg-transparent"
+  defp right(%{state: "done"}, _index), do: "bg-[#1f9d6b]"
+  defp right(_step, _index), do: "bg-[#dcdbf5]"
+
+  defp h2, do: @h2
+  defp sub, do: @sub
+  defp lbl, do: @lbl
+end

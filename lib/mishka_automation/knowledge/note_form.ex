@@ -49,15 +49,30 @@ defmodule MishkaAutomation.Knowledge.NoteForm do
   def kind_word(kind),
     do: Enum.find_value(@kinds, "art", fn {word, kinds} -> kind in kinds && word end)
 
-  @doc "The \"What do you have?\" segments of Add a note: a link and a file wait for capture."
+  @doc """
+  The \"What do you have?\" segments of Add a note: a link, fetched once when it is saved, a
+  text, a file of the media library, read when it is saved, and a chat message.
+  """
   @spec kind_options() :: [keyword()]
   def kind_options,
     do: [
-      [label: gettext("A link"), value: "web_page", disabled: true],
+      [label: gettext("A link"), value: "web_page"],
       [label: gettext("Text"), value: "article"],
-      [label: gettext("A file"), value: "file", disabled: true],
+      [label: gettext("A file"), value: "file"],
       [label: gettext("A chat message"), value: "chat"]
     ]
+
+  @doc "Whether Add a note's `state` keeps a link: it asks for the link, not the text."
+  @spec link?(map()) :: boolean()
+  def link?(state), do: FormState.value(state, :kind, "article") == "web_page"
+
+  @doc "Whether Add a note's `state` keeps a file: it asks for the file, not the text."
+  @spec file?(map()) :: boolean()
+  def file?(state), do: FormState.value(state, :kind, "article") == "file"
+
+  @doc "Whether Add a note's `state` keeps a written text, an article or a chat message."
+  @spec written?(map()) :: boolean()
+  def written?(state), do: not (link?(state) or file?(state))
 
   @doc "\"It goes old by itself\": never, or after 30, 90 or 365 days."
   @spec old_after_options() :: [{String.t(), String.t()}]

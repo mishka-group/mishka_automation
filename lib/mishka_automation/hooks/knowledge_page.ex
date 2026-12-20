@@ -13,9 +13,12 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
 
     * `:panel`, each a section of the page drawn with the page's context
       (`MishkaAutomationWeb.Knowledge.Sections`); its `area` places it: `"top"` across the page,
-      `"side"` in the narrow column beside the notes, `"main"` the wide one, `"foot"` under them.
+      `"pair"` two side by side under them, `"side"` in the narrow column beside the notes,
+      `"main"` the wide one, `"foot"` under them.
       `automation.knowledge.numbers` (10, top), `automation.knowledge.memories` (20, top),
-      `automation.knowledge.find` (30, top), `automation.knowledge.scopes` (40, side),
+      `automation.knowledge.capture` (25, pair, for a writer of Knowledge,
+      `MishkaAutomationWeb.Knowledge.CaptureSection`), `automation.knowledge.find` (30, pair),
+      `automation.knowledge.scopes` (40, side),
       `automation.knowledge.trail` (50, side), `automation.knowledge.notes` (60, main),
       `automation.knowledge.reads` (70, foot). A part with no area goes under them all.
     * `:header_action`: `automation.knowledge.add_note` (10, for a writer of Knowledge).
@@ -47,7 +50,7 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Knowledge.{NoteActions, NoteTabs, Sections}
+  alias MishkaAutomationWeb.Knowledge.{CaptureSection, NoteActions, NoteTabs, Sections}
 
   @knowledge MishkaAutomation.Events.knowledge_page()
   @note MishkaAutomation.Events.knowledge_note_page()
@@ -74,7 +77,9 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
     [
       section("numbers", gettext_noop("Numbers"), 10, "top", :numbers),
       section("memories", gettext_noop("Memories"), 20, "top", :memories),
-      section("find", gettext_noop("Find by meaning"), 30, "top", :find),
+      section("capture", gettext_noop("Capture"), 25, "pair", {CaptureSection, :capture})
+      |> Map.put(:permissions, @write),
+      section("find", gettext_noop("Find by meaning"), 30, "pair", :find),
       section("scopes", gettext_noop("Scopes, narrow to wide"), 40, "side", :scopes),
       section("trail", gettext_noop("Nothing is overwritten"), 50, "side", :trail),
       section("notes", gettext_noop("Notes"), 60, "main", :notes),
@@ -88,8 +93,11 @@ defmodule MishkaAutomation.Hooks.KnowledgePage do
       label: label,
       order: order,
       area: area,
-      render: {Sections, render}
+      render: drawn(render)
     }
+
+  defp drawn({module, function}), do: {module, function}
+  defp drawn(function), do: {Sections, function}
 
   @doc "The buttons of Knowledge's head."
   @spec knowledge_actions() :: [map()]
