@@ -334,6 +334,9 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"knowledge:enrichers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Enricher` modules, run in order after the core's | `knowledge/index_plugins_test.exs` |
 | `"knowledge:item:before_index"` | `%{site_id:, item:, title:, language:, blocks:, skip: nil}` | other `blocks` or `title`, or a reason in `skip` to keep the item out of search; a plugin that raises or cannot run fails the item | `knowledge/index_plugins_test.exs` |
 | `"knowledge:item:indexed"` | `%{site_id:, item:, pieces:, written:, kept:}` | nothing: it is told once the pieces are kept | `knowledge/index_plugins_test.exs` |
+| `"knowledge:retrievers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Retriever` modules; every ready one is an arm of search, fused with `words` | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | another `question`, a lower `options.limit`, or a sentence in `refuse`; a plugin that raises or cannot run leaves the search as it was | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | fewer or annotated `hits`; a hit it adds is read again as the reader, by its `cite.piece_id`, and dropped when the reader may not read it | `knowledge/search_plugins_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
 | `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
 | `"automation:run:before_start"` | `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}` | a sentence in `refuse` to stop the start | `engine/before_start_test.exs` |
@@ -549,6 +552,35 @@ defmodule MyExtension.OrgIndexTest do
     index!(ctx.site)
 
     assert [%{text: "Within 14 days."}] = pieces(note)
+  end
+end
+```
+
+A search arm keeps the retriever contract with one line,
+`MishkaAutomation.Test.KnowledgeRetrieverCase`: it writes the same words into notes of two sites
+and two scopes and checks the arm answers only the pieces its reader may read. Searches in a
+test go through `search/3`, with `assert_found/3`, `refute_found/3` and `refute_leaks/2`
+(every hit is a note the reader reads through `MishkaAutomation.KnowledgeNote` itself):
+
+```elixir
+defmodule MyExtension.TitlesTest do
+  use MishkaAutomation.Test.KnowledgeRetrieverCase, module: MyExtension.Knowledge.Titles
+end
+
+defmodule MyExtension.TitlesSearchTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Knowledge
+
+  setup :automation_site
+
+  test "a title search finds the note", ctx do
+    :ok = plug_in(:knowledge_retrievers, MyExtension.Knowledge.TitlesToo)
+    {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+    note = note!(memory, title: "Refunds", text: "Within 14 days.", actor: ctx.admin)
+    index!(ctx.site)
+
+    ctx.admin |> search("Refunds") |> assert_found(note, within: 1) |> refute_leaks(ctx.admin)
   end
 end
 ```

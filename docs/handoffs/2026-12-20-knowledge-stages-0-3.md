@@ -62,6 +62,26 @@ each pushed to `master` when its tests pass: #229 (ground work), #230 (data), #2
 - Open: the "no index test over 100 ms" bar (FRICTION.md, TODO.md); `indexing` waits for #238.
   The spike stays as the vector pin until #236.
 
+## Stage 3, #232: built, one check waits for CI
+
+- The door: `MishkaAutomation.Knowledge.search/3` (`Knowledge.Search`), with
+  `Knowledge.Reader` (guarded_struct; `new/2` for a person, a master names `site_id:`;
+  `for_run/3` for a step) and `Knowledge.Question` (OR of the words, quoted phrases kept, at
+  most 32 parts). No AI key: `mode: :words`.
+- The filter is `Search.base/2`: the piece's own read policy as the reader, the memories, reach
+  tags, and for a run the scope ladder out to `:widest`. Every arm reads through it.
+- The kind `:knowledge_retrievers` (`Knowledge.Retriever`, `"knowledge:retrievers"`) with the
+  core's `words` arm (two queries; `rank` and `looked` calculations on `KnowledgePiece`).
+  Fusion is RRF `k = 60` plus a narrow-scope bonus; pieces fold into one hit with a citation.
+- Events `"knowledge:search:before"` (rewrite, narrow, refuse) and `"knowledge:search:after"`
+  (drop, add; an added hit is read again as the reader). Span `:search`, never the question.
+- Rows: `KnowledgeSearch` (question kept 30 days, `:forget` trigger on `:automation`),
+  `KnowledgeRead`, `KnowledgeNoteDay` (one bulk upsert).
+- Test kit: `Test.Knowledge.search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`,
+  `Test.KnowledgeRetrieverCase`; the guide's rows and example.
+- Open: the 50 ms bar on CI (passes locally); a run's reader made once per run (#241); the
+  verify step for linked records (#239).
+
 ## Gotchas
 
 - GitHub Actions did not start (billing), so nothing here has been seen on CI (`FRICTION.md`).
@@ -77,3 +97,6 @@ each pushed to `master` when its tests pass: #229 (ground work), #230 (data), #2
   writes a later `modify`, which Postgres refuses on a partition key.
 - `AshOban.run_trigger/3` inside an action's `after_action` inserts the job in the same
   transaction; `Test.Knowledge.index!/1` drains `knowledge_index` with `with_safety: false`.
+- A text search config passed as a parameter is cast `?::text::regconfig`: Postgrex reads a
+  bare `?::regconfig` as an oid.
+- A window over full rows buffers them all: rank narrow rows, then read the few by id.

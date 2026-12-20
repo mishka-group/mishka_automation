@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Reader do
+  @moduledoc """
+  Who a search reads as (`MishkaAutomation.Knowledge.search/3`): the person (`actor`), the site,
+  and what a run adds (its project, workflow, run and step), with the memories the person may
+  read, read once when the reader is made (`new/2`) and kept in it, so a run that searches many
+  times reads them once.
+
+  A search never ranks across sites: a site person reads their own site, and a master names one
+  (`site_id:`); a master with no site is refused. A reader of a run reads the run's scopes out to
+  the widest one the search allows (`MishkaAutomation.Knowledge.search/3`, `:widest`); a reader
+  with no run (a page, an agent over the hub) reads every scope its memories and the notes' own
+  rules let it.
+
+  `tags` are the reach tags the reader holds (`public`, `user:<id>`, `permission:<name>` for each
+  permission held), matched against a linked record's tags (#239); a note has none, its own rule
+  is its policy.
+  """
+
+  use GuardedStruct
+
+  alias MishkaAutomation.KnowledgeMemory
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  guardedstruct do
+    field :actor, struct(), enforce: true, doc: "The person, with their permissions."
+    field :site_id, String.t(), enforce: true, derives: "validate(uuid)"
+    field :project_id, String.t(), derives: "validate(optional=[uuid])"
+    field :workflow_id, String.t(), derives: "validate(optional=[uuid])"
+    field :run_id, String.t(), derives: "validate(optional=[uuid])"
+    field :step_id, String.t(), derives: "validate(optional=[string, max_len=120])"
+    field :caller, atom(), default: :page, derives: "validate(enum=Atom[page::step::hub::lua])"
+    field :memory_ids, list(String.t()), default: [], doc: "The memories the actor may read."
+    field :tags, list(String.t()), default: [], doc: "The reach tags the actor holds."
+  end
+
+  @doc """
+  The reader `actor` searches as: on their own site, or on the one a master names
+  (`site_id:`), with what a run adds (`project_id:`, `workflow_id:`, `run_id:`, `step_id:`) and
+  who asks (`caller:`, `:page` unless named). Reads the memories `actor` may read, once.
+  """
+  @spec new(map(), keyword()) :: {:ok, t()} | {:error, String.t()}
+  def new(actor, opts \\ []) do
+    actor = AccessPermissions.with_permissions(actor)
+
+    with {:ok, site_id} <- site(actor, opts[:site_id]),
+         {:ok, reader} <-
+           opts
+           |> Map.new()
+           |> Map.merge(%{actor: actor, site_id: site_id, tags: tags(actor)})
+           |> builder() do
+      {:ok, %{reader | memory_ids: memories(actor, site_id)}}
+    else
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
+      {:error, _errors} -> {:error, "The reader is not valid."}
+    end
+  end
+
+  @doc """
+  The reader of one step of `run` (its workflow loaded, or read here), as `actor`: the run's
+  project, workflow, run and the step's id, `caller: :step`.
+  """
+  @spec for_run(map(), String.t() | nil, map()) :: {:ok, t()} | {:error, String.t()}
+  def for_run(run, step_id, actor) do
+    run = Ash.load!(run, [workflow: [:project_id]], authorize?: false, tenant: run.site_id)
+
+    new(actor,
+      site_id: run.site_id,
+      project_id: run.workflow.project_id,
+      workflow_id: run.workflow_id,
+      run_id: run.id,
+      step_id: step_id,
+      caller: :step
+    )
+  end
+
+  @doc "Whether the reader searches for a run, and so reads only its scopes out to the widest."
+  @spec in_run?(t()) :: boolean()
+  def in_run?(%__MODULE__{project_id: project_id}), do: is_binary(project_id)
+
+  defp site(%{site_id: own} = actor, wanted) do
+    case {AdminSite.master?(actor), wanted, own} do
+      {true, site_id, _own} when is_binary(site_id) -> {:ok, site_id}
+      {true, _none, _own} -> {:error, "Name the site to search."}
+      {false, nil, own} when is_binary(own) -> {:ok, own}
+      {false, own, own} when is_binary(own) -> {:ok, own}
+      {false, _other, _own} -> {:error, "You can search only your own site."}
+    end
+  end
+
+  defp site(_actor, _wanted), do: {:error, "Sign in to search."}
+
+  defp memories(actor, site_id) do
+    KnowledgeMemory
+    |> Ash.Query.select([:id])
+    |> Ash.read!(actor: actor, tenant: site_id)
+    |> Enum.map(& &1.id)
+  end
+
+  defp tags(actor) do
+    held =
+      for %{name: name} <- List.wrap(Map.get(actor, :permissions)),
+          is_binary(name),
+          do: "permission:" <> name
+
+    ["public", "user:#{actor.id}" | held]
+  end
+end

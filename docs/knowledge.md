@@ -111,7 +111,7 @@ one. No event carries a query, a text, a title or a person's name.
 | `:index` | span | one item: `site_id`, `source`, `memory_id`, pieces written, pieces kept by hash, `outcome` |
 | `:capture` | span | one capture or one run of a source: `source`, kept, held back, over the cap |
 | `:embed` | span | one batch: `embedder`, `model`, `count`, `tokens`, `cost`, `outcome` (`:ok`, `:snoozed`, `:failed`) |
-| `:search` | span | `site_id`, `caller` (`:page`, `:step`, `:hub`, `:lua`), `mode` (`:words`, `:hybrid`), arms run, hits, candidates the verify step dropped |
+| `:search` | span | `site_id`, `caller` (`:page`, `:step`, `:hub`, `:lua`), `mode` (`:words`, `:hybrid`), arms run, hits, the hits a `"knowledge:search:after"` plugin or the verify step dropped |
 | `:rerank` | span | `reranker`, `count` |
 | `:eval` | span | one run of a suite: cases, passing, `recall`, `mrr` |
 | `[:item, :stale]`, `[:item, :failed]`, `[:item, :gone]` | moment | a record changed, an index failed, a record left its source |
@@ -305,9 +305,21 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    place and the passage.
 
 With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
-changes for a caller. A search costs about six queries (memories, two arms, verify, the hits'
-rows, the log) and, in hybrid mode, one embedding of the question, kept in a small per-node cache
-by model and text.
+changes for a caller. A search costs about six queries and, in hybrid mode, one embedding of the
+question, kept in a small per-node cache by model and text. As built (#232): the reader's
+memories are read once when the reader is made; the `words` arm is two queries, the ranked ids
+with their "Looked in" counts (a window over the narrow rows of every match; over full rows it
+spilled to disk at 10,000 matches), then those pieces read by id through the same filter; then
+the hits' items, the log row and one upsert of the notes' finds of the day, and for a run one
+insert of what the step read. A search of 10,000 pieces answers in about 20 to 30 ms on the
+owner's Mac (`search_bench_test.exs`).
+
+What search keeps: `KnowledgeSearch` (when, who, through what, how many hits and dropped,
+"Looked in"; the question itself for 30 days unless the app env names another, then the
+`:forget` trigger clears it), `KnowledgeRead` (what a run's step read, with a copy of the title,
+scope and version, so the run still shows it after the note goes old) and `KnowledgeNoteDay`
+(each note's finds per day). A person reads their own searches; a master and a holder of all of
+Automation read the site's, and a run's reads unless the note was personal.
 
 `Knowledge.ask/3` is search plus an answer. Without a model it answers the best passages with
 their citations. With the AI step it writes an answer in which every sentence names its source

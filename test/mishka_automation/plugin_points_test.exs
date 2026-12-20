@@ -179,7 +179,16 @@ defmodule MishkaAutomation.PluginPointsTest do
        "plug_in(Index.before_event(), NoDrafts)"},
     knowledge_item_indexed:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
-       "plug_in(Index.indexed_event(), Heard)"}
+       "plug_in(Index.indexed_event(), Heard)"},
+    knowledge_retrievers:
+      {"test/mishka_automation/knowledge/search_plugins_test.exs",
+       "plug_in(:knowledge_retrievers, TitlesToo)"},
+    knowledge_search_before:
+      {"test/mishka_automation/knowledge/search_plugins_test.exs",
+       "plug_in(MishkaAutomation.Events.knowledge_search_before(), Rewrite)"},
+    knowledge_search_after:
+      {"test/mishka_automation/knowledge/search_plugins_test.exs",
+       "plug_in(MishkaAutomation.Events.knowledge_search_after(), DropAndAdd)"}
   }
 
   @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]

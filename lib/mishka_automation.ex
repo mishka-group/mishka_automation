@@ -101,6 +101,18 @@ defmodule MishkaAutomation do
       define :item_pieces, action: :of_item, args: [:item_id]
     end
 
+    resource MishkaAutomation.KnowledgeSearch do
+      define :list_knowledge_searches, action: :list
+    end
+
+    resource MishkaAutomation.KnowledgeRead do
+      define :run_knowledge_reads, action: :of_run, args: [:run_id]
+    end
+
+    resource MishkaAutomation.KnowledgeNoteDay do
+      define :note_days, action: :of_note, args: [:note_id]
+    end
+
     resource MishkaAutomation.Project do
       define :create_project, action: :create
       define :get_project, action: :read, get_by: :id

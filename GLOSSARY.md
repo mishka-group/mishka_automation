@@ -1053,7 +1053,7 @@ _Avoid_: global totals, all-sites stats
 Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code's names when its
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
-#231).
+#231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232).
 
 **Memory (of Knowledge)**:
 A shelf of notes with its own readers and writers: shared with the site, of one project, or one
@@ -1121,6 +1121,29 @@ An item that failed because its text holds a private shape (a key, an email addr
 number) and nobody said it may be found; Try again with "Index it anyway" lets it be.
 Not a Held note, which waits before it is kept.
 _Avoid_: quarantined, redacted, blocked
+
+**Reader (of a search)**:
+Who a search reads as: a person, one site, and what a run adds (its project, workflow, run and
+step), with the memories the person may read (`MishkaAutomation.Knowledge.Reader`). A master
+names the site; a search never ranks across sites.
+_Avoid_: searcher, context, scope (a note's scope is another thing)
+
+**Arm (of search)**:
+One retriever of a search: `words` (full text) today, `meaning` with embeddings, or an
+extension's (`MishkaAutomation.Knowledge.Retriever`, `"knowledge:retrievers"`). Every arm reads
+through the reader's filter; their answers are fused.
+_Avoid_: engine, backend, index (that is the job that cuts pieces)
+
+**Hit**, **Citation**:
+A hit is one item a search found, with its best passages, score and scope; its citation names
+where it came from: the title, the source, the note and its version or the address, the piece's
+place and the passage.
+_Avoid_: result (alone), match, reference
+
+**Looked in**:
+How many pieces of each scope matched a search, before the limit (step, run, workflow, project,
+site, personal); the board shows it under the hits.
+_Avoid_: facets, counts (alone)
 
 **Piece**:
 A part of an item's text, about 300 tokens, with its place and heading path

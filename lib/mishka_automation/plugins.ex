@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
+  | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -80,7 +81,7 @@ defmodule MishkaAutomation.Plugins do
     Template
   }
 
-  alias MishkaAutomation.Knowledge.{Chunker, Enricher, Parser}
+  alias MishkaAutomation.Knowledge.{Chunker, Enricher, Parser, Retriever}
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
 
   @kinds %{
@@ -239,6 +240,11 @@ defmodule MishkaAutomation.Plugins do
       event: Events.knowledge_enrichers(),
       behaviour: Enricher,
       core: [Enricher.LeadSummary, Enricher.Language, Enricher.PrivateShapes]
+    },
+    knowledge_retrievers: %{
+      event: Events.knowledge_retrievers(),
+      behaviour: Retriever,
+      core: [Retriever.Words]
     }
   }
 
@@ -261,6 +267,7 @@ defmodule MishkaAutomation.Plugins do
           | :knowledge_parsers
           | :knowledge_chunkers
           | :knowledge_enrichers
+          | :knowledge_retrievers
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

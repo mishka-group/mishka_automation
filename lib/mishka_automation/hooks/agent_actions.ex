@@ -76,8 +76,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       create or a person's first personal note; a note's versions (`KnowledgeNoteVersion
       :write`), written only by its add and edit; an item's mark (`KnowledgeItem :track`,
       `:withdraw`), written only inside its note's actions; a piece's writes (`KnowledgePiece
-      :keep`, `:move`, `:drop`), the index job's own (#231); the triggers' read, `:mark_old`,
-      `:purge`, `:index` and `:give_up`.
+      :keep`, `:move`, `:drop`), the index job's own (#231); search's own logs
+      (`KnowledgeSearch :log`, `KnowledgeRead :keep`, `KnowledgeNoteDay :count`, #232); the
+      triggers' read, `:mark_old`, `:purge`, `:index`, `:give_up` and `:forget`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
 
@@ -177,8 +178,11 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     KnowledgeItem,
     KnowledgeMemory,
     KnowledgeNote,
+    KnowledgeNoteDay,
     KnowledgeNoteVersion,
     KnowledgePiece,
+    KnowledgeRead,
+    KnowledgeSearch,
     LedgerExport,
     LevelChange,
     LogExport,
@@ -502,7 +506,15 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeItem, [:track, :withdraw],
            "an item's mark, written only inside its note's add, edit, approve, mark_old and archive"},
           {KnowledgePiece, [:read], @primary},
-          {KnowledgePiece, [:keep, :move, :drop], "a piece, written only by its item's index job"}
+          {KnowledgePiece, [:keep, :move, :drop],
+           "a piece, written only by its item's index job"},
+          {KnowledgeSearch, [:read], @primary},
+          {KnowledgeSearch, [:engine_read, :forget], @engine},
+          {KnowledgeSearch, [:log], "a search's log, written only by search itself"},
+          {KnowledgeRead, [:read], @primary},
+          {KnowledgeRead, [:keep], "what a step read, written only by search itself"},
+          {KnowledgeNoteDay, [:read], @primary},
+          {KnowledgeNoteDay, [:count], "a note's finds of the day, written only by search itself"}
         ] ++
           for(form <- @builder_forms, do: {form, :all, @builder}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++

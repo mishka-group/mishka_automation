@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Retriever do
+  @moduledoc """
+  One arm of search (`docs/knowledge.md`, "Search"): what finds the best pieces for a question.
+  The core's is `words` (full text); `meaning` comes with embeddings (#236); an extension adds
+  its own on `"knowledge:retrievers"` (`MishkaAutomation.Plugins`):
+
+      defmodule MyExtension.Knowledge.Titles do
+        use MishkaAutomation.Knowledge.Retriever,
+          key: "my_extension.titles",
+          label: "Titles",
+          summary: "Finds the pieces whose title starts with the question."
+
+        @impl true
+        def retrieve(base, question, %{limit: limit}) do
+          base
+          |> Ash.Query.filter(contains(title, ^question.text))
+          |> Ash.Query.limit(limit)
+          |> Ash.read()
+          |> case do
+            {:ok, pieces} -> {:ok, %{pieces: pieces, looked_in: nil}}
+            {:error, error} -> {:error, error}
+          end
+        end
+      end
+
+  `retrieve/3` is handed `base`, a query on `MishkaAutomation.KnowledgePiece` that already holds
+  the reader's filter (its actor, its site, the memories and scopes it may read, the reach tags),
+  the question (`MishkaAutomation.Knowledge.Question`) and `%{limit:, reader:}`, and answers the
+  pieces read through `base`, best first, at most `limit`. Reading through `base` is the
+  contract: the filter runs in the database before anything is ranked, so a retriever never sees
+  a piece its reader may not read. `looked_in` is the count of matches per scope when the arm
+  can tell it in the same query, or nil.
+
+  `ready?/1` (optional, true when not given) says whether it can answer for a site now; the
+  meaning arm, for one, waits for the site's live space. `MishkaAutomation.Test.KnowledgeRetrieverCase`
+  proves the contract with two sites and two scopes.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+
+  alias MishkaAutomation.Knowledge.Question
+
+  @typedoc "What a retriever answers."
+  @type answer :: %{pieces: [Ash.Resource.Record.t()], looked_in: map() | nil}
+
+  guardedstruct do
+    callback :retrieve,
+             [base :: Ash.Query.t(), question :: Question.t(), options :: map()],
+             {:ok, answer()} | {:error, term()},
+             doc: "Reads the best pieces for `question` through `base`, best first."
+
+    callback :ready?, [site_id :: String.t()], boolean(),
+      doc: "Whether it can answer for the site now; true when not given.",
+      optional: true
+  end
+
+  @doc "Whether `retriever` answers for `site_id` now."
+  @spec ready?(module(), String.t()) :: boolean()
+  def ready?(retriever, site_id),
+    do: not function_exported?(retriever, :ready?, 1) or retriever.ready?(site_id) == true
+end

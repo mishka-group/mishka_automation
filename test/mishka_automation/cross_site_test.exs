@@ -431,6 +431,10 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     MishkaAutomation.Test.Knowledge.index!(site)
 
+    # A search of the run's step: its log, the note's finds of the day, and what the step read.
+    {:ok, reader} = MishkaAutomation.Knowledge.Reader.for_run(run, "one", admin)
+    {:ok, %{hits: [_hit]}} = MishkaAutomation.Knowledge.search("site notes", reader)
+
     %{
       site: site,
       admin: admin,
@@ -1272,7 +1276,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     {KnowledgeNoteVersion, :write},
     # An item is marked by its note's own actions, and its pieces are kept by its index job.
     {MishkaAutomation.KnowledgeItem, :track},
-    {MishkaAutomation.KnowledgePiece, :keep}
+    {MishkaAutomation.KnowledgePiece, :keep},
+    # A search keeps its own log, finds and reads (`MishkaAutomation.Knowledge.Search`).
+    {MishkaAutomation.KnowledgeSearch, :log},
+    {MishkaAutomation.KnowledgeRead, :keep},
+    {MishkaAutomation.KnowledgeNoteDay, :count}
   ]
 
   defp fresh(world, resource, id),

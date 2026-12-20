@@ -198,10 +198,10 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each) and the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model) and search (#232: one door, full text, filtered before it ranks, with its logs). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
 - [ ] **The index's speed bar:** `mix test --slowest 10` shows no index test over 100 ms. The job itself takes 4 to 7 ms; on the owner's Mac the tests take 30 to 140 ms, mostly making sites and people, so the bar is read on CI once it runs again (#229). Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
-- [ ] **Search**, full text, filtered before it ranks. Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
+- [ ] **Search's speed bar:** a search of 10,000 pieces under 50 ms on CI, read from the span. It passes on the owner's Mac (median about 25 ms, `search_bench_test.exs`, tagged `:bench`); the bar is read on CI once it runs again (#229). Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
 - [ ] **The Knowledge page** (#39). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
 - [ ] **A site set up, or a project made, before #230 has no Site memory or project memory:** the Knowledge page makes the missing ones when it opens (`MishkaAutomation.Knowledge.site_memory/1`, `KnowledgeMemory :for_project`). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
 - [ ] **One note's page** (#68). Issue: [#234](https://github.com/mishka-group/mishka_automation/issues/234).
@@ -214,6 +214,8 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **The built-in system's drawer has no table of items that wait or failed on the design board:** the plan adds one; the board gets it first. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239). `develop/mishka_automation_design/kit2/pages/Knowledge.page`
 - [ ] **MCP tools and Lua** (`knowledge.search`, `knowledge.ask`, `knowledge.save`, `knowledge.add_source`). Issue: [#240](https://github.com/mishka-group/mishka_automation/issues/240).
 - [ ] **Two step types** and the memories a step reads and writes. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241).
+- [ ] **A run's reader is made at each search:** `Knowledge.Reader.for_run/3` reads the memories each time; the step types keep one reader for the run. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241). `lib/mishka_automation/knowledge/reader.ex`
+- [ ] **A linked record's hit is not checked against its source yet,** and no read is written "Not allowed" (`KnowledgeRead.outcome`): the verify step comes with linked sources. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239). `lib/mishka_automation/knowledge/search.ex`
 - [ ] **The eval suite "Knowledge search"** and its page's Cases, Runs and Settings; the Models tab and the Evals list stay with #25. Issue: [#242](https://github.com/mishka-group/mishka_automation/issues/242).
 - [ ] **Rerankers and memory systems.** Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243).
 - [ ] **The plugin guide and the test kit** (`docs/knowledge-plugins.md`). Issue: [#244](https://github.com/mishka-group/mishka_automation/issues/244).

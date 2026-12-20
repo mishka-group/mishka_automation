@@ -84,6 +84,9 @@ defmodule MishkaAutomation.Events do
   | `knowledge_enrichers/0` | `"knowledge:enrichers"` | `MishkaAutomation.Plugins`: the `:knowledge_enrichers` kind |
   | `knowledge_item_before_index/0` | `"knowledge:item:before_index"` | `MishkaAutomation.Knowledge.Index`: change an item's text or skip it with a reason |
   | `knowledge_item_indexed/0` | `"knowledge:item:indexed"` | `MishkaAutomation.Knowledge.Index`: an item was indexed; react, never change it |
+  | `knowledge_retrievers/0` | `"knowledge:retrievers"` | `MishkaAutomation.Plugins`: the `:knowledge_retrievers` kind |
+  | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
+  | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
 
   ## Page keys
 
@@ -366,6 +369,18 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a plugin hears once an item's pieces are kept: `"knowledge:item:indexed"`.)
   @spec knowledge_item_indexed() :: String.t()
   def knowledge_item_indexed, do: "knowledge:item:indexed"
+
+  @doc ~s(The event of the `:knowledge_retrievers` kind: `"knowledge:retrievers"`.)
+  @spec knowledge_retrievers() :: String.t()
+  def knowledge_retrievers, do: "knowledge:retrievers"
+
+  @doc ~s(Where a plugin rewrites, narrows or refuses a search: `"knowledge:search:before"`.)
+  @spec knowledge_search_before() :: String.t()
+  def knowledge_search_before, do: "knowledge:search:before"
+
+  @doc ~s(Where a plugin drops or annotates a search's hits: `"knowledge:search:after"`.)
+  @spec knowledge_search_after() :: String.t()
+  def knowledge_search_after, do: "knowledge:search:after"
 
   @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
   @spec hub_mcp_page() :: String.t()

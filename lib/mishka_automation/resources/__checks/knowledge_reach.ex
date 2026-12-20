@@ -23,7 +23,9 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
   **A version** (`of: :version`) is read by whoever reads its note. **An item** and **a piece**
   (`of: :item`, `of: :piece`) carry a copy of their note's memory and scope, so the same rule reads
   their own columns: search (#232) filters the pieces with it before it ranks, with no join to
-  the note.
+  the note. **A log row** is read by a master and a holder of all of Automation: a search
+  (`of: :search`) always, a read (`of: :log`) unless it is of a personal note; each one's own
+  policy adds the person it was made for.
 
   `:write` (`of: :note, write: true`) asks whether the actor may add to the note's memory: a
   shared memory takes notes from everyone who may write Knowledge, a project's from the roles it
@@ -61,6 +63,10 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
     do: expr(exists(memory, ^memory_read(wide?)) and ^scope_read(wide?))
 
   defp rule(:note, true, wide?), do: expr(exists(memory, ^memory_write(wide?)))
+
+  defp rule(:log, _write?, true), do: expr(scope != :personal)
+  defp rule(:search, _write?, true), do: expr(true)
+  defp rule(of, _write?, false) when of in [:log, :search], do: expr(false)
 
   defp rule(:version, _write?, wide?),
     do: expr(exists(note, exists(memory, ^memory_read(wide?)) and ^scope_read(wide?)))

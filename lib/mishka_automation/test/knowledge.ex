@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Test.Knowledge do
   @moduledoc """
   Knowledge's rows for a test of Automation, or of an extension that plugs into Knowledge: a
-  memory, a note, a person who reads them, and the index job run at once (`index!/1`). Each row goes through its resource's own action
+  memory, a note, a person who reads them, the index job run at once (`index!/1`), and search
+  with its assertions (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`). Each row goes through its resource's own action
   (`MishkaAutomation.Dev.Generator`), so its policies, the scope's ids and the
   `"knowledge:note:before_save"` plugins all run.
 
@@ -127,6 +128,107 @@ defmodule MishkaAutomation.Test.Knowledge do
     |> Ash.Query.sort(place: :asc)
     |> Ash.read!(tenant: note.site_id, authorize?: false)
   end
+
+  @doc """
+  Searches `question` as `reader` (a `MishkaAutomation.Knowledge.Reader`, or a person, read on
+  their own site or the one `site_id:` names) through `MishkaAutomation.Knowledge.search/3`, and
+  answers its result; a refused search fails the test.
+
+      people.admin |> search("refunds") |> assert_found(note) |> refute_found(draft)
+  """
+  @spec search(map(), String.t(), keyword()) :: map()
+  def search(reader, question, opts \\ []) do
+    reader = as_reader(reader, opts)
+
+    case MishkaAutomation.Knowledge.search(question, reader, opts) do
+      {:ok, result} -> Map.put(result, :reader, reader)
+      {:error, sentence} -> ExUnit.Assertions.flunk("the search was refused: " <> sentence)
+    end
+  end
+
+  defp as_reader(%MishkaAutomation.Knowledge.Reader{} = reader, _opts), do: reader
+
+  defp as_reader(actor, opts) do
+    case MishkaAutomation.Knowledge.Reader.new(actor, Keyword.take(opts, [:site_id, :caller])) do
+      {:ok, reader} -> reader
+      {:error, sentence} -> ExUnit.Assertions.flunk("the reader was refused: " <> sentence)
+    end
+  end
+
+  @doc """
+  Asserts `result` holds a hit of `row` (a note, an item, or a linked record with its `id`), at
+  most `within:` places from the top when given, and answers `result`.
+  """
+  @spec assert_found(map(), map(), keyword()) :: map()
+  def assert_found(result, row, opts \\ []) do
+    place = Enum.find_index(result.hits, &hit_of?(&1, row))
+
+    ExUnit.Assertions.assert(
+      place != nil,
+      "#{describe(row)} is not among the #{length(result.hits)} hits"
+    )
+
+    if within = opts[:within],
+      do:
+        ExUnit.Assertions.assert(
+          place < within,
+          "#{describe(row)} is hit #{place + 1}, not within #{within}"
+        )
+
+    result
+  end
+
+  @doc "Asserts `result` holds no hit of `row`, and answers `result`."
+  @spec refute_found(map(), map(), keyword()) :: map()
+  def refute_found(result, row, _opts \\ []) do
+    ExUnit.Assertions.refute(
+      Enum.any?(result.hits, &hit_of?(&1, row)),
+      "#{describe(row)} was found"
+    )
+
+    result
+  end
+
+  @doc """
+  Asserts every hit of `result` (made by `search/3`, which names its site) is a note `reader` reads through `MishkaAutomation.KnowledgeNote`
+  itself (its own policies, its own read), so search never answers more than the notes' rules
+  let the reader see; a hit of a linked record (#239) has no note and is left to its source's
+  own read. Answers `result`.
+  """
+  @spec refute_leaks(map(), map()) :: map()
+  def refute_leaks(result, reader) do
+    {actor, site_id} = actor(Map.get(result, :reader) || reader)
+    ids = for %{note_id: id} <- result.hits, is_binary(id), uniq: true, do: id
+
+    readable =
+      MishkaAutomation.KnowledgeNote
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.read!(actor: actor, tenant: site_id)
+      |> MapSet.new(& &1.id)
+
+    for id <- ids,
+        do:
+          ExUnit.Assertions.assert(
+            MapSet.member?(readable, id),
+            "a hit of note #{id} is not readable by its reader"
+          )
+
+    result
+  end
+
+  defp hit_of?(hit, %MishkaAutomation.KnowledgeItem{id: id}), do: hit.item_id == id
+  defp hit_of?(hit, %MishkaAutomation.KnowledgeNote{id: id}), do: hit.note_id == id
+
+  defp hit_of?(hit, %{id: id}),
+    do: hit.note_id == id or hit.item_id == id or hit.cite[:record_id] == id
+
+  defp describe(%{title: title}) when is_binary(title), do: inspect(title)
+  defp describe(%{id: id}), do: id
+
+  defp actor(%MishkaAutomation.Knowledge.Reader{actor: actor, site_id: site_id}),
+    do: {actor, site_id}
+
+  defp actor(actor), do: {actor, actor.site_id}
 
   defp call(opts, site_id) do
     opts

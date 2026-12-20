@@ -13,14 +13,23 @@ defmodule MishkaAutomation.Knowledge do
       project, or one person's;
     * `MishkaAutomation.KnowledgeNote`: one note, with its scope inside the memory and its life
       (fresh, waiting for a person, old, archived);
-    * `MishkaAutomation.KnowledgeNoteVersion`: every version of a note's text.
+    * `MishkaAutomation.KnowledgeNoteVersion`: every version of a note's text;
+    * `MishkaAutomation.KnowledgeItem` and `MishkaAutomation.KnowledgePiece`: what is indexed and
+      the pieces search finds (`MishkaAutomation.Knowledge.Index`);
+    * `MishkaAutomation.KnowledgeSearch`, `MishkaAutomation.KnowledgeRead` and
+      `MishkaAutomation.KnowledgeNoteDay`: the searches, what each run step read, and each
+      note's finds per day.
 
   Who reads what is one rule, in the resources themselves
   (`MishkaAutomation.Resources.Checks.KnowledgeReach`). Where another extension takes part:
-  `MishkaAutomation.Knowledge.BeforeSave` (`"knowledge:note:before_save"`).
+  `MishkaAutomation.Knowledge.BeforeSave` (`"knowledge:note:before_save"`), the index's parsers,
+  chunkers and enrichers and its two events (`MishkaAutomation.Knowledge.Index`), and search's
+  retrievers and two events (`MishkaAutomation.Knowledge.Search`).
 
-  The functions here are the three memories every site has, each made once.
+  The functions here are the three memories every site has, each made once, and search.
   """
+
+  alias MishkaAutomation.Knowledge.{Reader, Search}
 
   alias MishkaAutomation.KnowledgeMemory
 
@@ -57,5 +66,26 @@ defmodule MishkaAutomation.Knowledge do
     )
 
     failed
+  end
+
+  @doc """
+  Searches `question` as `reader` (a `MishkaAutomation.Knowledge.Reader`, or a person, read
+  into one on their own site): the hits, best first, each with its citation, never a piece the
+  reader may not read, and with no AI key. See `MishkaAutomation.Knowledge.Search` for the
+  options (`:limit`, `:widest`, `:memories`) and what it answers.
+
+      {:ok, reader} = MishkaAutomation.Knowledge.Reader.new(person)
+      {:ok, result} = MishkaAutomation.Knowledge.search("how long does a refund take", reader, limit: 8)
+      result.mode       #=> :words
+      hd(result.hits)   #=> %{title: "Refund policy", cite: %{note_id: "…", version: 2, piece: 1, passage: "…"}, ...}
+  """
+  @spec search(String.t(), Reader.t() | map(), keyword()) ::
+          {:ok, Search.result()} | {:error, String.t()}
+  def search(question, reader, opts \\ [])
+  def search(question, %Reader{} = reader, opts), do: Search.run(question, reader, opts)
+
+  def search(question, actor, opts) do
+    with {:ok, reader} <- Reader.new(actor, Keyword.take(opts, [:site_id, :caller])),
+         do: Search.run(question, reader, opts)
   end
 end
