@@ -348,6 +348,22 @@ A system of another kind (a vector database) answers the same four calls the boa
 pieces, search, read, forget. It is handed the reader's filter and must apply it before it ranks;
 its contract test proves that with two sites and two scopes.
 
+As built (#243): `MishkaAutomation.Knowledge.System` is the contract, with `keep/2` (an item's
+pieces, by hash), `search/2` (`words`, `question`, `vector`, a `System.Filter` and `limit`),
+`read/2` and `forget/2`. Read and forget take item ids, not piece ids, since the board reads one
+note and forgets one note, and an item is what Knowledge tracks. The built-in Postgres system
+moved behind it (`System.Postgres`, the hash-diff write and the arms of search) with no change of
+behavior or of query count; a store a plugin adds on `"automation:memory"` is picked in the memory
+form, and a memory that holds notes keeps its system. Knowledge never trusts a store: each piece
+it answers is checked against the same filter as data (`Filter.match?/2`), then the candidates'
+items are read as the reader (fresh, in that memory), one query; what fails is dropped and told
+(`Parser.dropped/2`). A note that moves or is shared into a memory of another system is
+forgotten in the old store and indexed again in the new one. A store keeps its own vectors:
+Knowledge hands it the question's vector of the site's live space and does not embed its pieces.
+`Test.KnowledgeSystemCase` runs Knowledge's search suite (two sites, projects, the ladder,
+personal, archived, not fresh, the step's memories, the filter before the limit, an edit) on any
+system; the built-in one and a test-only reference store (`test/support`) both pass it.
+
 ## Search
 
 One door, `MishkaAutomation.Knowledge.search/3`, as `Hub.Call.run/3` is for tools: the page, the
@@ -378,7 +394,14 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    with `authorize?: true`). What does not come back is dropped, written as "Not allowed" in the
    run's reads, and counted in `[:hit, :refused]`. If that leaves too few, the next candidates
    are taken, three rounds at most.
-7. **Rerank**, when the site picked a reranker: the best 30 go to it and its order wins.
+7. **Rerank**, when the site picked a reranker: the best 30 go to it and its order wins. As
+   built (#243): off by default; `Reranker.pick/3` keeps the plugin and its model in the site's
+   settings (`automation.knowledge.reranker`), read from memory with no query. Only the best 30
+   verified hits the reader may read are handed over, the limit is taken after, and a failed or
+   malformed answer keeps the fused order (`:rerank` span, `outcome: :failed`). Built in:
+   `Reranker.ReqLlm` through `ReqLLM.rerank/2` with a connection's key (Cohere today). An eval run
+   with a reranker keeps the same numbers without it (`EvalRun.unranked`) and the run drawer
+   shows them side by side. `search(…, rerank: false)` skips it.
 8. **Hits.** Pieces of one item are folded into one hit with its best passages, and each hit
    carries a citation: the title, the source, the address or the note, the version, the piece's
    place and the passage.

@@ -31,6 +31,9 @@ defmodule MishkaAutomation.Test.KnowledgeSystemCase do
       (`MishkaAutomation.Knowledge.System.Filter.match?/2`);
     * an edit replaces the item's pieces: `read/2` answers the new text alone.
 
+  It does not test how a store ranks words (phrases, stop words, languages): a vector database
+  ranks its own way, and the built-in words arm keeps its own tests.
+
   The store is the developer's: a service it calls must be running for the suite (a container,
   a local server), since the case proves the real store, not a stand-in. It needs the database:
   the case starts the sandbox and the site (`MishkaAutomation.Test.Case.automation_site/1`)

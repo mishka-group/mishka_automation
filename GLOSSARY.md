@@ -1055,7 +1055,8 @@ stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Not
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
 Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
-that captures by itself, Source entry and Day's cap (#238).
+that captures by itself, Source entry and Day's cap (#238); Reranker, Memory system and Store
+filter (#243).
 
 **Eval suite**:
 The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
@@ -1070,8 +1071,26 @@ _Avoid_: test, sample question
 
 **Eval run**:
 One run of a suite as its reader (`EvalRun`): passing cases, recall at 3 and at 10, MRR and the
-cases that got worse, for the suite and per memory, and words alone beside hybrid.
+cases that got worse, for the suite and per memory, and words alone beside hybrid; with a reranker,
+the same numbers without it (`unranked`).
 _Avoid_: eval job, benchmark run
+
+**Reranker**:
+A model that orders a search's best 30 verified hits (`Knowledge.Reranker`, on
+`"knowledge:rerankers"`), picked per site and off by default; a failed call keeps the fused order.
+_Avoid_: re-ranker, cross-encoder (in the UI)
+
+**Memory system**:
+Where a memory's pieces are kept and searched (`Knowledge.System`, on `"automation:memory"`):
+built in, Postgres with pgvector; a plugin adds a store such as a vector database. A linked system
+(#239) is the read-only kind whose pages stay where they are.
+_Avoid_: vector store, backend, provider, source
+
+**Store filter**:
+The reader's filter handed to a memory system as data (`Knowledge.System.Filter`): memories,
+reach, scope and the run's ladder. The store must apply it before it ranks; Knowledge checks it
+again on every piece answered.
+_Avoid_: ACL, permission filter
 
 **Knowledge step**:
 A step of the Knowledge shelf (#241): Search Knowledge (`knowledge.search`), which reads as the
@@ -1256,11 +1275,6 @@ _Avoid_: index, collection, embedding version
 A search that fuses the `words` arm with the `meaning` arm (vectors of the live space) by
 reciprocal rank fusion; each hit says each arm's share. With no live space search is `words`.
 _Avoid_: semantic search, vector search (for the whole), RAG
-
-**Memory system**:
-Where pieces and vectors are kept and searched, a plugin on `"automation:memory"`; built in:
-Postgres with pgvector.
-_Avoid_: vector store, backend, provider, source
 
 **Reader**:
 Who a search runs for: the person, the site, and what a run adds (its project, workflow, run and

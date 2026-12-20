@@ -97,3 +97,12 @@ with, each one writing its own permission check.
 - **IVFFlat**: it is built from rows that must exist first and its lists are retuned as it grows.
 - **`jido_memory`**: Jido 2.4, records by namespace with no site or policy, no vector search
   (`docs/agents/jido.md`).
+
+## Amended (#243, 2026-12-20)
+
+A memory system a plugin adds is behind the same door and is not trusted: Knowledge hands it the
+reader's filter as data, checks every piece it answers against that filter, then reads the
+candidates' items as the reader before anything is fused. A store's `read/2` and `forget/2` take
+item ids (one note), not piece ids. Rerankers order only the best 30 verified hits and never see a
+piece the reader may not read.
+
