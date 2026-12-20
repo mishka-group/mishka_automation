@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Engine do
   | `automation_runs` | a run's `:advance` job, which runs its steps (`MishkaAutomation.Engine.Advance`) |
   | `automation_branches` | a branch's `:advance` job (`MishkaAutomation.Engine.Branches`) |
   | `knowledge_index` | a Knowledge item's `:index` job (`MishkaAutomation.Knowledge.Index`) and a capture's `:run` job (`MishkaAutomation.Knowledge.Capture`) |
+  | `knowledge_capture` | a source's `:run` job, a crawl, a feed or a folder read on its schedule; its scheduler runs on `automation` (`MishkaAutomation.Knowledge.Sources`) |
   | `knowledge_embed` | a Knowledge space's `:embed` and `:purge` jobs; their schedulers run on `automation` (`MishkaAutomation.Knowledge.Embedding`) |
   | `knowledge_eval` | an eval suite's `:run`, one job a suite; its scheduler, the nightly run and the settings check run on `automation` (`MishkaAutomation.Knowledge.Eval`) |
 

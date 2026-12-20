@@ -89,7 +89,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; Knowledge's
       eval suite (#242): the suite made once and asked by the system (`EvalSuite :provide`,
       `:asked`, `:noted`, its jobs), a plugin's cases (`EvalCase :ship`, `:unship`) and a run's
-      rows (`EvalRun`, `EvalResult`), its run's own; the triggers' read,
+      rows (`EvalRun`, `EvalResult`), its run's own; what a
+      source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
+      its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
@@ -201,6 +203,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     KnowledgeRead,
     KnowledgeSearch,
     KnowledgeShareRequest,
+    KnowledgeSource,
+    KnowledgeSourceEntry,
     KnowledgeSpace,
     KnowledgeVector,
     LedgerExport,
@@ -535,7 +539,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeNote, [:place, :master_place],
            "a captured note's place, written only by the capture of the person who captured it"},
           {KnowledgeCapture, [:read], @primary},
-          {KnowledgeCapture, [:engine_read, :run, :advance, :placed, :fail], @engine},
+          {KnowledgeCapture, [:engine_read, :run, :advance, :placed, :fail, :from_source],
+           @engine},
+          {KnowledgeSource, [:read], @primary},
+          {KnowledgeSource, [:engine_read, :run, :ran, :fail, :purge], @engine},
+          {KnowledgeSourceEntry, :all,
+           "what a source that captures by itself remembers of what it found, written only by its run"},
           {KnowledgeCapture, [:start, :master_start, :today],
            "a person's own capture on the Knowledge page; an agent keeps a note with knowledge.save, and a bot captures through Knowledge.Capture.start/4"},
           {KnowledgeNote, [:of_version],
@@ -643,6 +652,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:configure, :master_configure]},
     {EvalCase, [:remove, :master_remove]},
+    {KnowledgeSource, [:add, :master_add, :edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},

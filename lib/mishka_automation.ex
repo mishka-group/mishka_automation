@@ -151,6 +151,12 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.KnowledgeShareRequest
 
+    resource MishkaAutomation.KnowledgeSource do
+      define :list_knowledge_sources, action: :list
+    end
+
+    resource MishkaAutomation.KnowledgeSourceEntry
+
     resource MishkaAutomation.Knowledge.Agent
 
     resource MishkaAutomation.Project do

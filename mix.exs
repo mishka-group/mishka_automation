@@ -119,7 +119,7 @@ defmodule MishkaAutomation.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger],
+      extra_applications: [:logger, :xmerl],
       mod: {MishkaAutomation.Application, []},
       # The engine's Oban queues (`MishkaAutomation.Engine`, "Queues"): the housekeeping that keeps
       # time (ticks, wait expiry, alerts, exports, signal delivery, every scheduler job), a run's
@@ -128,6 +128,8 @@ defmodule MishkaAutomation.MixProject do
       # (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
       # triggers have their queue without the host naming Automation; the host's own entry wins.
       # `knowledge_index` parses and cuts Knowledge's items (`MishkaAutomation.Knowledge.Index`);
+      # `knowledge_capture` runs the sources that capture by themselves, a crawl, a feed or a
+      # folder, each a job that fetches (`MishkaAutomation.Knowledge.Sources`);
       # `knowledge_embed` embeds their pieces, one batch of one site a job, and deletes a retired
       # space's vectors (`MishkaAutomation.Knowledge.Embedding`); their schedulers stay on
       # `automation`. Its limit is the write limit. `knowledge_eval` runs Knowledge's eval suites
@@ -141,6 +143,7 @@ defmodule MishkaAutomation.MixProject do
           automation_runs: 10,
           automation_branches: 10,
           knowledge_index: 5,
+          knowledge_capture: 2,
           knowledge_embed: 3,
           knowledge_eval: 2
         ],

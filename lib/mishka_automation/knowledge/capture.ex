@@ -618,7 +618,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
   def current(actor, site_id) do
     KnowledgeCapture
     |> Ash.Query.for_read(:today, %{}, actor: actor, tenant: site_id)
-    |> Ash.Query.filter(state in [:running, :asking])
+    |> Ash.Query.filter(state in [:running, :asking] and is_nil(knowledge_source_id))
     |> Ash.Query.limit(1)
     |> Ash.read!(page: false)
     |> List.first()

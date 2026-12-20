@@ -42,7 +42,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
   ]
-  @engine [:engine_read, :run, :advance, :placed, :fail]
+  @engine [:engine_read, :run, :advance, :placed, :fail, :from_source]
   @started [:source, :title, :hold_private, :asked_place, :memory_id, :workflow_id]
 
   postgres do
@@ -55,6 +55,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
       reference :note, on_delete: :nilify
       reference :memory, on_delete: :nilify
       reference :workflow, on_delete: :nilify
+      reference :knowledge_source, on_delete: :nilify
     end
 
     custom_indexes do
@@ -64,6 +65,10 @@ defmodule MishkaAutomation.KnowledgeCapture do
       index [:memory_id], where: "memory_id IS NOT NULL", all_tenants?: true
       index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:state], where: "state = 'running'", all_tenants?: true
+
+      index [:knowledge_source_id, :inserted_at],
+        where: "knowledge_source_id IS NOT NULL",
+        all_tenants?: true
     end
   end
 
@@ -105,8 +110,8 @@ defmodule MishkaAutomation.KnowledgeCapture do
     end
 
     read :today do
-      description "The person's own captures of today (UTC), the last first, a page at a time: Captured today."
-      filter expr(inserted_at >= start_of_day(now(), "Etc/UTC"))
+      description "The person's own captures of today (UTC), the last first, a page at a time: Captured today. A source's captures are its own (`MishkaAutomation.KnowledgeSource`)."
+      filter expr(inserted_at >= start_of_day(now(), "Etc/UTC") and is_nil(knowledge_source_id))
       prepare build(sort: [inserted_at: :desc, id: :desc], load: [:progress])
 
       pagination offset?: true,
@@ -139,6 +144,14 @@ defmodule MishkaAutomation.KnowledgeCapture do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change KnowledgeCaptureStart
+    end
+
+    create :from_source do
+      description "Starts a capture of one thing a source that captures by itself found, as the person who added the source, and queues its job: `MishkaAutomation.Knowledge.Sources`' own."
+      accept [:knowledge_source_id | @started]
+      argument :input, :map, allow_nil?: false
+      change MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
+      change {KnowledgeCaptureStart, one_at_a_time: false}
     end
 
     update :run do
@@ -286,6 +299,11 @@ defmodule MishkaAutomation.KnowledgeCapture do
       description: "The project memory the capture offers first, or the one its note went to."
 
     belongs_to :workflow, MishkaAutomation.Workflow, public?: true
+
+    belongs_to :knowledge_source, MishkaAutomation.KnowledgeSource,
+      public?: true,
+      description:
+        "The source that captures by itself this capture came from; nil for a person's own."
   end
 
   calculations do

@@ -92,6 +92,39 @@ defmodule MishkaAutomation.Knowledge.Source do
   `fetch/2` is handed the input and `%{actor:, site_id:}`, and answers `%{title:, text:}` with
   `format` (`:markdown`, `:html`, `:text`, or a `media_type` for bytes a parser reads, such as
   `"application/pdf"`), and may add `source` (the line the note says it came from) and `tags`.
+
+  ## A source that captures by itself
+
+  A capturing source with `entries/2` (#238) is offered in Knowledge's "Add a source", and a
+  `MishkaAutomation.KnowledgeSource` of it runs on its schedule (`MishkaAutomation.Knowledge.Sources`):
+  `entries/2` is handed the row and `%{actor:, site_id:}` and answers what it finds, each entry
+  with a `key` that stays the same between runs, a `hash` of its text, the capturing source that
+  keeps it (`source`, often its own key) and that source's `input`. A new key becomes a capture, a
+  changed hash a new version of its note, and with `complete: true` a key no longer found is
+  marked gone. `check_source/1` looks at the row's settings before it is kept. Automation's own
+  are `crawl`, `feed` and `folder`:
+
+      @impl true
+      def check_source(%{address: "https://" <> _rest}), do: :ok
+      def check_source(_source), do: {:error, "An address starts with https://."}
+
+      @impl true
+      def entries(%{address: address}, context) do
+        with {:ok, tickets} <- MyExtension.Tickets.since_last_week(address, context.actor) do
+          entries =
+            Enum.map(tickets, fn ticket ->
+              %{
+                key: ticket.number |> Integer.to_string(),
+                title: ticket.subject,
+                hash: ticket.updated_at |> DateTime.to_iso8601(),
+                source: "my_extension.ticket",
+                input: %{number: ticket.number}
+              }
+            end)
+
+          {:ok, %{entries: entries, complete: true}}
+        end
+      end
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -167,6 +200,18 @@ defmodule MishkaAutomation.Knowledge.Source do
       doc:
         "A capturing source's one read of what it keeps, as `context.actor` on `context.site_id`: `%{title:, text:, format:}` or `%{title:, text:, media_type:}` for bytes such as a PDF, with `source:` and `tags:` when it knows them.",
       optional: true
+
+    callback :check_source, [source :: struct()], :ok | {:error, String.t()},
+      doc:
+        "A source that captures by itself: its quick look at the `MishkaAutomation.KnowledgeSource` a person is adding (its address, its folder), before anything is fetched.",
+      optional: true
+
+    callback :entries,
+             [source :: struct(), context :: map()],
+             {:ok, map()} | {:error, String.t()},
+             doc:
+               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts.",
+             optional: true
   end
 
   @typedoc "A source, from a module or a map, with the module that declared it (nil for a map)."
@@ -207,6 +252,19 @@ defmodule MishkaAutomation.Knowledge.Source do
   @doc "The capturing sources only: a link, a text, a file, a chat message, and the plugins' own."
   @spec capturing() :: [source()]
   def capturing, do: Enum.filter(all(), &(&1.source.mode == :capture))
+
+  @doc """
+  The capturing sources that capture by themselves: those with `entries/2`, which a
+  `MishkaAutomation.KnowledgeSource` runs on its schedule (`crawl`, `feed`, `folder` and the
+  plugins' own).
+  """
+  @spec running() :: [source()]
+  def running,
+    do:
+      Enum.filter(
+        capturing(),
+        &(is_atom(&1.module) and function_exported?(&1.module, :entries, 2))
+      )
 
   @doc "The source of `key`, or `:error` when no plugin answers it."
   @spec fetch(String.t()) :: {:ok, source()} | :error

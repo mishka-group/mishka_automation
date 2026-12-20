@@ -361,6 +361,84 @@ defmodule MishkaAutomation.Test.Knowledge do
   end
 
   @doc """
+  Answers every address a source or a capture fetches in this test from `pages`, keyed by the
+  request's path (`"/robots.txt"`, `"/docs/refunds"`, `"/feed.xml"`): a body is a `200` HTML page,
+  `{content_type, body}` names its type, and a status alone (`404`, `500`) is answered empty. A
+  path not in `pages` is a `404`. Each request is also sent to the test process as
+  `{:served, path}`, so a test asserts which pages were read, and which never were.
+
+      serve_site(%{
+        "/robots.txt" => {"text/plain", "User-agent: *\\nDisallow: /private"},
+        "/docs" => ~s(<h1>Docs</h1><a href="/docs/refunds">Refunds</a>)
+      })
+  """
+  @spec serve_site(%{String.t() => String.t() | {String.t(), String.t()} | pos_integer()}) :: :ok
+  def serve_site(pages) do
+    test = self()
+
+    Req.Test.stub(MishkaAutomation.Knowledge.Source.Link, fn conn ->
+      send(test, {:served, conn.request_path})
+
+      case Map.get(pages, conn.request_path, 404) do
+        status when is_integer(status) ->
+          Plug.Conn.send_resp(conn, status, "")
+
+        {type, body} ->
+          conn |> Plug.Conn.put_resp_content_type(type) |> Plug.Conn.send_resp(200, body)
+
+        body ->
+          conn |> Plug.Conn.put_resp_content_type("text/html") |> Plug.Conn.send_resp(200, body)
+      end
+    end)
+  end
+
+  @doc """
+  A source that captures by itself (`MishkaAutomation.KnowledgeSource :add`) of `actor`'s site,
+  putting its notes in `memory`: `opts` are the action's input (`kind`, `address`, `cap`,
+  `depth`, `folder_id`…), a feed of `https://docs.example.com/feed.xml` unless named.
+  """
+  @spec source!(map(), map(), keyword()) :: MishkaAutomation.KnowledgeSource.t()
+  def source!(memory, actor, opts \\ []) do
+    input =
+      [kind: "feed", address: "https://docs.example.com/feed.xml"]
+      |> Keyword.merge(opts)
+      |> Map.new()
+      |> Map.put(:memory_id, memory.id)
+
+    MishkaAutomation.KnowledgeSource
+    |> Ash.Changeset.for_create(:add, input, actor: actor, tenant: memory.site_id)
+    |> Ash.create!()
+  end
+
+  @doc """
+  Runs `source` once now (`MishkaAutomation.Knowledge.Sources.run/2`, `opts` as its own, `now:` the
+  clock), then the capture and index jobs it queued. Answers the source as the run left it.
+  """
+  @spec run_source!(MishkaAutomation.KnowledgeSource.t(), keyword()) ::
+          MishkaAutomation.KnowledgeSource.t()
+  def run_source!(source, opts \\ []) do
+    ran = MishkaAutomation.Knowledge.Sources.run(source, opts)
+    run_captures!()
+    ran
+  end
+
+  @doc """
+  Runs every source whose time has come (`MishkaAutomation.KnowledgeSource :run`, on
+  `knowledge_capture`), then the capture and index jobs they queued.
+  """
+  @spec run_sources!() :: map()
+  def run_sources! do
+    ran =
+      AshOban.Test.schedule_and_run_triggers({MishkaAutomation.KnowledgeSource, :run},
+        queue: :knowledge_capture,
+        with_safety: false
+      )
+
+    run_captures!()
+    ran
+  end
+
+  @doc """
   The suite's resolver for a captured link's host (`config/test.exs`): a host that starts with
   `inside.` answers a private address, as a name of the server's own network would, every other
   host a public one. No test looks a name up.

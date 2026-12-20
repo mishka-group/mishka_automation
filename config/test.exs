@@ -197,6 +197,10 @@ config :mishka_automation, MishkaAutomation.Knowledge.Source.Link,
     resolver: &MishkaAutomation.Test.Knowledge.resolve/1
   ]
 
+# A crawl (`MishkaAutomation.Knowledge.Source.Crawl`) waits a second between two pages of a
+# host; the suite asserts what it read, not the pacing, so it waits none.
+config :mishka_automation, MishkaAutomation.Knowledge.Source.Crawl, delay: 0
+
 # The core parser `pdf` (`MishkaAutomation.Knowledge.Parser.Pdf`) reads through a stand-in
 # script in the suite, so a test runs where Poppler is not installed.
 config :mishka_automation, MishkaAutomation.Knowledge.Parser.Pdf,

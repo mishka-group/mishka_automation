@@ -232,7 +232,15 @@ defmodule MishkaAutomation.Plugins do
     knowledge_sources: %{
       event: Events.knowledge_sources(),
       behaviour: Source,
-      core: [Source.Text, Source.Link, Source.File, Source.ChatMessage]
+      core: [
+        Source.Text,
+        Source.Link,
+        Source.File,
+        Source.ChatMessage,
+        Source.Crawl,
+        Source.Feed,
+        Source.Folder
+      ]
     },
     knowledge_parsers: %{
       event: Events.knowledge_parsers(),

@@ -281,6 +281,13 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:eval_case", ~w(changed)) ++
         site(site_id, "automation:eval_run", ~w(changed))
 
+  @doc """
+  The sources of a site that capture by themselves (#238):
+  `automation:knowledge_source:<site>:changed`. `nil` is every site's.
+  """
+  @spec knowledge_source(String.t() | nil) :: [String.t()]
+  def knowledge_source(site_id), do: site(site_id, "automation:knowledge_source", ~w(changed))
+
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
 end

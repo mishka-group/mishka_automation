@@ -1,0 +1,432 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.SourcesTest do
+  @moduledoc """
+  Sources that capture by themselves (#238): a crawl, a feed and a folder, each run a set of
+  captures through the capture path (#237) into its memory. Sites and feeds are answered by a
+  `Req.Test` stub (`MishkaAutomation.Test.Knowledge.serve_site/1`), no internet; the clock of a
+  run is its `now:` option.
+  """
+
+  use MishkaAutomation.Test.Case, async: true
+  use Oban.Testing, repo: MishkaAutomation.Repo
+
+  import MishkaAutomation.Test.Knowledge
+
+  doctest MishkaAutomation.Knowledge.Sources
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.Source.Crawl
+  alias MishkaAutomation.Knowledge.Sources
+
+  alias MishkaAutomation.{
+    KnowledgeCapture,
+    KnowledgeMemory,
+    KnowledgeNote,
+    KnowledgeNoteVersion,
+    KnowledgeSource,
+    KnowledgeSourceEntry
+  }
+
+  setup :automation_site
+
+  setup ctx do
+    memory =
+      KnowledgeMemory
+      |> Ash.Query.filter(project_id == ^ctx.project.id)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+    %{memory: memory}
+  end
+
+  defp page(title, body, links \\ []) do
+    anchors = Enum.map_join(links, " ", &~s(<a href="#{&1}">#{&1}</a>))
+
+    "<html><head><title>#{title}</title></head><body><h1>#{title}</h1><p>#{body}</p>#{anchors}</body></html>"
+  end
+
+  defp feed(entries) do
+    items =
+      Enum.map_join(entries, "\n", fn {id, title, text} ->
+        "<item><guid>#{id}</guid><title>#{title}</title><link>https://docs.example.com/news/#{id}</link><description>#{text}</description></item>"
+      end)
+
+    {"application/rss+xml",
+     ~s(<?xml version="1.0"?><rss version="2.0"><channel><title>News</title>#{items}</channel></rss>)}
+  end
+
+  defp notes(memory) do
+    KnowledgeNote
+    |> Ash.Query.filter(memory_id == ^memory.id)
+    |> Ash.read!(tenant: memory.site_id, authorize?: false)
+  end
+
+  defp entries(source) do
+    KnowledgeSourceEntry
+    |> Ash.Query.filter(source_id == ^source.id)
+    |> Ash.read!(tenant: source.site_id, authorize?: false)
+    |> Map.new(&{&1.key, &1.state})
+  end
+
+  defp versions(note) do
+    KnowledgeNoteVersion
+    |> Ash.Query.filter(note_id == ^note.id)
+    |> Ash.count!(tenant: note.site_id, authorize?: false)
+  end
+
+  defp served do
+    receive do
+      {:served, path} -> [path | served()]
+    after
+      0 -> []
+    end
+  end
+
+  defp listen(events) do
+    test = self()
+    handler = "sources-#{System.unique_integer([:positive])}"
+
+    :ok =
+      :telemetry.attach_many(
+        handler,
+        events,
+        fn event, measurements, meta, _config ->
+          send(test, {:told, event, measurements, meta})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+  end
+
+  describe "a schedule" do
+    test "every hour, night or week has its next time after now, in the site's time zone" do
+      from = ~U[2026-12-20 10:15:00Z]
+
+      assert Sources.next_run(:hour, nil, from) == ~U[2026-12-20 11:00:00Z]
+      assert Sources.next_run(:night, nil, from) == ~U[2026-12-21 03:00:00Z]
+      assert Sources.next_run(:week, nil, from) == ~U[2026-12-21 03:00:00Z]
+      assert Sources.next_run(:week, nil, ~U[2026-12-21 04:00:00Z]) == ~U[2026-12-28 03:00:00Z]
+    end
+
+    test "a day starts at midnight of the zone" do
+      assert Sources.day_start(~U[2026-12-20 10:15:00Z], "Etc/UTC") == ~U[2026-12-20 00:00:00Z]
+      assert Sources.day_start(~U[2026-12-20 10:15:00Z], "Etc/UTC", 1) == ~U[2026-12-21 00:00:00Z]
+    end
+  end
+
+  describe "a crawl" do
+    setup do
+      %{
+        site: %{
+          "/robots.txt" => {"text/plain", "User-agent: *\nDisallow: /docs/private\n"},
+          "/docs" =>
+            page("Docs", "Start here.", [
+              "/docs/refunds",
+              "/docs/private/keys",
+              "https://other.example.org/away"
+            ]),
+          "/docs/refunds" => page("Refunds", "Refunds take 14 days.", ["/docs/shipping"]),
+          "/docs/shipping" => page("Shipping", "We ship in two days."),
+          "/docs/private/keys" => page("Keys", "Never read this.")
+        }
+      }
+    end
+
+    test "keeps the allowed pages of the site and none robots.txt forbids, nor another site's",
+         ctx do
+      serve_site(ctx.site)
+      listen([Crawl.refused_event()])
+
+      source =
+        source!(ctx.memory, ctx.admin,
+          kind: "crawl",
+          address: "https://docs.example.com/docs",
+          depth: :near
+        )
+
+      ran = run_source!(source)
+
+      assert %{"found" => 3, "kept" => 3, "refused" => 2} = ran.last_run
+      assert ran.state == :idle
+      refute "/docs/private/keys" in served()
+
+      titles = ctx.memory |> notes() |> Enum.map(& &1.title) |> Enum.sort()
+      assert titles == ["Docs", "Refunds", "Shipping"]
+
+      assert_received {:told, _event, _count, %{reason: :robots}}
+      assert_received {:told, _event, _count, %{reason: :other_site}}
+    end
+
+    test "a second run keeps only what changed, as a new version of its note; a page gone keeps its note",
+         ctx do
+      serve_site(ctx.site)
+
+      source =
+        source!(ctx.memory, ctx.admin, kind: "crawl", address: "https://docs.example.com/docs")
+
+      run_source!(source)
+
+      changed =
+        ctx.site
+        |> Map.put("/docs/refunds", page("Refunds", "Refunds now take 7 days."))
+        |> Map.put("/docs", page("Docs", "Start here.", ["/docs/refunds"]))
+
+      serve_site(changed)
+      ran = run_source!(Ash.reload!(source, authorize?: false))
+
+      assert %{"found" => 2, "kept" => 0, "changed" => 2, "unchanged" => 0, "gone" => 1} =
+               Map.take(ran.last_run, ~w(found kept changed unchanged gone))
+
+      refunds = ctx.memory |> notes() |> Enum.find(&(&1.title == "Refunds"))
+      assert versions(refunds) == 2
+      assert length(notes(ctx.memory)) == 3
+      assert entries(source)["https://docs.example.com/docs/shipping"] == :gone
+
+      serve_site(changed)
+      again = run_source!(Ash.reload!(source, authorize?: false))
+      assert %{"kept" => 0, "changed" => 0, "unchanged" => 2} = again.last_run
+    end
+
+    test "only this page reads the one page", ctx do
+      serve_site(ctx.site)
+
+      source =
+        source!(ctx.memory, ctx.admin,
+          kind: "crawl",
+          address: "https://docs.example.com/docs",
+          depth: :page
+        )
+
+      assert %{"found" => 1, "kept" => 1} = run_source!(source).last_run
+    end
+  end
+
+  describe "the cap" do
+    test "holds, the rest waits and is kept the next day", ctx do
+      serve_site(%{
+        "/feed.xml" => feed(for n <- 1..5, do: {"n#{n}", "News #{n}", "Item #{n} of the week."})
+      })
+
+      listen([Sources.capped_event()])
+
+      source =
+        source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml", cap: 2)
+
+      now = ~U[2026-12-20 10:00:00Z]
+
+      ran = run_source!(source, now: now)
+
+      assert %{"found" => 5, "kept" => 2, "waiting" => 3} = ran.last_run
+      assert DateTime.compare(ran.next_run_at, ~U[2026-12-21 00:00:00Z]) == :eq
+      assert_received {:told, _capped, %{count: 3}, %{source_id: id}}
+      assert id == source.id
+      assert length(notes(ctx.memory)) == 2
+
+      again = run_source!(ran, now: DateTime.add(now, 1, :hour))
+      assert again.last_run["capped"]
+      assert length(notes(ctx.memory)) == 2
+
+      tomorrow = run_source!(again, now: ~U[2026-12-21 03:00:00Z])
+      assert %{"kept" => 2, "waiting" => 1, "unchanged" => 2} = tomorrow.last_run
+      assert length(notes(ctx.memory)) == 4
+    end
+  end
+
+  describe "a feed" do
+    test "keeps each entry once by its id, in a run told by the capture span", ctx do
+      serve_site(%{
+        "/feed.xml" => feed([{"a", "Refunds", "14 days."}, {"b", "Shipping", "Two days."}])
+      })
+
+      listen([[:mishka_cms, :automation_knowledge, :capture, :stop]])
+
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      run_source!(source)
+
+      assert_received {:told, _stop, _time, %{source_id: id, kept: 2, outcome: :ran}}
+      assert id == source.id
+
+      assert ctx.memory |> notes() |> Enum.map(& &1.title) |> Enum.sort() == [
+               "Refunds",
+               "Shipping"
+             ]
+
+      run_source!(Ash.reload!(source, authorize?: false))
+      assert length(notes(ctx.memory)) == 2
+    end
+
+    test "that cannot be read says so on the source and keeps nothing", ctx do
+      serve_site(%{"/feed.xml" => 500})
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+
+      ran = run_source!(source)
+      assert ran.last_run["sentence"] =~ "500"
+      assert notes(ctx.memory) == []
+    end
+  end
+
+  describe "a folder" do
+    test "keeps the files it can read, once, and a changed file again", ctx do
+      folder =
+        MishkaCmsCore.Test.Factory.create_media_category!(site_id: ctx.site.id, name: "Policies")
+
+      name = "refunds-#{System.unique_integer([:positive])}.md"
+      relative = "/uploads/#{ctx.site.id}/media/#{name}"
+      {:ok, %{active: path}} = MishkaCmsCore.Runtime.Media.storage_paths(relative, ctx.site.id)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, "# Refunds\n\nThey take 14 days.")
+      on_exit(fn -> File.rm(path) end)
+
+      for {file, format} <- [{name, "md"}, {"logo.png", "png"}] do
+        MishkaCmsCore.Test.Factory.create_media!(
+          site_id: ctx.site.id,
+          name: file,
+          format: format,
+          type: if(format == "md", do: :documents, else: :images),
+          size: 30,
+          relative_path:
+            if(format == "md", do: relative, else: "/uploads/#{ctx.site.id}/media/logo.png"),
+          media_category_id: folder.id
+        )
+      end
+
+      source = source!(ctx.memory, ctx.admin, kind: "folder", folder_id: folder.id, address: nil)
+      assert source.name =~ ~r/^Media · policies$/i
+
+      ran = run_source!(source)
+      assert %{"found" => 1, "kept" => 1} = ran.last_run
+      assert [note] = notes(ctx.memory)
+      assert note.kind == :file
+
+      assert %{"kept" => 0, "unchanged" => 1} = run_source!(ran).last_run
+    end
+  end
+
+  describe "a source that is off" do
+    test "keeps nothing, and Run it now says so", ctx do
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+
+      off =
+        source
+        |> Ash.Changeset.for_update(:turn, %{on: false}, opts(ctx))
+        |> Ash.update!()
+        |> Ash.Changeset.for_update(:ran, %{next_run_at: DateTime.add(DateTime.utc_now(), -60)},
+          tenant: ctx.site.id,
+          authorize?: false
+        )
+        |> Ash.update!()
+
+      run_sources!()
+      assert notes(ctx.memory) == []
+
+      assert {:error, error} =
+               off |> Ash.Changeset.for_update(:run_now, %{}, opts(ctx)) |> Ash.update()
+
+      assert Exception.message(error) =~ "It is off. Turn it on first."
+    end
+
+    test "on, Run it now queues its job on knowledge_capture, which keeps its notes", ctx do
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+
+      source |> Ash.Changeset.for_update(:run_now, %{}, opts(ctx)) |> Ash.update!()
+
+      assert_enqueued(
+        worker: MishkaAutomation.Knowledge.Workers.Source,
+        queue: :knowledge_capture
+      )
+
+      run_sources!()
+      assert [%{title: "Refunds"}] = notes(ctx.memory)
+    end
+  end
+
+  describe "Remove" do
+    test "keeps the notes, leaves the list, and Undo brings the source back", ctx do
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
+      run_source!(source)
+
+      removed = source |> Ash.Changeset.for_update(:remove, %{}, opts(ctx)) |> Ash.update!()
+      assert removed.archived_at
+      assert length(notes(ctx.memory)) == 1
+      assert [] = page_results(MishkaAutomation.list_knowledge_sources!(opts(ctx)))
+
+      removed |> Ash.Changeset.for_update(:bring_back, %{}, opts(ctx)) |> Ash.update!()
+      assert [%{id: id}] = page_results(MishkaAutomation.list_knowledge_sources!(opts(ctx)))
+      assert id == source.id
+    end
+  end
+
+  describe "what leaks" do
+    test "another site's admin reads none of the sources, and may not add one to this memory",
+         ctx do
+      source = source!(ctx.memory, ctx.admin)
+      other = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      assert [] =
+               page_results(
+                 MishkaAutomation.list_knowledge_sources!(actor: stranger, tenant: other.id)
+               )
+
+      assert {:error, _forbidden} =
+               Ash.get(KnowledgeSource, source.id, actor: stranger, tenant: other.id)
+
+      assert {:error, error} =
+               KnowledgeSource
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{
+                   kind: "feed",
+                   address: "https://docs.example.com/feed.xml",
+                   memory_id: ctx.memory.id
+                 },
+                 actor: stranger,
+                 tenant: other.id
+               )
+               |> Ash.create()
+
+      assert Exception.message(error) =~ "Pick a memory you may add notes to."
+    end
+
+    test "a source's captures are not the person's Captured today", ctx do
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+
+      ctx.memory
+      |> source!(ctx.admin, address: "https://docs.example.com/feed.xml")
+      |> run_source!()
+
+      assert [_capture] = Ash.read!(KnowledgeCapture, tenant: ctx.site.id, authorize?: false)
+
+      assert [] =
+               KnowledgeCapture
+               |> Ash.Query.for_read(:today, %{}, opts(ctx))
+               |> Ash.read!()
+               |> page_results()
+    end
+
+    test "an address of the server's own network is refused before it is kept", ctx do
+      assert {:error, error} =
+               KnowledgeSource
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{kind: "crawl", address: "http://docs.example.com", memory_id: ctx.memory.id},
+                 opts(ctx)
+               )
+               |> Ash.create()
+
+      assert Exception.message(error) =~ "https://"
+    end
+  end
+
+  defp page_results(%{results: results}), do: results
+  defp page_results(results) when is_list(results), do: results
+end

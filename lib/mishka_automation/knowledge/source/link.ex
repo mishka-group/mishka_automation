@@ -82,9 +82,18 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
     end
   end
 
-  defp options do
+  @doc """
+  The options every page Knowledge fetches goes through `SafeFetch` with, a link's and a crawl's
+  or a feed's alike: these defaults under `config :mishka_automation, Source.Link, fetch: [...]`,
+  and `overrides` last.
+  """
+  @spec options(keyword()) :: keyword()
+  def options(overrides \\ []) do
     own = :mishka_automation |> Application.get_env(__MODULE__, []) |> Keyword.get(:fetch, [])
-    Keyword.merge(@defaults, own)
+
+    @defaults
+    |> Keyword.merge(own)
+    |> Keyword.merge(overrides)
   end
 
   @doc """
