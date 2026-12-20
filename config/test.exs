@@ -11,6 +11,8 @@ config :mishka_automation, MishkaAutomation.Repo,
   username: System.get_env("POSTGRES_USER", "postgres"),
   password: System.get_env("POSTGRES_PASSWORD", "postgres"),
   hostname: System.get_env("POSTGRES_HOST", "localhost"),
+  # a cluster of its own for the `:scale` test (docs/knowledge.md, "Scale")
+  port: "POSTGRES_PORT" |> System.get_env("5432") |> String.to_integer(),
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   # the scale benchmark runs twenty engine jobs at once, each with Jido's writes
