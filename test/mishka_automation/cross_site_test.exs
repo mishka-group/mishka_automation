@@ -51,6 +51,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     HubRule,
     HubServer,
     HubSignIn,
+    KnowledgeCapture,
     KnowledgeMemory,
     KnowledgeNote,
     KnowledgeNoteVersion,
@@ -75,11 +76,12 @@ defmodule MishkaAutomation.CrossSiteTest do
   @all ["admin:dashboard:automation:*", "admin:dashboard:agent:receipts"]
   @engine %{private: %{ash_oban?: true}}
 
-  # A file a person asked for is read by that person only, a master included.
+  # A file a person asked for, and a capture, is read by that person only, a master included.
   @personal [
     MishkaAutomation.RunExport,
     MishkaAutomation.LedgerExport,
-    MishkaAutomation.LogExport
+    MishkaAutomation.LogExport,
+    MishkaAutomation.KnowledgeCapture
   ]
 
   # Rows only the engine reads, on its own path: a person, a master too, reads none.
@@ -438,6 +440,14 @@ defmodule MishkaAutomation.CrossSiteTest do
     # A search of the run's step: its log, the note's finds of the day, and what the step read.
     {:ok, reader} = MishkaAutomation.Knowledge.Reader.for_run(run, "one", admin)
     {:ok, %{hits: [_hit]}} = MishkaAutomation.Knowledge.search("site notes", reader)
+
+    # A capture whose link names an address inside the network: its job ran and refused it, so
+    # it keeps no note (a kept one would make the admin's notebook, which no master reads).
+    MishkaAutomation.Test.Knowledge.capture!(
+      "link",
+      %{url: "https://inside.example.com/x"},
+      admin
+    )
 
     %{
       site: site,
@@ -1214,6 +1224,38 @@ defmodule MishkaAutomation.CrossSiteTest do
            actor
          )
        end},
+      {KnowledgeNote, [:place, :master_place],
+       "places a captured note in a memory of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, KnowledgeNote, home.note.id),
+           :place,
+           %{memory_id: project_memory(there).id, workflow_id: there.workflow.id},
+           actor
+         )
+       end, control: false},
+      {KnowledgeCapture, [:start, :master_start],
+       "starts a capture offering a memory of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeCapture,
+           :start,
+           %{source: "text", input: %{text: "Mine."}, memory_id: project_memory(there).id},
+           actor,
+           home.site.id
+         )
+       end},
+      {KnowledgeCapture, [:start, :master_start],
+       "starts a capture offering a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(
+           KnowledgeCapture,
+           :start,
+           %{source: "text", input: %{text: "Mine."}, workflow_id: there.workflow.id},
+           actor,
+           home.site.id
+         )
+       end},
       {KnowledgeNote, [:add, :master_add], "keeps a note that replaces one of another site",
        fn actor, home, there ->
          Scope.create(
@@ -1297,7 +1339,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.KnowledgeNoteDay, :count},
     # A space's vectors and its swap are its embed job's own (`MishkaAutomation.Knowledge.Embedding`).
     {MishkaAutomation.KnowledgeVector, :keep},
-    {MishkaAutomation.KnowledgeSpace, :swap}
+    {MishkaAutomation.KnowledgeSpace, :swap},
+    # A capture's steps are its job's own, and where its note went is `Capture.place/4`'s.
+    {KnowledgeCapture, :advance},
+    {KnowledgeCapture, :placed},
+    {MishkaAutomation.KnowledgePiece, :restamp}
   ]
 
   defp fresh(world, resource, id),

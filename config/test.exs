@@ -186,3 +186,18 @@ config :mishka_automation, decision_settle_ms: 600_000
 # ReqLLM; in the suite every call goes to a `Req.Test` stub of that name instead of the network.
 config :mishka_automation, MishkaAutomation.Knowledge.Embedder.ReqLlm,
   req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Embedder.ReqLlm}]
+
+# A captured link (`MishkaAutomation.Knowledge.Source.Link`) is fetched through core's SafeFetch;
+# in the suite it goes to a `Req.Test` stub of that name, and names resolve through the suite's
+# own resolver (`MishkaAutomation.Test.Knowledge.resolve/1`): a host starting `inside.` answers a
+# private address, every other a public one, so no test reaches the network or DNS.
+config :mishka_automation, MishkaAutomation.Knowledge.Source.Link,
+  fetch: [
+    req_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Source.Link}, retry: false],
+    resolver: &MishkaAutomation.Test.Knowledge.resolve/1
+  ]
+
+# The core parser `pdf` (`MishkaAutomation.Knowledge.Parser.Pdf`) reads through a stand-in
+# script in the suite, so a test runs where Poppler is not installed.
+config :mishka_automation, MishkaAutomation.Knowledge.Parser.Pdf,
+  command: Path.expand("../test/support/fixtures/knowledge/pdftotext", __DIR__)

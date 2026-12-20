@@ -121,6 +121,10 @@ defmodule MishkaAutomation do
       define :note_days, action: :of_note, args: [:note_id]
     end
 
+    resource MishkaAutomation.KnowledgeCapture do
+      define :captured_today, action: :today
+    end
+
     resource MishkaAutomation.Knowledge.Agent
 
     resource MishkaAutomation.Project do

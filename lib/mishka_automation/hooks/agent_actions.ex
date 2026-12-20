@@ -81,7 +81,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       :keep`, `:move`, `:drop`), the index job's own (#231); search's own logs
       (`KnowledgeSearch :log`, `KnowledgeRead :keep`, `KnowledgeNoteDay :count`, #232); an
       embedding space's change of state (`KnowledgeSpace :swap`, `:hold`, `:retire`) and its
-      vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); the triggers' read,
+      vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); a capture (#237,
+      `KnowledgeCapture`), a person's own on the Knowledge page, with its steps and its note's
+      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
@@ -179,6 +181,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     HubRule,
     HubServer,
     HubSignIn,
+    KnowledgeCapture,
     KnowledgeItem,
     KnowledgeMemory,
     KnowledgeNote,
@@ -509,6 +512,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
           {KnowledgeNote, [:engine_read, :mark_old, :purge], @engine},
+          {KnowledgeNote, [:place, :master_place],
+           "a captured note's place, written only by the capture of the person who captured it"},
+          {KnowledgeCapture, [:read], @primary},
+          {KnowledgeCapture, [:engine_read, :run, :advance, :placed, :fail], @engine},
+          {KnowledgeCapture, [:start, :master_start, :today],
+           "a person's own capture on the Knowledge page; an agent keeps a note with knowledge.save, and a bot captures through Knowledge.Capture.start/4"},
           {KnowledgeNoteVersion, [:read], @primary},
           {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"},
           {KnowledgeItem, [:read], @primary},

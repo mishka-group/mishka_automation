@@ -64,7 +64,15 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
     changeset
     |> Changeset.force_change_attribute(:version_number, number)
-    |> Changeset.manage_relationship(
+    |> Changeset.before_action(&versioned(&1, number, actor))
+    |> Changeset.before_action(&save(&1, actor))
+  end
+
+  # The version is built once the text is final: a link or a file of "Add a note" is fetched in
+  # the action's `before_transaction` (`KnowledgeNoteCapture`), after the form was checked.
+  defp versioned(changeset, number, actor) do
+    Changeset.manage_relationship(
+      changeset,
       :versions,
       [
         %{
@@ -78,7 +86,6 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       type: :create,
       on_no_match: {:create, :write}
     )
-    |> Changeset.before_action(&save(&1, actor))
   end
 
   # An edit that changes only the title, the summary, the tags or the end date keeps the text of

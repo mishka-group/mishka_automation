@@ -222,13 +222,15 @@ defmodule MishkaAutomation.KnowledgeItem do
                         :updated_at
                       ]
 
+      argument :index_private, :boolean, default: false
+
       change set_attribute(:source, "note")
       change set_attribute(:state, :stale)
       change set_attribute(:failure, nil)
       change set_attribute(:skipped_at, nil)
       change set_attribute(:skipped_by_id, nil)
       change set_attribute(:skip_reason, nil)
-      change set_attribute(:index_private, false)
+      change set_attribute(:index_private, arg(:index_private))
       change set_attribute(:stale_at, &DateTime.utc_now/0)
       change MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
     end

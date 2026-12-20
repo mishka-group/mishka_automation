@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Source.Link do
+  @moduledoc """
+  The capturing source `link`: one web page, fetched once, so a later change of the page does
+  not change the note. Its input is `%{url: url}`.
+
+  The page is fetched through the CMS's one guarded way out, `MishkaCmsCore.Runtime.SafeFetch`:
+  only `https`, never an address inside this network (the name is resolved once and the
+  connection goes to the address that was checked, so a name that turns inward later reaches
+  nothing), each redirect checked again before it is followed (at most 3), at most 5 MB,
+  15 seconds in all, and only a web page, a text or a PDF. What it is read as comes from its
+  bytes: a PDF, a web page, or a plain or Markdown text.
+
+      config :mishka_automation, MishkaAutomation.Knowledge.Source.Link,
+        fetch: [max_bytes: 5_000_000, timeout: 15_000, max_redirects: 3]
+
+  `fetch` is handed to `SafeFetch.download/2` over these defaults (the suite names a `Req.Test`
+  plug and a resolver there).
+
+  ## Telemetry
+
+  SafeFetch's own: the span `[:mishka_cms, :safe_fetch, :download]` (`host`, `result`) and the
+  moment `[:mishka_cms, :safe_fetch, :refused]` (`host`, `reason`), never the path.
+  """
+  use MishkaAutomation.Knowledge.Source,
+    key: "link",
+    label: "Link",
+    summary: "Keeps a web page, fetched once.",
+    mode: :capture,
+    kind: :web_page
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaCmsCore.Runtime.SafeFetch
+
+  @defaults [
+    max_bytes: 5_000_000,
+    timeout: 15_000,
+    max_redirects: 3,
+    content_types: ["text/*", "application/xhtml+xml", "application/pdf"]
+  ]
+
+  @impl true
+  def check(%{url: url}) when is_binary(url) do
+    case URI.new(String.trim(url)) do
+      {:ok, %URI{scheme: "https", host: host}} when is_binary(host) ->
+        if String.contains?(host, "."), do: :ok, else: refused()
+
+      _other ->
+        refused()
+    end
+  end
+
+  def check(_input), do: refused()
+
+  defp refused, do: {:error, gettext("A link starts with https:// and names a site.")}
+
+  @impl true
+  # sobelow_skip ["Traversal.FileModule"]
+  def fetch(%{url: url}, _context) do
+    url = String.trim(url)
+
+    with {:ok, path} <- SafeFetch.download(url, options()),
+         {:ok, bytes} <- File.read(path) do
+      File.rm(path)
+      uri = URI.parse(url)
+
+      {:ok,
+       %{
+         title: page_name(uri),
+         text: bytes,
+         media_type: media_type(bytes),
+         source: url |> String.replace_prefix("https://", "") |> String.slice(0, 300),
+         tags: [String.replace_prefix(uri.host, "www.", "")]
+       }}
+    else
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
+      {:error, _posix} -> {:error, gettext("The page could not be read.")}
+    end
+  end
+
+  defp options do
+    own = :mishka_automation |> Application.get_env(__MODULE__, []) |> Keyword.get(:fetch, [])
+    Keyword.merge(@defaults, own)
+  end
+
+  @doc """
+  What a page's bytes are read as: a PDF by its first bytes, a web page when its start names
+  one, else a text (read as Markdown, which reads plain text the same).
+
+      iex> MishkaAutomation.Knowledge.Source.Link.media_type("<!DOCTYPE html><title>A</title>")
+      "text/html"
+      iex> MishkaAutomation.Knowledge.Source.Link.media_type("# Refunds")
+      "text/markdown"
+  """
+  @spec media_type(binary()) :: String.t()
+  def media_type("%PDF-" <> _rest), do: "application/pdf"
+
+  def media_type(bytes) do
+    start = bytes |> binary_part(0, min(byte_size(bytes), 2048)) |> String.downcase()
+
+    case Enum.any?(["<!doctype html", "<html", "<head", "<body"], &String.contains?(start, &1)) do
+      true -> "text/html"
+      false -> "text/markdown"
+    end
+  end
+
+  # The page's own title wins when its parser finds one; this is the last words of its path.
+  defp page_name(%URI{host: host, path: path}) do
+    case String.split(path || "", "/", trim: true) do
+      [] ->
+        host
+
+      parts ->
+        parts
+        |> List.last()
+        |> URI.decode()
+        |> Path.rootname()
+        |> String.replace(~r/[-_]+/u, " ")
+        |> String.slice(0, 90)
+    end
+  end
+end

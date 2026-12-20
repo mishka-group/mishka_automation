@@ -9,7 +9,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
 
     * a note that is fresh once the action is written (an add, an edit, an approve) makes or
       marks its item stale with a copy of its memory, scope and current version
-      (`KnowledgeItem :track`, one upsert) and queues the item's `:index` job (one insert);
+      (`KnowledgeItem :track`, one upsert) and queues the item's `:index` job (one insert); an
+      approved note was held by a person's choice, so its private shapes may be found
+      (`index_private`): the person who approved it said so;
     * a note that is old, archived or waits for a person withdraws its item (a new note that
       waits has none yet): its pieces are
       deleted and the item is `:gone` (one delete and one update, no read).
@@ -38,16 +40,19 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn changeset, note ->
       case {note.state, changeset.action_type} do
-        {:fresh, _type} -> tracked(note)
+        {:fresh, _type} -> tracked(note, changeset.action.name in [:approve, :master_approve])
         {_held, :create} -> {:ok, note}
         _out -> withdrawn(note)
       end
     end)
   end
 
-  defp tracked(note) do
+  defp tracked(note, approved?) do
     KnowledgeItem
-    |> Ash.Changeset.for_create(:track, copies(note), tenant: note.site_id, authorize?: false)
+    |> Ash.Changeset.for_create(:track, Map.put(copies(note), :index_private, approved?),
+      tenant: note.site_id,
+      authorize?: false
+    )
     |> Ash.create()
     |> case do
       {:ok, item} ->

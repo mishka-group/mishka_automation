@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Plugins do
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
-  | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | none: an extension links its records (a plain map in `maps` for a package that must not depend on Automation) |
+  | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | the capturing `text`, `link`, `file`, `chat_message`; an extension links its records or adds a capturing source (a plain map in `maps` for a package that must not depend on Automation) |
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Plugins do
     knowledge_sources: %{
       event: Events.knowledge_sources(),
       behaviour: Source,
-      core: []
+      core: [Source.Text, Source.Link, Source.File, Source.ChatMessage]
     },
     knowledge_parsers: %{
       event: Events.knowledge_parsers(),

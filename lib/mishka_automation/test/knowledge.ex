@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Test.Knowledge do
   @moduledoc """
   Knowledge's rows for a test of Automation, or of an extension that plugs into Knowledge: a
   memory, a note, a person who reads them, the index job run at once (`index!/1`), a test
-  embedder and its jobs (`stub_embedder/3`, `embed!/1`), and search
+  embedder and its jobs (`stub_embedder/3`, `embed!/1`), a capture and its job (`capture!/4`,
+  `serve_page/2`, `resolve/1`), and search
   with its assertions (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`). Each row goes through its resource's own action
   (`MishkaAutomation.Dev.Generator`), so its policies, the scope's ids and the
   `"knowledge:note:before_save"` plugins all run.
@@ -299,6 +300,73 @@ defmodule MishkaAutomation.Test.Knowledge do
 
     result
   end
+
+  @doc """
+  Captures `input` through the capturing source `source_key` as `actor`
+  (`MishkaAutomation.Knowledge.Capture.start/4`, with `opts`) and runs its job and the index jobs
+  it queues at once. Answers the capture as its job left it; a capture refused answers
+  `{:error, sentence}`.
+
+      serve_page("<h1>Refunds</h1><p>They take 14 days.</p>")
+      capture = capture!("link", %{url: "https://docs.example.com/refunds"}, admin)
+      assert capture.state == :asking
+  """
+  @spec capture!(String.t(), map(), map(), keyword()) ::
+          MishkaAutomation.KnowledgeCapture.t() | {:error, String.t()}
+  def capture!(source_key, input, actor, opts \\ []) do
+    case MishkaAutomation.Knowledge.Capture.start(source_key, input, actor, opts) do
+      {:ok, capture} ->
+        run_captures!()
+
+        Ash.get!(MishkaAutomation.KnowledgeCapture, capture.id,
+          tenant: capture.site_id,
+          authorize?: false
+        )
+
+      {:error, sentence} ->
+        {:error, sentence}
+    end
+  end
+
+  @doc """
+  Runs every waiting capture job (`MishkaAutomation.KnowledgeCapture :run`) of the test now, and the
+  index jobs they queue (both on `knowledge_index`).
+  """
+  @spec run_captures!() :: map()
+  def run_captures! do
+    AshOban.Test.schedule_and_run_triggers({MishkaAutomation.KnowledgeCapture, :run},
+      queue: :knowledge_index,
+      with_safety: false
+    )
+  end
+
+  @doc """
+  Answers every link a capture fetches in this test with `body` (`200`, `content_type`
+  `text/html` unless named), or with what `fun` answers for the `Plug.Conn` when a function is
+  given. The stub is the test process's own (`Req.Test`), so tests run side by side.
+  """
+  @spec serve_page(String.t() | (Plug.Conn.t() -> Plug.Conn.t()), String.t()) :: :ok
+  def serve_page(body_or_fun, content_type \\ "text/html")
+
+  def serve_page(fun, _content_type) when is_function(fun, 1),
+    do: Req.Test.stub(MishkaAutomation.Knowledge.Source.Link, fun)
+
+  def serve_page(body, content_type) do
+    Req.Test.stub(MishkaAutomation.Knowledge.Source.Link, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type(content_type)
+      |> Plug.Conn.send_resp(200, body)
+    end)
+  end
+
+  @doc """
+  The suite's resolver for a captured link's host (`config/test.exs`): a host that starts with
+  `inside.` answers a private address, as a name of the server's own network would, every other
+  host a public one. No test looks a name up.
+  """
+  @spec resolve(String.t()) :: {:ok, [:inet.ip_address()]}
+  def resolve("inside." <> _rest), do: {:ok, [{10, 0, 0, 7}]}
+  def resolve(_host), do: {:ok, [{93, 184, 215, 14}]}
 
   defp hit_of?(hit, %MishkaAutomation.KnowledgeItem{id: id}), do: hit.item_id == id
   defp hit_of?(hit, %MishkaAutomation.KnowledgeNote{id: id}), do: hit.note_id == id

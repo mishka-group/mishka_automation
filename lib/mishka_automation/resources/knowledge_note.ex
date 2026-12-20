@@ -50,6 +50,7 @@ defmodule MishkaAutomation.KnowledgeNote do
   alias MishkaAutomation.Knowledge.NoteScope
 
   alias MishkaAutomation.Resources.Changes.{
+    KnowledgeNoteCapture,
     KnowledgeNoteInput,
     KnowledgeNoteItem,
     KnowledgeNoteLife,
@@ -105,6 +106,8 @@ defmodule MishkaAutomation.KnowledgeNote do
     :master_make_fresh,
     :move,
     :master_move,
+    :place,
+    :master_place,
     :bring_back,
     :master_bring_back
   ]
@@ -260,7 +263,11 @@ defmodule MishkaAutomation.KnowledgeNote do
       primary? true
       accept @fields
       allow_nil_input [:memory_id]
-      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      allow_post_action_authorization? true
+      argument :text, :string, constraints: [max_length: 200_000]
+      argument :link, :string, constraints: [max_length: 2000]
+      argument :media_id, :uuid
+      argument :hold, :string, constraints: [max_length: 300]
       argument :what_changed, :string, constraints: [max_length: 300]
       argument :tag_line, :string, constraints: [max_length: 300]
       argument :old_after, :string, constraints: [max_length: 10]
@@ -269,6 +276,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       change KnowledgeNoteInput
       change KnowledgeNoteSave
+      change KnowledgeNoteCapture
       change KnowledgeNoteItem
     end
 
@@ -276,7 +284,11 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "Keeps a note in a memory of the site a master names, with its first version."
       accept [:site_id | @fields]
       allow_nil_input [:memory_id]
-      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      allow_post_action_authorization? true
+      argument :text, :string, constraints: [max_length: 200_000]
+      argument :link, :string, constraints: [max_length: 2000]
+      argument :media_id, :uuid
+      argument :hold, :string, constraints: [max_length: 300]
       argument :what_changed, :string, constraints: [max_length: 300]
       argument :tag_line, :string, constraints: [max_length: 300]
       argument :old_after, :string, constraints: [max_length: 10]
@@ -287,6 +299,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       change KnowledgeNoteInput
       change KnowledgeNoteSave
+      change KnowledgeNoteCapture
       change KnowledgeNoteItem
     end
 
@@ -436,6 +449,30 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change {KnowledgeNoteLife, step: :moved}
+      change KnowledgeNoteItem
+    end
+
+    update :place do
+      description "Places a note its capture kept in the person's notebook in a project's memory they may add to, as the project's or one workflow's (`MishkaAutomation.Knowledge.NoteMove.placed/2`): Capture's \"Where does it belong?\"."
+      require_atomic? false
+      accept []
+      argument :memory_id, :uuid, allow_nil?: false
+      argument :workflow_id, :uuid
+      validate {TenantContext, require_master: false}
+      change {KnowledgeNoteLife, step: :placed}
+      change KnowledgeNoteItem
+    end
+
+    update :master_place do
+      description "Places a captured note of any site in a project's memory of its site: a master, for their own capture."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      argument :memory_id, :uuid, allow_nil?: false
+      argument :workflow_id, :uuid
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {KnowledgeNoteLife, step: :placed}
       change KnowledgeNoteItem
     end
 

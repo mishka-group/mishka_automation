@@ -1,0 +1,753 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Capture do
+  @moduledoc """
+  Capture (#237, `docs/knowledge.md` "Capture"): a link, a pasted text, a file of the media
+  library or a chat message becomes a note in five steps a page can follow, each saying what it
+  did: **Fetch** (or **Read**), **Summarize**, **Tag**, **Embed** and **Ask where it belongs**.
+
+  `start/4` is the one door: the Knowledge page's Capture, a bot of the team, a channel plugin and
+  later the AI step all call it, with a capturing source's key (`MishkaAutomation.Knowledge.Source`,
+  `mode: :capture`: the core `text`, `link`, `file`, `chat_message`, or a plugin's own) and its
+  input:
+
+      MishkaAutomation.Knowledge.Capture.start("link", %{url: "https://ash-hq.org/blog/..."}, actor)
+      MishkaAutomation.Knowledge.Capture.start("chat_message", %{text: text, from: "Telegram · Newsroom"},
+        actor, place: :project, memory_id: memory_id)
+
+  It keeps a `MishkaAutomation.KnowledgeCapture` row and queues its job, which runs as the person
+  who captured (`MishkaAutomation.Engine.Actor`; a master as the admin of the capture's site):
+
+    1. **Fetch** or **Read**: the source fetches once (`fetch/2`, a link through the CMS's guarded
+       way out, a file through core's media storage) and its bytes are parsed
+       (`MishkaAutomation.Knowledge.Parser`, a PDF too) and written as Markdown;
+    2. **Summarize**: the enrichers run on its pieces (`MishkaAutomation.Knowledge.Enricher`): with
+       no model, the first lines are kept;
+    3. **Tag**: the source's own tags (a link's site, a file's format) and the enrichers';
+    4. **Embed**: the note is kept in the person's notebook, the narrowest place, and indexed and
+       embedded as every note is; the step counts its pieces up as they are embedded
+       (`progress/1`). A note that looks private (a key, a phone number, an email address) waits
+       for a person instead (`hold_private`, on unless the caller turns it off);
+    5. **Ask where it belongs**: "This workflow", "The project", "Only me" or "The whole site".
+       Wider than the project asks a person: "The whole site" keeps the note for its capturer
+       alone and asks to share it (#235). A caller that knows where it goes says so in `place:`.
+
+  Nothing is shared wider until a person says so. A person has one capture running at a time:
+  a second is told "It is being captured. One moment."
+
+  ## Telemetry
+
+  The span `[:mishka_cms, :automation_knowledge, :capture]` around a capture's job: `:start`
+  with `site_id` and `source`; `:stop` adds `kept` (a note was kept), `held` (it waits for a
+  person) and `outcome` (`:asking`, `:saved` or `:failed`). No event carries the text, the link
+  or the person's name.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.{Chunker, Enricher, Index, Parser, Source}
+  alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgePiece}
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @span [:mishka_cms, :automation_knowledge, :capture]
+  @steps ~w(fetch summarize tag embed place)
+  @inputs %{
+    "url" => :url,
+    "text" => :text,
+    "media_id" => :media_id,
+    "from" => :from,
+    "title" => :title,
+    "number" => :number
+  }
+  @max_text 200_000
+  @max_tags 8
+  @types %{markdown: "text/markdown", html: "text/html", text: "text/plain"}
+
+  @doc "The telemetry span of a capture's job (see the moduledoc)."
+  @spec span_event() :: [atom()]
+  def span_event, do: @span
+
+  @doc "The five steps' keys, in order: `fetch`, `summarize`, `tag`, `embed`, `place`."
+  @spec step_keys() :: [String.t()]
+  def step_keys, do: @steps
+
+  @doc """
+  Starts a capture of `input` through the capturing source `source_key`, as `actor`, and queues its
+  job. `opts`:
+
+    * `site_id`: the site, for a master on All sites (a site's admin captures on their own);
+    * `title`: the note's title instead of the one the source finds;
+    * `hold_private`: a note that looks private waits for a person (default `true`);
+    * `place`: `:personal`, `:project`, `:workflow` or `:site`, when the caller knows where the
+      note belongs, with `memory_id` (a project's memory) and `workflow_id`; with no place the
+      capture asks, and `memory_id` and `workflow_id` are only what it offers first.
+
+  Answers the capture, or `{:error, sentence}`: a source no plugin answers, an input its source
+  refuses, or a capture of the person still running.
+  """
+  @spec start(String.t(), map(), map(), keyword()) ::
+          {:ok, KnowledgeCapture.t()} | {:error, String.t()}
+  def start(source_key, input, actor, opts \\ []) do
+    {action, tenant} =
+      case actor do
+        %{site_id: nil} -> {:master_start, nil}
+        %{site_id: site_id} -> {:start, site_id}
+      end
+
+    attrs =
+      %{
+        source: source_key,
+        input: input,
+        title: opts[:title],
+        hold_private: Keyword.get(opts, :hold_private, true),
+        asked_place: opts[:place],
+        memory_id: opts[:memory_id],
+        workflow_id: opts[:workflow_id]
+      }
+      |> then(&if(action == :master_start, do: Map.put(&1, :site_id, opts[:site_id]), else: &1))
+
+    KnowledgeCapture
+    |> Ash.Changeset.for_create(action, attrs, actor: actor, tenant: tenant)
+    |> Ash.create()
+    |> case do
+      {:ok, capture} -> {:ok, capture}
+      {:error, error} -> {:error, sentence(error)}
+    end
+  end
+
+  @doc "The first sentence an Ash error carries, as a person reads it."
+  @spec sentence(term()) :: String.t()
+  def sentence(%{errors: [%{message: message} | _rest]}) when is_binary(message), do: message
+  def sentence(%{errors: [error | _rest]}), do: sentence(error)
+  def sentence(%{message: message}) when is_binary(message), do: message
+  def sentence(_error), do: gettext("It could not be captured.")
+
+  @doc """
+  The input a caller hands `start/4`, with only the keys a source reads (`url`, `text`,
+  `media_id`, `from`, `title`, `number`), as atoms, whether it came with text or atom keys.
+  """
+  @spec input(map()) :: map()
+  def input(input) when is_map(input) do
+    Enum.reduce(input, %{}, fn {key, value}, kept ->
+      case Map.fetch(@inputs, to_string(key)) do
+        {:ok, name} -> Map.put(kept, name, value)
+        :error -> kept
+      end
+    end)
+  end
+
+  def input(_input), do: %{}
+
+  @doc """
+  The capturing source of `key` and its check of `input`: `{:ok, source}`, or the sentence a
+  person reads. No fetch is made.
+  """
+  @spec checked(String.t(), map()) :: {:ok, Source.source()} | {:error, String.t()}
+  def checked(key, input) do
+    with {:ok, %{source: %{mode: :capture}, module: module} = source} <- capturing(key),
+         :ok <- check(module, input(input)) do
+      {:ok, source}
+    end
+  end
+
+  defp capturing(key) do
+    case Source.fetch(key) do
+      {:ok, %{source: %{mode: :capture}} = source} -> {:ok, source}
+      _none -> {:error, gettext("No installed source captures this.")}
+    end
+  end
+
+  defp check(module, input) do
+    case function_exported?(module, :check, 1) do
+      true -> module.check(input)
+      false -> :ok
+    end
+  end
+
+  @doc """
+  Reads `input` once through the capturing source `key`, as `context.actor` on
+  `context.site_id`: `{:ok, %{title, text, source, tags, kind, language, size}}`, the text in
+  Markdown, or the sentence that says why not. What "Add a note" does for a link and a file, and
+  a capture's first step.
+  """
+  @spec read(String.t(), map(), map()) :: {:ok, map()} | {:error, String.t()}
+  def read(key, input, context) do
+    input = input(input)
+
+    with {:ok, %{source: source, module: module}} <- capturing(key),
+         :ok <- check(module, input),
+         {:ok, fetched} <- module.fetch(input, context),
+         {:ok, parsed} <- parsed(fetched),
+         {:ok, text} <- kept_text(parsed) do
+      {:ok,
+       %{
+         title: title(input[:title] || parsed.title || fetched[:title]),
+         text: text,
+         source: fetched[:source],
+         tags: Enum.filter(List.wrap(fetched[:tags]), &is_binary/1),
+         kind: source.kind,
+         language: parsed.language,
+         size: byte_size(fetched.text)
+       }}
+    end
+  end
+
+  defp parsed(%{text: bytes} = fetched) when is_binary(bytes) do
+    type = fetched[:media_type] || Map.get(@types, fetched[:format] || :markdown, "text/markdown")
+
+    case type do
+      plain when plain in ["text/markdown", "text/plain"] ->
+        {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
+
+      type ->
+        type |> Parser.for_media_type() |> Parser.parse(bytes)
+    end
+  end
+
+  defp parsed(_fetched), do: {:error, gettext("The source found no text to keep.")}
+
+  defp kept_text(%{text: text}) when is_binary(text), do: trimmed(text)
+  defp kept_text(%{blocks: blocks}), do: blocks |> markdown() |> trimmed()
+
+  defp trimmed(text) do
+    case String.trim(text) do
+      "" -> {:error, gettext("There is no text to keep in it.")}
+      text -> {:ok, String.slice(text, 0, @max_text)}
+    end
+  end
+
+  defp title(title) when is_binary(title) do
+    case String.trim(title) do
+      "" -> gettext("A captured note")
+      title -> String.slice(title, 0, 200)
+    end
+  end
+
+  defp title(_none), do: gettext("A captured note")
+
+  @doc """
+  Parsed blocks (`MishkaAutomation.Knowledge.Parser`) written as Markdown, a blank line between
+  two, so a captured page reads as a note does.
+
+      iex> MishkaAutomation.Knowledge.Capture.markdown([
+      ...>   %{type: :heading, level: 2, text: "Refunds"},
+      ...>   %{type: :list, items: ["14 days", "in full"]},
+      ...>   %{type: :table, header: ["Plan", "Days"], rows: [["Pro", "30"]]}
+      ...> ])
+      "## Refunds\\n\\n- 14 days\\n- in full\\n\\n| Plan | Days |\\n| --- | --- |\\n| Pro | 30 |"
+  """
+  @spec markdown([Parser.block()]) :: String.t()
+  def markdown(blocks), do: Enum.map_join(blocks, "\n\n", &block/1)
+
+  defp block(%{type: :heading, level: level, text: text}),
+    do: String.duplicate("#", level) <> " " <> text
+
+  defp block(%{type: :list, items: items}), do: Enum.map_join(items, "\n", &("- " <> &1))
+
+  defp block(%{type: :table, header: header, rows: rows}) do
+    width = rows |> Enum.map(&length/1) |> Enum.max(fn -> 0 end) |> max(length(header || []))
+    head = header || List.duplicate("", width)
+
+    Enum.map_join([head, List.duplicate("---", width) | rows], "\n", fn cells ->
+      "| " <> Enum.map_join(cells, " | ", &String.replace(&1, "|", "\\|")) <> " |"
+    end)
+  end
+
+  defp block(%{type: :code, text: text} = code),
+    do: "```" <> (code[:language] || "") <> "\n" <> text <> "\n```"
+
+  defp block(%{text: text}), do: text
+
+  ## The job
+
+  @doc """
+  Runs the job of `capture` as `actor`: the first four steps, each written and told as it is
+  reached, then the fifth asks, or places the note when the capture was given a place.
+  Answers the capture as it ends.
+  """
+  @spec run(KnowledgeCapture.t(), map() | nil) :: {:ok, KnowledgeCapture.t()}
+  def run(%KnowledgeCapture{} = capture, actor) do
+    meta = %{site_id: capture.site_id, source: capture.source}
+
+    :telemetry.span(@span, meta, fn ->
+      ended = steps(capture, acting(actor, capture.site_id))
+
+      {{:ok, ended},
+       Map.merge(meta, %{
+         kept: not is_nil(ended.note_id),
+         held: held?(ended),
+         outcome: ended.state
+       })}
+    end)
+  end
+
+  defp acting(nil, _site_id), do: nil
+
+  defp acting(actor, site_id) do
+    case AdminSite.master?(actor) do
+      true -> AdminSite.acting(actor, site_id)
+      false -> actor
+    end
+  end
+
+  defp held?(%{steps: steps}), do: Enum.any?(steps, &(&1["said"] == "held"))
+
+  defp steps(capture, nil), do: failed(capture, "fetch", gettext("Whoever captured it is gone."))
+
+  defp steps(capture, actor) do
+    capture = advance(capture, %{steps: [step("fetch", "running", running_said(capture))]})
+    context = %{actor: actor, site_id: capture.site_id}
+
+    case read(capture.source, Map.put(capture.input || %{}, "title", capture.title), context) do
+      {:ok, read} -> enriched(capture, read, actor)
+      {:error, sentence} -> failed(capture, "fetch", sentence)
+    end
+  end
+
+  defp running_said(%{source: "link"}), do: "fetching"
+  defp running_said(_capture), do: "reading"
+
+  defp enriched(capture, read, actor) do
+    words = read.text |> String.split() |> length()
+    fetched = fetched_step(capture, read, words)
+
+    capture =
+      advance(capture, %{
+        title: read.title,
+        kind: read.kind,
+        steps: [fetched, step("summarize", "running", "summarizing")]
+      })
+
+    facts = facts(read, capture.site_id)
+
+    capture =
+      advance(capture, %{
+        steps: [
+          fetched,
+          step("summarize", "done", summarized(facts)),
+          step("tag", "running", "tagging")
+        ]
+      })
+
+    tags = Enum.take(Enum.uniq(read.tags ++ facts.tags), @max_tags)
+
+    tagged =
+      step("tag", "done", if(tags == [], do: "no_tags", else: "tagged"), %{
+        "tags" => Enum.join(tags, ", ")
+      })
+
+    done = [fetched, step("summarize", "done", summarized(facts)), tagged]
+    capture = advance(capture, %{steps: done ++ [step("embed", "running", "keeping")]})
+
+    case kept(capture, read, facts, tags, actor) do
+      {:ok, note} -> asked(capture, note, done, actor)
+      {:error, sentence} -> failed(capture, "embed", sentence, done)
+    end
+  end
+
+  defp fetched_step(%{source: "link"}, read, words),
+    do:
+      step("fetch", "done", "fetched", %{"kb" => max(div(read.size, 1024), 1), "words" => words})
+
+  defp fetched_step(capture, _read, words) do
+    from = (capture.input || %{})["from"]
+    values = %{"words" => words}
+
+    step(
+      "fetch",
+      "done",
+      "read",
+      if(is_binary(from), do: Map.put(values, "from", String.slice(from, 0, 120)), else: values)
+    )
+  end
+
+  defp facts(read, site_id) do
+    {:ok, parsed} = Parser.parse(Parser.Markdown, read.text)
+    settings = Index.settings()
+    pieces = Chunker.pieces(Chunker.for_key(settings.chunker), parsed.blocks, settings.sizes)
+
+    Enricher.run(
+      %{title: read.title, summary: nil, language: read.language, tags: [], private: []},
+      pieces,
+      %{site_id: site_id}
+    )
+  end
+
+  # With no model the core enricher keeps the first lines (`lead_summary`); the AI step's own
+  # enricher will say a model wrote it (#247).
+  defp summarized(%{summary: summary}) when is_binary(summary) and summary != "",
+    do: "first_lines"
+
+  defp summarized(_facts), do: "no_summary"
+
+  defp kept(capture, read, facts, tags, actor) do
+    private = Enum.filter(facts.private, &(&1 in Index.settings().hold))
+
+    args =
+      %{
+        memory_id: nil,
+        scope: :personal,
+        kind: read.kind,
+        title: read.title,
+        text: read.text,
+        source: read.source && String.slice(read.source, 0, 300),
+        summary: facts.summary && String.slice(facts.summary, 0, 1000),
+        tags: tags,
+        language: facts.language
+      }
+      |> then(fn args ->
+        case capture.hold_private and private != [] do
+          true -> Map.put(args, :hold, held_sentence(private))
+          false -> args
+        end
+      end)
+
+    KnowledgeNote
+    |> Ash.Changeset.for_create(:add, args, actor: actor, tenant: capture.site_id)
+    |> Ash.create()
+    |> case do
+      {:ok, note} -> {:ok, note}
+      {:error, error} -> {:error, sentence(error)}
+    end
+  end
+
+  defp held_sentence(private),
+    do:
+      gettext("It looks private ({$names}), so it waits for a person.",
+        names: Index.private_names(private)
+      )
+
+  defp asked(capture, note, done, actor) do
+    embed =
+      case note.state do
+        :needs_approval -> step("embed", "waiting", "held", %{"why" => note.held_reason})
+        _fresh -> step("embed", "running", "embedding")
+      end
+
+    capture =
+      advance(capture, %{
+        note_id: note.id,
+        state: :asking,
+        steps: done ++ [embed, step("place", "running", "asking")]
+      })
+
+    case capture.asked_place do
+      nil -> capture
+      place -> placed_now(capture, place, actor)
+    end
+  end
+
+  defp placed_now(capture, place, actor) do
+    case place(capture, place, actor, %{
+           memory_id: capture.memory_id,
+           workflow_id: capture.workflow_id
+         }) do
+      {:ok, placed} -> placed
+      {:error, _sentence} -> capture
+    end
+  end
+
+  defp failed(capture, key, sentence, done \\ []) do
+    advance(capture, %{
+      state: :failed,
+      failure: String.slice(sentence, 0, 500),
+      input: nil,
+      steps: done ++ [step(key, "failed", "failed", %{"sentence" => sentence})]
+    })
+  end
+
+  defp step(key, state, said, values \\ %{}),
+    do: %{"key" => key, "state" => state, "said" => said, "values" => values}
+
+  defp advance(capture, changes) do
+    capture
+    |> Ash.Changeset.for_update(:advance, changes, tenant: capture.site_id, authorize?: false)
+    |> Ash.update!()
+  end
+
+  ## Where it belongs
+
+  @doc """
+  Places the note of `capture` (the fifth step) as `actor`, who captured it:
+
+    * `:personal`, "Only me": it stays in their notebook;
+    * `:site`, "The whole site": it stays in their notebook, for them alone, and the capture asks
+      to share it with the site (#235 opens the request);
+    * `:project`, "The project", and `:workflow`, "This workflow": it goes to the project memory
+      `memory_id` names (the one the capture offered when none is given, or the only one they
+      may add to), as the project's note or as `workflow_id`'s
+      (`MishkaAutomation.KnowledgeNote :place`).
+
+  The capture is then saved and its input forgotten. Answers the capture, or the sentence that
+  says why not (a choice the person must still make answers `{:error, :choose}`).
+  """
+  @spec place(KnowledgeCapture.t(), atom(), map(), map()) ::
+          {:ok, KnowledgeCapture.t()} | {:error, String.t() | :choose}
+  def place(capture, place, actor, picked \\ %{})
+
+  def place(%{state: state}, _place, _actor, _picked) when state != :asking,
+    do: {:error, gettext("It is not waiting for where it belongs.")}
+
+  def place(%{by_id: by_id}, _place, %{id: id}, _picked) when by_id != id,
+    do: {:error, gettext("Only who captured it says where it belongs.")}
+
+  def place(capture, place, actor, _picked) when place in [:personal, :site] do
+    finished(capture, place, actor)
+  end
+
+  def place(capture, place, actor, picked) when place in [:project, :workflow] do
+    workflow_id = if place == :workflow, do: picked[:workflow_id] || capture.workflow_id
+
+    with {:ok, memory_id} <- project_memory(capture, actor, picked[:memory_id]),
+         :ok <- if(place == :workflow and is_nil(workflow_id), do: {:error, :choose}, else: :ok),
+         {:ok, _note} <- placed_note(capture, actor, memory_id, workflow_id) do
+      finished(capture, place, actor, %{memory_id: memory_id, workflow_id: workflow_id})
+    end
+  end
+
+  def place(_capture, _place, _actor, _picked),
+    do: {:error, gettext("Pick where it belongs.")}
+
+  defp project_memory(_capture, _actor, memory_id) when is_binary(memory_id), do: {:ok, memory_id}
+
+  defp project_memory(capture, actor, nil) do
+    case {capture.memory_id, project_memories(actor, capture.site_id)} do
+      {offered, memories} when is_binary(offered) ->
+        if Enum.any?(memories, &(&1.id == offered)), do: {:ok, offered}, else: one(memories)
+
+      {nil, memories} ->
+        one(memories)
+    end
+  end
+
+  defp one([%{id: id}]), do: {:ok, id}
+  defp one([]), do: {:error, gettext("There is no project memory you may add notes to.")}
+  defp one(_many), do: {:error, :choose}
+
+  @doc "The project memories `actor` may add notes to on `site_id`, by name. One read."
+  @spec project_memories(map(), String.t()) :: [MishkaAutomation.KnowledgeMemory.t()]
+  def project_memories(actor, site_id),
+    do:
+      actor
+      |> MishkaAutomation.Knowledge.NoteForm.writable(site_id)
+      |> Enum.filter(&(&1.kind == :project))
+
+  defp placed_note(capture, actor, memory_id, workflow_id) do
+    with {:ok, note} <-
+           Ash.get(KnowledgeNote, capture.note_id, actor: actor, tenant: capture.site_id) do
+      note
+      |> Ash.Changeset.for_update(:place, %{memory_id: memory_id, workflow_id: workflow_id},
+        actor: actor,
+        tenant: capture.site_id
+      )
+      |> Ash.update()
+    end
+    |> case do
+      {:ok, note} -> {:ok, note}
+      {:error, error} -> {:error, sentence(error)}
+    end
+  end
+
+  defp finished(capture, place, actor, picked \\ %{}) do
+    steps =
+      Enum.map(capture.steps, fn
+        %{"key" => "place"} -> step("place", "done", "placed_" <> Atom.to_string(place))
+        step -> step
+      end)
+
+    capture
+    |> Ash.Changeset.for_update(
+      :placed,
+      Map.merge(%{place: place, steps: steps}, picked),
+      actor: actor,
+      tenant: capture.site_id,
+      authorize?: false
+    )
+    |> Ash.update()
+    |> case do
+      {:ok, placed} -> {:ok, placed}
+      {:error, error} -> {:error, sentence(error)}
+    end
+  end
+
+  ## What a page shows
+
+  @doc """
+  How far the notes of `captures` are kept and embedded, for the fourth step and the pill of
+  "Captured today": `%{capture_id => %{state:, embedded:, pieces:}}`, `state` one of
+  `:indexing`, `:embedding`, `:embedded`, `:words` (no embedder is set), `:held`, `:failed`.
+  Three reads for any number of captures of one site: their items, their pieces and the vectors
+  of the site's live space.
+  """
+  @spec progress([KnowledgeCapture.t()]) :: %{String.t() => map()}
+  def progress([]), do: %{}
+
+  def progress([%{site_id: site_id} | _rest] = captures) do
+    note_ids = for %{note_id: id} <- captures, is_binary(id), do: id
+
+    items =
+      KnowledgeItem
+      |> Ash.Query.filter(note_id in ^note_ids)
+      |> Ash.Query.select([:id, :note_id, :state, :pieces_count, :failure])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Map.new(&{&1.note_id, &1})
+
+    pieces =
+      case Map.values(items) do
+        [] ->
+          %{}
+
+        found ->
+          item_ids = Enum.map(found, & &1.id)
+
+          KnowledgePiece
+          |> Ash.Query.filter(item_id in ^item_ids)
+          |> Ash.Query.select([:id, :item_id])
+          |> Ash.read!(tenant: site_id, authorize?: false)
+          |> Enum.group_by(& &1.item_id, & &1.id)
+      end
+
+    states =
+      MishkaAutomation.Knowledge.Embedding.piece_states(
+        site_id,
+        pieces |> Map.values() |> List.flatten()
+      )
+
+    Map.new(captures, fn capture ->
+      {capture.id, item_progress(capture, items[capture.note_id], pieces, states)}
+    end)
+  end
+
+  defp item_progress(capture, item, pieces, states) do
+    cond do
+      held?(capture) -> %{state: :held, embedded: 0, pieces: 0}
+      is_nil(item) -> %{state: :indexing, embedded: 0, pieces: 0}
+      item.state == :failed -> %{state: :failed, embedded: 0, pieces: 0, failure: item.failure}
+      item.state in [:stale, :indexing] -> %{state: :indexing, embedded: 0, pieces: 0}
+      true -> counted(Map.get(pieces, item.id, []), states)
+    end
+  end
+
+  defp counted(ids, states) do
+    marks = Enum.map(ids, &Map.get(states, &1, :words))
+    embedded = Enum.count(marks, &(&1 == :embedded))
+
+    state =
+      cond do
+        marks == [] or Enum.all?(marks, &(&1 == :words)) -> :words
+        embedded == length(marks) -> :embedded
+        true -> :embedding
+      end
+
+    %{state: state, embedded: embedded, pieces: length(marks)}
+  end
+
+  @doc """
+  The five steps of `capture` as a page draws them, the fourth with its `progress/1`: each
+  `%{key:, label:, state:, said:}`, `state` one of `"done"`, `"running"`, `"waiting"`,
+  `"failed"`; a step not reached yet is `"waiting"` with no sentence.
+  """
+  @spec shown(KnowledgeCapture.t(), map() | nil) :: [map()]
+  def shown(capture, progress) do
+    kept = Map.new(capture.steps || [], &{&1["key"], &1})
+
+    Enum.map(@steps, fn key ->
+      step = embedded(kept[key], progress)
+
+      %{
+        key: key,
+        label: label(key, capture.source),
+        state: (step && step["state"]) || "waiting",
+        said: step && said(step)
+      }
+    end)
+  end
+
+  defp embedded(%{"key" => "embed", "state" => "running"} = step, %{state: state} = progress) do
+    case state do
+      :embedded ->
+        step("embed", "done", "embedded", %{"pieces" => progress.pieces})
+
+      :words ->
+        step("embed", "done", "words", %{})
+
+      :embedding ->
+        step("embed", "running", "counting", Map.take(stringed(progress), ~w(embedded pieces)))
+
+      :failed ->
+        step("embed", "failed", "failed", %{"sentence" => progress[:failure] || ""})
+
+      _indexing ->
+        step
+    end
+  end
+
+  defp embedded(step, _progress), do: step
+
+  defp stringed(map), do: Map.new(map, fn {key, value} -> {Atom.to_string(key), value} end)
+
+  @doc "The name of step `key` as the page says it; the first is Read for anything but a link."
+  @spec label(String.t(), String.t()) :: String.t()
+  def label("fetch", "link"), do: gettext("Fetch")
+  def label("fetch", _source), do: gettext("Read")
+  def label("summarize", _source), do: gettext("Summarize")
+  def label("tag", _source), do: gettext("Tag")
+  def label("embed", _source), do: gettext("Embed")
+  def label("place", _source), do: gettext("Ask where it belongs")
+
+  @doc "What a step says it did, in the reader's language."
+  @spec said(map()) :: String.t()
+  def said(%{"said" => said, "values" => values}), do: said(said, values || %{})
+  def said(_step), do: ""
+
+  defp said("fetching", _values), do: gettext("Fetching it once")
+  defp said("reading", _values), do: gettext("Reading it")
+
+  defp said("fetched", values),
+    do:
+      gettext("Fetched once: {$kb} KB, {$words} words",
+        kb: values["kb"],
+        words: values["words"]
+      )
+
+  defp said("read", values), do: gettext("{$words} words read", words: values["words"])
+  defp said("summarizing", _values), do: gettext("Summarizing")
+  defp said("first_lines", _values), do: gettext("First lines kept, no model is set")
+  defp said("no_summary", _values), do: gettext("No summary, no model is set")
+  defp said("tagging", _values), do: gettext("Tagging")
+  defp said("tagged", values), do: gettext("Tagged {$tags}", tags: values["tags"])
+  defp said("no_tags", _values), do: gettext("No tags found, no model is set")
+  defp said("keeping", _values), do: gettext("Keeping it in your notebook")
+  defp said("embedding", _values), do: gettext("Cutting it into pieces")
+
+  defp said("counting", values),
+    do:
+      gettext("Embedding {$embedded} of {$pieces}",
+        embedded: values["embedded"],
+        pieces: values["pieces"]
+      )
+
+  defp said("embedded", values),
+    do:
+      gettext(
+        ".input {$pieces :number}\n.match $pieces\none {{1 piece embedded}}\n* {{{$pieces} pieces embedded}}",
+        pieces: values["pieces"]
+      )
+
+  defp said("words", _values), do: gettext("Found by its words, no embedder is set")
+  defp said("held", values), do: values["why"] || gettext("It waits for a person.")
+  defp said("asking", _values), do: gettext("Waiting for you")
+  defp said("placed_workflow", _values), do: gettext("Saved to this workflow")
+  defp said("placed_project", _values), do: gettext("Saved to the project")
+  defp said("placed_personal", _values), do: gettext("Kept for you alone")
+
+  defp said("placed_site", _values),
+    do: gettext("Kept for you alone. It asks to be shared with the site.")
+
+  defp said("failed", values), do: values["sentence"] || gettext("It could not be captured.")
+  defp said(_said, _values), do: ""
+end

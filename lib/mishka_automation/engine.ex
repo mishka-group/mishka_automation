@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Engine do
   | `automation` | schedule ticks and heard signals, wait expiries, alert checks, exports, reminders, signal deliveries, nightly trims, and every trigger's scheduler job: the engine's clock |
   | `automation_runs` | a run's `:advance` job, which runs its steps (`MishkaAutomation.Engine.Advance`) |
   | `automation_branches` | a branch's `:advance` job (`MishkaAutomation.Engine.Branches`) |
-  | `knowledge_index` | a Knowledge item's `:index` job (`MishkaAutomation.Knowledge.Index`) |
+  | `knowledge_index` | a Knowledge item's `:index` job (`MishkaAutomation.Knowledge.Index`) and a capture's `:run` job (`MishkaAutomation.Knowledge.Capture`) |
   | `knowledge_embed` | a Knowledge space's `:embed` and `:purge` jobs; their schedulers run on `automation` (`MishkaAutomation.Knowledge.Embedding`) |
 
   A slow step holds a slot of `automation_runs` (or `automation_branches`), never of `automation`,

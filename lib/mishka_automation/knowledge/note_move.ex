@@ -17,6 +17,13 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
 
   Runs that read the old memory and not the new one lose the note; the Note page says so before
   it moves. One read: the memory it goes to.
+
+  A captured note is placed instead (`placed/2`, Capture's "Where does it belong?", #237): it
+  waits in its capturer's notebook, the narrowest place, and the capturer picks "The project" or
+  "This workflow" once. That is the person who kept it saying how far it reaches, inside the width
+  the board lets a person pick alone, so it is not a share: only from the capturer's own notebook,
+  only by them, only to a project's memory they may add to, as the project's note or one
+  workflow's of that project. Wider than the project, "The whole site", stays a share (#235).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -64,6 +71,49 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
     else
       reason -> Changeset.add_error(changeset, field: :memory_id, message: message(reason))
     end
+  end
+
+  @doc """
+  Places a captured note of `changeset` (see the moduledoc) in the project memory its `memory_id`
+  argument names, as the project's note, or as one workflow's when `workflow_id` names a workflow
+  of that project. Two reads: the memories, and the workflow when one is named.
+  """
+  @spec placed(Changeset.t(), map() | nil) :: Changeset.t()
+  def placed(changeset, actor) do
+    memory_id = Changeset.get_argument(changeset, :memory_id)
+    workflow_id = Changeset.get_argument(changeset, :workflow_id)
+    note = changeset.data
+
+    with true <- (note.scope == :personal and note.owner_id == actor_id(actor)) || :not_yours,
+         {:ok, [%{kind: :personal}, %{kind: :project} = to]} <-
+           memories(changeset, actor, [note.memory_id, memory_id]),
+         :ok <- in_project(changeset, workflow_id, to) do
+      changeset
+      |> Changeset.force_change_attribute(:memory_id, to.id)
+      |> Changeset.force_change_attribute(:scope, if(workflow_id, do: :workflow, else: :project))
+      |> Changeset.force_change_attribute(:project_id, to.project_id)
+      |> Changeset.force_change_attribute(:workflow_id, workflow_id)
+      |> Changeset.force_change_attribute(:run_id, nil)
+      |> Changeset.force_change_attribute(:step_id, nil)
+    else
+      {:ok, _other_kinds} ->
+        Changeset.add_error(changeset, field: :memory_id, message: message(:placed))
+
+      reason ->
+        Changeset.add_error(changeset, field: :memory_id, message: message(reason))
+    end
+  end
+
+  defp actor_id(%{id: id}), do: id
+  defp actor_id(_none), do: nil
+
+  defp in_project(_changeset, nil, _memory), do: :ok
+
+  defp in_project(changeset, workflow_id, memory) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^workflow_id and project_id == ^memory.project_id)
+    |> Ash.exists?(tenant: changeset.tenant || changeset.data.site_id, authorize?: false)
+    |> then(&if(&1, do: :ok, else: :workflow))
   end
 
   # The memory the note is in, read as the system (the note's own policy let the person see
@@ -117,6 +167,12 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
 
   defp scoped(changeset, _memory, _actor), do: changeset
 
+  defp message(:not_yours), do: gettext("Only who captured a note in their notebook places it.")
+
+  defp message(:placed),
+    do: gettext("A captured note goes from your notebook to a project's memory.")
+
+  defp message(:workflow), do: gettext("Pick a workflow of the memory's project.")
   defp message(:same), do: gettext("It is in this memory already.")
   defp message(:missing), do: gettext("Pick a memory you may add notes to.")
   defp message(:wider), do: gettext("A move to a wider memory waits for a person to share it.")

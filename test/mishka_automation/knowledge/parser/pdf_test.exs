@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Knowledge.Parser.PdfTest do
   @moduledoc """
   The core parser `pdf` (#237): a PDF's text through `pdftotext`, and a sentence when the server
   has none or the file cannot be read. The tool is a stand-in script of the suite
-  (`test/support/fixtures/knowledge/`), named in the parse's options, so the test runs where
-  Poppler is not installed; one test reads a real PDF where it is.
+  (`test/support/fixtures/knowledge/`, also the suite's configured command), named in the parse's
+  options, so the test runs where Poppler is not installed; one test reads a real PDF where it is.
   """
   use ExUnit.Case, async: true
 
@@ -45,11 +45,13 @@ defmodule MishkaAutomation.Knowledge.Parser.PdfTest do
              Parser.parse(Parser.Pdf, "  \n\f ", stand_in("pdftotext"))
   end
 
-  @tag :pdftotext
   test "reads a real PDF where Poppler is installed" do
-    if Parser.Pdf.available?() do
+    if poppler = System.find_executable("pdftotext") do
       pdf = minimal_pdf("Refunds take 14 days.")
-      assert {:ok, %{blocks: [%{text: text}]}} = Parser.parse(Parser.Pdf, pdf)
+
+      assert {:ok, %{blocks: [%{text: text}]}} =
+               Parser.parse(Parser.Pdf, pdf, %{command: poppler})
+
       assert text =~ "Refunds take 14 days."
     end
   end

@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
     * `step: :back`, "Bring it back": an archived note returns to the state it had: old with its
       reason, waiting with its sentence, else fresh;
     * `step: :moved`, "Move": the note goes to `memory_id` with the reason
-      (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope).
+      (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope);
+    * `step: :placed`, Capture's "The project" or "This workflow": a captured note leaves its
+      capturer's notebook for a project's memory (`MishkaAutomation.Knowledge.NoteMove.placed/2`).
 
   `MishkaAutomation.Resources.Changes.KnowledgeNoteItem` then puts its pieces in or out of search.
   """
@@ -57,6 +59,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   end
 
   defp stepped(changeset, :moved, actor), do: NoteMove.moved(changeset, actor)
+  defp stepped(changeset, :placed, actor), do: NoteMove.placed(changeset, actor)
 
   defp back_to(%{old_at: %DateTime{}}), do: :old
   defp back_to(%{held_reason: reason}) when is_binary(reason), do: :needs_approval
@@ -82,6 +85,6 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
     )
   end
 
-  defp from(changeset, :moved), do: changeset.data.memory_id
+  defp from(changeset, step) when step in [:moved, :placed], do: changeset.data.memory_id
   defp from(_changeset, _step), do: nil
 end

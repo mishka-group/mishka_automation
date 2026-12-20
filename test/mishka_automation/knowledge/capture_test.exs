@@ -1,0 +1,420 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.CaptureTest do
+  @moduledoc """
+  Capture (#237): a link, a pasted text, a file of the media library or a chat message becomes a
+  note in five steps, each written and told as it is reached, and asks where it belongs. A link is
+  fetched once through core's SafeFetch, answered here by a `Req.Test` stub
+  (`MishkaAutomation.Test.Knowledge.serve_page/2`), with names resolved by the suite's resolver;
+  a file is read through core's media storage.
+  """
+
+  use MishkaAutomation.Test.Case, async: true
+
+  import MishkaAutomation.Test.Knowledge
+
+  doctest MishkaAutomation.Knowledge.Capture
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.{KnowledgeCapture, KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
+  alias MishkaCmsCore.Runtime.Media
+
+  setup :automation_site
+
+  @page """
+  <!DOCTYPE html>
+  <html><head><title>Your app already has an MCP server</title></head>
+  <body>
+    <nav><a href="/">Home</a> <a href="/blog">Blog</a></nav>
+    <script>track()</script>
+    <h1>Your app already has an MCP server</h1>
+    <p>Ash resources answer tools an agent calls, with the same policies a page has.</p>
+    <footer>Every page footer</footer>
+  </body></html>
+  """
+
+  defp note(capture),
+    do: Ash.get!(KnowledgeNote, capture.note_id, tenant: capture.site_id, authorize?: false)
+
+  defp text(note) do
+    KnowledgeNoteVersion
+    |> Ash.Query.filter(note_id == ^note.id)
+    |> Ash.read_one!(tenant: note.site_id, authorize?: false)
+    |> Map.fetch!(:text)
+  end
+
+  defp project_memory(project) do
+    KnowledgeMemory
+    |> Ash.Query.filter(project_id == ^project.id)
+    |> Ash.read_one!(tenant: project.site_id, authorize?: false)
+  end
+
+  # The capture's writes the job told, in order: all of them are in the mailbox once
+  # `capture!/4` answers, since the job ran in the test's own process.
+  defp told(seen) do
+    receive do
+      %Phoenix.Socket.Broadcast{payload: %{data: %KnowledgeCapture{} = data}} ->
+        told([Enum.map(data.steps, &{&1["key"], &1["state"]}) | seen])
+    after
+      0 -> Enum.reverse(seen)
+    end
+  end
+
+  defp states(capture), do: Enum.map(capture.steps, &{&1["key"], &1["state"]})
+
+  describe "a link" do
+    test "is fetched once, its page's text kept without its menu and scripts, in five steps told in order",
+         ctx do
+      serve_page(@page)
+      endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
+      :ok = endpoint.subscribe("automation:knowledge_capture:#{ctx.site.id}:changed")
+
+      capture =
+        capture!(
+          "link",
+          %{url: "https://ash-hq.org/blog/your-app-already-has-an-mcp-server"},
+          ctx.admin
+        )
+
+      assert capture.state == :asking
+      assert capture.title == "Your app already has an MCP server"
+      assert capture.kind == :web_page
+
+      assert states(capture) == [
+               {"fetch", "done"},
+               {"summarize", "done"},
+               {"tag", "done"},
+               {"embed", "running"},
+               {"place", "running"}
+             ]
+
+      told = told([])
+
+      assert [[], [{"fetch", "running"}] | _rest] = told
+      assert List.last(told) == states(capture)
+      assert Enum.map(told, &length/1) == Enum.sort(Enum.map(told, &length/1))
+
+      note = note(capture)
+      assert note.scope == :personal and note.owner_id == ctx.admin.id
+      assert note.source == "ash-hq.org/blog/your-app-already-has-an-mcp-server"
+      assert "ash-hq.org" in note.tags
+      assert text(note) =~ "Ash resources answer tools an agent calls"
+      refute text(note) =~ "track()"
+      refute text(note) =~ "Every page footer"
+
+      [fetched | _rest] = Capture.shown(capture, nil)
+      assert fetched.label == "Fetch"
+      assert fetched.said =~ "Fetched once"
+      assert Enum.at(Capture.shown(capture, nil), 1).said == "First lines kept, no model is set"
+
+      serve_page("<h1>Changed later</h1><p>Another text.</p>")
+      index!(ctx.site)
+      refute text(note(capture)) =~ "Another text"
+    end
+
+    test "naming an address inside this network is refused with a sentence, and keeps no note",
+         ctx do
+      serve_page(@page)
+
+      for url <- ["https://inside.example.com/admin", "https://127.0.0.1/admin"] do
+        capture = capture!("link", %{url: url}, ctx.admin)
+        assert capture.state == :failed
+        assert capture.failure == "The address points inside a private network."
+        assert capture.note_id == nil
+        assert capture.input == nil
+        assert [%{"key" => "fetch", "state" => "failed"}] = capture.steps
+      end
+    end
+
+    test "a redirect is checked before it is followed: one that turns inside is refused", ctx do
+      serve_page(fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("location", "https://inside.example.com/secret")
+        |> Plug.Conn.send_resp(302, "")
+      end)
+
+      capture = capture!("link", %{url: "https://docs.example.com/moved"}, ctx.admin)
+      assert capture.state == :failed
+      assert capture.failure == "The address points inside a private network."
+    end
+
+    test "a page larger than the cap, or of a kind that is not a page, is refused", ctx do
+      serve_page(String.duplicate("a", 5_000_001), "text/plain")
+      big = capture!("link", %{url: "https://docs.example.com/huge"}, ctx.admin)
+      assert big.failure =~ "larger than"
+
+      serve_page("PNG", "image/png")
+      picture = capture!("link", %{url: "https://docs.example.com/logo"}, ctx.admin)
+      assert picture.failure == "The address answered a kind of file that is not accepted here."
+    end
+
+    test "a PDF is read through pdftotext", ctx do
+      serve_page("%PDF-1.7\n\nRefunds take 14 days in full.", "application/pdf")
+      capture = capture!("link", %{url: "https://docs.example.com/refunds.pdf"}, ctx.admin)
+      assert capture.state == :asking
+      assert capture.title == "refunds"
+      assert text(note(capture)) =~ "Refunds take 14 days in full."
+    end
+  end
+
+  describe "what a person gives is checked before anything is fetched" do
+    test "each source says what is wrong in its own sentence", ctx do
+      assert {:error, "A link starts with https:// and names a site."} =
+               Capture.start("link", %{url: "http://example.com"}, ctx.admin)
+
+      assert {:error, "A link starts with https:// and names a site."} =
+               Capture.start("link", %{url: "https://localhost"}, ctx.admin)
+
+      assert {:error, "There is nothing to save yet."} =
+               Capture.start("text", %{text: "   "}, ctx.admin)
+
+      assert {:error, "There is nothing to save yet."} =
+               Capture.start("chat_message", %{}, ctx.admin)
+
+      assert {:error, "Choose a file first."} = Capture.start("file", %{}, ctx.admin)
+
+      assert {:error, "No installed source captures this."} =
+               Capture.start("my_extension.ticket", %{}, ctx.admin)
+    end
+
+    test "a second capture while one runs is told to wait", ctx do
+      assert {:ok, _running} = Capture.start("text", %{text: "Refunds take 14 days."}, ctx.admin)
+
+      assert {:error, "It is being captured. One moment."} =
+               Capture.start("text", %{text: "Another"}, ctx.admin)
+
+      run_captures!()
+      assert {:ok, _next} = Capture.start("text", %{text: "Another"}, ctx.admin)
+    end
+
+    test "a person who may not write Knowledge cannot capture", ctx do
+      reader = reader(ctx.site)
+      assert {:error, _forbidden} = Capture.start("text", %{text: "Refunds"}, reader)
+    end
+  end
+
+  describe "hold back what looks private" do
+    test "a text with a key waits for a person, and nothing of it is searched", ctx do
+      capture =
+        capture!(
+          "text",
+          %{text: "Deploy with the key sk_live_4eC39HqLyjWDarjtT1zdp7dc today."},
+          ctx.admin
+        )
+
+      note = note(capture)
+      assert note.state == :needs_approval
+      assert note.held_reason =~ "It looks private"
+      assert note.held_reason =~ "a key"
+      assert %{"state" => "waiting", "said" => "held"} = Enum.at(capture.steps, 3)
+      assert %{state: :held} = Capture.progress([capture])[capture.id]
+      refute_found(search(ctx.admin, "deploy key"), note)
+    end
+
+    test "turned off, the note is kept and its item still holds back the private shapes", ctx do
+      capture =
+        capture!("text", %{text: "Write to desk@example.com for refunds."}, ctx.admin,
+          hold_private: false
+        )
+
+      assert note(capture).state == :fresh
+      index!(ctx.site)
+      assert %{state: :failed} = Capture.progress([capture])[capture.id]
+    end
+  end
+
+  describe "where it belongs" do
+    test "the project: the note leaves the notebook for the project's memory and is found there, never on another site",
+         ctx do
+      capture = capture!("text", %{text: "Refunds take 14 days in full."}, ctx.admin)
+      memory = project_memory(ctx.project)
+
+      assert {:ok, saved} = Capture.place(capture, :project, ctx.admin)
+      assert saved.state == :saved and saved.place == :project and saved.input == nil
+      assert List.last(Capture.shown(saved, nil)).said == "Saved to the project"
+
+      note = note(saved)
+      assert note.memory_id == memory.id and note.scope == :project
+      assert note.project_id == ctx.project.id
+      index!(ctx.site)
+
+      member = reader(ctx.site, project: ctx.project)
+      assert_found(search(member, "refunds"), note)
+
+      other = create_site!()
+      stranger = reader(other, permissions: ["admin:dashboard:automation:*"])
+      result = search(stranger, "refunds")
+      refute_found(result, note)
+      refute_leaks(result, stranger)
+    end
+
+    test "this workflow: kept as the workflow's note of its project", ctx do
+      workflow =
+        MishkaAutomation.Test.Factory.create_workflow!([project_id: ctx.project.id], opts(ctx))
+
+      capture =
+        capture!(
+          "chat_message",
+          %{text: "Ship on Fridays only.", from: "Telegram · Newsroom"},
+          ctx.admin
+        )
+
+      assert {:error, :choose} = Capture.place(capture, :workflow, ctx.admin)
+
+      assert {:ok, saved} =
+               Capture.place(capture, :workflow, ctx.admin, %{workflow_id: workflow.id})
+
+      note = note(saved)
+      assert note.scope == :workflow and note.workflow_id == workflow.id
+      assert note.kind == :chat and note.source == "Telegram · Newsroom"
+    end
+
+    test "only me and the whole site keep it narrow: the whole site asks to share it", ctx do
+      first = capture!("text", %{text: "A note for me."}, ctx.admin)
+      assert {:ok, mine} = Capture.place(first, :personal, ctx.admin)
+      assert note(mine).scope == :personal
+
+      second = capture!("text", %{text: "A note for everyone."}, ctx.admin)
+      assert {:ok, wide} = Capture.place(second, :site, ctx.admin)
+      assert wide.place == :site
+      assert note(wide).scope == :personal
+
+      assert MishkaAutomationWeb.Templates.KnowledgeCapturedToday.pill(wide) ==
+               {:ask, "Asks: share with the site?"}
+    end
+
+    test "only who captured it places it, and only while it asks", ctx do
+      capture = capture!("text", %{text: "Refunds take 14 days."}, ctx.admin)
+      other = reader(ctx.site, permissions: ["admin:dashboard:automation:*"])
+
+      assert {:error, "Only who captured it says where it belongs."} =
+               Capture.place(capture, :personal, other)
+
+      {:ok, saved} = Capture.place(capture, :personal, ctx.admin)
+
+      assert {:error, "It is not waiting for where it belongs."} =
+               Capture.place(saved, :project, ctx.admin)
+    end
+
+    test "a caller that knows where it goes places it at once", ctx do
+      memory = project_memory(ctx.project)
+
+      capture =
+        capture!("chat_message", %{text: "The office opens at nine."}, ctx.admin,
+          place: :project,
+          memory_id: memory.id
+        )
+
+      assert capture.state == :saved and capture.place == :project
+      assert note(capture).memory_id == memory.id
+    end
+  end
+
+  describe "a file of the media library" do
+    setup ctx do
+      name = "refunds-#{System.unique_integer([:positive])}.md"
+      relative = "/uploads/#{ctx.site.id}/media/#{name}"
+      {:ok, %{active: path}} = Media.storage_paths(relative, ctx.site.id)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, "# Refunds\n\nThey take 14 days.")
+      on_exit(fn -> File.rm(path) end)
+
+      media =
+        MishkaCmsCore.Test.Factory.create_media!(
+          site_id: ctx.site.id,
+          name: name,
+          format: "md",
+          type: :documents,
+          size: 30,
+          relative_path: relative
+        )
+
+      %{media: media}
+    end
+
+    test "is read through core's storage and kept as a file note", ctx do
+      capture = capture!("file", %{media_id: ctx.media.id}, ctx.admin)
+      assert capture.state == :asking
+      assert capture.kind == :file
+      assert text(note(capture)) =~ "They take 14 days."
+      assert "md" in note(capture).tags
+    end
+
+    test "of another site is not found", ctx do
+      other = create_site!()
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+      capture = capture!("file", %{media_id: ctx.media.id}, admin)
+      assert capture.failure == "This file is not in the media library of this site."
+    end
+  end
+
+  describe "Add a note's link and file" do
+    test "a link is fetched once when the note is saved, never while the form is checked", ctx do
+      serve_page(@page)
+
+      form =
+        KnowledgeNote
+        |> Ash.Changeset.for_create(
+          :add,
+          %{memory_id: nil, scope: :personal, title: "MCP", link: "https://ash-hq.org/blog/mcp"},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      assert form.valid?
+      assert {:ok, note} = Ash.create(form)
+      assert note.kind == :web_page
+      assert note.source == "ash-hq.org/blog/mcp"
+      assert text(note) =~ "Ash resources answer tools"
+    end
+
+    test "a link that cannot be fetched keeps no note, and says why", ctx do
+      assert {:error, error} =
+               KnowledgeNote
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{scope: :personal, title: "Inside", link: "https://inside.example.com/x"},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      assert Capture.sentence(error) == "The address points inside a private network."
+
+      assert {:error, _none} =
+               Ash.create(KnowledgeNote, %{scope: :personal, title: "Empty"},
+                 action: :add,
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+    end
+  end
+
+  describe "telemetry" do
+    test "a capture's job is one span with what it kept and how it ended, never its text", ctx do
+      ref = :telemetry_test.attach_event_handlers(self(), [Capture.span_event() ++ [:stop]])
+      capture!("text", %{text: "Refunds take 14 days."}, ctx.admin)
+
+      assert_receive {[:mishka_cms, :automation_knowledge, :capture, :stop], ^ref, _measures,
+                      meta}
+
+      assert %{source: "text", kept: true, held: false, outcome: :asking} = meta
+      refute Map.has_key?(meta, :text)
+    end
+  end
+
+  test "a person reads only their own captures", ctx do
+    capture = capture!("text", %{text: "Refunds take 14 days."}, ctx.admin)
+    other = reader(ctx.site, permissions: ["admin:dashboard:automation:*"])
+
+    assert [%{id: id}] =
+             Ash.read!(KnowledgeCapture, action: :today, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert id == capture.id
+    assert [] = Ash.read!(KnowledgeCapture, action: :today, actor: other, tenant: ctx.site.id)
+  end
+end

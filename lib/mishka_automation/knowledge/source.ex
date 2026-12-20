@@ -73,24 +73,26 @@ defmodule MishkaAutomation.Knowledge.Source do
   @refused [:mishka_cms, :automation_knowledge, :hit, :refused]
 
   guardedstruct do
-    field :mode, atom(), default: :linked, derives: "validate(enum=Atom[linked])"
+    field :mode, atom(),
+      default: :linked,
+      derives: "validate(enum=Atom[linked::capture])",
+      doc:
+        "`:linked` follows an extension's records; `:capture` keeps once what it fetches as a note."
 
     field :resource, module(),
-      enforce: true,
       derives: "validate(atom)",
-      doc: "The Ash resource of the records."
+      doc: "A linked source's Ash resource of the records."
 
     field :read, atom(),
-      enforce: true,
       derives: "validate(atom)",
-      doc: "The read action of the published records, run by the system and as the reader."
+      doc:
+        "A linked source's read action of the published records, run by the system and as the reader."
 
-    field :title, atom(), enforce: true, derives: "validate(atom)"
+    field :title, atom(), derives: "validate(atom)"
 
     field :text, list(atom()),
-      enforce: true,
       derives: "validate(list, not_empty)",
-      doc: "The attributes the text is read from, joined by a blank line."
+      doc: "A linked source's attributes the text is read from, joined by a blank line."
 
     field :format, atom(),
       default: :markdown,
@@ -109,12 +111,27 @@ defmodule MishkaAutomation.Knowledge.Source do
       derives: "validate(atom)",
       doc: "When a record last changed; nil when the resource does not say."
 
+    field :kind, atom(),
+      default: :article,
+      derives: "validate(enum=Atom[article::chat::file::web_page])",
+      doc: "The kind of the note a capturing source makes (`MishkaAutomation.KnowledgeNote`)."
+
     callback :url, [record :: struct(), site_id :: String.t()], String.t() | nil,
       doc: "Where a person opens `record`, instead of the `url` option.",
       optional: true
 
     callback :reach, [record :: struct()], [String.t()],
       doc: "The reach tags of `record`, instead of the `reach` option.",
+      optional: true
+
+    callback :check, [input :: map()], :ok | {:error, String.t()},
+      doc:
+        "A capturing source's quick look at what a person gave, before anything is fetched: the sentence they read when it is not right.",
+      optional: true
+
+    callback :fetch, [input :: map(), context :: map()], {:ok, map()} | {:error, String.t()},
+      doc:
+        "A capturing source's one read of what it keeps, as `context.actor` on `context.site_id`: `%{title:, text:, format:}` or `%{title:, text:, media_type:}` for bytes such as a PDF, with `source:` and `tags:` when it knows them.",
       optional: true
   end
 
@@ -152,6 +169,10 @@ defmodule MishkaAutomation.Knowledge.Source do
   @doc "The linked sources only: what a memory's system may be besides the built-in one."
   @spec linked() :: [source()]
   def linked, do: Enum.filter(all(), &(&1.source.mode == :linked))
+
+  @doc "The capturing sources only: a link, a text, a file, a chat message, and the plugins' own."
+  @spec capturing() :: [source()]
+  def capturing, do: Enum.filter(all(), &(&1.source.mode == :capture))
 
   @doc "The source of `key`, or `:error` when no plugin answers it."
   @spec fetch(String.t()) :: {:ok, source()} | :error
@@ -206,14 +227,32 @@ defmodule MishkaAutomation.Knowledge.Source do
     end
   end
 
+  defp resource_checked(%{mode: :capture}, nil),
+    do: {:error, "A capturing source is a module with fetch/2, not a map."}
+
+  defp resource_checked(%{mode: :capture} = source, module) do
+    case function_exported?(module, :fetch, 2) do
+      true -> {:ok, %{source: source, module: module}}
+      false -> {:error, "#{inspect(module)} captures but has no fetch/2."}
+    end
+  end
+
   defp resource_checked(source, module) do
-    with :ok <- resource(source.resource),
+    with :ok <- linked_facts(source),
+         :ok <- resource(source.resource),
          :ok <- read_action(source),
          :ok <- fields(source, [source.title | source.text]),
          :ok <- updated(source),
          :ok <- mfa(source.url, :url),
          :ok <- reach_shape(source.reach, source) do
       {:ok, %{source: source, module: module}}
+    end
+  end
+
+  defp linked_facts(source) do
+    case Enum.filter([:resource, :read, :title, :text], &is_nil(Map.get(source, &1))) do
+      [] -> :ok
+      missing -> {:error, "A linked source names #{Enum.map_join(missing, ", ", &inspect/1)}."}
     end
   end
 

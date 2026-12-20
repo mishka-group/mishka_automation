@@ -7,7 +7,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
   The engine's three queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
   `automation_runs`, a group's branches on `automation_branches`, and everything that keeps time
   on `automation`, every scheduler job included, so a slow step never holds a slot a tick, an
-  expiry or an alert needs. Knowledge parses and cuts on its own, `knowledge_index`, and embeds
+  expiry or an alert needs. Knowledge captures, parses and cuts on its own, `knowledge_index`, and embeds
   and deletes a retired space's vectors on its own, `knowledge_embed`, so a large import or a
   change of model never slows a run.
   """
@@ -17,6 +17,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
     {MishkaAutomation.Run, :advance} => :automation_runs,
     {MishkaAutomation.Branch, :advance} => :automation_branches,
     {MishkaAutomation.KnowledgeItem, :index} => :knowledge_index,
+    {MishkaAutomation.KnowledgeCapture, :run} => :knowledge_index,
     {MishkaAutomation.KnowledgeSpace, :embed} => :knowledge_embed,
     {MishkaAutomation.KnowledgeSpace, :purge} => :knowledge_embed
   }
