@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Preparations.EvalCaseList do
+  @moduledoc """
+  The read of a suite's Cases tab (`MishkaAutomation.EvalCase :of_suite`): its cases by name,
+  kept to the ones that do not pass, pass or are held back (`filter`), and to a word in their name
+  or question (`search`), each with its newest result and the memory it asks.
+  """
+
+  use Ash.Resource.Preparation
+
+  require Ash.Query
+
+  @impl true
+  def prepare(query, _opts, _context) do
+    query
+    |> kept(Ash.Query.get_argument(query, :filter))
+    |> searched(Ash.Query.get_argument(query, :search))
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.Query.load(last_result: [:state, :rank, :words_rank, :top], memory: [:name])
+  end
+
+  defp kept(query, :failing), do: Ash.Query.filter(query, last_result.state in [:fail, :worse])
+  defp kept(query, :passing), do: Ash.Query.filter(query, last_result.state == :pass)
+  defp kept(query, :held), do: Ash.Query.filter(query, held)
+  defp kept(query, _all), do: query
+
+  defp searched(query, word) when is_binary(word) and word != "" do
+    like = "%" <> String.replace(word, ["\\", "%", "_"], &("\\" <> &1)) <> "%"
+
+    Ash.Query.filter(
+      query,
+      ilike(name, ^like) or ilike(fragment("(?->>'question')", input), ^like)
+    )
+  end
+
+  defp searched(query, _none), do: query
+end

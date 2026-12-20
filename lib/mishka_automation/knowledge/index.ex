@@ -50,7 +50,9 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   Once it committed, a job that wrote new pieces wakes the site's embedding spaces
   (`MishkaAutomation.Knowledge.Embedding.wake/1`): no query while the node keeps the site's
-  spaces, else one read of them, and one job a space that embeds.
+  spaces, else one read of them, and one job a space that embeds. A fresh item with new pieces
+  also counts toward its site's eval suite (`MishkaAutomation.Knowledge.Eval.noted/1`, one
+  update), which runs again once its memories gained the suite's number of notes.
 
   ## The outcome
 
@@ -524,8 +526,10 @@ defmodule MishkaAutomation.Knowledge.Index do
       })
     end
 
-    if (changeset.context[:knowledge_index][:written] || 0) > 0,
-      do: MishkaAutomation.Knowledge.Embedding.wake(item.site_id)
+    if (changeset.context[:knowledge_index][:written] || 0) > 0 do
+      MishkaAutomation.Knowledge.Embedding.wake(item.site_id)
+      if item.state == :fresh, do: MishkaAutomation.Knowledge.Eval.noted(item.site_id)
+    end
 
     :ok
   end

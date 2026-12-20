@@ -41,7 +41,14 @@ defmodule MishkaAutomation.Knowledge.Search do
     * `:limit`, the hits answered: 8 unless named, at most 50;
     * `:widest`, the widest scope a reader of a run reads: `:site` (default), `:project`,
       `:workflow`, `:run` or `:step`;
-    * `:memories`, the memory ids to search among the ones the reader may read.
+    * `:memories`, the memory ids to search among the ones the reader may read;
+    * `:arms`, the keys of the retrievers to run (every ready one unless named), so an eval
+      compares `["words"]` with the hybrid answer (`MishkaAutomation.Knowledge.Eval`);
+    * `:space`, the embedding space the `meaning` arm reads instead of the site's live one (a
+      `MishkaAutomation.KnowledgeSpace` with its size): an eval of a space that builds beside the
+      live one before it may go live;
+    * `:log`, `false` to keep no row of the search: no `KnowledgeSearch`, no note's finds of the
+      day and no run's reads, so an eval's questions never count as searches people made.
 
   ## Events
 
@@ -189,6 +196,9 @@ defmodule MishkaAutomation.Knowledge.Search do
     %{
       limit: opts |> Keyword.get(:limit, 8) |> max(1) |> min(@arm_limit),
       widest: widest,
+      arms: if(is_list(opts[:arms]), do: opts[:arms]),
+      space: opts[:space],
+      log?: Keyword.get(opts, :log, true) != false,
       memory_ids:
         if(is_list(memories),
           do: Enum.filter(memories, &(&1 in reader.memory_ids)),
@@ -210,11 +220,17 @@ defmodule MishkaAutomation.Knowledge.Search do
 
     arms =
       for retriever <- Plugins.all(:knowledge_retrievers),
-          Retriever.ready?(retriever, reader.site_id),
+          key = Plugins.key(retriever),
+          is_nil(options.arms) or key in options.arms,
+          ready?(retriever, key, reader, options.space),
           {:ok, answer} <- [
-            retriever.retrieve(base, question, %{limit: @arm_limit, reader: reader})
+            retriever.retrieve(base, question, %{
+              limit: @arm_limit,
+              reader: reader,
+              space: options.space
+            })
           ],
-          do: {Plugins.key(retriever), answer}
+          do: {key, answer}
 
     {hits, refused} = arms |> fuse() |> hits(reader, options.limit)
     {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
@@ -223,16 +239,18 @@ defmodule MishkaAutomation.Knowledge.Search do
     mode = if keys -- ["words"] == [], do: :words, else: :hybrid
 
     search =
-      logged(reader, question, %{
-        mode: mode,
-        hits: hits,
-        arms: keys,
-        dropped: dropped,
-        looked_in: looked_in,
-        ms: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
-      })
+      if options.log?,
+        do:
+          logged(reader, question, %{
+            mode: mode,
+            hits: hits,
+            arms: keys,
+            dropped: dropped,
+            looked_in: looked_in,
+            ms: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
+          })
 
-    found(reader, hits, refused, search)
+    if options.log?, do: found(reader, hits, refused, search)
 
     {:ok,
      %{
@@ -244,6 +262,11 @@ defmodule MishkaAutomation.Knowledge.Search do
        search_id: search && search.id
      }}
   end
+
+  # A pinned space makes the meaning arm ready when it has its size; every other arm, and the
+  # meaning arm with no pinned space, answers its own `ready?/1`.
+  defp ready?(_retriever, "meaning", _reader, %{dimensions: size}) when is_integer(size), do: true
+  defp ready?(retriever, _key, reader, _space), do: Retriever.ready?(retriever, reader.site_id)
 
   @doc """
   The reader's filter as a query on the pieces, before any arm matches or ranks (see the

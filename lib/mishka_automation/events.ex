@@ -91,6 +91,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
+  | `knowledge_eval_cases/0` | `"knowledge:eval:cases"` | `MishkaAutomation.Knowledge.Eval`: the cases a plugin ships for the Knowledge suite; held back, never edited (#242) |
 
   ## Page keys
 
@@ -118,6 +119,7 @@ defmodule MishkaAutomation.Events do
   | `person_page/0` | `"automation.person"` | One person |
   | `knowledge_page/0` | `"automation.knowledge"` | Knowledge |
   | `knowledge_note_page/0` | `"automation.knowledge.note"` | One note of Knowledge |
+  | `eval_suite_page/0` | `"automation.eval_suite"` | One eval suite: its tabs (#69, #242) |
 
   A function here is read where the name is needed, and in a module attribute where a pattern
   matches on it (`@page Events.workflow_page()`, then `%{page: @page}`).
@@ -336,6 +338,10 @@ defmodule MishkaAutomation.Events do
   @spec knowledge_note_page() :: String.t()
   def knowledge_note_page, do: "automation.knowledge.note"
 
+  @doc ~s(The page key of one eval suite: `"automation.eval_suite"`.)
+  @spec eval_suite_page() :: String.t()
+  def eval_suite_page, do: "automation.eval_suite"
+
   @doc ~s(The sections of the hub's pages to hide or reorder: `"hub:sections"`.)
   @spec hub_sections() :: String.t()
   def hub_sections, do: "hub:sections"
@@ -399,6 +405,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:knowledge_embedders` kind: `"knowledge:embedders"`.)
   @spec knowledge_embedders() :: String.t()
   def knowledge_embedders, do: "knowledge:embedders"
+
+  @doc ~s(Where a plugin ships cases for the Knowledge suite: `"knowledge:eval:cases"`.)
+  @spec knowledge_eval_cases() :: String.t()
+  def knowledge_eval_cases, do: "knowledge:eval:cases"
 
   @doc ~s(Where a plugin holds a new space before it goes live: `"knowledge:space:before_swap"`.)
   @spec knowledge_space_before_swap() :: String.t()

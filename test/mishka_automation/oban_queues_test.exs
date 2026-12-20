@@ -9,7 +9,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
   on `automation`, every scheduler job included, so a slow step never holds a slot a tick, an
   expiry or an alert needs. Knowledge captures, parses and cuts on its own, `knowledge_index`, and embeds
   and deletes a retired space's vectors on its own, `knowledge_embed`, so a large import or a
-  change of model never slows a run.
+  change of model never slows a run; its eval suites run on `knowledge_eval`.
   """
   use ExUnit.Case, async: true
 
@@ -19,7 +19,8 @@ defmodule MishkaAutomation.ObanQueuesTest do
     {MishkaAutomation.KnowledgeItem, :index} => :knowledge_index,
     {MishkaAutomation.KnowledgeCapture, :run} => :knowledge_index,
     {MishkaAutomation.KnowledgeSpace, :embed} => :knowledge_embed,
-    {MishkaAutomation.KnowledgeSpace, :purge} => :knowledge_embed
+    {MishkaAutomation.KnowledgeSpace, :purge} => :knowledge_embed,
+    {MishkaAutomation.EvalSuite, :run} => :knowledge_eval
   }
 
   defp triggers do
@@ -70,7 +71,8 @@ defmodule MishkaAutomation.ObanQueuesTest do
              :automation_runs,
              :automation_branches,
              :knowledge_index,
-             :knowledge_embed
+             :knowledge_embed,
+             :knowledge_eval
            ]
   end
 end

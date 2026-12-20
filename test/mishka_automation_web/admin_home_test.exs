@@ -139,6 +139,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
                path: "/admin/dashboard/automation/knowledge"
              },
              %{key: "automation.knowledge.note", nav: false, mark: "automation.knowledge"},
+             %{key: "automation.eval_suite", nav: false, mark: "automation.knowledge"},
              %{key: "automation.hub.clients", nav: false, mark: "automation.hub"},
              %{key: "automation.hub.client", nav: false, mark: "automation.hub"},
              %{key: "automation.hub.server", nav: false, mark: "automation.hub"},

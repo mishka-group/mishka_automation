@@ -122,11 +122,13 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
-  # Knowledge's own sections, buttons and one note's tabs (`dashboard:page_parts`, #233, #234),
+  # Knowledge's own sections, buttons, one note's tabs and its eval suite's tabs
+  # (`dashboard:page_parts`, #233, #234, #242),
   # and its shelf of two step types, added as an extension adds its own
   # (`automation:step_families`, `automation:step_types`, #241).
   @knowledge_page [
     MishkaAutomation.Hooks.KnowledgePage,
+    MishkaAutomation.Hooks.EvalSuitePage,
     MishkaAutomation.Hooks.KnowledgeStepFamilies,
     MishkaAutomation.Hooks.KnowledgeStepTypes
   ]

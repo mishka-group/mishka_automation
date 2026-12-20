@@ -25,6 +25,10 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   pieces through `base`, as the reader under the pieces' own policies, so a piece the reader may
   not read is never answered (`search_leaks_test.exs`, hybrid mode).
   A piece not embedded yet has no vector and is left to the words arm.
+
+  A caller that pins a space (`space:` in the options, `MishkaAutomation.Knowledge.Search`'s
+  `:space`) is answered from that space instead: an eval of a space that builds beside the live
+  one.
   """
 
   use MishkaAutomation.Knowledge.Retriever,
@@ -43,8 +47,8 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   @impl true
   def retrieve(_base, %{tsquery: nil}, _options), do: {:ok, %{pieces: [], looked_in: nil}}
 
-  def retrieve(base, question, %{limit: limit, reader: reader}) do
-    with %{} = space <- Spaces.live(reader.site_id),
+  def retrieve(base, question, %{limit: limit, reader: reader} = options) do
+    with %{} = space <- options[:space] || Spaces.live(reader.site_id),
          {:ok, vector} <- asked(space, question.text),
          {:ok, ranked} <- ranked(base, space, vector, reader, limit),
          {:ok, pieces} <- Retriever.in_order(base, Enum.map(ranked, & &1.piece_id)) do

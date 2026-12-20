@@ -111,6 +111,28 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.KnowledgeVector
 
+    resource MishkaAutomation.EvalSuite do
+      define :knowledge_suite, action: :of_part, args: [:part]
+      define :configure_eval_suite, action: :configure
+      define :ask_eval_run, action: :ask
+    end
+
+    resource MishkaAutomation.EvalCase do
+      define :eval_cases, action: :of_suite, args: [:suite_id]
+      define :add_eval_case, action: :add
+      define :edit_eval_case, action: :edit
+      define :hold_eval_case, action: :hold
+      define :remove_eval_case, action: :remove
+    end
+
+    resource MishkaAutomation.EvalRun do
+      define :eval_runs, action: :of_suite, args: [:suite_id]
+    end
+
+    resource MishkaAutomation.EvalResult do
+      define :eval_results, action: :of_run, args: [:run_id]
+    end
+
     resource MishkaAutomation.KnowledgeSearch do
       define :list_knowledge_searches, action: :list
     end
@@ -422,6 +444,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm
     resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
+    resource MishkaAutomation.Knowledge.Page.EvalCaseForm
+    resource MishkaAutomation.Knowledge.Page.EvalSettingsForm
     resource MishkaAutomation.HubOAuthCode
     resource MishkaAutomation.HubOAuthToken
     resource MishkaAutomation.HubOAuthConsent

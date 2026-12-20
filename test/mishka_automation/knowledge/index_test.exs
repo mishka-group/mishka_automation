@@ -443,7 +443,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
       Enum.reject(queries, &(&1 in [nil, "oban_jobs"]))
     end
 
-    test "a new note: its item's read, its note locked, the text, the pieces, one insert, the item's update, then the spaces it wakes",
+    test "a new note: its item's read, its note locked, the text, the pieces, one insert, the item's update, then the spaces it wakes and the eval suite it counts toward",
          ctx do
       note(ctx)
 
@@ -454,7 +454,8 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
                "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_items",
-               "mishka_automation_knowledge_spaces"
+               "mishka_automation_knowledge_spaces",
+               "mishka_automation_eval_suites"
              ]
     end
 
@@ -464,7 +465,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
       index!(ctx.site)
       edit!(note, ctx, String.replace(@text, "one hundred", "two hundred"))
 
-      assert length(job_queries(fn -> index!(ctx.site) end)) == 7
+      assert length(job_queries(fn -> index!(ctx.site) end)) == 8
 
       item = item(note)
       Ash.Seed.update!(item, %{state: :stale})

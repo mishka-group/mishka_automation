@@ -130,7 +130,9 @@ defmodule MishkaAutomation.MixProject do
       # `knowledge_index` parses and cuts Knowledge's items (`MishkaAutomation.Knowledge.Index`);
       # `knowledge_embed` embeds their pieces, one batch of one site a job, and deletes a retired
       # space's vectors (`MishkaAutomation.Knowledge.Embedding`); their schedulers stay on
-      # `automation`. Its limit is the write limit.
+      # `automation`. Its limit is the write limit. `knowledge_eval` runs Knowledge's eval suites
+      # (`MishkaAutomation.Knowledge.Eval`), one job a suite, so a long suite never holds a slot
+      # an index or an embedding needs.
       # Knowledge's pieces and vectors need pgvector: a host's repo installs what every extension
       # declares here (`MishkaCmsCore.Runtime.Handlers.BootHandler.postgres_extensions/2`).
       env: [
@@ -139,7 +141,8 @@ defmodule MishkaAutomation.MixProject do
           automation_runs: 10,
           automation_branches: 10,
           knowledge_index: 5,
-          knowledge_embed: 3
+          knowledge_embed: 3,
+          knowledge_eval: 2
         ],
         postgres_extensions: [MishkaAutomation.Knowledge.Pgvector]
       ]

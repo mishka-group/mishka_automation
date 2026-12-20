@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Knowledge.Retriever do
 
   `retrieve/3` is handed `base`, a query on `MishkaAutomation.KnowledgePiece` that already holds
   the reader's filter (its actor, its site, the memories and scopes it may read, the reach tags),
-  the question (`MishkaAutomation.Knowledge.Question`) and `%{limit:, reader:}`, and answers the
+  the question (`MishkaAutomation.Knowledge.Question`) and `%{limit:, reader:, space:}` (`space` is
+  nil unless the caller pinned an embedding space, as an eval does), and answers the
   pieces read through `base`, best first, at most `limit`. Reading through `base` is the
   contract: the filter runs in the database before anything is ranked, so a retriever never sees
   a piece its reader may not read. `looked_in` is the count of matches per scope when the arm

@@ -128,6 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(page_title: gettext("Knowledge"), reader: user, filters: %{}, started?: false)
       |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
+      |> assign(evals: AsyncResult.loading())
       |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
@@ -211,6 +212,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     socket
     |> Panel.read(:numbers, fn -> PageReads.numbers(user, site_id) end)
     |> Panel.read(:trail, fn -> PageReads.trail(user, site_id) end)
+    |> Panel.read(:evals, fn -> MishkaAutomation.Knowledge.Eval.last_run(user, site_id) end)
   end
 
   defp read_kinds(%{assigns: %{started?: true}} = socket, true) do
@@ -568,6 +570,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           )}
         </:sub>
         <:actions>
+          <.evals_pill :if={is_binary(@current_user.site_id)} evals={@evals} />
           <Components.action_button
             :for={part <- @header_parts}
             :if={is_binary(@current_user.site_id) and not read_only?(part, @context.memory)}
@@ -949,6 +952,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       </section>
       <.waiting reader={@reader} source="note" />
     </div>
+    """
+  end
+
+  attr(:evals, AsyncResult, required: true)
+
+  # "Evals: n of m pass": the newest finished run of the site's Knowledge suite, opening its page
+  # (#242). Read off the first paint.
+  defp evals_pill(assigns) do
+    run = assigns.evals.ok? && assigns.evals.result
+
+    assigns =
+      assign(assigns,
+        run: run,
+        tone:
+          cond do
+            run in [nil, false] -> "border-[#ecebe6] bg-white text-[#5c5a54]"
+            run.passed -> "border-[#cfe9db] bg-[#edf7f1] text-[#177a53]"
+            true -> "border-[#f0e1b8] bg-[#fdf8ea] text-[#7a5200]"
+          end
+      )
+
+    ~H"""
+    <.link
+      navigate={Routes.eval_suite_path("knowledge")}
+      class={[
+        "mk-b2 inline-flex h-10 items-center gap-1.5 rounded-[10px] border px-3 text-[12.5px] font-bold no-underline max-[640px]:h-11",
+        @tone
+      ]}
+      data-testid="knowledge-evals"
+      data-passing={@run && @run.passing}
+      data-cases={@run && @run.cases}
+    >
+      <Components.glyph name="check" size={14} />
+      <span :if={@evals.loading} class="mk-skel h-3 w-20 rounded"></span>
+      <span :if={!@evals.loading && @run}>
+        {gettext("Evals: {$passing} of {$cases} pass", passing: @run.passing, cases: @run.cases)}
+      </span>
+      <span :if={!@evals.loading && !@run}>{gettext("Evals: not run yet")}</span>
+    </.link>
     """
   end
 

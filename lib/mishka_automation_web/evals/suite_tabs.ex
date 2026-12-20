@@ -1,0 +1,213 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Evals.SuiteTabs do
+  @moduledoc """
+  The tabs of an eval suite's page (#69, #242, design board Suite), each a `:tab` part of
+  `automation.eval_suite` (`MishkaAutomation.Hooks.EvalSuitePage.tabs/0`), given the suite as
+  `record` and the page's `context`:
+
+    * `cases/1`: All, Do not pass, Pass and Held back, a search of the names and questions, and
+      the cases' table (`MishkaAutomation.EvalCase`'s `:eval_cases`), driven by the page's
+      address (`show`, `q`);
+    * `runs/1`: the runs' table (`MishkaAutomation.EvalRun`'s `:eval_runs`);
+    * `settings/1`: the suite's settings form (`MishkaAutomation.Knowledge.Page.EvalSettingsForm`),
+      for a person who manages Knowledge's memories; others read them.
+
+  ## Test ids
+
+  `eval-cases-show-<key>`, `eval-cases-search`, `eval-settings`, `eval-settings-save`,
+  `eval-settings-read`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.Page.EvalSettingsForm
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Evals.Words
+
+  @shows [
+    {"all", gettext_noop("All")},
+    {"failing", gettext_noop("Do not pass")},
+    {"passing", gettext_noop("Pass")},
+    {"held", gettext_noop("Held back")}
+  ]
+
+  @doc "The Cases tab."
+  @spec cases(map()) :: Phoenix.LiveView.Rendered.t()
+  def cases(assigns) do
+    filters = assigns.context.filters
+    shown = filters["show"] || "all"
+
+    assigns =
+      assigns
+      |> assign(:shown, shown)
+      |> assign(:q, filters["q"] || "")
+      |> assign(
+        :shows,
+        for(
+          {key, label} <- @shows,
+          do: {key, Gettext.dgettext(MishkaCmsCore.Gettext, "default", label)}
+        )
+      )
+
+    ~H"""
+    <section class="rounded-2xl border border-[#ecebe6] bg-white p-4">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <div
+          class="inline-flex rounded-[10px] border border-[#ecebe6] bg-[#faf9f6] p-0.5"
+          role="tablist"
+        >
+          <.link
+            :for={{key, label} <- @shows}
+            patch={path(@record, Map.put(@context.filters, "show", key))}
+            role="tab"
+            aria-selected={to_string(@shown == key)}
+            class={[
+              "rounded-lg px-3 py-1.5 text-[12px] font-bold no-underline",
+              (@shown == key && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]") ||
+                "text-[#6f6d68]"
+            ]}
+            data-testid={"eval-cases-show-" <> key}
+          >
+            {label}
+          </.link>
+        </div>
+        <form
+          id="eval-cases-search-form"
+          phx-submit="eval_cases_search"
+          phx-change="eval_cases_search"
+          class="ms-auto min-w-[200px] flex-[0_1_280px]"
+        >
+          <input
+            type="search"
+            name="q"
+            value={@q}
+            phx-debounce="300"
+            maxlength="120"
+            placeholder={gettext("Search the cases")}
+            aria-label={gettext("Search the cases")}
+            class="h-9 w-full rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-medium text-[#17161a]"
+            data-testid="eval-cases-search"
+          />
+        </form>
+      </div>
+      <.live_component
+        module={MishkaGervaz.Table.Web.Live}
+        id="eval-cases"
+        resource={MishkaAutomation.EvalCase}
+        current_user={@context.actor}
+        fixed_filters={%{suite: @record.id}}
+        url_state={@context.cases_state}
+      />
+    </section>
+    """
+  end
+
+  @doc "The Runs tab."
+  @spec runs(map()) :: Phoenix.LiveView.Rendered.t()
+  def runs(assigns) do
+    ~H"""
+    <section class="rounded-2xl border border-[#ecebe6] bg-white p-4">
+      <.live_component
+        module={MishkaGervaz.Table.Web.Live}
+        id="eval-runs"
+        resource={MishkaAutomation.EvalRun}
+        current_user={@context.actor}
+        fixed_filters={%{suite: @record.id}}
+      />
+    </section>
+    """
+  end
+
+  @doc "The Settings tab."
+  @spec settings(map()) :: Phoenix.LiveView.Rendered.t()
+  def settings(%{context: %{may_manage?: true}} = assigns) do
+    suite = assigns.record
+
+    assigns =
+      assign(assigns,
+        form_id: "eval-settings-form-#{assigns.context.form_round}",
+        defaults: %{
+          suite_id: suite.id,
+          site_id: suite.site_id,
+          name: suite.name,
+          proves: suite.proves,
+          bar: to_string(suite.bar),
+          stops: to_string(suite.stops),
+          runs_on: to_string(suite.runs_on),
+          after_notes: suite.after_notes,
+          read_as_me: false
+        }
+      )
+
+    ~H"""
+    <section class="rounded-2xl border border-[#ecebe6] bg-white p-4" data-testid="eval-settings">
+      <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">
+        {reads_as(@record)}
+      </p>
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={EvalSettingsForm}
+        current_user={@context.actor}
+        submit={:external}
+        defaults={@defaults}
+      />
+      <div class="mt-3 flex justify-end">
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Saving…")}
+          data-testid="eval-settings-save"
+        >
+          {gettext("Save the settings")}
+        </Components.action_button>
+      </div>
+    </section>
+    """
+  end
+
+  def settings(assigns) do
+    ~H"""
+    <section class="rounded-2xl border border-[#ecebe6] bg-white p-4" data-testid="eval-settings-read">
+      <dl class="m-0 grid grid-cols-[180px_1fr] gap-x-4 gap-y-2 text-[12.5px] max-[640px]:grid-cols-1">
+        <dt class="font-medium text-[#6f6d68]">{gettext("It passes when")}</dt>
+        <dd class="m-0 font-semibold">{gettext("{$bar}% of its cases pass", bar: @record.bar)}</dd>
+        <dt class="font-medium text-[#6f6d68]">{gettext("A failure stops")}</dt>
+        <dd class="m-0 font-semibold">{Words.stops(@record.stops)}</dd>
+        <dt class="font-medium text-[#6f6d68]">{gettext("It runs")}</dt>
+        <dd class="m-0 font-semibold">{Words.runs_on(@record.runs_on)}</dd>
+        <dt class="font-medium text-[#6f6d68]">{gettext("Run again after")}</dt>
+        <dd class="m-0 font-semibold">
+          {gettext("{$n} new notes", n: @record.after_notes)}
+        </dd>
+      </dl>
+      <p class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">{reads_as(@record)}</p>
+    </section>
+    """
+  end
+
+  defp reads_as(%{reader: %{email: email}}),
+    do:
+      gettext("It reads as {$person}: it finds only what they may find.",
+        person: to_string(email)
+      )
+
+  defp reads_as(_suite),
+    do: gettext("It reads as nobody yet. Run it now to read as you.")
+
+  defp path(suite, filters) do
+    query =
+      filters
+      |> Map.put("tab", "cases")
+      |> Map.reject(fn {key, value} ->
+        value in [nil, ""] or (key == "show" and value == "all")
+      end)
+
+    Routes.eval_suite_path(to_string(suite.part)) <> "?" <> URI.encode_query(Enum.sort(query))
+  end
+end

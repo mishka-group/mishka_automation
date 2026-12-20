@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   require Ash.Query
 
   alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector}
-  alias MishkaAutomation.Knowledge.{Embedder, Spaces}
+  alias MishkaAutomation.Knowledge.{Embedder, Eval, Spaces}
   alias MishkaInstaller.Event.Hook
 
   @swapped [:mishka_cms, :automation_knowledge, :space, :swapped]
@@ -261,15 +261,19 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   @doc """
   Swaps `space`, a whole space that is building, in for its site's live one in one update of both
-  rows, unless a plugin on `"knowledge:space:before_swap"` holds it (see the moduledoc). Answers
-  `:ok` once it is live, or `{:held, sentence}`.
+  rows, unless the site's Knowledge eval suite holds it until a run on it passes
+  (`MishkaAutomation.Knowledge.Eval.gate/1`) or a plugin on `"knowledge:space:before_swap"`
+  holds it (see the moduledoc). Answers `:ok` once it is live, or `{:held, sentence}`.
   """
   @spec swap(KnowledgeSpace.t()) :: :ok | {:held, String.t()}
   def swap(%KnowledgeSpace{} = space) do
     Spaces.forget(space.site_id)
 
-    case held(space, Spaces.live(space.site_id)) do
-      nil -> swapped(space)
+    with :go <- Eval.gate(space),
+         nil <- held(space, Spaces.live(space.site_id)) do
+      swapped(space)
+    else
+      {:held, sentence} -> hold(space, sentence)
       sentence -> hold(space, sentence)
     end
   end
@@ -317,10 +321,15 @@ defmodule MishkaAutomation.Knowledge.Embedding do
       model: space.model
     })
 
-    :ok
+    Eval.went_live(space)
   end
 
-  defp hold(space, sentence) do
+  @doc """
+  Holds `space`, a space that is building, with `sentence`: why it does not go live yet. The
+  hourly sweep tries it again.
+  """
+  @spec hold(KnowledgeSpace.t(), String.t()) :: {:held, String.t()}
+  def hold(space, sentence) do
     space
     |> Ash.Changeset.for_update(:hold, %{held: sentence},
       tenant: space.site_id,

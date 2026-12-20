@@ -83,7 +83,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       embedding space's change of state (`KnowledgeSpace :swap`, `:hold`, `:retire`) and its
       vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); a capture (#237,
       `KnowledgeCapture`), a person's own on the Knowledge page, with its steps and its note's
-      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; the triggers' read,
+      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; Knowledge's
+      eval suite (#242): the suite made once and asked by the system (`EvalSuite :provide`,
+      `:asked`, `:noted`, its jobs), a plugin's cases (`EvalCase :ship`, `:unship`) and a run's
+      rows (`EvalRun`, `EvalResult`), its run's own; the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
@@ -168,6 +171,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ConnectionChange,
     DurableRecord,
     Effect,
+    EvalCase,
+    EvalResult,
+    EvalRun,
+    EvalSuite,
     HubCall,
     HubClient,
     HubDoor,
@@ -297,6 +304,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Knowledge.Page.NoteMoveForm, "KnowledgeNote :move"},
     {MishkaAutomation.Knowledge.Page.CaptureForm, "KnowledgeCapture :start"},
     {MishkaAutomation.Knowledge.Page.CapturePlaceForm, "KnowledgeNote :place"},
+    {MishkaAutomation.Knowledge.Page.EvalCaseForm, "EvalCase :add and :edit"},
+    {MishkaAutomation.Knowledge.Page.EvalSettingsForm, "EvalSuite :configure"},
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
@@ -547,7 +556,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a space's change of state, written only by its embed job and its start"},
           {KnowledgeVector, [:read], @primary},
           {KnowledgeVector, [:keep, :drop],
-           "a vector, written only by its space's embed and purge jobs"}
+           "a vector, written only by its space's embed and purge jobs"},
+          {EvalSuite, [:read], @primary},
+          {EvalSuite, [:engine_read, :run, :run_failed, :nightly, :settings_changed], @engine},
+          {EvalSuite, [:provide, :asked, :noted],
+           "the Knowledge suite's own: made once when first read, asked by notes, a space, the settings or the night"},
+          {EvalCase, [:read], @primary},
+          {EvalCase, [:ship, :unship], "a plugin's case, kept in step only by its suite's run"},
+          {EvalRun, [:read], @primary},
+          {EvalRun, [:begin, :finish, :fail], "a run, written only by its suite's run"},
+          {EvalResult, [:read], @primary},
+          {EvalResult, [:keep], "a case's result, written only by its suite's run"}
         ] ++
           for(form <- @builder_forms, do: {form, :all, @builder}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++
@@ -610,6 +629,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeMemory, [:create, :update]},
     {KnowledgeNote, [:archive]},
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
+    {EvalSuite, [:configure, :master_configure]},
+    {EvalCase, [:remove, :master_remove]},
     {Channel, [:create, :update]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},

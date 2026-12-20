@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Engine do
   | `automation_branches` | a branch's `:advance` job (`MishkaAutomation.Engine.Branches`) |
   | `knowledge_index` | a Knowledge item's `:index` job (`MishkaAutomation.Knowledge.Index`) and a capture's `:run` job (`MishkaAutomation.Knowledge.Capture`) |
   | `knowledge_embed` | a Knowledge space's `:embed` and `:purge` jobs; their schedulers run on `automation` (`MishkaAutomation.Knowledge.Embedding`) |
+  | `knowledge_eval` | an eval suite's `:run`, one job a suite; its scheduler, the nightly run and the settings check run on `automation` (`MishkaAutomation.Knowledge.Eval`) |
 
   A slow step holds a slot of `automation_runs` (or `automation_branches`), never of `automation`,
   and one site runs at most its "steps at once" (`MishkaAutomation.Engine.Limits`). How long each

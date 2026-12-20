@@ -201,6 +201,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.eval_suite",
+             label: gettext_noop("Eval suite"),
+             icon: "hero-check-badge",
+             path: "/admin/dashboard/automation/evals",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
+             nav: false,
+             mark: "automation.knowledge",
+             permissions: @knowledge_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.hub.clients",
              label: gettext_noop("Hub clients"),
              icon: "hero-key",

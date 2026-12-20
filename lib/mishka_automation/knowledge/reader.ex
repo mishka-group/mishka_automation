@@ -33,7 +33,11 @@ defmodule MishkaAutomation.Knowledge.Reader do
     field :workflow_id, String.t(), derives: "validate(optional=[uuid])"
     field :run_id, String.t(), derives: "validate(optional=[uuid])"
     field :step_id, String.t(), derives: "validate(optional=[string, max_len=120])"
-    field :caller, atom(), default: :page, derives: "validate(enum=Atom[page::step::hub::lua])"
+
+    field :caller, atom(),
+      default: :page,
+      derives: "validate(enum=Atom[page::step::hub::lua::eval])"
+
     field :memory_ids, list(String.t()), default: [], doc: "The memories the actor may read."
     field :tags, list(String.t()), default: [], doc: "The reach tags the actor holds."
   end
@@ -41,7 +45,7 @@ defmodule MishkaAutomation.Knowledge.Reader do
   @doc """
   The reader `actor` searches as: on their own site, or on the one a master names
   (`site_id:`), with what a run adds (`project_id:`, `workflow_id:`, `run_id:`, `step_id:`) and
-  who asks (`caller:`, `:page` unless named). Reads the memories `actor` may read, once.
+  who asks (`caller:`, `:page` unless named, `:eval` for an eval suite's run). Reads the memories `actor` may read, once.
   """
   @spec new(map(), keyword()) :: {:ok, t()} | {:error, String.t()}
   def new(actor, opts \\ []) do

@@ -67,6 +67,8 @@ defmodule MishkaAutomationWeb.Routes do
        :index},
       {:live, "/automation/knowledge/notes/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note, :show},
+      {:live, "/automation/evals/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
+       :show},
       {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
       {:live, "/automation/hub/clients", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients,
        :index},
@@ -336,6 +338,11 @@ defmodule MishkaAutomationWeb.Routes do
   @spec knowledge_note_path(String.t(), String.t() | nil) :: String.t()
   def knowledge_note_path(note_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/knowledge/notes/#{URI.encode(note_id)}", tab)
+
+  @doc ~s"The page of one eval suite, by its part (`\"knowledge\"`), on its tab when given (#69, #242)."
+  @spec eval_suite_path(String.t(), String.t() | nil) :: String.t()
+  def eval_suite_path(part, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/evals/#{URI.encode(part)}", tab)
 
   @doc "The address of one outside server of the MCP hub (#66), on its tab `tab` when one is given."
   @spec hub_server_path(String.t(), String.t() | nil) :: String.t()

@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.EvalSuitePageTest do
+  @moduledoc """
+  Knowledge's eval suite page (#242): a master and a site admin open it before it ran, add a
+  case, run it now, and the suite's pill and Knowledge's "Evals: n of m pass" button say what its
+  last run says; a case's drawer holds it back and removes it; a person who only reads Knowledge
+  sees it with no button to change it; another part's id is "not here".
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  require Ash.Query
+
+  import MishkaAutomation.Test.Knowledge, only: [index!: 1]
+  import MishkaAutomation.Test.KnowledgeEval, only: [drain!: 0, last_run: 1]
+
+  alias MishkaAutomation.{EvalCase, EvalSuite}
+  alias MishkaAutomationWeb.Routes
+
+  defp open(conn, path \\ Routes.eval_suite_path("knowledge")) do
+    {:ok, view, _html} = live(conn, path)
+    _first = render_async(view)
+    {view, render_async(view)}
+  end
+
+  defp text(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map_join(
+      " ",
+      &(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" "))
+    )
+  end
+
+  defp suite(ctx) do
+    EvalSuite
+    |> Ash.Query.filter(part == :knowledge)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp add_case!(view, note) do
+    view |> element("[data-testid=eval-suite-add]") |> render_click()
+
+    view
+    |> form("#eval-case-window form")
+    |> render_submit(%{
+      "form" => %{
+        "name" => "refunds",
+        "question" => "how many days do refunds take",
+        "note_ids" => [note.id],
+        "within" => "3"
+      }
+    })
+  end
+
+  test "a master and a site admin open it before it ran, with its tabs and Knowledge's button",
+       ctx do
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {view, _html} = open(conn)
+
+      assert text(view, "[data-testid=eval-suite-pill]") == "Not run yet"
+      assert has_element?(view, "[data-testid=eval-suite-banner-fresh]")
+      assert has_element?(view, "[data-testid=eval-suite-add]")
+      assert has_element?(view, "[data-testid=eval-cases-empty]")
+
+      {knowledge, _html} = open(conn, Routes.knowledge_path())
+      assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: not run yet"
+    end
+
+    assert [_one] = Ash.read!(EvalSuite, tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "a case added and run now: the pill and Knowledge's button say the last run's numbers",
+       ctx do
+    note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days to arrive.")
+    index!(ctx.site)
+    {view, _html} = open(ctx.site_admin_conn)
+
+    add_case!(view, note)
+
+    assert [%{name: "refunds", origin: :hand}] =
+             Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+
+    assert text(view, "[data-testid=eval-suite-cases-count]") == "1 case"
+
+    view |> element("[data-testid=eval-suite-run]") |> render_click()
+    drain!()
+
+    run = last_run(suite(ctx))
+    assert %{state: :done, passing: 1, cases: 1, reader_id: reader} = run
+    assert reader == ctx.site_admin.id
+
+    {view, _html} = open(ctx.site_admin_conn)
+    assert text(view, "[data-testid=eval-suite-pill]") == "100% pass"
+    assert has_element?(view, "[data-testid=eval-suite-banner-passed]")
+
+    {knowledge, _html} = open(ctx.site_admin_conn, Routes.knowledge_path())
+    assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: 1 of 1 pass"
+
+    {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))
+    assert has_element?(runs, "[data-testid=eval-run][data-passed=true]")
+    runs |> element("[data-testid=eval-run]") |> render_click()
+    assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass1 / 1"
+  end
+
+  test "a case's drawer holds it back and removes it, asking first", ctx do
+    note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days.")
+    {view, _html} = open(ctx.site_admin_conn)
+    add_case!(view, note)
+    {view, _html} = open(ctx.site_admin_conn)
+
+    view |> element("[data-testid=eval-case]") |> render_click()
+    view |> element("[data-testid=eval-case-hold]") |> render_click()
+    assert [%{held: true}] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+
+    view |> element("[data-testid=eval-case-remove]") |> render_click()
+    assert [_still] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+    render_submit(view, "question_confirm", %{})
+    assert [] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "a person who only reads Knowledge sees the suite with no button to change it", ctx do
+    reader =
+      create_user_with_permissions!(["admin:dashboard:automation:knowledge:write"],
+        site_id: ctx.site.id
+      )
+
+    conn = MishkaCmsCore.Test.Admin.log_in(MishkaCmsCore.Test.Admin.build_conn_for_host(), reader)
+    {view, _html} = open(conn)
+
+    refute has_element?(view, "[data-testid=eval-suite-add]")
+    refute has_element?(view, "[data-testid=eval-suite-run]")
+
+    {settings, _html} = open(conn, Routes.eval_suite_path("knowledge", "settings"))
+    assert has_element?(settings, "[data-testid=eval-settings-read]")
+  end
+
+  test "another part's suite is not here", ctx do
+    {view, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("bots"))
+    assert has_element?(view, "[data-testid=eval-suite-not-here]")
+  end
+end
