@@ -33,6 +33,18 @@ defmodule MishkaAutomation.Test.Hooks.ProbeTriggerEvents do
   def call(%{events: events} = data), do: {:reply, %{data | events: events ++ [@entry]}}
 end
 
+defmodule MishkaAutomation.Test.Hooks.ProbeShareHeard do
+  @moduledoc false
+  def call(data) do
+    case Process.whereis(:plugin_points_share) do
+      nil -> :ok
+      test -> send(test, {:share, data.answer, data})
+    end
+
+    {:reply, data}
+  end
+end
+
 defmodule MishkaAutomation.PluginPointsTest do
   @moduledoc """
   Every plugin point of Automation, each event `MishkaAutomation.Events` names, has a probe: a
@@ -210,7 +222,15 @@ defmodule MishkaAutomation.PluginPointsTest do
        "plug_in(MishkaAutomation.Events.knowledge_search_after(), DropAndAdd)"}
   }
 
-  @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]
+  @here [
+    :fallbacks,
+    :step_families,
+    :risk_classes,
+    :trigger_types,
+    :trigger_events,
+    :knowledge_share_asked,
+    :knowledge_share_decided
+  ]
 
   # Every installer event `MishkaAutomation.Events` names (Automation's and Knowledge's), by its
   # function; the page keys
@@ -379,5 +399,41 @@ defmodule MishkaAutomation.PluginPointsTest do
     assert {:ok, %{label: "Probe: a parcel is shipped"}} = Triggers.Events.fetch(key)
     assert {"Probe: a parcel is shipped · #{key}", key} in Triggers.Events.flat_options(nil)
     assert MishkaAutomation.TriggerType.Event.title(%{"event" => key}) =~ "a parcel is shipped"
+  end
+
+  test "a request to share a note wider is told on knowledge:share:asked, and taking it back on knowledge:share:decided" do
+    Process.register(self(), :plugin_points_share)
+    :ok = plug_in(Events.knowledge_share_asked(), MishkaAutomation.Test.Hooks.ProbeShareHeard)
+    :ok = plug_in(Events.knowledge_share_decided(), MishkaAutomation.Test.Hooks.ProbeShareHeard)
+
+    %{site: site, admin: admin, workflow: workflow} = live_workflow()
+    {:ok, memory} = MishkaAutomation.Knowledge.site_memory(site.id)
+
+    note =
+      MishkaAutomation.Test.Knowledge.note!(memory,
+        title: "Cite the changelog",
+        scope: :workflow,
+        workflow_id: workflow.id,
+        text: "A release post cites the changelog.",
+        actor: admin
+      )
+
+    {:ok, request} =
+      MishkaAutomation.Scope.create(
+        MishkaAutomation.KnowledgeShareRequest,
+        :ask,
+        %{note_id: note.id, to_scope: :site, why: "Every workflow needs it."},
+        admin,
+        site.id
+      )
+
+    note_id = note.id
+    assert_received {:share, :open, %{note_id: ^note_id, from: "workflow", to: :site}}
+
+    assert {:ok, %{state: :taken_back}} =
+             MishkaAutomation.Scope.update(request, :take_back, %{}, admin)
+
+    assert_received {:share, :taken_back, %{note_id: ^note_id, site_id: site_id}}
+    assert site_id == site.id
   end
 end

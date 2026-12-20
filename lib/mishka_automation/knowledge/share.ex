@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaInstaller.Event.Hook
@@ -55,8 +56,6 @@ defmodule MishkaAutomation.Knowledge.Share do
   ]
   @asked_event [:mishka_cms, :automation_knowledge, :share, :asked]
   @decided_event [:mishka_cms, :automation_knowledge, :share, :decided]
-  @asked_hook "knowledge:share:asked"
-  @decided_hook "knowledge:share:decided"
   @place_keys [
     :memory_id,
     :scope,
@@ -287,11 +286,11 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   @doc ~s(The installer event of a request kept open: `"knowledge:share:asked"`.)
   @spec asked_hook() :: String.t()
-  def asked_hook, do: @asked_hook
+  def asked_hook, do: Events.knowledge_share_asked()
 
   @doc ~s(The installer event of a request decided: `"knowledge:share:decided"`.)
   @spec decided_hook() :: String.t()
-  def decided_hook, do: @decided_hook
+  def decided_hook, do: Events.knowledge_share_decided()
 
   @doc "The telemetry event of a request kept open."
   @spec asked_event() :: [atom()]
@@ -303,11 +302,13 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   @doc "Tells that `request` is open: its telemetry, then its plugins (see the moduledoc)."
   @spec opened(map(), atom()) :: :ok
-  def opened(request, answer \\ :open), do: told(@asked_event, @asked_hook, request, answer)
+  def opened(request, answer \\ :open),
+    do: told(@asked_event, Events.knowledge_share_asked(), request, answer)
 
   @doc "Tells that `request` was decided as `answer` (see the moduledoc)."
   @spec decided(map(), atom()) :: :ok
-  def decided(request, answer), do: told(@decided_event, @decided_hook, request, answer)
+  def decided(request, answer),
+    do: told(@decided_event, Events.knowledge_share_decided(), request, answer)
 
   defp told(event, hook, request, answer) do
     from =

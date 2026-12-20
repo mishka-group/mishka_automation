@@ -93,6 +93,8 @@ defmodule MishkaAutomation.Events do
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
+  | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
+  | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
   | `knowledge_eval_cases/0` | `"knowledge:eval:cases"` | `MishkaAutomation.Knowledge.Eval`: the cases a plugin ships for the Knowledge suite; held back, never edited (#242) |
 
   ## Page keys
@@ -415,6 +417,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:memory_systems` kind, the name Knowledge's board shows: `"automation:memory"`.)
   @spec memory_systems() :: String.t()
   def memory_systems, do: "automation:memory"
+
+  @doc ~s(What a plugin hears once a request to share a note wider is kept open: `"knowledge:share:asked"`.)
+  @spec knowledge_share_asked() :: String.t()
+  def knowledge_share_asked, do: "knowledge:share:asked"
+
+  @doc ~s(What a plugin hears once a share request is answered, taken back or undone: `"knowledge:share:decided"`.)
+  @spec knowledge_share_decided() :: String.t()
+  def knowledge_share_decided, do: "knowledge:share:decided"
 
   @doc ~s(Where a plugin ships cases for the Knowledge suite: `"knowledge:eval:cases"`.)
   @spec knowledge_eval_cases() :: String.t()
