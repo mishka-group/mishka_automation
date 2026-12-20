@@ -91,6 +91,25 @@ No board draws this section, so it uses the look of the other Settings parts.
 | Model for embeddings: pick, See what it costs, Start (asks), live share, Turn off / Stop building (asks) | Knowledge drawer | works | `EmbeddingForm` + `KnowledgeSpace :start`; follows the spaces live; the model picked again stays picked (gervaz [#79](https://github.com/mishka-group/mishka_gervaz/pull/79)) | `settings_knowledge_test.exs` |
 | Reranker: pick, save, Turn off (asks) | Knowledge drawer | missing | `RerankerForm` + `Reranker.pick/3`, `off/2` | `settings_knowledge_test.exs` |
 
+## Measured against the boards at 1440x900 (2026-12-20)
+
+Each board (http://localhost:4388/#Knowledge, #Note) and its page on :4030 were opened in the same
+1440x900 headless Chromium, and the same elements measured with `getBoundingClientRect` and
+computed styles: every section card (its place from the title, width, padding, corner, border,
+title size, weight and font), the head buttons and the segment and tab controls (height, font
+size and weight, corner, padding), and the number cards (width, height, corner, padding).
+
+| Page | Values compared | Differences above 1 px, before | After |
+|---|---|---|---|
+| Knowledge | 95 | 8: section titles in Manrope, not Space Grotesk; Add a source a primary button (17 px padding) | 0 |
+| Note | 74 | 9: section titles' font; Archive 15 px padding against 13; tabs 42.5 px against 41; the four numbers 98 px against 95 | 0 |
+
+Fixed in `fix(knowledge): the section titles ... Space Grotesk`, `fix(knowledge): Add a source and
+Archive are the boards' outlined buttons ...` and, for the tabs every record page shares,
+mishka-group/mishka_cms_core#228 (`leading-[normal]`, a flat count). Heights that follow real
+data (a list's length, a title's lines) are not compared; "Find by meaning" is "Find a note"
+while no model for embeddings is on, by design.
+
 ## What waits on a later stage
 
 Each of these is shown honestly in the UI, and has a TODO.md line with its issue:

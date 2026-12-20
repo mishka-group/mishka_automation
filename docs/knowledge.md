@@ -769,8 +769,23 @@ What is left on the laptop is the meaning arm read cold: the large partition's H
 352 MB and its vectors 2 GB against 128 MB of `shared_buffers` and little free memory, so a
 question whose part of the graph left memory reads 100 to 300 ms from disk, where a warm one
 takes 2 to 8 ms (the same question asked again). The range of "hybrid, Automation admin" is that:
-125 ms warm, 197 ms in the committed run. A server whose memory holds the index (or a larger
-`shared_buffers`) answers as the warm one. The `:scale` test holds the large site's 95th
+125 ms warm, 197 ms in the committed run.
+
+A run on a cluster of its own with 1.5 GB of `shared_buffers` and 4 GB `effective_cache_size`
+(2026-12-20, `POSTGRES_PORT`, the owner's Postgres untouched; other tests ran beside it) showed
+that memory is not all of it: the HNSW read stayed at 3.5 ms (3,221 blocks) on every question,
+but the words arm's ranking still read 51,945 blocks in 98 to 111 ms, all from memory, and the
+admin's hybrid search answered at p50 222 ms and p95 414 ms (words 98 / 219 ms; a project member
+70 / 150 ms by words and 89 / 136 ms hybrid). What is left of #248 is the ranking of about 13,000
+matches by `ts_rank_cd`, which reads each match's `tsvector`, plus the work of the search around
+its queries.
+
+**Deploy note.** On a server, give Postgres memory for the large partition's HNSW index and its
+GIN indexes (about 1.3 GB at a million pieces): `shared_buffers` at a quarter of the server's
+memory and `effective_cache_size` at about three quarters, so a cold part of the graph is never
+read from disk. It keeps the meaning arm at a few milliseconds; it does not shorten the words arm.
+
+The `:scale` test holds the large site's 95th
 percentile at 400 ms by words and 600 ms in hybrid mode, about half as much again as the loaded
 laptop measured, so the shape before #248 (1,000 to 1,100 ms) fails it.
 

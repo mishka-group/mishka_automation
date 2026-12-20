@@ -1,0 +1,299 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Knowledge, a first day, step by step</title>
+<meta name="claude:search" content="An illustrated, step by step guide to the MCP hub of a Mishka CMS site, told as one admin's first day. It walks through every section of the hub page with screenshots: MCP cards, connecting an agent, keys, rules, decision cards, made MCPs, clients, servers, the documents open to agents, the Library and the builders' Assistant tab, with its Connect an agent dialog, the cards waiting for you and the agent activity line, and the Decisions page's answer flow. A how-to manual with a sticky table of contents.">
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --panel: #ffffff;
+    --text: #1d1c22;
+    --muted: #5d5b66;
+    --line: #e4e1da;
+    --accent: #4f46c8;
+    --accent-soft: #eceaff;
+    --code-bg: #f3f1ec;
+    --warn: #8a5a00;
+    --warn-bg: #fff4dc;
+    --ok: #1f7a4d;
+    --no: #a3243b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16151a;
+      --panel: #1e1d24;
+      --text: #ecebf1;
+      --muted: #a4a2b0;
+      --line: #34323d;
+      --accent: #a9a3ff;
+      --accent-soft: #2a2842;
+      --code-bg: #121116;
+      --warn: #f2c26b;
+      --warn-bg: #2f2512;
+      --ok: #6fd3a0;
+      --no: #ff8fa3;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 96px; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; }
+  nav.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow: auto; font-size: 14px; padding-right: 8px; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } nav.toc { position: static; max-height: none; } }
+  nav.toc strong { display: block; margin-bottom: 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  nav.toc ol, nav.toc ul { list-style: none; margin: 0; padding: 0; }
+  nav.toc ul { padding-left: 14px; margin-bottom: 6px; }
+  nav.toc li { margin: 3px 0; }
+  nav.toc a { color: var(--text); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+  main { min-width: 0; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 26px; margin: 56px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 20px; margin: 36px 0 8px; }
+  h4 { font-size: 16px; margin: 24px 0 6px; }
+  p, li { max-width: 72ch; }
+  a { color: var(--accent); }
+  .lead { color: var(--muted); font-size: 18px; max-width: 64ch; }
+  code, kbd, pre { font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow: auto; }
+  pre code { background: none; border: 0; padding: 0; }
+  figure { margin: 18px 0 26px; }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  figure.phone img { max-width: 375px; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; max-width: 72ch; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0 22px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .note { background: var(--accent-soft); border-radius: 8px; padding: 10px 14px; margin: 16px 0; max-width: 72ch; }
+  .gap { background: var(--warn-bg); color: var(--text); border-left: 4px solid var(--warn); border-radius: 6px; padding: 10px 14px; margin: 16px 0; max-width: 72ch; }
+  .gap b { color: var(--warn); }
+  .meta { color: var(--muted); font-size: 14px; }
+  .step-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 18px 8px; margin: 22px 0; }
+  .step-card h4:first-child { margin-top: 14px; }
+  dl.facts { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 12px; }
+  dl.facts dt { color: var(--muted); font-size: 14px; }
+  dl.facts dd { margin: 0; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 18px 0 8px; }
+  .flow .box { flex: 1 1 130px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+  .flow .box b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .flow .arrow { align-self: center; color: var(--muted); font-size: 20px; }
+  .flow .box.hub { border-color: var(--accent); background: var(--accent-soft); }
+  .flow .branch { flex: 1 1 150px; display: flex; flex-direction: column; gap: 8px; }
+  .flow .branch .box { flex: 0 0 auto; }
+  .flow .ok { border-color: var(--ok); }
+  .flow .no { border-color: var(--no); }
+  .flow .ask { border-color: var(--warn); background: var(--warn-bg); }
+  @media (max-width: 700px) { .flow .arrow { transform: rotate(90deg); flex: 0 0 100%; text-align: center; } }
+  .pill { display: inline-block; font-size: 12.5px; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; background: var(--code-bg); white-space: nowrap; }
+  .who { color: var(--muted); font-size: 14px; }
+</style>
+
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc" aria-label="Contents">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#what">1. What Knowledge is</a></li>
+    <li><a href="#first-visit">2. Your first visit</a></li>
+    <li><a href="#memories">3. Memories</a></li>
+    <li><a href="#capture">4. Capture something</a></li>
+    <li><a href="#sources">5. Sources that capture by themselves</a></li>
+    <li><a href="#find">6. Find a note</a></li>
+    <li><a href="#scopes">7. Scopes and the trail</a></li>
+    <li><a href="#notes">8. The notes list</a></li>
+    <li><a href="#share">9. Asking to be shared wider</a></li>
+    <li><a href="#runs">10. What runs read</a></li>
+    <li><a href="#note">11. One note</a></li>
+    <li><a href="#settings">12. Settings, Knowledge</a></li>
+    <li><a href="#master">13. A master and a site admin</a></li>
+    <li><a href="#phone">14. On a phone</a></li>
+    <li><a href="#agents">15. Agents, Lua and workflows</a></li>
+    <li><a href="#gaps">16. Known gaps</a></li>
+  </ol>
+</nav>
+
+<main>
+<h1>Knowledge, a first day, step by step</h1>
+<p class="lead">Knowledge is the shared memory of a site: notes that people, sources and workflows keep once, and that later runs find again, only inside the places they may read.</p>
+<p class="meta">Taken on 2026-12-20 from the dev site at <code>localhost:4030</code>, in a 1440 pixel wide window, as a master with the site "local-store" picked and as a site admin of that site. No model for embeddings is set on this site, so search works by words; the pages say so.</p>
+
+<div class="step-card">
+<h4>The story</h4>
+<p>Sara runs the support desk of an online shop. Her team answers the same questions about refunds, shipping and opening hours every day. She wants every answer kept once, so that a workflow that writes replies, and an agent connected through the MCP hub, read the current answer and never an old one, and never another team's private notes.</p>
+</div>
+
+<!-- 1 -->
+<h2 id="what">1. What Knowledge is</h2>
+<p>Knowledge keeps <strong>notes</strong> on <strong>memories</strong>. A memory is a shelf: one for the whole site, one per project, and one notebook for each person. Each note is cut into <strong>pieces</strong> that search ranks. Search always starts narrow and widens only as far as the reader may see.</p>
+<div class="flow">
+  <div class="box"><b>Keep</b>Add a note, capture a link, a text, a file or a message, or let a source capture by itself.</div>
+  <div class="arrow">→</div>
+  <div class="box"><b>Cut</b>The note is read, summarized, tagged and cut into pieces of about 300 tokens.</div>
+  <div class="arrow">→</div>
+  <div class="box hub"><b>Find</b>A person, a workflow step, an agent or a Lua script searches. The reader's own permissions filter first, then the best pieces are ranked.</div>
+</div>
+<div class="note">Knowledge works with no AI key at all: search finds notes by their words. A model for embeddings, set in Settings, adds search by meaning.</div>
+
+<!-- 2 -->
+<h2 id="first-visit">2. Your first visit</h2>
+<p>Open <strong>Automation, Library, Knowledge</strong>. The head has <strong>Add a source</strong> and <strong>Add a note</strong>, the eval suite's result (<em>Evals: 24 of 25 pass</em>), and five numbers: the notes and how many scopes they are in, the pieces and whether they are embedded, today's searches with their usual time, how often a search found something, and the requests that wait for a person.</p>
+<figure>
+  <img src="images/01-knowledge-top.webp" loading="lazy" alt="The Knowledge page as a master with local-store picked: the head buttons, the five numbers and the first memories.">
+  <figcaption>The top of the page. Every number follows the site live: a note kept in another tab moves them with no reload.</figcaption>
+</figure>
+
+<!-- 3 -->
+<h2 id="memories">3. Memories</h2>
+<p>Each card is one memory: its name, where it is kept (Built in, or a plugin such as Mishka Blog), who reads it, how many notes it holds and the people who may read it. <strong>Press a card</strong> to show only its notes below; press it again to clear the filter.</p>
+<figure>
+  <img src="images/02-memories.webp" loading="lazy" alt="The memory cards: the Site memory, one memory per project, the read-only Blog, Docs and Site pages memories, and the personal notebook.">
+  <figcaption>The Blog, Docs and Site pages memories are read only: their records stay in their own extension and are searched where they are, as the reader.</figcaption>
+</figure>
+<dl class="facts">
+  <dt>Site memory</dt><dd>Read by every workflow and bot of the site.</dd>
+  <dt>One project</dt><dd>Read by the workflows of that project only. A workflow of another project never finds its notes.</dd>
+  <dt>My notebook</dt><dd>Found only in your own searches: this page, your own agent key and your own Lua outside a run. No workflow run reads it, not even one you start, because a project's viewers read a run's output.</dd>
+</dl>
+<p><strong>Add a memory</strong> asks for a name, its kind, the project (for a project memory), its system, who may write, whether a bot's note waits for a person, and how long notes are kept. A field left wrong is named under the field and nothing is saved.</p>
+
+<!-- 4 -->
+<h2 id="capture">4. Capture something</h2>
+<p>Capture keeps one thing in five steps. Pick what you have, <strong>Link</strong>, <strong>Pasted text</strong>, <strong>File</strong> (from the media library) or <strong>Chat message</strong>, and press <strong>Save</strong>.</p>
+<figure>
+  <img src="images/03-capture.webp" loading="lazy" alt="Capture with its four kinds, the link field, Save and the five steps.">
+</figure>
+<ol>
+  <li><strong>Fetch</strong> (a link) or <strong>Read</strong>: a link is fetched once, never from an address inside your own network.</li>
+  <li><strong>Summarize</strong>: with no AI key, the first lines.</li>
+  <li><strong>Tag</strong>: the tags its source gives (a link its site, a file its type) and any an enricher plugin adds.</li>
+  <li><strong>Embed</strong>: by meaning when a model is set, by words until then.</li>
+  <li><strong>Ask where it belongs</strong>.</li>
+</ol>
+<figure>
+  <img src="images/04-capture-asks.webp" loading="lazy" alt="The five steps done and the question: This workflow, The project, Only me, or The whole site (asks a person).">
+  <figcaption>The question. <strong>The whole site</strong> keeps the note for you alone and asks a person to share it. <strong>Cancel</strong> keeps nothing.</figcaption>
+</figure>
+<p>Captured today lists your captures of the day with where each one got to. A capture that asked for the whole site says <em>Asks: share with the site?</em> until someone answers, then <em>Shared with the whole site</em> or <em>Kept for you alone</em>, live.</p>
+<figure>
+  <img src="images/05-capture-captured-today.webp" loading="lazy" alt="Captured today: one capture asking to be shared with the site, one kept for its person alone after the answer, one saved.">
+</figure>
+<div class="note">Text that looks private (a key, a password, a card number) is held: the note waits for a person and no search finds it yet.</div>
+
+<!-- 5 -->
+<h2 id="sources">5. Sources that capture by themselves</h2>
+<p><strong>Add a source</strong> follows a feed (RSS or Atom), a crawl of a site (it obeys robots.txt and stays on its site) or a folder of the media library. Each source has a daily cap; what is over the cap waits for the next day. A memory follows one address once. The switch turns a source off and on. Press a source to open its drawer.</p>
+<figure>
+  <img src="images/06-source-drawer.webp" loading="lazy" alt="The drawer of the elixir-lang.org feed: what it keeps, where it goes, its last run (75 found, 3 kept, 72 wait for the next day) and last week, with Remove, Edit, Run it now and Close.">
+  <figcaption>Run it now reads the source at once. Remove keeps the notes it made, and its message has Undo.</figcaption>
+</figure>
+
+<!-- 6 -->
+<h2 id="find">6. Find a note</h2>
+<p>Type a question in your own words and press Enter. The time is shown beside the field. <strong>Looked in</strong> counts the hits at each scope, from the step out to the site. Each hit names its scope and its match strength. While no model for embeddings is on, the title reads <em>Find a note</em> and says that it finds by words.</p>
+<figure>
+  <img src="images/07-find.webp" loading="lazy" alt="A search for refund window: 25 ms, Looked in counts, and six hits with their match, title, first lines and scope.">
+  <figcaption>The same search a workflow step runs with the tool <code>knowledge.search</code>. A note of another site is never read: the filter runs before anything is ranked.</figcaption>
+</figure>
+
+<!-- 7 -->
+<h2 id="scopes">7. Scopes and the trail</h2>
+<p><strong>Scopes, narrow to wide</strong> counts the notes at each ring. Press a ring to filter the notes; press it again to clear it. <strong>Nothing is overwritten</strong> shows that a newer note marks an older one old instead of deleting it, so a past run can still show what it read.</p>
+<figure>
+  <img src="images/08-scopes.webp" loading="lazy" alt="The scope rings: Site 17, Project 14, Workflow, Run and Step 0, Yours alone.">
+</figure>
+<figure>
+  <img src="images/09-trail.webp" loading="lazy" alt="The trail: Pricing table, November is the one search returns; October and launch are marked old.">
+</figure>
+
+<!-- 8 -->
+<h2 id="notes">8. The notes list</h2>
+<p>Newest first, eight at a time with <strong>Show more</strong>. The kind tabs (All, Articles, Chat, Files, Lessons) carry their counts. Each card shows its state, how often it was found in 14 days and its scope. Press a card to open the note.</p>
+<figure>
+  <img src="images/10-notes.webp" loading="lazy" alt="The notes list with its kind tabs and the first cards.">
+</figure>
+
+<!-- 9 -->
+<h2 id="share">9. Asking to be shared wider</h2>
+<p>A note that asks for more readers waits here for a person who may share notes. <strong>Approve</strong> picks how far it reaches, never wider than asked, and when to look at it again. <strong>Keep narrow</strong> asks for a reason, which the asker is told. Both have Undo for ten minutes. The same request is a card in Decisions.</p>
+<figure>
+  <img src="images/11-asking.webp" loading="lazy" alt="One request: a site admin's note asks to go from Yours alone to the Site, with Approve and Keep narrow.">
+</figure>
+
+<!-- 10 -->
+<h2 id="runs">10. What runs read</h2>
+<p><strong>Read by runs today</strong> lists the searches of workflow steps, with how many notes each found. A run keeps a copy of what it read, so its page shows it even after the note changes.</p>
+<figure>
+  <img src="images/12-reads.webp" loading="lazy" alt="Read by runs today: three searches of the Knowledge check workflow.">
+</figure>
+
+<!-- 11 -->
+<h2 id="note">11. One note</h2>
+<p>A note's page has its state, kind and scope, four numbers (read in runs this month, found in 14 days, its pieces, its usual place in the results) and four tabs. The head buttons act on this note only: <strong>Edit</strong> adds a version, <strong>Ask to share it wider</strong>, <strong>Mark it old</strong> (search stops returning it, and Undo or Mark it fresh brings it back), <strong>Move</strong> (asks why, and warns that runs of the old memory lose it) and <strong>Archive</strong> (asks why; Bring it back restores it).</p>
+<figure>
+  <img src="images/13-note-text.webp" loading="lazy" alt="A note's Text tab: what was kept, About it, and its pieces with their tokens and whether each is embedded.">
+</figure>
+<figure>
+  <img src="images/14-note-versions.webp" loading="lazy" alt="The Versions tab of the note.">
+  <figcaption>Versions: every edit is a new version, and an older one opens in a drawer. A version whose text did not change says <em>Text unchanged</em>.</figcaption>
+</figure>
+<figure>
+  <img src="images/16-note-sharing.webp" loading="lazy" alt="The Sharing tab: who can find it, and its history.">
+  <figcaption>Sharing: <strong>Who can find it</strong> is answered by the same filter search uses, not by a second copy of the rule. The history lists every change of who can read it.</figcaption>
+</figure>
+
+<!-- 12 -->
+<h2 id="settings">12. Settings, Knowledge</h2>
+<p>Pick an embedder, a model and a connection, then press <strong>See what it costs</strong>: pieces, tokens, cost, vector size and index. <strong>Start</strong> asks first, then embeds in the background while search goes on by words. A change of model builds beside the live one and swaps when it is whole. A reranker can order the best hits again.</p>
+<figure>
+  <img src="images/17-settings-knowledge.webp" loading="lazy" alt="Settings, Knowledge: Model for embeddings, off, with Embeds with, Model, Connection and See what it costs; Reranker below.">
+</figure>
+
+<!-- 13 -->
+<h2 id="master">13. A master and a site admin</h2>
+<p>A master picks a site in the head; every number, list and form is that site's. A site admin sees only their own site. Both may capture, add memories and sources, and answer share requests.</p>
+<figure>
+  <img src="images/15-site-admin-top.webp" loading="lazy" alt="The Knowledge page as a site admin of local-store, on another host name.">
+</figure>
+
+<!-- 14 -->
+<h2 id="phone">14. On a phone</h2>
+<figure class="phone">
+  <img src="images/18-phone.webp" loading="lazy" alt="Knowledge at 375 pixels: the head, the buttons and the numbers in two columns.">
+</figure>
+
+<!-- 15 -->
+<h2 id="agents">15. Agents, Lua and workflows</h2>
+<ul>
+  <li><strong>MCP hub:</strong> <code>knowledge.search</code>, <code>knowledge.ask</code>, <code>knowledge.save</code> and <code>knowledge.add_source</code>, read as the key's person. Save and Add a source ask first by default; a read-only key never sees them, and an agent's note waits for a person.</li>
+  <li><strong>Lua:</strong> <code>knowledge.search</code> and <code>knowledge.save</code> in a script step.</li>
+  <li><strong>Workflows:</strong> the steps <em>Search Knowledge</em> and <em>Keep a note</em>. A run reads only its project's and the site's memories.</li>
+  <li><strong>Plugins:</strong> sources, parsers, chunkers, enrichers, embedders, memory systems, retrievers and rerankers, each with a test kit: <code>docs/knowledge-plugins.md</code>.</li>
+</ul>
+
+<!-- 16 -->
+<h2 id="gaps">16. Known gaps</h2>
+<p>Each was checked against the app on 2026-12-20 and has a line in <code>TODO.md</code>.</p>
+<div class="gap"><b>1. A memory with a model of its own.</b> "A smaller one" in Add a memory needs an embedding space per memory; the field says so. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/236">#236</a>.</div>
+<div class="gap"><b>2. A chat room source.</b> It needs a chat channel plugin; the form says so. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/46">#46</a>.</div>
+<div class="gap"><b>3. AI-written summaries and tags.</b> Without AI the capture keeps the first lines and the words. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/247">#247</a>.</div>
+<div class="gap"><b>4. Hybrid search on a very large site.</b> On 200,000 pieces of one site an admin's hybrid search answers in about 220 ms on a laptop, against a 150 ms mark. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/248">#248</a>.</div>
+</main>
+</div>
+</body>
+</html>
