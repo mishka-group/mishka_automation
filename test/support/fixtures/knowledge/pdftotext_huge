@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Stands in for a pdftotext whose text never ends: writes its process id to the file named by
+# the file it is handed ($4), then writes text forever.
+echo $$ > "$(cat "$4")"
+exec yes "Refunds take 14 days."

@@ -45,6 +45,52 @@ defmodule MishkaAutomation.Knowledge.Parser.PdfTest do
              Parser.parse(Parser.Pdf, "  \n\f ", stand_in("pdftotext"))
   end
 
+  @tag :tmp_dir
+  test "kills a tool that takes too long, and the process is gone when it answers", %{
+    tmp_dir: dir
+  } do
+    pid_file = Path.join(dir, "slow.pid")
+
+    assert {:error, "The PDF took too long to read."} =
+             Parser.parse(
+               Parser.Pdf,
+               pid_file,
+               Map.put(stand_in("pdftotext_slow"), :timeout, 1_000)
+             )
+
+    refute alive?(pid_file)
+  end
+
+  @tag :tmp_dir
+  test "stops reading past the text it may keep, and kills the tool", %{tmp_dir: dir} do
+    pid_file = Path.join(dir, "huge.pid")
+
+    assert {:error, "The PDF's text is too long to keep."} =
+             Parser.parse(
+               Parser.Pdf,
+               pid_file,
+               Map.put(stand_in("pdftotext_huge"), :max_bytes, 100_000)
+             )
+
+    refute alive?(pid_file)
+  end
+
+  test "keeps a text of up to the bytes it may keep" do
+    assert {:ok, %{blocks: [%{text: "Pro is 29."}]}} =
+             Parser.parse(
+               Parser.Pdf,
+               "Pro is 29.",
+               Map.put(stand_in("pdftotext"), :max_bytes, 10)
+             )
+  end
+
+  # The stand-in wrote its process id before it waited; `kill -0` says whether it still runs.
+  defp alive?(pid_file) do
+    pid = pid_file |> File.read!() |> String.trim()
+    {_out, status} = System.cmd("kill", ["-0", pid], stderr_to_stdout: true)
+    status == 0
+  end
+
   test "reads a real PDF where Poppler is installed" do
     if poppler = System.find_executable("pdftotext") do
       pdf = minimal_pdf("Refunds take 14 days.")
