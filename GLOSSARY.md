@@ -1053,7 +1053,8 @@ _Avoid_: global totals, all-sites stats
 Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code's names when its
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
-#231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241).
+#231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
+Capturing source, Capture and Place (#237).
 
 **Knowledge step**:
 A step of the Knowledge shelf (#241): Search Knowledge (`knowledge.search`), which reads as the
@@ -1117,6 +1118,25 @@ or a module on `"knowledge:sources"`: indexed through its own read action as the
 by its save events and a sweep, and read again as the reader before a hit is answered. A memory
 of one is read only.
 _Avoid_: external memory, mirror, synced source
+
+**Capturing source**:
+A source that keeps once what it fetches as a note (`Knowledge.Source`, `mode: :capture`, a
+module with `fetch/2`): `text`, `link`, `file`, `chat_message`, or an extension's own. A later
+change of the page or the message does not change the note.
+_Avoid_: importer, scraper
+
+**Capture**:
+One person's keeping of a link, a text, a file or a chat message (`KnowledgeCapture`,
+`Knowledge.Capture.start/4`), walked in five steps (Fetch or Read, Summarize, Tag, Embed, Ask
+where it belongs) and done once its note has its place: this workflow, the project, only them,
+or the whole site, which keeps it theirs until a share request is answered.
+_Avoid_: import, upload, clip
+
+**Place (of a captured note)**:
+Where a captured note goes from the person's notebook (`KnowledgeNote :place`): a project's
+memory, as the project's or one workflow's note, and never wider than the project; wider is a
+share request.
+_Avoid_: move (that is from one memory to another, `:move`), share
 
 **Lock reach**:
 The reach tags of a CMS lock (`reach: {:locks, field}`, `Source.lock_reach/1`): one

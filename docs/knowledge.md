@@ -165,8 +165,23 @@ the system (so a draft is never indexed), page by page when the read must be pag
 embeds, follows changes, and at search time reads the best candidates again through the same
 action as the reader.
 
-Reading a link or crawling a site goes through `MishkaAutomation.StepType.Net`, the one checked
-way out the HTTP step already uses: no address inside the network, no followed redirect. A crawl
+A capturing source (built, #237) is a module with `fetch/2` (and `check/1` for its input) on the
+same event: `text`, `link`, `file` and `chat_message` are Automation's own. One door,
+`Knowledge.Capture.start/4`, takes a capture from anything that has one (the Knowledge page, a
+bot, later the AI step): it writes a `KnowledgeCapture` row and its job (`:run`, on
+`knowledge_index`) walks the five steps of the board, each written on the row as it is reached
+(`steps`, a list of `%{key, state, said, values}`), so a page follows it by the row's broadcast.
+The note waits in the person's notebook until they say where it belongs: the project or one
+workflow (`KnowledgeNote :place`, only to a project memory they may write), only them, or the
+whole site, which keeps it theirs and waits for the share request (#235). A capture whose text
+looks private is held for a person (`needs_approval`), and an approved held note indexes its
+private shapes. Add a note takes a link or a file the same way, fetched when it is saved.
+
+A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
+address pinned, no address inside the network, at most 5 MB in 15 seconds, text, HTML or PDF): it
+follows at most three redirects and checks every hop as the first, rather than refusing every
+redirect, since most public pages answer one (FRICTION, 2026-12-20). A file is read from the
+site's media library through the core's storage, up to 20 MB. A crawl, when it comes (#238),
 obeys `robots.txt`, stays on its site and stops at its page cap.
 
 ### Parsing
@@ -433,7 +448,9 @@ every hit of a search is a record the reader can read through the resource itsel
 ### Back-pressure
 
 Four queues with their own limits: `knowledge_capture` (fetching), `knowledge_index` (parse and
-cut), `knowledge_embed`, `knowledge_eval`. An embed job takes one batch of one site and queues the
+cut), `knowledge_embed`, `knowledge_eval`. A capture by a person runs on `knowledge_index` (one at
+a time per person, so it needs no queue of its own); `knowledge_capture` waits for the sources that
+capture by themselves (#238). An embed job takes one batch of one site and queues the
 next while pieces wait, so sites take turns and one large import cannot starve the others. A
 provider's "slow down" answer snoozes the job for the time the provider names. A source keeps at
 most its day's cap and the rest waits for the next day. Search never waits on a queue: a piece not
