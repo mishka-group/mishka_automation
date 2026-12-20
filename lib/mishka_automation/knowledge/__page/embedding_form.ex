@@ -17,13 +17,18 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
   (`MishkaAutomation.KnowledgeSpace :start`). Only a person who keeps Automation's settings of the
   site may ask; anyone else is refused and nothing is read.
 
-  The models are the embedder's own (`models/1`), searched by name, a page at a time; a local
-  model (`ollama:<name>`) may be typed as its id.
+  The models are the embedder's own (`models/1`), searched by name, a page at a time. A model may
+  also be typed as its exact id (`openai:text-embedding-3-small`, or a local model such as
+  `ollama:<name>`, which no list holds): the form's `on_validate` and `before_save` hooks
+  (`typed/2`) put a typed id the embedder knows (`MishkaAutomation.Knowledge.Embedder.model/3`)
+  into Model, so it counts as the pick and See what it costs may ask. Typed text that is not an
+  id only narrows the list.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Knowledge.Embedder
   alias MishkaAutomation.Knowledge.Page.EmbeddingForm
 
   mishka_gervaz do
@@ -91,6 +96,11 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
         end
       end
 
+      hooks do
+        on_validate &EmbeddingForm.typed/2
+        before_save &EmbeddingForm.typed/2
+      end
+
       groups do
         group :model do
           fields [:embedder, :model, :connection]
@@ -150,12 +160,35 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
     first = state |> embedder_options() |> List.first({nil, nil}) |> elem(1)
 
     with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :embedder, first),
-         {:ok, module} <- MishkaAutomation.Knowledge.Embedder.fetch(key) do
+         {:ok, module} <- Embedder.fetch(key) do
       module.models(%{}) |> Enum.map(&{model_label(&1), &1.id})
     else
       _none -> []
     end
   end
+
+  @doc """
+  The form's `on_validate` and `before_save` hook: the text typed in Model's search box
+  (`_search_model`) becomes Model when the picked embedder knows it as a model id, so an exact id
+  counts as the pick; anything else leaves the params as they came. No query.
+  """
+  @spec typed(map(), map()) :: map()
+  def typed(%{"_search_model" => typed} = params, state) when is_binary(typed) do
+    values = Map.get(params, "form", %{})
+    id = String.trim(typed)
+    first = state |> embedder_options() |> List.first({nil, nil}) |> elem(1)
+    key = values["embedder"] || MishkaAutomationWeb.FormState.value(state, :embedder, first)
+
+    with true <- id != "",
+         {:ok, module} <- Embedder.fetch(key),
+         {:ok, _model} <- Embedder.model(module, %{}, id) do
+      Map.put(params, "form", Map.put(values, "model", id))
+    else
+      _not_an_id -> params
+    end
+  end
+
+  def typed(params, _state), do: params
 
   @doc "A model's choice: its label and its id, as two providers may offer one label."
   @spec model_label(map()) :: String.t()
