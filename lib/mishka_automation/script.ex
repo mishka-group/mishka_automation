@@ -270,7 +270,11 @@ defmodule MishkaAutomation.Script do
         Map.merge(opts[:given] || %{}, %{
           input: opts[:input] || %{},
           settings: opts[:settings] || %{},
-          try?: opts[:dry] == true
+          try?: opts[:dry] == true,
+          site_id: opts[:site_id],
+          actor: opts[:actor],
+          run_id: opts[:run_id],
+          step_id: opts[:step_id]
         })
       )
 
@@ -794,8 +798,9 @@ defmodule MishkaAutomation.Script do
 
   @doc """
   What `input()` and `settings()` read inside a script: the data this module put in the VM's
-  private storage before the script ran, and `try?`, whether it is a Test run (`test_run/2`), with
-  what `run/2`'s `:given` added.
+  private storage before the script ran, `try?`, whether it is a Test run (`test_run/2`), the
+  `site_id`, `actor`, `run_id` and `step_id` `run/2` was given (each nil when not given), so an
+  `"automation:script_api"` function acts as the run, with what `run/2`'s `:given` added.
   """
   @spec given(Lua.t()) :: %{
           :input => map(),

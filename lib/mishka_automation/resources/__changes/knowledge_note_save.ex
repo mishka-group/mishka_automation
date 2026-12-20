@@ -19,8 +19,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       sentence; a held one is kept waiting for a person (`:needs_approval`) with the sentence in
       `held_reason`; a kept edit of an old note makes it fresh again.
 
-  A write through the MCP hub (the shared context's `hub`) is an agent's; any other is a
-  person's (`added_through`).
+  A write through the MCP hub (the shared context's `hub`) or from a run (its
+  `automation_origin`, `MishkaAutomation.Engine.Origin`, as a script step's `knowledge.save`
+  writes) is an agent's; any other is a person's (`added_through`).
 
   An edit given no text keeps the text of the version it replaces, so changing only the title,
   the summary, the tags or the end date still keeps a new version.
@@ -358,6 +359,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   end
 
   defp through(%{context: %{shared: %{hub: %{}}}}), do: :agent
+  defp through(%{context: %{shared: %{automation_origin: %{}}}}), do: :agent
   defp through(_changeset), do: :person
 
   defp tenant(%{tenant: tenant}) when is_binary(tenant), do: tenant

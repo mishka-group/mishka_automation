@@ -62,10 +62,11 @@ defmodule MishkaAutomation.Knowledge.Reader do
 
   @doc """
   The reader of one step of `run` (its workflow loaded, or read here), as `actor`: the run's
-  project, workflow, run and the step's id, `caller: :step`.
+  project, workflow, run and the step's id, `caller: :step` unless another is named (`:lua`
+  for a script step's own call, `MishkaAutomation.Knowledge.ScriptApi`).
   """
-  @spec for_run(map(), String.t() | nil, map()) :: {:ok, t()} | {:error, String.t()}
-  def for_run(run, step_id, actor) do
+  @spec for_run(map(), String.t() | nil, map(), atom()) :: {:ok, t()} | {:error, String.t()}
+  def for_run(run, step_id, actor, caller \\ :step) do
     run = Ash.load!(run, [workflow: [:project_id]], authorize?: false, tenant: run.site_id)
 
     new(actor,
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Knowledge.Reader do
       workflow_id: run.workflow_id,
       run_id: run.id,
       step_id: step_id,
-      caller: :step
+      caller: caller
     )
   end
 

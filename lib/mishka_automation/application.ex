@@ -56,8 +56,12 @@ defmodule MishkaAutomation.Application do
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Hooks.Seed]
 
-  # Elixir as a script language, offered as an extension would (`automation:script_languages`).
-  @script_languages [MishkaAutomation.ElixirScript.Plugin]
+  # Elixir as a script language, offered as an extension would (`automation:script_languages`),
+  # and Knowledge's search and save inside a Lua script step (`automation:script_api`, #240).
+  @script_languages [
+    MishkaAutomation.ElixirScript.Plugin,
+    MishkaAutomation.Hooks.KnowledgeScriptApi
+  ]
 
   # The gate of every Automation setting, and a switch for each notice it sends
   # (`settings:register`); the channels a site admin made, among the chat platforms

@@ -269,6 +269,7 @@ defmodule MishkaAutomation.ScriptTest do
 
     assert Script.api_modules(site_id) == [
              MishkaAutomation.Script.Api,
+             MishkaAutomation.Knowledge.ScriptApi,
              MishkaAutomation.ScriptTest.Greeter
            ]
 
@@ -279,7 +280,10 @@ defmodule MishkaAutomation.ScriptTest do
 
     MishkaCmsCore.Settings.put(Installed.off_key(), %{package => true}, site_id: site_id)
 
-    assert Script.api_modules(site_id) == [MishkaAutomation.Script.Api]
+    assert Script.api_modules(site_id) == [
+             MishkaAutomation.Script.Api,
+             MishkaAutomation.Knowledge.ScriptApi
+           ]
 
     assert {:error, %{reason: :script}} =
              Script.run(~s|return greeter.hello("Ada")|, site_id: site_id)
