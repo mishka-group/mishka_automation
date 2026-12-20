@@ -487,8 +487,9 @@ defmodule MishkaAutomation.Knowledge.Source do
   def lock_reach(names) do
     for name <- names,
         is_binary(name),
-        not String.starts_with?(name, "admin:api:"),
-        held <- covering(String.split(name, ":")),
+        segments = String.split(name, ":"),
+        not match?(["admin", "api" | _rest], segments),
+        held <- covering(segments),
         uniq: true,
         do: "permission:" <> held
   end
