@@ -115,6 +115,15 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     for conn <- [ctx.master_conn, ctx.site_admin_conn] do
       {:ok, view, _html} = open_knowledge(conn)
       assert has_element?(view, card <> "[aria-pressed=false][aria-controls=notes]")
+
+      assert [press] =
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query(card)
+               |> LazyHTML.attribute("phx-click")
+
+      assert press =~ ~s("focus") and press =~ "#notes-heading"
       refute has_element?(view, "[data-testid=knowledge-memory-showing]")
       refute has_element?(view, "[data-testid=knowledge-notes-of]")
 
@@ -127,10 +136,7 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
       assert text(view, "[data-testid=knowledge-memory][aria-pressed=true]") |> length() == 1
       assert titles(view) == ["Blog article"]
 
-      assert has_element?(
-               view,
-               "#notes-of-#{other.id}[data-testid=knowledge-notes-of][tabindex='-1'][phx-mounted]"
-             )
+      assert has_element?(view, "#notes-heading[data-testid=knowledge-notes-of][tabindex='-1']")
 
       assert text(view, "[data-testid=knowledge-notes-of]") == ["Notes in Blog check"]
       assert text(view, "[data-testid=knowledge-notes-count]") == ["Showing 1 of 1 that match"]

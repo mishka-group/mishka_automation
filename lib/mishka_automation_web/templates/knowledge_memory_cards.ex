@@ -11,7 +11,10 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   the people who use it. Pressing a card, or Enter or Space on it, keeps the notes to it
   (`knowledge_memory`, the page's, which writes `mem` in the address) and lights it (the table's
   `picked`, read from the same `mem`): a two-pixel indigo border, a tint and a "Showing" badge with
-  a check, which a hover's shadow cannot hide. Pressing it again clears the filter. A memory just
+  a check, which a hover's shadow cannot hide. A press also focuses the Notes heading
+  (`#notes-heading`), so the list comes into view; pressing it again only clears the filter. The
+  skeleton shows on the first read alone: a read again after a press keeps the cards where they
+  are, so nothing above the list moves. A memory just
   made shows a short highlight.
 
   ## Test ids
@@ -31,6 +34,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
+  alias Phoenix.LiveView.JS
 
   @impl true
   def name, do: :knowledge_memory_cards
@@ -49,7 +53,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
     state = assigns.state
 
     assigns =
-      assign(assigns, :loading?, state.loading == :loading and state.loading_type != :more)
+      assign(assigns, :loading?, state.loading == :loading and state.loading_type == :initial)
 
     ~H"""
     <div id={@static.id} data-testid="knowledge-memories">
@@ -108,8 +112,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
     <button
       id={@id}
       type="button"
-      phx-click="knowledge_memory"
-      phx-value-id={@record.id}
+      phx-click={pick(@record.id, @on?)}
       aria-pressed={to_string(@on?)}
       aria-controls="notes"
       title={(@on? && gettext("Showing its notes. Press again to show all notes.")) || nil}
@@ -173,6 +176,13 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
     </button>
     """
   end
+
+  # A card not pressed also focuses the Notes heading as it is pressed, in the browser, so the list
+  # it filters comes into view at once and nothing waits on the reply; a pressed one only clears.
+  defp pick(id, true), do: JS.push("knowledge_memory", value: %{id: id})
+
+  defp pick(id, false),
+    do: "knowledge_memory" |> JS.push(value: %{id: id}) |> JS.focus(to: "#notes-heading")
 
   defp people(%{kind: :personal} = memory), do: List.wrap(memory.owner_text)
 

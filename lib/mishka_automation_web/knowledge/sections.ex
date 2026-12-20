@@ -32,10 +32,10 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `data-scope`), `knowledge-find-empty` and each `knowledge-try`; `knowledge-scopes` with each
   `knowledge-ring-<scope>` (`aria-pressed`, `data-count`); `knowledge-trail` with each
   `knowledge-trail-note` and `knowledge-trail-empty`; `knowledge-notes-section` with
-  `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-of` and
-  `knowledge-notes-show-all` (a memory's card pressed: "Notes in Blog check", focused when it
-  appears, so the page brings the list into view instead of leaving the reader where the cards
-  were), `knowledge-notes-linked` (a memory of a linked system picked: read only, its pages
+  `knowledge-notes-count`, `knowledge-filter-clear`, `knowledge-kinds`, `knowledge-notes-heading`
+  (`#notes-heading`, which a memory card's press focuses, so the page brings the list into view),
+  `knowledge-notes-of` (the same heading while a memory's card is pressed: "Notes in Blog check")
+  and `knowledge-notes-show-all`, `knowledge-notes-linked` (a memory of a linked system picked: read only, its pages
   searched where they are, listed by `MishkaAutomationWeb.Templates.KnowledgeMemoryPages`), the
   cards' (`MishkaAutomationWeb.Templates.KnowledgeNoteCards`), `knowledge-notes-more` and
   `knowledge-notes-end`; `knowledge-share-section` with `knowledge-share-lessons`,
@@ -50,7 +50,6 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   alias MishkaAutomation.Knowledge.{NoteForm, Numbers, Systems}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
-  alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @h2 "m-0 text-[15px] font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -723,23 +722,19 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
     ~H"""
     <section class={[card_class(), "p-5"]} id="notes" data-testid="knowledge-notes-section">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div :if={!@mem}>
-          <h2 class={h2()}>{gettext("Notes")}</h2>
-          <div class={["mt-[3px]", sub()]} data-testid="knowledge-notes-count">
+        <div class="min-w-0">
+          <h2
+            id="notes-heading"
+            tabindex="-1"
+            class={[h2(), "outline-none"]}
+            data-testid={(@mem && "knowledge-notes-of") || "knowledge-notes-heading"}
+          >
+            {(@mem && notes_of(@memory_name)) || gettext("Notes")}
+          </h2>
+          <div :if={!@mem} class={["mt-[3px]", sub()]} data-testid="knowledge-notes-count">
             {count_line(@shown, @total, @filtered? or @kind != "all")}
           </div>
-        </div>
-        <div :if={@mem} class="min-w-0">
-          <h2
-            id={"notes-of-" <> @mem}
-            tabindex="-1"
-            phx-mounted={JS.focus()}
-            class={[h2(), "scroll-mt-4 outline-none"]}
-            data-testid="knowledge-notes-of"
-          >
-            {notes_of(@memory_name)}
-          </h2>
-          <div class={["mt-[3px] flex flex-wrap items-center gap-x-1.5", sub()]}>
+          <div :if={@mem} class={["mt-[3px] flex flex-wrap items-center gap-x-1.5", sub()]}>
             <span :if={!@linked} data-testid="knowledge-notes-count">
               {count_line(@shown, @total, true)}
             </span>
