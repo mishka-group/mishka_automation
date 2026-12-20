@@ -406,8 +406,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         <:actions>
           <Components.action_button
             :for={part <- @header_parts}
-            variant={(part.tone == :danger && :danger_outline) || :secondary}
-            class="h-10!"
+            variant={:secondary}
+            class={["h-10!", part.tone == :danger && "border-[#f0d5dc]! text-[#a23a52]!"]}
             icon={part.icon}
             phx-click={"head_" <> part.key}
             data-testid={"knowledge-note-head-" <> part.key}

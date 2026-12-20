@@ -216,7 +216,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     >
       <div
         :for={tile <- @tiles}
-        class={[Sections.card_class(), "px-4 py-3.5"]}
+        class={[Sections.card_class(), "px-4 py-3.5 leading-[1.45]"]}
         data-testid={"knowledge-note-number-" <> tile.key}
       >
         <div class="text-[10.5px] font-bold text-[#6f6d68]">
@@ -231,7 +231,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           </span>
           <span :if={!@read? and !tile.ready?} class="mk-skel mk-late block h-5 w-12 rounded-md"></span>
         </div>
-        <div class={["mt-0.5 text-[11.5px]", sub()]}>{tile.note}</div>
+        <div class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">{tile.note}</div>
       </div>
     </div>
     """

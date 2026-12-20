@@ -773,10 +773,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           <Components.action_button
             :for={part <- @header_parts}
             :if={is_binary(@current_user.site_id) and not read_only?(part, @context.memory)}
-            variant={:primary}
+            variant={(Map.get(part, :tone) == :secondary && :secondary) || :primary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
-            class="max-[640px]:h-11 phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            class={[
+              "max-[640px]:h-11 phx-click-loading:cursor-wait phx-click-loading:opacity-60",
+              Map.get(part, :tone) == :secondary && "h-10!"
+            ]}
             data-testid={"knowledge-head-" <> part.key}
           >
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
