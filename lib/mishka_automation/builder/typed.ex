@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Builder.Typed do
     "together" => ~w(items times max_items)
   }
 
-  alias MishkaAutomation.Builder.WorkflowInputs
+  alias MishkaAutomation.Builder.{WorkflowInputs, WorkflowKnowledge}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -189,6 +189,18 @@ defmodule MishkaAutomation.Builder.Typed do
   defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.NotifySetup}} = state),
     do: picked(values, state, :to)
 
+  defp with_picks(
+         values,
+         %{static: %{resource: MishkaAutomation.Builder.KnowledgeSetup}} = state
+       ),
+       do: picked(values, state, :memory_ids)
+
+  defp with_picks(
+         values,
+         %{static: %{resource: MishkaAutomation.Builder.WorkflowKnowledge}} = state
+       ),
+       do: values |> picked(state, :reads) |> picked(state, :writes)
+
   defp with_picks(values, _state), do: values
 
   # The people picked in a form's people picker, which its params do not send.
@@ -253,6 +265,27 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(MishkaAutomation.Builder.NotifySetup, id, values, %{settings: settings} = defaults) do
     settings = with_people(values, texts(settings), "to", people_keys(defaults, :to))
     put(id, ["settings"], settings)
+  end
+
+  def ops(MishkaAutomation.Builder.KnowledgeSetup, id, values, %{settings: settings} = defaults) do
+    was = texts(settings)
+
+    rest =
+      case values["settings"] do
+        %{} = typed -> KeyMap.parse_params(typed, %{keys: people_keys(defaults, :memory_ids)})
+        _none -> Map.delete(was, "memory_ids")
+      end
+
+    picked =
+      case values do
+        %{"memory_ids" => ids} ->
+          ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq()
+
+        _unsent ->
+          List.wrap(was["memory_ids"])
+      end
+
+    put(id, ["settings"], Map.put(rest, "memory_ids", picked))
   end
 
   def ops(MishkaAutomation.Builder.ConditionSetup, id, values, _defaults) do
@@ -381,6 +414,17 @@ defmodule MishkaAutomation.Builder.Typed do
       {:ok, %{document: document}} ->
         inputs = WorkflowInputs.from_rows(rows, WorkflowInputs.of(document))
         WorkflowInputs.op(document, inputs)
+
+      :error ->
+        []
+    end
+  end
+
+  def ops(MishkaAutomation.Builder.WorkflowKnowledge, _id, values, %{token: token}) do
+    case DocumentSession.fetch(token) do
+      {:ok, %{document: document}} ->
+        was = WorkflowKnowledge.of(document)
+        WorkflowKnowledge.op(document, WorkflowKnowledge.from_values(values, was))
 
       :error ->
         []
@@ -543,6 +587,9 @@ defmodule MishkaAutomation.Builder.Typed do
     %{to: for("user:" <> id <- List.wrap(settings["to"]), do: id)}
   end
 
+  def setup_values(MishkaAutomation.Builder.KnowledgeSetup, settings),
+    do: %{memory_ids: List.wrap(texts(settings)["memory_ids"])}
+
   def setup_values(MishkaAutomation.Builder.ScriptSetup, settings) do
     settings = texts(settings || %{})
 
@@ -574,7 +621,8 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/1` of
-  `MishkaAutomation.StepType`, given the defaults' `:site_id` and `:actor`, and `:asks` for a
+  `MishkaAutomation.StepType`, given the defaults' `:site_id` and `:actor`, `:memories` the person
+  may read for a Knowledge step, and `:asks` for a
   template that asks only some of its questions) when it has them, else
   the keys `settings_module` gives itself (its own `setup_keys/1`, given the defaults, as a
   trigger's `MishkaAutomation.Workflow.Trigger.Event` does), else every field of
@@ -585,7 +633,7 @@ defmodule MishkaAutomation.Builder.Typed do
   def setup_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
     keys =
       case function_exported?(type, :setup_keys, 1) do
-        true -> type.setup_keys(Map.take(defaults, [:site_id, :actor, :asks]))
+        true -> type.setup_keys(Map.take(defaults, [:site_id, :actor, :asks, :memories]))
         false -> setup_keys(Map.delete(defaults, :step_type))
       end
 

@@ -122,8 +122,14 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
-  # Knowledge's own sections, buttons and one note's tabs (`dashboard:page_parts`, #233, #234).
-  @knowledge_page [MishkaAutomation.Hooks.KnowledgePage]
+  # Knowledge's own sections, buttons and one note's tabs (`dashboard:page_parts`, #233, #234),
+  # and its shelf of two step types, added as an extension adds its own
+  # (`automation:step_families`, `automation:step_types`, #241).
+  @knowledge_page [
+    MishkaAutomation.Hooks.KnowledgePage,
+    MishkaAutomation.Hooks.KnowledgeStepFamilies,
+    MishkaAutomation.Hooks.KnowledgeStepTypes
+  ]
 
   # People hear an account of their site written, its CMS permissions included
   # (`cms_core:user:after_save`).
@@ -200,6 +206,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Hub.Rules.Kept,
         MishkaAutomation.Memory.Supervisor,
         MishkaAutomation.Knowledge.Spaces,
+        MishkaAutomation.Knowledge.RunReaders,
         MishkaAutomation.Triggers.DeepStops,
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}

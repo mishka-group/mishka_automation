@@ -17,7 +17,10 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     sections = entries |> Enum.map(& &1.section) |> Enum.dedup()
 
     assert sections ==
-             Enum.filter(~w(triggers ai logic actions messages people), &(&1 in sections))
+             Enum.filter(
+               ~w(triggers ai logic actions messages people knowledge),
+               &(&1 in sections)
+             )
 
     assert %{section: "actions", section_label: "Actions"} =
              Enum.find(entries, &(&1[:type] == "http"))

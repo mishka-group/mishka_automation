@@ -70,4 +70,18 @@ defmodule MishkaAutomation.Engine.Actor do
       _other -> nil
     end)
   end
+
+  @doc """
+  The process of the job that lends the user `actor_id` to the steps of run `run_id` now
+  (`lend/3`), or nil when none does. A job lends its person to each step it runs, so work kept
+  under it lasts for the job, as the reader of a run's Knowledge steps does
+  (`MishkaAutomation.Knowledge.RunReaders`).
+  """
+  @spec lender(String.t(), String.t()) :: pid() | nil
+  def lender(run_id, actor_id) do
+    Enum.find_value(Registry.lookup(@registry, run_id), fn
+      {owner, %{id: ^actor_id}} -> owner
+      _other -> nil
+    end)
+  end
 end

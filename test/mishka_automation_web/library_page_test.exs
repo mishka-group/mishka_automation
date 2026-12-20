@@ -190,7 +190,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert ~w(logic actions messages people engine) == shelves(view)
+      assert ~w(logic actions messages people knowledge engine) == shelves(view)
       assert ~w(cms.notify cms.send_email cms.send_message) == shelf(view, "messages")
       refute "cms.notify" in shelf(view, "actions")
       assert "http" in shelf(view, "actions")
@@ -204,7 +204,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert view
              |> element("[data-testid=library-step-types-sub]")
              |> render()
-             |> unmarked() =~ "on 5 shelves"
+             |> unmarked() =~ "on 6 shelves"
 
       {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
       assert ["cms.send_email", "cms.send_message"] == shelf(outside, "messages")
@@ -258,6 +258,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert has_element?(view, "[data-testid=library-missing]", "gone_type")
+      view |> element("[data-testid=library-shelves-more]") |> render_click()
       assert has_element?(view, ~s([data-testid=library-shelf][data-shelf=missing]))
 
       assert has_element?(

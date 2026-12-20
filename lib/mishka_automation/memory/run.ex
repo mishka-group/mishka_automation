@@ -124,6 +124,7 @@ defmodule MishkaAutomation.Memory.Run do
       deadline: state.ctx.deadline,
       started_by_kind: state.ctx[:started_by_kind],
       sample_every: state.plan.memory.sample_every,
+      knowledge: state.plan.knowledge,
       script_ms: state.ctx[:script_ms],
       script_mb: state.ctx[:script_mb]
     }

@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
     * `knowledge.search(question, options)`: the notes the run may read, best first, through the
       one door of search (`MishkaAutomation.Knowledge.search/3`) as the run's actor, the run's
-      step as the reader (`MishkaAutomation.Knowledge.Reader.for_run/4`, `caller: :lua`), so the
+      step as the reader its job keeps (`MishkaAutomation.Knowledge.RunReaders`, `caller: :lua`), so the
       step's own notes come first and the search widens only to `widest` (`"site"` unless named;
       `"project"`, `"workflow"`, `"run"` or `"step"`). `options` also takes `limit` (8 unless
       named, at most 50) and `memory_ids`. Answers `{ mode, hits = { { title, passage, score,
@@ -37,10 +37,9 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   require Ash.Query
 
-  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.Reader
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Run, Script}
+  alias MishkaAutomation.Knowledge.RunReaders
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Script}
   alias MishkaCmsCore.Accounts.AdminSite
 
   @widest %{
@@ -84,7 +83,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   end
 
   defp searched(question, options, lua) when is_binary(question) do
-    with {:ok, reader, _run} <- reader(Script.given(lua)) do
+    with {:ok, reader, _origin} <- reader(Script.given(lua)) do
       question
       |> Knowledge.search(reader,
         limit: options["limit"],
@@ -123,28 +122,20 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   defp saved(note, lua) do
     given = Script.given(lua)
 
-    with {:ok, reader, run} <- reader(given),
+    with {:ok, reader, origin} <- reader(given),
          input = note |> Map.take(@note) |> filled(reader),
          {:ok, input} <- memory(input, reader) do
-      input |> kept(reader, run) |> stated()
+      input |> kept(reader, origin) |> stated()
     end
   end
 
+  # The run's step reads as the run, through the reader its job keeps
+  # (`MishkaAutomation.Knowledge.RunReaders`).
   defp reader(%{actor: nil}), do: {:error, gettext("The run has no person to act as.")}
 
-  defp reader(%{actor: actor, site_id: site_id, run_id: run_id, step_id: step_id})
-       when is_binary(run_id) do
-    with {:ok, run} <- Ash.get(Run, run_id, tenant: site_id, authorize?: false),
-         {:ok, reader} <- Reader.for_run(run, step_id, actor, :lua),
-         do: {:ok, reader, run}
+  defp reader(given) do
+    with {:ok, made} <- RunReaders.for_step(given, :lua), do: {:ok, made.reader, made.origin}
   end
-
-  defp reader(%{actor: actor, site_id: site_id}) when is_binary(site_id) do
-    with {:ok, reader} <- Reader.new(actor, site_id: site_id, caller: :lua),
-         do: {:ok, reader, nil}
-  end
-
-  defp reader(_given), do: {:error, gettext("Knowledge is read only inside a run.")}
 
   defp filled(input, reader) do
     input
@@ -171,8 +162,8 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   defp memory(_input, _reader), do: {:error, gettext("Name the memory_id to keep the note in.")}
 
-  defp kept(input, reader, run) do
-    context = %{shared: (run && %{automation_origin: Origin.of_run(run)}) || %{}}
+  defp kept(input, reader, origin) do
+    context = %{shared: (origin && %{automation_origin: origin}) || %{}}
 
     input
     |> changeset(reader, AdminSite.master?(reader.actor), context)

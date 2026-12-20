@@ -56,10 +56,12 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.ScriptHelpSearch
     resource MishkaAutomation.Builder.AskSetup
     resource MishkaAutomation.Builder.NotifySetup
+    resource MishkaAutomation.Builder.KnowledgeSetup
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.StepSandbox
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.WorkflowInputs
+    resource MishkaAutomation.Builder.WorkflowKnowledge
     resource MishkaAutomation.Builder.GroupSetup
     resource MishkaAutomation.Builder.PipeRule
     resource MishkaAutomation.Builder.PipeSetup

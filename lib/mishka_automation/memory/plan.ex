@@ -76,6 +76,7 @@ defmodule MishkaAutomation.Memory.Plan do
     :starts,
     :limits,
     :memory,
+    knowledge: %{},
     types: [],
     lua?: false,
     min_level: 1
@@ -323,6 +324,7 @@ defmodule MishkaAutomation.Memory.Plan do
       starts: Map.new(List.wrap(definition["triggers"]), &{&1["key"], &1["type"]}),
       limits: definition["limits"] || %{},
       memory: options(get_in(definition, ["limits", "memory"])),
+      knowledge: definition["knowledge"] || %{},
       types: steps |> Map.values() |> Enum.map(& &1.type) |> Enum.uniq(),
       lua?: Enum.any?(Map.values(steps), &(&1.module == MishkaAutomation.StepType.Script)),
       min_level: min_level(Map.values(steps))
