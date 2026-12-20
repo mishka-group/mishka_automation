@@ -1090,7 +1090,8 @@ _Avoid_: dummy extension, sample app
 
 **Reranker**:
 A model that orders a search's best 30 verified hits (`Knowledge.Reranker`, on
-`"knowledge:rerankers"`), picked per site and off by default; a failed call keeps the fused order.
+`"knowledge:rerankers"`), picked per site in Settings, Knowledge and off by default; a failed call
+keeps the fused order.
 _Avoid_: re-ranker, cross-encoder (in the UI)
 
 **Memory system**:
@@ -1288,8 +1289,14 @@ _Avoid_: embedding provider, vectorizer, model (alone)
 **Space**:
 The vectors of one embedder model on one site (`MishkaAutomation.KnowledgeSpace`: `building`,
 `live`, `retired`). A site's first space is live at once and fills; a change of model builds a new
-space beside the live one, and the swap makes it live in one update.
+space beside the live one, and the swap makes it live in one update. A person starts, changes
+and turns it off in Settings, Knowledge, after seeing what it costs.
 _Avoid_: index, collection, embedding version
+
+**Piece state**:
+What a note's piece is to search, as its table on the note's page shows it: `done` (embedded in
+the live space), `embedding` (waiting for its batch) or `full text` (the site embeds nothing).
+_Avoid_: vector status, indexed (for embedded)
 
 **Hybrid search**:
 A search that fuses the `words` arm with the `meaning` arm (vectors of the live space) by

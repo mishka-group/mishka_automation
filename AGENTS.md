@@ -73,6 +73,13 @@ at `http://127.0.0.1:<port>`. Links given to the owner say `http://localhost:<po
 A task is done when every clone it used is committed and pushed to the PR branch (`git status`
 clean, not ahead of origin), then the clone is removed.
 
+**A browser check on the shared host (:4030).** The host compiles the main checkout
+(`mishka_cms/__extensions/mishka_automation` points at `../mishka_automation`), so a pushed piece
+shows only after `git -C ../mishka_automation pull --ff-only` and a server restart. A 500 with
+`PendingCodegen` after the restart means a resource changed (yours or another lane's): run
+`mix ash.codegen <what_changed>` and `mix ash.migrate` in `mishka_cms` (its migrations are
+gitignored), then reload.
+
 **One branch per repo before a merge.** Before a PR is merged, check every repo the work touched:
 every worktree, temporary branch and agent clone. Each commit is in the PR branch, or belongs to a PR
 already merged; local config lines of a clone are the only thing left out. Nothing of the task lives
