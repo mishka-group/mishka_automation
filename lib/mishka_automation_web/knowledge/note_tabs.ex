@@ -1070,7 +1070,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   defp th, do: @th
   defp tr, do: @tr
-  defp h2, do: @h2
+  defp h2, do: [@h2, Components.space_font()]
   defp sub, do: @sub
   defp b2, do: @b2
 end

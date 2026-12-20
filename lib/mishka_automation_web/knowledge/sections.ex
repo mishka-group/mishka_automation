@@ -975,7 +975,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   defp ok(%Phoenix.LiveView.AsyncResult{ok?: true, result: result}), do: result
   defp ok(_async), do: nil
 
-  defp h2, do: @h2
+  defp h2, do: [@h2, Components.space_font()]
   defp sub, do: @sub
   defp lbl, do: @lbl
   defp chip, do: @chip

@@ -299,7 +299,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   defp right(%{state: "done"}, _index), do: "bg-[#1f9d6b]"
   defp right(_step, _index), do: "bg-[#dcdbf5]"
 
-  defp h2, do: @h2
+  defp h2, do: [@h2, MishkaAutomationWeb.Components.space_font()]
   defp sub, do: @sub
   defp lbl, do: @lbl
 end
