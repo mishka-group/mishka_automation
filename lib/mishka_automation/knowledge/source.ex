@@ -59,6 +59,37 @@ defmodule MishkaAutomation.Knowledge.Source do
   A map that does not build, or names a resource or a field that is not there, is dropped with
   `[:mishka_cms, :automation_knowledge, :plugin, :dropped]` (`what: :source`) and its reason.
   The test kit is `MishkaAutomation.Test.KnowledgeSourceCase`.
+
+  ## A capturing source
+
+  `mode: :capture` (#237) keeps once what it fetches as a note: a module with `fetch/2`, and
+  `check/1` when its input can be refused before anything is fetched, with the `kind` of note it
+  makes. Automation's own are `text`, `link`, `file` and `chat_message`; a capture runs through
+  `MishkaAutomation.Knowledge.Capture.start/4`, whatever calls it (the Knowledge page, a bot,
+  later the AI step):
+
+      defmodule MyExtension.Knowledge.Ticket do
+        use MishkaAutomation.Knowledge.Source,
+          key: "my_extension.ticket",
+          label: "A help desk ticket",
+          summary: "Keeps one ticket by its number.",
+          mode: :capture,
+          kind: :chat
+
+        @impl true
+        def check(%{number: number}) when is_integer(number), do: :ok
+        def check(_input), do: {:error, "Name the ticket's number."}
+
+        @impl true
+        def fetch(%{number: number}, context) do
+          with {:ok, ticket} <- MyExtension.Tickets.read(number, context.actor),
+               do: {:ok, %{title: ticket.subject, text: ticket.body, format: :markdown}}
+        end
+      end
+
+  `fetch/2` is handed the input and `%{actor:, site_id:}`, and answers `%{title:, text:}` with
+  `format` (`:markdown`, `:html`, `:text`, or a `media_type` for bytes a parser reads, such as
+  `"application/pdf"`), and may add `source` (the line the note says it came from) and `tags`.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]

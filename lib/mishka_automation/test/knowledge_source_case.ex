@@ -36,6 +36,24 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
 
   For the whole path through Automation's index and search, `MishkaAutomation.Test.Knowledge`'s
   `linked_memory!/3`, `sweep!/1`, `search/3` and `refute_leaks/2`.
+
+  ## A capturing source
+
+  The same `use` line with a capturing source (`mode: :capture`, #237) writes its contract test
+  instead: it builds, it has `fetch/2`, and its `check/1`, when it has one, refuses an empty input
+  with a sentence. `assert_captured/3` then fetches one input and asserts what a note is made of:
+
+      defmodule MyExtension.TicketSourceTest do
+        use MishkaAutomation.Test.KnowledgeSourceCase, source: MyExtension.Knowledge.Ticket
+
+        test "a ticket is kept by its number", ctx do
+          captured = assert_captured(MyExtension.Knowledge.Ticket, %{number: 7}, %{actor: admin, site_id: site.id})
+          assert captured.title == "The printer is out of paper"
+        end
+      end
+
+  For the whole capture, its five steps and where its note goes, `MishkaAutomation.Test.Knowledge`'s
+  `capture!/4`.
   """
 
   use ExUnit.CaseTemplate
@@ -50,11 +68,72 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
     quote do
       import MishkaAutomation.Test.KnowledgeSourceCase
 
-      test "the linked source meets its contract" do
-        assert_linked_source(unquote(source))
+      test "the source meets its contract" do
+        assert_source(unquote(source))
       end
     end
   end
+
+  @doc """
+  Asserts `module_or_map` meets the contract of its mode, linked or capturing (see the moduledoc),
+  and answers the source as Knowledge keeps it.
+  """
+  @spec assert_source(module() | map()) :: Source.source()
+  def assert_source(module) when is_atom(module) do
+    case Code.ensure_loaded?(module) and function_exported?(module, :__contract_values__, 0) and
+           Map.get(module.__contract_values__(), :mode) do
+      :capture -> assert_capturing_source(module)
+      _linked -> assert_linked_source(module)
+    end
+  end
+
+  def assert_source(%{mode: :capture} = map), do: checked(map, nil, :capture)
+  def assert_source(map) when is_map(map), do: assert_linked_source(map)
+
+  @doc """
+  Asserts `module` meets the capturing source contract: it builds as a capturing source, has
+  `fetch/2`, and its `check/1`, when it has one, refuses an empty input with a sentence.
+  """
+  @spec assert_capturing_source(module()) :: Source.source()
+  def assert_capturing_source(module) when is_atom(module) do
+    assert Code.ensure_loaded?(module) and function_exported?(module, :__contract_values__, 0),
+           "#{inspect(module)} does not use MishkaAutomation.Knowledge.Source"
+
+    source = checked(module.__contract_values__(), module, :capture)
+
+    if function_exported?(module, :check, 1) do
+      assert {:error, sentence} = module.check(%{}),
+             "#{inspect(module)}.check/1 takes an empty input; it should say what is missing"
+
+      assert is_binary(sentence) and sentence != "",
+             "#{inspect(module)}.check/1 refuses with a sentence a person reads"
+    end
+
+    source
+  end
+
+  @doc """
+  Asserts the capturing `module` fetches `input` as `context`'s person (`%{actor:, site_id:}`)
+  into what a note is made of: a title and some text, in a format Knowledge reads. Answers it.
+  """
+  @spec assert_captured(module(), map(), map()) :: map()
+  def assert_captured(module, input, context) do
+    assert {:ok, %{title: title, text: text} = captured} = module.fetch(input, context),
+           "#{inspect(module)}.fetch/2 did not answer {:ok, %{title: _, text: _}}"
+
+    assert is_binary(title) and String.trim(title) != "", "the capture has no title"
+    assert is_binary(text) and text != "", "the capture has no text"
+
+    assert readable_format?(captured),
+           "the capture's format is :markdown, :html or :text, or it names a media_type"
+
+    captured
+  end
+
+  defp readable_format?(%{media_type: media_type}) when is_binary(media_type), do: true
+
+  defp readable_format?(captured),
+    do: Map.get(captured, :format) in [:markdown, :html, :text, nil]
 
   @doc """
   Asserts `module_or_map` meets the linked source contract (see the moduledoc), and answers the
@@ -70,14 +149,14 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
 
   def assert_linked_source(map) when is_map(map), do: checked(map, nil)
 
-  defp checked(facts, module) do
+  defp checked(facts, module, mode \\ :linked) do
     case Source.check(facts, module) do
       {:ok, source} ->
-        assert source.source.mode == :linked
+        assert source.source.mode == mode, "the source is not #{mode}"
         source
 
       {:error, reason} ->
-        flunk("the linked source does not meet its contract: " <> reason)
+        flunk("the #{mode} source does not meet its contract: " <> reason)
     end
   end
 
