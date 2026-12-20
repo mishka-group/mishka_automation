@@ -168,11 +168,68 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     })
 
     assert toast?(view, "Saved as version 2.")
+    refute toast?(view, "cut again"), "the form keeps the text, so nothing says it is cut again"
     render_async(view)
     assert texts(view, "[data-testid=knowledge-note-version]") |> length() == 2
     assert [first | _rest] = texts(view, "[data-testid=knowledge-note-version]")
     assert first =~ "v2" and first =~ "Shorter" and first =~ "The one search returns"
     assert List.last(texts(view, "[data-testid=knowledge-note-version]")) =~ "Marked old"
+  end
+
+  test "Edit in a tab that opened before another tab's edit is refused, its words kept", ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    {:ok, stale, _html} = open_knowledge(ctx.site_admin_conn, :note, note)
+    {:ok, fresh, _html} = open_knowledge(ctx.site_admin_conn, :note, note)
+    form = "#knowledge-note-edit-window form"
+
+    for view <- [stale, fresh],
+        do: view |> element("[data-testid=knowledge-note-head-edit]") |> render_click()
+
+    fresh
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{"title" => "Refunds", "summary" => "Ten days.", "what_changed" => "First"}
+    })
+
+    assert toast?(fresh, "Saved as version 2.")
+
+    stale
+    |> form(form)
+    |> render_submit(%{
+      "form" => %{"title" => "Old tab", "summary" => "Five days.", "what_changed" => "Second"}
+    })
+
+    assert toast?(stale, "This note changed since you opened it. Reload to see version 2.")
+    refute toast?(stale, "Saved as version")
+    assert %{version_number: 2, title: "Refunds"} = reload(note)
+
+    assert stale |> element("#{form} input[name='form[title]']") |> render() =~ "Old tab"
+    assert stale |> element("#{form} textarea[name='form[summary]']") |> render() =~ "Five days."
+  end
+
+  test "an edit names the version it opened on; a stale one is refused in the database too",
+       ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+
+    edit = fn record, opened ->
+      record
+      |> Ash.Changeset.for_update(
+        :edit,
+        %{title: "Again", what_changed: "Again", opened_version: opened},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update()
+    end
+
+    assert {:error, %Ash.Error.Invalid{} = error} = edit.(note, 0)
+    assert error |> Exception.message() |> unmarked() =~ "Reload to see version 1."
+    assert {:ok, %{version_number: 2}} = edit.(note, 1)
+
+    assert {:error, _stale} = edit.(note, 1),
+           "the record read before the other edit still says 1, so the update's filter refuses it"
+
+    assert reload(note).version_number == 2
   end
 
   test "Mark it old asks, takes the note out of search, and Undo brings it back", ctx do

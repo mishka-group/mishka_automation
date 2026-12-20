@@ -27,6 +27,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   An edit given no text keeps the text of the version it replaces, so changing only the title,
   the summary, the tags or the end date still keeps a new version.
 
+  An edit given `opened_version`, the version its form opened on, is refused when the note moved
+  on since ("This note changed since you opened it. Reload to see version n."), on that field, so
+  the form keeps what the person wrote. The update itself is filtered on that version too, so two
+  edits that pass the check at the same moment cannot both be kept.
+
   Queries: an add reads its memory once, and the run or workflow its scope names and the note it
   replaces when it names them; an edit reads its memory once, and its current text when it is
   given none.
@@ -36,6 +41,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  import Ash.Expr
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Systems}
@@ -60,7 +66,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   def change(changeset, _opts, context) do
     number = NoteScope.next_version(changeset.data.version_number)
     actor = context.actor
-    changeset = kept_text(changeset)
+    changeset = changeset |> opened() |> kept_text()
 
     changeset
     |> Changeset.force_change_attribute(:version_number, number)
@@ -87,6 +93,27 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       on_no_match: {:create, :write}
     )
   end
+
+  defp opened(%{action_type: :update} = changeset) do
+    case {Changeset.get_argument(changeset, :opened_version), changeset.data.version_number} do
+      {nil, _current} ->
+        changeset
+
+      {current, current} ->
+        Changeset.filter(changeset, expr(version_number == ^current))
+
+      {_opened, current} ->
+        Changeset.add_error(changeset,
+          field: :opened_version,
+          message:
+            gettext("This note changed since you opened it. Reload to see version {$n}.",
+              n: current
+            )
+        )
+    end
+  end
+
+  defp opened(changeset), do: changeset
 
   # An edit that changes only the title, the summary, the tags or the end date keeps the text of
   # the version it replaces (the Note page's "Edit the note" has no text field): one read.

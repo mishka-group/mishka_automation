@@ -47,9 +47,12 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   @spec move(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def move(socket, _params), do: open(socket, :move, @move_window)
 
+  # The window keeps the note as it opened, so a change heard while it is open (another tab's
+  # edit) leaves what the person writes, and the version it opened on, alone.
   defp open(socket, window, id) do
     socket
     |> assign(:window, window)
+    |> assign(:opened, socket.assigns.note)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(id)
   end

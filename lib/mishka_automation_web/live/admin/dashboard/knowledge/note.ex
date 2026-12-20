@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   the note as `record` and `%{actor:, site_id:, record:, numbers:, blocks:}`.
 
     * Edit opens "Edit the note" (`MishkaAutomation.Knowledge.Page.NoteEditForm`): saving keeps a
-      new version, marks the older one old and cuts the pieces again ("Saved as version n").
+      new version and marks the older one old ("Saved as version n."); its text stays, so the
+      message says nothing of cutting it again. A note that moved on since the form opened (an
+      edit in another tab) is refused on the form, which keeps what was written.
     * Move opens "Move the note to another memory" (`NoteMoveForm`), never to a wider one.
     * Mark it old and Archive ask first; their messages have Undo
       (`MishkaAutomationWeb.Knowledge.NoteActions`). Mark it fresh and Bring it back run at once.
@@ -70,7 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     new_socket =
       socket
       |> assign(page_title: gettext("Note"), id: id, params: %{}, tab: nil, reader: user)
-      |> assign(window: nil, form_round: 0, version: nil, read: MapSet.new())
+      |> assign(window: nil, opened: nil, form_round: 0, version: nil, read: MapSet.new())
       |> assign(may_write?: AccessPermissions.match?(user, %{}, permissions: @write_area))
       |> assign(numbers: AsyncResult.loading())
       |> assign(Map.new(Map.values(@blocks), &{&1, AsyncResult.loading()}))
@@ -216,10 +218,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       |> Windows.close(NoteActions.edit_window())
       |> assign(window: nil)
       |> reload()
-      |> Toast.push(
-        :ok,
-        gettext("Saved as version {$n}. The pieces are being cut again.", n: note.version_number)
-      )
+      |> Toast.push(:ok, gettext("Saved as version {$n}.", n: note.version_number))
 
     {:noreply, new_socket}
   end
@@ -366,8 +365,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
         />
       </RecordPage.frame>
 
-      <.edit_window :if={@window == :edit} round={@form_round} user={@reader} note={@note} />
-      <.move_window :if={@window == :move} round={@form_round} user={@reader} note={@note} />
+      <.edit_window :if={@window == :edit} round={@form_round} user={@reader} note={@opened} />
+      <.move_window :if={@window == :move} round={@form_round} user={@reader} note={@opened} />
 
       <Windows.drawer
         id="knowledge-note-version-drawer"
@@ -408,7 +407,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
           title: note.title,
           summary: note.summary,
           tag_line: NoteForm.tag_line(note),
-          old_after: "never"
+          old_after: "never",
+          opened_version: note.version_number
         }
       )
 

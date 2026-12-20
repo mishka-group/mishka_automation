@@ -7,10 +7,13 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
   "Edit the note" on the page of one note (#234): its title, summary, tags, when it goes old by
   itself and what changed, saved through `MishkaAutomation.KnowledgeNote :edit` (`:master_edit`
   for a master on All sites) as the person on the page, so the note's policies decide. Saving keeps a new
-  version and marks the older one old; the text stays, and the pieces are cut and indexed again.
+  version and marks the older one old; the text stays, as the design board's form has no text
+  field.
 
-  The page opens it with the note's values in its `defaults`; the answer is the note after the
-  edit, its `note`.
+  The page opens it with the note's values in its `defaults`, and the number of the version it
+  opened on (`opened_version`, hidden): when the note moved on since (an edit in another tab),
+  the save is refused with a sentence on the form, which keeps what the person wrote. The answer
+  is the note after the edit, its `note`.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -35,7 +38,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
 
       groups do
         group :note do
-          fields [:title, :summary, :tag_line, :old_after, :what_changed]
+          fields [:title, :summary, :tag_line, :old_after, :what_changed, :opened_version]
 
           ui do
             columns 2
@@ -44,6 +47,8 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
       end
 
       fields do
+        field :opened_version, :hidden
+
         field :title, :text do
           required true
           max_length 90
@@ -114,7 +119,7 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
     defaults [:read]
 
     create :save do
-      accept [:note_id, :title, :summary, :tag_line, :old_after, :what_changed]
+      accept [:note_id, :title, :summary, :tag_line, :old_after, :what_changed, :opened_version]
       validate MishkaAutomation.Knowledge.Page.NoteEditForm.Tags
       manual MishkaAutomation.Knowledge.Page.NoteEditForm.Save
     end
@@ -141,6 +146,8 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm do
       allow_nil?: false,
       public?: true,
       constraints: [min_length: 1, max_length: 300]
+
+    attribute :opened_version, :integer, public?: true, constraints: [min: 0]
 
     attribute :note, :struct,
       public?: true,
@@ -188,7 +195,8 @@ defmodule MishkaAutomation.Knowledge.Page.NoteEditForm.Save do
       summary: Changeset.get_attribute(changeset, :summary),
       tags: changeset |> Changeset.get_attribute(:tag_line) |> NoteForm.tags(),
       ends_at: changeset |> Changeset.get_attribute(:old_after) |> NoteForm.ends_at(),
-      what_changed: Changeset.get_attribute(changeset, :what_changed)
+      what_changed: Changeset.get_attribute(changeset, :what_changed),
+      opened_version: Changeset.get_attribute(changeset, :opened_version)
     }
 
     with {:ok, note} <- Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id),
