@@ -108,6 +108,24 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass1 / 1"
   end
 
+  test "a master who ran it is its reader: named to the master, a master's account to the site",
+       ctx do
+    {view, _html} = open(ctx.master_conn)
+    view |> element("[data-testid=eval-suite-run]") |> render_click()
+    drain!()
+    assert suite(ctx).reader_id == ctx.master.id
+
+    {settings, _html} = open(ctx.master_conn, Routes.eval_suite_path("knowledge", "settings"))
+
+    assert text(settings, "[data-testid=eval-settings] > p") =~
+             "It reads as #{ctx.master.email}"
+
+    {settings, _html} =
+      open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "settings"))
+
+    assert text(settings, "[data-testid=eval-settings] > p") =~ "It reads as a master's account"
+  end
+
   test "a case's drawer holds it back and removes it, asking first", ctx do
     note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days.")
     {view, _html} = open(ctx.site_admin_conn)

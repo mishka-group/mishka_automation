@@ -146,7 +146,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     ~H"""
     <section class="rounded-2xl border border-[#ecebe6] bg-white p-4" data-testid="eval-settings">
       <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">
-        {reads_as(@record)}
+        {reads_as(@record, @context.actor)}
       </p>
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
@@ -186,19 +186,29 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           {gettext("{$n} new notes", n: @record.after_notes)}
         </dd>
       </dl>
-      <p class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">{reads_as(@record)}</p>
+      <p class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">
+        {reads_as(@record, @context.actor)}
+      </p>
     </section>
     """
   end
 
-  defp reads_as(%{reader: %{email: email}}),
+  # The reader is read as the person on the page, so a master is not readable by a site's people:
+  # the master sees their own address, the others that a master's account is read as.
+  defp reads_as(%{reader: %{email: email}}, _actor), do: reads_as_person(email)
+  defp reads_as(%{reader_id: id}, %{id: id, email: email}), do: reads_as_person(email)
+
+  defp reads_as(%{reader_id: id}, _actor) when is_binary(id),
+    do: gettext("It reads as a master's account: it finds only what they may find.")
+
+  defp reads_as(_suite, _actor),
+    do: gettext("It reads as nobody yet. Run it now to read as you.")
+
+  defp reads_as_person(email),
     do:
       gettext("It reads as {$person}: it finds only what they may find.",
         person: to_string(email)
       )
-
-  defp reads_as(_suite),
-    do: gettext("It reads as nobody yet. Run it now to read as you.")
 
   defp path(suite, filters) do
     query =

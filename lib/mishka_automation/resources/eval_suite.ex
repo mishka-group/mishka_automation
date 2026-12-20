@@ -433,12 +433,14 @@ defmodule MishkaAutomation.EvalSuite do
     belongs_to :reader, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
       description "Who its runs read as."
     end
 
     belongs_to :asked_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
     end
 
     has_many :cases, MishkaAutomation.EvalCase do

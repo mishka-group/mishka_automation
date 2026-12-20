@@ -231,12 +231,14 @@ defmodule MishkaAutomation.EvalRun do
     belongs_to :by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
       description "Who asked it; nil when the system did."
     end
 
     belongs_to :reader, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+      read_action :related
       description "Who it read as."
     end
 
