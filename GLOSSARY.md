@@ -1056,7 +1056,8 @@ stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Not
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
 Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
 that captures by itself, Source entry and Day's cap (#238); Reranker, Memory system and Store
-filter (#243); Knowledge SDK and Outside extension (#244).
+filter (#243); Knowledge SDK and Outside extension (#244); Meaning
+path (#245).
 
 **Eval suite**:
 The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
@@ -1267,6 +1268,12 @@ _Avoid_: reference, footnote
 How many pieces of each scope matched a search, before the limit (step, run, workflow, project,
 site, personal); the board shows it under the hits.
 _Avoid_: facets, counts (alone)
+
+**Meaning path**:
+How the meaning arm reads a space (`Retriever.Meaning.path/3`): `:exact`, the reader's filter on
+each vector's piece and an exact sort, up to 20,000 vectors or for a run's narrow search; `:index`,
+the space's HNSW index alone, its candidates then read through the filter (#245).
+_Avoid_: strategy, mode (search's own word: words or hybrid)
 
 **Piece**:
 A part of an item's text, about 300 tokens, with its place and heading path

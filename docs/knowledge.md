@@ -50,7 +50,7 @@ Read from `deps/` at the versions in `mix.lock` and from each project's newest s
 | AshOban 0.10 | A trigger per job kind (index an item, embed a batch, run a source, purge, run a suite), `list_tenants`, the actor persister | — |
 | Ash AI 1.5.6 | `AshAi.EmbeddingModel` as the shape our embedder contract mirrors; the hub already runs on it | **`vectorize` is not used.** It fixes one model and its size per resource at compile time (`embedding_model {Module, opts}`, the column is `vector(N)`), and embeds whole attributes of a row. Here a site picks its model in Settings, a model changes without a deploy, a text is cut into pieces first, and an embedder is a plugin. |
 | ReqLLM 1.33, llm_db | `ReqLLM.embed/3` with `return_usage: true` (tokens and cost) for every provider that has embeddings (OpenAI, Google, Mistral, Bedrock, Azure, OpenRouter, and the local `ollama`, `lmstudio`, `vllm`); `ReqLLM.rerank/2`; `ReqLLM.available_models(require: [embeddings: true])` for the model picker; prices and sizes from llm_db | No call to a provider's API by hand |
-| pgvector 1.0.0 (2026-12-08) | `vector` storage, `halfvec` HNSW indexes, iterative index scans (on by default since 1.0), cosine distance | IVFFlat: it needs rows before it is built and lists retuned as it grows; HNSW has the better speed for recall and needs neither |
+| pgvector 1.0.0 (2026-12-08) | `vector` storage, `halfvec` HNSW indexes, iterative index scans (search sets them on itself, since 0.8 ships them off), cosine distance | IVFFlat: it needs rows before it is built and lists retuned as it grows; HNSW has the better speed for recall and needs neither |
 | Postgres 18 | `tsvector` with weights, `ts_rank_cd`, GIN, hash partitions | An outside search server |
 | mishka_installer | Every plugin kind and every moment below | A registry of our own |
 | guarded_struct | Every contract (`GuardedStruct.Contract`), every settings shape and every answer | `defstruct` |
@@ -119,6 +119,7 @@ one. No event carries a query, a text, a title or a person's name.
 | `[:hit, :refused]` | moment | a piece passed the filter and its source's policy refused the reader: a reach tag is out of date |
 | `[:note, :held]`, `[:source, :capped]` | moment | a note waits for a person; a source reached its day's cap |
 | `[:space, :swapped]` | moment | a new embedder model went live |
+| `[:searches, :purged]` | moment | one slice of the search log past the site's days: `count`, `site_id` |
 | `[:plugin, :dropped]` | moment | a module or a map that does not meet its contract |
 
 ### Sources
@@ -382,7 +383,8 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    the body) in the piece's language, with the question's words joined by OR, since a question
    like "how do we serve many sites from one install" matches nothing when every word must be
    there; a quoted phrase stays a phrase. `meaning`: cosine distance in the site's live space,
-   when one exists. Each arm answers its best 50 piece ids.
+   when one exists. Each arm answers its best 50 piece ids (the site's "Pieces each Knowledge search
+   arm answers", 50 to 200).
 4. **Fusion.** Reciprocal rank fusion (Cormack, Clarke and Büttcher, 2009; `k = 60`): a piece
    scores `1 / (60 + place)` in each arm and the sums are ranked. It needs no tuning and no score
    scaling between arms, which is also why pgvector's own guide names it. The two parts of the sum
@@ -416,9 +418,10 @@ so one partition is read, then those pieces read by id through the same filter a
 fusion is RRF with k = 60, and each hit carries its two shares (`share.words`, `share.meaning`).
 On 10,000 embedded pieces of size 384 a hybrid search answers in about 45 ms on a laptop
 (`search_bench_test.exs`). As built (#232): the reader's
-memories are read once when the reader is made; the `words` arm is two queries, the ranked ids
-with their "Looked in" counts (a window over the narrow rows of every match; over full rows it
-spilled to disk at 10,000 matches), then those pieces read by id through the same filter; then
+memories are read once when the reader is made; the `words` arm is two queries, the ranked ids,
+then those pieces read by id through the same filter, and a third for the "Looked in" counts
+per scope when the question matches more pieces than the arm answers (#245: a window over every
+match spilled to disk on 200,000 pieces; below the limit the counts come from the ranked rows); then
 the hits' items, the log row and one upsert of the notes' finds of the day, and for a run one
 insert of what the step read. A search of 10,000 pieces answers in about 20 to 30 ms on the
 owner's Mac (`search_bench_test.exs`).
@@ -671,9 +674,20 @@ is proved by the reference store in `test/support/knowledge_reference_system.ex`
 ## Scale
 
 - **Filter first, at every size.** A query names its site, so it reads one partition. Inside it
-  the planner picks: for a small scope, the b-tree on the filter and an exact sort (perfect
-  recall, a few milliseconds over some thousand vectors); for a large one, the HNSW index, which
-  since pgvector 1.0 scans on by itself until enough rows pass the filter.
+  the meaning arm picks (`Retriever.Meaning.path/3`, as built in #245): up to 20,000 embedded
+  vectors, or a run's search narrower than its project, the reader's filter on each vector's
+  piece and an exact sort (perfect recall, 3 to 5 ms over 2,000 vectors); past that, the HNSW
+  index of the space's size alone (site, space, size), its candidates then read through the
+  reader's filter, three rounds at most while a full round leaves too few. Search sets
+  `hnsw.ef_search` (the site's "Candidates the meaning index looks at", 100 by default) and
+  `hnsw.iterative_scan = relaxed_order` itself, in its own transaction, so it does not hang on
+  the server's defaults (pgvector 0.8 ships iterative scans off and `ef_search` at 40; the owner's
+  Mac runs 0.8.7, CI 1.0.0).
+- **Planned for its values.** The arms of one search run in one transaction with
+  `plan_cache_mode = force_custom_plan` (`Retriever.planned/2`). A prepared statement is
+  otherwise planned once for any value after five runs; that generic plan knows neither the site
+  (no partition pruning at plan time) nor the question's vector (no HNSW scan), and the large site
+  took 1.2 to 1.5 s a search that way, against 0.15 to 0.35 s planned for its values.
 - **Why partitions.** pgvector's guide says a shared approximate index lets one tenant's vectors
   lower another's recall and speed, and names list or hash partitioning as the answer. Hash
   partitions by `site_id` give that with a fixed number of tables, a GIN and an HNSW per
@@ -689,10 +703,55 @@ is proved by the reference store in `test/support/knowledge_reference_system.ex`
   first. The hash check means an edit costs its changed pieces only, and the question cache means
   a repeated question costs nothing.
 - **Kept small.** Old versions keep their text, not their pieces. The search log keeps its rows
-  for a set time and the day counters for good. A retired space's vectors are deleted.
-- **Proof.** A `:scale` test fills 500 sites with a million pieces of generated text and asserts
-  the query plans (one partition, an index or an exact sort, never a whole-table scan) and the
-  query counts, as `people/scale_test.exs` does for People.
+  365 days (the site's "Keep the Knowledge search log for", 30 to 730 days; `KnowledgeSearch.purge`,
+  nightly, 1,000 rows a slice; a run's reads keep their row with no search) and the day counters
+  for good. A retired space's vectors are deleted by the embed job, and an archived note past
+  its 90 days by the sweep (`purge_test.exs` holds all three, and that nothing else goes).
+- **Fair queue.** An embed job is one batch of one site, and it queues the site's next batch at
+  its end, behind any other site's waiting job; so a site importing 100,000 pieces delays a small
+  site's first batch by one job at most (`embed_fairness_test.exs`).
+- **Proof.** A `:scale` test (`scale_test.exs`, tagged, about 20 minutes and 5 GB while it runs)
+  fills 500 sites with a million pieces in set-based SQL (`MishkaAutomation.Test.KnowledgeScale`)
+  and asserts the plans (one partition, the GIN index and HNSW on the large site, an exact sort
+  on a small one, no whole-partition scan), the query counts and the 95th percentiles. The
+  default run holds the same shapes on a few hundred rows (`plans_test.exs`) and on 10,000
+  (`search_bench_test.exs`, `:bench`).
+
+### Measured (2026-12-20, #245)
+
+The owner's Mac (Apple silicon, Postgres 18.7, pgvector 0.8.7), warm, with other work running
+(load 7 to 18); 999,665 pieces of 60 words drawn by Zipf's law from 3,000 words, each embedded at
+384 by the stub embedder; 500 sites in 8 hash partitions; the large site holds 200,000 pieces in
+six memories (60% the site's, 8% each of five projects), the middle one 2,000, the small one
+100. Questions are three to five common words; 40 searches each, the search's own span.
+
+| What | p50 | p95 | Mark |
+|---|---|---|---|
+| Large site, words, Automation admin | 290 to 340 ms | 500 to 640 ms | 150 ms: missed, #248 |
+| Large site, hybrid, Automation admin | 290 ms | 440 to 520 ms | 150 ms: missed, #248 |
+| Large site, words, project member (permission filter) | 140 to 150 ms | 240 to 270 ms | #248 |
+| Large site, hybrid, project member | 145 to 165 ms | 250 to 270 ms | #248 |
+| Middle site (2,000), words / hybrid | 16 / 25 ms | 23 / 35 ms | 100 ms |
+| Small site (100), words / hybrid | 3 / 6 ms | 4 / 7 ms | 100 ms |
+
+Before #245 the large site took 1.3 s by words and 2.7 s in hybrid mode: the meaning arm read
+840,000 blocks of pieces and sorted them (it never reached HNSW), and the "Looked in" window
+spilled to disk. Now the HNSW read is 3 to 11 ms (3,300 blocks) and the meaning arm adds 5 to
+15 ms to a search; what is left is the words arm: about 13,000 of the 200,000 pieces match a
+question of common words, and ranking them by `ts_rank_cd` over both text-search configs is 130
+to 180 ms, their counts per scope 50 to 100 ms more (#248 has the plan).
+
+| Build | Time |
+|---|---|
+| Writing a million pieces and vectors (set-based SQL) | 669 s |
+| GIN index on the pieces' `tsvector` | 63 s (158 MB) |
+| HNSW index at 384 (`halfvec`, `maintenance_work_mem` 1 GB) | 436 s (1.1 GB) |
+| Embed job, stub embedder (16 texts a call) | 100 to 120 pieces a second |
+| On disk | 1.5 GB pieces, 2 GB vectors, 5.1 GB in all |
+
+The embed job's time is nearly all the vector insert into a partition with an HNSW index of
+200,000 rows (40 inserts, 4.9 s of 6.2 s for 640 pieces), as "Writes" says: a real embedder's call
+is slower than that.
 
 ## What changed against the older plan
 
@@ -708,7 +767,7 @@ is proved by the reference store in `test/support/knowledge_reference_system.ex`
 
 - pgvector 1.0.0 README and CHANGELOG (<https://github.com/pgvector/pgvector>): filtering,
   multitenancy, half-precision indexing, vectors of several sizes in one column, hybrid search,
-  iterative scans by default.
+  iterative scans (off by default in 0.8, which the owner's Mac runs: search sets them itself).
 - Ash AI 1.5.6 (`deps/ash_ai`: `README.md` "Vectorization", `lib/ash_ai/embedding_model.ex`,
   `lib/ash_ai/embedding_models/req_llm.ex`).
 - ReqLLM 1.33 (`deps/req_llm`: `ReqLLM.embed/3`, `ReqLLM.Rerank`, the provider table).

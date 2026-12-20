@@ -52,6 +52,14 @@ with, each one writing its own permission check.
    `tsvector` is kept by a trigger, since AshPostgres writes no generated column. pgvector is
    installed through the host's repo from the extension's application env
    (`BootHandler.postgres_extensions/2`), and a server without it stops with one sentence.
+   **Measured 2026-12-20 (#245), on a million pieces:** the planner does not reach HNSW by itself
+   through the reader's filter, and a prepared statement's generic plan reaches neither the
+   partition nor the index. So the meaning arm picks its path: an exact sort through the filter
+   up to 20,000 vectors, past that the HNSW index of (site, space, size) alone with its
+   candidates read through the filter, refilled at most three rounds; and the arms of a search
+   run in one transaction that plans each query for its values and sets `hnsw.ef_search` (a site
+   limit) and iterative scans itself, so a server on pgvector 0.8 (iterative scans off) answers
+   as 1.0 does. The numbers are in `docs/knowledge.md`, "Scale".
 7. **A change of embedder model builds a new space beside the live one**, and swaps in one update
    once it is whole, its eval passed and no plugin held it. An edit embeds only the pieces whose
    hash changed.
