@@ -193,7 +193,8 @@ the person who added it: the source module's `entries/2` answers what it found, 
 (its address, its feed id, its file) and a hash of its text, and `Knowledge.Sources` sorts them
 against what the source remembers (`KnowledgeSourceEntry`, one row a key): a new one becomes a
 capture (`KnowledgeCapture :from_source`, the same five steps, placed at once in the source's
-memory), a changed one a new version of its note ("The page changed."), the same one nothing,
+memory: a project's at once, a shared one through the note's share request to that very memory),
+a changed one a new version of its note ("The page changed."), the same one nothing,
 and one the site no longer has is marked gone, its note kept. Past the day's cap the rest waits
 and the next run is the next day's start (`[:mishka_cms, :automation_knowledge, :source,
 :capped]`); 20 captures of one source still running snooze it ten minutes (`:snoozed`). A run is

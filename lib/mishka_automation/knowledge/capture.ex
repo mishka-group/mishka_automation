@@ -84,7 +84,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
     * `title`: the note's title instead of the one the source finds;
     * `hold_private`: a note that looks private waits for a person (default `true`);
     * `place`: `:personal`, `:project`, `:workflow` or `:site`, when the caller knows where the
-      note belongs, with `memory_id` (a project's memory) and `workflow_id`; with no place the
+      note belongs, with `memory_id` (a project's memory, or for `:site` a shared memory to ask
+      for instead of the site's own) and `workflow_id`; with no place the
       capture asks, and `memory_id` and `workflow_id` are only what it offers first.
 
   Answers the capture, or `{:error, sentence}`: a source no plugin answers, an input its source
@@ -481,7 +482,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
     * `:personal`, "Only me": it stays in their notebook;
     * `:site`, "The whole site": it stays in their notebook, for them alone, and asks to be
-      shared with the site's own memory (`MishkaAutomation.KnowledgeShareRequest`, #235);
+      shared with the site's own memory, or with the shared memory the capture's `memory_id`
+      names (a source's, #238) (`MishkaAutomation.KnowledgeShareRequest`, #235);
     * `:project`, "The project", and `:workflow`, "This workflow": it goes to the project memory
       `memory_id` names (the one the capture offered when none is given, or the only one they
       may add to), as the project's note or as `workflow_id`'s
@@ -561,7 +563,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
   end
 
   # "The whole site": the note stays in the notebook and asks to be shared with the site's own
-  # memory (#235); a note that already asks (held) keeps its request.
+  # memory, or the shared memory the capture names (#235); a note that already asks (held) keeps
+  # its request.
   defp ask_site(%{note_id: nil}, _actor), do: {:error, gettext("It is not kept yet.")}
 
   defp ask_site(capture, actor) do
@@ -571,11 +574,11 @@ defmodule MishkaAutomation.Knowledge.Capture do
              authorize?: false
            ),
          false <- is_binary(open_share(note)),
-         {:ok, site_memory} <- MishkaAutomation.Knowledge.site_memory(capture.site_id),
+         {:ok, shared} <- shared_memory(capture),
          {:ok, _note} <-
            KnowledgeNoteSave.open_for(
              note,
-             %{origin: :kept, to_scope: :site, to_memory_id: site_memory.id},
+             %{origin: :kept, to_scope: :site, to_memory_id: shared.id},
              actor
            ) do
       :ok
@@ -584,6 +587,15 @@ defmodule MishkaAutomation.Knowledge.Capture do
       {:error, error} -> {:error, sentence(error)}
     end
   end
+
+  defp shared_memory(%{memory_id: id, site_id: site_id}) when is_binary(id) do
+    case Ash.get(MishkaAutomation.KnowledgeMemory, id, tenant: site_id, authorize?: false) do
+      {:ok, %{kind: :shared} = memory} -> {:ok, memory}
+      _other -> MishkaAutomation.Knowledge.site_memory(site_id)
+    end
+  end
+
+  defp shared_memory(capture), do: MishkaAutomation.Knowledge.site_memory(capture.site_id)
 
   defp open_share(note) do
     note

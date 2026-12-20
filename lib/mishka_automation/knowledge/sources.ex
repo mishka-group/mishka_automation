@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Knowledge.Sources do
   `MishkaAutomation.KnowledgeSource` does. A run is many captures, not a pipeline of its own:
   each new thing it finds goes through the one door's five steps
   (`MishkaAutomation.KnowledgeCapture :from_source`, `MishkaAutomation.Knowledge.Capture`), as
-  the person who added the source, straight to the source's memory.
+  the person who added the source, straight to the source's memory: a project's memory takes
+  the note at once; a shared one takes it once a person approves its share request, as a note a
+  person keeps for the whole site waits (#235).
 
   One run, `run/2`, as the source's person (a master as the admin of the source's site):
 
@@ -344,7 +346,7 @@ defmodule MishkaAutomation.Knowledge.Sources do
       title: entry.title,
       hold_private: source.hold_private,
       asked_place: place,
-      memory_id: if(place == :project, do: source.memory_id),
+      memory_id: if(place in [:project, :site], do: source.memory_id),
       knowledge_source_id: source.id
     }
 

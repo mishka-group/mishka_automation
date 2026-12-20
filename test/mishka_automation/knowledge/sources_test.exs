@@ -259,6 +259,25 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       assert length(notes(ctx.memory)) == 2
     end
 
+    test "into a shared memory asks to share each note with that memory, and a yes puts it there",
+         ctx do
+      serve_site(%{"/feed.xml" => feed([{"a", "Refunds", "14 days."}])})
+      help = memory!(ctx.site, name: "Help centre", actor: ctx.admin)
+      source = source!(help, ctx.admin, address: "https://docs.example.com/feed.xml")
+      run_source!(source)
+
+      assert [%{scope: :personal} = note] =
+               KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert %{to_scope: :site, to_memory_id: to} = request = share_request(note)
+      assert to == help.id
+
+      assert {:ok, %{state: :approved}} = decide_share(request, "approved", ctx.admin)
+
+      assert [%{memory_id: memory_id, scope: :site}] = notes(help)
+      assert memory_id == help.id
+    end
+
     test "that cannot be read says so on the source and keeps nothing", ctx do
       serve_site(%{"/feed.xml" => 500})
       source = source!(ctx.memory, ctx.admin, address: "https://docs.example.com/feed.xml")
