@@ -126,12 +126,14 @@ defmodule MishkaAutomation.Application do
   # Knowledge's own sections, buttons, one note's tabs and its eval suite's tabs
   # (`dashboard:page_parts`, #233, #234, #242),
   # and its shelf of two step types, added as an extension adds its own
-  # (`automation:step_families`, `automation:step_types`, #241).
+  # (`automation:step_families`, `automation:step_types`, #241), with its findings in the
+  # workflow editor's Audit (`builder:audit:checks`).
   @knowledge_page [
     MishkaAutomation.Hooks.KnowledgePage,
     MishkaAutomation.Hooks.EvalSuitePage,
     MishkaAutomation.Hooks.KnowledgeStepFamilies,
-    MishkaAutomation.Hooks.KnowledgeStepTypes
+    MishkaAutomation.Hooks.KnowledgeStepTypes,
+    MishkaAutomation.Hooks.KnowledgeAuditChecks
   ]
 
   # People hear an account of their site written, its CMS permissions included

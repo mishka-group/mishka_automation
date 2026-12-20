@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.KnowledgeAuditTest do
+  @moduledoc """
+  Knowledge's findings in the workflow editor's Audit, on `builder:audit:checks`: a Keep a note
+  step that names a memory the person may not keep notes in (a linked system's, which keeps
+  none) is an error pinned on its "Keep it in", and one that keeps notes where the workflow's
+  searches never read is a warning.
+  """
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Knowledge, only: [linked_memory!: 3]
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Knowledge, KnowledgeMemory}
+  alias MishkaAutomationWeb.Builder.{Document, KnowledgeAudit, WorkflowKind}
+  alias MishkaCmsBuilder.Graph
+  alias MishkaCmsCore.Builder.Events
+
+  @search %{
+    "id" => "find",
+    "group" => "g",
+    "type" => "knowledge.search",
+    "name" => "Find",
+    "settings" => %{"query" => "refunds"}
+  }
+
+  setup :automation_site
+
+  setup ctx do
+    {:ok, _made} = Knowledge.ensure_memories(ctx.site.id)
+    plug_in(Knowledge.Source.event(), MishkaAutomation.Test.KnowledgeShelf.Sources)
+
+    project =
+      KnowledgeMemory
+      |> Ash.Query.filter(origin == :project and project_id == ^ctx.project.id)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+    {:ok, site} = Knowledge.site_memory(ctx.site.id)
+
+    workflow =
+      published_workflow!(%{project_id: ctx.project.id, draft: draft([@search])}, opts(ctx))
+
+    %{project_memory: project, site_memory: site, workflow: workflow}
+  end
+
+  defp draft(steps, knowledge \\ nil),
+    do:
+      %{
+        "meta" => %{"name" => "Answers #{System.unique_integer([:positive])}"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "g", "x" => 40, "y" => 40}],
+        "steps" => steps
+      }
+      |> then(&if(knowledge, do: Map.put(&1, "knowledge", knowledge), else: &1))
+
+  defp save(settings),
+    do: %{
+      "id" => "keep",
+      "group" => "g",
+      "type" => "knowledge.save",
+      "name" => "Keep",
+      "settings" => Map.merge(%{"title" => "A note", "text" => "Its text."}, settings)
+    }
+
+  defp found(draft, ctx) do
+    {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+
+    graph
+    |> Graph.dump()
+    |> KnowledgeAudit.findings(%{actor: ctx.admin, site_id: ctx.site.id, id: ctx.workflow.id})
+  end
+
+  test "a Keep a note step in a linked memory is an error on its Keep it in, through the registry",
+       ctx do
+    docs = linked_memory!(ctx.site, "test.shelf", actor: ctx.admin, name: "Docs check")
+    draft = draft([save(%{"memory_id" => docs.id})])
+
+    assert [%{rule: "knowledge_write", level: :error, node: "keep", field: "memory_id"} = finding] =
+             found(draft, ctx)
+
+    assert finding.message =~ "Docs check"
+    assert finding.detail =~ "keeps no notes"
+
+    {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
+
+    checks =
+      Events.audit_checks([], %{
+        editor: WorkflowKind.key(),
+        document: Graph.dump(graph),
+        ctx: %{actor: ctx.admin, site_id: ctx.site.id, id: ctx.workflow.id}
+      })
+
+    assert Enum.any?(checks, &(&1.rule == "knowledge_write" and &1.node == "keep"))
+  end
+
+  test "the workflow's Knowledge it writes in a linked memory is an error too", ctx do
+    docs = linked_memory!(ctx.site, "test.shelf", actor: ctx.admin, name: "Docs check")
+
+    assert [%{rule: "knowledge_write"} = finding] =
+             found(draft([], %{"reads" => [], "writes" => docs.id}), ctx)
+
+    refute Map.has_key?(finding, :node)
+  end
+
+  test "a note kept where the workflow's searches never read is a warning; reading it clears it",
+       ctx do
+    unread = draft([@search, save(%{})], %{"reads" => [ctx.site_memory.id], "writes" => nil})
+
+    assert [%{rule: "knowledge_unread", level: :warning, node: "keep"} = finding] =
+             found(unread, ctx)
+
+    assert finding.message =~ ctx.project_memory.name
+
+    read =
+      draft([@search, save(%{})], %{
+        "reads" => [ctx.site_memory.id, ctx.project_memory.id],
+        "writes" => nil
+      })
+
+    assert found(read, ctx) == []
+    assert found(draft([@search, save(%{})]), ctx) == [], "no reads named: it reads every memory"
+  end
+
+  test "a draft opened in the builder keeps what it reads and writes", ctx do
+    knowledge = %{"reads" => [ctx.site_memory.id], "writes" => ctx.project_memory.id}
+    {:ok, graph} = [@search] |> draft(knowledge) |> Document.to_graph() |> Graph.builder()
+
+    assert MishkaAutomation.Builder.WorkflowKnowledge.of(graph) == knowledge
+    assert graph |> Graph.dump() |> Document.to_draft() |> Map.get("knowledge") == knowledge
+  end
+
+  test "a draft with no Knowledge step reads nothing", ctx do
+    assert found(draft([]), ctx) == []
+  end
+end

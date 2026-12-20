@@ -45,8 +45,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   start's key (`"trigger"` for the main one, the first), first in its start group, never a step.
   The nodes go back as the draft's `triggers`, the main one first, each other one with its `key`
   and the `group` it starts in; the main one keeps the workflow's own run limit. A trigger whose
-  group is not among the draft's opens in a group of its own. Its `meta`, `inputs`, `limits` and
-  `metadata` ride in the graph's `meta` under `"draft"`, untouched, and go back as they came, but
+  group is not among the draft's opens in a group of its own. Its `meta`, `inputs`, `knowledge`,
+  `limits` and `metadata` ride in the graph's `meta` under `"draft"`, untouched, and go back as they came, but
   for one mark: a draft the builder saved says `"placed" => true` in its `metadata`. A draft without that mark whose groups
   all sit at the stage's corner (made in code, never placed) is laid out in columns on load
   (`MishkaCmsBuilder.Graph.Layout.tidy/2`); a draft the builder saved keeps its places, even one
@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       containers: Enum.map(groups, &container(&1, keys, leads(triggers))),
       nodes: triggers ++ Enum.map(steps, &step_node/1),
       edges: edges(pipes, get_in(plain_draft, ["metadata", "pipe_ids"]), taken, places),
-      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs limits metadata))}
+      meta: %{"draft" => Map.take(plain_draft, ~w(meta inputs knowledge limits metadata))}
     }
   end
 
