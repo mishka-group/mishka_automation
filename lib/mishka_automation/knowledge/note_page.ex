@@ -11,9 +11,10 @@ defmodule MishkaAutomation.Knowledge.NotePage do
       replaced, who added it (and the workflow of the run that kept it), whether it asks to be
       shared (`open_share_id`), its runs this month and its finds of the last 14 days;
     * `open_share/2`: its open share request, when it has one (#235);
-    * `numbers/2`: its item's pieces and its usual place in the results (one aggregate of the
-      reads), for the four numbers over the tabs;
-    * `pieces/2`: its pieces, in their order (the Text tab);
+    * `numbers/2`: its item's pieces, how many are embedded, and its usual place in the results
+      (one aggregate of the reads), for the four numbers over the tabs;
+    * `pieces/2`: whether the Text tab's gervaz table reads its pieces (the built-in system), or
+      the pieces a plugin's store reads back;
     * `versions/2`: its versions, newest first, and the notes that replaced it (the Versions tab);
     * `reads/2`: the latest reads of it, with the runs and their workflows (Used by runs);
     * `who/2`: "Who can find it" (Sharing), each row answered by the filter search itself uses
@@ -27,7 +28,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
   require Ash.Query
 
-  alias MishkaAutomation.Knowledge.{Reader, Search}
+  alias MishkaAutomation.Knowledge.{Reader, Search, Spaces}
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.Knowledge.System.Filter
   alias MishkaAutomation.{KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion, KnowledgePiece}
@@ -103,11 +104,19 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   end
 
   @doc """
-  The note's pieces and its usual place among a search's hits (the average of the places its
-  reads had, `nil` before a run read it): one read of its item, one aggregate of its reads.
+  The note's pieces, how many of them have a vector in the site's live space (`embedded`, nil
+  while the site embeds nothing) and its usual place among a search's hits (the average of the
+  places its reads had, `nil` before a run read it): one read of its item, one aggregate of its
+  reads and, with a live space, one count of its embedded pieces.
   """
   @spec numbers(KnowledgeNote.t(), map()) ::
-          {:ok, %{pieces: non_neg_integer(), place: pos_integer() | nil, item: atom() | nil}}
+          {:ok,
+           %{
+             pieces: non_neg_integer(),
+             embedded: non_neg_integer() | nil,
+             place: pos_integer() | nil,
+             item: atom() | nil
+           }}
   def numbers(note, actor) do
     item =
       KnowledgeItem
@@ -123,20 +132,34 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     {:ok,
      %{
        pieces: (item && item.pieces_count) || 0,
+       embedded: note.site_id |> Spaces.live() |> embedded(note, actor),
        item: item && item.state,
        place: whole(place)
      }}
+  end
+
+  defp embedded(nil, _note, _actor), do: nil
+
+  defp embedded(%{id: space_id}, note, actor) do
+    KnowledgePiece
+    |> Ash.Query.filter(item.note_id == ^note.id and exists(vectors, space_id == ^space_id))
+    |> Ash.count!(actor: actor, tenant: note.site_id)
   end
 
   defp whole(nil), do: nil
   defp whole(%Decimal{} = place), do: place |> Decimal.round() |> Decimal.to_integer()
   defp whole(place) when is_number(place), do: round(place)
 
-  @doc "The note's pieces, in their order: their place, first words and size."
-  @spec pieces(KnowledgeNote.t(), map()) :: {:ok, [KnowledgePiece.t()]}
-  def pieces(note, actor) do
+  @doc """
+  The note's pieces for the Text tab: `:table` for a note of the built-in system, whose pieces the
+  page's gervaz table reads a page at a time (`MishkaAutomation.KnowledgePiece`'s
+  `:knowledge_note_pieces`), or the pieces of a store a plugin added, in their order, as the store
+  reads them back (their place, first words and size).
+  """
+  @spec pieces(KnowledgeNote.t(), map()) :: {:ok, :table | [map()]} | {:error, term()}
+  def pieces(note, _actor) do
     case MemorySystem.of_memory(note.site_id, note.memory_id) do
-      MemorySystem.Postgres -> built_in_pieces(note, actor)
+      MemorySystem.Postgres -> {:ok, :table}
       store -> store_pieces(store, note)
     end
   end
@@ -158,15 +181,6 @@ defmodule MishkaAutomation.Knowledge.NotePage do
       {:ok, nil} -> {:ok, []}
       {:error, error} -> {:error, error}
     end
-  end
-
-  defp built_in_pieces(note, actor) do
-    KnowledgePiece
-    |> Ash.Query.filter(item.note_id == ^note.id)
-    |> Ash.Query.sort(place: :asc)
-    |> Ash.Query.select([:id, :place, :text, :tokens])
-    |> Ash.Query.limit(50)
-    |> Ash.read(actor: actor, tenant: note.site_id)
   end
 
   @doc """

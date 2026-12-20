@@ -32,7 +32,8 @@ defmodule MishkaAutomation.KnowledgePiece do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    fragments: [MishkaAutomation.Resources.Fragments.KnowledgePieceAdmin]
 
   alias MishkaAutomation.Knowledge.NoteScope
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
@@ -289,6 +290,11 @@ defmodule MishkaAutomation.KnowledgePiece do
   end
 
   calculations do
+    calculate :embedded, :boolean, expr(exists(vectors, space.state == :live)) do
+      description "Whether the piece has its vector in the site's live space: what the note page shows as done or embedding."
+      public? true
+    end
+
     calculate :rank,
               :float,
               expr(

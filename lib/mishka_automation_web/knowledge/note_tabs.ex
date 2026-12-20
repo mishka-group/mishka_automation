@@ -8,7 +8,10 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   and its four tabs, each a `:tab` part of `automation.knowledge.note`
   (`MishkaAutomation.Hooks.KnowledgePage.note_tabs/0`):
 
-    * `text/1`: what was kept, about it, and its pieces;
+    * `text/1`: what was kept, about it, and its pieces: a gervaz table on a stream for a note of
+      the built-in system (`MishkaAutomationWeb.Templates.KnowledgeNotePieces`, each piece done,
+      embedding or full text), the pieces a plugin's store reads back for one of a store, and the
+      site's model for embeddings under them, with Open Settings;
     * `versions/1`: every version, each opening its drawer, and the notes that replaced it;
     * `runs/1`: the latest reads, Read or Not allowed, each opening its run;
     * `sharing/1`: "Who can find it", with Ask to share it wider, and its history, its share
@@ -22,6 +25,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
   `knowledge-note-banner`, `knowledge-note-number-<key>`, `knowledge-note-kept`,
   `knowledge-note-facts`, `knowledge-note-piece`, `knowledge-note-pieces-empty`,
+  `knowledge-note-pieces-model`, `knowledge-note-pieces-settings`,
   `knowledge-note-version`, `knowledge-note-replaced-by`, `knowledge-note-edit-version`,
   `knowledge-note-read`, `knowledge-note-reads-empty`, `knowledge-note-who`,
   `knowledge-note-history` (`data-kind`), `knowledge-note-share-ask`, `knowledge-note-take-back`,
@@ -31,7 +35,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.{NoteForm, Share}
+  alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -272,9 +276,26 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     ]
   end
 
-  defp pieces_note(%{item: :indexing}), do: gettext("being cut again")
-  defp pieces_note(%{pieces: 0}), do: gettext("none yet")
-  defp pieces_note(_numbers), do: gettext("full text only")
+  @doc """
+  The words under Pieces: "being cut again", "none yet", "all embedded", "3 wait to be embedded"
+  or, while the site embeds nothing, "full text only".
+  """
+  @spec pieces_note(map() | nil) :: String.t()
+  def pieces_note(%{item: :indexing}), do: gettext("being cut again")
+  def pieces_note(%{pieces: 0}), do: gettext("none yet")
+  def pieces_note(%{embedded: nil}), do: gettext("full text only")
+
+  def pieces_note(%{pieces: pieces, embedded: embedded}) when embedded >= pieces,
+    do: gettext("all embedded")
+
+  def pieces_note(%{pieces: pieces, embedded: embedded}),
+    do:
+      gettext(
+        ".input {$n :number}\n.match $n\none {{1 waits to be embedded}}\n* {{{$n} wait to be embedded}}",
+        n: pieces - embedded
+      )
+
+  def pieces_note(_numbers), do: gettext("full text only")
 
   @doc "A place among the results in words: 1st, 2nd, 3rd, 4th…, or n/a."
   @spec place(pos_integer() | nil) :: String.t()
@@ -289,7 +310,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   @doc "The Text tab: what was kept, about it, and its pieces."
   def text(assigns) do
     note = assigns.record
-    assigns = assign(assigns, note: note, pieces: assigns.context.blocks[:pieces])
+
+    assigns =
+      assign(assigns,
+        note: note,
+        pieces: assigns.context.blocks[:pieces],
+        space: Spaces.live(note.site_id)
+      )
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4" data-testid="knowledge-note-text">
@@ -337,43 +364,94 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             )
           }
         />
-        <div class={[th(), "grid-cols-[70px_minmax(0,1fr)_100px_130px]"]}>
-          <span>{gettext("Piece")}</span>
-          <span>{gettext("First words")}</span>
-          <span class="text-right">{gettext("Size")}</span>
-          <span>{gettext("Embedded")}</span>
-        </div>
-        <.skeleton :if={loading?(@pieces)} />
-        <div
-          :for={piece <- ok(@pieces) || []}
-          class={[tr(), "grid-cols-[70px_minmax(0,1fr)_100px_130px]"]}
-          data-testid="knowledge-note-piece"
-        >
-          <span class={["font-semibold text-[#17161a]", Components.mono_font()]}>
-            #{piece.place + 1}
-          </span>
-          <span class="truncate font-medium text-[#3a382f]">{first_words(piece.text)}</span>
-          <span class={["text-right text-[#5c5a54]", Components.mono_font()]}>
-            {gettext("{$n} tokens", n: piece.tokens)}
-          </span>
-          <span>
-            <span class={pill(:mute)}>{gettext("full text")}</span>
-          </span>
-        </div>
-        <.empty
-          :if={ok(@pieces) == []}
-          title={gettext("No pieces yet")}
-          text={pieces_empty(@note)}
-          testid="knowledge-note-pieces-empty"
+        <.live_component
+          :if={ok(@pieces) == :table}
+          module={MishkaGervaz.Table.Web.Live}
+          id={pieces_table(@note)}
+          resource={MishkaAutomation.KnowledgePiece}
+          current_user={@context.actor}
+          fixed_filters={%{note: @note.id}}
         />
-        <div class={["border-t border-[#f0efea] px-5 py-[11px] text-[11.5px]", sub()]}>
-          {gettext(
-            "Model for embeddings: none is set in Settings yet, so search finds the pieces by their words."
-          )}
+        <div :if={ok(@pieces) != :table}>
+          <div class={[th(), "grid-cols-[70px_minmax(0,1fr)_100px_130px]"]}>
+            <span>{gettext("Piece")}</span>
+            <span>{gettext("First words")}</span>
+            <span class="text-right">{gettext("Size")}</span>
+            <span>{gettext("Embedded")}</span>
+          </div>
+          <.skeleton :if={loading?(@pieces)} />
+          <div
+            :for={piece <- stored(@pieces)}
+            class={[tr(), "grid-cols-[70px_minmax(0,1fr)_100px_130px]"]}
+            data-testid="knowledge-note-piece"
+            data-state="store"
+          >
+            <span class={["font-semibold text-[#17161a]", Components.mono_font()]}>
+              #{piece.place + 1}
+            </span>
+            <span class="truncate font-medium text-[#3a382f]">{first_words(piece.text)}</span>
+            <span class={["text-right text-[#5c5a54]", Components.mono_font()]}>
+              {gettext("{$n} tokens", n: piece.tokens)}
+            </span>
+            <span>
+              <span class={pill(:mute)}>{gettext("in its store")}</span>
+            </span>
+          </div>
+          <.empty
+            :if={ok(@pieces) == []}
+            title={gettext("No pieces yet")}
+            text={pieces_empty(@note)}
+            testid="knowledge-note-pieces-empty"
+          />
+        </div>
+        <div
+          class={[
+            "flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#f0efea] px-5 py-[11px] text-[11.5px]",
+            sub()
+          ]}
+          data-testid="knowledge-note-pieces-model"
+        >
+          <span class="min-w-0 flex-auto">{model_line(@space)}</span>
+          <.link
+            navigate={Routes.settings_path("knowledge")}
+            class="font-bold text-[#4f4bcc] no-underline hover:underline"
+            data-testid="knowledge-note-pieces-settings"
+          >
+            {gettext("Open Settings")}
+          </.link>
         </div>
       </section>
     </div>
     """
+  end
+
+  @doc "The id of a note's pieces table, which the page reads again when a piece moves."
+  @spec pieces_table(map()) :: String.t()
+  def pieces_table(%{id: id}), do: "knowledge-note-pieces-" <> id
+
+  defp stored(%AsyncResult{ok?: true, result: pieces}) when is_list(pieces), do: pieces
+  defp stored(_pieces), do: []
+
+  # The line under the pieces: the site's live model, or that none is set.
+  defp model_line(%{embedder: key, model: model}) do
+    gettext(
+      "Model for embeddings: {$model} through {$embedder}, set in Settings. Changing it embeds every note again, in the background.",
+      model: model,
+      embedder: embedder_label(key)
+    )
+  end
+
+  defp model_line(_none),
+    do:
+      gettext(
+        "Model for embeddings: none is set in Settings yet, so search finds the pieces by their words."
+      )
+
+  defp embedder_label(key) do
+    case Embedder.fetch(key) do
+      {:ok, module} -> module.info().label
+      :error -> key
+    end
   end
 
   # A workflow's note opens the run that kept it, anyone else's the person.

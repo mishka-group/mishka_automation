@@ -270,6 +270,17 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:knowledge_space", ~w(changed))
 
   @doc """
+  What moves a note's pieces (#234, #236): an item cut again
+  (`automation:knowledge_item:<site>:changed`) and a batch of the site's embedding space
+  (`automation:knowledge_space:<site>:changed`). `nil` is every site's.
+  """
+  @spec knowledge_pieces(String.t() | nil) :: [String.t()]
+  def knowledge_pieces(site_id),
+    do:
+      site(site_id, "automation:knowledge_item", ~w(changed)) ++
+        site(site_id, "automation:knowledge_space", ~w(changed))
+
+  @doc """
   What an eval suite's page follows (#242): the site's suites, cases and runs
   (`automation:eval_suite:<site>:changed`, `automation:eval_case:<site>:changed`,
   `automation:eval_run:<site>:changed`). `nil` is every site's.

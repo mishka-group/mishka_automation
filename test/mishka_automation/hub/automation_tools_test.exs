@@ -66,12 +66,12 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
 
   describe "the catalogue" do
-    test "by hand, reads, the builder's draft, a start and Knowledge: no publish, answer, level or policy tool" do
+    test "by hand, reads, the builder's draft, a start and Knowledge (its sources too): no publish, answer, level or policy tool" do
       ours =
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.ask knowledge.save knowledge.search runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.undo)
+               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -87,7 +87,8 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {Run, :start},
                 {MishkaAutomation.Knowledge.Agent, :read_hits},
                 {MishkaAutomation.Knowledge.Agent, :read_answer},
-                {MishkaAutomation.KnowledgeNote, :add}
+                {MishkaAutomation.KnowledgeNote, :add},
+                {MishkaAutomation.KnowledgeSource, :add}
               ]
             )
     end

@@ -12,7 +12,14 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.Knowledge,
-    only: [index!: 1, search: 3, assert_found: 2, refute_found: 2]
+    only: [
+      index!: 1,
+      embed!: 1,
+      stub_embedder: 2,
+      search: 3,
+      assert_found: 2,
+      refute_found: 2
+    ]
 
   alias MishkaAutomation.Knowledge.Reader
   alias MishkaAutomationWeb.Knowledge.NoteTabs
@@ -93,6 +100,59 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
       assert has_element?(view, "[data-testid=knowledge-note-facts]", "refunds")
       refute has_element?(view, "[data-testid=knowledge-note-banner]")
     end
+  end
+
+  defp piece_states(view),
+    do:
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=knowledge-note-piece]")
+      |> Enum.map(&(&1 |> LazyHTML.attribute("data-state") |> hd()))
+
+  test "its pieces are full text while the site embeds nothing, and Settings is one press away",
+       ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn, :note, note)
+      render_async(view)
+
+      assert piece_states(view) == ["words"]
+      assert has_element?(view, "[data-testid=knowledge-note-pieces-model]", "none is set")
+      assert has_element?(view, "[data-testid=knowledge-note-number-pieces]", "full text only")
+
+      assert view
+             |> element("[data-testid=knowledge-note-pieces-settings]")
+             |> render() =~ "section=knowledge"
+    end
+  end
+
+  test "a piece turns from embedding to done as its batch is embedded, while the page is open",
+       ctx do
+    note = note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+    stub_embedder(ctx.site, [["refund", "money back"]])
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note)
+    render_async(view)
+
+    assert piece_states(view) == ["waiting"]
+    assert has_element?(view, "[data-testid=knowledge-note-pieces-model]", "concepts")
+    assert has_element?(view, "[data-testid=knowledge-note-number-pieces]", "1 waits")
+
+    topic = "automation:knowledge_space:#{ctx.site.id}:changed"
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+    embed!(ctx.site)
+    assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
+
+    render(view)
+    render(view)
+    render_async(view)
+
+    assert piece_states(view) == ["embedded"]
+    assert has_element?(view, "[data-testid=knowledge-note-number-pieces]", "all embedded")
   end
 
   test "a note card on Knowledge opens the note's page by its id", ctx do

@@ -32,8 +32,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   Another site's note or a wrong id reads as "not here"; so does a note a step here took out of
   the person's reach (Undo of a share), with that step's message still shown.
 
-  Live: it follows the site's notes (`MishkaAutomation.Topics.knowledge/1`); a change of the note
-  (an edit here or in another tab, its pieces cut) reads it again, once for a burst.
+  Live: it follows the site's notes (`MishkaAutomation.Topics.knowledge/1`) and what moves a
+  note's pieces (`MishkaAutomation.Topics.knowledge_pieces/1`); a change of the note (an edit here
+  or in another tab, its pieces cut, a batch embedded) reads it, its numbers and its pieces again,
+  once for a burst.
 
   ## Test ids
 
@@ -88,10 +90,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> load()
-      |> MishkaAutomationWeb.Live.tables(&Topics.knowledge/1, &reload/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&topics/1, &reload/1, halt: false)
 
     {:ok, new_socket}
   end
+
+  @doc "What the page follows: the site's Knowledge and what moves a note's pieces."
+  @spec topics(String.t() | nil) :: [String.t()]
+  def topics(site_id), do: Topics.knowledge(site_id) ++ Topics.knowledge_pieces(site_id)
 
   defp load(socket) do
     user = socket.assigns.reader
@@ -120,7 +126,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     |> assign(read: MapSet.new())
     |> read_numbers()
     |> read_block()
+    |> refresh_pieces()
   end
+
+  defp refresh_pieces(%{assigns: %{note: %{} = note}} = socket) do
+    send_update(MishkaGervaz.Table.Web.Live,
+      id: NoteTabs.pieces_table(note),
+      gervaz_refresh: true
+    )
+
+    socket
+  end
+
+  defp refresh_pieces(socket), do: socket
 
   defp read_numbers(%{assigns: %{note: %{} = note, reader: user}} = socket) do
     case connected?(socket) do
