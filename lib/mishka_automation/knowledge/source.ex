@@ -47,9 +47,10 @@ defmodule MishkaAutomation.Knowledge.Source do
     * `url`: where a person opens a record, `{module, function, args}` called with the record and
       the site's id first;
     * `reach`: the reach tags of a record (`"public"`, `"permission:<name>"`, `"user:<id>"`), a
-      list, `{:locks, attribute}` when the record carries a CMS lock (a list of permission names,
-      read the way the CMS opens a locked page, `lock_reach/1`), or `{module, function, args}`
-      called with the record first. They filter before
+      list, `{:locks, field}` when the record carries a CMS lock (an attribute or a calculation
+      holding a list of permission names, such as the lock a page inherits, read the way the CMS
+      opens a locked page, `lock_reach/1`), or `{module, function, args}` called with the record
+      first. They filter before
       ranking against the reader's tags (`MishkaAutomation.Knowledge.Reader`); a tag that is out
       of date costs a refill, never a leak, since the read as the reader has the last word;
     * `updated`: the attribute that says when a record last changed (`:updated_at`), what the
@@ -248,7 +249,12 @@ defmodule MishkaAutomation.Knowledge.Source do
 
   defp mfa(_other, what), do: {:error, "#{what} is {module, function, args}."}
 
-  defp reach_shape({:locks, field}, source) when is_atom(field), do: fields(source, [field])
+  defp reach_shape({:locks, field}, %{resource: resource}) when is_atom(field) do
+    case Info.attribute(resource, field) || Info.calculation(resource, field) do
+      nil -> {:error, "#{inspect(resource)} has no attribute or calculation #{inspect(field)}."}
+      _lock -> :ok
+    end
+  end
 
   defp reach_shape(reach, _source) when is_list(reach) do
     case Enum.all?(reach, &is_binary/1) do
@@ -265,13 +271,15 @@ defmodule MishkaAutomation.Knowledge.Source do
 
   @doc """
   The record of `id` on `site_id`, read by the system through the source's read action, so a
-  record that read leaves out (a draft) answers `:gone`. One query.
+  record that read leaves out (a draft) answers `:gone`. A lock that is a calculation is loaded
+  with it. One query.
   """
   @spec record(source(), String.t(), String.t()) :: {:ok, struct()} | :gone
   def record(%{source: source}, site_id, id) do
     source.resource
     |> Ash.Query.for_read(source.read, %{}, tenant: site_id, authorize?: false)
     |> Ash.Query.do_filter(id: id)
+    |> Ash.Query.load(lock_load(source))
     |> Ash.read_one()
     |> case do
       {:ok, %{} = record} -> {:ok, record}
@@ -427,6 +435,15 @@ defmodule MishkaAutomation.Knowledge.Source do
       _refused -> []
     end
   end
+
+  defp lock_load(%{reach: {:locks, field}, resource: resource}) do
+    case Info.calculation(resource, field) do
+      nil -> []
+      _calculation -> [field]
+    end
+  end
+
+  defp lock_load(_source), do: []
 
   defp page(source, count) do
     case Info.action(source.resource, source.read).pagination do

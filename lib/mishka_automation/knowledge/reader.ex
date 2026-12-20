@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Knowledge.Reader do
   rules let it.
 
   `tags` are the reach tags the reader holds (`public`, `user:<id>`, `permission:<name>` for each
-  permission held), matched against a linked record's tags (#239); a note has none, its own rule
+  permission held, read once when the actor came without them), matched against a linked record's tags (#239); a note has none, its own rule
   is its policy.
   """
 
@@ -104,7 +104,8 @@ defmodule MishkaAutomation.Knowledge.Reader do
 
   defp tags(actor) do
     held =
-      for %{name: name} <- List.wrap(Map.get(actor, :permissions)),
+      for %{name: name} <-
+            actor |> AccessPermissions.with_permissions() |> Map.get(:permissions) |> List.wrap(),
           is_binary(name),
           do: "permission:" <> name
 

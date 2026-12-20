@@ -227,6 +227,28 @@ defmodule MishkaAutomation.Knowledge.LinkedTest do
       assert id == mine.id
       admin |> search("refunds") |> assert_found(mine) |> refute_leaks(admin)
     end
+
+    test "a lock read from a calculation tags the page, so only a reader it opens for meets it",
+         %{site: site, admin: admin, reader: reader} do
+      locked =
+        page!(site, %{
+          title: "Refunds for members",
+          body: "<p>Members get their refunds first.</p>",
+          permissions: ["members:read"]
+        })
+
+      memory = linked_memory!(site, "test.shelf_locks", name: "Locked", actor: admin)
+      sweep!(site)
+
+      assert [%{reach: reach}] = items(memory)
+      assert Enum.sort(reach) == Enum.sort(Source.lock_reach(["members:read"]))
+
+      member =
+        reader(site, permissions: ["admin:dashboard:automation:knowledge", "members:*"])
+
+      reader |> search("refunds", memories: [memory.id]) |> refute_found(locked)
+      member |> search("refunds", memories: [memory.id]) |> assert_found(locked)
+    end
   end
 
   describe "freshness" do

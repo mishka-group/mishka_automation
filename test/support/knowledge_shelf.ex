@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
   are proven on a read that refuses `page: false`.
   `sources/1` answers the linked sources as plain maps on `"knowledge:sources"`: `"test.shelf"`
   with honest reach tags, and `"test.shelf_loose"` whose tags call every page public, wrong on
-  purpose, so only the read as the reader keeps an owned page from someone else.
+  purpose, so only the read as the reader keeps an owned page from someone else; and
+  `"test.shelf_locks"`, whose tags are a CMS lock read from a calculation (`{:locks, :lock}`).
   """
   use Ash.Domain, validate_config_inclusion?: false
 
@@ -46,7 +47,12 @@ defmodule MishkaAutomation.Test.KnowledgeShelf do
       reach: {__MODULE__, :reach, []}
     }
 
-    maps ++ [honest, %{honest | key: "test.shelf_loose", label: "Loose shelf", reach: ["public"]}]
+    maps ++
+      [
+        honest,
+        %{honest | key: "test.shelf_loose", label: "Loose shelf", reach: ["public"]},
+        %{honest | key: "test.shelf_locks", label: "Locked shelf", reach: {:locks, :lock}}
+      ]
   end
 
   defmodule Sources do
@@ -74,7 +80,7 @@ defmodule MishkaAutomation.Test.KnowledgeShelf.ShelfPage do
     end
 
     create :write do
-      accept [:site_id, :owner_id, :title, :slug, :lead, :body, :published]
+      accept [:site_id, :owner_id, :title, :slug, :lead, :body, :published, :permissions]
     end
 
     update :edit do
@@ -107,6 +113,11 @@ defmodule MishkaAutomation.Test.KnowledgeShelf.ShelfPage do
     attribute :lead, :string, public?: true
     attribute :body, :string, public?: true
     attribute :published, :boolean, default: true, public?: true
+    attribute :permissions, {:array, :string}, default: [], public?: true
     update_timestamp :updated_at, public?: true
+  end
+
+  calculations do
+    calculate :lock, {:array, :string}, expr(permissions), public?: true
   end
 end
