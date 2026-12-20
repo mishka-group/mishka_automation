@@ -28,12 +28,14 @@ defmodule MishkaAutomation.Knowledge.Eval do
        place of the best expected hit; a case that passed in the run before and does not now
        got worse;
     4. the run keeps, for the suite and for each memory: the cases, the passing ones, the ones
-       that got worse, recall at 3 and at 10 and the mean reciprocal rank (`numbers/1`), and in
-       a hybrid run the same numbers of the words arm alone;
+       that got worse, recall at 3 and at 10 and the mean reciprocal rank (`numbers/1`), in
+       a hybrid run the same numbers of the words arm alone, and on a site that picked a
+       reranker (`MishkaAutomation.Knowledge.Reranker`) the same numbers without it
+       (`unranked`), so a person sees what the reranker adds;
     5. it passed when its passing cases reach the suite's bar.
 
   A hybrid run reads the live space, or the space that builds beside it when the run was asked
-  for it (`gate/1`). A run is one search a case (two when hybrid) and four writes: the run begun,
+  for it (`gate/1`). A run is one search a case (two when hybrid, one more with a reranker) and four writes: the run begun,
   its results in one insert, the run finished, the suite's own update.
 
   ## When it runs
@@ -85,7 +87,7 @@ defmodule MishkaAutomation.Knowledge.Eval do
     Plugins
   }
 
-  alias MishkaAutomation.Knowledge.{Embedding, Index, Parser, Reader, Spaces}
+  alias MishkaAutomation.Knowledge.{Embedding, Index, Parser, Reader, Reranker, Spaces}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaInstaller.Event.Hook
@@ -554,12 +556,20 @@ defmodule MishkaAutomation.Knowledge.Eval do
         mode: if(space, do: :hybrid, else: :words),
         space_id: space && space.id,
         model: space && space.model,
+        reranker: reranker_name(suite.site_id),
         bar: suite.bar
       },
       tenant: suite.site_id,
       authorize?: false
     )
     |> Ash.create()
+  end
+
+  defp reranker_name(site_id) do
+    case Reranker.site(site_id) do
+      %{key: key, model: model} -> String.slice("#{key} #{model}", 0, 200)
+      nil -> nil
+    end
   end
 
   defp failed_run(suite, sentence, started) do
@@ -598,7 +608,7 @@ defmodule MishkaAutomation.Knowledge.Eval do
     before = previous(suite, run)
     sources = sources(cases, reader)
 
-    graded = Enum.map(cases, &graded(&1, reader, space, sources, before))
+    graded = Enum.map(cases, &graded(&1, reader, {space, run.reranker != nil}, sources, before))
 
     results =
       Enum.map(graded, fn graded ->
@@ -625,6 +635,8 @@ defmodule MishkaAutomation.Knowledge.Eval do
       :finish,
       Map.merge(numbers, %{
         words: space && graded |> Enum.map(& &1.words) |> numbers() |> Map.drop([:worse]),
+        unranked:
+          run.reranker && graded |> Enum.map(& &1.unranked) |> numbers() |> Map.drop([:worse]),
         memories: memories(graded),
         passed: numbers.cases > 0 and numbers.passing * 100 >= suite.bar * numbers.cases,
         ms: ms(started)
@@ -672,11 +684,14 @@ defmodule MishkaAutomation.Knowledge.Eval do
     end
   end
 
-  defp graded(kase, reader, space, sources, before) do
+  defp graded(kase, reader, {space, reranked?}, sources, before) do
     question = kase.input["question"] || ""
     memories = memories_of(kase, reader, sources)
     hybrid = searched(question, reader, memories, space && [space: space])
-    words = space && searched(question, reader, memories, arms: ["words"])
+    words = space && searched(question, reader, memories, arms: ["words"], rerank: false)
+
+    unranked = reranked? && unranked(question, reader, memories, space)
+
     ranks = ranks(hybrid, kase.expect)
     passed = passes?(ranks, kase.within)
 
@@ -686,13 +701,20 @@ defmodule MishkaAutomation.Knowledge.Eval do
       passed: passed,
       worse: not passed and MapSet.member?(before, kase.id),
       top: hybrid |> Enum.take(3) |> Enum.map(&(&1.title || "")),
-      words:
-        words &&
-          %{
-            ranks: ranks(words, kase.expect),
-            passed: passes?(ranks(words, kase.expect), kase.within)
-          }
+      words: words && graded_of(words, kase),
+      unranked: unranked && graded_of(unranked, kase)
     }
+  end
+
+  defp unranked(question, reader, memories, nil),
+    do: searched(question, reader, memories, rerank: false)
+
+  defp unranked(question, reader, memories, space),
+    do: searched(question, reader, memories, rerank: false, space: space)
+
+  defp graded_of(hits, kase) do
+    ranks = ranks(hits, kase.expect)
+    %{ranks: ranks, passed: passes?(ranks, kase.within)}
   end
 
   defp passes?(ranks, within),

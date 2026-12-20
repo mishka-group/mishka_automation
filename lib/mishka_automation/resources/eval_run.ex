@@ -11,7 +11,9 @@ defmodule MishkaAutomation.EvalRun do
   For Knowledge (#242) a run keeps, for the suite and in `memories` for each memory its cases
   ask: the cases, the ones that pass, the ones that got worse (passed in the run before and do
   not now), recall at 3 and at 10, and the mean reciprocal rank. A hybrid run keeps the same
-  numbers of the words arm alone in `words`, so the page compares them. `passed` says whether it
+  numbers of the words arm alone in `words`, so the page compares them; a run on a site that
+  picked a reranker names it in `reranker` and keeps the numbers of the same search without it
+  in `unranked` (#243). `passed` says whether it
   reached the suite's bar, `bar` the bar it was measured against.
 
   Its life: `:running` while its cases run, then `:done`, or `:failed` with `failure` when it
@@ -79,14 +81,14 @@ defmodule MishkaAutomation.EvalRun do
 
     create :begin do
       description "Starts a run of a suite: the suite's run's own."
-      accept [:suite_id, :why, :by_id, :reader_id, :mode, :space_id, :model, :bar]
+      accept [:suite_id, :why, :by_id, :reader_id, :mode, :space_id, :model, :reranker, :bar]
       change set_attribute(:state, :running)
       change set_attribute(:started_at, &DateTime.utc_now/0)
     end
 
     update :finish do
       description "Keeps a run's numbers once its cases ran: the suite's run's own."
-      accept @numbers ++ [:words, :memories, :passed, :ms]
+      accept @numbers ++ [:words, :unranked, :memories, :passed, :ms]
       change set_attribute(:state, :done)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
     end
@@ -183,6 +185,19 @@ defmodule MishkaAutomation.EvalRun do
       public? true
 
       description "A hybrid run's numbers of the words arm alone: `cases`, `passing`, `recall_3`, `recall_10`, `mrr`."
+    end
+
+    attribute :reranker, :string do
+      public? true
+      constraints max_length: 200
+
+      description "The reranker and model that ordered its hits (`req_llm cohere:rerank-v3.5`), nil when none was on."
+    end
+
+    attribute :unranked, :map do
+      public? true
+
+      description "A run with a reranker: the numbers of the same search without it, `cases`, `passing`, `recall_3`, `recall_10`, `mrr`."
     end
 
     attribute :memories, :map do

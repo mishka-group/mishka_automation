@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       drawer has Edit (a case written by hand), Hold it back or Use it for training again, and
       Remove (asks first).
     * Run it now asks a run as the person, who becomes its reader when it reads as nobody yet.
-    * A run's drawer shows its numbers, against words alone in a hybrid run, by memory, and its
+    * A run's drawer shows its numbers, against words alone in a hybrid run and without the
+      reranker when the site picked one (#243), by memory, and its
       cases that do not pass.
 
   Writes are for a person who manages Knowledge's memories; whoever reads Knowledge reads the
@@ -663,32 +664,51 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       assigns
       |> assign(:failing, Enum.reject(results, & &1.passed))
       |> assign(:words, assigns.run.words)
+      |> assign(:unranked, assigns.run.unranked)
 
     ~H"""
     <div class="flex flex-col gap-3 text-[12.5px]" data-testid="eval-run-drawer-body">
       <Components.drawer_note :if={@run.state == :failed} tone={:danger}>
         {@run.failure}
       </Components.drawer_note>
-      <dl class="m-0 grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1.5">
+      <dl class={[
+        "m-0 grid gap-x-4 gap-y-1.5",
+        (@unranked && "grid-cols-[1fr_auto_auto_auto]") || "grid-cols-[1fr_auto_auto]"
+      ]}>
         <dt class="font-bold text-[#6f6d68]"></dt>
         <dd class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("This run")}</dd>
         <dd class="m-0 text-[11px] font-bold text-[#6f6d68]">{@words && gettext("Words alone")}</dd>
+        <dd
+          :if={@unranked}
+          class="m-0 text-[11px] font-bold text-[#6f6d68]"
+          data-testid="eval-run-unranked"
+        >
+          {gettext("Without the reranker")}
+        </dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Cases that pass")}</dt>
         <dd class="m-0 font-bold">{@run.passing} / {@run.cases}</dd>
         <dd class="m-0">{@words && "#{@words["passing"]} / #{@words["cases"]}"}</dd>
+        <dd :if={@unranked} class="m-0">{"#{@unranked["passing"]} / #{@unranked["cases"]}"}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Recall at three")}</dt>
         <dd class="m-0 font-bold">{Words.share(@run.recall_3)}</dd>
         <dd class="m-0">{@words && Words.share(@words["recall_3"])}</dd>
+        <dd :if={@unranked} class="m-0">{Words.share(@unranked["recall_3"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Recall at ten")}</dt>
         <dd class="m-0 font-bold">{Words.share(@run.recall_10)}</dd>
         <dd class="m-0">{@words && Words.share(@words["recall_10"])}</dd>
+        <dd :if={@unranked} class="m-0">{Words.share(@unranked["recall_10"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("MRR")}</dt>
         <dd class="m-0 font-bold">{Words.mrr(@run.mrr)}</dd>
         <dd class="m-0">{@words && Words.mrr(@words["mrr"])}</dd>
+        <dd :if={@unranked} class="m-0">{Words.mrr(@unranked["mrr"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Got worse")}</dt>
         <dd class="m-0 font-bold">{@run.worse}</dd>
         <dd class="m-0"></dd>
+        <dd :if={@unranked} class="m-0"></dd>
       </dl>
+      <p :if={@run.reranker} class="m-0 text-[#6f6d68]" data-testid="eval-run-reranker">
+        {gettext("Reranker: {$reranker}", reranker: @run.reranker)}
+      </p>
       <p class="m-0 text-[#6f6d68]">
         {gettext("Model: {$model} · {$time}",
           model: @run.model || gettext("words alone"),
