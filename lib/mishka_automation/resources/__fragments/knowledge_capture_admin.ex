@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
 
   Every capture's write publishes `automation:knowledge_capture:<site_id>:changed`, which the
   list follows, so a step reached shows at once; the page reads the list again when a note's item
-  or the site's space moves, so the embedding counts up.
+  or the site's space moves, so the embedding counts up. A capture placed for the whole site waits
+  on its share request, so the rows follow those requests too (`share_captures/1`): asked,
+  approved, kept narrow or taken back, its pill says so with no reload.
   """
 
   use Spark.Dsl.Fragment,
@@ -21,6 +23,8 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
     extensions: [MishkaGervaz.Resource]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   mishka_gervaz do
     table do
@@ -71,6 +75,11 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
         visible fn record, user ->
           record.site_id == user.site_id and record.by_id == user.id
         end
+
+        also MishkaAutomation.KnowledgeShareRequest do
+          events ["changed"]
+          rows &MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin.share_captures/1
+        end
       end
 
       pagination do
@@ -90,4 +99,19 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
       end
     end
   end
+
+  @doc """
+  The captures whose pill a share request's change moves, for "Captured today" to read again: the
+  captures of the request's note, in one read of their ids.
+  """
+  @spec share_captures(Ash.Notifier.Notification.t()) :: [String.t()]
+  def share_captures(%{data: %{note_id: note_id, site_id: site_id}}) when is_binary(note_id) do
+    MishkaAutomation.KnowledgeCapture
+    |> Ash.Query.filter(note_id == ^note_id)
+    |> Ash.Query.select([:id])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.map(& &1.id)
+  end
+
+  def share_captures(_notification), do: []
 end

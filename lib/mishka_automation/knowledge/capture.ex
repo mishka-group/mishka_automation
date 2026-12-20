@@ -699,7 +699,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
   "Captured today": `%{capture_id => %{state:, embedded:, pieces:}}`, `state` one of
   `:indexing`, `:embedding`, `:embedded`, `:words` (no embedder is set), `:held`, `:failed`.
   Three reads for any number of captures of one site: their items, their pieces and the vectors
-  of the site's live space.
+  of the site's live space. A capture placed for the whole site also carries `share:`, the state
+  of its note's newest share request (`:open`, `:approved`, `:kept_narrow`, `:taken_back`), and
+  `shared_to:`, the place an approval picked, in one more read when the page has one.
   """
   @spec progress([KnowledgeCapture.t()]) :: %{String.t() => map()}
   def progress([]), do: %{}
@@ -735,9 +737,29 @@ defmodule MishkaAutomation.Knowledge.Capture do
         pieces |> Map.values() |> List.flatten()
       )
 
+    shares = shares(site_id, captures)
+
     Map.new(captures, fn capture ->
-      {capture.id, item_progress(capture, items[capture.note_id], pieces, states)}
+      progress = item_progress(capture, items[capture.note_id], pieces, states)
+      {capture.id, Map.merge(progress, Map.get(shares, capture.note_id, %{}))}
     end)
+  end
+
+  # The newest share request of each note a capture placed for the whole site: kept for its person
+  # alone until someone answers (#235), so the pill follows the answer.
+  defp shares(site_id, captures) do
+    case for(%{place: :site, note_id: id} <- captures, is_binary(id), do: id) do
+      [] ->
+        %{}
+
+      note_ids ->
+        MishkaAutomation.KnowledgeShareRequest
+        |> Ash.Query.filter(note_id in ^note_ids)
+        |> Ash.Query.select([:id, :note_id, :state, :decided_scope, :inserted_at])
+        |> Ash.Query.sort(inserted_at: :asc)
+        |> Ash.read!(tenant: site_id, authorize?: false)
+        |> Map.new(&{&1.note_id, %{share: &1.state, shared_to: &1.decided_scope}})
+    end
   end
 
   defp item_progress(capture, item, pieces, states) do

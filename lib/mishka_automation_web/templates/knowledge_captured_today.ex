@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCoreWeb.TableTemplate
@@ -168,6 +169,13 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
 
   def pill(%{progress: %{state: :held}}), do: {:ask, gettext("Waits for a person")}
   def pill(%{state: :asking}), do: {:ask, gettext("Asks: where does it belong?")}
+
+  def pill(%{place: :site, progress: %{share: :approved, shared_to: place}}),
+    do: {:ok, gettext("Shared with {$place}", place: Share.shared_with(place))}
+
+  def pill(%{place: :site, progress: %{share: share}}) when share in [:kept_narrow, :taken_back],
+    do: {:ok, gettext("Kept for you alone")}
+
   def pill(%{place: :site}), do: {:ask, gettext("Asks: share with the site?")}
   def pill(%{place: :project}), do: {:ok, gettext("Saved to Project")}
   def pill(%{place: :workflow}), do: {:ok, gettext("Saved to the workflow")}

@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Knowledge, only: [run_captures!: 0, serve_page: 1]
+  import MishkaAutomation.Test.Knowledge, only: [decide_share: 4, run_captures!: 0, serve_page: 1]
 
   require Ash.Query
 
@@ -151,6 +151,45 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
              "[data-testid=knowledge-captured-row]",
              "Asks: share with the site?"
            )
+
+    request =
+      MishkaAutomation.KnowledgeShareRequest
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+    assert {:ok, %{state: :kept_narrow}} =
+             decide_share(request, "rejected", ctx.master, note: "Only this team needs it")
+
+    render_async(view)
+
+    refute has_element?(
+             view,
+             "[data-testid=knowledge-captured-row]",
+             "Asks: share with the site?"
+           )
+
+    assert has_element?(view, "[data-testid=knowledge-captured-row]", "Kept for you alone")
+  end
+
+  test "a capture shared with the whole site says so in Captured today once approved", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "text", "text" => "The office is closed on public holidays."})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=site]")
+    |> render_click()
+
+    request =
+      MishkaAutomation.KnowledgeShareRequest
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+    assert {:ok, %{state: :approved}} = decide_share(request, "approved", ctx.master, to: "site")
+
+    render_async(view)
+    assert unmarked(render(view)) =~ "Shared with the whole site"
   end
 
   test "This workflow asks which workflow in a window, then places it there", ctx do
