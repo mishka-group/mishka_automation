@@ -38,12 +38,13 @@ defmodule MishkaAutomation.Knowledge do
 
   @doc """
   The Site memory of `site_id`, made the first time it is asked for: Automation's install asks
-  (`MishkaAutomation.Provision`). A second call answers the same row.
+  (`MishkaAutomation.Provision`). A second call answers the same row. It is the system's own
+  write: `KnowledgeMemory :provision` refuses every person.
   """
   @spec site_memory(String.t()) :: {:ok, KnowledgeMemory.t()} | {:error, term()}
   def site_memory(site_id) do
     KnowledgeMemory
-    |> Ash.Changeset.for_create(:provision, %{}, tenant: site_id)
+    |> Ash.Changeset.for_create(:provision, %{}, tenant: site_id, authorize?: false)
     |> Ash.create()
     |> logged(site_id)
   end

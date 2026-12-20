@@ -224,13 +224,8 @@ defmodule MishkaAutomation.KnowledgeMemory do
       authorize_if always()
     end
 
-    policy action([:for_project, :linked]) do
+    policy action([:for_project, :linked, :provision]) do
       forbid_if always()
-    end
-
-    policy action(:provision) do
-      description "The Site memory has one fixed shape and is made once; making it again changes nothing."
-      authorize_if always()
     end
 
     policy action(:notebook) do

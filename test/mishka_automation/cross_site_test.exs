@@ -1534,7 +1534,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     # A source's run keeps what it found of each page and captures it as the person who added
     # the source (`MishkaAutomation.Knowledge.Sources`).
     {KnowledgeSourceEntry, :keep},
-    {KnowledgeCapture, :from_source}
+    {KnowledgeCapture, :from_source},
+    # The Site memory is made once, by Automation's install (`MishkaAutomation.Knowledge.site_memory/1`).
+    {KnowledgeMemory, :provision}
   ]
 
   defp fresh(world, resource, id),
