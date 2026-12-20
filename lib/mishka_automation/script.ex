@@ -41,7 +41,9 @@ defmodule MishkaAutomation.Script do
       the instructions it runs (`max_instructions`, 20,000 a millisecond of the limit), so a busy
       loop stops on its own;
     * **memory**: the process has a `max_heap_size` of its memory limit, and no one string may
-      grow past a quarter of it (`max_string_bytes`);
+      grow past a quarter of it (`max_string_bytes`). A script API function's own heavy work, such
+      as Knowledge's search, runs with the limit set aside (`uncounted/1`), so the limit counts what
+      the script holds;
     * **depth**: no more than 200 nested calls.
 
   The limits of a site are `scripts.max_ms` and `scripts.max_mb`
@@ -812,6 +814,36 @@ defmodule MishkaAutomation.Script do
     case Lua.get_private(lua, @private) do
       {:ok, %{} = given} -> given
       :error -> %{input: %{}, settings: %{}, try?: false}
+    end
+  end
+
+  @doc """
+  Runs `work` (a function of no argument) inside a script's process with its memory limit set
+  aside, and answers what it answered, for an `"automation:script_api"` function whose own work
+  is heavy (#251): a Knowledge search embeds the question and reads vectors of thousands of
+  numbers. Once the work answers, the process is collected and its limit is put back before the
+  answer goes into the VM, so the limit counts what the script holds, never the work done for it.
+  No Lua runs while the limit is aside, and the time limit still holds.
+
+  The work runs in the script's own process, so a Test run's search reads and writes inside the
+  Test run's transaction and keeps nothing, as the rest of it. Outside a script (no limit set)
+  it only runs `work`.
+
+      deflua search(question), lua do
+        fn -> my_search(question) end |> Script.uncounted() |> answered(lua)
+      end
+  """
+  @spec uncounted((-> answer)) :: answer when answer: term()
+  def uncounted(work) when is_function(work, 0) do
+    limit = Process.flag(:max_heap_size, 0)
+
+    # The limit goes back even when the work raises, before the VM's protected call turns the
+    # error into the script's: a script never runs on without it.
+    try do
+      work.()
+    after
+      :erlang.garbage_collect()
+      Process.flag(:max_heap_size, limit)
     end
   end
 

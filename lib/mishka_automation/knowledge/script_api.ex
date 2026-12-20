@@ -13,7 +13,10 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
       step's own notes come first and the search widens only to `widest` (`"site"` unless named;
       `"project"`, `"workflow"`, `"run"` or `"step"`). `options` also takes `limit` (8 unless
       named, at most 50) and `memory_ids`. Answers `{ mode, hits = { { title, passage, score,
-      scope, cite } } }`, or `nil` and a sentence.
+      scope, cite } } }`, or `nil` and a sentence. The search's own work (the question's vector,
+      the space's centre, the rows it ranks) does not count against the script's memory
+      (`MishkaAutomation.Script.uncounted/1`): a search on a 3,072-dimension space runs in a 2 MB
+      script (#251).
     * `knowledge.save(note)`: keeps a note as the run's actor (`MishkaAutomation.KnowledgeNote
       :add`, a master's `:master_add`): `title`, `text`, and `scope` (`"run"` unless named), with
       `tags`, `summary`, `source`, `kind`, and `memory_id` (the run's project memory unless
@@ -87,16 +90,22 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
     end
   end
 
+  # The search's own work (the question's vector, the space's centre, the arms' rows) does not
+  # count against the script's memory (`Script.uncounted/1`): only the hits it answers do.
   defp searched(question, options, lua) when is_binary(question) do
-    with {:ok, reader, _origin} <- reader(Script.given(lua)) do
-      question
-      |> Knowledge.search(reader,
-        limit: options["limit"],
-        widest: Map.get(@widest, options["widest"], :site),
-        memories: options["memory_ids"]
-      )
-      |> hits()
-    end
+    given = Script.given(lua)
+
+    Script.uncounted(fn ->
+      with {:ok, reader, _origin} <- reader(given) do
+        question
+        |> Knowledge.search(reader,
+          limit: options["limit"],
+          widest: Map.get(@widest, options["widest"], :site),
+          memories: options["memory_ids"]
+        )
+        |> hits()
+      end
+    end)
   end
 
   defp searched(_question, _options, _lua),
