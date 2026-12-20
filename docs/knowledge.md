@@ -644,7 +644,8 @@ for a master): a crawl, a feed or a folder into a memory the person may write, r
 
 Two step types in a new `knowledge` family, as the Library board lists them: `knowledge.search`
 (query, widest scope; `effect: :none`, `repeat: :harmless`) and `knowledge.save` (text or link,
-tags, scope; `effect: :undoable`, `repeat: :ours`, keyed by the step so a repeat keeps one note).
+tags, scope; `effect: :undoable`, `repeat: :ours`, keyed by the run, the step and its visit, so a
+step tried again inside one run keeps one note, and each run keeps its own).
 A workflow and a step name the memories they read and the one they write, shown in the builder's
 inspector. A step's reads are rows, so the run page's "What it read" and the note's "Used by
 runs" are real, "Not allowed" included. The AI step later reads through the same door in the
@@ -660,11 +661,24 @@ makes its reader once (`Knowledge.RunReaders`, kept by the job's process and the
 permissions, telemetry `[:mishka_cms, :automation_knowledge, :run_reader]`), and that reader keeps
 the site's memories and the run's own project's only, so an admin's run never reads another
 project's memory. A search's span says `caller: :step`; a Lua script's `knowledge.search` uses the
-same reader. Keep a note answers one effect keyed by the step, so a step run again keeps one note;
+same reader. Keep a note answers one effect keyed by the run, the step and its visit (`<run>:<step>:<visit>`),
+so a step tried again inside one run keeps one note, and three runs keep three (one each);
 the note is an agent's and waits while `bot_notes_wait`. Search runs in a memory run (no run row,
 so no reads are kept); Keep a note does not, since a memory run has no outbox. Runs are never
 archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
 run's "What it read" and the Control room's Knowledge box read the real rows.
+
+Found in the owner's Chrome test (2026-12-20): "Keep it in" and "Knowledge it writes" offer only
+the memories the person may keep notes in (`Builder.KnowledgeSetup.writable_choices/1`: the add's
+own rule, no linked system's memory, no notebook), and a run fails Keep a note at once with the
+reason ("Docs check reads its pages where they are, so it keeps no notes.") instead of answering
+an effect that could only fail after the run said Done. The workflow editor's Audit adds
+Knowledge's findings on `builder:audit:checks` (`MishkaAutomationWeb.Builder.KnowledgeAudit`):
+`knowledge_write` (error) for such a memory, and `knowledge_unread` (warning) when the workflow
+names what its searches read and a Keep a note step keeps its notes elsewhere (by default its
+project's memory), so a later run never finds them. A Lua `knowledge.save` in a sandbox run keeps
+nothing: it answers `{ state = "recorded", title, memory_id, scope }` and logs a line, as Keep a
+note writes down what it would keep. A note with no summary shows its own text on its Text tab.
 
 As built (#235): sharing wider is a `KnowledgeShareRequest` (`open → approved | kept_narrow |
 taken_back`), with its card a `Wait` of purpose `:share` answered through the card's own
