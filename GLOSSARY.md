@@ -1053,7 +1053,20 @@ _Avoid_: global totals, all-sites stats
 Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code's names when its
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
-#231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232).
+#231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241).
+
+**Knowledge step**:
+A step of the Knowledge shelf (#241): Search Knowledge (`knowledge.search`), which reads as the
+run's step, and Keep a note (`knowledge.save`), which keeps a note as the run's person, once by
+the step's key. The memories it reads and writes are the workflow's (`Definition.Knowledge`),
+narrowed by the step (`Knowledge.StepMemories`).
+_Avoid_: memory step, RAG step, knowledge tool (that is the hub's)
+
+**Run reader**:
+The reader a run's job searches as, made once per job and kept until it ends
+(`Knowledge.RunReaders`): the run's person with the run's project, workflow and run, reading the
+site's memories and its own project's only.
+_Avoid_: run memory, cached reader
 
 **Memory (of Knowledge)**:
 A shelf of notes with its own readers and writers: shared with the site, of one project, or one

@@ -682,6 +682,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       navigate: MishkaAutomationWeb.Routes.knowledge_note_path(note_id, "runs")
     }
 
+  # TODO: open Knowledge filtered to the notes this run read once its notes list filters by run (#228)
   defp read_link(_notes),
     do: %{
       key: "read",

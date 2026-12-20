@@ -908,7 +908,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 16
+      assert length(many) <= 17
 
       work = read.work
       assert work.total == 1_006

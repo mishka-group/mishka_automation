@@ -497,6 +497,22 @@ inspector. A step's reads are rows, so the run page's "What it read" and the not
 runs" are real, "Not allowed" included. The AI step later reads through the same door in the
 `"automation:step:before_run"` hook and writes in `after_run`, as the Settings pipeline shows.
 
+As built (#241): `MishkaAutomation.StepType.KnowledgeSearch` and `StepType.KnowledgeSave` sit on
+the `knowledge` shelf (`StepFamily.Knowledge`), both added by hooks on `"automation:step_types"`
+and `"automation:step_families"` as an extension adds its own. A workflow names what they read and
+write in its definition's `knowledge` part (`Workflow.Definition.Knowledge`: `reads`, `writes`),
+set in the builder's Workflow tab (`Builder.WorkflowKnowledge`); a step narrows it
+(`Knowledge.StepMemories`: a step's memories outside the workflow's are dropped). A run's job
+makes its reader once (`Knowledge.RunReaders`, kept by the job's process and the person's
+permissions, telemetry `[:mishka_cms, :automation_knowledge, :run_reader]`), and that reader keeps
+the site's memories and the run's own project's only, so an admin's run never reads another
+project's memory. A search's span says `caller: :step`; a Lua script's `knowledge.search` uses the
+same reader. Keep a note answers one effect keyed by the step, so a step run again keeps one note;
+the note is an agent's and waits while `bot_notes_wait`. Search runs in a memory run (no run row,
+so no reads are kept); Keep a note does not, since a memory run has no outbox. Runs are never
+archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
+run's "What it read" and the Control room's Knowledge box read the real rows.
+
 ## The SDK and its test kit
 
 What another developer writes, and the one line that proves it:

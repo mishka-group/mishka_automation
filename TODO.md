@@ -33,7 +33,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **What it uses:** (#27)
   - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills` (#27)
   - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models` (#27)
-  - [ ] **Knowledge:** sample memories linked to the Knowledge page until the step types search it. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241). `workflow/sample.ex` `knowledge` (#27)
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
 
 ### Checks and evals tab
@@ -69,7 +68,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Cost** of a run and of each step. Needs recorded spend. `workflow/sample.ex` `run_cost`, `step_costs` (#29, #57)
 - [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent` (#29, #57)
 - [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
-- [ ] **What it read** link: goes to the whole Knowledge page until a run's steps search it. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241). `live/admin/dashboard/runs/show.ex` `read_link` (#29, #57)
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
@@ -155,7 +153,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Model calls a minute** (a vital sign, its tokens): a sample. Real once the AI steps plugin keeps usage rows. `control/sample.ex` `model_calls/0` (#79)
 - [ ] **Spend this month** (the last vital sign, its line of the last two minutes too) and the map's **Budgets** box: the Overview's sample month. Real with the Overview's spend and the AI steps plugin's usage rows. `control/sample.ex` `month/0` (#79)
 - [ ] **Teams** and **Coding agents** (the map's Done by column, their bots and machines): samples. Real once Automation has bots and coding agents. `control/sample.ex` `done_by/0` (#79)
-- [ ] **Models**, **Skills** and **Knowledge** (the map's Uses column): samples. Real once the AI plugins add them. `control/sample.ex` `uses/0` (#79)
+- [ ] **Models** and **Skills** (the map's Uses column): samples. Real once the AI plugins add them. `control/sample.ex` `uses/0` (#79)
 - [ ] **Checks** and **Evals** (the map's Guarded by column): samples. Real once the checks plugin records them. `control/sample.ex` `guards/0` (#79)
 - [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1` (#79)
 - [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex` (#79)
@@ -198,7 +196,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model), search (#232: one door, full text, filtered before it ranks, with its logs), the Knowledge page (#233: memories, notes, scopes, the trail and Find by meaning), one note's page (#234), embeddings (#236: the `req_llm` embedder, spaces, the embed job, the `meaning` arm and a model change with no gap) and the hub and Lua (#240: `knowledge.search`, `.ask` and `.save` in the `knowledge` group, and a script step's `knowledge.search` and `knowledge.save`). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model), search (#232: one door, full text, filtered before it ranks, with its logs), the Knowledge page (#233: memories, notes, scopes, the trail and Find by meaning), one note's page (#234), embeddings (#236: the `req_llm` embedder, spaces, the embed job, the `meaning` arm and a model change with no gap) and the hub and Lua (#240: `knowledge.search`, `.ask` and `.save` in the `knowledge` group, and a script step's `knowledge.search` and `knowledge.save`) and workflows (#241: Search Knowledge and Keep a note, the memories a workflow and a step read and write, one reader per job). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
 - [ ] **The index's speed bar:** `mix test --slowest 10` shows no index test over 100 ms. The job itself takes 4 to 7 ms; on the owner's Mac the tests take 30 to 140 ms, mostly making sites and people, so the bar is read on CI once it runs again (#229). Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
 - [ ] **Search's speed bar:** a search of 10,000 pieces under 50 ms on CI, read from the span. It passes on the owner's Mac (median about 25 ms, `search_bench_test.exs`, tagged `:bench`); the bar is read on CI once it runs again (#229). Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
@@ -222,8 +220,7 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **The sweep reads every id of a linked memory's source each 15 minutes:** fine for thousands of records, not for millions; a read of what changed since the last sweep (`updated` after it) would read less. Issue: [#245](https://github.com/mishka-group/mishka_automation/issues/245). `lib/mishka_automation/knowledge/follow.ex`
 - [ ] **The built-in system's drawer has no table of items that wait or failed on the design board:** the plan adds one; the board gets it first. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239). `develop/mishka_automation_design/kit2/pages/Knowledge.page`
 - [ ] **The hub's `knowledge.add_source`** (adds a capturing source to a memory, asks first by default) waits for the sources that capture by themselves; `knowledge.search`, `.ask` and `.save` are in (#240). Issue: [#238](https://github.com/mishka-group/mishka_automation/issues/238). `lib/mishka_automation/hooks/hub_tools.ex`
-- [ ] **Two step types** and the memories a step reads and writes. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241).
-- [ ] **A run's reader is made at each search:** `Knowledge.Reader.for_run/3` reads the memories each time; the step types keep one reader for the run. Issue: [#241](https://github.com/mishka-group/mishka_automation/issues/241). `lib/mishka_automation/knowledge/reader.ex`
+- [ ] **A run's "What it read" that read more than one note opens the whole Knowledge page:** the notes list has no filter by run yet (one note opens its "Used by runs" tab). Issue: [#228](https://github.com/mishka-group/mishka_automation/issues/228). `lib/mishka_automation_web/live/admin/dashboard/runs/show.ex` `read_link`
 - [ ] **The eval suite "Knowledge search"** and its page's Cases, Runs and Settings; the Models tab and the Evals list stay with #25. Issue: [#242](https://github.com/mishka-group/mishka_automation/issues/242).
 - [ ] **Rerankers and memory systems.** Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243).
 - [ ] **The plugin guide and the test kit** (`docs/knowledge-plugins.md`). Issue: [#244](https://github.com/mishka-group/mishka_automation/issues/244).
