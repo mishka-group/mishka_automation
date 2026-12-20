@@ -444,7 +444,8 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
         site_id: ctx.site.id
       )
 
-    {:ok, view, _html} = open_knowledge(log_in(build_conn_for_host(), media_admin))
+    media_conn = log_in(build_conn_for_host(), media_admin)
+    {:ok, view, _html} = open_knowledge(media_conn)
     render_async(view)
     pick_file(view)
 
@@ -483,6 +484,24 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert note.kind == :file
 
     assert note.title =~ "refunds"
+
+    {:ok, view, _html} = open_knowledge(media_conn)
+    render_async(view)
+    pick_file(view)
+
+    again =
+      file_input(view, form, upload, [
+        %{name: "refunds.md", content: "# Refunds\n\nA second copy.", type: "text/markdown"}
+      ])
+
+    render_upload(again, "refunds.md")
+    save(view, %{"source" => "file"})
+
+    assert view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked() =~
+             ~s(A file named "refunds" is in the media library already. Pick it above, or rename the file.)
+
+    assert [_one] =
+             MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
   defp pick_file(view) do

@@ -363,16 +363,30 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
     |> Ash.run_action()
     |> case do
       {:ok, media} -> {:ok, media}
-      {:error, error} -> {:error, refusal(error)}
+      {:error, error} -> {:error, refusal(error, name || Path.basename(path))}
     end
   end
 
-  # Why the library would not take the file, in the words its upload refused it with.
-  defp refusal(%Ash.Error.Invalid{errors: [%{field: :file, message: message} | _rest]})
+  # Why the library would not take the file, in the words its upload refused it with; a name the
+  # site's library holds already (its names are one a site) says so, and where to find it.
+  defp refusal(%Ash.Error.Invalid{errors: [%{field: :file, message: message} | _rest]}, _name)
        when is_binary(message),
        do: message
 
-  defp refusal(_error), do: gettext("The file could not be added to the media library.")
+  defp refusal(%Ash.Error.Invalid{errors: errors}, name) do
+    case Enum.any?(errors, &match?(%{field: :name}, &1)) do
+      true ->
+        gettext(
+          "A file named \"{$name}\" is in the media library already. Pick it above, or rename the file.",
+          name: Path.rootname(name)
+        )
+
+      false ->
+        refusal(nil, name)
+    end
+  end
+
+  defp refusal(_error, _name), do: gettext("The file could not be added to the media library.")
 
   defp field("link"), do: :url
   defp field("file"), do: :media_id
