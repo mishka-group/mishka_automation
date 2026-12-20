@@ -69,6 +69,18 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def case_result(%{state: :fail, rank: rank}), do: gettext("Fails, at {$rank}", rank: rank)
   def case_result(_none), do: gettext("Not run yet")
 
+  @doc "Where a case's note came in its newest result, by its title when the result keeps it."
+  @spec expected(map()) :: String.t()
+  def expected(%{rank: 1, top: [title | _]}), do: gettext("{$title} came first.", title: title)
+
+  def expected(%{rank: rank, top: top}) when is_integer(rank) and length(top) >= rank,
+    do: gettext("{$title} came at {$rank}.", title: Enum.at(top, rank - 1), rank: rank)
+
+  def expected(%{rank: rank}) when is_integer(rank),
+    do: gettext("Its note came at {$rank}.", rank: rank)
+
+  def expected(_result), do: gettext("Its note did not come back in the first ten hits.")
+
   @doc "The tone of a case's newest result."
   @spec case_tone(map() | nil) :: :ok | :warn | :bad | :mute
   def case_tone(%{state: :pass}), do: :ok

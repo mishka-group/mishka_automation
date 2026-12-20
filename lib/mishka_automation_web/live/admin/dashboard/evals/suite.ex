@@ -622,9 +622,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       <section>
         <h3 class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Last result")}</h3>
         <p class="m-0 mt-1 font-bold">{Words.case_result(@result)}</p>
-        <ol :if={@result && @result.top != []} class="m-0 mt-1 ps-5 text-[#3a382f]">
-          <li :for={title <- @result.top}>{title}</li>
-        </ol>
+        <p :if={@result} class="m-0 mt-1 text-[#3a382f]" data-testid="eval-case-expected">
+          {Words.expected(@result)}
+        </p>
+        <section :if={above(@result) != []} data-testid="eval-case-above">
+          <h4 class="m-0 mt-2 text-[11px] font-bold text-[#6f6d68]">
+            {(@result.rank && gettext("Above it")) || gettext("What came instead")}
+          </h4>
+          <ol class="m-0 mt-1 ps-5 text-[#3a382f]">
+            <li :for={title <- above(@result)}>{title}</li>
+          </ol>
+        </section>
       </section>
       <Components.drawer_note :if={@kase.origin == :plugin} tone={:info}>
         {gettext("A plugin ships this case. It can be held back, never changed or removed here.")}
@@ -654,6 +662,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     </div>
     """
   end
+
+  # The hits that came before the case's note, or the first ones when it did not come back.
+  defp above(%{rank: rank, top: top}) when is_integer(rank), do: Enum.take(top, rank - 1)
+  defp above(%{top: top}), do: top
+  defp above(_none), do: []
 
   attr(:run, :map, required: true)
 

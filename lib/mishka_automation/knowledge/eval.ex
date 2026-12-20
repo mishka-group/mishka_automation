@@ -702,11 +702,16 @@ defmodule MishkaAutomation.Knowledge.Eval do
       ranks: ranks,
       passed: passed,
       worse: not passed and MapSet.member?(before, kase.id),
-      top: hybrid |> Enum.take(3) |> Enum.map(&(&1.title || "")),
+      top: top(hybrid, best(ranks)),
       words: words && graded_of(words, kase),
       unranked: unranked && graded_of(unranked, kase)
     }
   end
+
+  # The titles of the first three hits, or of every hit down to the expected note when it came
+  # lower, so its drawer names what came above it.
+  defp top(hits, rank),
+    do: hits |> Enum.take(max(rank || 0, 3)) |> Enum.map(&(&1.title || ""))
 
   defp unranked(question, reader, memories, nil),
     do: searched(question, reader, memories, rerank: false)

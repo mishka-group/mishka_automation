@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
 
       assert %{passing: 0, worse: 1, passed: false} = run
       result = assert_case(run, "refunds", state: :worse, passed: false, rank: 5)
-      assert length(result.top) == 3
+      assert length(result.top) == 5
       assert run.recall_10 == 1.0
       assert run.mrr == 0.2
 

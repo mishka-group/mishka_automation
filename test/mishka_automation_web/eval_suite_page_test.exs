@@ -146,6 +146,36 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert [] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
   end
 
+  test "a case's drawer says where its note came and names every hit above it", ctx do
+    for n <- 1..5,
+        do:
+          note!(ctx,
+            title: "Refund days #{n}",
+            text: "How many days do refunds take? Refunds take #{n} days, refunds days take."
+          )
+
+    note = note!(ctx, title: "Money back", text: "Refunds arrive in the bank.")
+    index!(ctx.site)
+    {view, _html} = open(ctx.site_admin_conn)
+    add_case!(view, note)
+    view |> element("[data-testid=eval-suite-run]") |> render_click()
+    drain!()
+
+    {view, _html} = open(ctx.site_admin_conn)
+    view |> element("[data-testid=eval-case]") |> render_click()
+
+    assert [%{rank: rank, top: top}] =
+             Ash.read!(MishkaAutomation.EvalResult, tenant: ctx.site.id, authorize?: false)
+
+    assert rank > 3
+    assert length(top) == rank and List.last(top) == "Money back"
+
+    assert text(view, "[data-testid=eval-case-expected]") =~ "Money back came at #{rank}"
+    above = text(view, "[data-testid=eval-case-above] li")
+    for title <- Enum.drop(top, -1), do: assert(above =~ title)
+    refute above =~ "Money back"
+  end
+
   test "a case's note the person may not read is named as one, never by its id", ctx do
     writer = [
       "admin:dashboard:automation:knowledge",
