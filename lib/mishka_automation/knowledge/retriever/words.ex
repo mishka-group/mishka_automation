@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   @moduledoc """
   The core retriever `words`: full text over the pieces' weighted `tsvector` (the title A, the
   heading path B, the text D), ranked by `ts_rank_cd` times the square of its coverage, in two
-  queries.
+  queries (and two `set_config` round trips around the first).
 
   **Coverage** is the part of the question's words a piece holds, each word once, as its config
   stems it and without its stop words (`"how long do I have to get my money back"` is `long`,
@@ -22,23 +22,35 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   The question's query text (`MishkaAutomation.Knowledge.Question`) is matched in each text
   search configuration the site's pieces are likely written in (the site's languages, the
   question's script, and `simple`), each as `search_config = c AND search @@ to_tsquery(c, q)`,
-  so the GIN index of the site's partition answers it. The first query ranks the matches as
-  narrow rows (the id and the scope), each with the count of every scope over every match
-  ("Looked in", `looked_in`); the second reads those pieces through the same filter by their ids.
+  so the GIN index of the site's partition answers it.
 
-  What makes the first query fast on a site of 200,000 pieces, where a question of common words
-  matches 13,000 (#248):
+  **Two queries, the second ranks.** The first orders every match by the cheaper `ts_rank` times
+  the square of its coverage and keeps four times the arm's limit as narrow rows (the id and the
+  scope), each with the count of every scope over every match ("Looked in", `looked_in`). The
+  second reads those candidates through the same filter by their ids, ranks them by
+  `ts_rank_cd` times the square of their coverage and answers the arm's limit, best first. A
+  site whose question matches fewer pieces than the candidates is ranked exactly as if every
+  match were; on the `:scale` test's large site (13,000 matches of 200,000 pieces) the best 50
+  were the same 50 in the same order for each of its 40 questions, from 100 candidates up.
+  `ts_rank_cd` over every match was half of the first query's time.
+
+  What else makes the first query fast on a site of 200,000 pieces (#248):
 
     * each config is a literal of the query (`MishkaAutomation.Knowledge.Language.configs/0` is
       a closed list), so `to_tsquery` is a constant of the plan; a config cast from a parameter
       is not, and the question was parsed again for every match, in the rank and in the recheck
       (a third of the query's time);
-    * the rank is written per config (`CASE WHEN search_config = c THEN ts_rank_cd(search, q_c)`),
+    * the rank is written per config (`CASE WHEN search_config = c THEN ts_rank(search, q_c)`),
       not in the piece's own config, for the same reason;
     * the counts are a window over every match (`count(*) FILTER (...) OVER ()`) and the order is
       `row_number() OVER (ORDER BY rank)`, so the rank is computed below both windows and no
       match's `tsvector` is carried into them: the count needs no query of its own (it took as
-      long as the ranking), and the window does not spill to disk as the one #245 tried did.
+      long as the ranking), and the window does not spill to disk as the one #245 tried did;
+    * it runs with nested loops priced out (`enable_nestloop`, for this query only, then put back
+      as it was). The reader's filter joins each match to its memory and its item; Postgres
+      prices a memory's matches by the average memory's, so it read the GIN index once for each
+      memory the reader reads and looked each match's item up alone: 52,000 blocks for 13,000
+      matches, against 12,000 with one GIN read and the memories and items hashed.
   """
 
   use MishkaAutomation.Knowledge.Retriever,
@@ -50,10 +62,11 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   require Ash.Sort
   import Ash.Expr
 
-  alias MishkaAutomation.Knowledge.{Language, Retriever}
+  alias MishkaAutomation.Knowledge.Language
   alias MishkaCmsCore.Runtime.Languages
 
   @scopes [:step, :run, :workflow, :project, :site, :personal]
+  @candidates 4
 
   @impl true
   def retrieve(_base, %{tsquery: nil}, _options), do: {:ok, %{pieces: [], looked_in: nil}}
@@ -63,11 +76,9 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
 
     coverage = coverage(configs, String.split(question.words))
 
-    with {:ok, ranked} <- ranked(base, configs, question.tsquery, coverage, limit),
-         {:ok, pieces} <-
-           base
-           |> Ash.Query.calculate(:coverage, :float, expr(^coverage))
-           |> Retriever.in_order(Enum.map(ranked, & &1.id)) do
+    with {:ok, ranked} <-
+           ranked(base, configs, question.tsquery, coverage, limit * @candidates),
+         {:ok, pieces} <- best(base, configs, question.tsquery, coverage, ranked, limit) do
       {:ok,
        %{
          pieces:
@@ -88,24 +99,56 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     |> Enum.uniq()
   end
 
-  # The best `limit` matches as narrow rows, each with every scope's matches: the coverage is
-  # computed once a match, in the order, and read again for these pieces only.
-  defp ranked(base, configs, query, coverage, limit) do
+  # The best `candidates` matches by `ts_rank` as narrow rows, each with every scope's matches:
+  # the coverage is computed once a match, in the order, and read again for these pieces only.
+  defp ranked(base, configs, query, coverage, candidates) do
     order =
       expr(
         fragment(
           "row_number() OVER (ORDER BY ? * power(?, 2) DESC, ?)",
-          ^rank(configs, query),
+          ^rank(configs, query, :ts_rank),
           ^coverage,
           id
         )
       )
 
+    hashed(fn ->
+      base
+      |> Ash.Query.filter(^matched(configs, query))
+      |> Ash.Query.select([:id, :scope], replace?: true)
+      |> Ash.Query.calculate(:looked, {:array, :integer}, expr(^looked_window()))
+      |> Ash.Query.sort([{Ash.Sort.expr_sort(^order, :integer), :asc}])
+      |> Ash.Query.limit(candidates)
+      |> Ash.read()
+    end)
+  end
+
+  # Runs `read` with nested loops priced out in search's transaction, then puts the setting back
+  # as it was, so the arms after it plan as they would.
+  defp hashed(read) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+
+    %{rows: [[was, _off]]} =
+      repo.query!(
+        "SELECT current_setting('enable_nestloop'), set_config('enable_nestloop', 'off', true)"
+      )
+
+    result = read.()
+    repo.query!("SELECT set_config('enable_nestloop', $1, true)", [was])
+    result
+  end
+
+  # The best `limit` of the candidates by `ts_rank_cd` times the square of the coverage, read
+  # whole through `base` (so through the reader's filter once more), best first.
+  defp best(_base, _configs, _query, _coverage, [], _limit), do: {:ok, []}
+
+  defp best(base, configs, query, coverage, ranked, limit) do
+    order = expr(^rank(configs, query, :ts_rank_cd) * fragment("power(?, 2)", ^coverage))
+
     base
-    |> Ash.Query.filter(^matched(configs, query))
-    |> Ash.Query.select([:id, :scope], replace?: true)
-    |> Ash.Query.calculate(:looked, {:array, :integer}, expr(^looked_window()))
-    |> Ash.Query.sort([{Ash.Sort.expr_sort(^order, :integer), :asc}])
+    |> Ash.Query.filter(id in ^Enum.map(ranked, & &1.id))
+    |> Ash.Query.calculate(:coverage, :float, expr(^coverage))
+    |> Ash.Query.sort([{Ash.Sort.expr_sort(^order, :float), :desc}, id: :asc])
     |> Ash.Query.limit(limit)
     |> Ash.read()
   end
@@ -139,9 +182,9 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     end)
   end
 
-  defp rank(configs, query) do
+  defp rank(configs, query, function) do
     Enum.reduce(configs, expr(0.0), fn config, acc ->
-      expr(if search_config == ^config, do: ^ranked_in(config, query), else: ^acc)
+      expr(if search_config == ^config, do: ^ranked_in(config, query, function), else: ^acc)
     end)
   end
 
@@ -153,7 +196,10 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
             fragment(unquote("? @@ to_tsquery('#{config}', ?)"), search, ^query)
         )
 
-    defp ranked_in(unquote(config), query),
+    defp ranked_in(unquote(config), query, :ts_rank),
+      do: expr(fragment(unquote("ts_rank(?, to_tsquery('#{config}', ?), 32)"), search, ^query))
+
+    defp ranked_in(unquote(config), query, :ts_rank_cd),
       do: expr(fragment(unquote("ts_rank_cd(?, to_tsquery('#{config}', ?), 32)"), search, ^query))
 
     # The part of the question's words (stemmed, no stop words) the piece holds, 0 to 1: one

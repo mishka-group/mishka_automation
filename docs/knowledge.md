@@ -410,7 +410,9 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    - **Words strength** is coverage: the part of the question's words (stemmed in the piece's
      config, stop words out) the piece holds, one lookup a word whose query is a constant of the
      plan. The arm ranks by `ts_rank_cd × coverage²`, so one common word of four ranks at a
-     sixteenth.
+     sixteenth: the cheaper `ts_rank × coverage²` picks four times the arm's limit from every
+     match, and `ts_rank_cd × coverage²` orders those (#248; the same best 50 in the same order
+     on 79 of 80 measured questions, `Retriever.Words`).
    - **Meaning strength** is closeness against the question's background: `(similarity -
      background) / (1 - background) × 2.5`, at most 1, the background being the question's cosine
      to the space's centre (the mean of up to 2,000 of its vectors made of length one, kept an
@@ -786,14 +788,19 @@ partitions; the large site holds 200,000 pieces in six memories (60% the site's,
 projects), the middle one 2,000, the small one 100. Questions are three to five common words; 40
 searches each, the search's own span, without the embedding call (the stub embedder).
 
-| What | Before #248, p50 / p95 | Now, p50 / p95 | Mark (p50) |
-|---|---|---|---|
-| Large site, words, Automation admin | 290 to 526 / 500 to 1,011 ms | 85 to 117 / 126 to 245 ms | 150 ms: met |
-| Large site, hybrid, Automation admin | 290 to 619 / 440 to 1,108 ms | 125 to 197 / 190 to 416 ms | 150 ms: met warm |
-| Large site, words, project member (permission filter) | 140 to 293 / 240 to 508 ms | 47 to 66 / 69 to 105 ms | 150 ms: met |
-| Large site, hybrid, project member | 145 to 391 / 250 to 613 ms | 58 to 76 / 79 to 113 ms | 150 ms: met |
-| Middle site (2,000), words / hybrid | 16 / 25 ms | 17 / 28 ms | 100 ms |
-| Small site (100), words / hybrid | 3 / 6 ms | 4 / 8 ms | 100 ms |
+| What | Before #248, p50 / p95 | After #248's first pass | Now (second pass), p50 / p95 | Mark (p50) |
+|---|---|---|---|---|
+| Large site, words, Automation admin | 290 to 526 / 500 to 1,011 ms | 117 to 174 / 187 to 380 ms | 73 / 105 ms | 150 ms: met |
+| Large site, hybrid, Automation admin | 290 to 619 / 440 to 1,108 ms | 113 to 204 / 172 to 301 ms | 132 to 139 / 198 ms | 150 ms: met |
+| Large site, words, project member (permission filter) | 140 to 293 / 240 to 508 ms | 69 / 103 to 105 ms | 47 to 63 / 66 to 100 ms | 150 ms: met |
+| Large site, hybrid, project member | 145 to 391 / 250 to 613 ms | 79 to 82 / 116 to 117 ms | 53 to 61 / 75 to 81 ms | 150 ms: met |
+| Middle site (2,000), words / hybrid | 16 / 25 ms | 8 to 9 / 19 ms | 14 to 15 / 20 to 21 ms | 100 ms |
+| Small site (100), words / hybrid | 3 / 6 ms | 6 / 15 to 17 ms | 6 to 8 / 9 to 18 ms | 100 ms |
+
+The last two columns are one A/B run (2026-12-20, load 4 to 7, the owner's settings untouched),
+the first pass and the second taking turns twice on the same data; the range is the two turns.
+A hybrid search's spread is the meaning arm read cold (below): the first pass answered 113 ms on
+the turn its HNSW pages were warm.
 
 Before #245 the large site took 1.3 s by words and 2.7 s in hybrid mode: the meaning arm read
 840,000 blocks of pieces and sorted them (it never reached HNSW), and the "Looked in" window
@@ -809,17 +816,36 @@ answers in 8 ms by words and 14 ms in hybrid mode (median).
 What is left on the laptop is the meaning arm read cold: the large partition's HNSW index is
 352 MB and its vectors 2 GB against 128 MB of `shared_buffers` and little free memory, so a
 question whose part of the graph left memory reads 100 to 300 ms from disk, where a warm one
-takes 2 to 8 ms (the same question asked again). The range of "hybrid, Automation admin" is that:
-125 ms warm, 197 ms in the committed run.
+takes 2 to 8 ms (the same question asked again). Of the admin's hybrid search at 132 to 139 ms,
+the meaning arm is up to 68 ms at p50 when it reads cold and 3 ms warm.
 
 A run on a cluster of its own with 1.5 GB of `shared_buffers` and 4 GB `effective_cache_size`
 (2026-12-20, `POSTGRES_PORT`, the owner's Postgres untouched; other tests ran beside it) showed
 that memory is not all of it: the HNSW read stayed at 3.5 ms (3,221 blocks) on every question,
 but the words arm's ranking still read 51,945 blocks in 98 to 111 ms, all from memory, and the
 admin's hybrid search answered at p50 222 ms and p95 414 ms (words 98 / 219 ms; a project member
-70 / 150 ms by words and 89 / 136 ms hybrid). What is left of #248 is the ranking of about 13,000
-matches by `ts_rank_cd`, which reads each match's `tsvector`, plus the work of the search around
-its queries.
+70 / 150 ms by words and 89 / 136 ms hybrid).
+
+**#248's second pass** (`Retriever.Words`, ADR 0040) took the ranking query from 52,000 blocks
+in 64 to 90 ms to 12,000 blocks in 26 to 37 ms:
+
+  * `ts_rank_cd` over 13,000 matches was 29 ms of it; `ts_rank` takes 5. The arm now orders
+    every match by `ts_rank × coverage²`, keeps four times its limit, and ranks those by
+    `ts_rank_cd × coverage²` in its second query, which reads them anyway. On the scale data
+    (40 questions, and 40 more of one to four common words) and on 60,000 pieces of 300 words
+    whose words repeat (40 questions), the best 50 were the same 50 in the same order 79 times of
+    80; the 80th kept 42 of 50 and its best 10. A site whose question matches fewer than 200
+    pieces is ranked exactly as before, which is every question of the live eval suite;
+  * the reader's filter joins each match to its memory and its item. Postgres prices a
+    memory's matches by the average memory's (143 rows against 2,220), so it read the GIN index
+    once for each of the admin's six memories and looked each of 13,320 matches' items up alone
+    (40,000 blocks). The ranking query runs with `enable_nestloop` off, for that query only: one
+    GIN read, the memories and the items hashed;
+  * a piece's `tsvector` has storage `MAIN`. A piece of 300 words (the chunker's target) is a row
+    past 2 KB, and Postgres moved its largest column, the `tsvector`, to TOAST, which the
+    recheck, the rank and each coverage lookup then read again: on 60,000 such pieces, ranking a
+    common word's 13,000 matches took 74 ms out of the row and 19 ms in it. The scale data's
+    pieces (60 words) are not moved, so the table above does not show it.
 
 **Deploy note.** On a server, give Postgres memory for the large partition's HNSW index and its
 GIN indexes (about 1.3 GB at a million pieces): `shared_buffers` at a quarter of the server's

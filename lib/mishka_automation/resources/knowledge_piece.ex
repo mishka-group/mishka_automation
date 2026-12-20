@@ -13,7 +13,12 @@ defmodule MishkaAutomation.KnowledgePiece do
   `search` is a weighted `tsvector` the database writes, so no action can forget it and a bulk
   insert writes it too: the item's title is weight A, the heading path B and the text D, in the
   text search configuration of the piece's language (`search_config`,
-  `MishkaAutomation.Knowledge.Language.search_config/1`).
+  `MishkaAutomation.Knowledge.Language.search_config/1`). Its storage is `MAIN`, so it stays in
+  the row: a piece of 300 words fills a row past Postgres' 2 KB, which moves the largest column,
+  the `tsvector`, out to the TOAST table, and the words arm then fetched it there again for its
+  recheck, its rank and each word of its coverage. With `MAIN` the text moves out first. On
+  60,000 pieces of 300 words, ranking a common word's 13,000 matches took 74 ms out of the row
+  and 19 ms in it (#248).
 
   The table is hash-partitioned by `site_id` (eight partitions, ADR 0037, proved in #229): a
   query names its site and reads one partition, and each partition has its own GIN indexes: one
@@ -117,6 +122,11 @@ defmodule MishkaAutomation.KnowledgePiece do
         """
 
         down "DROP TRIGGER IF EXISTS #{@table}_search ON #{@table}"
+      end
+
+      statement :search_inline do
+        up "ALTER TABLE #{@table} ALTER COLUMN search SET STORAGE MAIN"
+        down "ALTER TABLE #{@table} ALTER COLUMN search SET STORAGE EXTENDED"
       end
     end
 

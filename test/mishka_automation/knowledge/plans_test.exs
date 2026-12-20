@@ -34,8 +34,8 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
     KnowledgeVector
   }
 
-  alias MishkaAutomation.Knowledge.{Reader, Spaces}
-  alias MishkaAutomation.Knowledge.Retriever.Meaning
+  alias MishkaAutomation.Knowledge.{Question, Reader, Retriever, Search, Spaces}
+  alias MishkaAutomation.Knowledge.Retriever.{Meaning, Words}
   alias MishkaAutomation.Test.{KnowledgeScale, KnowledgeStubEmbedder}
 
   @no_scans [{"enable_seqscan", "off"}, {"enable_indexscan", "off"}]
@@ -221,6 +221,83 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
     {_queries, [ranked | _plans]} = searched(ctx.admin, arms: ["words"])
     assert ranked.sql =~ "to_tsquery('english', " and ranked.sql =~ "OVER ()"
     refute ranked.sql =~ "regconfig"
+  end
+
+  test "by words, past four times the arm's limit: the best of the ts_rank candidates by ts_rank_cd are the best of every match",
+       ctx do
+    {:ok, reader} = Reader.new(ctx.admin)
+    base = Search.base(reader, %{memory_ids: reader.memory_ids, widest: :site})
+    site = Ecto.UUID.dump!(ctx.site.id)
+
+    compared =
+      for at <- 1..20 do
+        question = at |> KnowledgeScale.question() |> Question.new()
+        words = String.split(question.words)
+
+        {:ok, %{pieces: pieces}} =
+          Retriever.planned(ctx.site.id, fn ->
+            Words.retrieve(base, question, %{limit: 3, reader: reader})
+          end)
+
+        %{rows: [[matches]]} =
+          MishkaAutomation.Repo.query!(
+            "SELECT count(*) FROM mishka_automation_knowledge_pieces WHERE site_id = $1 AND search @@ to_tsquery('english', $2)",
+            [site, question.tsquery]
+          )
+
+        %{rows: best} =
+          MishkaAutomation.Repo.query!(
+            """
+            SELECT id FROM mishka_automation_knowledge_pieces
+            WHERE site_id = $1 AND search @@ to_tsquery('english', $2)
+            ORDER BY ts_rank_cd(search, to_tsquery('english', $2), 32) *
+              power((SELECT count(*) FILTER (WHERE search @@ to_tsquery('english', w))::float8 / greatest(1, count(*) FILTER (WHERE numnode(to_tsquery('english', w)) > 0)) FROM unnest($3::text[]) w), 2) DESC, id
+            LIMIT 3
+            """,
+            [site, question.tsquery, words]
+          )
+
+        if matches > 12,
+          do: assert(Enum.map(pieces, &Ecto.UUID.dump!(&1.id)) == List.flatten(best))
+
+        matches > 12
+      end
+
+    assert Enum.count(compared, & &1) >= 5
+  end
+
+  test "the words arm prices nested loops out for its ranking query only, then puts the setting back",
+       ctx do
+    {:ok, reader} = Reader.new(ctx.admin)
+    base = Search.base(reader, %{memory_ids: reader.memory_ids, widest: :site})
+    question = Question.new(Enum.at(KnowledgeScale.vocabulary(), 0))
+
+    for was <- ["on", "off"] do
+      assert Retriever.planned(ctx.site.id, fn ->
+               MishkaAutomation.Repo.query!("SELECT set_config('enable_nestloop', $1, true)", [
+                 was
+               ])
+
+               {:ok, _answer} = Words.retrieve(base, question, %{limit: 5, reader: reader})
+               MishkaAutomation.Repo.query!("SELECT current_setting('enable_nestloop')").rows
+             end) == [[was]]
+    end
+
+    {_queries, plans} = searched(ctx.admin, arms: ["words"])
+    ranked = Enum.find(plans, &(&1.sql =~ "row_number() OVER"))
+    assert Enum.any?(ranked.scans, &(&1.relation =~ "mishka_automation_knowledge_pieces_p"))
+  end
+
+  test "every partition of the pieces keeps its tsvector in the row (storage MAIN)" do
+    %{rows: rows} =
+      MishkaAutomation.Repo.query!("""
+      SELECT c.relname, a.attstorage FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relkind IN ('r', 'p') AND c.relname ~ '^mishka_automation_knowledge_pieces(_p[0-9]+)?$'
+        AND a.attname = 'search'
+      """)
+
+    assert length(rows) == MishkaAutomation.Knowledge.Partitions.count() + 1
+    assert Enum.all?(rows, fn [_table, storage] -> storage == "m" end), inspect(rows)
   end
 
   test "a small space is sorted exactly: seven queries, no HNSW scan", ctx do
