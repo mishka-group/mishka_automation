@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
       groups do
         group :settings do
           fields [:name, :proves, :bar, :stops, :runs_on, :after_notes, :read_as_me]
+
+          ui do
+            columns 2
+          end
         end
       end
 

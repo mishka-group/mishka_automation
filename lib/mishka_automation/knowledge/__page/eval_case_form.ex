@@ -39,6 +39,10 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
       groups do
         group :case do
           fields [:name, :question, :memory_id, :note_ids, :within, :held]
+
+          ui do
+            columns 2
+          end
         end
       end
 
