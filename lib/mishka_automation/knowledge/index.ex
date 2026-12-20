@@ -51,9 +51,10 @@ defmodule MishkaAutomation.Knowledge.Index do
   deletes every piece of it, and one whose note was edited since cuts the version that is current
   then. Run again, it does the same and writes nothing more.
 
-  Once it committed, a job that wrote new pieces wakes the site's embedding spaces
-  (`MishkaAutomation.Knowledge.Embedding.wake/1`): no query while the node keeps the site's
-  spaces, else one read of them, and one job a space that embeds. A fresh item with new pieces
+  Once it committed, a job that wrote new pieces or deleted some wakes the site's embedding
+  spaces (`MishkaAutomation.Knowledge.Embedding.wake/1`): no query while the node keeps the site's
+  spaces, else one read of them, and one job a space that embeds, which embeds the new pieces and
+  counts the space's pieces and vectors again. A fresh item with new pieces
   also counts toward its site's eval suite (`MishkaAutomation.Knowledge.Eval.noted/1`, one
   update), which runs again once its memories gained the suite's number of notes.
 
@@ -440,10 +441,14 @@ defmodule MishkaAutomation.Knowledge.Index do
       })
     end
 
-    if (changeset.context[:knowledge_index][:written] || 0) > 0 do
-      MishkaAutomation.Knowledge.Embedding.wake(item.site_id)
-      if item.state == :fresh, do: MishkaAutomation.Knowledge.Eval.noted(item.site_id)
-    end
+    counts = changeset.context[:knowledge_index] || %{}
+    written = counts[:written] || 0
+
+    if written > 0 or (counts[:dropped] || 0) > 0,
+      do: MishkaAutomation.Knowledge.Embedding.wake(item.site_id)
+
+    if written > 0 and item.state == :fresh,
+      do: MishkaAutomation.Knowledge.Eval.noted(item.site_id)
 
     :ok
   end

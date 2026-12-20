@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
       (`index_private`): the person who approved it said so;
     * a note that is old, archived or waits for a person withdraws its item (a new note that
       waits has none yet): its pieces are
-      deleted and the item is `:gone` (one delete and one update, no read).
+      deleted and the item is `:gone` (one delete and one update, no read), and the site's
+      embedding spaces are woken (`MishkaAutomation.Knowledge.Embedding.wake/1`, one job a
+      space, inserted in the note's transaction), so their counts leave those pieces.
 
   Telemetry: `[:mishka_cms, :automation_knowledge, :item, :stale]` and `[..., :item, :gone]`
   (`%{count: 1}`, `site_id`, `memory_id`, `source`).
@@ -106,6 +108,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
            |> Ash.Query.filter(note_id == ^note.id and state != :gone)
            |> Ash.bulk_update(:withdraw, %{}, opts) do
       forgotten(note)
+      MishkaAutomation.Knowledge.Embedding.wake(note.site_id)
       told(@gone, note)
       {:ok, note}
     else

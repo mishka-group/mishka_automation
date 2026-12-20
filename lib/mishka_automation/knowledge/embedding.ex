@@ -21,9 +21,13 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   the site's spaces once it commits (`wake/1`). The text embedded is the piece's title and
   heading path above its own text, as the words arm weighs them.
 
-  Its queries: the pieces of the batch, one insert of their vectors, and the space's update
-  (embedded, tokens, cost, cursor, and its size from the first answer when the model did not
-  say). When the embedder counted no tokens (Google's Gemini API answers none for embeddings),
+  Its queries: the pieces of the batch, one insert of their vectors, two counts and the space's
+  update (tokens, cost, cursor, and its size from the first answer when the model did not say).
+  The counts are the space's `pieces` (the site's pieces now) and `embedded` (its vectors now),
+  taken after the batch's vectors went in, so a piece replaced or removed since the last batch
+  (its vectors go with it) leaves both, and `embedded` is never more than `pieces`. A batch with
+  nothing to embed still counts, which is how an index job that only removed pieces brings the
+  counts back (it wakes the spaces too). When the embedder counted no tokens (Google's Gemini API answers none for embeddings),
   the batch's tokens are its pieces' own count, the one a start's estimate sums (`estimate/4`),
   and its cost those tokens at the model's price. A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
   so sites take turns on the queue and one large import never starves the others; an hourly sweep
@@ -206,8 +210,11 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> String.slice(0, max_tokens * 3)
   end
 
-  defp written({:ok, [], nil}, changeset, _size, _model),
-    do: Ash.Changeset.put_context(changeset, :knowledge_embed, %{count: 0, full?: false})
+  defp written({:ok, [], nil}, %{data: space} = changeset, _size, _model) do
+    changeset
+    |> Ash.Changeset.force_change_attributes(counts(space))
+    |> Ash.Changeset.put_context(:knowledge_embed, %{count: 0, full?: false})
+  end
 
   defp written({:ok, pieces, %{vectors: vectors} = said}, %{data: space} = changeset, size, model) do
     dimensions = space.dimensions || length(hd(vectors))
@@ -220,8 +227,8 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> kept(space)
 
     changeset
+    |> Ash.Changeset.force_change_attributes(counts(space))
     |> Ash.Changeset.force_change_attributes(%{
-      embedded: space.embedded + length(pieces),
       tokens: space.tokens + answer.tokens,
       cost: Decimal.add(space.cost, cost(answer.cost)),
       cursor: List.last(pieces).id,
@@ -245,6 +252,17 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     )
 
     failed(changeset, sentence)
+  end
+
+  # The site's pieces now and the space's vectors, counted in the batch's transaction after its
+  # vectors went in, so a piece replaced or removed since (its vectors with it) is not counted.
+  defp counts(space) do
+    vectors = Ash.Query.filter(KnowledgeVector, space_id == ^space.id)
+
+    %{
+      pieces: Ash.count!(KnowledgePiece, tenant: space.site_id, authorize?: false),
+      embedded: Ash.count!(vectors, tenant: space.site_id, authorize?: false)
+    }
   end
 
   # An embedder that counted no tokens: the pieces' own count, at the model's price.

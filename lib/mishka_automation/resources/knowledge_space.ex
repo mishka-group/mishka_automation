@@ -18,8 +18,9 @@ defmodule MishkaAutomation.KnowledgeSpace do
   before still finds its vectors. Turning embeddings off (`:turn_off`) retires the space, and
   search is words alone again.
 
-  `pieces` is how many pieces the site had when it started; `embedded`, `tokens` and `cost` grow
-  with each batch (`:embed`, the AshOban trigger the embed job runs). `cursor` is the last piece a
+  `pieces` is how many pieces the site has and `embedded` how many of them have a vector in the
+  space, both counted again by each batch, an empty one too, so they follow pieces added,
+  replaced and removed; `tokens` and `cost` grow with each batch (`:embed`, the AshOban trigger the embed job runs). `cursor` is the last piece a
   batch embedded, where the next one reads on from (`MishkaAutomation.Knowledge.Embedding`).
   `held` says why a whole space waits to go live; `failure` why its last batch failed.
 

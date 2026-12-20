@@ -54,6 +54,19 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
   defp space(space),
     do: Ash.get!(KnowledgeSpace, space.id, tenant: space.site_id, authorize?: false)
 
+  # The space's own `pieces` and `embedded` against the site's pieces and the space's vectors.
+  defp assert_counts(space, site) do
+    pieces = Ash.count!(MishkaAutomation.KnowledgePiece, tenant: site.id, authorize?: false)
+    space = space(space)
+    assert space.pieces == pieces
+    assert space.embedded == length(vectors(space)) and space.embedded == pieces
+    space
+  end
+
+  # The embed jobs an index job queued itself, with no wake of the test's own.
+  defp drain_embed,
+    do: Oban.drain_queue(queue: :knowledge_embed, with_safety: false, with_recursion: true)
+
   defp watch_embed, do: watch_telemetry([Embedder.span_event() ++ [:stop]])
 
   defp embedded(ref, purpose) do
@@ -259,6 +272,46 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       space = space(space)
       assert space.embedded == 1 and space.tokens == piece.tokens
       assert Decimal.equal?(space.cost, Decimal.from_float(piece.tokens * 1.0 / 1_000_000))
+    end
+
+    test "the space's counts follow the pieces as an edit, an archive and a bring back change them",
+         ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note = note!(ctx.memory, title: "Refunds", text: @text, actor: ctx.admin)
+      note!(ctx.memory, title: "Shipping", text: "Parcels leave in two days.", actor: ctx.admin)
+      index!(ctx.site)
+      embed!(ctx.site)
+      assert_counts(space, ctx.site)
+
+      note
+      |> Ash.Changeset.for_update(:edit, %{text: String.replace(@text, "thirty", "forty")},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      index!(ctx.site)
+      embed!(ctx.site)
+      assert_counts(space, ctx.site)
+
+      Ash.destroy!(note, action: :archive, actor: ctx.admin, tenant: ctx.site.id)
+      index!(ctx.site)
+      drain_embed()
+      assert %{pieces: 1, embedded: 1} = assert_counts(space, ctx.site)
+
+      MishkaAutomation.KnowledgeNote
+      |> Ash.Query.for_read(:with_archived, %{id: note.id},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.read_one!()
+      |> Ash.Changeset.for_update(:bring_back, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      index!(ctx.site)
+      drain_embed()
+      assert_counts(space, ctx.site)
+      assert %{live: %{share: 100.0, waiting: 0}} = Embedding.status(ctx.site.id)
     end
 
     test "an embed job that runs past its timeout is ended, to be tried again" do
