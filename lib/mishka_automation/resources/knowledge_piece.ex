@@ -160,13 +160,18 @@ defmodule MishkaAutomation.KnowledgePiece do
              )
     end
 
+    update :restamp do
+      description "Gives an item's kept pieces the item's memory, scope and ids once its note moved or was placed: the index job's own, in one update."
+      accept [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
+    end
+
     destroy :drop do
       description "Deletes pieces that left their item: the index job's and a note's withdraw, in one delete."
     end
   end
 
   policies do
-    policy action([:keep, :move, :drop]) do
+    policy action([:keep, :move, :restamp, :drop]) do
       forbid_if always()
     end
 

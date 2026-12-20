@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
   alias MishkaInstaller.Event.Hook
 
+  @stamped [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
   @span [:mishka_cms, :automation_knowledge, :index]
   @failed [:mishka_cms, :automation_knowledge, :item, :failed]
 
@@ -279,12 +280,16 @@ defmodule MishkaAutomation.Knowledge.Index do
   end
 
   defp private_sentence(held) do
-    names = Enum.map_join(held, ", ", &private_name/1)
+    names = private_names(held)
 
     gettext("It looks private (%{names}), so it is held back until a person lets it be found.",
       names: names
     )
   end
+
+  @doc ~s(The private shapes `held` names, as a person reads them: "a key, an email address".)
+  @spec private_names([atom()]) :: String.t()
+  def private_names(held), do: Enum.map_join(held, ", ", &private_name/1)
 
   defp private_name(:key), do: gettext("a key")
   defp private_name(:email), do: gettext("an email address")
@@ -340,6 +345,7 @@ defmodule MishkaAutomation.Knowledge.Index do
     drop(item, Enum.map(gone, & &1.id))
     insert(item, fresh)
     move(item, moved, pieces)
+    restamp(item, Enum.filter(old, &MapSet.member?(new_hashes, &1.hash)))
 
     changes = %{
       state: :fresh,
@@ -369,7 +375,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   defp old_pieces(item) do
     KnowledgePiece
     |> Ash.Query.filter(item_id == ^item.id)
-    |> Ash.Query.select([:id, :hash, :place])
+    |> Ash.Query.select([:id, :hash, :place | @stamped])
     |> Ash.read!(tenant: item.site_id, authorize?: false)
   end
 
@@ -424,6 +430,33 @@ defmodule MishkaAutomation.Knowledge.Index do
       )
 
     :ok
+  end
+
+  # A kept piece of a note that moved, or was placed by its capture, takes the item's new copies,
+  # so search filters it by the memory and scope the note is in now: one update, none when no
+  # copy changed.
+  defp restamp(item, kept) do
+    stamp = Map.take(item, @stamped)
+
+    case Enum.reject(kept, &(Map.take(&1, @stamped) == stamp)) do
+      [] ->
+        :ok
+
+      stale ->
+        ids = Enum.map(stale, & &1.id)
+
+        %Ash.BulkResult{status: :success} =
+          KnowledgePiece
+          |> Ash.Query.filter(item_id == ^item.id and id in ^ids)
+          |> Ash.bulk_update(:restamp, stamp,
+            tenant: item.site_id,
+            authorize?: false,
+            strategy: :atomic,
+            return_errors?: true
+          )
+
+        :ok
+    end
   end
 
   defp failed(item, reason, sentence, extra \\ %{}) do
