@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Test.Knowledge do
   @moduledoc """
   Knowledge's rows for a test of Automation, or of an extension that plugs into Knowledge: a
-  memory, a note, a person who reads them, the index job run at once (`index!/1`), a test
-  embedder and its jobs (`stub_embedder/3`, `embed!/1`), a capture and its job (`capture!/4`,
+  memory, a note, a person who reads them, the index job run at once (`index!/1`), an
+  embedder's space and its jobs (`space!/3`, the test embedder's `stub_embedder/3`, `embed!/1`),
+  a site's reranker (`reranker!/3`, `stub_reranker/2`), a capture and its job (`capture!/4`,
   `serve_page/2`, `resolve/1`), a note's share request and its answer (`share_request/1`,
   `decide_share/4`), and search
   with its assertions (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`). Each row goes through its resource's own action
@@ -46,10 +47,12 @@ defmodule MishkaAutomation.Test.Knowledge do
   @doc """
   A memory of `site` that reads the linked source of `source_key` (`MishkaAutomation.Knowledge.Source`):
   read only, its records searched where they are. `opts` as `memory!/2`'s; the source's plugin
-  must be on.
+  must be on. The memory makes the node listen to the source's record events for the site; that
+  ends with the test.
   """
   @spec linked_memory!(map(), String.t(), keyword()) :: Ash.Resource.Record.t()
   def linked_memory!(site, source_key, opts \\ []) do
+    ExUnit.Callbacks.on_exit(fn -> MishkaAutomation.Triggers.Taps.put(site.id, %{}) end)
     memory!(site, Keyword.merge([system: source_key, name: "Linked #{source_key}"], opts))
   end
 
@@ -147,14 +150,36 @@ defmodule MishkaAutomation.Test.Knowledge do
   """
   @spec stub_embedder(map(), [[String.t()]], keyword()) :: Ash.Resource.Record.t()
   def stub_embedder(site, concepts, opts \\ []) do
+    space!(site, "test.stub",
+      model: Keyword.get(opts, :model, "concepts"),
+      settings: %{"concepts" => concepts}
+    )
+  end
+
+  @doc """
+  Starts `site` on the installed embedder of `key` (`MishkaAutomation.Knowledge.Embedder`), as
+  Settings starts a model (`MishkaAutomation.KnowledgeSpace :start`): live at once when the site
+  has no space, else building beside the live one. `opts`: `model:` (the first `models/1` lists
+  unless named) and `settings:` (a map with string keys, as the embedder's settings keep them).
+  Answers the space; `embed!/1` embeds what waits.
+
+      space!(site, "my_extension.embedder", model: "small-v2")
+      index!(site)
+      embed!(site)
+  """
+  @spec space!(map(), String.t(), keyword()) :: Ash.Resource.Record.t()
+  def space!(site, key, opts \\ []) do
+    settings = Keyword.get(opts, :settings, %{})
+
+    model =
+      Keyword.get_lazy(opts, :model, fn ->
+        {:ok, embedder} = MishkaAutomation.Knowledge.Embedder.fetch(key)
+        {:ok, kept} = MishkaAutomation.Knowledge.Embedder.settings(embedder, settings)
+        hd(embedder.models(kept)).id
+      end)
+
     MishkaAutomation.KnowledgeSpace
-    |> Ash.Changeset.for_create(
-      :start,
-      %{
-        embedder: "test.stub",
-        model: Keyword.get(opts, :model, "concepts"),
-        settings: %{"concepts" => concepts}
-      },
+    |> Ash.Changeset.for_create(:start, %{embedder: key, model: model, settings: settings},
       tenant: site.id,
       authorize?: false
     )
@@ -173,20 +198,42 @@ defmodule MishkaAutomation.Test.Knowledge do
   The stub must be installed (`MishkaAutomation.Test.KnowledgeStubReranker`, "Installing it").
   """
   @spec stub_reranker(map(), keyword() | nil) :: :ok
-  def stub_reranker(site, nil) do
-    {:ok, _kept} =
-      MishkaCmsCore.Settings.put(MishkaAutomation.Knowledge.Reranker.key(), %{}, site_id: site.id)
-
-    :ok
-  end
+  def stub_reranker(site, nil), do: reranker!(site, nil)
 
   def stub_reranker(site, opts) do
-    value = %{
-      "reranker" => "test.stub",
-      "model" => Keyword.get(opts, :model, "prefer"),
-      "settings" => %{"prefer" => Keyword.get(opts, :prefer, [])}
-    }
+    reranker!(site, "test.stub",
+      model: Keyword.get(opts, :model, "prefer"),
+      settings: %{"prefer" => Keyword.get(opts, :prefer, [])}
+    )
+  end
 
+  @doc """
+  Turns `site`'s reranker on: the installed reranker of `key`
+  (`MishkaAutomation.Knowledge.Reranker`) with `opts`' `model:` (the first `models/1` lists
+  unless named) and `settings:`, kept as Settings keeps a site's pick. A `key` of `nil` turns it
+  off. Answers `:ok`.
+
+      reranker!(site, "my_extension.reranker", model: "rank-v1")
+      reader |> search("refunds") |> assert_found(policy, within: 1)
+  """
+  @spec reranker!(map(), String.t() | nil, keyword()) :: :ok
+  def reranker!(site, key, opts \\ [])
+
+  def reranker!(site, nil, _opts), do: put_reranker(site, %{})
+
+  def reranker!(site, key, opts) do
+    settings = Keyword.get(opts, :settings, %{})
+
+    model =
+      Keyword.get_lazy(opts, :model, fn ->
+        {:ok, reranker} = MishkaAutomation.Knowledge.Reranker.fetch(key)
+        hd(reranker.models(settings)).id
+      end)
+
+    put_reranker(site, %{"reranker" => key, "model" => model, "settings" => settings})
+  end
+
+  defp put_reranker(site, value) do
     {:ok, _kept} =
       MishkaCmsCore.Settings.put(MishkaAutomation.Knowledge.Reranker.key(), value,
         site_id: site.id

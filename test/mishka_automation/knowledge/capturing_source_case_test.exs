@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Knowledge.CapturingSourceCaseTest do
   `MishkaAutomation.Test.KnowledgeSourceCase` with a capturing source (#237): the one `use` line
   writes the contract test, and every built-in capturing source meets it.
   """
-  use MishkaAutomation.Test.KnowledgeSourceCase, source: MishkaAutomation.Knowledge.Source.Text
+  use MishkaAutomation.Test.KnowledgeSourceCase, module: MishkaAutomation.Knowledge.Source.Text
 
   alias MishkaAutomation.Knowledge.Source
 

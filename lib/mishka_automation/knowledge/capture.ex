@@ -129,19 +129,24 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc """
   The input a caller hands `start/4`, with only the keys a source reads (`url`, `text`,
-  `media_id`, `from`, `title`, `number`), as atoms, whether it came with text or atom keys.
+  `media_id`, `from`, `title`, `number`, and the ones a plugin's source names in its `inputs`),
+  as atoms, whether it came with text or atom keys.
   """
-  @spec input(map()) :: map()
-  def input(input) when is_map(input) do
+  @spec input(map(), [atom()]) :: map()
+  def input(input, inputs \\ [])
+
+  def input(input, inputs) when is_map(input) do
+    names = Map.merge(@inputs, Map.new(inputs, &{Atom.to_string(&1), &1}))
+
     Enum.reduce(input, %{}, fn {key, value}, kept ->
-      case Map.fetch(@inputs, to_string(key)) do
+      case Map.fetch(names, to_string(key)) do
         {:ok, name} -> Map.put(kept, name, value)
         :error -> kept
       end
     end)
   end
 
-  def input(_input), do: %{}
+  def input(_input, _inputs), do: %{}
 
   @doc """
   The capturing source of `key` and its check of `input`: `{:ok, source}`, or the sentence a
@@ -149,8 +154,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
   """
   @spec checked(String.t(), map()) :: {:ok, Source.source()} | {:error, String.t()}
   def checked(key, input) do
-    with {:ok, %{source: %{mode: :capture}, module: module} = source} <- capturing(key),
-         :ok <- check(module, input(input)) do
+    with {:ok, %{source: %{mode: :capture} = facts, module: module} = source} <- capturing(key),
+         :ok <- check(module, input(input, facts.inputs)) do
       {:ok, source}
     end
   end
@@ -177,9 +182,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
   """
   @spec read(String.t(), map(), map()) :: {:ok, map()} | {:error, String.t()}
   def read(key, input, context) do
-    input = input(input)
-
     with {:ok, %{source: source, module: module}} <- capturing(key),
+         input = input(input, source.inputs),
          :ok <- check(module, input),
          {:ok, fetched} <- module.fetch(input, context),
          {:ok, parsed} <- parsed(fetched),

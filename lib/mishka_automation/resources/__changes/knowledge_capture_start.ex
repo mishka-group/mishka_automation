@@ -26,14 +26,16 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeCaptureStart do
   @impl true
   def change(changeset, opts, %{actor: %{id: actor_id} = actor}) do
     key = Changeset.get_attribute(changeset, :source)
-    input = Capture.input(Changeset.get_argument(changeset, :input) || %{})
+    given = Changeset.get_argument(changeset, :input) || %{}
 
-    case Capture.checked(key, input) do
+    case Capture.checked(key, given) do
       {:ok, %{source: source}} ->
         changeset
         |> Changeset.force_change_attribute(
           :input,
-          Map.new(input, fn {k, v} -> {Atom.to_string(k), v} end)
+          given
+          |> Capture.input(source.inputs)
+          |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
         )
         |> Changeset.force_change_attribute(:kind, source.kind)
         |> Changeset.force_change_attribute(:by_id, actor_id)

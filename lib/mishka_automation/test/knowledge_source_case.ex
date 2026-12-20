@@ -9,19 +9,24 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
   own read allows:
 
       defmodule MyDocs.KnowledgeTest do
-        use MishkaAutomation.Test.KnowledgeSourceCase, source: MyDocs.Knowledge.Pages
+        use MishkaAutomation.Test.KnowledgeSourceCase, async: true, module: MyDocs.Knowledge.Pages
 
-        test "a draft is never indexed, a locked page only for who may open it", ctx do
+        test "a draft is never indexed, a locked page only for who may open it" do
+          site_id = Ash.UUID.generate()
+          member = %{id: Ash.UUID.generate()}
           source = assert_linked_source(MyDocs.Knowledge.Pages)
+          published = MyDocs.page!(site_id, title: "Refunds")
+          draft = MyDocs.page!(site_id, title: "Soon", published: false)
+          locked = MyDocs.page!(site_id, title: "Ours", owner_id: member.id)
 
-          assert_indexed(source, site.id, published)
-          refute_indexed(source, site.id, draft)
-          assert_readable(source, member, site.id, locked)
-          refute_readable(source, visitor, site.id, locked)
+          assert_indexed(source, site_id, published)
+          refute_indexed(source, site_id, draft)
+          assert_readable(source, member, site_id, locked)
+          refute_readable(source, nil, site_id, locked)
         end
       end
 
-  `source:` is the module, or the plain map a package hands on `"knowledge:sources"`. The test
+  `module:` is the module, or the plain map a package hands on `"knowledge:sources"`. The test
   the case writes checks it meets the contract: it builds, its resource is an Ash resource with
   that read action, its title is an attribute and its text attributes or calculations, and its
   `url` and `reach` are a list or `{module, function, args}`. The assertions need only the developer's own resource and data:
@@ -44,10 +49,11 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
   with a sentence. `assert_captured/3` then fetches one input and asserts what a note is made of:
 
       defmodule MyExtension.TicketSourceTest do
-        use MishkaAutomation.Test.KnowledgeSourceCase, source: MyExtension.Knowledge.Ticket
+        use MishkaAutomation.Test.KnowledgeSourceCase, module: MyExtension.Knowledge.Ticket
 
-        test "a ticket is kept by its number", ctx do
-          captured = assert_captured(MyExtension.Knowledge.Ticket, %{number: 7}, %{actor: admin, site_id: site.id})
+        test "a ticket is kept by its number" do
+          context = %{actor: MyExtension.desk_user(), site_id: Ash.UUID.generate()}
+          captured = assert_captured(MyExtension.Knowledge.Ticket, %{number: 7}, context)
           assert captured.title == "The printer is out of paper"
         end
       end
@@ -63,7 +69,7 @@ defmodule MishkaAutomation.Test.KnowledgeSourceCase do
   alias MishkaAutomation.Knowledge.Source
 
   using opts do
-    source = Keyword.fetch!(opts, :source)
+    source = Keyword.fetch!(opts, :module)
 
     quote do
       import MishkaAutomation.Test.KnowledgeSourceCase

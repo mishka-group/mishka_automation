@@ -89,6 +89,10 @@ defmodule MishkaAutomation.Knowledge.Source do
         end
       end
 
+  The input reaches `check/1` and `fetch/2` with atom keys, holding only the common keys
+  (`url`, `text`, `media_id`, `from`, `title`, `number`) and the ones the source names in
+  `inputs: [:slug]`, so a capture never makes an atom from what a caller sent.
+
   `fetch/2` is handed the input and `%{actor:, site_id:}`, and answers `%{title:, text:}` with
   `format` (`:markdown`, `:html`, `:text`, or a `media_type` for bytes a parser reads, such as
   `"application/pdf"`), and may add `source` (the line the note says it came from) and `tags`.
@@ -177,6 +181,12 @@ defmodule MishkaAutomation.Knowledge.Source do
       default: :updated_at,
       derives: "validate(atom)",
       doc: "When a record last changed; nil when the resource does not say."
+
+    field :inputs, list(atom()),
+      default: [],
+      derives: "validate(list)",
+      doc:
+        "A capturing source's own input keys, beside the common `url`, `text`, `media_id`, `from`, `title` and `number`."
 
     field :kind, atom(),
       default: :article,

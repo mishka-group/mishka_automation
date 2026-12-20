@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
 
   using opts do
     module = Keyword.fetch!(opts, :module)
-    settings = Keyword.get(opts, :settings, %{})
+    settings = Keyword.get(opts, :settings, Macro.escape(%{}))
     model = Keyword.get(opts, :model)
 
     quote do

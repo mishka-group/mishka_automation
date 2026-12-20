@@ -594,6 +594,29 @@ defmodule MyExtension.TitlesSearchTest do
 end
 ```
 
+### The whole Knowledge kit
+
+Every Knowledge plugin kind has its case (`docs/knowledge-plugins.md` shows each with the code
+that passes it). `OutsideNotes` (`test/support/outside_notes/`, its tests in `test/outside_notes/`)
+is an extension written only against these and the published modules, one plugin of each kind
+but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it that way.
+
+| Kit | What it asserts | What it does not prove |
+|---|---|---|
+| `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
+| `Test.KnowledgeSourceCase` | a linked source builds against its resource, reads published records as the system and each as its reader (`assert_indexed/3`, `assert_readable/4`, `assert_reach/3`); a capturing one has `fetch/2`, its `check/1` refuses empty input, `assert_captured/3` | that its reach tags are as narrow as its policy: the read as the reader has the last word |
+| `Test.KnowledgeParserCase` | blocks of known shapes or a sentence for any input (empty, long, Arabic, Hebrew, broken bytes), no query, your `samples:` | that blocks follow the file's real structure beyond your samples |
+| `Test.KnowledgeChunkerCase` | no piece empty, over `max`, dropped or missing a word, on headings, tables, code and Arabic, at two sizes; no query | how well its pieces rank |
+| `Test.KnowledgeEmbedderCase` | it names itself and its models; three texts give three vectors of one size, as a piece and as a question, told on the span; no database | that close texts are close: that is the model's |
+| `Test.KnowledgeRetrieverCase` | every piece it answers is readable by its reader, across two sites and two scopes, at most `limit` | its ranking |
+| `Test.KnowledgeRerankerCase` | it names itself and its model; places are among the documents and none twice; Knowledge answers each place once | that its order is better |
+| `Test.KnowledgeSystemCase` | Knowledge's whole search suite on your store: sites, projects, scopes, archived, not fresh, picked memories, the filter before the limit, an edit | how it ranks words or vectors |
+| `Test.KnowledgeEval` | a suite, a case, a run and each case's result (`suite!/3`, `case!/3`, `run!/2`, `assert_case/3`) | the judge graders (Stage 9) |
+| `Test.KnowledgePageCase` | a part of the Knowledge page drawn for a master and a site admin | the rest of the page |
+
+The asserts match on shapes and meaning (`%{outcome: :ok}`, a hit within a place), never on
+whole strings, and the cases that need no database run `async: true`.
+
 ## A section of the MCP hub's pages
 
 The MCP hub (`automation.hub`), one client of it (`automation.hub.client`), one outside server

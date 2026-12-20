@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Knowledge.SourceCaseTest do
 
   use MishkaAutomation.Test.KnowledgeSourceCase,
     async: true,
-    source: hd(MishkaAutomation.Test.KnowledgeShelf.sources([]))
+    module: hd(MishkaAutomation.Test.KnowledgeShelf.sources([]))
 
   alias MishkaAutomation.Test.KnowledgeShelf
   alias MishkaAutomation.Test.KnowledgeShelf.ShelfPage
