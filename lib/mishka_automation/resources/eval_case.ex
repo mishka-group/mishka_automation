@@ -205,10 +205,6 @@ defmodule MishkaAutomation.EvalCase do
   end
 
   policies do
-    bypass action([:ship, :unship]) do
-      authorize_if always()
-    end
-
     policy action([:ship, :unship]) do
       forbid_if always()
     end

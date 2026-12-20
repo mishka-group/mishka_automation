@@ -100,10 +100,6 @@ defmodule MishkaAutomation.EvalRun do
   end
 
   policies do
-    bypass action([:begin, :finish, :fail]) do
-      authorize_if always()
-    end
-
     policy action([:begin, :finish, :fail]) do
       forbid_if always()
     end

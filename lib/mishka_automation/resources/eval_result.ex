@@ -85,10 +85,6 @@ defmodule MishkaAutomation.EvalResult do
   end
 
   policies do
-    bypass action(:keep) do
-      authorize_if always()
-    end
-
     policy action(:keep) do
       forbid_if always()
     end

@@ -39,6 +39,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     ConnectionCall,
     ConnectionChange,
     DurableRecord,
+    EvalCase,
+    EvalResult,
+    EvalRun,
+    EvalSuite,
     HubCall,
     HubClient,
     HubKey,
@@ -473,6 +477,18 @@ defmodule MishkaAutomation.CrossSiteTest do
       admin
     )
 
+    # Knowledge's eval suite (#242), read as the admin and run by hand only, so no note asks a
+    # run of its own: a case that expects the note, and a run with its one result.
+    eval_suite = MishkaAutomation.Test.KnowledgeEval.suite!(site, admin, runs_on: :hand)
+
+    eval_case =
+      MishkaAutomation.Test.KnowledgeEval.case!(eval_suite, "notes",
+        question: "site notes",
+        expect: [note]
+      )
+
+    eval_run = MishkaAutomation.Test.KnowledgeEval.run!(eval_suite)
+
     %{
       site: site,
       admin: admin,
@@ -492,7 +508,10 @@ defmodule MishkaAutomation.CrossSiteTest do
       mcp: mcp,
       rule: rule,
       site_memory: site_memory,
-      note: note
+      note: note,
+      eval_suite: eval_suite,
+      eval_case: eval_case,
+      eval_run: eval_run
     }
     |> with_rows()
   end
@@ -522,7 +541,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
       note_id: world.note.id,
-      item_id: hd(rows[MishkaAutomation.KnowledgeItem]).id
+      item_id: hd(rows[MishkaAutomation.KnowledgeItem]).id,
+      suite_id: world.eval_suite.id
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -562,7 +582,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     per_state: 5,
     workflow_level: 1,
     workflow_state: :paused,
-    hash: "no such state"
+    hash: "no such state",
+    part: :knowledge
   }
 
   defp args(resource, action, world, which) do
@@ -574,6 +595,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   end
 
   defp value(:id, resource, world), do: {:ok, hd(world.rows[resource]).id}
+  defp value(:run_id, EvalResult, world), do: {:ok, world.eval_run.id}
   defp value(name, _resource, world) when is_map_key(world.ids, name), do: {:ok, world.ids[name]}
   defp value(name, _resource, _world) when is_map_key(@plain, name), do: {:ok, @plain[name]}
   defp value(_name, _resource, _world), do: :none
@@ -1316,6 +1338,46 @@ defmodule MishkaAutomation.CrossSiteTest do
            actor,
            home.site.id
          )
+       end},
+      {EvalCase, [:add, :master_add], "adds a case to an eval suite of another site",
+       fn actor, home, there ->
+         Scope.create(
+           EvalCase,
+           :add,
+           %{
+             suite_id: there.eval_suite.id,
+             name: "Tried",
+             input: %{"question" => "site notes"},
+             expect: [%{"note_id" => there.note.id}]
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {EvalCase, [:add, :master_add], "adds an eval case that asks a memory of another site",
+       fn actor, home, there ->
+         Scope.create(
+           EvalCase,
+           :add,
+           %{
+             suite_id: home.eval_suite.id,
+             name: "Tried",
+             input: %{"question" => "site notes"},
+             expect: [%{"note_id" => home.note.id}],
+             memory_id: there.site_memory.id
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {EvalCase, [:edit, :master_edit], "points an eval case at a memory of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, EvalCase, home.eval_case.id),
+           :edit,
+           %{memory_id: there.site_memory.id},
+           actor
+         )
        end}
     ]
   end
@@ -1395,7 +1457,13 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.KnowledgeShareRequest, :open_for},
     {MishkaAutomation.KnowledgeShareRequest, :decide},
     {KnowledgeNote, :reach},
-    {MishkaAutomation.KnowledgeItem, :restamp}
+    {MishkaAutomation.KnowledgeItem, :restamp},
+    # An eval suite asks its own runs, a run keeps itself and its results, and a plugin's cases
+    # are kept in step by the suite's run (`MishkaAutomation.Knowledge.Eval`).
+    {EvalSuite, :asked},
+    {EvalCase, :ship},
+    {EvalRun, :begin},
+    {EvalResult, :keep}
   ]
 
   defp fresh(world, resource, id),
