@@ -444,7 +444,7 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
       )
 
     assert [%{who: who, tone: :ok}, %{tone: :no}] = rows
-    assert unmarked(who) == "Runs that ana@example.com starts"
+    assert unmarked(who) == "ana@example.com, in their own searches"
   end
 
   test "the usual place reads as the board says" do

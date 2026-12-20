@@ -185,7 +185,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
     do: gettext("Read by the workflows of {$project}", project: name)
 
   defp used(%{kind: :project}), do: gettext("Read by the workflows of its project")
-  defp used(%{kind: :personal}), do: gettext("Read only by runs you start")
+  defp used(%{kind: :personal}), do: gettext("Found only in your own searches, never by a run")
 
   defp who(%{kind: :shared} = memory) do
     case Words.site_name(memory.site_id) do

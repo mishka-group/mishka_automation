@@ -835,7 +835,10 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   end
 
   defp who_text(:own, %{scope: :personal} = note),
-    do: gettext("Runs that {$person} starts", person: note.added_by_text || gettext("its owner"))
+    do:
+      gettext("{$person}, in their own searches",
+        person: note.added_by_text || gettext("Its owner")
+      )
 
   defp who_text(:own, note),
     do: gettext("Its own {$scope}", scope: note.scope |> Words.scope_name() |> String.downcase())
