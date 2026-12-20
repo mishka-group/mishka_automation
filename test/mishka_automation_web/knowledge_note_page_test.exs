@@ -198,6 +198,8 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     assert has_element?(view, "[data-testid=knowledge-note-read]")
 
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    # The Undo arrives as a message the page sends itself; rendering waits for it.
+    assert toast?(view, "It is fresh again. Search returns it.")
     assert reload(note).state == :fresh
     index!(ctx.site)
     ctx.site_admin |> search("winter prices", site_id: ctx.site.id) |> assert_found(note)

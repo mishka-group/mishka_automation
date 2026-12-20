@@ -235,4 +235,14 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
 
     assert length(counted) <= 3
   end
+
+  test "the numbers wait with a skeleton and no words before they are read" do
+    html =
+      render_component(&MishkaAutomationWeb.Knowledge.Sections.numbers/1,
+        context: %{numbers: Phoenix.LiveView.AsyncResult.loading()}
+      )
+
+    assert html =~ "mk-skel"
+    refute html =~ "false"
+  end
 end

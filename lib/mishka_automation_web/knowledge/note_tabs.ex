@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         class={[Sections.card_class(), "px-4 py-3.5"]}
         data-testid={"knowledge-note-number-" <> tile.key}
       >
-        <div class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]">
+        <div class="text-[10.5px] font-bold text-[#6f6d68]">
           {tile.label}
         </div>
         <div class={[
@@ -363,7 +363,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           <button
             :if={@note.state != :archived and @context[:may_write?]}
             type="button"
-            class={[b2(), "border-[#5b57d6] bg-[#5b57d6] text-white hover:bg-[#4f4bcc]"]}
+            class="mk-btn inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[13px] text-[12.5px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)]"
             phx-click="head_edit"
             data-testid="knowledge-note-edit-version"
           >
@@ -371,7 +371,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           </button>
         </:actions>
       </.card_head>
-      <div class={[th(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px]"]}>
+      <div class={[th(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_130px]"]}>
         <span>{gettext("Version")}</span>
         <span>{gettext("What")}</span>
         <span>{gettext("By")}</span>
@@ -382,7 +382,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       <.link
         :for={newer <- @replaced_by}
         navigate={Routes.knowledge_note_path(newer.id)}
-        class={[tr(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px] text-inherit no-underline"]}
+        class={[tr(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_130px] text-inherit no-underline"]}
         data-testid="knowledge-note-replaced-by"
       >
         <span class="font-bold text-[#17161a]">{gettext("A newer note")}</span>
@@ -396,7 +396,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         type="button"
         class={[
           tr(),
-          "w-full cursor-pointer border-x-0 border-t-0 bg-transparent text-left grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px]"
+          "w-full cursor-pointer border-x-0 border-t-0 bg-transparent text-left grid-cols-[120px_minmax(0,1.4fr)_150px_110px_130px]"
         ]}
         phx-click={JS.push("knowledge_version", value: %{number: version.number})}
         data-testid="knowledge-note-version"
@@ -418,7 +418,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       <.link
         :if={@note.replaces}
         navigate={Routes.knowledge_note_path(@note.replaces_id)}
-        class={[tr(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_150px] text-inherit no-underline"]}
+        class={[tr(), "grid-cols-[120px_minmax(0,1.4fr)_150px_110px_130px] text-inherit no-underline"]}
         data-testid="knowledge-note-replaces"
       >
         <span class="font-bold text-[#17161a]">{gettext("An older note")}</span>

@@ -101,7 +101,9 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             </span>
             <span :if={!@read?} class="mk-skel mk-late h-5 w-12 rounded-md"></span>
           </div>
-          <div class="truncate text-[11px] font-medium text-[#6f6d68]">{@read? && tile.note}</div>
+          <div class="truncate text-[11px] font-medium text-[#6f6d68]">
+            {if @read?, do: tile.note}
+          </div>
         </div>
       </div>
     </div>
