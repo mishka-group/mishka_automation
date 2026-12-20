@@ -102,6 +102,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_space_before_swap Events.knowledge_space_before_swap()
   @knowledge_search_before Events.knowledge_search_before()
   @knowledge_search_after Events.knowledge_search_after()
+  @knowledge_eval_cases Events.knowledge_eval_cases()
+  @knowledge_share_asked Events.knowledge_share_asked()
+  @knowledge_share_decided Events.knowledge_share_decided()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1267,6 +1270,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@knowledge_search_after),
     do: gettext("drops or marks a Knowledge search's hits")
+
+  defp other_event_text(@knowledge_share_asked),
+    do: gettext("hears that a note asks to be shared wider")
+
+  defp other_event_text(@knowledge_share_decided),
+    do: gettext("hears that a share request was answered, taken back or undone")
+
+  defp other_event_text(@knowledge_eval_cases),
+    do: gettext("adds cases to the Knowledge search suite")
 
   defp other_event_text(_event), do: gettext("an installer event")
 
