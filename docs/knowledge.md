@@ -283,7 +283,7 @@ a person confirms; whether the size has an index) and `Embedding.piece_states/2`
 | Row | Holds | Notes |
 |---|---|---|
 | `KnowledgeMemory` | name, kind, system, project or owner, writers, keep time, embedder choice | three are made for a site: Site memory, a memory per project, a notebook per person on first use |
-| `KnowledgeNote`, `KnowledgeNoteVersion` | the note and every version | an edit adds a version; the older one is marked old and stays readable by the runs that read it |
+| `KnowledgeNote`, `KnowledgeNoteVersion` | the note and every version | an edit adds a version; the older one is marked old and stays readable by the runs that read it. An edit names the version it opened (`opened_version`) and is refused when the note moved on since, so a stale tab never overwrites |
 | `KnowledgeItem` | source, record, content hash, reach, state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`), the times | one per note (its current version) or linked record, so an edit keeps the pieces it did not change |
 | `KnowledgePiece` | text, heading path, place, tokens, hash, language, `tsvector`, and a copy of the site, memory, scope and reach | hash partitions by `site_id` |
 | `KnowledgeSpace` | embedder, model, size, state (`building`, `live`, `retired`), progress, cost | one live per site, one more while a change builds |
@@ -318,7 +318,8 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    never ranks across sites.
 2. **The filter, before ranking.** The memories the reader may read (one cached read), narrowed
    to the ones the step or the workflow picked; the scopes from the step out to the widest one
-   allowed; fresh pieces only; and reach tags that overlap the reader's. For notes this is the
+   allowed; pieces of fresh items only (an item that is `gone`, `stale`, `failed` or `skipped`
+   is never searched, even when a piece of it is still on disk); and reach tags that overlap the reader's. For notes this is the
    Ash policy of the piece itself, which Ash runs as a SQL filter, so the filter is the rule and
    not a copy of it.
 3. **Two arms.** `words`: `ts_rank_cd` over a weighted `tsvector` (title and heading path above
@@ -418,7 +419,10 @@ every hit of a search is a record the reader can read through the resource itsel
   has no read a visitor runs (its reads are the admin's), and its content is the builder's tree,
   not text, so neither the read as the reader nor the text has a place to come from (TODO.md).
 - **Archived, old, expired**: an old or archived note leaves search at once (its pieces are
-  deleted in the note's own transaction and its item is `gone`; an edit makes them again) and
+  deleted in the note's own transaction and its item is `gone`; an edit makes them again). An
+  index job that read its item before the note moved on locks the note row, sees it is no longer
+  fresh and ends `gone`, deleting any piece it would have left (`Knowledge.Index`). The note
+  stays readable with its versions on its own page (`KnowledgeNote :of_version`), and
   stays in the run records that read it. A note with an end date goes old by a
   trigger. An archived note is deleted with its pieces after 90 days.
 - **What is stale** shows where the board already has its place: the Pieces number ("99.6%
