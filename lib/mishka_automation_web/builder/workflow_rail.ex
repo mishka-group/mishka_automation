@@ -64,10 +64,10 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       |> assign_new(:tell_owner, fn -> tell_owner(session, assigns[:current_user]) end)
       |> keep_inputs(session)
       |> assign_new(:memories, fn ->
-        KnowledgeSetup.choices(%{
-          site_id: (session.meta || %{})[:site_id] || session.site_id,
-          actor: assigns[:current_user]
-        })
+        KnowledgeSetup.choices(knowledge_context(session, assigns))
+      end)
+      |> assign_new(:writable, fn ->
+        KnowledgeSetup.writable_choices(knowledge_context(session, assigns))
       end)
       |> keep_knowledge(session)
 
@@ -125,6 +125,12 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   defp knowing(knowledge, looked, round),
     do: %{looked: looked, mark: Typed.mark(knowledge), round: round, chosen: knowledge}
 
+  defp knowledge_context(session, assigns),
+    do: %{
+      site_id: (session.meta || %{})[:site_id] || session.site_id,
+      actor: assigns[:current_user]
+    }
+
   defp knowledge_defaults(assigns) do
     session = assigns.session
 
@@ -136,6 +142,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       subject: "knowledge",
       looked: assigns.knowledge.looked,
       memories: assigns.memories,
+      writable: assigns.writable,
       reads: assigns.knowledge.chosen["reads"],
       writes: assigns.knowledge.chosen["writes"]
     }

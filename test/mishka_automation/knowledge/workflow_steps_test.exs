@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
   # Runs go through the job queue, and the step types are plugins on global events.
   use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Knowledge, only: [memory!: 2, note!: 2, index!: 1]
+  import MishkaAutomation.Test.Knowledge,
+    only: [memory!: 2, note!: 2, index!: 1, linked_memory!: 3]
 
   require Ash.Query
 
@@ -309,6 +310,70 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
 
     assert Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false).state == :succeeded
     assert [%{title: "Order 5 asked"}] = notes(ctx)
+  end
+
+  test "each run keeps its own note: the step's effect is keyed by the run, the step and its visit",
+       ctx do
+    workflow = workflow!(ctx, [save_step(%{"title" => "Refund asked"})])
+
+    runs = for _ <- 1..3, do: run!(ctx, workflow, %{"order" => 9})
+
+    assert Enum.all?(runs, &(&1.state == :succeeded))
+    kept = notes(ctx)
+    assert length(kept) == 3
+
+    assert kept |> Enum.map(& &1.added_in_run_id) |> Enum.sort() ==
+             runs |> Enum.map(& &1.id) |> Enum.sort()
+  end
+
+  @tag :capture_log
+  test "Keep a note in a memory that keeps no notes fails its step with the reason, keeps nothing",
+       ctx do
+    plug_in(
+      MishkaAutomation.Knowledge.Source.event(),
+      MishkaAutomation.Test.KnowledgeShelf.Sources
+    )
+
+    docs = linked_memory!(ctx.site, "test.shelf", actor: ctx.admin, name: "Docs check")
+
+    run = run!(ctx, workflow!(ctx, [save_step(%{"memory_id" => docs.id})]), %{"order" => 5})
+
+    assert run.state == :failed
+    refute run.data["steps"]["keep"]["outcome"] == "saved"
+    assert run.error =~ "Docs check"
+    assert run.error =~ "reads its pages where they are, so it keeps no notes."
+    assert notes(ctx) == []
+
+    assert MishkaAutomation.Effect
+           |> Ash.Query.filter(run_id == ^run.id)
+           |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+  end
+
+  test "Keep it in offers only memories the person may keep notes in", ctx do
+    plug_in(
+      MishkaAutomation.Knowledge.Source.event(),
+      MishkaAutomation.Test.KnowledgeShelf.Sources
+    )
+
+    docs = linked_memory!(ctx.site, "test.shelf", actor: ctx.admin, name: "Docs check")
+    context = %{site_id: ctx.site.id, actor: ctx.person}
+
+    assert docs.id in Enum.map(
+             MishkaAutomation.Builder.KnowledgeSetup.choices(context),
+             &elem(&1, 1)
+           )
+
+    writable = MishkaAutomation.Builder.KnowledgeSetup.writable_choices(context)
+    refute docs.id in Enum.map(writable, &elem(&1, 1))
+    assert ctx.memory.id in Enum.map(writable, &elem(&1, 1))
+
+    opts =
+      context
+      |> Map.put(:writable, writable)
+      |> KnowledgeSave.setup_keys()
+      |> Enum.find(&(&1[:name] == :memory_id))
+
+    refute docs.id in Enum.map(opts[:options], &elem(&1, 1))
   end
 
   test "a note waits for a person while its memory says so", ctx do

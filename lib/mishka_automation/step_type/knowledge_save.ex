@@ -18,8 +18,11 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   is kept as its source, and a link with no text is kept as a web page whose text is the link.
 
   The step keeps nothing itself (`repeat: :ours`): it answers one effect
-  (`MishkaAutomation.Effect`), which the engine writes once by the step's key with the step's
-  settle and delivers once (`deliver/2`), so a step run again after a crash keeps one note. It
+  (`MishkaAutomation.Effect`), which the engine writes once by the step's key (the run, the step
+  and its visit) with the step's settle and delivers once (`deliver/2`), so a step tried again
+  inside one run keeps one note, and each run keeps its own. Before that the memory is checked:
+  one the run reads, its person may keep notes in, and not a linked system's, else the step
+  fails with the reason, so a run never says Done for a note that cannot be kept. It
   changes the site (`effect: :undoable`: the note can be archived), so a sandbox run writes down
   what it would keep, and it does not run in a memory run, which has no outbox.
 
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   use MishkaAutomation.StepType,
     key: "knowledge.save",
     label: "Keep a note",
-    summary: "Keeps a note in Knowledge as the run's person, for later runs to find.",
+    summary: "Keeps one note a run in Knowledge as the run's person, for later runs to find.",
     kind: :tool,
     effect: :undoable,
     repeat: :ours,
@@ -44,8 +47,9 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Knowledge.{RunReaders, StepMemories}
+  alias MishkaAutomation.Knowledge.{RunReaders, StepMemories, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaAutomation.StepType.Helpers
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -116,7 +120,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   def check_settings(_settings), do: :ok
 
   @impl MishkaAutomation.StepType
-  @doc "Its Setup's keys: the memory picked among the ones the person may read, then the note."
+  @doc """
+  Its Setup's keys: the memory picked among the ones the person may keep notes in (`:writable`
+  of `context`, read once as the step is chosen), then the note.
+  """
   def setup_keys(context) do
     memory = [
       name: :memory_id,
@@ -124,7 +131,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       mode: :search,
       options: [
         {gettext("The one the workflow writes"), ""}
-        | MishkaAutomation.Builder.KnowledgeSetup.memories(%{defaults: context})
+        | MishkaAutomation.Builder.KnowledgeSetup.writable(%{defaults: context})
       ],
       label: gettext("Keep it in")
     ]
@@ -241,17 +248,46 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
     }
   end
 
-  # The memory it keeps in must be one the person may read: the step's, the workflow's, or the
-  # project's own.
+  # The memory it keeps in (the step's, the workflow's, or the project's own) must be one the run
+  # reads and its person may keep notes in, and not a linked system's, which keeps no notes: the
+  # step fails here with the reason, before an effect that could only fail after the run is done.
+  # One read.
   defp memory(settings, %{reader: reader, knowledge: knowledge}) do
     case StepMemories.writes(settings.memory_id, knowledge.writes) || project_memory(reader) do
       id when is_binary(id) ->
         case id in reader.memory_ids do
-          true -> {:ok, id}
+          true -> writable(id, reader)
           false -> {:error, gettext("The run's person may not keep notes in that memory.")}
         end
 
       nil ->
+        {:error, gettext("Name the memory to keep the note in.")}
+    end
+  end
+
+  defp writable(id, %{actor: actor, site_id: site_id}) do
+    KnowledgeMemory
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id, :name, :system])
+    |> Ash.Query.calculate(:writable, :boolean, KnowledgeReach.writable(actor))
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %{system: system, name: name, calculations: %{writable: writable}}} ->
+        cond do
+          Systems.linked?(system) ->
+            {:error,
+             gettext("{$memory} reads its pages where they are, so it keeps no notes.",
+               memory: name
+             )}
+
+          writable ->
+            {:ok, id}
+
+          true ->
+            {:error, gettext("The run's person may not keep notes in {$memory}.", memory: name)}
+        end
+
+      _gone ->
         {:error, gettext("Name the memory to keep the note in.")}
     end
   end

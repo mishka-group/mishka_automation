@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   require Ash.Query
 
   alias MishkaAutomation.Builder.{AskSetup, KnowledgeSetup, Typed}
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
 
   mishka_gervaz do
     form do
@@ -105,6 +106,40 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   end
 
   def choices(_context), do: []
+
+  @doc """
+  The memories a Keep a note step may name, `{name, id}`: the ones its defaults hold (read once
+  when the step was chosen), else `writable_choices/1` of its defaults.
+  """
+  @spec writable(map()) :: [{String.t(), String.t()}]
+  def writable(%{defaults: %{writable: writable}}) when is_list(writable), do: writable
+  def writable(%{defaults: defaults}), do: writable_choices(defaults)
+  def writable(_state), do: []
+
+  @doc """
+  The memories of `context` (`:site_id`, `:actor`) the person may keep notes in, as `{name, id}`,
+  for "Keep it in" and "Knowledge it writes": the rule a note's add asks of its memory
+  (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`), no memory of a linked system
+  (it keeps no notes) and no notebook, since a run never writes a personal memory. One query.
+  """
+  @spec writable_choices(map()) :: [{String.t(), String.t()}]
+  def writable_choices(%{site_id: site_id, actor: actor})
+      when is_binary(site_id) and is_map(actor) do
+    linked = Enum.map(MishkaAutomation.Knowledge.Source.linked(), & &1.source.key)
+
+    MishkaAutomation.KnowledgeMemory
+    |> Ash.Query.filter(^KnowledgeReach.writable(actor))
+    |> Ash.Query.filter(kind != :personal and system not in ^linked)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.read(tenant: site_id, actor: actor, page: false)
+    |> case do
+      {:ok, memories} -> Enum.map(memories, &{to_string(&1.name), &1.id})
+      {:error, _not_allowed} -> []
+    end
+  end
+
+  def writable_choices(_context), do: []
 
   actions do
     defaults [:read]

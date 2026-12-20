@@ -175,7 +175,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   # A Knowledge step's memory pickers and its Knowledge lines read the memories the person may
-  # read once, as the step is chosen.
+  # read once, as the step is chosen; Keep a note's "Keep it in" the ones they may keep notes in.
+  defp remembering(defaults, "knowledge.save"),
+    do:
+      defaults
+      |> Map.put(:memories, KnowledgeSetup.choices(defaults))
+      |> Map.put(:writable, KnowledgeSetup.writable_choices(defaults))
+
   defp remembering(defaults, "knowledge." <> _rest),
     do: Map.put(defaults, :memories, KnowledgeSetup.choices(defaults))
 

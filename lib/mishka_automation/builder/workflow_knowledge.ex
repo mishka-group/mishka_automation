@@ -58,17 +58,20 @@ defmodule MishkaAutomation.Builder.WorkflowKnowledge do
         field :writes, :relation do
           readonly &WorkflowInputs.looking?/1
           mode :search
-          options &KnowledgeSetup.memories/1
+          options &KnowledgeSetup.writable/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Knowledge it writes") end
             placeholder fn -> dgettext("mishka_gervaz", "The project's memory") end
-            empty_text fn -> dgettext("mishka_gervaz", "No memory you may read matches") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No memory you may keep notes in matches")
+            end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Where its Keep a note steps keep notes, unless a step names another."
+                "Where its Keep a note steps keep notes, unless a step names another. Only a memory you may keep notes in is offered."
               )
             end
           end
