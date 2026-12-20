@@ -47,7 +47,9 @@ defmodule MishkaAutomation.Knowledge.Source do
     * `url`: where a person opens a record, `{module, function, args}` called with the record and
       the site's id first;
     * `reach`: the reach tags of a record (`"public"`, `"permission:<name>"`, `"user:<id>"`), a
-      list, or `{module, function, args}` called with the record first. They filter before
+      list, `{:locks, attribute}` when the record carries a CMS lock (a list of permission names,
+      read the way the CMS opens a locked page, `lock_reach/1`), or `{module, function, args}`
+      called with the record first. They filter before
       ranking against the reader's tags (`MishkaAutomation.Knowledge.Reader`); a tag that is out
       of date costs a refill, never a leak, since the read as the reader has the last word;
     * `updated`: the attribute that says when a record last changed (`:updated_at`), what the
@@ -98,7 +100,8 @@ defmodule MishkaAutomation.Knowledge.Source do
 
     field :reach, any(),
       default: ["public"],
-      doc: "A list of reach tags, or `{module, function, args}` called with the record."
+      doc:
+        "A list of reach tags, `{:locks, attribute}` for a CMS lock, or `{module, function, args}` called with the record."
 
     field :updated, atom(),
       default: :updated_at,
@@ -208,7 +211,7 @@ defmodule MishkaAutomation.Knowledge.Source do
          :ok <- fields(source, [source.title | source.text]),
          :ok <- updated(source),
          :ok <- mfa(source.url, :url),
-         :ok <- reach_shape(source.reach) do
+         :ok <- reach_shape(source.reach, source) do
       {:ok, %{source: source, module: module}}
     end
   end
@@ -245,14 +248,16 @@ defmodule MishkaAutomation.Knowledge.Source do
 
   defp mfa(_other, what), do: {:error, "#{what} is {module, function, args}."}
 
-  defp reach_shape(reach) when is_list(reach) do
+  defp reach_shape({:locks, field}, source) when is_atom(field), do: fields(source, [field])
+
+  defp reach_shape(reach, _source) when is_list(reach) do
     case Enum.all?(reach, &is_binary/1) do
       true -> :ok
       false -> {:error, "reach is a list of texts."}
     end
   end
 
-  defp reach_shape(reach), do: mfa(reach, :reach)
+  defp reach_shape(reach, _source), do: mfa(reach, :reach)
 
   @doc "The media type a source's text is parsed as (`MishkaAutomation.Knowledge.Parser`)."
   @spec media_type(t()) :: String.t()
@@ -310,7 +315,59 @@ defmodule MishkaAutomation.Knowledge.Source do
   end
 
   defp reach_of(reach, _record) when is_list(reach), do: reach
+
+  defp reach_of({:locks, field}, record),
+    do: record |> Map.get(field) |> List.wrap() |> lock_reach()
+
   defp reach_of(mfa, record), do: called(mfa, [record])
+
+  @doc """
+  The reach tags of a CMS lock, a record's list of permission names (`MishkaCmsCore.Accounts.Checks.AccessPermissions`):
+  `["public"]` for no lock, otherwise `"permission:<held>"` for every name a reader may hold that
+  covers one of them, wildcards included, so a reader holding `members:*` or `*` meets a page
+  locked to `members:read` before ranking. A name `admin:api:…` opens for nobody and gives none.
+
+      Source.lock_reach(["members:read"])
+      #=> ["permission:members:read", "permission:members:*", "permission:*:read",
+      #    "permission:*:*", "permission:*"]
+  """
+  @spec lock_reach([String.t()]) :: [String.t()]
+  def lock_reach([]), do: ["public"]
+
+  def lock_reach(names) do
+    for name <- names,
+        is_binary(name),
+        not String.starts_with?(name, "admin:api:"),
+        held <- covering(String.split(name, ":")),
+        uniq: true,
+        do: "permission:" <> held
+  end
+
+  defp covering(segments) do
+    count = length(segments)
+
+    for size <- count..1//-1,
+        held <- held(Enum.take(segments, size), size == count),
+        do: Enum.join(held, ":")
+  end
+
+  defp held(segments, true), do: segments |> Enum.map(&Enum.uniq([&1, "*"])) |> product()
+
+  defp held(segments, false) do
+    segments
+    |> Enum.drop(-1)
+    |> Enum.map(&Enum.uniq([&1, "*"]))
+    |> product()
+    |> Enum.map(&(&1 ++ ["*"]))
+  end
+
+  defp product(choices) do
+    choices
+    |> Enum.reverse()
+    |> Enum.reduce([[]], fn options, tails ->
+      for option <- options, tail <- tails, do: [option | tail]
+    end)
+  end
 
   defp called(nil, _first), do: nil
   defp called({module, function, args}, first), do: apply(module, function, first ++ args)
