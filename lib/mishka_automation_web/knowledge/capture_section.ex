@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
 
     ~H"""
     <section
-      class="h-full rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
+      class="group/capture h-full rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
       data-testid="knowledge-capture"
     >
       <div class="flex items-center justify-between gap-2.5">
@@ -115,7 +115,16 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             "text-center text-[11px] font-bold",
             (step.state == "waiting" && "text-[#6f6d68]") || "text-[#17161a]"
           ]}>
-            {step.label}
+            <%= if step[:picked] do %>
+              <span class="group-has-[input[value=link]:checked]/capture:hidden">
+                {Capture.label(step.key, "text")}
+              </span>
+              <span class="hidden group-has-[input[value=link]:checked]/capture:inline">
+                {Capture.label(step.key, "link")}
+              </span>
+            <% else %>
+              {step.label}
+            <% end %>
           </span>
         </li>
       </ol>
@@ -215,12 +224,19 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   defp under_way(%Phoenix.LiveView.AsyncResult{ok?: true, result: %{} = capture}), do: capture
   defp under_way(_async), do: nil
 
-  # No capture under way: the five steps waiting, the first named for a link.
+  # No capture under way: the five steps waiting, the first named by the kind picked in the form
+  # (Fetch for a link, Read for the others), which the stylesheet reads from the checked segment.
   defp steps(nil),
     do:
       Enum.map(
         Capture.step_keys(),
-        &%{key: &1, label: Capture.label(&1, "link"), state: "waiting", said: nil}
+        &%{
+          key: &1,
+          label: Capture.label(&1, "link"),
+          state: "waiting",
+          said: nil,
+          picked: &1 == "fetch"
+        }
       )
 
   defp steps(capture), do: Capture.shown(capture, progress(capture))

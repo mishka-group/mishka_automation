@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "What do you have?") end
             label_class "sr-only"
+            extra %{look: :pills}
           end
         end
 

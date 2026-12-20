@@ -47,6 +47,5 @@ workflow, `:place`).
 
 - Sources that capture by themselves, and the section's "Add a source" (#238).
 - The share request of "The whole site" (#235); model summaries and tags (#247).
-- The first step is named Fetch until a capture starts (TODO.md, #237).
 
 All in TODO.md and FRICTION.md (2026-12-20).

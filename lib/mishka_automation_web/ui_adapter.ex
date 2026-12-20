@@ -698,7 +698,47 @@ defmodule MishkaAutomationWeb.UIAdapter do
   closed one greyed. Unlike `choice_cards/1` there is no radio ring. The design draws a
   workflow's level so. The radios are the stock ones, so the form reads them as it reads the
   stock control.
+
+  A field whose `ui` names `extra %{look: :pills}` is drawn as the design's segments instead
+  (`MishkaAutomationWeb.Components.segmented/1`): one grey track, the chosen one white and
+  raised, as Capture on the Knowledge page draws its four kinds.
   """
+  def segmented_control(%{extra: %{look: :pills}} = assigns) do
+    assigns = choice_assigns(assigns)
+
+    ~H"""
+    <div
+      id={@id}
+      role="radiogroup"
+      aria-labelledby={@label_id}
+      data-role="gervaz-segmented-control"
+      class="flex w-fit max-w-full gap-[3px] overflow-x-auto rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <label
+        :for={{option, index} <- Enum.with_index(@options)}
+        data-value={option.value}
+        class={[
+          "relative flex h-7 flex-none items-center whitespace-nowrap rounded-[7px] px-3 text-[11.5px] font-bold transition-[background] duration-150 max-[640px]:h-11",
+          "text-[#5c5a54] has-checked:bg-white has-checked:text-[#17161a] has-checked:shadow-[0_1px_2px_rgba(30,28,24,0.08)] has-focus-visible:outline-2 has-focus-visible:outline-[#5b57d6]",
+          (@disabled or option.disabled) && "cursor-not-allowed opacity-60",
+          !(@disabled or option.disabled) && "cursor-pointer"
+        ]}
+      >
+        <input
+          type="radio"
+          id={"#{@id}-#{index}"}
+          name={@name}
+          value={option.value}
+          checked={option.value == @value}
+          disabled={@disabled or option.disabled}
+          class="absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-[7px] opacity-0 disabled:cursor-not-allowed"
+        />
+        {option.label}
+      </label>
+    </div>
+    """
+  end
+
   def segmented_control(assigns) do
     assigns = choice_assigns(assigns)
 
