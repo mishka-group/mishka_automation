@@ -46,16 +46,16 @@ Every element of the design boards Knowledge and Note (`develop/mishka_automatio
 | Capture: Ask where it belongs, places | Knowledge | works | — | `knowledge_capture_page_test.exs` |
 | Captured today | Knowledge | works | — | `knowledge_capture_page_test.exs` |
 | Sources list, switch, drawer, Run it now, Remove + Undo | Knowledge | works | — | `knowledge_sources_page_test.exs`, `scenarios/knowledge_feed_test.exs` |
-| Add a source: feed, crawl, folder | Knowledge | works | — | `knowledge_sources_page_test.exs` |
+| Add a source: feed, crawl, folder | Knowledge | works | a memory follows one address once (identities `one_address`, `one_folder`, removed sources aside): "This memory already follows that address." | `knowledge_sources_page_test.exs`, `sources_test.exs` |
 | Add a source: A chat room card | Knowledge | missing | **later** (#46: a channel plugin); the form says so | `knowledge_sources_page_test.exs` |
-| Find by meaning: input, ms, legend | Knowledge | works | — | `knowledge_page_test.exs` |
+| Find by meaning: input, ms, legend | Knowledge | works | while no space is live it reads "Find a note", "By words until a model for embeddings is on", with no legend; each hit's score says "match" (match strength) | `knowledge_page_test.exs` |
 | Looked in path (step to site) | Knowledge | works | — | `scenarios/knowledge_workflow_test.exs` |
 | Results, empty with tries, knowledge.search link | Knowledge | works | — | `knowledge_page_test.exs` |
 | Scopes rings, filter by ring | Knowledge | works | — | `knowledge_page_test.exs` |
 | Nothing is overwritten trail | Knowledge | works | — | `knowledge_note_page_test.exs` |
 | Notes cards, spark "found, 14 days" | Knowledge | works | — | `knowledge_page_test.exs` |
 | Notes kind tabs with counts, filter chip, empty, more, at end | Knowledge | works | — | `knowledge_page_test.exs` |
-| Asking to be shared wider: Lessons, count, Approve, Keep narrow, empty | Knowledge | works | — | `knowledge_share_page_test.exs` |
+| Asking to be shared wider: Lessons, count, Approve, Keep narrow, empty | Knowledge | works | a note no project holds offers the asker's projects too, each a move to that project's memory; never another site's | `knowledge_share_page_test.exs`, `share_test.exs` |
 | Read by runs today | Knowledge | works | — | `scenarios/knowledge_workflow_test.exs` |
 
 ## Note board
@@ -63,7 +63,7 @@ Every element of the design boards Knowledge and Note (`develop/mishka_automatio
 | Element | Board | State before | What was done | Test |
 |---|---|---|---|---|
 | Head: title, state pill, chips | Note | works | — | `knowledge_note_page_test.exs` |
-| Edit (new version) | Note | works | — | `knowledge_note_page_test.exs` |
+| Edit (new version) | Note | works | the board has no Text field; Edit adds one (FRICTION 2026-12-20), and only a changed text is cut again | `knowledge_note_page_test.exs` |
 | Ask to share it wider | Note | works | — | `knowledge_share_page_test.exs` |
 | Mark old / Mark fresh | Note | works | — | `knowledge_note_page_test.exs` |
 | Move | Note | works | — | `knowledge_note_page_test.exs` |
@@ -77,7 +77,7 @@ Every element of the design boards Knowledge and Note (`develop/mishka_automatio
 | Text tab: Its pieces table | Note | static (a list read once) | A gervaz table (`KnowledgePieceAdmin`), paged, live | `knowledge_note_page_test.exs` |
 | Its pieces: Embedded done / embedding | Note | static ("full text") | Each piece's own state, live as its batch embeds | `knowledge_note_page_test.exs` |
 | Its pieces foot: Model for embeddings | Note | static ("none is set") | Names the live model, links to Settings | `knowledge_note_page_test.exs` |
-| Versions tab, version drawer | Note | works | — | `knowledge_note_page_test.exs` |
+| Versions tab, version drawer | Note | works | a version whose text equals the one before says "Text unchanged" | `knowledge_note_page_test.exs` |
 | Used by runs tab | Note | works | — | `scenarios/knowledge_workflow_test.exs` |
 | Sharing tab: Who can find it, history, Take it back | Note | works | — | `knowledge_share_page_test.exs` |
 
@@ -88,7 +88,7 @@ No board draws this section, so it uses the look of the other Settings parts.
 | Element | Board | State before | What was done | Test |
 |---|---|---|---|---|
 | Knowledge part in the Settings menu | Knowledge drawer | missing | Order 58, counted 1 when the site searches by meaning | `settings_knowledge_test.exs` |
-| Model for embeddings: pick, See what it costs, Start (asks), live share, Turn off / Stop building (asks) | Knowledge drawer | missing | `EmbeddingForm` + `KnowledgeSpace :start`; follows the spaces live | `settings_knowledge_test.exs` |
+| Model for embeddings: pick, See what it costs, Start (asks), live share, Turn off / Stop building (asks) | Knowledge drawer | works | `EmbeddingForm` + `KnowledgeSpace :start`; follows the spaces live; the model picked again stays picked (gervaz [#79](https://github.com/mishka-group/mishka_gervaz/pull/79)) | `settings_knowledge_test.exs` |
 | Reranker: pick, save, Turn off (asks) | Knowledge drawer | missing | `RerankerForm` + `Reranker.pick/3`, `off/2` | `settings_knowledge_test.exs` |
 
 ## What waits on a later stage
