@@ -199,17 +199,37 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       type.("concepts")
       refute has_element?(view, button <> "[disabled]")
 
+      away = fn ->
+        view |> element(picker) |> render_hook("relation_close_dropdown", %{"filter" => "model"})
+      end
+
+      picked = fn ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#{picker} input[type=hidden]")
+        |> LazyHTML.attribute("value")
+      end
+
       render_change(form, %{
         "_target" => ["_search_model"],
         "_search_model" => "ollama:nomic-embed-text",
         "form" => %{"embedder" => "req_llm", "model" => ""}
       })
 
+      away.()
+      assert picked.() == ["ollama:nomic-embed-text"]
       refute has_element?(view, button <> "[disabled]")
 
+      render_change(form, %{"form" => %{"embedder" => "test.stub"}})
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "model"})
+      type.("concepts")
+      away.()
+      assert picked.() == ["concepts"]
+
       render_submit(form, %{
-        "_search_model" => "concepts",
-        "form" => %{"embedder" => "test.stub", "model" => ""}
+        "_search_model" => "",
+        "form" => %{"embedder" => "test.stub", "model" => "concepts"}
       })
 
       settled(view)
