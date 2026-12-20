@@ -388,7 +388,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           >
             <div
               class="w-[46px] flex-none"
-              title={gettext("Match strength: 1.00 is the best a search can give")}
+              title={
+                gettext(
+                  "How well it answers the question, 0.00 to 1.00; the bar is what meaning and exact words each found"
+                )
+              }
             >
               <div
                 class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
