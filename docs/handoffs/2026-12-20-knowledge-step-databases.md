@@ -42,5 +42,4 @@ picker. No error from our code in the server log.
 
 ## Open
 
-- The Knowledge developer guide (`docs/artifacts/knowledge-developer-guide/`, figs 26, 29, 32)
-  still shows the old Setup; edit its index.html directly, not the generator.
+Nothing. The Knowledge developer guide (figs 26, 29, 32 and the new 26b, 26c, 02b, 02c) was retaken on 2026-12-20 to match this and the memory card press.
