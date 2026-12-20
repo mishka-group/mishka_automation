@@ -26,13 +26,15 @@ space under the bar is held, a passing one goes live), `eval_suite_page_test.exs
 admin), `dev_samples_test.exs` (the seed's suite), plus the updated `index_test`, `oban_queues_test`
 and `admin_home_test`. Hub coverage and security review pass.
 
-## Checked on :4030 (master, local-store)
+## Checked on :4030 (local-store)
 
 Seeded suite: **23 of 24 pass, recall at three 96%, MRR 0.80** (words alone; "Agency sites" finds
 its note at 4, behind the older pricing tables). Knowledge's button said the same. Added a case
 ("Backup restore test"), ran it: 24 of 25 and the button said 24 of 25; removed it (asked first),
-ran again. Settings showed "reads as nobody yet" for a master reader; fixed in c20501df. Site admin
-checked by the page tests only (the shared browser stays signed in as the master).
+ran again. Settings showed "reads as nobody yet" for a master reader; fixed in c20501df. As the
+site admin (`qa-site-admin`): the same 23 of 24 on the button and the page, Settings says "a
+master's account". No error in the server log or the console; the browser is signed in as the
+master again.
 
 ## Open
 
