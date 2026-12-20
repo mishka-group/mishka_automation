@@ -448,7 +448,9 @@ Each fence, its answer and the test that holds it: `docs/knowledge-security-revi
 - **Site.** Every row carries `site_id` (attribute multitenancy) and the piece and vector tables
   are partitioned by it, so a query touches one partition.
 - **Memory and scope.** A shared memory is read by the site's workflows, bots and people; a
-  project memory by that project's; a personal one by its owner and the runs its owner starts.
+  project memory by that project's; a personal one by its owner alone, through their own
+  searches (the page, their own agent key, their own Lua outside a run). A run and an eval suite
+  read no personal note, not even their own person's (ADR 0037, point 11).
   Inside a memory a note is of the site, the project, a workflow, a run, a step or one person.
   These are the piece's own policies.
 - **Linked records.** Two steps. *Before ranking*: reach tags. A source says which tags a record

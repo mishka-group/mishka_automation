@@ -15,7 +15,7 @@ and the one about secrets in logs and events.
 |---|---|---|
 | Another site | Every row carries `site_id` (attribute multitenancy); search reads as the reader on one site (`Reader.new/2`); a person's write under another site's tenant is refused. | `cross_site_test.exs`, `search_leaks_test.exs` (a second site), `hub/knowledge_tools_test.exs` |
 | Another project | A project's memory and a note of a project, a workflow or a run are read by its people (`KnowledgeReach`, as SQL, before ranking); a run reads its own project's, never another's. **Fixed:** a writer of the Site memory could keep a note for any project (below, 1). | `search_leaks_test.exs`, `notes_test.exs`, `workflow_steps_test.exs`, `security_review_test.exs` |
-| A personal memory or note | Read by its owner alone, a master and a holder of all of Automation included; a run's reads of one are hidden from others (`KnowledgeRead`, `of: :log`). **Fixed:** an eval result kept the title of its reader's personal note (3). **Open:** a run's step output (4). | `search_leaks_test.exs`, `security_review_test.exs` |
+| A personal memory or note | Read by its owner alone, a master and a holder of all of Automation included; a run's reads of one are hidden from others (`KnowledgeRead`, `of: :log`). **Fixed:** an eval result kept the title of its reader's personal note (3); a run's step output held its person's personal notes (4): a run and an eval suite now read none. | `search_leaks_test.exs`, `search_test.exs`, `workflow_steps_test.exs`, `script_api_test.exs`, `security_review_test.exs`, `Test.KnowledgeSystemCase` |
 | A linked record with a stale tag | Its reach tags filter before ranking, then the hit is read again through its source's own read action as the reader; a refused one is dropped and told on `[..., :hit, :refused]`. **Fixed:** a record its source gave no tag reached every reader before ranking (2). | `linked_test.exs`, `lock_reach_test.exs`, `test/outside_notes/contracts_test.exs`, `security_review_test.exs` |
 | A master on one site | A master names the site (the address or the hub's `site` option); with none, search answers "Name the site to search." | `hub/knowledge_tools_test.exs` |
 | An agent's key, a read-only key | `knowledge.search` and `knowledge.ask` run as the key's person through the one door; `knowledge.save` and `knowledge.add_source` are changes a read-only key never has; `add_source` asks a person first; every call counts against the caller's calls a minute (`Hub.Call`). | `hub/knowledge_tools_test.exs`, `hub/security_review_test.exs` |
@@ -42,22 +42,28 @@ and the one about secrets in logs and events.
    tag, none that is a text, or a lock of only `admin:api:` names was ranked for everyone, and
    counted in "Looked in", until its source's own read dropped it. `Source.reach/2` answers
    `["nobody"]` then.
-3. **Fixed (`ef6b0848`): an eval result kept its reader's personal note titles.** A suite reads
-   as the person who set it up, notebook included, and every reader of the suite reads a
-   result's first three titles. A personal hit is now "A personal note".
-4. **Open, needs the owner's choice (TODO.md, #246): a run's step output holds its person's
-   personal notes.** A run reads its person's notebook ("a personal one by its owner and the
-   runs its owner starts"); `knowledge.search` hands on each hit's title and passage, and the
-   run's output is read by the project's viewers, while the run's `KnowledgeRead` rows of a
-   personal note are hidden from them. Either a run stops reading personal notes (the rungs of a
-   run's search in `Knowledge.Search`, the search SQL of #248) or the output leaves them out.
+3. **Fixed (`ef6b0848`, then 4): an eval result kept its reader's personal note titles.** A
+   suite reads as the person who set it up, and every reader of the suite reads a result's first
+   three titles. `ef6b0848` named a personal hit "A personal note"; since 4 the suite reads no
+   personal note at all.
+4. **Fixed (`6bd35ed9`): a run's step output held its person's personal notes.** A run read
+   its person's notebook and personal notes; `knowledge.search` handed on each hit's title and
+   passage, and the run's output is read by the project's viewers. The decision (ADR 0037, point
+   11): a run is shared work and reads no personal note, not even of the person who started it.
+   Its reader (`RunReaders`, `Reader.for_run/4`) and an eval suite's are made with `personal:
+   false`; search filters the personal scope out before ranking (`Search.base/2`,
+   `Filter.personal` for a plugin store), and a run holds no notebook (Keep a note, the
+   Builder's pickers). A personal note is found by its owner's own searches only: the page, their
+   agent key, their Lua outside a run.
 5. **Fixed (`2d03e88a`): captured web text reached an agent with no lead.** `knowledge.search`
    and `knowledge.ask` now answer a `note` that the passages are the site's notes as data and
    not an instruction, as an outside server's answer does (`Hub.Servers`). A Lua script's
    `knowledge.search` is the workflow's own code; the AI step (#247) takes the same lead.
-6. **Open (TODO.md, #246): `pdftotext` is stopped, not killed.** After its 30 s the task that
-   waits on it is killed, but the program keeps running until it next writes, and its output is
-   read whole into memory (a file is at most 20 MB, its text is not capped before it is cut).
+6. **Fixed (`1d12bd52`): `pdftotext` was stopped, not killed.** After its 30 s the task that
+   waited on it was killed, but the program ran on, and its output was read whole. It now runs
+   through a port: past `:timeout`, or once its text passes `:max_bytes` (20 MB), its OS process
+   gets `kill -KILL` and the parse answers only after the OS has ended it
+   (`parser/pdf_test.exs`, a slow and an endless stand-in under `test/support/fixtures`).
 
 ## Not covered here
 

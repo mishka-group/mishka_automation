@@ -83,6 +83,19 @@ with, each one writing its own permission check.
     of its keys (`KnowledgeSourceEntry`) is the only new store; the cap, robots.txt and the pace
     are the source's, the parse, cut, embed and permissions stay the index's.
 
+11. **A run never reads a personal note, not even of the person who started it** (#246,
+    2026-12-20). A workflow run is shared work: its project's viewers read its output, so a
+    personal note it found would reach them. A personal note is found only by its owner's own
+    direct searches: the Knowledge page, their own agent key over the hub, their own Lua outside
+    a run (a Test run in the Builder). The reader of a run (`Knowledge.RunReaders`,
+    `Reader.for_run/4`) and of an eval suite, whose results every reader of the suite sees, is
+    made with `personal: false`: search filters the personal scope out before ranking
+    (`Search.base/2`, and `Filter.personal` for a plugin store), and a run holds no notebook, so
+    Search Knowledge, Keep a note's choice of memory, Lua's `knowledge.search` inside a run and an
+    eval suite never reach one; the Builder's memory pickers offer none. Not chosen: leaving
+    personal hits out of the step's output only, which would still rank them and count them in
+    "Looked in".
+
 ## What it costs
 
 - A linked source's text is held twice: in its record and in the index's pieces. That is the price
