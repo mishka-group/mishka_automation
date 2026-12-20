@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   site it embedded, its tokens and cost so far, and why its last batch failed. A model that builds
   beside the live one shows how far it got, and why it waits to go live when a plugin holds it.
   The form (`MishkaAutomation.Knowledge.Page.EmbeddingForm`) picks an installed embedder, one of
-  its models and the connection with its key, and answers what a start would embed and cost; Start
+  its models and the connection with its key, and answers what a start would embed and cost (See
+  what it costs waits until a model is picked); Start
   asks first, then starts the space (`KnowledgeSpace :start`): live at once on a site with none,
   else built beside the live one and swapped in when whole. Turn off and Stop building ask first
   (`KnowledgeSpace :turn_off`); search is by words again.
@@ -389,17 +390,21 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               current_user={@context.actor}
               submit={:external}
               defaults={embedding_defaults(@estimate, @site_id)}
-            />
-          </div>
-          <div class="mt-2 flex justify-end">
-            <Components.action_button
-              type="submit"
-              form={@form_id <> "-form"}
-              class="h-8! text-[12.5px]!"
-              data-testid="settings-knowledge-see-cost"
             >
-              {gettext("See what it costs")}
-            </Components.action_button>
+              <:body :let={form}>
+                <MishkaGervaz.Form.Web.Live.group form={form} name={:model} />
+                <div class="mt-2 flex justify-end">
+                  <Components.action_button
+                    type="submit"
+                    disabled={not picked?(form)}
+                    class="h-8! text-[12.5px]!"
+                    data-testid="settings-knowledge-see-cost"
+                  >
+                    {gettext("See what it costs")}
+                  </Components.action_button>
+                </div>
+              </:body>
+            </.live_component>
           </div>
         </section>
 
@@ -540,6 +545,13 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          gettext("by reading every vector: bigger than the index takes")}
     ]
   end
+
+  # Whether the form holds a model, picked in the list or typed, so See what it costs may ask.
+  defp picked?(%{state: %{form: %Phoenix.HTML.Form{} = form} = state}),
+    do:
+      Enum.any?([(state.field_values || %{})[:model], form[:model].value], &(&1 not in [nil, ""]))
+
+  defp picked?(_form), do: false
 
   defp embedding_defaults(%EmbeddingForm{} = asked, site_id),
     do: %{

@@ -91,6 +91,12 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
         end
       end
 
+      groups do
+        group :model do
+          fields [:embedder, :model, :connection]
+        end
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end

@@ -129,6 +129,27 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     end
   end
 
+  test "See what it costs waits until a model is picked", ctx do
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      picker = "#search-select-knowledge-embedding-0-model"
+      button = "[data-testid=settings-knowledge-see-cost]"
+
+      assert has_element?(view, button <> "[disabled]")
+
+      view
+      |> element("#knowledge-embedding-0-form")
+      |> render_change(%{"form" => %{"embedder" => "test.stub"}})
+
+      assert has_element?(view, button <> "[disabled]")
+
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "model"})
+      view |> element("#{picker} [role=option][phx-value-id=concepts]") |> render_click()
+
+      refute has_element?(view, button <> "[disabled]")
+    end
+  end
+
   test "a model the embedder does not offer is refused under Model, and nothing starts", ctx do
     view = open(ctx.keeper_conn)
     see_cost(view, "no-such-model")
