@@ -148,10 +148,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       change set_attribute(:kind, :shared)
       change set_attribute(:origin, :site)
 
-      change set_attribute(
-               :name,
-               MishkaCmsCore.Localized.plain("default", gettext_noop("Site memory"))
-             )
+      change set_attribute(:name, &__MODULE__.site_memory_name/0)
     end
 
     create :for_project do
@@ -174,10 +171,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
       change set_attribute(:origin, :person)
       change relate_actor(:owner)
 
-      change set_attribute(
-               :name,
-               MishkaCmsCore.Localized.plain("default", gettext_noop("My notebook"))
-             )
+      change set_attribute(:name, &__MODULE__.notebook_name/0)
     end
 
     update :update do
@@ -400,4 +394,15 @@ defmodule MishkaAutomation.KnowledgeMemory do
     identity :one_project_memory, [:project_id], where: expr(origin == :project)
     identity :one_notebook, [:owner_id], where: expr(origin == :person)
   end
+
+  @doc """
+  The name a site's Site memory gets, in the site's words when it is made: read at run time, as a
+  host's Gettext backend compiles after Automation.
+  """
+  @spec site_memory_name() :: String.t()
+  def site_memory_name, do: MishkaCmsCore.Localized.plain("default", gettext_noop("Site memory"))
+
+  @doc "The name a person's notebook gets when it is made, read at run time like `site_memory_name/0`."
+  @spec notebook_name() :: String.t()
+  def notebook_name, do: MishkaCmsCore.Localized.plain("default", gettext_noop("My notebook"))
 end
