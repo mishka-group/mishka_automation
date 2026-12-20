@@ -180,6 +180,42 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     assert titles(view) == ["Arrived live"]
   end
 
+  test "a memory card counts a note kept, moved or archived in another tab with no reload", ctx do
+    shelf = Kit.memory!(ctx.site, name: "Shelf", actor: ctx.site_admin)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    count = fn memory ->
+      view
+      |> text(
+        "[data-testid=knowledge-memory][data-id='#{memory.id}'] [data-testid=knowledge-memory-count]"
+      )
+      |> List.first()
+    end
+
+    notes = &(&1 |> MishkaAutomationWeb.Knowledge.Words.notes() |> unmarked())
+    assert count.(ctx.memory) == notes.(0)
+    note = note!(ctx, title: "Counted")
+    render_async(view)
+    assert count.(ctx.memory) == notes.(1)
+
+    moved =
+      note
+      |> Ash.Changeset.for_update(:move, %{memory_id: shelf.id, why: "It is the shelf's"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+    render_async(view)
+    assert count.(ctx.memory) == notes.(0)
+    assert count.(shelf) == notes.(1)
+
+    :ok = MishkaAutomation.archive_note!(moved, actor: ctx.site_admin)
+    render_async(view)
+    assert count.(shelf) == notes.(0)
+  end
+
   test "another site's notes never show here", ctx do
     note!(ctx, title: "Only here")
     other = create_site!()

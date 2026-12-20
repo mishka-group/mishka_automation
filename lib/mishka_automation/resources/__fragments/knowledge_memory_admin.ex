@@ -25,7 +25,9 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
   ## Live
 
   Every change of a memory publishes `automation:knowledge_memory:<site_id>:changed`, which the
-  cards follow.
+  cards follow. A note kept, moved, archived or brought back changes its memory's count of notes,
+  so the cards follow the notes too (`also MishkaAutomation.KnowledgeNote`, `note_memories/1`)
+  and read only the cards it touched again, in one read for a burst.
   """
 
   use Spark.Dsl.Fragment,
@@ -285,6 +287,11 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
         prefix "automation:knowledge_memory"
         events ["changed"]
         visible fn record, user -> record.site_id == user.site_id end
+
+        also MishkaAutomation.KnowledgeNote do
+          events ["changed"]
+          rows &MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin.note_memories/1
+        end
       end
 
       pagination do
@@ -311,4 +318,25 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin do
       end
     end
   end
+
+  @back [:bring_back, :master_bring_back]
+
+  @doc """
+  The memories whose count of notes a note's change moves, for the cards to read again: the
+  memory of a note kept or archived, both memories of a moved one, the memory of one brought
+  back; none for an edit that stays where it is.
+  """
+  @spec note_memories(Ash.Notifier.Notification.t()) :: [String.t()]
+  def note_memories(%{action: %{type: type}, data: %{memory_id: memory_id}})
+      when type in [:create, :destroy],
+      do: [memory_id]
+
+  def note_memories(%{action: %{name: name}, data: %{memory_id: memory_id}}) when name in @back,
+    do: [memory_id]
+
+  def note_memories(%{data: %{memory_id: joined}, changeset: %{data: %{memory_id: left}}})
+      when joined != left,
+      do: [left, joined]
+
+  def note_memories(_notification), do: []
 end
