@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Builder.AssistantConnectTest do
     address = ~r{https?://#{Regex.escape(store.host)}(:\d+)?/mcp/dev}
 
     assert has_element?(view, ~s(#pb-agents-more[aria-expanded="false"]))
-    assert has_element?(view, "#pb-agents-details[hidden] #pb-agents-connect")
+    assert has_element?(view, "#pb-agents-details[inert] #pb-agents-connect")
     assert text =~ "MCP address"
     assert text =~ address
     refute text =~ "/mcp/content"
