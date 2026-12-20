@@ -49,7 +49,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   end
 
   # A site with the light samples and a workflow of its own, cleared and seeded again: what it
-  # held before, after `clear/2` and after the second seed.
+  # held before, after `clear/2` and after the second seed. No other test reads it after, so
+  # "Knowledge check" runs on it.
   defp clear_and_seed_again(master) do
     site = create_site!()
     ctx = %{site: site}
@@ -68,7 +69,15 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       other: workflows(ctx)["Not a sample"].id
     }
 
-    %{other: other, before: before, removed: removed, left: left, made: made, again: again}
+    %{
+      site: site,
+      other: other,
+      before: before,
+      removed: removed,
+      left: left,
+      made: made,
+      again: again
+    }
   end
 
   defp cards(site), do: Ash.count!(Wait, tenant: site.id, authorize?: false)
@@ -121,8 +130,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
-    assert Enum.take(ctx.made.workflows, 17) == SampleWorkflows.names()
-    assert length(ctx.made.workflows) == 33
+    assert Enum.take(ctx.made.workflows, 18) == SampleWorkflows.names()
+    assert length(ctx.made.workflows) == 34
 
     states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
 
@@ -143,7 +152,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              "Tell the team on Telegram" => :healthy,
              "Read the billing totals" => :draft,
              "Remove unused libraries" => :healthy,
-             "Route a payment event" => :healthy
+             "Route a payment event" => :healthy,
+             "Knowledge check" => :healthy
            }
 
     counts = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.run_count} end)
@@ -184,6 +194,36 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> MapSet.new(& &1.id)
 
     assert Enum.all?(cases, fn %{expect: [%{"note_id" => id}]} -> MapSet.member?(ids, id) end)
+  end
+
+  test "Knowledge check runs green on a fresh seed: it finds the editor's release note and keeps what it found",
+       ctx do
+    site = ctx.cleared.site
+    MishkaAutomation.Test.Knowledge.index!(site)
+
+    workflow =
+      Workflow
+      |> Ash.Query.filter(name == "Knowledge check")
+      |> Ash.read_one!(tenant: site.id, authorize?: false)
+
+    run = start_run!(%{workflow_id: workflow.id}, actor: ctx.master, tenant: site.id)
+    :ok = drain()
+    run = Ash.get!(Run, run.id, tenant: site.id, authorize?: false)
+
+    assert run.state == :succeeded
+
+    assert %{"outcome" => "found", "output" => %{"hits" => hits}} =
+             run.data["steps"]["find_release"]
+
+    assert "Voice note from the editor, written out" in Enum.map(hits, & &1["title"])
+    assert run.data["steps"]["keep_found"]["outcome"] == "saved"
+
+    assert %{state: :needs_approval, added_through: :workflow, workflow_id: workflow_id} =
+             MishkaAutomation.KnowledgeNote
+             |> Ash.Query.filter(added_in_run_id == ^run.id)
+             |> Ash.read_one!(tenant: site.id, authorize?: false)
+
+    assert workflow_id == workflow.id
   end
 
   test "the blocklist names tools the site has, and refuses every run of Remove unused libraries",
@@ -357,11 +397,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     %{before: before, left: left, again: again} = ctx.cleared
 
     assert before.cards > 0
-    assert ctx.cleared.removed == 33
+    assert ctx.cleared.removed == 34
     assert left.names == ["Not a sample"]
     assert left.cards == 0
 
-    assert length(ctx.cleared.made) == 33
+    assert length(ctx.cleared.made) == 34
     assert again.workflows == before.workflows
     assert again.cards == before.cards
     assert again.other == ctx.cleared.other.id

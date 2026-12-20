@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   | Read the billing totals | Commerce | a draft that names the paused "Internal billing API" |
   | Remove unused libraries | Engineering | its "Use a CMS tool" step calls `installer:library:uninstall`, which the site's blocklist refuses: every run is stopped there (healthy: a stopped run is no failure) |
   | Route a payment event | Commerce | runs in memory (ADR 0017): a webhook with a secret address that answers with the run's output, a check and a log line; it keeps no runs, so the Control room's Memory runs part lists it with no numbers until it is called |
+  | Knowledge check | Content | never run: a person runs it in the Editor; its Search Knowledge step finds the editor's release note among the seeded notes and its Keep a note step keeps what it found, which waits for a person as the Content memory says |
 
   ## The workflows of the Decisions page
 
@@ -292,7 +293,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       tell_the_team(),
       billing_totals(),
       remove_libraries(),
-      route_payment()
+      route_payment(),
+      knowledge_check()
     ]
   end
 
@@ -1037,6 +1039,31 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                "settings" => %{"verify" => "address", "respond" => "output"}
              }
            ]}
+      }
+    )
+  end
+
+  ## The workflow that reads and keeps Knowledge
+
+  defp knowledge_check do
+    spec(
+      "Knowledge check",
+      "Finds when the release post goes out in Knowledge and keeps a note of what it found.",
+      "Content",
+      :lena,
+      %{
+        draft_parts:
+          {[
+             group("check", "Check", [
+               knowledge_search("find_release", "Search Knowledge", "release post day noon"),
+               keep_note(
+                 "keep_found",
+                 "Keep a note",
+                 "Knowledge check found {{steps.find_release.output.count}} notes",
+                 "Search Knowledge found {{steps.find_release.output.count}} notes on when the release post goes out."
+               )
+             ])
+           ], [], manual()}
       }
     )
   end
@@ -1807,6 +1834,22 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "type" => "flow.log",
       "name" => name,
       "settings" => %{"level" => "info", "message" => message}
+    }
+
+  defp knowledge_search(id, name, query),
+    do: %{
+      "id" => id,
+      "type" => "knowledge.search",
+      "name" => name,
+      "settings" => %{"query" => query}
+    }
+
+  defp keep_note(id, name, title, text),
+    do: %{
+      "id" => id,
+      "type" => "knowledge.save",
+      "name" => name,
+      "settings" => %{"title" => title, "text" => text}
     }
 
   defp delay(id, name, seconds),
