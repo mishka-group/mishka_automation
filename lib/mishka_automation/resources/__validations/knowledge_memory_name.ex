@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeMemoryName do
 
     MishkaAutomation.KnowledgeMemory
     |> Ash.Query.filter(fragment("lower(?)", name) == ^lowered)
-    |> Ash.Query.filter(kind != :personal or owner_id == ^own_id)
+    |> taken_by(own_id)
     |> then(&if(self_id, do: Ash.Query.filter(&1, id != ^self_id), else: &1))
     |> Ash.exists?(
       tenant: changeset.tenant || Changeset.get_attribute(changeset, :site_id),
@@ -43,6 +43,11 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeMemoryName do
     )
     |> taken()
   end
+
+  defp taken_by(query, nil), do: Ash.Query.filter(query, kind != :personal)
+
+  defp taken_by(query, own_id),
+    do: Ash.Query.filter(query, kind != :personal or owner_id == ^own_id)
 
   defp taken(false), do: :ok
 
