@@ -546,6 +546,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     info = info(assigns.step.type)
     group = Graph.get(assigns.session.document, assigns.step.container)
     fields = FormWindow.text_fields(assigns.step)
+    value_fields = value_fields(assigns, fields)
 
     assigns =
       assign(assigns,
@@ -562,7 +563,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           ),
         gives: Values.gives(assigns.step),
         fields: fields,
-        values: earlier_values(assigns, fields)
+        value_fields: value_fields,
+        values: earlier_values(assigns, value_fields)
       )
 
     ~H"""
@@ -660,7 +662,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         class="px-4 py-3"
         data-testid="step-setup"
         phx-hook="PbSeoFields"
-        data-seo-fields={value_fields(@fields)}
+        data-seo-fields={Enum.join(@value_fields, " ")}
       >
         <p :if={@info} class="mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
           {@info.summary}
@@ -832,16 +834,26 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     """
   end
 
-  # The values the Setup's chips offer, read from the open draft's graph: none while no Setup with
-  # a text setting is shown.
-  defp earlier_values(%{chip: "setup"} = assigns, [_ | _] = _fields),
+  # The values the Setup's chips offer, read from the open draft's graph: none while the Setup
+  # shown has no text setting to put one in.
+  defp earlier_values(%{chip: "setup"} = assigns, [_ | _] = _value_fields),
     do: Values.earlier(assigns.session.document, assigns.step.id)
 
-  defp earlier_values(_assigns, _fields), do: []
+  defp earlier_values(_assigns, _value_fields), do: []
 
-  # The names of the Setup's inputs that take a `{{path}}`, for the `PbSeoFields` hook.
-  defp value_fields(fields),
-    do: Enum.map_join(fields, " ", fn {_label, key} -> "form[settings][#{key}]" end)
+  # The names of the Setup's inputs that take a `{{path}}`, for the `PbSeoFields` hook: the text
+  # settings of a form that draws them as its `settings` key map (`form[settings][<key>]`). A
+  # form that draws them its own way, as a Lua step's code box, takes none: its values go in
+  # through "+ Value from a step".
+  defp value_fields(%{kept: %{setup: %{form: form}}}, fields)
+       when is_atom(form) and not is_nil(form) do
+    case Ash.Resource.Info.attribute(form, :settings) do
+      nil -> []
+      _key_map -> Enum.map(fields, fn {_label, key} -> "form[settings][#{key}]" end)
+    end
+  end
+
+  defp value_fields(_assigns, _fields), do: []
 
   attr(:uses, :list, required: true)
   attr(:gives, :list, required: true)

@@ -40,6 +40,13 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
         "type" => "flow.log",
         "name" => "Note it",
         "settings" => %{"level" => "info", "message" => "Price for {{input.sku}} "}
+      },
+      %{
+        "id" => "lua",
+        "group" => "tell",
+        "type" => "script.lua",
+        "name" => "Check it",
+        "settings" => %{"code" => "return 1"}
       }
     ],
     "pipes" => [%{"from" => "collect", "to" => "tell"}]
@@ -225,5 +232,16 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     assert has_element?(view, ~s|#step-values-fetch[data-seo-fields~="form[settings][url]"]|)
     assert has_element?(view, ~s|[data-testid=step-value][data-seo-var="{{input}}"]|)
     refute has_element?(view, ~s|[data-testid=step-value][data-seo-var^="{{steps."]|)
+  end
+
+  test "a Lua step's code box takes no value chips; its window still puts one in", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "lua"))
+
+    assert has_element?(view, ~s|#step-values-lua[data-seo-fields=""]|)
+    refute has_element?(view, "[data-testid=step-value]")
+    assert has_element?(view, "#step-value-pick")
   end
 end
