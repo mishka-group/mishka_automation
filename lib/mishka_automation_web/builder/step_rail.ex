@@ -12,7 +12,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   empty group with it and joins its pipes, one undo step. Its chips:
 
     * **Setup**: the step type's own settings, a gervaz form drawn from the type's guarded_struct
-      (`MishkaAutomation.Builder.StepSetup`), saved as you type; a Run a Lua script step adds
+      (`MishkaAutomation.Builder.StepSetup`), saved as you type. Under "+ Value from a step", the
+      values of the earlier steps as chips (#250): a press puts `{{path}}` at the caret of the text
+      setting last typed in, through the builder's `PbSeoFields` hook (a caret is something
+      `Phoenix.LiveView.JS` cannot read), and the setting's own save keeps it. A Run a Lua script step adds
       the help of what a script may call (`MishkaAutomationWeb.Builder.ScriptHelp`) and its Test
       run (`MishkaAutomationWeb.Builder.ScriptTryPart`);
     * **Guard**: what the workflow's level means for this step, its timeout, its tries and, in a
@@ -60,6 +63,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
   alias Phoenix.LiveView.JS
+
+  @shown_values 12
 
   @impl true
   def mount(socket),
@@ -540,6 +545,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(assigns) do
     info = info(assigns.step.type)
     group = Graph.get(assigns.session.document, assigns.step.container)
+    fields = FormWindow.text_fields(assigns.step)
 
     assigns =
       assign(assigns,
@@ -555,7 +561,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             assigns.kept.setup[:memories] || []
           ),
         gives: Values.gives(assigns.step),
-        fields: FormWindow.text_fields(assigns.step)
+        fields: fields,
+        values: earlier_values(assigns, fields)
       )
 
     ~H"""
@@ -647,7 +654,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         </button>
       </div>
 
-      <div :if={@chip == "setup"} class="px-4 py-3" data-testid="step-setup">
+      <div
+        :if={@chip == "setup"}
+        id={"step-values-#{@step.id}"}
+        class="px-4 py-3"
+        data-testid="step-setup"
+        phx-hook="PbSeoFields"
+        data-seo-fields={value_fields(@fields)}
+      >
         <p :if={@info} class="mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
           {@info.summary}
         </p>
@@ -657,6 +671,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           <Parts.small id="step-value-pick" click="open" value="value_pick" target={@myself}>
             {gettext("+ Value from a step")}
           </Parts.small>
+          <.values values={@values} />
         </div>
         <p
           :if={Library.by_hand_note(@step.type)}
@@ -773,6 +788,60 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     </dl>
     """
   end
+
+  attr(:values, :list, required: true)
+
+  # The values of the steps before this one as chips: a press puts `{{path}}` at the caret of the
+  # text setting last typed in, the first one's end when none was (the builder's `PbSeoFields`
+  # hook on the Setup, which names those settings in `data-seo-fields`), and the setting's own
+  # as-you-type save keeps it, one undo step. The first twelve are shown; "+ Value from a step"
+  # searches them all.
+  defp values(assigns) do
+    assigns =
+      assign(assigns,
+        shown: Enum.take(assigns.values, @shown_values),
+        more: max(length(assigns.values) - @shown_values, 0)
+      )
+
+    ~H"""
+    <div :if={@values != []} class="mt-2" data-testid="step-values">
+      <p class="m-0 mb-1.5 text-[11px] font-semibold text-(--pb-text-hint)">
+        {gettext("Put a value where you type:")}
+      </p>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          :for={value <- @shown}
+          type="button"
+          data-seo-var={"{{" <> value.path <> "}}"}
+          data-testid="step-value"
+          title={"#{value.from} · #{value.path} · #{value.kind}"}
+          class="inline-flex h-6 max-w-full items-center truncate rounded-full border border-(--pb-border) bg-(--pb-float) px-2 font-mono text-[10.5px] font-semibold text-(--pb-ink) hover:bg-(--pb-subtle)"
+        >
+          {value.path}
+        </button>
+      </div>
+      <p :if={@more > 0} class="m-0 mt-1.5 text-[11px] font-medium text-(--pb-text-hint)">
+        {ngettext(
+          "And {$count} more: + Value from a step searches them all.",
+          "And {$count} more: + Value from a step searches them all.",
+          @more,
+          count: @more
+        )}
+      </p>
+    </div>
+    """
+  end
+
+  # The values the Setup's chips offer, read from the open draft's graph: none while no Setup with
+  # a text setting is shown.
+  defp earlier_values(%{chip: "setup"} = assigns, [_ | _] = _fields),
+    do: Values.earlier(assigns.session.document, assigns.step.id)
+
+  defp earlier_values(_assigns, _fields), do: []
+
+  # The names of the Setup's inputs that take a `{{path}}`, for the `PbSeoFields` hook.
+  defp value_fields(fields),
+    do: Enum.map_join(fields, " ", fn {_label, key} -> "form[settings][#{key}]" end)
 
   attr(:uses, :list, required: true)
   attr(:gives, :list, required: true)

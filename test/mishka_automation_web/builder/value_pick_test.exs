@@ -6,11 +6,14 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
   @moduledoc """
   "+ Value from a step" and the chips "Uses from earlier steps" and "Gives to later steps" on a
   step's Setup (#155): the window offers what the steps before it give, and a value picked is
-  written as `{{path}}` at the end of the setting chosen.
+  written as `{{path}}` at the end of the setting chosen. The Setup's value chips (#250) put one
+  at the caret of the text setting last typed in (the builder's `PbSeoFields` hook, its JS test in
+  `mishka_cms_builder`), and the setting's own save keeps it as typed text, one History row.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomationWeb.Routes
@@ -175,5 +178,52 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
 
     assert html =~ "A value starts with input, steps or trigger"
     assert live_step(workflow, "note")["settings"]["message"] == "Price for {{input.sku}} "
+  end
+
+  test "the Setup's value chips name the text settings, and a value put at the caret saves as typed, one History row",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "note"))
+
+    assert has_element?(
+             view,
+             ~s|#step-values-note[phx-hook=PbSeoFields][data-seo-fields="form[settings][message]"]|
+           )
+
+    assert has_element?(view, "#step-setup-note-form [name='form[settings][message]']")
+
+    assert has_element?(
+             view,
+             ~s|[data-testid=step-value][data-seo-var="{{steps.fetch.output.body}}"]|,
+             "steps.fetch.output.body"
+           )
+
+    refute has_element?(view, ~s|[data-testid=step-value][data-seo-var^="{{steps.note"]|)
+
+    past = length(session(workflow).past)
+
+    # What the hook types: the value in place of the caret, between what was there.
+    view
+    |> form("#step-setup-note-form", %{
+      "form" => %{
+        "settings" => %{"message" => "Price for {{steps.fetch.output.body}} {{input.sku}} "}
+      }
+    })
+    |> render_change()
+
+    assert live_step(workflow, "note")["settings"]["message"] ==
+             "Price for {{steps.fetch.output.body}} {{input.sku}} "
+
+    assert length(session(workflow).past) == past + 1
+  end
+
+  test "the first step offers only what the run started with", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "fetch"))
+
+    assert has_element?(view, ~s|#step-values-fetch[data-seo-fields~="form[settings][url]"]|)
+    assert has_element?(view, ~s|[data-testid=step-value][data-seo-var="{{input}}"]|)
+    refute has_element?(view, ~s|[data-testid=step-value][data-seo-var^="{{steps."]|)
   end
 end

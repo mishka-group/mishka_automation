@@ -20,7 +20,8 @@ kwf"). What each finding turned out to be, and what changed:
 - **Sandbox Lua save (B4).** The script step hands `sandbox` to `Script.given/1`; `knowledge.save`
   answers `{ state = "recorded" }`, keeps nothing and logs a line.
 - **Held note's Text tab.** It shows the note's text when there is no summary.
-- **Open:** a step value at the caret, #250; a Lua `knowledge.search` stopped at 16 MB on the owner's Gemini space, #251 (both in TODO.md).
+- **A step value at the caret (#250), fixed.** The Setup shows the earlier steps' values as chips under "+ Value from a step" (twelve, the window searches them all); a press puts `{{path}}` at the caret of the text setting last typed in, the first one's end when none was, through mishka_cms_builder's `PbSeoFields` hook (now also taking the field names its element lists in `data-seo-fields`, on PR #88), and the setting's own save keeps it, one History row. The window still writes at the end of the setting it names, for agents too.
+- **A Lua `knowledge.search` at 16 MB (#251), fixed.** `Script.uncounted/1` sets the script's heap limit aside for the search, then collects and puts it back before the hits go into the VM. Measured in `script_search_memory_test.exs`: a cold search on a 3,072-dimension space failed under 3 MB in the script's process, and now runs in a 2 MB script. Running it in a task beside the script was tried first and dropped: a Test run's transaction lives in the script's process.
 - **Checked on :4030:** Keep it in shows "Docs check (takes no notes)" for the saved choice and offers only writable memories; the Audit's `knowledge_write` and `knowledge_unread` show, then clear once Site memory is picked (the tester's v3 draft now keeps its notes in Site memory); a sandbox run's Lua save logs "recorded, not kept" and no note is made; a held note's Text tab shows its text.
 
 Tests: `workflow_steps_test.exs`, `builder/knowledge_audit_test.exs`, `knowledge_note_page_test.exs`.

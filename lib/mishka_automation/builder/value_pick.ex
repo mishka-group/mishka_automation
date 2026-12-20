@@ -5,7 +5,9 @@
 defmodule MishkaAutomation.Builder.ValuePick do
   @moduledoc """
   "+ Value from a step" (#155) in the builder's window: a value an earlier step gives, written as
-  `{{path}}` at the end of one of the step's text settings.
+  `{{path}}` at the end of one of the step's text settings. An agent picks through it too. A
+  person who wants the value at the caret presses its chip on the Setup instead
+  (`MishkaAutomationWeb.Builder.StepRail`, #250).
 
   "Value" is a search picker, paged, over what the steps before this one give
   (`MishkaAutomationWeb.Builder.Values.earlier/2`, in `values` of the form's `defaults`), each

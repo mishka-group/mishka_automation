@@ -219,6 +219,19 @@ Another script language has its own permission, and its writer holds that one
 (`ScriptWriter.writer?/3`).
 _Avoid_: Lua admin, developer, coder
 
+**Uncounted work**:
+What a script API function does for a script with the script's memory limit set aside
+(`Script.uncounted/1`), such as Knowledge's search: the limit counts what the script holds, the
+answer it is handed, never the vectors and rows of the work. No Lua runs meanwhile; the time limit
+still holds.
+_Avoid_: raising the limit, a bigger heap
+
+**Value chip**:
+An earlier step's value on a step's Setup, under "+ Value from a step": a press puts `{{path}}` at
+the caret of the text setting last typed in (the builder's `PbSeoFields` hook). The window "+ Value
+from a step" writes at the end of the setting it names.
+_Avoid_: variable chip (that is the page SEO form's), tag
+
 **Script language**:
 A language a workflow's code is written in (`MishkaAutomation.ScriptLanguage`, the
 `:script_languages` plugin kind): Lua, the core's and on everywhere, or one an extension adds, off
