@@ -9,7 +9,9 @@ defmodule MishkaAutomation.KnowledgeSearch do
   plugins dropped, "Looked in", and the run and step that asked. The question is kept for
   `keep_question_days/0` days (30 unless the app env names another,
   `config :mishka_automation, MishkaAutomation.KnowledgeSearch, keep_question_days: 7`), then
-  the `:forget` trigger clears it and keeps the numbers. The Knowledge page's numbers read these
+  the `:forget` trigger clears it and keeps the numbers; the row itself is deleted after the site's
+  "Keep the Knowledge search log for" (365 days unless set) by the nightly `:purge`
+  (`MishkaAutomation.Resources.Actions.PurgeSearches`). The Knowledge page's numbers read these
   rows (#233), and its "Read by runs today" lists the searches of run steps
   (`MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin`); each search kept publishes
   `automation:knowledge_search:<site_id>:logged`.
@@ -93,6 +95,16 @@ defmodule MishkaAutomation.KnowledgeSearch do
         scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.ForgetQuestion)
       end
     end
+
+    scheduled_actions do
+      schedule :purge, "47 3 * * *" do
+        action :purge
+        queue(:automation)
+        priority 5
+        list_tenants(MishkaAutomation.Resources.Actions.TrimJournal)
+        worker_module_name(MishkaAutomation.Knowledge.Workers.PurgeSearches)
+      end
+    end
   end
 
   actions do
@@ -144,14 +156,27 @@ defmodule MishkaAutomation.KnowledgeSearch do
       accept []
       change set_attribute(:question, nil)
     end
+
+    action :purge, :integer do
+      description "Deletes the site's searches older than its \"Keep the Knowledge search log for\", 1,000 at a time; answers how many went."
+      transaction? false
+      run MishkaAutomation.Resources.Actions.PurgeSearches
+    end
+
+    destroy :purged do
+      description "One slice of searches the purge deletes."
+    end
   end
 
   policies do
-    bypass [action([:engine_read, :forget]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:engine_read, :forget, :purge, :purged]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
-    policy action([:engine_read, :log, :forget]) do
+    policy action([:engine_read, :log, :forget, :purge, :purged]) do
       forbid_if always()
     end
 

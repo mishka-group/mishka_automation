@@ -135,6 +135,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.KnowledgeSearch do
       define :list_knowledge_searches, action: :list
+      define :purge_knowledge_searches, action: :purge
     end
 
     resource MishkaAutomation.KnowledgeRead do
