@@ -146,7 +146,8 @@ defmodule MishkaAutomation.StepTypes.KnowledgeStepsTest do
     assert said =~ "no person"
   end
 
-  test "the memory picker offers only the memories the person may read", ctx do
+  test "the memory picker offers only the memories the person may read, each with its database",
+       ctx do
     shared = memory!(ctx.site, name: "Support", actor: ctx.admin)
     other = create_site!()
     stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
@@ -155,7 +156,7 @@ defmodule MishkaAutomation.StepTypes.KnowledgeStepsTest do
     offered =
       MishkaAutomation.Builder.KnowledgeSetup.choices(%{site_id: ctx.site.id, actor: ctx.admin})
 
-    assert {"Support", shared.id} in offered
+    assert {"Support · Built in (Postgres with pgvector)", shared.id} in offered
     refute Enum.any?(offered, fn {_name, id} -> id == theirs.id end)
 
     assert MishkaAutomation.Builder.KnowledgeSetup.choices(%{site_id: nil, actor: ctx.admin}) ==

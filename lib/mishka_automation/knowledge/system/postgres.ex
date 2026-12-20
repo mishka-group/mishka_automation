@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
   use MishkaAutomation.Knowledge.System,
     key: "built_in",
     label: "Built in",
-    store: "Postgres",
+    store: "Postgres with pgvector",
     summary: "The memory system that comes with Automation"
 
   require Ash.Query

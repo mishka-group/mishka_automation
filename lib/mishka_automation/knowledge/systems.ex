@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Knowledge.Systems do
     linked: false,
     plugin: false,
     label: gettext_noop("Built in"),
-    store: gettext_noop("Postgres"),
+    store: gettext_noop("Postgres with pgvector"),
     about: gettext_noop("The memory system that comes with Automation")
   }
 
@@ -85,7 +85,23 @@ defmodule MishkaAutomation.Knowledge.Systems do
   @spec about(map()) :: String.t()
   def about(system), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", system.about)
 
-  @doc "Where a system keeps the notes, translated: \"Postgres\"."
+  @doc "Where a system keeps the notes, translated: \"Postgres with pgvector\"."
   @spec store(map()) :: String.t()
   def store(system), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", system.store)
+
+  @doc """
+  A system in the few words a memory picker shows beside a memory's name: its label and where
+  it keeps the notes, "Built in (Postgres with pgvector)"; a linked source's label alone, its
+  store being a sentence.
+  """
+  @spec short(map()) :: String.t()
+  def short(%{linked: true} = system), do: label(system)
+  def short(system), do: "#{label(system)} (#{store(system)})"
+
+  @doc """
+  A memory's name with its system's `short/1` words, "Support docs · Built in (Postgres with
+  pgvector)", for the pickers of the memories a workflow or a step reads and writes.
+  """
+  @spec named(String.t(), String.t() | nil) :: String.t()
+  def named(name, key), do: "#{name} · #{short(get(key))}"
 end

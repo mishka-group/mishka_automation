@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Builder.{KnowledgeSetup, Typed, WorkflowKnowledge}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
-  alias MishkaAutomation.Knowledge.StepMemories
+  alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
@@ -180,23 +180,32 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   # A Knowledge step's memory pickers and its Knowledge lines read the memories the person may
-  # read once, as the step is chosen; Keep a note's "Keep it in" the ones they may keep notes in.
-  # A memory the step names that takes no notes from the person stays in the list with its
-  # name and why, so the box shows what is saved; the Audit says to pick another.
+  # read once, as the step is chosen, each with the database that keeps its notes (`systems`,
+  # the memory's system by its id, for the databases the header names); Keep a note's "Keep it
+  # in" the ones they may keep notes in. A memory the step names that takes no notes from the
+  # person stays in the list with its name and why, so the box shows what is saved; the Audit
+  # says to pick another.
   defp remembering(defaults, "knowledge.save", data) do
-    memories = KnowledgeSetup.choices(defaults)
+    readable = KnowledgeSetup.readable(defaults)
+    memories = KnowledgeSetup.labelled(readable)
     writable = KnowledgeSetup.writable_choices(defaults)
 
     defaults
-    |> Map.put(:memories, memories)
+    |> Map.merge(%{memories: memories, systems: Map.new(readable, &{&1.id, &1.system})})
     |> Map.put(
       :writable,
       writable ++ kept_unwritable(get_in(data, ["settings", "memory_id"]), memories, writable)
     )
   end
 
-  defp remembering(defaults, "knowledge." <> _rest, _data),
-    do: Map.put(defaults, :memories, KnowledgeSetup.choices(defaults))
+  defp remembering(defaults, "knowledge." <> _rest, _data) do
+    readable = KnowledgeSetup.readable(defaults)
+
+    Map.merge(defaults, %{
+      memories: KnowledgeSetup.labelled(readable),
+      systems: Map.new(readable, &{&1.id, &1.system})
+    })
+  end
 
   defp remembering(defaults, _type, _data), do: defaults
 
@@ -212,7 +221,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @doc """
   The builder inspector's "Knowledge it reads" and "Knowledge it writes" of a Knowledge step
   (`step`'s type and its settings), in words, from what the step and the workflow's `knowledge`
-  name (`MishkaAutomation.Knowledge.StepMemories`) and the `memories` (`{name, id}`) the person
+  name (`MishkaAutomation.Knowledge.StepMemories`) and the `memories` (`{label, id}`) the person
   may read; nil for a step of another type.
   """
   @spec knowledge_lines(map(), map(), [{String.t(), String.t()}]) ::
@@ -243,6 +252,44 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   def knowledge_lines(_step, _knowledge, _memories), do: nil
+
+  @doc """
+  The databases a Knowledge step reads or keeps its note in, as the inspector's header names
+  them (`MishkaAutomation.Knowledge.Systems.short/1`), from what the step and the workflow's
+  `knowledge` name and `systems`, each readable memory's system by its id; `[]` when that is
+  the built-in one alone, or for a step of another type. A search that names no memory reads
+  every one the person may read, so every database they are kept in.
+  """
+  @spec databases(map(), map(), %{String.t() => String.t()}) :: [String.t()]
+  def databases(%{type: "knowledge.search", data: data}, knowledge, systems) do
+    settings = (data || %{})["settings"] || %{}
+
+    case StepMemories.reads(settings["memory_ids"], knowledge["reads"]) do
+      nil -> systems |> Map.values() |> shown()
+      ids -> systems |> Map.take(ids) |> Map.values() |> shown()
+    end
+  end
+
+  def databases(%{type: "knowledge.save", data: data}, knowledge, systems) do
+    settings = (data || %{})["settings"] || %{}
+
+    case StepMemories.writes(settings["memory_id"], knowledge["writes"]) do
+      nil -> []
+      id -> systems |> Map.take([id]) |> Map.values() |> shown()
+    end
+  end
+
+  def databases(_step, _knowledge, _systems), do: []
+
+  defp shown(keys) do
+    case Enum.uniq(keys) do
+      ["built_in"] ->
+        []
+
+      keys ->
+        keys |> Enum.sort_by(&(&1 != "built_in")) |> Enum.map(&Systems.short(Systems.get(&1)))
+    end
+  end
 
   defp memory_name(id, memories) do
     case List.keyfind(memories, id, 1) do
@@ -561,6 +608,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             WorkflowKnowledge.of(assigns.session.document),
             assigns.kept.setup[:memories] || []
           ),
+        databases:
+          databases(
+            assigns.step,
+            WorkflowKnowledge.of(assigns.session.document),
+            assigns.kept.setup[:systems] || %{}
+          ),
+        memory_first?: String.starts_with?(assigns.step.type, "knowledge."),
         gives: Values.gives(assigns.step),
         fields: fields,
         value_fields: value_fields,
@@ -582,6 +636,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             </MishkaAutomationWeb.StepType.Parts.type_link>
             <span :if={@step.type == "trigger"}>{(@info && @info.label) || @step.type}</span>
             {gettext("· in group \"{$group}\"", group: @group && @group.label)}
+          </p>
+          <p
+            :if={@databases != []}
+            class="m-0 mt-1 text-[11.5px] font-semibold text-(--pb-text-3)"
+            data-testid="step-rail-databases"
+          >
+            {databases_words(@step.type, @databases)}
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
             <Parts.small id="step-rename" click={Parts.rename()}>
@@ -668,13 +729,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           {@info.summary}
         </p>
         <.flows :if={@info} uses={@uses} gives={@gives} />
-        <.knowledge :if={@knowledge} lines={@knowledge} />
-        <div :if={@info && @fields != [] && is_nil(@kept.setup[:looked])} class="mb-2">
-          <Parts.small id="step-value-pick" click="open" value="value_pick" target={@myself}>
-            {gettext("+ Value from a step")}
-          </Parts.small>
-          <.values values={@values} />
-        </div>
+        <.knowledge :if={@knowledge} lines={@knowledge} type={@step.type} />
+        <.value_pick
+          :if={not @memory_first? && @info && @fields != [] && is_nil(@kept.setup[:looked])}
+          values={@values}
+          myself={@myself}
+        />
         <p
           :if={Library.by_hand_note(@step.type)}
           class="mb-2 rounded-[9px] bg-(--pb-subtle) px-2.5 py-2 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)"
@@ -696,6 +756,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           current_user={@current_user}
           submit={:external}
           defaults={@kept.setup}
+        />
+        <.value_pick
+          :if={@memory_first? && @info && @fields != [] && is_nil(@kept.setup[:looked])}
+          values={@values}
+          myself={@myself}
         />
         <.live_component
           :if={@step.type == "script.lua"}
@@ -764,30 +829,78 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   attr(:lines, :any, required: true)
+  attr(:type, :string, required: true)
 
   # A Knowledge step's "Knowledge it reads" and "Knowledge it writes", as the Editor board draws
-  # them under the step's settings.
+  # them under the step's settings, each memory with the database that keeps its notes, and a
+  # line on how a step reads memories kept in different databases. The step's own memory picker
+  # follows it at once ("Memories it reads", "Keep it in"); "+ Value from a step" comes after the
+  # form.
   defp knowledge(assigns) do
     ~H"""
-    <dl
-      class="m-0 mb-2 flex flex-col gap-[7px] rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5 text-[12px] font-medium"
+    <div
+      class="mb-2 rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5"
       data-testid="step-knowledge"
     >
-      <div
-        :for={
-          {key, label, value} <- [
-            {"reads", gettext("Knowledge it reads"), elem(@lines, 0)},
-            {"writes", gettext("Knowledge it writes"), elem(@lines, 1)}
-          ]
-        }
-        class="flex justify-between gap-2"
+      <dl class="m-0 flex flex-col gap-[7px] text-[12px] font-medium">
+        <div
+          :for={
+            {key, label, value} <- [
+              {"reads", gettext("Knowledge it reads"), elem(@lines, 0)},
+              {"writes", gettext("Knowledge it writes"), elem(@lines, 1)}
+            ]
+          }
+          class="flex justify-between gap-2"
+        >
+          <dt class="shrink-0 text-(--pb-text-hint)">{label}</dt>
+          <dd
+            class="m-0 text-right font-bold text-(--pb-text-2)"
+            data-testid={"step-knowledge-#{key}"}
+          >
+            {value}
+          </dd>
+        </div>
+      </dl>
+      <p
+        class="m-0 mt-2 border-t border-(--pb-divider) pt-2 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)"
+        data-testid="step-knowledge-databases"
       >
-        <dt class="text-(--pb-text-hint)">{label}</dt>
-        <dd class="m-0 text-right font-bold text-(--pb-text-2)" data-testid={"step-knowledge-#{key}"}>
-          {value}
-        </dd>
-      </div>
-    </dl>
+        {databases_line(@type)}
+      </p>
+    </div>
+    """
+  end
+
+  defp databases_line("knowledge.save"),
+    do:
+      gettext(
+        "Each memory keeps its notes in its own database, named beside it. Pick where this note is kept under Keep it in."
+      )
+
+  defp databases_line(_search),
+    do:
+      gettext(
+        "Each memory keeps its notes in its own database, named beside it. A step may read memories kept in different databases: its search reads each and merges the hits, only what the run's person may read. Pick them under Memories it reads."
+      )
+
+  defp databases_words("knowledge.save", databases),
+    do: gettext("Keeps its note in {$databases}", databases: Enum.join(databases, ", "))
+
+  defp databases_words(_search, databases),
+    do: gettext("Reads from {$databases}", databases: Enum.join(databases, ", "))
+
+  attr(:values, :list, required: true)
+  attr(:myself, :any, required: true)
+
+  # "+ Value from a step" and the chips of the values before this step.
+  defp value_pick(assigns) do
+    ~H"""
+    <div class="mb-2">
+      <Parts.small id="step-value-pick" click="open" value="value_pick" target={@myself}>
+        {gettext("+ Value from a step")}
+      </Parts.small>
+      <.values values={@values} />
+    </div>
     """
   end
 

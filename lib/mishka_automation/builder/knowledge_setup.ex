@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Builder.KnowledgeSetup do
   @moduledoc """
   The Setup of a Search Knowledge step (`MishkaAutomation.StepType.KnowledgeSearch`, #241):
-  "Memories it reads", a gervaz search combobox of the memories the person may read (read once
-  when the step is chosen, `memories` in the defaults, searched and paged in memory), then its
+  "Memories it reads", a gervaz search combobox of the memories the person may read, each with the
+  database that keeps its notes (read once when the step is chosen, `memories` in the defaults,
+  searched and paged in memory), then its
   question, how wide it reads and how many hits, as `MishkaAutomation.Builder.StepSetup` draws
   them, saved as you type (`MishkaAutomation.Builder.Typed`).
 
@@ -19,6 +20,7 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   require Ash.Query
 
   alias MishkaAutomation.Builder.{AskSetup, KnowledgeSetup, Typed}
+  alias MishkaAutomation.Knowledge.Systems
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
 
   mishka_gervaz do
@@ -50,7 +52,7 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "None picked reads every memory the workflow reads. A run still reads only what its person may."
+                "Each memory names the database that keeps its notes. A step may read memories in different databases: its search reads each and merges the hits. None picked reads every memory the workflow reads, and a run reads only what its person may."
               )
             end
           end
@@ -78,7 +80,7 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   end
 
   @doc """
-  The memories the form offers, `{name, id}`: the ones its defaults hold (read once when the
+  The memories the form offers, `{label, id}`: the ones its defaults hold (read once when the
   step was chosen), else `choices/1` of its defaults.
   """
   @spec memories(map()) :: [{String.t(), String.t()}]
@@ -87,28 +89,51 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   def memories(_state), do: []
 
   @doc """
-  The memories of `context` (`:site_id`, `:actor`) the person may read, as `{name, id}`, for a
-  memory picker of a workflow or a step; one query. A notebook is not offered: a run never reads
-  a personal memory (`MishkaAutomation.Knowledge.RunReaders`). A master with no site, or a site
-  they may not read, has none.
+  The memories of `context` (`:site_id`, `:actor`) the person may read, as `{label, id}`, for a
+  memory picker of a workflow or a step: `labelled/1` of `readable/1`, one query.
   """
   @spec choices(map()) :: [{String.t(), String.t()}]
-  def choices(%{site_id: site_id, actor: actor}) when is_binary(site_id) and is_map(actor) do
+  def choices(context), do: context |> readable() |> labelled()
+
+  @doc """
+  The memories of `context` (`:site_id`, `:actor`) the person may read, `%{id, name, system}`,
+  by name; one query. A notebook is not offered: a run never reads a personal memory
+  (`MishkaAutomation.Knowledge.RunReaders`). A master with no site, or a site they may not read,
+  has none.
+  """
+  @spec readable(map()) :: [%{id: String.t(), name: String.t(), system: String.t()}]
+  def readable(%{site_id: site_id, actor: actor}) when is_binary(site_id) and is_map(actor) do
     MishkaAutomation.KnowledgeMemory
     |> Ash.Query.filter(kind != :personal)
-    |> Ash.Query.select([:id, :name])
+    |> read_named(site_id, actor)
+  end
+
+  def readable(_context), do: []
+
+  @doc """
+  Memories as a picker offers them, `{label, id}`: the name and the system that keeps the notes
+  (`MishkaAutomation.Knowledge.Systems.named/2`), "Support docs · Built in (Postgres with
+  pgvector)", so a person sees which database each one reads.
+  """
+  @spec labelled([map()]) :: [{String.t(), String.t()}]
+  def labelled(memories), do: Enum.map(memories, &{Systems.named(&1.name, &1.system), &1.id})
+
+  defp read_named(query, site_id, actor) do
+    query
+    |> Ash.Query.select([:id, :name, :system])
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.read(tenant: site_id, actor: actor, page: false)
     |> case do
-      {:ok, memories} -> Enum.map(memories, &{to_string(&1.name), &1.id})
-      {:error, _not_allowed} -> []
+      {:ok, memories} ->
+        Enum.map(memories, &%{id: &1.id, name: to_string(&1.name), system: &1.system})
+
+      {:error, _not_allowed} ->
+        []
     end
   end
 
-  def choices(_context), do: []
-
   @doc """
-  The memories a Keep a note step may name, `{name, id}`: the ones its defaults hold (read once
+  The memories a Keep a note step may name, `{label, id}`: the ones its defaults hold (read once
   when the step was chosen), else `writable_choices/1` of its defaults.
   """
   @spec writable(map()) :: [{String.t(), String.t()}]
@@ -117,10 +142,11 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
   def writable(_state), do: []
 
   @doc """
-  The memories of `context` (`:site_id`, `:actor`) the person may keep notes in, as `{name, id}`,
-  for "Keep it in" and "Knowledge it writes": the rule a note's add asks of its memory
-  (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`), no memory of a linked system
-  (it keeps no notes) and no notebook, since a run never writes a personal memory. One query.
+  The memories of `context` (`:site_id`, `:actor`) the person may keep notes in, as `{label, id}`
+  (`labelled/1`), for "Keep it in" and "Knowledge it writes": the rule a note's add asks of its
+  memory (`MishkaAutomation.Resources.Checks.KnowledgeReach.writable/1`), no memory of a linked
+  system (it keeps no notes) and no notebook, since a run never writes a personal memory. One
+  query.
   """
   @spec writable_choices(map()) :: [{String.t(), String.t()}]
   def writable_choices(%{site_id: site_id, actor: actor})
@@ -130,13 +156,8 @@ defmodule MishkaAutomation.Builder.KnowledgeSetup do
     MishkaAutomation.KnowledgeMemory
     |> Ash.Query.filter(^KnowledgeReach.writable(actor))
     |> Ash.Query.filter(kind != :personal and system not in ^linked)
-    |> Ash.Query.select([:id, :name])
-    |> Ash.Query.sort(name: :asc, id: :asc)
-    |> Ash.read(tenant: site_id, actor: actor, page: false)
-    |> case do
-      {:ok, memories} -> Enum.map(memories, &{to_string(&1.name), &1.id})
-      {:error, _not_allowed} -> []
-    end
+    |> read_named(site_id, actor)
+    |> labelled()
   end
 
   def writable_choices(_context), do: []

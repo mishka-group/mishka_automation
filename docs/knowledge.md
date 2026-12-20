@@ -699,6 +699,21 @@ project's memory), so a later run never finds them. A Lua `knowledge.save` in a 
 nothing: it answers `{ state = "recorded", title, memory_id, scope }` and logs a line, as Keep a
 note writes down what it would keep. A note with no summary shows its own text on its Text tab.
 
+One workflow, several databases (the owner's question, 2026-12-20): a step does not pick a
+database, it picks memories, and each memory names the system that keeps its notes (built in:
+Postgres with pgvector and full text; or a store a plugin adds on `"automation:memory"`, Qdrant
+for one). So step A reads a built-in memory and step B a Qdrant one in the same workflow; a step
+naming both reads each store and merges the hits, after the reader's filter, in
+`Knowledge.search/3`. The builder shows it: every memory picker (the step's "Memories it reads"
+and "Keep it in", the Workflow tab's "Knowledge it reads" and "Knowledge it writes") and the
+step's Knowledge lines name the memory with its system, "Support docs · Built in (Postgres with
+pgvector)" (`Builder.KnowledgeSetup.labelled/1`, `Knowledge.Systems.named/2`, read in the same one
+query); a Knowledge step's Setup puts its memory picker right under those lines, with
+"+ Value from a step" after the form; and the inspector's header says "Reads from ..." (or
+"Keeps its note in ...") when a step's database is not the built-in one alone
+(`StepRail.databases/3`). Proven by `test/mishka_automation_web/builder/step_databases_test.exs`:
+two steps on two systems, each run step's reads are its own memory's, "What it read" opens both.
+
 As built (#235): sharing wider is a `KnowledgeShareRequest` (`open → approved | kept_narrow |
 taken_back`), with its card a `Wait` of purpose `:share` answered through the card's own
 `:answer`, so Decisions lists it beside the Knowledge page's "Asking to be shared wider". A note
