@@ -13,6 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
       the person who approved it said so, `KnowledgeNoteItem.track/2`);
     * a note held again leaves search (`KnowledgeNoteItem.withdraw/1`).
 
+  A fresh note whose memory is kept in another system than before is indexed again into it, and
+  its pieces forgotten in the old one (only when a plugin added a store).
+
   A fresh note's held reason is cleared.
   """
 
@@ -21,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{KnowledgeItem, KnowledgePiece}
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
 
@@ -37,14 +41,51 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteReach do
         _held -> changeset
       end
     end)
-    |> Changeset.after_action(fn _changeset, note -> searched(was, note) end)
+    |> Changeset.after_action(fn changeset, note ->
+      searched(was, note, changeset.data.memory_id)
+    end)
   end
 
-  defp searched(:fresh, %{state: :fresh} = note), do: restamp(note)
-  defp searched(_was, %{state: :fresh} = note), do: KnowledgeNoteItem.track(note, true)
-  defp searched(_was, note), do: KnowledgeNoteItem.withdraw(note)
+  defp searched(:fresh, %{state: :fresh} = note, from), do: restamp(note, from)
+  defp searched(_was, %{state: :fresh} = note, _from), do: KnowledgeNoteItem.track(note, true)
+  defp searched(_was, note, _from), do: KnowledgeNoteItem.withdraw(note)
 
-  defp restamp(note) do
+  # A note whose memory moved between two systems (`MishkaAutomation.Knowledge.System`) leaves
+  # its pieces in the old one and is indexed again into the new one, its private shapes as they
+  # were allowed; inside one system its copies are restamped in place.
+  defp restamp(note, from) do
+    case moved_store(note, from) do
+      nil -> restamped(note)
+      old -> reindexed(note, old)
+    end
+  end
+
+  defp moved_store(%{memory_id: same}, same), do: nil
+
+  defp moved_store(note, from) do
+    case MemorySystem.stores() do
+      [] ->
+        nil
+
+      _stores ->
+        old = MemorySystem.of_memory(note.site_id, from)
+        if old == MemorySystem.of_memory(note.site_id, note.memory_id), do: nil, else: old
+    end
+  end
+
+  defp reindexed(note, old) do
+    items =
+      KnowledgeItem
+      |> Ash.Query.filter(note_id == ^note.id)
+      |> Ash.Query.select([:id, :index_private])
+      |> Ash.read!(tenant: note.site_id, authorize?: false)
+
+    with :ok <- old.forget(Enum.map(items, & &1.id), %{site_id: note.site_id}) do
+      KnowledgeNoteItem.track(note, Enum.any?(items, & &1.index_private))
+    end
+  end
+
+  defp restamped(note) do
     stamp = Map.take(note, @stamped)
     opts = [tenant: note.site_id, authorize?: false, strategy: :atomic, return_errors?: true]
 

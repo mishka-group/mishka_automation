@@ -1,0 +1,208 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Reranker do
+  @moduledoc """
+  What orders the best hits of a search again (`docs/knowledge.md`, "Search", step 7), once they
+  are fused and verified: a model that reads the question beside each hit's text ranks better
+  than the two arms alone. None is needed, and none is on until a site picks a model
+  (`pick/3`): a search with no reranker answers the fused order. The core's is `req_llm`
+  (`MishkaAutomation.Knowledge.Reranker.ReqLlm`, `ReqLLM.rerank/2`, Cohere's rerank models and
+  every provider ReqLLM reranks with); an extension adds its own on `"knowledge:rerankers"`
+  (`MishkaAutomation.Plugins`):
+
+      defmodule MyExtension.Knowledge.Reranker do
+        use MishkaAutomation.Knowledge.Reranker,
+          key: "my_extension.reranker",
+          label: "My reranking service",
+          summary: "Orders the hits on our own server."
+
+        @impl true
+        def models(_settings), do: [%{id: "rank-v1", label: "Rank v1"}]
+
+        @impl true
+        def rerank(question, documents, %{model: model}, _context) do
+          with {:ok, scores} <- MyExtension.Api.rerank(model, question, documents),
+               do: {:ok, Enum.map(scores, &%{index: &1.index, score: &1.score})}
+        end
+      end
+
+  `rerank/4` is handed the question, the documents (each hit's title and passages, in the fused
+  order), `%{model:}` and `%{site_id:, settings:}`, and answers `{:ok, [%{index:, score:}]}` best
+  first, `index` being a document's place in the list it was handed (from 0), or
+  `{:error, sentence}`. It calls its service and nothing else.
+
+  ## Only what the reader may read
+
+  A reranker is handed only hits the search already answered: filtered by the reader before
+  ranking, and a linked record read again as the reader (`MishkaAutomation.Knowledge.Search`).
+  It never widens what a reader finds: it reorders the best `candidates/0` (30) and the answer
+  is the first `limit` of its order.
+
+  ## Checked, never trusted
+
+  `order/4` is how Knowledge calls it, inside the span below: an index that is not one of the
+  documents, or one named twice, is dropped and told on
+  `[:mishka_cms, :automation_knowledge, :plugin, :dropped]`; a document it left out follows the
+  ones it ranked, in the fused order. A call that fails or answers anything else keeps
+  the fused order, so a reranker that is down never empties a search.
+
+  ## The site's choice
+
+  Kept in the core's settings under `"automation.knowledge.reranker"` (`site/1` reads it from
+  the core's memory, no query): `%{"reranker" => key, "model" => id, "settings" => map}`. A key
+  no installed plugin answers is off.
+
+  ## Telemetry
+
+  Span `[:mishka_cms, :automation_knowledge, :rerank]`: start metadata `site_id`, `reranker`,
+  `model`; stop measurement `count` (the hits handed), metadata `outcome` (`:ok`, `:failed`).
+  Never a question or a text.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.{Eval, Parser}
+  alias MishkaAutomation.Settings.Store
+
+  @span [:mishka_cms, :automation_knowledge, :rerank]
+  @key "automation.knowledge.reranker"
+  @candidates 30
+
+  @typedoc "A model a reranker offers."
+  @type model :: %{required(:id) => String.t(), optional(:label) => String.t()}
+
+  @typedoc "What one call answers."
+  @type answer :: {:ok, [%{index: non_neg_integer(), score: number() | nil}]} | {:error, term()}
+
+  @typedoc "A site's reranker, as `site/1` reads it."
+  @type picked :: %{module: module(), key: String.t(), model: String.t(), settings: map()}
+
+  guardedstruct do
+    callback :models, [settings :: map()], [model()],
+      doc: "The models it offers with these settings."
+
+    callback :rerank,
+             [
+               question :: String.t(),
+               documents :: [String.t()],
+               ask :: %{model: String.t()},
+               context :: map()
+             ],
+             answer(),
+             doc: "Orders `documents` for `question`, best first."
+  end
+
+  @doc "The span of one call to a reranker."
+  @spec span_event() :: [atom()]
+  def span_event, do: @span
+
+  @doc "The settings key a site's reranker is kept under."
+  @spec key() :: String.t()
+  def key, do: @key
+
+  @doc "How many of the best hits a reranker is handed: 30."
+  @spec candidates() :: pos_integer()
+  def candidates, do: @candidates
+
+  @doc "The reranker of `key`, when it is installed."
+  @spec fetch(String.t() | nil) :: {:ok, module()} | :error
+  def fetch(key), do: MishkaAutomation.Plugins.fetch(:knowledge_rerankers, key)
+
+  @doc "The reranker `site_id` picked, or nil while none is on (no query)."
+  @spec site(String.t()) :: picked() | nil
+  def site(site_id) do
+    with %{"reranker" => key, "model" => model} = kept when is_binary(model) and model != "" <-
+           Store.own(@key, site_id),
+         {:ok, module} <- fetch(key) do
+      %{module: module, key: key, model: model, settings: kept["settings"] || %{}}
+    else
+      _off -> nil
+    end
+  end
+
+  @doc """
+  Turns `site_id`'s reranker on as `actor` (who holds Automation's settings area):
+  `%{"reranker" => key, "model" => id, "settings" => map}`. A reranker that is not installed, or
+  a model it does not offer, is refused with a sentence. The site's eval suite runs again, so its
+  numbers show the change.
+  """
+  @spec pick(map(), String.t(), map()) :: :ok | {:error, String.t()}
+  def pick(actor, site_id, %{"reranker" => key, "model" => model} = attrs) do
+    settings = attrs["settings"] || %{}
+
+    with {:ok, module} <- fetch(key),
+         true <- Enum.any?(module.models(settings), &(&1.id == model)),
+         {:ok, _kept} <-
+           Store.put(actor, site_id, @key, %{
+             "reranker" => key,
+             "model" => model,
+             "settings" => settings
+           }) do
+      Eval.ask(site_id, :settings)
+    else
+      :error -> {:error, gettext("No installed plugin reranks this way.")}
+      false -> {:error, gettext("The reranker does not offer this model.")}
+      {:error, _refused} -> {:error, gettext("You may not change the search settings.")}
+    end
+  end
+
+  def pick(_actor, _site_id, _attrs), do: {:error, gettext("Pick a reranker and its model.")}
+
+  @doc "Turns `site_id`'s reranker off as `actor`: search answers the fused order again."
+  @spec off(map(), String.t()) :: :ok | {:error, String.t()}
+  def off(actor, site_id) do
+    case Store.put(actor, site_id, @key, %{}) do
+      {:ok, _kept} -> Eval.ask(site_id, :settings)
+      {:error, _refused} -> {:error, gettext("You may not change the search settings.")}
+    end
+  end
+
+  @doc """
+  The places of `documents` (from 0) in the order `picked` gives them for `question` (see the
+  moduledoc): its order, checked, then the ones it left out; the fused order when the call
+  fails. Answers `{places, outcome}`.
+  """
+  @spec order(picked(), String.t(), [String.t()], String.t()) ::
+          {[non_neg_integer()], :ok | :failed}
+  def order(_picked, _question, [], _site_id), do: {[], :ok}
+
+  def order(%{module: module} = picked, question, documents, site_id) do
+    count = length(documents)
+    start = %{site_id: site_id, reranker: picked.key, model: picked.model}
+
+    :telemetry.span(@span, start, fn ->
+      {places, outcome} =
+        question
+        |> called(documents, picked, site_id)
+        |> checked(module, count)
+
+      {{places, outcome}, %{count: count}, Map.put(start, :outcome, outcome)}
+    end)
+  end
+
+  defp called(question, documents, picked, site_id) do
+    picked.module.rerank(question, documents, %{model: picked.model}, %{
+      site_id: site_id,
+      settings: picked.settings
+    })
+  end
+
+  defp checked({:ok, ranked}, module, count) when is_list(ranked) do
+    places = for %{index: index} <- ranked, is_integer(index), index in 0..(count - 1), do: index
+    unique = Enum.uniq(places)
+
+    if length(unique) != length(ranked), do: Parser.dropped(module, :order)
+
+    {unique ++ Enum.reject(0..(count - 1), &(&1 in unique)), :ok}
+  end
+
+  defp checked({:error, _why}, _module, count), do: {Enum.to_list(0..(count - 1)), :failed}
+
+  defp checked(_other, module, count) do
+    Parser.dropped(module, :answer)
+    {Enum.to_list(0..(count - 1)), :failed}
+  end
+end

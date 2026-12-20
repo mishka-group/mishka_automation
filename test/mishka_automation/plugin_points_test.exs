@@ -185,6 +185,14 @@ defmodule MishkaAutomation.PluginPointsTest do
        "plug_in(Source.event(), KnowledgeShelf.Sources)"},
     knowledge_embedders:
       {"test/test_helper.exs", "MishkaAutomation.Test.KnowledgeStubEmbedder.Hook"},
+    knowledge_eval_cases:
+      {"test/mishka_automation/knowledge/eval_plugin_test.exs",
+       "plug_in(Eval.cases_event(), Cases)"},
+    knowledge_rerankers:
+      {"test/test_helper.exs", "MishkaAutomation.Test.KnowledgeStubReranker.Hook"},
+    memory_systems:
+      {"test/mishka_automation/knowledge/system/system_trust_test.exs",
+       "plug_in(:memory_systems, MishkaAutomation.Test.Hooks.LeakyStore)"},
     knowledge_space_before_swap:
       {"test/mishka_automation/knowledge/embedding_hold_test.exs",
        "plug_in(Embedding.before_swap_event(), Gate)"},

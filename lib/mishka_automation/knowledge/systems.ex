@@ -8,30 +8,55 @@ defmodule MishkaAutomation.Knowledge.Systems do
   `system`): the built-in one, Postgres, which comes with Automation, then one for each linked
   source (`MishkaAutomation.Knowledge.Source`, `"knowledge:sources"`): a memory of a linked
   system holds no notes, it reads that extension's published records where they are, and is read
-  only (`linked: true`). Another store is added by a plugin on `"automation:memory"` (stage 14 of
-  #228); Knowledge's "Add a system through a plugin" shows how a plugin adds one.
+  only (`linked: true`). Another store is added by a plugin on `"automation:memory"`
+  (`MishkaAutomation.Knowledge.System`, #243, `plugin: true`): its memories hold notes as the
+  built-in one's do, and their pieces are kept and searched there. Knowledge's "Add a system
+  through a plugin" shows how a plugin adds one.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Source
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
+  alias MishkaAutomation.Plugins
 
   @built_in %{
     key: "built_in",
     linked: false,
+    plugin: false,
     label: gettext_noop("Built in"),
     store: gettext_noop("Postgres"),
     about: gettext_noop("The memory system that comes with Automation")
   }
 
-  @doc "Every memory system of the site: the built-in one first, then the linked sources'."
+  @doc """
+  Every memory system of the site: the built-in one first, then the stores plugins added, then
+  the linked sources'.
+  """
   @spec all() :: [map()]
-  def all, do: [@built_in | Enum.map(Source.linked(), &linked/1)]
+  def all,
+    do:
+      [@built_in | Enum.map(MemorySystem.stores(), &plugged/1)] ++
+        Enum.map(Source.linked(), &linked/1)
+
+  defp plugged(module) do
+    values = Plugins.values(module)
+
+    %{
+      key: values.key,
+      linked: false,
+      plugin: true,
+      label: values.label,
+      store: values.store || values.label,
+      about: values.summary
+    }
+  end
 
   defp linked(%{source: source}) do
     %{
       key: source.key,
       linked: true,
+      plugin: false,
       label: source.label,
       store: source.summary,
       about: source.summary
@@ -55,6 +80,10 @@ defmodule MishkaAutomation.Knowledge.Systems do
   @doc "A system's words, translated."
   @spec label(map()) :: String.t()
   def label(system), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", system.label)
+
+  @doc "What a system is, in its own sentence, translated."
+  @spec about(map()) :: String.t()
+  def about(system), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", system.about)
 
   @doc "Where a system keeps the notes, translated: \"Postgres\"."
   @spec store(map()) :: String.t()

@@ -187,6 +187,10 @@ config :mishka_automation, decision_settle_ms: 600_000
 config :mishka_automation, MishkaAutomation.Knowledge.Embedder.ReqLlm,
   req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Embedder.ReqLlm}]
 
+# The `req_llm` reranker (`MishkaAutomation.Knowledge.Reranker.ReqLlm`) the same way.
+config :mishka_automation, MishkaAutomation.Knowledge.Reranker.ReqLlm,
+  req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Reranker.ReqLlm}]
+
 # A captured link (`MishkaAutomation.Knowledge.Source.Link`) is fetched through core's SafeFetch;
 # in the suite it goes to a `Req.Test` stub of that name, and names resolve through the suite's
 # own resolver (`MishkaAutomation.Test.Knowledge.resolve/1`): a host starting `inside.` answers a

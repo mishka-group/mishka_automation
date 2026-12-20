@@ -105,10 +105,31 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
            KnowledgeItem
            |> Ash.Query.filter(note_id == ^note.id and state != :gone)
            |> Ash.bulk_update(:withdraw, %{}, opts) do
+      forgotten(note)
       told(@gone, note)
       {:ok, note}
     else
       %Ash.BulkResult{errors: errors} -> {:error, errors}
+    end
+  end
+
+  # A memory kept in a store a plugin added (`MishkaAutomation.Knowledge.System`) forgets the
+  # note's pieces too; search already leaves them out, since their item is gone. No work while no
+  # plugin added a store.
+  defp forgotten(note) do
+    case MishkaAutomation.Knowledge.System.of_memory(note.site_id, note.memory_id) do
+      MishkaAutomation.Knowledge.System.Postgres ->
+        :ok
+
+      store ->
+        ids =
+          KnowledgeItem
+          |> Ash.Query.filter(note_id == ^note.id)
+          |> Ash.Query.select([:id])
+          |> Ash.read!(tenant: note.site_id, authorize?: false)
+          |> Enum.map(& &1.id)
+
+        store.forget(ids, %{site_id: note.site_id})
     end
   end
 

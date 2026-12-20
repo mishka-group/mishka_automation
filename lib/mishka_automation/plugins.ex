@@ -34,6 +34,8 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
+  | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
+  | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -83,7 +85,9 @@ defmodule MishkaAutomation.Plugins do
     Template
   }
 
-  alias MishkaAutomation.Knowledge.{Chunker, Embedder, Enricher, Parser, Retriever, Source}
+  alias MishkaAutomation.Knowledge.{Chunker, Embedder, Enricher, Parser, Reranker, Retriever}
+  alias MishkaAutomation.Knowledge.Source
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
 
   @kinds %{
@@ -266,6 +270,16 @@ defmodule MishkaAutomation.Plugins do
       event: Events.knowledge_embedders(),
       behaviour: Embedder,
       core: [Embedder.ReqLlm]
+    },
+    knowledge_rerankers: %{
+      event: Events.knowledge_rerankers(),
+      behaviour: Reranker,
+      core: [Reranker.ReqLlm]
+    },
+    memory_systems: %{
+      event: Events.memory_systems(),
+      behaviour: MemorySystem,
+      core: [MemorySystem.Postgres]
     }
   }
 
@@ -291,6 +305,8 @@ defmodule MishkaAutomation.Plugins do
           | :knowledge_enrichers
           | :knowledge_retrievers
           | :knowledge_embedders
+          | :knowledge_rerankers
+          | :memory_systems
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

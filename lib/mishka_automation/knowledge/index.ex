@@ -7,8 +7,11 @@ defmodule MishkaAutomation.Knowledge.Index do
   The `:index` job of a `MishkaAutomation.KnowledgeItem` (queue `knowledge_index`): reads its
   text, parses it (`MishkaAutomation.Knowledge.Parser`, by its media type), lets plugins change
   or skip it, cuts it (`MishkaAutomation.Knowledge.Chunker`), adds its facts
-  (`MishkaAutomation.Knowledge.Enricher`) and keeps its pieces (`MishkaAutomation.KnowledgePiece`),
-  all in the item's update, in one transaction. No model is needed.
+  (`MishkaAutomation.Knowledge.Enricher`) and keeps its pieces through its memory's system
+  (`MishkaAutomation.Knowledge.System`: the built-in `MishkaAutomation.KnowledgePiece` rows, or a
+  store a plugin added), all in the item's update, in one transaction. No model is needed. While
+  no plugin added a store the system is known with no query; with one, the memory's `system` is
+  one more read. A store that cannot keep the pieces fails the job, which runs again later.
 
   ## Idempotent by hash
 
@@ -98,11 +101,11 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   alias MishkaAutomation.Events
   alias MishkaAutomation.Knowledge.{Chunker, Enricher, Language, Parser, Source}
-  alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion, KnowledgePiece}
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
   alias MishkaInstaller.Event.Hook
 
-  @stamped [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
   @span [:mishka_cms, :automation_knowledge, :index]
   @failed [:mishka_cms, :automation_knowledge, :item, :failed]
 
@@ -368,17 +371,10 @@ defmodule MishkaAutomation.Knowledge.Index do
     do: :crypto.hash(:sha256, :erlang.term_to_binary(parts)) |> Base.encode16(case: :lower)
 
   defp written(item, pieces, facts, text) do
-    old = old_pieces(item)
-    by_hash = Map.new(old, &{&1.hash, &1})
-    new_hashes = MapSet.new(pieces, & &1.hash)
-    gone = Enum.reject(old, &MapSet.member?(new_hashes, &1.hash))
-    fresh = Enum.reject(pieces, &Map.has_key?(by_hash, &1.hash))
-    moved = Enum.filter(pieces, &(by_hash[&1.hash] && by_hash[&1.hash].place != &1.place))
-
-    drop(item, Enum.map(gone, & &1.id))
-    insert(item, fresh)
-    move(item, moved, pieces)
-    restamp(item, Enum.filter(old, &MapSet.member?(new_hashes, &1.hash)))
+    {:ok, counts} =
+      item.site_id
+      |> MemorySystem.of_memory(item.memory_id)
+      |> kept_by(pieces, item)
 
     changes = %{
       state: :fresh,
@@ -396,99 +392,13 @@ defmodule MishkaAutomation.Knowledge.Index do
 
     changes = Map.merge(changes, Map.take(item, [:address, :reach, :media_type, :version_number]))
 
-    {changes,
-     %{
-       outcome: :indexed,
-       written: length(fresh),
-       kept: length(pieces) - length(fresh),
-       dropped: length(gone)
-     }}
+    {changes, Map.put(counts, :outcome, :indexed)}
   end
 
-  defp old_pieces(item) do
-    KnowledgePiece
-    |> Ash.Query.filter(item_id == ^item.id)
-    |> Ash.Query.select([:id, :hash, :place | @stamped])
-    |> Ash.read!(tenant: item.site_id, authorize?: false)
-  end
-
-  defp drop(_item, []), do: :ok
-
-  defp drop(item, ids) do
-    KnowledgePiece
-    |> Ash.Query.filter(item_id == ^item.id and id in ^ids)
-    |> drop_all(item)
-  end
-
-  defp drop_all(query, item) do
-    %Ash.BulkResult{status: :success} =
-      Ash.bulk_destroy(query, :drop, %{},
-        tenant: item.site_id,
-        authorize?: false,
-        strategy: :atomic,
-        return_errors?: true
-      )
-
-    :ok
-  end
-
-  defp insert(_item, []), do: :ok
-
-  defp insert(item, pieces) do
-    %Ash.BulkResult{status: :success} =
-      Ash.bulk_create(pieces, KnowledgePiece, :keep,
-        tenant: item.site_id,
-        authorize?: false,
-        return_records?: false,
-        return_errors?: true,
-        batch_size: 500
-      )
-
-    :ok
-  end
-
-  defp move(_item, [], _pieces), do: :ok
-
-  defp move(item, moved, pieces) do
-    hashes = Enum.map(moved, & &1.hash)
-
-    %Ash.BulkResult{status: :success} =
-      KnowledgePiece
-      |> Ash.Query.filter(item_id == ^item.id and hash in ^hashes)
-      |> Ash.bulk_update(:move, %{hashes: Enum.map(pieces, & &1.hash)},
-        tenant: item.site_id,
-        authorize?: false,
-        strategy: :atomic,
-        return_errors?: true
-      )
-
-    :ok
-  end
-
-  # A kept piece of a note that moved, or was placed by its capture, takes the item's new copies,
-  # so search filters it by the memory and scope the note is in now: one update, none when no
-  # copy changed.
-  defp restamp(item, kept) do
-    stamp = Map.take(item, @stamped)
-
-    case Enum.reject(kept, &(Map.take(&1, @stamped) == stamp)) do
-      [] ->
-        :ok
-
-      stale ->
-        ids = Enum.map(stale, & &1.id)
-
-        %Ash.BulkResult{status: :success} =
-          KnowledgePiece
-          |> Ash.Query.filter(item_id == ^item.id and id in ^ids)
-          |> Ash.bulk_update(:restamp, stamp,
-            tenant: item.site_id,
-            authorize?: false,
-            strategy: :atomic,
-            return_errors?: true
-          )
-
-        :ok
+  defp kept_by(system, pieces, item) do
+    case system.keep(pieces, %{site_id: item.site_id, item_id: item.id}) do
+      {:ok, %{written: _written, kept: _kept, dropped: _dropped} = counts} -> {:ok, counts}
+      {:error, error} -> raise "#{inspect(system)} could not keep the pieces: #{inspect(error)}"
     end
   end
 
@@ -509,7 +419,11 @@ defmodule MishkaAutomation.Knowledge.Index do
     dropped = item.pieces_count
 
     if dropped > 0 or state == :gone,
-      do: KnowledgePiece |> Ash.Query.filter(item_id == ^item.id) |> drop_all(item)
+      do:
+        :ok =
+          MemorySystem.of_memory(item.site_id, item.memory_id).forget([item.id], %{
+            site_id: item.site_id
+          })
 
     {Map.merge(%{state: state, pieces_count: 0}, changes),
      %{outcome: state, written: 0, kept: 0, dropped: dropped}}

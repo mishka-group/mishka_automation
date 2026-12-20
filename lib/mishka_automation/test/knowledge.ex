@@ -162,6 +162,40 @@ defmodule MishkaAutomation.Test.Knowledge do
   end
 
   @doc """
+  Turns `site`'s reranker on: the test reranker (`MishkaAutomation.Test.KnowledgeStubReranker`)
+  with its model `prefer` and the words whose hits it puts first, as Settings would keep it
+  (`MishkaAutomation.Knowledge.Reranker`); `model: "reverse"` answers the fused order
+  backwards. Answers `:ok`; `stub_reranker(site, nil)` turns it off.
+
+      stub_reranker(site, prefer: ["fourteen"])
+      people.admin |> search("refunds") |> assert_found(fourteen_days, within: 1)
+
+  The stub must be installed (`MishkaAutomation.Test.KnowledgeStubReranker`, "Installing it").
+  """
+  @spec stub_reranker(map(), keyword() | nil) :: :ok
+  def stub_reranker(site, nil) do
+    {:ok, _kept} =
+      MishkaCmsCore.Settings.put(MishkaAutomation.Knowledge.Reranker.key(), %{}, site_id: site.id)
+
+    :ok
+  end
+
+  def stub_reranker(site, opts) do
+    value = %{
+      "reranker" => "test.stub",
+      "model" => Keyword.get(opts, :model, "prefer"),
+      "settings" => %{"prefer" => Keyword.get(opts, :prefer, [])}
+    }
+
+    {:ok, _kept} =
+      MishkaCmsCore.Settings.put(MishkaAutomation.Knowledge.Reranker.key(), value,
+        site_id: site.id
+      )
+
+    :ok
+  end
+
+  @doc """
   Wakes the embedding spaces of `site` as the hourly sweep does
   (`MishkaAutomation.Knowledge.Embedding.wake/1`) and runs every waiting `:embed` job of the
   test now, with the next batches they queue; a job that raises fails the test. `opts` go to

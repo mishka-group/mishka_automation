@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Knowledge.Reader do
   @moduledoc """
   Who a search reads as (`MishkaAutomation.Knowledge.search/3`): the person (`actor`), the site,
   and what a run adds (its project, workflow, run and step), with the memories the person may
-  read, read once when the reader is made (`new/2`) and kept in it, so a run that searches many
-  times reads them once.
+  read, read once when the reader is made (`new/2`) and kept in it with the system each one is kept in,
+  so a run that searches many times reads them once.
 
   A search never ranks across sites: a site person reads their own site, and a master names one
   (`site_id:`); a master with no site is refused. A reader of a run reads the run's scopes out to
@@ -39,6 +39,12 @@ defmodule MishkaAutomation.Knowledge.Reader do
       derives: "validate(enum=Atom[page::step::hub::lua::eval])"
 
     field :memory_ids, list(String.t()), default: [], doc: "The memories the actor may read."
+
+    field :systems, map(),
+      default: %{},
+      doc:
+        "The system of each of those memories that is not the built-in one, by memory id (`MishkaAutomation.Knowledge.System`)."
+
     field :tags, list(String.t()), default: [], doc: "The reach tags the actor holds."
   end
 
@@ -57,7 +63,17 @@ defmodule MishkaAutomation.Knowledge.Reader do
            |> Map.new()
            |> Map.merge(%{actor: actor, site_id: site_id, tags: tags(actor)})
            |> builder() do
-      {:ok, %{reader | memory_ids: memories(actor, site_id)}}
+      memories = memories(actor, site_id)
+
+      {:ok,
+       %{
+         reader
+         | memory_ids: Enum.map(memories, & &1.id),
+           systems:
+             Map.new(
+               for %{system: key} = memory <- memories, key != "built_in", do: {memory.id, key}
+             )
+       }}
     else
       {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _errors} -> {:error, "The reader is not valid."}
@@ -101,9 +117,8 @@ defmodule MishkaAutomation.Knowledge.Reader do
 
   defp memories(actor, site_id) do
     KnowledgeMemory
-    |> Ash.Query.select([:id])
+    |> Ash.Query.select([:id, :system])
     |> Ash.read!(actor: actor, tenant: site_id)
-    |> Enum.map(& &1.id)
   end
 
   defp tags(actor) do

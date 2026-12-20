@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
     * To a shared memory: only from a shared one, its scope kept.
 
   Runs that read the old memory and not the new one lose the note; the Note page says so before
-  it moves. One read: the memory it goes to.
+  it moves. One read: the memory it goes to. A move between memories kept in two systems
+  (`MishkaAutomation.Knowledge.System`) forgets the note's pieces in the old one (one read of
+  its item and the old system's forget).
 
   A captured note is placed instead (`placed/2`, Capture's "Where does it belong?", #237): it
   waits in its capturer's notebook, the narrowest place, and the capturer picks "The project" or
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.NoteScope
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.KnowledgeMemory
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
@@ -71,6 +74,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
           changeset
           |> Changeset.force_change_attribute(:memory_id, to.id)
           |> scoped(to, actor)
+          |> left(from, to)
 
         false ->
           asked(changeset, to, actor)
@@ -112,7 +116,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
     note = changeset.data
 
     with true <- (note.scope == :personal and note.owner_id == actor_id(actor)) || :not_yours,
-         {:ok, [%{kind: :personal}, %{kind: :project} = to]} <-
+         {:ok, [%{kind: :personal} = from, %{kind: :project} = to]} <-
            memories(changeset, actor, [note.memory_id, memory_id]),
          :ok <- in_project(changeset, workflow_id, to) do
       changeset
@@ -122,12 +126,41 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
       |> Changeset.force_change_attribute(:workflow_id, workflow_id)
       |> Changeset.force_change_attribute(:run_id, nil)
       |> Changeset.force_change_attribute(:step_id, nil)
+      |> left(from, to)
     else
       {:ok, _other_kinds} ->
         Changeset.add_error(changeset, field: :memory_id, message: message(:placed))
 
       reason ->
         Changeset.add_error(changeset, field: :memory_id, message: message(reason))
+    end
+  end
+
+  # A note that leaves a memory kept in another system leaves its pieces there too: they are
+  # forgotten in the old one once the move is written, and the index job keeps them in the new
+  # one (`MishkaAutomation.Knowledge.System`). No work when both are kept the same way.
+  defp left(changeset, from, to) do
+    stores = MemorySystem.stores()
+
+    case {MemorySystem.of_key(stores, from.system), MemorySystem.of_key(stores, to.system)} do
+      {same, same} ->
+        changeset
+
+      {old, _new} ->
+        Changeset.after_action(changeset, fn _changeset, note -> forgotten(old, note) end)
+    end
+  end
+
+  defp forgotten(store, note) do
+    MishkaAutomation.KnowledgeItem
+    |> Ash.Query.filter(note_id == ^note.id)
+    |> Ash.Query.select([:id])
+    |> Ash.read!(tenant: note.site_id, authorize?: false)
+    |> Enum.map(& &1.id)
+    |> store.forget(%{site_id: note.site_id})
+    |> case do
+      :ok -> {:ok, note}
+      {:error, error} -> {:error, error}
     end
   end
 
@@ -150,7 +183,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
 
     KnowledgeMemory
     |> Ash.Query.filter(id in ^[from_id, to_id])
-    |> Ash.Query.select([:id, :kind, :project_id, :owner_id])
+    |> Ash.Query.select([:id, :kind, :project_id, :owner_id, :system])
     |> Ash.read(tenant: tenant, authorize?: false)
     |> case do
       {:ok, rows} ->

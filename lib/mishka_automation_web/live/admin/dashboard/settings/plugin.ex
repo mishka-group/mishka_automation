@@ -1188,6 +1188,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:knowledge_enrichers), do: gettext("adds what Knowledge keeps beside a piece")
   defp kind_text_of(:knowledge_retrievers), do: gettext("adds ways Knowledge searches")
   defp kind_text_of(:knowledge_embedders), do: gettext("adds models Knowledge embeds with")
+  defp kind_text_of(:knowledge_rerankers), do: gettext("adds models that order Knowledge's hits")
+  defp kind_text_of(:memory_systems), do: gettext("adds a store that keeps a memory's notes")
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
   defp other_event_text(@run_before_start), do: gettext("runs before a run starts")

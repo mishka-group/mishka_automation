@@ -21,7 +21,13 @@ defmodule MishkaAutomation.Knowledge.Search do
   3. **The arms** (`MishkaAutomation.Knowledge.Retriever`, `"knowledge:retrievers"`): each ready
      one answers its best 50 pieces: `words` always, `meaning` when the site has a live
      embedding space (`MishkaAutomation.Knowledge.Retriever.Meaning`). An arm that fails (an
-     embedder that cannot answer the question) is left out, and the others answer.
+     embedder that cannot answer the question) is left out, and the others answer. These are
+     the built-in store's (`MishkaAutomation.Knowledge.System.Postgres.arms/3`). A memory kept in
+     a store a plugin added (`MishkaAutomation.Knowledge.System`, `"automation:memory"`) is one
+     more arm, keyed by the store: it is handed the reader's filter as data
+     (`MishkaAutomation.Knowledge.System.Filter`), which it applies before it ranks; its answer is
+     checked against that filter again, and its candidates' items are read as the reader in
+     Postgres (one read for every store), so only fresh items the reader may read are fused.
   4. **Fusion and narrow first**: reciprocal rank fusion (`k = 60`): a piece scores
      `1 / (60 + place)` in each arm, plus a small bonus for a narrower scope
      (`scope_bonus/1`), so a step's own notes come before the site's when they are as good.
@@ -35,6 +41,10 @@ defmodule MishkaAutomation.Knowledge.Search do
      `[:mishka_cms, :automation_knowledge, :hit, :refused]`. While that leaves fewer than
      `:limit`, the next hits refill the answer, three rounds at most. A run's refused hits are
      written as "Not allowed" reads (`KnowledgeRead`, `outcome: :not_allowed`, no title).
+  7. **Rerank**, when the site picked a reranker (`MishkaAutomation.Knowledge.Reranker.site/1`,
+     no query): the best 30 verified hits (`Reranker.candidates/0`, or `:limit` when more) go to
+     it and its order wins; the answer is its first `:limit`. A call that fails keeps the fused
+     order. `reranked` says whether it ordered this answer.
 
   ## Options
 
@@ -47,6 +57,8 @@ defmodule MishkaAutomation.Knowledge.Search do
     * `:space`, the embedding space the `meaning` arm reads instead of the site's live one (a
       `MishkaAutomation.KnowledgeSpace` with its size): an eval of a space that builds beside the
       live one before it may go live;
+    * `:rerank`, `false` to answer the fused order even when the site picked a reranker: an
+      eval's run without it beside its run with it;
     * `:log`, `false` to keep no row of the search: no `KnowledgeSearch`, no note's finds of the
       day and no run's reads, so an eval's questions never count as searches people made.
 
@@ -82,7 +94,10 @@ defmodule MishkaAutomation.Knowledge.Search do
   import Ash.Expr
 
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Knowledge.{Question, Reader, Retriever, Source}
+  alias MishkaAutomation.Knowledge.{Parser, Question, Reader, Reranker, Source, Spaces}
+  alias MishkaAutomation.Knowledge.Retriever.Meaning
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
+  alias MishkaAutomation.Knowledge.System.{Filter, Postgres}
 
   alias MishkaAutomation.{
     KnowledgeItem,
@@ -102,6 +117,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @depth %{step: 4, run: 3, workflow: 2, personal: 2, project: 1, site: 0}
   @passage 300
   @rounds 3
+  @store_piece %{overlap: 0, heading_path: [], title: nil, scope: :site, place: 0}
 
   @typedoc "One hit: an item, its best passages and its citation."
   @type hit :: %{
@@ -125,6 +141,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           looked_in: %{atom() => non_neg_integer()},
           arms: [String.t()],
           dropped: non_neg_integer(),
+          reranked: boolean(),
           search_id: String.t() | nil
         }
 
@@ -199,6 +216,7 @@ defmodule MishkaAutomation.Knowledge.Search do
       arms: if(is_list(opts[:arms]), do: opts[:arms]),
       space: opts[:space],
       log?: Keyword.get(opts, :log, true) != false,
+      rerank?: Keyword.get(opts, :rerank, true) != false,
       memory_ids:
         if(is_list(memories),
           do: Enum.filter(memories, &(&1 in reader.memory_ids)),
@@ -212,31 +230,34 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp answered({:ok, %Question{tsquery: nil}, _options}, _reader),
     do:
       {:ok,
-       %{mode: :words, hits: [], looked_in: looked(nil), arms: [], dropped: 0, search_id: nil}}
+       %{
+         mode: :words,
+         hits: [],
+         looked_in: looked(nil),
+         arms: [],
+         dropped: 0,
+         reranked: false,
+         search_id: nil
+       }}
 
   defp answered({:ok, question, options}, reader) do
     started = System.monotonic_time()
-    base = base(reader, options)
+    stores = stores(reader, options.memory_ids)
+    base = base(reader, %{options | memory_ids: options.memory_ids -- stored_ids(stores)})
 
     arms =
-      for retriever <- Plugins.all(:knowledge_retrievers),
-          key = Plugins.key(retriever),
-          is_nil(options.arms) or key in options.arms,
-          ready?(retriever, key, reader, options.space),
-          {:ok, answer} <- [
-            retriever.retrieve(base, question, %{
-              limit: @arm_limit,
-              reader: reader,
-              space: options.space
-            })
-          ],
-          do: {key, answer}
+      Postgres.arms(base, question, %{reader: reader, arms: options.arms, space: options.space}) ++
+        stored(stores, question, reader, options)
 
-    {hits, refused} = arms |> fuse() |> hits(reader, options.limit)
+    reranker = if options.rerank?, do: Reranker.site(reader.site_id)
+    take = if reranker, do: max(options.limit, Reranker.candidates()), else: options.limit
+
+    {hits, refused} = arms |> fuse() |> hits(reader, take)
+    hits = hits |> reranked(reranker, question, reader.site_id) |> Enum.take(options.limit)
     {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
     looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
     keys = Enum.map(arms, &elem(&1, 0))
-    mode = if keys -- ["words"] == [], do: :words, else: :hybrid
+    mode = if Enum.all?(arms, &words?/1), do: :words, else: :hybrid
 
     search =
       if options.log?,
@@ -259,14 +280,136 @@ defmodule MishkaAutomation.Knowledge.Search do
        looked_in: looked_in,
        arms: keys,
        dropped: dropped,
+       reranked: reranker != nil and hits != [],
        search_id: search && search.id
      }}
   end
 
-  # A pinned space makes the meaning arm ready when it has its size; every other arm, and the
-  # meaning arm with no pinned space, answers its own `ready?/1`.
-  defp ready?(_retriever, "meaning", _reader, %{dimensions: size}) when is_integer(size), do: true
-  defp ready?(retriever, _key, reader, _space), do: Retriever.ready?(retriever, reader.site_id)
+  defp words?({"words", _answer}), do: true
+  defp words?({_key, %{share: :words}}), do: true
+  defp words?(_arm), do: false
+
+  # The memories of the search a plugin's store keeps, by store: none, with no work, while no
+  # plugin added one or none of these memories is in one.
+  defp stores(%Reader{systems: systems}, _memory_ids) when map_size(systems) == 0, do: []
+
+  defp stores(reader, memory_ids) do
+    case MemorySystem.stores() do
+      [] ->
+        []
+
+      installed ->
+        memory_ids
+        |> Enum.filter(&Map.has_key?(reader.systems, &1))
+        |> Enum.group_by(&MemorySystem.of_key(installed, reader.systems[&1]))
+        |> Enum.reject(fn {module, _ids} -> module == Postgres end)
+    end
+  end
+
+  defp stored_ids(stores), do: Enum.flat_map(stores, &elem(&1, 1))
+
+  # Each store's best pieces, handed the reader's filter, checked against it again, and every
+  # candidate's item read as the reader (one read for every store): a piece whose item the
+  # reader may not read, or that is not fresh, is never fused.
+  defp stored([], _question, _reader, _options), do: []
+
+  defp stored(stores, question, reader, options) do
+    vector = vector(reader, options.space, question)
+
+    answers =
+      for {module, memory_ids} <- stores,
+          filter = Filter.new(reader, memory_ids, options.widest),
+          {:ok, pieces} <- [
+            module.search(
+              %{
+                words: question.text,
+                question: question,
+                vector: vector,
+                filter: filter,
+                limit: @arm_limit
+              },
+              %{site_id: reader.site_id, reader: reader}
+            )
+          ],
+          is_list(pieces),
+          do: {module, Enum.filter(pieces, &trusted?(module, filter, &1))}
+
+    allowed = items_allowed(reader, answers)
+
+    for {module, pieces} <- answers do
+      key = Plugins.key(module)
+
+      {key,
+       %{
+         pieces: fusable(pieces, key, allowed),
+         looked_in: nil,
+         share: if(vector, do: :meaning, else: :words)
+       }}
+    end
+  end
+
+  defp fusable(pieces, key, allowed) do
+    for piece <- Enum.take(pieces, @arm_limit),
+        MapSet.member?(allowed, {piece.item_id, piece.memory_id}),
+        do: Map.merge(@store_piece, %{piece | id: "#{key}:#{piece.id}"})
+  end
+
+  defp vector(reader, space, question) do
+    case space || Spaces.live(reader.site_id) do
+      %{dimensions: size} = space when is_integer(size) ->
+        case Meaning.vector(space, question.text) do
+          {:ok, vector} -> vector
+          {:error, _not_embedded} -> nil
+        end
+
+      _none ->
+        nil
+    end
+  end
+
+  defp trusted?(module, filter, piece) do
+    case shaped?(piece) and Filter.match?(filter, piece) do
+      true ->
+        true
+
+      false ->
+        Parser.dropped(module, :piece)
+        false
+    end
+  end
+
+  defp shaped?(%{id: _id, item_id: item_id, memory_id: memory_id, text: text, scope: scope})
+       when is_binary(item_id) and is_binary(memory_id) and is_binary(text) and is_atom(scope),
+       do: true
+
+  defp shaped?(_piece), do: false
+
+  defp items_allowed(reader, answers) do
+    case answers |> Enum.flat_map(&elem(&1, 1)) |> Enum.map(& &1.item_id) |> Enum.uniq() do
+      [] ->
+        MapSet.new()
+
+      ids ->
+        KnowledgeItem
+        |> Ash.Query.for_read(:read, %{}, actor: reader.actor, tenant: reader.site_id)
+        |> Ash.Query.filter(id in ^ids and state == :fresh)
+        |> Ash.Query.select([:id, :memory_id])
+        |> Ash.read!()
+        |> MapSet.new(&{&1.id, &1.memory_id})
+    end
+  end
+
+  # The site's reranker orders the verified hits (`MishkaAutomation.Knowledge.Reranker`); none,
+  # or a call that fails, keeps the fused order.
+  defp reranked(hits, nil, _question, _site_id), do: hits
+  defp reranked([], _reranker, _question, _site_id), do: []
+
+  defp reranked(hits, reranker, question, site_id) do
+    documents = Enum.map(hits, &Enum.join([&1.title || "" | &1.passages], "\n\n"))
+    {places, _outcome} = Reranker.order(reranker, question.text, documents, site_id)
+    by_place = hits |> Enum.with_index() |> Map.new(fn {hit, place} -> {place, hit} end)
+    Enum.map(places, &by_place[&1])
+  end
 
   @doc """
   The reader's filter as a query on the pieces, before any arm matches or ranks (see the
@@ -291,7 +434,13 @@ defmodule MishkaAutomation.Knowledge.Search do
       :title,
       :heading_path,
       :overlap,
-      :scope
+      :scope,
+      :owner_id,
+      :project_id,
+      :workflow_id,
+      :run_id,
+      :step_id,
+      :reach
     ])
   end
 
@@ -330,16 +479,19 @@ defmodule MishkaAutomation.Knowledge.Search do
   Reciprocal rank fusion (`k = 60`) of `arms`, a list of `{key, %{pieces: pieces}}` in each
   arm's order: each piece scores `1 / (60 + place)` in each arm that found it, plus its scope's
   bonus (`scope_bonus/1`), and answers `{piece, score, share}` best first, `share` being the
-  `words` arm's part of the score and every other arm's (`meaning`), each from 0 to 1. A tie is
-  ranked by the piece's id.
+  `words` arm's part of the score and every other arm's (`meaning`), each from 0 to 1. An arm
+  whose answer says `share: :words` (a store a plugin added, ranking by words alone) counts as
+  words. A tie is ranked by the piece's id.
   """
   @spec fuse([{String.t(), %{pieces: [map()]}}]) :: [{map(), float(), map()}]
   def fuse(arms) do
     arms
-    |> Enum.flat_map(fn {key, %{pieces: pieces}} ->
+    |> Enum.flat_map(fn {key, %{pieces: pieces} = answer} ->
+      share = if Map.get(answer, :share) == :words, do: "words", else: key
+
       pieces
       |> Enum.with_index(1)
-      |> Enum.map(fn {piece, place} -> {piece, key, 1 / (@k + place)} end)
+      |> Enum.map(fn {piece, place} -> {piece, share, 1 / (@k + place)} end)
     end)
     |> Enum.group_by(fn {piece, _key, _score} -> piece.id end)
     |> Enum.map(fn {_id, [{piece, _key, _score} | _rest] = parts} ->

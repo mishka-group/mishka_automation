@@ -46,6 +46,20 @@ end
 
 :ok = MishkaCmsCore.Test.Installer.await([MishkaAutomation.Test.KnowledgeStubEmbedder.Hook])
 
+# The test reranker (`MishkaAutomation.Test.KnowledgeStubReranker`) is installed the same way; a site
+# uses it only once it picked it (`MishkaAutomation.Test.Knowledge.stub_reranker/2`).
+{:ok, _reranker} =
+  Supervisor.start_child(
+    MishkaInstaller.Supervisor,
+    MishkaAutomation.Test.KnowledgeStubReranker.Hook
+  )
+
+:ok = MishkaCmsCore.Test.Installer.await([MishkaAutomation.Test.KnowledgeStubReranker.Hook])
+
+# The reference memory system (`MishkaAutomation.Test.KnowledgeReferenceSystem`) keeps its pieces
+# in a table this process owns, so it outlives every test.
+:ok = MishkaAutomation.Test.KnowledgeReferenceSystem.start()
+
 # The scale benchmark runs only when asked (`--include scale`); the query benchmarks (`:bench`,
 # test/mishka_automation/engine/step_cost_test.exs) run on CI, and locally when asked
 # (`--include bench`).

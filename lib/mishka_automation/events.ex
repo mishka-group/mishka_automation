@@ -87,6 +87,8 @@ defmodule MishkaAutomation.Events do
   | `knowledge_item_indexed/0` | `"knowledge:item:indexed"` | `MishkaAutomation.Knowledge.Index`: an item was indexed; react, never change it |
   | `knowledge_retrievers/0` | `"knowledge:retrievers"` | `MishkaAutomation.Plugins`: the `:knowledge_retrievers` kind |
   | `knowledge_embedders/0` | `"knowledge:embedders"` | `MishkaAutomation.Plugins`: the `:knowledge_embedders` kind |
+  | `knowledge_rerankers/0` | `"knowledge:rerankers"` | `MishkaAutomation.Plugins`: the `:knowledge_rerankers` kind (#243) |
+  | `memory_systems/0` | `"automation:memory"` | `MishkaAutomation.Plugins`: the `:memory_systems` kind, a store that keeps a memory's pieces (#243) |
   | `knowledge_space_before_swap/0` | `"knowledge:space:before_swap"` | `MishkaAutomation.Knowledge.Embedding`: hold a new space before it goes live |
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
@@ -405,6 +407,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:knowledge_embedders` kind: `"knowledge:embedders"`.)
   @spec knowledge_embedders() :: String.t()
   def knowledge_embedders, do: "knowledge:embedders"
+
+  @doc ~s(The event of the `:knowledge_rerankers` kind: `"knowledge:rerankers"`.)
+  @spec knowledge_rerankers() :: String.t()
+  def knowledge_rerankers, do: "knowledge:rerankers"
+
+  @doc ~s(The event of the `:memory_systems` kind, the name Knowledge's board shows: `"automation:memory"`.)
+  @spec memory_systems() :: String.t()
+  def memory_systems, do: "automation:memory"
 
   @doc ~s(Where a plugin ships cases for the Knowledge suite: `"knowledge:eval:cases"`.)
   @spec knowledge_eval_cases() :: String.t()

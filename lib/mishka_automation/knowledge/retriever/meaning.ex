@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
 
   def retrieve(base, question, %{limit: limit, reader: reader} = options) do
     with %{} = space <- options[:space] || Spaces.live(reader.site_id),
-         {:ok, vector} <- asked(space, question.text),
+         {:ok, vector} <- vector(space, question.text),
          {:ok, ranked} <- ranked(base, space, vector, reader, limit),
          {:ok, pieces} <- Retriever.in_order(base, Enum.map(ranked, & &1.piece_id)) do
       {:ok, %{pieces: pieces, looked_in: nil}}
@@ -59,7 +59,13 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
     end
   end
 
-  defp asked(space, text) do
+  @doc """
+  The vector of the question `text` in `space`, embedded with `purpose: :query` once a space and
+  text on this node (`MishkaAutomation.Knowledge.Spaces.question/3`), so a memory system a plugin
+  added is handed the same one the meaning arm ranks with.
+  """
+  @spec vector(map(), String.t()) :: {:ok, [float()]} | {:error, :not_embedded}
+  def vector(space, text) do
     Spaces.question(space, text, fn ->
       with {:ok, embedder} <- Embedder.fetch(space.embedder),
            {:ok, %{vectors: [vector]}} <- Embedder.embed(embedder, [text], :query, space) do
