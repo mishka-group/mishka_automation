@@ -16,7 +16,8 @@ whether it is current.
 | [testing-plugins.md](testing-plugins.md) | for a plugin's author: testing a step type, a trigger type or any kind with Automation's test kit; every plugin point, what it is handed and answers, and its probe test | current |
 | [mcp-hub.md](mcp-hub.md) | the MCP hub in short: what it is, making an MCP and a key, connecting a client, what limits an agent, where the gaps are | current |
 | [hub-plugins.md](hub-plugins.md) | for a plugin's author: extending the MCP hub (tools, groups, checks, call sinks, sign-ins, outside server kinds, page parts) with a hook each and the test kit that proves it | current |
-| [knowledge.md](knowledge.md) | Knowledge (memory and search): the plan and the research behind it, the pipeline and its plugin kinds, search as the reader, permissions, freshness, evals, the SDK, scale; build order in #228 | plan |
+| [knowledge.md](knowledge.md) | Knowledge (memory and search): the research behind it, the pipeline and its plugin kinds, search as the reader, permissions, freshness, evals, the SDK, scale; build order in #228 | current through #244; scale (#245) and later stages plan |
+| [knowledge-plugins.md](knowledge-plugins.md) | for a plugin's author: extending Knowledge (linked and capturing sources, parsers, cut rules, enrichers, embedders, search arms, rerankers, memory systems, eval cases, the moments) with a tested hook each, its telemetry and the test kit that proves it | current |
 | [hub-security-review.md](hub-security-review.md) | the MCP hub's security review of the whole CMS surface (#205): each question, its answer and the test that holds it, the tenant fences, the findings | current |
 | [agents/guarded-struct.md](agents/guarded-struct.md) | how every struct is declared: the feature for each shape, nested, in Ash | current |
 | [../FRICTION.md](../FRICTION.md) | the guesses log and what catches each one now | current |

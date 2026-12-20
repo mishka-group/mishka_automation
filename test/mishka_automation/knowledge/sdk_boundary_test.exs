@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.SdkBoundaryTest do
+  @moduledoc """
+  Knowledge's SDK is enough on its own (#244). The outside extension `OutsideNotes`
+  (`test/support/outside_notes/`, its tests in `test/outside_notes/`) names no module of
+  Automation that is not published: every one is in an ExDoc group of `mix.exs` other than
+  "Internal", with a moduledoc. And every snippet of `docs/knowledge-plugins.md` that shows it is
+  its code, line by line. That every event has a test that plugs into it is
+  `MishkaAutomation.PluginPointsTest`'s.
+  """
+
+  use ExUnit.Case, async: true
+
+  @files Path.wildcard("test/support/outside_notes/**/*.ex") ++
+           Path.wildcard("test/outside_notes/**/*.exs")
+
+  test "the outside extension and its tests name only Automation's published modules" do
+    assert length(@files) >= 3
+
+    used =
+      for file <- @files,
+          module <- file |> File.read!() |> Code.string_to_quoted!() |> modules(),
+          automation?(module),
+          uniq: true,
+          do: {module, file}
+
+    assert Enum.any?(used, fn {module, _file} -> module == MishkaAutomation.Test.Knowledge end)
+    refute published?(MishkaAutomation.Knowledge.Search)
+
+    for {module, file} <- used do
+      assert published?(module),
+             "#{inspect(module)}, named in #{file}, is not in a published ExDoc group of mix.exs"
+
+      assert {:docs_v1, _anno, _language, _format, moduledoc, _meta, _docs} =
+               Code.fetch_docs(module)
+
+      assert is_map(moduledoc), "#{inspect(module)}, named in #{file}, has no moduledoc"
+    end
+  end
+
+  test "every snippet of the plugin guide that shows OutsideNotes is its code, line by line" do
+    code = Enum.flat_map(@files, &lines(File.read!(&1)))
+
+    snippets =
+      ~r/```elixir\n(.*?)```/s
+      |> Regex.scan(File.read!("docs/knowledge-plugins.md"), capture: :all_but_first)
+      |> Enum.map(&hd/1)
+      |> Enum.filter(&String.contains?(&1, "OutsideNotes"))
+
+    assert length(snippets) >= 8
+
+    for snippet <- snippets do
+      assert [] == unmatched(lines(snippet), code),
+             "docs/knowledge-plugins.md shows lines OutsideNotes does not have:\n" <> snippet
+    end
+  end
+
+  defp lines(text) do
+    text
+    |> String.split("\n")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp unmatched([], _code), do: []
+  defp unmatched(shown, []), do: shown
+  defp unmatched([line | shown], [line | code]), do: unmatched(shown, code)
+  defp unmatched(shown, [_other | code]), do: unmatched(shown, code)
+
+  defp modules(ast) do
+    ast
+    |> Macro.prewalk([], fn
+      {{:., _meta, [{:__aliases__, _, prefix}, :{}]}, _call, children} = node, found ->
+        {node,
+         for({:__aliases__, _, parts} <- children, do: Module.concat(prefix ++ parts)) ++ found}
+
+      {:__aliases__, _meta, parts} = node, found when is_list(parts) ->
+        {node, [Module.concat(parts) | found]}
+
+      node, found ->
+        {node, found}
+    end)
+    |> elem(1)
+  end
+
+  defp automation?(module),
+    do: String.starts_with?(inspect(module), ["MishkaAutomation.", "MishkaAutomationWeb."])
+
+  defp published?(module) do
+    Mix.Project.config()
+    |> get_in([:docs, :groups_for_modules])
+    |> Enum.reject(fn {group, _patterns} -> group == :Internal end)
+    |> Enum.flat_map(fn {_group, patterns} -> List.wrap(patterns) end)
+    |> Enum.any?(fn
+      %Regex{} = pattern -> Regex.match?(pattern, inspect(module))
+      name -> name == module
+    end)
+  end
+end

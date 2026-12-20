@@ -33,7 +33,7 @@ end
     repo: MishkaAutomation.Repo,
     endpoint: MishkaAutomation.TestEndpoint,
     plugins: MishkaCmsCore.Application.plugins() ++ MishkaAutomation.Application.plugins(),
-    sweep: ["Elixir.MishkaAutomation.Test.Hooks."]
+    sweep: ["Elixir.MishkaAutomation.Test.Hooks.", "Elixir.OutsideNotes."]
   )
 
 # The test embedder (`MishkaAutomation.Test.KnowledgeStubEmbedder`) is installed for the whole
