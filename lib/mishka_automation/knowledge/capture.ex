@@ -176,6 +176,48 @@ defmodule MishkaAutomation.Knowledge.Capture do
   end
 
   @doc """
+  The note that keeps the link `url` already, as `actor` may read it on `site_id`, or `nil`:
+  `%{id:, title:, memory:}`, the memory by its name. `where` narrows it to one memory
+  (`{:memory, id}`), to the person's own notebook (`:notebook`), or to any memory the person
+  reads (`:any`). The link matches a note's source as a link's capture writes it (no
+  `https://`, a trailing `/` aside). One read, the person's own read rules applied, so a note
+  they may not read is never named.
+  """
+  @spec kept_link(String.t(), map(), String.t(), {:memory, String.t()} | :notebook | :any) ::
+          %{id: String.t(), title: String.t(), memory: String.t()} | nil
+  def kept_link(url, actor, site_id, where) when is_binary(url) do
+    source =
+      url
+      |> String.trim()
+      |> String.replace_prefix("https://", "")
+      |> String.slice(0, 300)
+      |> String.trim_trailing("/")
+
+    KnowledgeNote
+    |> Ash.Query.filter(kind == :web_page and source in ^[source, source <> "/"])
+    |> kept_in(where, actor)
+    |> Ash.Query.select([:id, :title, :memory_id])
+    |> Ash.Query.load(memory: [:name])
+    |> Ash.Query.sort(updated_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(actor: actor, tenant: site_id)
+    |> case do
+      {:ok, %KnowledgeNote{} = note} ->
+        %{id: note.id, title: note.title, memory: note.memory.name}
+
+      _none ->
+        nil
+    end
+  end
+
+  defp kept_in(query, {:memory, id}, _actor), do: Ash.Query.filter(query, memory_id == ^id)
+
+  defp kept_in(query, :notebook, %{id: id}),
+    do: Ash.Query.filter(query, memory.kind == :personal and memory.owner_id == ^id)
+
+  defp kept_in(query, :any, _actor), do: query
+
+  @doc """
   Reads `input` once through the capturing source `key`, as `context.actor` on
   `context.site_id`: `{:ok, %{title, text, source, tags, kind, language, size}}`, the text in
   Markdown, or the sentence that says why not. What "Add a note" does for a link and a file, and

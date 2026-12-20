@@ -270,6 +270,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       allow_post_action_authorization? true
       argument :text, :string, constraints: [max_length: 200_000]
       argument :link, :string, constraints: [max_length: 2000]
+      argument :again, :boolean, default: false
       argument :media_id, :uuid
       argument :hold, :string, constraints: [max_length: 300]
       argument :what_changed, :string, constraints: [max_length: 300]
@@ -291,6 +292,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       allow_post_action_authorization? true
       argument :text, :string, constraints: [max_length: 200_000]
       argument :link, :string, constraints: [max_length: 2000]
+      argument :again, :boolean, default: false
       argument :media_id, :uuid
       argument :hold, :string, constraints: [max_length: 300]
       argument :what_changed, :string, constraints: [max_length: 300]

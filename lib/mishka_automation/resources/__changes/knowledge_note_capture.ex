@@ -12,6 +12,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteCapture do
       the note is saved, never while the form is checked; its text becomes the note's, and the
       note takes the source's kind, its source line and its tags beside the person's own. A later
       change of the page does not change the note. A note given its text keeps it as it is;
+    * `again`: a link the memory keeps already (a note of the same page, as the person reads it)
+      is refused with the kept note's title ("This memory keeps this link already, as …"), one
+      read and no fetch, unless `again` is true, which keeps another copy. With no memory named
+      it is the person's notebook that is looked at;
     * `hold`, a sentence: the note is kept waiting for a person (`:needs_approval`) with it, as a
       capture holds a note that looks private. A note the checks hold already keeps their
       sentence.
@@ -68,6 +72,33 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteCapture do
   defp read(changeset, key, input, field, actor) do
     site_id = changeset.tenant || Changeset.get_attribute(changeset, :site_id)
 
+    case kept(changeset, key, input, actor, site_id) do
+      nil -> fetch(changeset, key, input, field, actor, site_id)
+      note -> Changeset.add_error(changeset, field: :link, message: kept_sentence(note))
+    end
+  end
+
+  # A link the memory keeps already is said, with the note's title, before it is fetched again;
+  # `again` keeps another copy.
+  defp kept(changeset, "link", %{url: url}, actor, site_id) do
+    case {Changeset.get_argument(changeset, :again),
+          Changeset.get_attribute(changeset, :memory_id)} do
+      {true, _memory_id} -> nil
+      {_again, nil} -> Capture.kept_link(url, actor, site_id, :notebook)
+      {_again, memory_id} -> Capture.kept_link(url, actor, site_id, {:memory, memory_id})
+    end
+  end
+
+  defp kept(_changeset, _key, _input, _actor, _site_id), do: nil
+
+  defp kept_sentence(note),
+    do:
+      gettext(
+        "This memory keeps this link already, as \"{$title}\". Open it from Notes, or turn on Keep another copy to save it again.",
+        title: note.title
+      )
+
+  defp fetch(changeset, key, input, field, actor, site_id) do
     case Capture.read(key, input, %{actor: actor, site_id: site_id}) do
       {:ok, read} ->
         tags = Changeset.get_attribute(changeset, :tags) || []

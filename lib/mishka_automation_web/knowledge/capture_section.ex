@@ -17,7 +17,9 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   It is drawn with the page's `context` (`MishkaAutomationWeb.Knowledge.Sections`) and these of
   its own: `capture`, the `Phoenix.LiveView.AsyncResult` of the person's capture under way
   (`MishkaAutomation.Knowledge.Capture.current/2`, `nil` for none); `capture_error`, the sentence
-  of the last one that could not be captured; `capture_round`, which starts the form over once a
+  of the last one that could not be captured; `capture_kept`, the note a saved link is kept in
+  already (`MishkaAutomation.Knowledge.Page.CaptureForm.Save`), shown with Open it and Keep
+  another copy, which sends the page `knowledge_capture_again`; `capture_round`, which starts the form over once a
   capture found its place. A press sends the page `knowledge_capture_busy` (Save while one is
   under way), `knowledge_capture_place` with `place` (`workflow`, `project`, `personal`,
   `site`) or `knowledge_capture_cancel` (Cancel: nothing is kept).
@@ -25,6 +27,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   ## Test ids
 
   `knowledge-capture` with `knowledge-capture-save` (`data-busy`), `knowledge-capture-error`,
+  `knowledge-capture-kept` with `knowledge-capture-kept-open` and `knowledge-capture-again`,
   `knowledge-capture-steps` with each `knowledge-capture-step` (`data-key`, `data-state`),
   `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`) and
   `knowledge-capture-cancel`,
@@ -53,6 +56,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
         steps: steps(capture),
         asking?: match?(%{state: :asking}, capture),
         error: assigns.context[:capture_error],
+        kept: assigns.context[:capture_kept],
         round: assigns.context[:capture_round] || 0
       )
 
@@ -88,6 +92,40 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
         data-testid="knowledge-capture-error"
       >
         {@error}
+      </div>
+
+      <div
+        :if={@kept && is_nil(@under_way)}
+        role="status"
+        class="mk-in mt-3 rounded-[13px] border border-[#f0e1b8] bg-[#fffdf6] px-3.5 py-3"
+        data-testid="knowledge-capture-kept"
+      >
+        <div class="text-[12.5px] font-bold text-[#17161a]">
+          {gettext("This link is kept already, as \"{$title}\" in {$memory}.",
+            title: @kept.title,
+            memory: @kept.memory
+          )}
+        </div>
+        <div class={[sub(), "mt-0.5 text-[11.5px]"]}>
+          {gettext("Open the note you have, or keep another copy of the page as it is now.")}
+        </div>
+        <div class="mt-[9px] flex flex-wrap gap-[7px]">
+          <.link
+            navigate={MishkaAutomationWeb.Routes.knowledge_note_path(@kept.id)}
+            class="mk-b2 inline-flex h-8 items-center rounded-[10px] border border-[#c3c1f0] bg-[#f2f1fc] px-[13px] text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+            data-testid="knowledge-capture-kept-open"
+          >
+            {gettext("Open it")}
+          </.link>
+          <button
+            type="button"
+            phx-click="knowledge_capture_again"
+            class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[10px] border border-[#f0e1b8] bg-[#fdf8ea] px-[13px] text-[12.5px] font-bold text-[#7a5200] phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            data-testid="knowledge-capture-again"
+          >
+            {gettext("Keep another copy")}
+          </button>
+        </div>
       </div>
 
       <ol class="m-0 mt-4 flex list-none items-start p-0" data-testid="knowledge-capture-steps">

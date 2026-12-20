@@ -160,6 +160,8 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
     attribute :capture, :struct,
       public?: true,
       constraints: [instance_of: MishkaAutomation.KnowledgeCapture]
+
+    attribute :kept, :map, public?: true
   end
 
   @doc "The four segments of Capture: Link, Pasted text, File and Chat message."
@@ -213,7 +215,9 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   @moduledoc """
   Saves `MishkaAutomation.Knowledge.Page.CaptureForm`: starts the capture of the picked source
   as the person on the page (`MishkaAutomation.Knowledge.Capture.start/4`). A refusal is put on
-  the box it is about.
+  the box it is about. A link the person already reads a note of starts nothing: the answer's
+  `kept` names that note (`id`, `title`, `memory`, `url`), so the page offers Open it and Keep
+  another copy. One read before the capture.
   """
 
   use Ash.Resource.ManualCreate
@@ -224,8 +228,31 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     source = Changeset.get_attribute(changeset, :source)
+    input = input(changeset, source)
 
-    case Capture.start(source, input(changeset, source), actor, site_id: actor.site_id) do
+    case kept(source, input, actor) do
+      nil ->
+        started(changeset, source, input, actor)
+
+      note ->
+        {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), source: source, kept: note})}
+    end
+  end
+
+  # A link the person reads a note of already is not captured again at once: the page says so,
+  # with Open it and Keep another copy (`MishkaAutomation.Knowledge.Capture.kept_link/4`).
+  defp kept("link", %{url: url}, %{site_id: site_id} = actor)
+       when is_binary(url) and is_binary(site_id) do
+    case Capture.kept_link(url, actor, site_id, :any) do
+      nil -> nil
+      note -> Map.put(note, :url, String.trim(url))
+    end
+  end
+
+  defp kept(_source, _input, _actor), do: nil
+
+  defp started(changeset, source, input, actor) do
+    case Capture.start(source, input, actor, site_id: actor.site_id) do
       {:ok, capture} ->
         {:ok,
          struct(changeset.resource, %{id: Ash.UUID.generate(), source: source, capture: capture})}

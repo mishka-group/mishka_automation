@@ -151,6 +151,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(drawer_size: AsyncResult.loading())
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
+      |> assign(capture_kept: nil)
       |> assign(place_defaults: nil, source_drawer: nil, source_editing: nil)
       |> ShareActions.attach()
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
@@ -443,6 +444,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  def handle_event("knowledge_capture_again", _params, socket) do
+    case socket.assigns.capture_kept do
+      %{url: url} ->
+        actor = socket.assigns.reader
+
+        case Capture.start("link", %{url: url}, actor, site_id: actor.site_id) do
+          {:ok, capture} ->
+            {:noreply,
+             assign(socket,
+               capture: AsyncResult.ok(capture),
+               capture_error: nil,
+               capture_kept: nil
+             )}
+
+          {:error, sentence} ->
+            {:noreply, assign(socket, capture_error: sentence, capture_kept: nil)}
+        end
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("knowledge_capture_cancel", %{"id" => id}, socket) do
     case under_way(socket) do
       %{id: ^id} = capture -> {:noreply, cancel(socket, capture)}
@@ -638,8 +662,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   def handle_info({:toast_undo, {:knowledge_source_back, id}}, socket),
     do: {:noreply, SourceActions.bring_back(socket, id)}
 
+  def handle_info({:form_saved, :create, %CaptureForm{kept: %{} = kept}}, socket),
+    do: {:noreply, assign(socket, capture_kept: kept, capture_error: nil)}
+
   def handle_info({:form_saved, :create, %CaptureForm{capture: capture}}, socket),
-    do: {:noreply, assign(socket, capture: AsyncResult.ok(capture), capture_error: nil)}
+    do:
+      {:noreply,
+       assign(socket, capture: AsyncResult.ok(capture), capture_error: nil, capture_kept: nil)}
 
   def handle_info({:form_saved, :create, %CapturePlaceForm{capture: capture}}, socket),
     do: {:noreply, socket |> Windows.close(@place_window) |> placed(capture)}
@@ -741,6 +770,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         live_held: assigns[:live_held],
         capture: assigns.capture,
         capture_error: assigns.capture_error,
+        capture_kept: assigns.capture_kept,
         capture_round: assigns.capture_round
       })
       |> assign(:areas, Enum.group_by(assigns.sections, &area/1))

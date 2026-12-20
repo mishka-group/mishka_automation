@@ -334,6 +334,103 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert note.kind == :web_page and note.source =~ "ash-hq.org/blog"
   end
 
+  test "a link kept already says where, opens it, or keeps another copy", ctx do
+    serve_page(@page)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "link", "url" => @url})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+    |> render_click()
+
+    [note] = KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    captures = KnowledgeCapture |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> length()
+
+    save(view, %{"source" => "link", "url" => @url <> "/"})
+
+    assert has_element?(
+             view,
+             "[data-testid=knowledge-capture-kept]",
+             "Your app already has an MCP server"
+           )
+
+    assert has_element?(
+             view,
+             ~s([data-testid=knowledge-capture-kept-open][href$="/knowledge/notes/#{note.id}"])
+           )
+
+    assert captures ==
+             KnowledgeCapture |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> length()
+
+    view |> element("[data-testid=knowledge-capture-again]") |> render_click()
+    refute has_element?(view, "[data-testid=knowledge-capture-kept]")
+    assert has_element?(view, "[data-testid=knowledge-capture-save][data-busy=true]")
+
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+    |> render_click()
+
+    assert 2 == KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> length()
+  end
+
+  test "Add a note tells a link its memory keeps already, and Keep another copy saves it again",
+       ctx do
+    serve_page(@page)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+
+    add = fn extra ->
+      view
+      |> element("[data-testid='knowledge-head-automation.knowledge.add_note']")
+      |> render_click()
+
+      view
+      |> form("[id^=knowledge-note-form] form")
+      |> render_change(%{"form" => %{"kind" => "web_page"}})
+
+      view
+      |> form("[id^=knowledge-note-form] form")
+      |> render_submit(%{
+        "form" =>
+          Map.merge(
+            %{
+              "kind" => "web_page",
+              "title" => "MCP for Ash",
+              "link" => @url,
+              "memory_id" => ctx.memory.id
+            },
+            extra
+          )
+      })
+
+      unmarked(render(view))
+    end
+
+    assert add.(%{}) =~ "&quot;MCP for Ash&quot; was saved."
+    assert add.(%{}) =~ "This memory keeps this link already, as &quot;MCP for Ash&quot;."
+    assert 1 == KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> length()
+
+    view
+    |> form("[id^=knowledge-note-form] form")
+    |> render_submit(%{
+      "form" => %{
+        "kind" => "web_page",
+        "title" => "MCP for Ash",
+        "link" => @url,
+        "memory_id" => ctx.memory.id,
+        "again" => "true"
+      }
+    })
+
+    assert 2 == KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> length()
+  end
+
   defp project_memory_id(ctx, project) do
     MishkaAutomation.KnowledgeMemory
     |> Ash.Query.filter(project_id == ^project.id)

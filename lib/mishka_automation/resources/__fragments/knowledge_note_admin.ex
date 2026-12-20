@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
 
       groups do
         group :what do
-          fields [:site_id, :kind, :link, :media_id, :text, :title, :tag_line, :old_after]
+          fields [:site_id, :kind, :link, :again, :media_id, :text, :title, :tag_line, :old_after]
 
           ui do
             columns 2
@@ -162,6 +162,23 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeNoteAdmin do
               dgettext(
                 "mishka_gervaz",
                 "It is fetched once when you save. A page that changes later does not change the note."
+              )
+            end
+          end
+        end
+
+        field :again, :toggle do
+          virtual true
+          visible &NoteForm.link?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Keep another copy") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When the memory keeps this link already, save it again as a new note."
               )
             end
           end
