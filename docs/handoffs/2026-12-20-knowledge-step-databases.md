@@ -36,7 +36,9 @@ site admin), `step_types/knowledge_steps_test.exs`, `knowledge_in_workflows_test
 Master: Search Knowledge on the owner's "ks3 flow" shows the header "Reads from Built in
 (Postgres with pgvector), Site pages, Mishka Blog, Mishka Document", the picker under the card,
 and each option with its system; Keep a note shows "Site memory · Built in (Postgres with
-pgvector)".
+pgvector)", and the Workflow tab's pickers name each system. Site admin (`qa-site-admin`, signed
+in on 127.0.0.1:4030, the master's session kept on localhost) sees the same header, card and
+picker. No error from our code in the server log.
 
 ## Open
 
