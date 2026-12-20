@@ -45,7 +45,7 @@ cannot run:
 | `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | rewrite the question, lower `options.limit`, refuse | the search runs | `knowledge/search_plugins_test.exs` |
 | `"knowledge:search:after"` | `%{hits:, reader:, question:}` | drop or annotate a hit; one it adds is read again as the reader | the hits stand | `knowledge/search_plugins_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | keep a new embedding space waiting with a sentence | the space waits | `knowledge/embedding_hold_test.exs` |
-| `"knowledge:share:asked"`, `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | tell someone, open a ticket | nothing changes | `knowledge/share_hooks_test.exs` |
+| `"knowledge:share:asked"`, `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | tell someone, open a ticket | nothing changes | `plugin_points_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | hide or reorder the Knowledge page's sections | the page's own order | `mishka_automation_web/knowledge_page_plugin_test.exs` |
 
 Whatever a plugin adds never widens what a reader finds: every piece is filtered by the reader

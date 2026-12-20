@@ -1056,7 +1056,7 @@ stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Not
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
 Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
 that captures by itself, Source entry and Day's cap (#238); Reranker, Memory system and Store
-filter (#243).
+filter (#243); Knowledge SDK and Outside extension (#244).
 
 **Eval suite**:
 The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
@@ -1074,6 +1074,18 @@ One run of a suite as its reader (`EvalRun`): passing cases, recall at 3 and at 
 cases that got worse, for the suite and per memory, and words alone beside hybrid; with a reranker,
 the same numbers without it (`unranked`).
 _Avoid_: eval job, benchmark run
+
+**Knowledge SDK**:
+What an extension outside Automation may name to add to Knowledge: the modules of the ExDoc group
+"Knowledge SDK" in `mix.exs` (the contracts, `Question`, `Reader`, `Tokens`, `Capture`, `Eval`
+and the `Test.Knowledge*` kit), the events of `Events` and `Test.Case`; every other module is
+internal (`docs/knowledge-plugins.md`).
+_Avoid_: public API (alone), Knowledge internals
+
+**Outside extension**:
+`OutsideNotes` in the test support: an extension written only against the Knowledge SDK, with one
+plugin of each kind but a store, whose tests use only the kit (`sdk_boundary_test.exs` keeps it so).
+_Avoid_: dummy extension, sample app
 
 **Reranker**:
 A model that orders a search's best 30 verified hits (`Knowledge.Reranker`, on

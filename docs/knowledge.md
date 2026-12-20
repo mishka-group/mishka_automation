@@ -7,8 +7,9 @@ and why, from the newest primary sources (read 2026-12-19). The build order is t
 #228 and its sub-issues; the decisions in short are ADR 0037; the pages are #39 (Knowledge) and
 #68 (one note). Each section says when it is built.
 
-**Status:** plan. Each part becomes current when its stage merges, and its section here is then
-rewritten to say what the code does.
+**Status:** current through #244: every part below marked "As built" or "built" says what the
+code does; the scale proof (#245) and the stages after it (#246, #247) are still the plan. The
+guide for a plugin's author is `docs/knowledge-plugins.md`.
 
 ## What the owner asked (2026-12-19)
 
@@ -635,43 +636,37 @@ read" with more notes opens Knowledge filtered to that run (`?run=`).
 
 ## The SDK and its test kit
 
-What another developer writes, and the one line that proves it:
+As built (#244). What another developer writes, and the line that proves it; the guide with a
+complete hook for each is `docs/knowledge-plugins.md`, and the published modules are the ExDoc
+group "Knowledge SDK" of `mix.exs`:
 
 | To add | They write | Prove it with |
 |---|---|---|
 | a linked source | a `Knowledge.Source` module or a plain map | `MishkaAutomation.Test.KnowledgeSourceCase` |
-| a capturing source | a `Knowledge.Source` with `fetch/2` | the same case |
+| a capturing source | a `Knowledge.Source` with `fetch/2` (and `inputs:` for its own keys) | the same case |
 | a file format | a `Knowledge.Parser` | `Test.KnowledgeParserCase` |
 | a way to cut | a `Knowledge.Chunker` | `Test.KnowledgeChunkerCase` |
-| an embedding service | a `Knowledge.Embedder` | `Test.KnowledgeEmbedderCase` |
+| facts on an item | a `Knowledge.Enricher` | `Test.Knowledge` (`note!/2`, `index!/1`, `item/1`) |
+| an embedding service | a `Knowledge.Embedder` | `Test.KnowledgeEmbedderCase`, then `Test.Knowledge.space!/3` |
 | a store | a `Knowledge.System` | `Test.KnowledgeSystemCase` |
-| a search arm, a reranker | a `Knowledge.Retriever`, a `Knowledge.Reranker` | `Test.KnowledgeRetrieverCase`, `Test.KnowledgeRerankerCase` |
-| eval cases | a hook on `"knowledge:eval:cases"` | `Test.Knowledge.assert_found/3` |
+| a search arm, a reranker | a `Knowledge.Retriever`, a `Knowledge.Reranker` | `Test.KnowledgeRetrieverCase`, `Test.KnowledgeRerankerCase`, then `Test.Knowledge.reranker!/3` |
+| eval cases | a hook on `"knowledge:eval:cases"` | `Test.KnowledgeEval` (`suite!/3`, `run!/2`, `assert_case/3`) |
 
-`MishkaAutomation.Test.Knowledge` gives a test: `memory!/2`, `note!/2`, `index!/1` (runs the
-queued jobs), `reader/2`, `search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2` (the
-property above for the developer's own source), `stub_embedder/3` and `embed!/1` (#236: a live
-space on `MishkaAutomation.Test.KnowledgeStubEmbedder`, whose vectors are made from word lists the
-test names, so "close in meaning" is decided by the test and no test calls a provider; its
-`script/1` makes the next call snooze or fail) and `watch_telemetry/1`.
-Generators follow the repo's Ash generators.
+`MishkaAutomation.Test.Knowledge` gives a test the rows and the jobs: `memory!/2`,
+`linked_memory!/3`, `note!/2`, `reader/2`, `index!/1`, `sweep!/1`, `space!/3` and `embed!/2`,
+`reranker!/3`, `capture!/4`, `search/3`, `assert_found/3`, `refute_found/3` and `refute_leaks/2`
+(every hit is a record the reader reads through its own resource). The stubs
+`Test.KnowledgeStubEmbedder` (vectors from word lists the test names, `script/1` for a snooze or a
+failure) and `Test.KnowledgeStubReranker` keep tests off every provider; `watch_telemetry/1` is
+`Test.Case`'s.
 
-```elixir
-defmodule MyDocs.KnowledgePagesTest do
-  use MishkaAutomation.Test.Case, async: true
-  use MishkaAutomation.Test.KnowledgeSourceCase, module: MyDocs.Knowledge.Pages
-
-  test "a draft is never found", %{site: site} = people do
-    page = MyDocs.Generator.page!(site, status: :draft, body: "refunds take 14 days")
-    index!(site)
-
-    people.admin |> reader(site) |> search("refunds") |> refute_found(page)
-  end
-end
-```
-
-The guide for plugin authors is `docs/knowledge-plugins.md`, written with the stage that closes
-the SDK, as `docs/hub-plugins.md` was.
+The kit is proved usable alone by `OutsideNotes` (`test/support/outside_notes/`, its tests in
+`test/outside_notes/`): an extension that adds a linked source, a capture, a parser, a cut rule,
+an enricher, an embedder, a search arm, a reranker and eval cases through hooks only, and passes
+each case and a whole-path test with the kit alone. `sdk_boundary_test.exs` fails when it names a
+module outside the published groups, when a snippet of the guide no longer matches its code, and
+when a Knowledge event of `MishkaAutomation.Events` is plugged into by no test. The store's kind
+is proved by the reference store in `test/support/knowledge_reference_system.ex`.
 
 ## Scale
 
