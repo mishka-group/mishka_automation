@@ -296,7 +296,8 @@ retries. Google gets the purpose as its `task_type`.
 site. A site's first space is live at once and fills while search uses what is embedded ("99.6%
 embedded" is a live space still filling); a start while one is live builds beside it, and a start
 while one builds retires that one. One space per site, not per memory: the memory form's "Model
-for embeddings" waits for per-memory spaces (TODO.md).
+for embeddings" names the site's model and cannot be changed; "a smaller one" for one memory
+waits for per-memory spaces (TODO.md).
 
 **The embed job** (`MishkaAutomation.Knowledge.Embedding`, queue `knowledge_embed`, limit 3) runs
 in the space's locked row: the next batch (64, or less when the model takes fewer) of the site's
@@ -317,8 +318,21 @@ moment of no space (`embedding_test.exs`). Before a swap the suite runs on the n
 **For a page.** `Embedding.status/1` (mode, pieces, and the live and building spaces with their
 share embedded and waiting), `Embedding.estimate/4` (pieces, tokens and cost from the price before
 a person confirms; whether the size has an index) and `Embedding.piece_states/2` (`:embedded`,
-`:waiting` or `:words` a piece). The Settings part that shows them is not on a design board yet
-(TODO.md).
+`:waiting` or `:words` a piece).
+
+**Settings, Knowledge** (`MishkaAutomationWeb.Settings.Knowledge`, the part the built-in drawer's
+Open its settings opens; no board draws it, so it takes the Settings parts' look). Model for
+embeddings: the live space (embedder, share embedded, tokens and cost so far, the last failure)
+and the one building beside it (its share, why a plugin holds it), each with Turn off or Stop
+building after a question; the form `Knowledge.Page.EmbeddingForm` (an installed embedder, one of
+its models, the connection with the key) answers `estimate/4` without keeping anything, and
+Start asks first, then runs `KnowledgeSpace :start` (`:master_start` for a master of no site). The
+page follows `Topics.knowledge_spaces/1`, so the share moves batch by batch. Reranker:
+`Knowledge.Page.RerankerForm` keeps the pick through `Reranker.pick/3`, Turn off is `off/2`; each
+runs the eval suite again. Only a person with Automation's settings may price, start or pick
+(`settings_knowledge_test.exs`). A note's pieces are a gervaz table
+(`Fragments.KnowledgePieceAdmin`) showing each piece done, embedding or full text, live; the
+drawer counts what waits and the size of the text and vectors (`Knowledge.Numbers.size/3`).
 
 ### The store: what the built-in system keeps
 

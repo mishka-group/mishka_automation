@@ -119,7 +119,8 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
 
     with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :reranker, first),
          {:ok, module} <- MishkaAutomation.Knowledge.Reranker.fetch(key) do
-      module.models(%{}) |> Enum.map(&{&1[:label] || &1.id, &1.id})
+      module.models(%{})
+      |> Enum.map(&{MishkaAutomation.Knowledge.Page.EmbeddingForm.model_label(&1), &1.id})
     else
       _none -> []
     end

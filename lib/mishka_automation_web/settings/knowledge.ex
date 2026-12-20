@@ -65,7 +65,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   end
 
   defp heard(socket, {:form_saved, :create, %EmbeddingForm{} = asked}),
-    do: assign(socket, :estimate, asked)
+    do: assign(socket, estimate: asked, round: socket.assigns.round + 1)
+
+  defp heard(socket, :knowledge_started),
+    do: socket |> assign(estimate: nil, round: socket.assigns.round + 1) |> read()
 
   defp heard(socket, {:form_saved, :create, %RerankerForm{} = picked}) do
     Toast.send_toast(
@@ -120,7 +123,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       |> start(context.site_id, asked)
       |> case do
         {:ok, space} ->
-          send_update(__MODULE__, id: part, heard: :knowledge_read)
+          send_update(__MODULE__, id: part, heard: :knowledge_started)
           Toast.push(page_socket, :ok, started_text(space))
 
         {:error, error} ->
@@ -129,7 +132,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     end
 
     send(self(), {:settings_ask, confirm, start})
-    {:noreply, assign(socket, estimate: nil, round: socket.assigns.round + 1)}
+    {:noreply, socket}
   end
 
   def handle_event("knowledge_estimate_cancel", _params, socket),
@@ -355,7 +358,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               resource={EmbeddingForm}
               current_user={@context.actor}
               submit={:external}
-              defaults={%{site_id: @site_id}}
+              defaults={embedding_defaults(@estimate, @site_id)}
             />
           </div>
           <div class="mt-2 flex justify-end">
@@ -488,6 +491,16 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          gettext("by reading every vector: bigger than the index takes")}
     ]
   end
+
+  defp embedding_defaults(%EmbeddingForm{} = asked, site_id),
+    do: %{
+      site_id: site_id,
+      embedder: asked.embedder,
+      model: asked.model,
+      connection: asked.connection
+    }
+
+  defp embedding_defaults(_none, site_id), do: %{site_id: site_id}
 
   defp reranker_defaults(%{key: key, model: model, settings: settings}, site_id),
     do: %{site_id: site_id, reranker: key, model: model, connection: settings["connection"]}

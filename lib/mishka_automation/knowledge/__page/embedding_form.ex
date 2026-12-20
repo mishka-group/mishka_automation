@@ -145,11 +145,18 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
     with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :embedder, first),
          {:ok, module} <- MishkaAutomation.Knowledge.Embedder.fetch(key) do
-      module.models(%{}) |> Enum.map(&{&1[:label] || &1.id, &1.id})
+      module.models(%{}) |> Enum.map(&{model_label(&1), &1.id})
     else
       _none -> []
     end
   end
+
+  @doc "A model's choice: its label and its id, as two providers may offer one label."
+  @spec model_label(map()) :: String.t()
+  def model_label(%{label: label, id: id}) when is_binary(label) and label != id,
+    do: "#{label} (#{id})"
+
+  def model_label(%{id: id}), do: id
 
   @doc "The site's connections that send a key, by name."
   @spec connection_options(map()) :: [{String.t(), String.t()}]
