@@ -133,8 +133,16 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
                parent: "automation.library",
                path: "/admin/dashboard/automation/hub"
              },
+             %{
+               key: "automation.knowledge",
+               parent: "automation.library",
+               path: "/admin/dashboard/automation/knowledge"
+             },
+             %{key: "automation.knowledge.note", nav: false, mark: "automation.knowledge"},
+             %{key: "automation.hub.clients", nav: false, mark: "automation.hub"},
              %{key: "automation.hub.client", nav: false, mark: "automation.hub"},
              %{key: "automation.hub.server", nav: false, mark: "automation.hub"},
+             %{key: "automation.hub.mcp", nav: false, mark: "automation.hub"},
              %{key: "automation.trust", parent: "automation"},
              %{key: "automation.people", parent: "automation"},
              %{key: "automation.people.person", nav: false, mark: "automation.people"},
