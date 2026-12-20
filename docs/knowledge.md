@@ -181,8 +181,32 @@ A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (htt
 address pinned, no address inside the network, at most 5 MB in 15 seconds, text, HTML or PDF): it
 follows at most three redirects and checks every hop as the first, rather than refusing every
 redirect, since most public pages answer one (FRICTION, 2026-12-20). A file is read from the
-site's media library through the core's storage, up to 20 MB. A crawl, when it comes (#238),
-obeys `robots.txt`, stays on its site and stops at its page cap.
+site's media library through the core's storage, up to 20 MB.
+
+A source that captures by itself (built, #238) is a `KnowledgeSource` row: a site to crawl, a
+feed, or a folder of the media library (a core `MediaCategory`), its memory, when it is read
+(every hour, night at 03:00 or Monday, in the site's time zone) and at most how many notes a day.
+Its job (`:run`, on `knowledge_capture`, a scheduler every 5 minutes on `automation`) runs it as
+the person who added it: the source module's `entries/2` answers what it found, each with a key
+(its address, its feed id, its file) and a hash of its text, and `Knowledge.Sources` sorts them
+against what the source remembers (`KnowledgeSourceEntry`, one row a key): a new one becomes a
+capture (`KnowledgeCapture :from_source`, the same five steps, placed at once in the source's
+memory), a changed one a new version of its note ("The page changed."), the same one nothing,
+and one the site no longer has is marked gone, its note kept. Past the day's cap the rest waits
+and the next run is the next day's start (`[:mishka_cms, :automation_knowledge, :source,
+:capped]`); 20 captures of one source still running snooze it ten minutes (`:snoozed`). A run is
+the capture span with `source_id`. Its captures are not the person's Captured today.
+
+A crawl fetches each page through `SafeFetch` (https only, no address inside the network, 5 MB a
+page), reads `robots.txt` per host (RFC 9309: our group or `*`, the longest rule wins,
+`Crawl-delay` up to 10 s; a 4xx allows everything, a 5xx or no answer nothing), waits at least a
+second between two pages of a host, honours `noindex`/`nofollow`, stays on its site unless the
+source allows others, and stops at 500 pages or 50 MB; what it leaves out is told by
+`[:mishka_cms, :automation_knowledge, :source, :refused]` (`reason: :robots | :other_site |
+:noindex`). A feed is RSS or Atom read with `:xmerl_sax_parser`, a feed that declares entities
+refused, at most 200 entries. A folder reads up to 1000 files of the formats `file` takes, and a
+file with another size or time is changed. A plugin source captures by itself by adding
+`entries/2` (and `check_source/1` for its form) to its module.
 
 ### Parsing
 
@@ -455,8 +479,8 @@ every hit of a search is a record the reader can read through the resource itsel
 
 Four queues with their own limits: `knowledge_capture` (fetching), `knowledge_index` (parse and
 cut), `knowledge_embed`, `knowledge_eval`. A capture by a person runs on `knowledge_index` (one at
-a time per person, so it needs no queue of its own); `knowledge_capture` waits for the sources that
-capture by themselves (#238). An embed job takes one batch of one site and queues the
+a time per person, so it needs no queue of its own); `knowledge_capture` (2 at a time) runs the
+sources that capture by themselves (built, #238), each run a set of captures on `knowledge_index`. An embed job takes one batch of one site and queues the
 next while pieces wait, so sites take turns and one large import cannot starve the others. A
 provider's "slow down" answer snoozes the job for the time the provider names. A source keeps at
 most its day's cap and the rest waits for the next day. Search never waits on a queue: a piece not
@@ -542,7 +566,8 @@ there: it reads every scope its memories and the notes' rules let it. The script
 `knowledge.search(question, options)` and `knowledge.save(note)` are
 `MishkaAutomation.Knowledge.ScriptApi`: the run's step as the reader with `caller: :lua`, a note
 kept in the run's project memory by default, as an agent's (the run's `automation_origin`), so it
-waits like one. `knowledge.add_source` waits for capturing sources (#238).
+waits like one. `knowledge.add_source` (built, #238) is `KnowledgeSource :add` (`:master_add`
+for a master): a crawl, a feed or a folder into a memory the person may write, run as them.
 
 Two step types in a new `knowledge` family, as the Library board lists them: `knowledge.search`
 (query, widest scope; `effect: :none`, `repeat: :harmless`) and `knowledge.save` (text or link,

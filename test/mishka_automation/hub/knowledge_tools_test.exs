@@ -285,6 +285,63 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
     end
   end
 
+  describe "knowledge.add_source" do
+    defp add_source(caller, memory),
+      do:
+        call_tool(caller, "knowledge.add_source", %{
+          "input" => %{
+            "kind" => "feed",
+            "address" => "https://docs.example.com/feed.xml",
+            "memory_id" => memory.id,
+            "cap" => 5
+          }
+        })
+
+    test "is a change of knowledge that asks a person first", ctx do
+      tools = Map.new(Catalog.tools(), &{&1.name, &1})
+      assert %Tool{risk: risk} = tools["knowledge.add_source"]
+      refute risk == :read
+
+      in_group =
+        ctx.admin
+        |> hub(ctx.site.id, read_only: false)
+        |> Catalog.for("knowledge")
+        |> Enum.map(& &1.name)
+
+      assert "knowledge.add_source" in in_group
+
+      assert {:asked, %{card: _card}} =
+               ctx.admin |> hub(ctx.site.id, read_only: false) |> add_source(ctx.memory)
+    end
+
+    test "once the site lets it run alone, adds a source of the site, never in another site's memory",
+         ctx do
+      for site_id <- [ctx.site.id, ctx.other.id] do
+        tool = %{name: "knowledge.add_source", missing?: false, locked?: false}
+
+        {:ok, _} =
+          MishkaAutomation.Settings.StandIns.set_tool_policy(ctx.master, site_id, tool, :alone)
+      end
+
+      assert %{"id" => id} =
+               ctx.admin
+               |> hub(ctx.site.id, read_only: false)
+               |> add_source(ctx.memory)
+               |> assert_allowed()
+
+      source =
+        Ash.get!(MishkaAutomation.KnowledgeSource, id, tenant: ctx.site.id, authorize?: false)
+
+      assert %{site_id: site_id, by_id: by_id, cap: 5} = source
+      assert {site_id, by_id} == {ctx.site.id, ctx.admin.id}
+
+      ctx.stranger
+      |> hub(ctx.other.id, read_only: false)
+      |> add_source(ctx.memory)
+      |> assert_denied()
+    end
+  end
+
   describe "code mode" do
     test "a script searches and reads a hit, the call a hub call", ctx do
       answer =

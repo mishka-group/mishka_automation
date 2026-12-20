@@ -40,7 +40,11 @@ defmodule MishkaAutomation.Hooks.HubTools do
       `:master_add`), as the memory's writers allow; a note an agent keeps waits for a person
       while the memory says so (`bot_notes_wait`, `MishkaAutomation.Knowledge.BeforeSave`). It is
       a change, so a read-only key never has it, and it asks first or runs alone as the
-      Library's risk scoring and the site's policy say.
+      Library's risk scoring and the site's policy say;
+    * `knowledge.add_source`: adds a source that captures by itself, a crawl, a feed or a folder
+      (`MishkaAutomation.KnowledgeSource :add`, a master's `:master_add`, #238), into a memory
+      the person may write; it runs on its schedule as that person. It asks a person first until
+      the site sets its policy.
 
   The others are Automation's, so they are in `dev` and `all`, the reads also in `read`. A draft and a
   try in the sandbox run alone, a real start asks a person first, until the site sets the tool's
@@ -53,7 +57,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
-  alias MishkaAutomation.{KnowledgeNote, Run, Workflow}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, Workflow}
 
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
@@ -191,6 +195,17 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @knowledge_writers,
         summary:
           "Keeps a note in a memory you may write (memory_id from automation:knowledge_memory:read, or scope personal for your own notebook), with its text and tags. A note from an agent waits for a person while the memory says so."
+      },
+      %{
+        name: "knowledge.add_source",
+        resource: KnowledgeSource,
+        action: :add,
+        master_action: :master_add,
+        default: :ask,
+        group: "knowledge",
+        needs: @knowledge_writers,
+        summary:
+          "Adds a source that captures by itself to a memory you may write: a site to crawl (kind crawl, address, depth page, near or site), a feed (kind feed, address) or a folder of the media library (kind folder, folder_id), read every hour, night or week, at most cap notes a day. It asks a person first."
       }
     ]
 end

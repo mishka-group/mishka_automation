@@ -1054,7 +1054,8 @@ Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code'
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
-Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242).
+Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
+that captures by itself, Source entry and Day's cap (#238).
 
 **Eval suite**:
 The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
@@ -1159,6 +1160,24 @@ Where a captured note goes from the person's notebook (`KnowledgeNote :place`): 
 memory, as the project's or one workflow's note, and never wider than the project; wider is a
 share request.
 _Avoid_: move (that is from one memory to another, `:move`), share
+
+**Source that captures by itself**:
+A `KnowledgeSource`: a site to crawl, a feed or a folder of the media library that brings notes
+into one memory on its schedule, as the person who added it, each through the capture's steps
+(`Knowledge.Sources`, a source module with `entries/2`). A changed page becomes a new version of
+its note; a page gone keeps its note.
+_Avoid_: crawler job, importer, sync, connector
+
+**Source entry**:
+What a source that captures by itself remembers of one thing it found (`KnowledgeSourceEntry`):
+its key (an address, a feed id, a file), the hash of its text, and whether it was kept, waits for
+the next day or is gone.
+_Avoid_: page record, crawl log
+
+**Day's cap (of a source)**:
+At most how many notes a source keeps in one day of the site's time zone (`cap`, 1 to 500); the
+rest waits and is kept from the next day's start.
+_Avoid_: rate limit, quota
 
 **Lock reach**:
 The reach tags of a CMS lock (`reach: {:locks, field}`, `Source.lock_reach/1`): one

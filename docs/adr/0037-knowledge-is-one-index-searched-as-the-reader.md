@@ -68,6 +68,13 @@ with, each one writing its own permission check.
 9. **Knowledge is built before the AI steps** (owner, 2026-12-19). What needs a model is one last
    stage (#247).
 
+10. **A source that captures by itself is many captures, not a second pipeline** (#238). A crawl,
+    a feed or a folder answers entries with a key and a hash (`entries/2`); each new one is a
+    `KnowledgeCapture` that walks the same five steps as a person's, placed at once in the
+    source's memory, and a changed one is a new version of its note. What the source remembers
+    of its keys (`KnowledgeSourceEntry`) is the only new store; the cap, robots.txt and the pace
+    are the source's, the parse, cut, embed and permissions stay the index's.
+
 ## What it costs
 
 - A linked source's text is held twice: in its record and in the index's pieces. That is the price
