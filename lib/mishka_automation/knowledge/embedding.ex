@@ -23,16 +23,21 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   Its queries: the pieces of the batch, one insert of their vectors, and the space's update
   (embedded, tokens, cost, cursor, and its size from the first answer when the model did not
-  say). A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
+  say). When the embedder counted no tokens (Google's Gemini API answers none for embeddings),
+  the batch's tokens are its pieces' own count, the one a start's estimate sums (`estimate/4`),
+  and its cost those tokens at the model's price. A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
   so sites take turns on the queue and one large import never starves the others; an hourly sweep
   (`scheduler_cron`) repairs a missed wake.
 
   ## Back-pressure
 
   The queue's limit is the write limit. A provider's "slow down" answer (`{:snooze, seconds}`)
-  snoozes the job for that long: nothing of the batch is kept, and it runs again as one batch. A
-  failure is tried again with a growing wait, five times, then kept on the space (`failure`) for
-  Settings to show; the next wake tries again. Search never waits on the queue: a piece with no
+  snoozes the job for that long: nothing of the batch is kept, and it runs again as one batch,
+  and it is no failure. A failure, with the embedder's own reason in its sentence, is logged as one
+  warning and tried again with a growing wait, five times, then kept on the space (`failure`) for
+  Settings to show; the next wake tries again. A job that runs longer than `job_timeout` (two
+  minutes unless the app env names another: well over a provider's answer and the batch's
+  writes) is ended and tried again the same way, so a call that hangs never holds a space. Search never waits on the queue: a piece with no
   vector yet is still found by its words.
 
   ## A change of model
@@ -60,13 +65,15 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
       config :mishka_automation, MishkaAutomation.Knowledge.Embedding,
         batch: 64,
-        purge_after_seconds: 120
+        purge_after_seconds: 120,
+        job_timeout: 120_000
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector}
   alias MishkaAutomation.Knowledge.{Embedder, Eval, Spaces}
@@ -89,15 +96,24 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   def held_event, do: @held
 
   @doc "The settings in force (see the moduledoc)."
-  @spec settings() :: %{batch: pos_integer(), purge_after_seconds: non_neg_integer()}
+  @spec settings() :: %{
+          batch: pos_integer(),
+          purge_after_seconds: non_neg_integer(),
+          job_timeout: pos_integer()
+        }
   def settings do
     env = Application.get_env(:mishka_automation, __MODULE__, [])
 
     %{
       batch: Keyword.get(env, :batch, 64),
-      purge_after_seconds: Keyword.get(env, :purge_after_seconds, 120)
+      purge_after_seconds: Keyword.get(env, :purge_after_seconds, 120),
+      job_timeout: Keyword.get(env, :job_timeout, 120_000)
     }
   end
+
+  @doc "How long one embed job may run before it is ended and tried again, in milliseconds."
+  @spec job_timeout(Oban.Job.t()) :: pos_integer()
+  def job_timeout(_job), do: settings().job_timeout
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -121,7 +137,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
       space
       |> waiting(size)
       |> embedded(embedder, model, space)
-      |> written(changeset, size)
+      |> written(changeset, size, model)
     else
       {:error, sentence} -> failed(changeset, sentence)
     end
@@ -147,7 +163,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     KnowledgePiece
     |> Ash.Query.filter(not exists(vectors, space_id == ^space.id))
     |> floor(space.cursor)
-    |> Ash.Query.select([:id, :title, :heading_path, :text])
+    |> Ash.Query.select([:id, :title, :heading_path, :text, :tokens])
     |> Ash.Query.sort(id: :asc)
     |> Ash.Query.limit(size)
     |> Ash.read!(tenant: space.site_id, authorize?: false)
@@ -190,11 +206,12 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> String.slice(0, max_tokens * 3)
   end
 
-  defp written({:ok, [], nil}, changeset, _size),
+  defp written({:ok, [], nil}, changeset, _size, _model),
     do: Ash.Changeset.put_context(changeset, :knowledge_embed, %{count: 0, full?: false})
 
-  defp written({:ok, pieces, %{vectors: vectors} = answer}, %{data: space} = changeset, size) do
+  defp written({:ok, pieces, %{vectors: vectors} = said}, %{data: space} = changeset, size, model) do
     dimensions = space.dimensions || length(hd(vectors))
+    answer = counted(said, pieces, model)
 
     pieces
     |> Enum.zip_with(vectors, fn piece, vector ->
@@ -218,11 +235,29 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     })
   end
 
-  defp written({:snooze, seconds}, changeset, _size),
+  defp written({:snooze, seconds}, changeset, _size, _model),
     do:
       Ash.Changeset.add_error(changeset, AshOban.Errors.SnoozeJob.exception(snooze_for: seconds))
 
-  defp written({:error, sentence}, changeset, _size), do: failed(changeset, sentence)
+  defp written({:error, sentence}, %{data: space} = changeset, _size, _model) do
+    Logger.warning(
+      "[Knowledge] A batch of space #{space.id} (#{space.model}, site #{space.site_id}) was not embedded: #{sentence}"
+    )
+
+    failed(changeset, sentence)
+  end
+
+  # An embedder that counted no tokens: the pieces' own count, at the model's price.
+  defp counted(%{tokens: 0} = answer, pieces, model) do
+    tokens = pieces |> Enum.map(&(&1.tokens || 0)) |> Enum.sum()
+
+    case model[:price] do
+      price when is_number(price) -> %{answer | tokens: tokens, cost: tokens * price / 1_000_000}
+      _unknown -> %{answer | tokens: tokens}
+    end
+  end
+
+  defp counted(answer, _pieces, _model), do: answer
 
   defp failed(changeset, sentence),
     do:

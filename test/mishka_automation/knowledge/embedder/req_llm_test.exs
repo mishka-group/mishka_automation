@@ -132,6 +132,74 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
              Embedder.embed(ReqLlm, ["refunds"], :document, space)
   end
 
+  test "Google's rate limit snoozes the batch, and its answer with no usage counts no tokens", %{
+    site: site
+  } do
+    space = space(site, "google:gemini-embedding-001")
+
+    Req.Test.stub(
+      @stub,
+      &(&1
+        |> Plug.Conn.put_status(429)
+        |> Req.Test.json(%{
+          "error" => %{
+            "code" => 429,
+            "message" => "Quota exceeded",
+            "status" => "RESOURCE_EXHAUSTED"
+          }
+        }))
+    )
+
+    assert {:snooze, 30} = Embedder.embed(ReqLlm, ["refunds"], :document, space)
+
+    Req.Test.stub(@stub, &Req.Test.json(&1, %{"embeddings" => [%{"values" => [0.1, 0.2, 0.3]}]}))
+
+    assert {:ok, %{tokens: 0, cost: nil}} =
+             Embedder.embed(ReqLlm, ["refunds"], :document, space)
+  end
+
+  test "a provider's refusal keeps its status and own message, with the key cut out", %{
+    site: site
+  } do
+    Req.Test.stub(
+      @stub,
+      &(&1
+        |> Plug.Conn.put_status(400)
+        |> Req.Test.json(%{
+          "error" => %{
+            "code" => 400,
+            "message" => "API key sk-test-embeddings not valid. Please pass a valid API key.",
+            "status" => "INVALID_ARGUMENT"
+          }
+        }))
+    )
+
+    assert {:error, sentence} =
+             Embedder.embed(
+               ReqLlm,
+               ["refunds"],
+               :document,
+               space(site, "openai:text-embedding-3-small")
+             )
+
+    assert unmarked(sentence) =~ "The provider answered 400: API key [key] not valid."
+    refute sentence =~ "sk-test-embeddings"
+  end
+
+  test "a provider that does not answer in time is a sentence that says so", %{site: site} do
+    Req.Test.stub(@stub, &Req.Test.transport_error(&1, :timeout))
+
+    assert {:error, sentence} =
+             Embedder.embed(
+               ReqLlm,
+               ["refunds"],
+               :document,
+               space(site, "openai:text-embedding-3-small")
+             )
+
+    assert unmarked(sentence) == "The provider did not answer within 30 seconds."
+  end
+
   test "a missing or paused connection is a sentence, and no call is made", %{site: site} do
     assert {:error, sentence} =
              Embedder.embed(

@@ -222,15 +222,48 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       assert MapSet.size(MapSet.difference(now, before)) == 1
     end
 
-    @tag :capture_log
-    test "a failure is tried five times, then kept on the space for Settings", ctx do
+    test "a failure is tried five times, logged with its reason, then kept on the space", ctx do
       space = stub_embedder(ctx.site, @concepts)
       note!(ctx.memory, title: "Refunds", text: "A refund.", actor: ctx.admin)
       index!(ctx.site)
-      KnowledgeStubEmbedder.script(for _try <- 1..5, do: {:error, "The service is down."})
+      why = "The provider answered 400: API key not valid."
+      KnowledgeStubEmbedder.script(for _try <- 1..5, do: {:error, why})
 
-      assert %{failure: 4} = embed!(ctx.site, with_scheduled: true, with_safety: true)
-      assert space(space).failure == "The service is down."
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert %{failure: 4} = embed!(ctx.site, with_scheduled: true, with_safety: true)
+        end)
+
+      assert space(space).failure == why
+      assert log =~ "[Knowledge] A batch of space #{space.id}"
+      assert log =~ why
+    end
+
+    test "an answer with no tokens counts the pieces' tokens at the model's price", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+
+      note =
+        note!(ctx.memory,
+          title: "Refunds",
+          text: "A refund takes fourteen days.",
+          actor: ctx.admin
+        )
+
+      index!(ctx.site)
+      [piece] = pieces(note)
+      assert piece.tokens > 0
+      KnowledgeStubEmbedder.script([{:ok, %{vectors: [[1.0, 0.0, 0.0]], tokens: 0, cost: nil}}])
+
+      embed!(ctx.site)
+
+      space = space(space)
+      assert space.embedded == 1 and space.tokens == piece.tokens
+      assert Decimal.equal?(space.cost, Decimal.from_float(piece.tokens * 1.0 / 1_000_000))
+    end
+
+    test "an embed job that runs past its timeout is ended, to be tried again" do
+      assert MishkaAutomation.Knowledge.Workers.Embed.timeout(%Oban.Job{}) == 120_000
+      assert Embedding.settings().job_timeout == 120_000
     end
   end
 

@@ -90,6 +90,7 @@ defmodule MishkaAutomation.KnowledgeSpace do
         scheduler_cron("17 * * * *")
         max_attempts(5)
         backoff(:exponential)
+        timeout &MishkaAutomation.Knowledge.Embedding.job_timeout/1
         on_error :embed_failed
 
         worker_opts(
