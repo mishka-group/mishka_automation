@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Knowledge.Numbers do
     * `pieces/2`: the pieces search reads, and how many of them have a vector in the site's live
       space (none until an embedder is set: "full text only"); one query, and a read of the
       site's spaces when the node does not keep them (`Knowledge.Spaces`);
+    * `size/3`: the bytes the built-in system keeps, its pieces' text and their vectors, for the
+      drawer; one query;
     * `searches/2`: today's searches (UTC), how many found something, and their usual time (the
       average of the timed ones); one query;
     * `reads/2`: the notes runs read today (UTC), "Read by runs today"'s count; one query;
@@ -94,6 +96,24 @@ defmodule MishkaAutomation.Knowledge.Numbers do
     )
     |> Map.new(fn {key, count} -> {key, count || 0} end)
   end
+
+  @doc """
+  How much the built-in system keeps for `site_id`, as `actor` may read it: the bytes of the
+  pieces' text and of their vectors in the live space (`embedded` vectors of the space's
+  `dimensions`, four bytes a number and eight for the vector's head), for the drawer's Size. One
+  query; read when the drawer opens, never with the page's numbers.
+  """
+  @spec size(map(), String.t(), non_neg_integer() | nil) :: non_neg_integer()
+  def size(actor, site_id, embedded) do
+    text = Ash.sum!(KnowledgePiece, :bytes, actor: actor, tenant: site_id) || 0
+    text + vectors(Spaces.live(site_id), embedded)
+  end
+
+  defp vectors(%{dimensions: dimensions}, embedded)
+       when is_integer(dimensions) and is_integer(embedded),
+       do: embedded * (dimensions * 4 + 8)
+
+  defp vectors(_space, _embedded), do: 0
 
   @doc """
   Today's searches of `site_id` (UTC) that `actor` may see: how many, how many found something,

@@ -75,10 +75,12 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert [_one] = Ash.read!(EvalSuite, tenant: ctx.site.id, authorize?: false)
   end
 
-  test "a case added and run now: the pill and Knowledge's button say the last run's numbers",
+  test "a case added and run now: the pill and Knowledge's open button say the last run's numbers",
        ctx do
     note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days to arrive.")
     index!(ctx.site)
+    {knowledge, _html} = open(ctx.site_admin_conn, Routes.knowledge_path())
+    assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: not run yet"
     {view, _html} = open(ctx.site_admin_conn)
 
     add_case!(view, note)
@@ -95,11 +97,13 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert %{state: :done, passing: 1, cases: 1, reader_id: reader} = run
     assert reader == ctx.site_admin.id
 
+    render(knowledge)
+    render_async(knowledge)
+
     {view, _html} = open(ctx.site_admin_conn)
     assert text(view, "[data-testid=eval-suite-pill]") == "100% pass"
     assert has_element?(view, "[data-testid=eval-suite-banner-passed]")
 
-    {knowledge, _html} = open(ctx.site_admin_conn, Routes.knowledge_path())
     assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: 1 of 1 pass"
 
     {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))

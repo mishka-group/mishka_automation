@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Knowledge.{Capture, NoteForm, PageReads, Systems}
+  alias MishkaAutomation.Knowledge.{Capture, NoteForm, Numbers, PageReads, Spaces, Systems}
   alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
 
   alias MishkaAutomation.{
@@ -106,6 +106,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.RuntimePreview
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -147,6 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
       |> assign(evals: AsyncResult.loading())
       |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
+      |> assign(drawer_size: AsyncResult.loading())
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
       |> assign(place_defaults: nil, source_drawer: nil, source_editing: nil)
@@ -161,12 +163,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     {:ok, new_socket}
   end
 
-  @doc "What the page follows: the site's Knowledge, and its captures with their items and spaces."
+  @doc """
+  What the page follows: the site's Knowledge, its captures with their items and spaces, its
+  sources, and its eval runs (the Evals button).
+  """
   @spec topics(String.t() | nil) :: [String.t()]
   def topics(site_id),
     do:
       Topics.knowledge(site_id) ++
-        Topics.knowledge_capture(site_id) ++ Topics.knowledge_source(site_id)
+        Topics.knowledge_capture(site_id) ++
+        Topics.knowledge_source(site_id) ++ Topics.eval_runs(site_id)
 
   defp may(user),
     do: %{
@@ -233,7 +239,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     socket
     |> Panel.read(:numbers, fn -> PageReads.numbers(user, site_id) end)
     |> Panel.read(:trail, fn -> PageReads.trail(user, site_id) end)
-    |> Panel.read(:evals, fn -> MishkaAutomation.Knowledge.Eval.last_run(user, site_id) end)
+    |> read_evals()
+  end
+
+  defp read_evals(socket) do
+    user = socket.assigns.reader
+    site_id = site_id(socket)
+    Panel.read(socket, :evals, fn -> MishkaAutomation.Knowledge.Eval.last_run(user, site_id) end)
   end
 
   defp read_kinds(%{assigns: %{started?: true}} = socket, true) do
@@ -355,6 +367,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     new_socket =
       socket
       |> assign(drawer: drawer, drawer_memories: linked_memories(socket.assigns.reader, drawer))
+      |> read_size(drawer)
       |> Windows.open(@drawer, :drawer)
 
     {:noreply, new_socket}
@@ -542,6 +555,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     |> Windows.open(@source_window)
   end
 
+  # The built-in system's size, read as its drawer opens: the page's numbers never wait on it.
+  defp read_size(socket, %{linked: false, plugin: false}) do
+    user = socket.assigns.reader
+    site_id = site_id(socket)
+    embedded = numbers_of(socket.assigns.numbers)[:embedded]
+    Panel.read(socket, :drawer_size, fn -> {:ok, Numbers.size(user, site_id, embedded)} end)
+  end
+
+  defp read_size(socket, _drawer), do: socket
+
+  defp numbers_of(%AsyncResult{ok?: true, result: %{pieces: pieces}}), do: pieces
+  defp numbers_of(_numbers), do: %{}
+
   defp drawer_for("plugin"), do: :plugin
   defp drawer_for(key), do: Systems.get(key)
 
@@ -659,6 +685,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         socket
       ),
       do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:eval_run:" <> _rest} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_evals/1)}
 
   def handle_info(:knowledge_note_changed, socket), do: {:noreply, read_soon(socket)}
 
@@ -904,10 +936,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           :if={@drawer}
           drawer={@drawer}
           numbers={@numbers}
+          size={@drawer_size}
           reader={@reader}
           memories={@drawer_memories}
           plugged={Enum.filter(Systems.all(), & &1.plugin)}
         />
+        <:footer>
+          <span class="flex-auto"></span>
+          <Components.action_button
+            phx-click={Windows.ask_close(drawer_id())}
+            data-testid="knowledge-system-close"
+          >
+            {gettext("Close")}
+          </Components.action_button>
+          <Components.action_button
+            :if={built_in?(@drawer)}
+            variant={:primary}
+            navigate={Routes.settings_path("knowledge")}
+            data-testid="knowledge-system-settings"
+          >
+            {gettext("Open its settings")}
+          </Components.action_button>
+        </:footer>
       </Windows.drawer>
 
       <ShareActions.windows
@@ -1067,6 +1117,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   attr(:drawer, :any, required: true)
   attr(:numbers, AsyncResult, required: true)
+  attr(:size, AsyncResult, default: AsyncResult.loading())
   attr(:reader, :map, default: nil)
   attr(:memories, :list, default: [])
   attr(:plugged, :list, default: [])
@@ -1204,10 +1255,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp system_drawer(assigns) do
     numbers = (assigns.numbers.ok? && assigns.numbers.result) || nil
-    assigns = assign(assigns, numbers: numbers)
+
+    assigns =
+      assign(assigns,
+        numbers: numbers,
+        space: assigns.reader.site_id && Spaces.live(assigns.reader.site_id),
+        bytes: assigns.size.ok? && assigns.size.result
+      )
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-built-in">
+      <div :if={@numbers} class="flex flex-wrap gap-1.5" data-testid="knowledge-system-chips">
+        <span class="rounded-[20px] bg-[#eef1fb] px-[9px] py-[3px] text-[11px] font-bold text-[#3d55b8]">
+          {gettext(".input {$n :number}\n.match $n\none {{1 note}}\n* {{{$n} notes}}",
+            n: @numbers.notes.total
+          )}
+        </span>
+        <span class="rounded-[20px] bg-[#f3f2ee] px-[9px] py-[3px] text-[11px] font-bold text-[#5c5a54]">
+          {gettext(".input {$n :number}\n.match $n\none {{1 piece}}\n* {{{$n} pieces}}",
+            n: @numbers.pieces.count
+          )}
+        </span>
+      </div>
       <section>
         <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("How it keeps a note")}</h3>
         <ul class="mt-2 flex list-none flex-col gap-2 p-0">
@@ -1220,18 +1289,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           </li>
         </ul>
       </section>
-      <section :if={@numbers}>
+      <section :if={@numbers} data-testid="knowledge-system-numbers">
         <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Numbers")}</h3>
         <dl class="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-[12.5px]">
-          <dt class="font-medium text-[#6f6d68]">{gettext("Notes")}</dt>
-          <dd class="m-0 font-semibold text-[#17161a]">{Sections.number(@numbers.notes.total)}</dd>
-          <dt class="font-medium text-[#6f6d68]">{gettext("Pieces")}</dt>
-          <dd class="m-0 font-semibold text-[#17161a]">{Sections.number(@numbers.pieces.count)}</dd>
+          <dt class="font-medium text-[#6f6d68]">{gettext("Model for embeddings")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-model">
+            {(@space && @space.model) || gettext("none, search is by words")}
+          </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Embedded")}</dt>
-          <dd class="m-0 font-semibold text-[#17161a]">{Sections.embedded(@numbers.pieces)}</dd>
+          <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-embedded">
+            {embedded_line(@numbers.pieces)}
+          </dd>
+          <dt class="font-medium text-[#6f6d68]">{gettext("Waiting to be embedded")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-to-embed">
+            {to_embed(@numbers.pieces)}
+          </dd>
           <dt class="font-medium text-[#6f6d68]">{gettext("Usual search time")}</dt>
           <dd class="m-0 font-semibold text-[#17161a]">
             {Sections.usual(@numbers.searches.usual_ms)}
+          </dd>
+          <dt class="font-medium text-[#6f6d68]">{gettext("Size")}</dt>
+          <dd class="m-0 font-semibold text-[#17161a]" data-testid="knowledge-system-size">
+            <span :if={@bytes}>{RuntimePreview.format_bytes(@bytes)}</span>
+            <span :if={!@bytes} class="mk-skel inline-block h-3 w-12 rounded"></span>
           </dd>
         </dl>
       </section>
@@ -1239,6 +1319,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     </div>
     """
   end
+
+  defp built_in?(%{linked: false, plugin: false}), do: true
+  defp built_in?(_drawer), do: false
+
+  defp embedded_line(%{embedded: nil}), do: gettext("none: no model is set in Settings")
+  defp embedded_line(%{count: 0}), do: gettext("no piece yet")
+
+  defp embedded_line(%{count: count, embedded: embedded}),
+    do: gettext("{$percent}% of the pieces", percent: Numbers.percent(embedded, count))
+
+  defp to_embed(%{embedded: nil}), do: gettext("nothing: search reads the words")
+
+  defp to_embed(%{count: count, embedded: embedded}),
+    do:
+      gettext(".input {$n :number}\n.match $n\none {{1 piece}}\n* {{{$n} pieces}}",
+        n: max(count - embedded, 0)
+      )
 
   attr(:evals, AsyncResult, required: true)
 

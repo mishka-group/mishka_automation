@@ -293,6 +293,13 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:eval_run", ~w(changed))
 
   @doc """
+  The eval runs of a site (#242), started, moved or ended: `automation:eval_run:<site>:changed`.
+  What Knowledge's Evals button follows. `nil` is every site's.
+  """
+  @spec eval_runs(String.t() | nil) :: [String.t()]
+  def eval_runs(site_id), do: site(site_id, "automation:eval_run", ~w(changed))
+
+  @doc """
   The sources of a site that capture by themselves (#238):
   `automation:knowledge_source:<site>:changed`. `nil` is every site's.
   """

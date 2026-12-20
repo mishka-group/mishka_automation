@@ -295,6 +295,11 @@ defmodule MishkaAutomation.KnowledgePiece do
       public? true
     end
 
+    calculate :bytes, :integer, expr(fragment("octet_length(?)", text)) do
+      description "The size of the piece's text in bytes: what the built-in system's drawer adds up as its size."
+      public? true
+    end
+
     calculate :rank,
               :float,
               expr(
