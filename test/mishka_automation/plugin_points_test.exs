@@ -180,6 +180,14 @@ defmodule MishkaAutomation.PluginPointsTest do
     knowledge_item_indexed:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
        "plug_in(Index.indexed_event(), Heard)"},
+    knowledge_embedders:
+      {"test/test_helper.exs", "MishkaAutomation.Test.KnowledgeStubEmbedder.Hook"},
+    knowledge_space_before_swap:
+      {"test/mishka_automation/knowledge/embedding_hold_test.exs",
+       "plug_in(Embedding.before_swap_event(), Gate)"},
+    knowledge_sections:
+      {"test/mishka_automation_web/knowledge_page_plugin_test.exs",
+       "plug_in(\"knowledge:sections\", MishkaAutomation.Test.Hooks.KnowledgeSectionsHidden)"},
     knowledge_retrievers:
       {"test/mishka_automation/knowledge/search_plugins_test.exs",
        "plug_in(:knowledge_retrievers, TitlesToo)"},
