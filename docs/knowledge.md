@@ -466,6 +466,19 @@ them, hand-written tools keep the names the design uses, all through `Hub.Call.r
 A Lua script calls the same tools in code mode, and a workflow's script step gets
 `knowledge.search` and `knowledge.save` on `"automation:script_api"`.
 
+As built (#240): `knowledge.search` and `knowledge.ask` are the two generic actions of
+`MishkaAutomation.Knowledge.Agent` (`:read_hits`, `:read_answer`; named `read_` so the Library
+counts them as reads), which make the reader from the call's person and site with
+`caller: :hub` and call the one door; `knowledge.save` is `KnowledgeNote :add` itself (a
+master's `:master_add`), so its risk scoring asks first until a site sets it to run alone, and a
+note through the hub is `added_through: :agent` and waits while `bot_notes_wait`. They sit in
+their own group `knowledge` and in `all`. A hub reader has no run, so `widest` is not taken
+there: it reads every scope its memories and the notes' rules let it. The script step's
+`knowledge.search(question, options)` and `knowledge.save(note)` are
+`MishkaAutomation.Knowledge.ScriptApi`: the run's step as the reader with `caller: :lua`, a note
+kept in the run's project memory by default, as an agent's (the run's `automation_origin`), so it
+waits like one. `knowledge.add_source` waits for capturing sources (#238).
+
 Two step types in a new `knowledge` family, as the Library board lists them: `knowledge.search`
 (query, widest scope; `effect: :none`, `repeat: :harmless`) and `knowledge.save` (text or link,
 tags, scope; `effect: :undoable`, `repeat: :ours`, keyed by the step so a repeat keeps one note).

@@ -1140,6 +1140,12 @@ where it came from: the title, the source, the note and its version or the addre
 place and the passage.
 _Avoid_: result (alone), match, reference
 
+**Source (of an ask)**:
+One numbered passage `knowledge.ask` answers (`MishkaAutomation.Knowledge.ask/3`): a hit's best
+passage with its citation, `n` from 1, best first. The written answer (the AI step, #247) names
+its sources by `n`. Not a Source of Knowledge, which hands text to the index.
+_Avoid_: reference, footnote
+
 **Looked in**:
 How many pieces of each scope matched a search, before the limit (step, run, workflow, project,
 site, personal); the board shows it under the hits.

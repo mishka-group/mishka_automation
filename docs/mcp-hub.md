@@ -19,6 +19,28 @@ What the admin presses, an agent calls, for the same person: the Settings page's
 the site, a plugin, a provider or a model on or off, and the order of the hooks around a step,
 each asking first, with `state` reading what they hold.
 
+## Knowledge
+
+An agent searches, asks and keeps notes as its person (#240), through the group `knowledge`
+(`/mcp/knowledge`, its three tools and the actions of memories, notes, searches and spaces) or
+`all`:
+
+- **`knowledge.search`** `{"query": "how long does a refund take", "limit": 5}`: `mode`
+  (`words`, or `hybrid` with an embedder), `looked_in` (hits per scope) and `hits`, each with its
+  passages and `cite` (`note`, the note's admin address; `version`; `piece`; `passage`). A read:
+  a read-only key has it, and it runs alone.
+- **`knowledge.ask`**: the same search as numbered `sources`; `answer` is null until the AI step
+  writes one.
+- **`knowledge.save`**: keeps a note (`memory_id` from `automation:knowledge_memory:read`, or
+  `scope: personal` for the person's notebook). A change: never on a read-only key, and it asks
+  a person first until the site lets it run alone. The note waits for a person while its memory
+  says "a note from an agent waits" (on by default).
+
+Search never reads past the person: the pieces' own policy filters before anything is ranked,
+the same rule as the Knowledge page. In code mode the same tools are `cms.knowledge.search({...})`.
+A workflow's Lua script step has its own `knowledge.search(question, options)` and
+`knowledge.save(note)`, as the run (`MishkaAutomation.Knowledge.ScriptApi`).
+
 ## Make an MCP and a key
 
 1. Open **Automation > MCP hub** (`/admin/dashboard/automation/hub`). A master picks a site first.
