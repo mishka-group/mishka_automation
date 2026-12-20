@@ -29,10 +29,19 @@ defmodule MishkaAutomation.Knowledge.Search do
      (`MishkaAutomation.Knowledge.System.Filter`), which it applies before it ranks; its answer is
      checked against that filter again, and its candidates' items are read as the reader in
      Postgres (one read for every store), so only fresh items the reader may read are fused.
-  4. **Fusion and narrow first**: reciprocal rank fusion (`k = 60`): a piece scores
-     `1 / (60 + place)` in each arm, plus a small bonus for a narrower scope
-     (`scope_bonus/1`), so a step's own notes come before the site's when they are as good.
-     `share` is each arm's part of the score.
+  4. **Fusion and narrow first**: weighted reciprocal rank fusion (`fuse/2`, `k = 60`): a piece
+     scores `weight × strength / (60 + place)` in each arm, plus a small bonus for a narrower
+     scope (`scope_bonus/1`), so a step's own notes come before the site's when they are as
+     good. The strength is what the arm says of the piece: the words arm's coverage (the part
+     of the question's words it holds, stop words left out), the meaning arm's closeness against
+     an average piece, below the site's floor no hit at all
+     (`MishkaAutomation.Knowledge.Retriever.Meaning`). Meaning weighs 1 and words the site's
+     "Weight of exact words beside meaning" (0.5 unless set), three times as much for a question
+     that names something exactly (a quote, a code, a number: `MishkaAutomation.Knowledge.Question`,
+     `exact?`); with one kind of arm only, the weights are left aside. `share` is each kind's
+     part of the fused score (a hit only meaning found is 100/0); `score` is how well the hit
+     answers, 0 to 1, from the arms' strengths and not from its place, so a weak first hit says
+     it is weak.
   5. **Hits**: the pieces of one item fold into one hit, its best passages with it, and each hit
      carries its citation: the title, the source, the note and its version or the address (and
      a linked record's `record_id`), the piece's place and the passage.
@@ -81,9 +90,11 @@ defmodule MishkaAutomation.Knowledge.Search do
   search adds one insert of what the step read (`MishkaAutomation.KnowledgeRead`). A question with no word makes none. Whether the
   site has a live embedding space is kept in the node's memory
   (`MishkaAutomation.Knowledge.Spaces`), so a site with none makes no more. With one, the
-  `meaning` arm adds two (the ranked vector ids, then those pieces), **seven**, and the
-  question's vector is asked of the embedder once a space and text on the node (one more read,
-  of its connection, when it is asked). The arms run in one transaction of search's settings
+  `meaning` arm adds two (the ranked vector ids with their distances, then those pieces),
+  **seven**, and the question's vector is asked of the embedder once a space and text on the
+  node (one more read, of its connection, when it is asked); the space's centre is read once a
+  space and an hour on the node (`MishkaAutomation.Knowledge.Spaces.centre/1`, one more read
+  then, none for a space of fewer than 20 vectors). The arms run in one transaction of search's settings
   (`MishkaAutomation.Knowledge.Retriever.planned/2`: its start, one `set_config`, its end), so
   each query is planned for its own site and vector. `search_test.exs` and `hybrid_test.exs`
   hold the counts, `plans_test.exs` the plans, `search_bench_test.exs` the speed on 10,000
@@ -102,6 +113,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   alias MishkaAutomation.Knowledge.Retriever.Meaning
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.Knowledge.System.{Filter, Postgres}
+  alias MishkaAutomation.Settings.SiteLimits
 
   alias MishkaAutomation.{
     KnowledgeItem,
@@ -263,7 +275,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     reranker = if options.rerank?, do: Reranker.site(reader.site_id)
     take = if reranker, do: max(options.limit, Reranker.candidates()), else: options.limit
 
-    {hits, refused} = arms |> fuse() |> hits(reader, take)
+    {hits, refused} = arms |> fuse(weights(question, reader.site_id)) |> hits(reader, take)
     hits = hits |> reranked(reranker, question, reader.site_id) |> Enum.take(options.limit)
     {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
     looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
@@ -294,6 +306,13 @@ defmodule MishkaAutomation.Knowledge.Search do
        reranked: reranker != nil and hits != [],
        search_id: search && search.id
      }}
+  end
+
+  # The arms' weights: meaning 1, words the site's weight beside it, three times as much for a
+  # question that names something exactly (`MishkaAutomation.Knowledge.Question`, `exact?`).
+  defp weights(question, site_id) do
+    words = SiteLimits.knowledge_words_weight(site_id)
+    %{"meaning" => 1.0, "words" => if(question.exact?, do: words * 3, else: words)}
   end
 
   defp words?({"words", _answer}), do: true
@@ -493,41 +512,92 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp rung(_scope, _reader), do: nil
 
   @doc """
-  Reciprocal rank fusion (`k = 60`) of `arms`, a list of `{key, %{pieces: pieces}}` in each
-  arm's order: each piece scores `1 / (60 + place)` in each arm that found it, plus its scope's
-  bonus (`scope_bonus/1`), and answers `{piece, score, share}` best first, `share` being the
-  `words` arm's part of the score and every other arm's (`meaning`), each from 0 to 1. An arm
-  whose answer says `share: :words` (a store a plugin added, ranking by words alone) counts as
-  words. A tie is ranked by the piece's id.
+  Weighted reciprocal rank fusion (`k = 60`) of `arms`, a list of `{key, %{pieces: pieces}}` in
+  each arm's order, with `weights` (`%{"words" => w, "meaning" => w}`, 1 each unless named). A
+  piece scores `weight × strength / (60 + place)` in each arm that found it, plus its scope's
+  bonus (`scope_bonus/1`). Its `strength`, 0 to 1, is what its arm says of it (the `:strength`
+  metadata: the words arm's coverage of the question, the meaning arm's closeness), 1 when the
+  arm says nothing, so a piece that holds one word of a long question, or is barely closer than
+  an average piece, adds little however high its arm placed it.
+
+  Answers `{piece, fused, share, score}` best first:
+
+    * `share`, each kind of arm's part of the fused score, 0 to 1: `words` the words arm (and an
+      arm whose answer says `share: :words`, a store a plugin added that ranks by words), every
+      other arm `meaning`. A piece only one kind found is all its own (100/0);
+    * `score`, how well the piece answers the question, 0 to 1, and not its place: each kind's
+      strength times its weight against the largest weight among the arms, joined as
+      `1 - (1 - a)(1 - b)`, so a piece both arms find well is above one only one finds.
+
+  A tie is ranked by the piece's id.
   """
-  @spec fuse([{String.t(), %{pieces: [map()]}}]) :: [{map(), float(), map()}]
-  def fuse(arms) do
+  @spec fuse([{String.t(), %{pieces: [map()]}}], map()) :: [{map(), float(), map(), float()}]
+  def fuse(arms, weights \\ %{}) do
+    kinds = Enum.map(arms, &kind/1)
+    weights = if kinds |> Enum.uniq() |> length() > 1, do: weights, else: %{}
+    top = kinds |> Enum.map(&weight(weights, &1)) |> Enum.max(fn -> 1.0 end)
+
     arms
-    |> Enum.flat_map(fn {key, %{pieces: pieces} = answer} ->
-      share = if Map.get(answer, :share) == :words, do: "words", else: key
+    |> Enum.zip(kinds)
+    |> Enum.flat_map(&parts(&1, weights))
+    |> Enum.group_by(fn {piece, _kind, _part, _found} -> piece.id end)
+    |> Enum.map(fn {_id, [{piece, _kind, _part, _found} | _rest] = parts} ->
+      by_kind = Enum.reduce(parts, %{}, &by_kind/2)
+      fused = by_kind |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.sum()
 
-      pieces
-      |> Enum.with_index(1)
-      |> Enum.map(fn {piece, place} -> {piece, share, 1 / (@k + place)} end)
+      {piece, fused + scope_bonus(piece.scope), share(by_kind, fused), score(by_kind, top)}
     end)
-    |> Enum.group_by(fn {piece, _key, _score} -> piece.id end)
-    |> Enum.map(fn {_id, [{piece, _key, _score} | _rest] = parts} ->
-      arms =
-        Enum.reduce(parts, %{}, fn {_piece, key, score}, acc ->
-          Map.update(acc, key, score, &(&1 + score))
-        end)
-
-      fused = arms |> Map.values() |> Enum.sum()
-      {piece, fused + scope_bonus(piece.scope), share(arms, fused)}
-    end)
-    |> Enum.sort_by(fn {piece, score, _share} -> {-score, piece.id} end)
+    |> Enum.sort_by(fn {piece, fused, _share, _score} -> {-fused, piece.id} end)
   end
 
-  defp share(arms, fused) do
-    %{
-      words: Float.round(Map.get(arms, "words", 0.0) / fused, 3),
-      meaning: Float.round((fused - Map.get(arms, "words", 0.0)) / fused, 3)
-    }
+  # Each piece of one arm: its kind, its part of the fused score and its weighed strength.
+  defp parts({{_key, %{pieces: pieces}}, kind}, weights) do
+    weight = weight(weights, kind)
+
+    pieces
+    |> Enum.with_index(1)
+    |> Enum.map(fn {piece, place} ->
+      strength = strength(piece)
+      {piece, kind, weight * strength / (@k + place), strength * weight}
+    end)
+  end
+
+  defp by_kind({_piece, kind, part, found}, acc),
+    do: Map.update(acc, kind, {part, found}, fn {p, f} -> {p + part, max(f, found)} end)
+
+  defp kind({"words", _answer}), do: "words"
+  defp kind({_key, %{share: :words}}), do: "words"
+  defp kind(_arm), do: "meaning"
+
+  defp weight(weights, kind), do: Map.get(weights, kind, 1.0) * 1.0
+
+  defp strength(%{__metadata__: %{strength: strength}}) when is_number(strength),
+    do: strength |> max(0.0) |> min(1.0)
+
+  defp strength(%{strength: strength}) when is_number(strength),
+    do: strength |> max(0.0) |> min(1.0)
+
+  defp strength(_piece), do: 1.0
+
+  defp share(by_kind, fused) when fused > 0 do
+    words = by_kind |> Map.get("words", {0.0, 0.0}) |> elem(0)
+    %{words: Float.round(words / fused, 3), meaning: Float.round((fused - words) / fused, 3)}
+  end
+
+  defp share(by_kind, _fused) do
+    words = if Map.has_key?(by_kind, "words"), do: 1.0, else: 0.0
+    %{words: words, meaning: 1.0 - words}
+  end
+
+  defp score(_by_kind, top) when top <= 0, do: 0.0
+
+  defp score(by_kind, top) do
+    missed =
+      by_kind
+      |> Map.values()
+      |> Enum.reduce(1.0, fn {_part, found}, acc -> acc * (1 - min(found / top, 1.0)) end)
+
+    Float.round(1 - missed, 2)
   end
 
   # The pieces of one item folded into one hit, in the order of their best piece; a linked
@@ -537,11 +607,13 @@ defmodule MishkaAutomation.Knowledge.Search do
 
   defp hits(scored, reader, limit) do
     scored
-    |> Enum.group_by(fn {piece, _score, _share} -> piece.item_id end)
-    |> Enum.map(fn {item_id, [{best, score, share} | _rest] = pieces} ->
-      {item_id, best, score, share, pieces}
+    |> Enum.group_by(fn {piece, _fused, _share, _score} -> piece.item_id end)
+    |> Enum.map(fn {item_id, [{best, fused, share, score} | _rest] = pieces} ->
+      {item_id, best, {fused, score}, share, pieces}
     end)
-    |> Enum.sort_by(fn {_item_id, best, score, _share, _pieces} -> {-score, best.id} end)
+    |> Enum.sort_by(fn {_item_id, best, {fused, _score}, _share, _pieces} ->
+      {-fused, best.id}
+    end)
     |> rounds(reader, limit, {[], []}, @rounds)
   end
 
@@ -562,7 +634,9 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp built(folded, reader) do
     items = items(reader, Enum.map(folded, &elem(&1, 0)))
 
-    for {item_id, best, score, share, pieces} <- folded, item = items[item_id], item != nil do
+    for {item_id, best, {_fused, score}, share, pieces} <- folded,
+        item = items[item_id],
+        item != nil do
       %{
         record_id: item.record_id,
         item_id: item_id,
@@ -570,11 +644,13 @@ defmodule MishkaAutomation.Knowledge.Search do
         title: item.title || best.title,
         source: item.source,
         scope: best.scope,
-        score: Float.round(score, 4),
+        score: score,
         share: share,
         heading_path: best.heading_path,
         passages:
-          pieces |> Enum.take(3) |> Enum.map(fn {piece, _score, _share} -> passage(piece) end),
+          pieces
+          |> Enum.take(3)
+          |> Enum.map(fn {piece, _fused, _share, _score} -> passage(piece) end),
         cite: %{
           piece_id: best.id,
           title: item.title || best.title,

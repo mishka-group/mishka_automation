@@ -400,10 +400,31 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    there; a quoted phrase stays a phrase. `meaning`: cosine distance in the site's live space,
    when one exists. Each arm answers its best 50 piece ids (the site's "Pieces each Knowledge search
    arm answers", 50 to 200).
-4. **Fusion.** Reciprocal rank fusion (Cormack, Clarke and Büttcher, 2009; `k = 60`): a piece
-   scores `1 / (60 + place)` in each arm and the sums are ranked. It needs no tuning and no score
-   scaling between arms, which is also why pgvector's own guide names it. The two parts of the sum
-   are the "meaning" and "exact words" shares the board draws on each result.
+4. **Fusion.** Weighted reciprocal rank fusion (Cormack, Clarke and Büttcher, 2009; `k = 60`,
+   the standard, so a place matters less than how strong the piece is): a piece scores
+   `weight × strength / (60 + place)` in each arm and the sums are ranked. As built (#236,
+   ranking on the owner's Gemini space): plain RRF put a long article first for "how long do I
+   have to get my money back", because "get" was in its title and the words arm placed it first;
+   a first place in either arm counted the same, so the shown score (rank against the best rank)
+   was 1.00 or 0.9x for every hit and the shares near 50/50. Now:
+   - **Words strength** is coverage: the part of the question's words (stemmed in the piece's
+     config, stop words out) the piece holds, one lookup a word whose query is a constant of the
+     plan. The arm ranks by `ts_rank_cd × coverage²`, so one common word of four ranks at a
+     sixteenth.
+   - **Meaning strength** is closeness against the question's background: `(similarity -
+     background) / (1 - background) × 2.5`, at most 1, the background being the question's cosine
+     to the space's centre (the mean of up to 2,000 of its vectors made of length one, kept an
+     hour on the node): the mean of its similarities to every piece, one dot product. A model's
+     own scale (Gemini puts an unrelated piece at 0.55, a good one at 0.72) drops out. A piece
+     under the site's "Closest a meaning hit must be" (35% unless set) is not a hit.
+   - **Weights**: meaning 1, words the site's "Weight of exact words beside meaning" (50%
+     unless set), three times as much when the question names something exactly (a quote, a
+     code like `k241` or `refund-rules`, a number).
+   - **Share** is each kind's part of the fused sum, so a hit only meaning found is 100/0.
+   - **Score** is how well the hit answers, 0 to 1: each arm's strength times its weight
+     against the largest, joined as `1 - (1 - a)(1 - b)`. On the Gemini space a note that
+     answers the question shows 0.8 to 1, a note on another topic 0.2 to 0.45 or nothing.
+   With one kind of arm only (no embedder) the weights are left aside.
 5. **Narrow first.** A piece of a narrower scope gets a small bonus, so the step's own notes come
    before the site's when they are as good. "Looked in" counts the hits per scope from the same
    query.
@@ -430,7 +451,8 @@ question, kept in a small per-node cache by space and text. As built (#236): the
 two more queries (seven in all on a page): the vectors of the live space ranked by cosine distance
 as narrow rows, filtered by the reader's filter moved onto each vector's piece and naming the site
 so one partition is read, then those pieces read by id through the same filter as the reader; the
-fusion is RRF with k = 60, and each hit carries its two shares (`share.words`, `share.meaning`).
+fusion is weighted RRF with k = 60 (above), and each hit carries its two shares (`share.words`,
+`share.meaning`) and its score.
 On 10,000 embedded pieces of size 384 a hybrid search answers in about 45 ms on a laptop
 (`search_bench_test.exs`). As built (#232): the reader's
 memories are read once when the reader is made; the `words` arm is two queries, the ranked ids,

@@ -193,7 +193,12 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
       |> MapSet.new(& &1.id)
 
-    assert Enum.all?(cases, fn %{expect: [%{"note_id" => id}]} -> MapSet.member?(ids, id) end)
+    assert Enum.all?(cases, fn %{expect: expect} ->
+             expect != [] and Enum.all?(expect, &MapSet.member?(ids, &1["note_id"]))
+           end)
+
+    assert %{expect: [_support, _desk | _rest]} =
+             Enum.find(cases, &(&1.name == "Replies under posts"))
   end
 
   test "Knowledge check runs green on a fresh seed: it finds the editor's release note and keeps what it found",

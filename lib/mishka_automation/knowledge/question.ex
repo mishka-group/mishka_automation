@@ -14,19 +14,30 @@ defmodule MishkaAutomation.Knowledge.Question do
   config stems each word and drops its stop words, so a question of only stop words matches
   nothing. A question with no word has no `tsquery`, and search answers no hit without asking the
   database.
+
+  `words` is every word of the question once, the phrases' too, as one text: the words arm counts
+  how many of them a piece holds (`MishkaAutomation.Knowledge.Retriever.Words`), so a piece that
+  holds only one common word of a long question ranks below one that holds most of them.
+
+  `exact?` says the question names something exactly: a quoted phrase, or a word with a digit
+  or a mark inside it (`k241`, `refund-rules`, `INV_2026`, `ana@example.com`). Search then trusts
+  the words arm more than the meaning arm (`MishkaAutomation.Knowledge.Search`), since an
+  embedder blurs an id or a code into its neighbours.
   """
 
   @max_terms 32
 
   @enforce_keys [:text, :terms, :phrases, :tsquery]
-  defstruct [:text, :terms, :phrases, :tsquery]
+  defstruct [:text, :terms, :phrases, :tsquery, words: "", exact?: false]
 
-  @typedoc "A question read: its words outside quotes, its phrases, and its query text."
+  @typedoc "A question read: its words outside quotes, its phrases, its query text, all its words and whether it names something exactly."
   @type t :: %__MODULE__{
           text: String.t(),
           terms: [String.t()],
           phrases: [[String.t()]],
-          tsquery: String.t() | nil
+          tsquery: String.t() | nil,
+          words: String.t(),
+          exact?: boolean()
         }
 
   @doc """
@@ -40,6 +51,11 @@ defmodule MishkaAutomation.Knowledge.Question do
 
       iex> MishkaAutomation.Knowledge.Question.new("  ?! ").tsquery
       nil
+
+      iex> MishkaAutomation.Knowledge.Question.new("the refund-rules note").exact?
+      true
+      iex> MishkaAutomation.Knowledge.Question.new("how long does a refund take").exact?
+      false
   """
   @spec new(String.t() | nil) :: t()
   def new(text) do
@@ -53,14 +69,21 @@ defmodule MishkaAutomation.Knowledge.Question do
 
     terms = text |> String.replace(~r/"[^"]*"/u, " ") |> words() |> Enum.uniq()
 
-    parts =
-      Enum.map(phrases, &phrase/1) ++ terms
+    parts = Enum.map(phrases, &phrase/1) ++ terms
 
     %__MODULE__{
       text: text,
       terms: terms,
       phrases: phrases,
-      tsquery: query(Enum.take(parts, @max_terms))
+      tsquery: query(Enum.take(parts, @max_terms)),
+      words:
+        phrases
+        |> List.flatten()
+        |> Kernel.++(terms)
+        |> Enum.uniq()
+        |> Enum.take(@max_terms)
+        |> Enum.join(" "),
+      exact?: phrases != [] or Regex.match?(~r/\p{N}|[\p{L}\p{N}][-_.@\/#:][\p{L}\p{N}]/u, text)
     }
   end
 

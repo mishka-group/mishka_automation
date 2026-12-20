@@ -74,7 +74,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
 
   ## The numbers
 
-  @doc "The five numbers across the page: Notes, Pieces, Searches today, Found something, Asking to be shared."
+  @doc """
+  The five numbers across the page: Notes, Pieces you can read (the pieces search reads for this
+  person, so fewer than Settings counts for the whole space when others keep personal notes),
+  Searches today, Found something, Asking to be shared.
+  """
   def numbers(assigns) do
     numbers = ok(assigns.context.numbers)
     assigns = assign(assigns, tiles: tiles(numbers), read?: not is_nil(numbers))
@@ -135,7 +139,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       },
       %{
         key: "pieces",
-        label: gettext("Pieces"),
+        label: gettext("Pieces you can read"),
         value: number(pieces.count),
         note: embedded(pieces),
         icon: "grid",
@@ -483,12 +487,12 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         question: question
       )
 
-  # A hit as Find by meaning draws it: its match strength, its score against the best a search can
-  # give (the fused rank of the first place in every arm, `Search`'s RRF with k = 60), shown as
-  # 0.00 to 1.00, and its two shares in percent.
+  # A hit as Find by meaning draws it: its score, how well it answers the question from 0.00 to
+  # 1.00 (`Search.fuse/2`, not its place), and the part of its fused rank each arm gave, in
+  # percent: a hit only meaning found is 100/0.
   defp hit(hit) do
     %{
-      score: :erlang.float_to_binary(min(hit.score * 61, 1.0) * 1.0, decimals: 2),
+      score: :erlang.float_to_binary(hit.score * 1.0, decimals: 2),
       meaning: round(hit.share.meaning * 100),
       words: round(hit.share.words * 100),
       title: hit.title,

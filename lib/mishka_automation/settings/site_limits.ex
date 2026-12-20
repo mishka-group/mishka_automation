@@ -36,6 +36,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Pieces each Knowledge search arm answers | `automation.knowledge.candidates` | pieces, 50 to 200 | a search as it runs its arms (`MishkaAutomation.Knowledge.Search`) |
   | Candidates the meaning index looks at | `automation.knowledge.ef_search` | candidates, 40 to 1,000 | the meaning arm's HNSW scan (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`) |
   | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
+  | Closest a meaning hit must be | `automation.knowledge.meaning_floor` | percent, 0 to 90 | the meaning arm: a piece less close is not a hit (`MishkaAutomation.Knowledge.Retriever.Meaning`) |
+  | Weight of exact words beside meaning | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
 
   ## Another extension's row
 
@@ -100,6 +102,10 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @candidates_shipped 50
   @search_days "automation.knowledge.search_days"
   @search_days_shipped 365
+  @meaning_floor "automation.knowledge.meaning_floor"
+  @meaning_floor_shipped 35
+  @words_weight "automation.knowledge.words_weight"
+  @words_weight_shipped 50
 
   defmodule Row do
     @moduledoc """
@@ -213,6 +219,30 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@search_days, nil, site_id) do
       days when is_integer(days) and days > 0 -> days
       _unset -> @search_days_shipped
+    end
+  end
+
+  @doc """
+  The least strength, 0 to 0.9, a piece the meaning arm of `site_id` finds must have to be a hit
+  (`MishkaAutomation.Knowledge.Retriever.Meaning`): 0.35 unless set.
+  """
+  @spec knowledge_meaning_floor(String.t() | nil) :: float()
+  def knowledge_meaning_floor(site_id) do
+    case Settings.get(@meaning_floor, nil, site_id) do
+      set when is_integer(set) and set >= 0 -> min(set, 90) / 100
+      _unset -> @meaning_floor_shipped / 100
+    end
+  end
+
+  @doc """
+  The weight of the words arm beside the meaning arm's 1 in a hybrid search of `site_id`
+  (`MishkaAutomation.Knowledge.Search`), 0 to 2: 0.5 unless set.
+  """
+  @spec knowledge_words_weight(String.t() | nil) :: float()
+  def knowledge_words_weight(site_id) do
+    case Settings.get(@words_weight, nil, site_id) do
+      set when is_integer(set) and set >= 0 -> min(set, 200) / 100
+      _unset -> @words_weight_shipped / 100
     end
   end
 
@@ -578,6 +608,36 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 730,
         default: @search_days_shipped,
         order: 200
+      },
+      %Row{
+        name: "knowledge_meaning_floor",
+        key: @meaning_floor,
+        type: :integer,
+        label: gettext_noop("Closest a meaning hit must be"),
+        note:
+          gettext_noop(
+            "how much closer than an average note a piece must be to the question; a piece less close is not a hit"
+          ),
+        unit: gettext_noop("percent"),
+        min: 0,
+        max: 90,
+        default: @meaning_floor_shipped,
+        order: 210
+      },
+      %Row{
+        name: "knowledge_words_weight",
+        key: @words_weight,
+        type: :integer,
+        label: gettext_noop("Weight of exact words beside meaning"),
+        note:
+          gettext_noop(
+            "meaning counts 100; a question with a quote, a code or a number counts its words three times as much"
+          ),
+        unit: gettext_noop("percent"),
+        min: 0,
+        max: 200,
+        default: @words_weight_shipped,
+        order: 220
       }
     ]
   end

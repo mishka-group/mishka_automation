@@ -1057,7 +1057,7 @@ stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Not
 Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
 that captures by itself, Source entry and Day's cap (#238); Reranker, Memory system and Store
 filter (#243); Knowledge SDK and Outside extension (#244); Meaning
-path (#245).
+path (#245); Strength, Background and Score (#236, ranking).
 
 **Eval suite**:
 The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
@@ -1270,6 +1270,22 @@ _Avoid_: reference, footnote
 How many pieces of each scope matched a search, before the limit (step, run, workflow, project,
 site, personal); the board shows it under the hits.
 _Avoid_: facets, counts (alone)
+
+**Strength**:
+How much of the question an arm says a piece answers, 0 to 1 (its `:strength` metadata): the
+words arm's coverage (the part of the question's words it holds), the meaning arm's closeness
+against the background. Fusion weighs each arm's place by it (`Search.fuse/2`).
+_Avoid_: similarity (the raw cosine), relevance (the hit's score)
+
+**Background**:
+A question's similarity to an average piece of a space: its cosine to the space's centre
+(`Spaces.centre/1`, `Retriever.Meaning.background/2`), what the meaning arm's strength and floor
+are measured against.
+_Avoid_: baseline, threshold (the floor is the site's setting)
+
+**Score** (of a hit):
+How well a hit answers its question, 0 to 1, from its arms' strengths and weights, not its place.
+_Avoid_: rank, RRF score (the fused sum that orders hits)
 
 **Meaning path**:
 How the meaning arm reads a space (`Retriever.Meaning.path/3`): `:exact`, the reader's filter on

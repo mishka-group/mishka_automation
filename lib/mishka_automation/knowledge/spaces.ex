@@ -15,6 +15,12 @@ defmodule MishkaAutomation.Knowledge.Spaces do
     * `question/3` keeps a question's vector by its space (so its model) and its text. At most
       `max_questions` (5,000 unless the app env names another) are kept; past that the table is
       emptied and fills again.
+    * `centre/1` keeps a space's centre: the mean of its vectors, each made of length one (of
+      at most 2,000 of them), read in one query the first time a search of the space asks for
+      it, and again after an hour or once the space holds a tenth more vectors. A question's similarity to it is its similarity
+      to an average piece, what the meaning arm measures a hit against
+      (`MishkaAutomation.Knowledge.Retriever.Meaning`). A space of fewer than 20 vectors has none:
+      its mean says too little.
 
   The process only owns the two tables and hears the other nodes; every read and write is the
   caller's own (`read_concurrency`), so a search never waits on it.
@@ -29,13 +35,16 @@ defmodule MishkaAutomation.Knowledge.Spaces do
 
   require Ash.Query
 
-  alias MishkaAutomation.KnowledgeSpace
+  alias MishkaAutomation.{KnowledgeSpace, KnowledgeVector}
 
   @spaces Module.concat(__MODULE__, Live)
   @questions Module.concat(__MODULE__, Questions)
   @topic "automation:knowledge_space"
   @pubsub MishkaCmsCore.PubSub
   @keep_ms 60_000
+  @centre_ms 3_600_000
+  @centre_sample 2_000
+  @centre_least 20
   @cached [:mishka_cms, :automation_knowledge, :question, :cached]
 
   @doc false
@@ -118,6 +127,42 @@ defmodule MishkaAutomation.Knowledge.Spaces do
         told(space, false)
         embed.() |> kept(key)
     end
+  end
+
+  @doc """
+  The centre of `space` (see the moduledoc): a list of floats, or nil for a space of fewer than
+  20 vectors.
+  """
+  @spec centre(map()) :: [float()] | nil
+  def centre(%{id: space_id} = space) do
+    now = System.monotonic_time(:millisecond)
+    embedded = Map.get(space, :embedded) || 0
+    key = {:centre, space_id}
+
+    case :ets.lookup(@questions, key) do
+      [{^key, centre, counted, at}] when now - at < @centre_ms and embedded <= counted * 1.1 ->
+        centre
+
+      _none ->
+        centre = if embedded < @centre_least, do: nil, else: read_centre(space)
+        :ets.insert(@questions, {key, centre, embedded, now})
+        centre
+    end
+  end
+
+  defp read_centre(space) do
+    %{rows: [[centre]]} =
+      Application.fetch_env!(:mishka_cms_core, :repo).query!(
+        "SELECT avg(l2_normalize(v.embedding))::float4[] FROM (SELECT embedding FROM #{AshPostgres.DataLayer.Info.table(KnowledgeVector)} WHERE site_id = $1 AND space_id = $2 AND dimensions = $3 LIMIT $4) AS v",
+        [
+          Ecto.UUID.dump!(space.site_id),
+          Ecto.UUID.dump!(space.id),
+          space.dimensions,
+          @centre_sample
+        ]
+      )
+
+    centre
   end
 
   defp kept({:ok, vector} = answer, key) do

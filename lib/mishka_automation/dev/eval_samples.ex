@@ -5,10 +5,17 @@
 defmodule MishkaAutomation.Dev.EvalSamples do
   @moduledoc """
   The dev seed's Knowledge eval suite (#242), run after `MishkaAutomation.Dev.Samples` keeps its
-  notes: eight more notes of the Site memory a support desk answers from, and a suite of 24
-  cases over them and the seed's other notes, each a question in a person's words and the note
-  that must come back, reading as the seed's master. Its first run is asked, so the suite page
-  and Knowledge's "Evals: n of m pass" button have numbers.
+  notes: eight more notes of the Site memory a support desk answers from, and a suite of 29
+  cases over them and the seed's other notes, each a question in a person's words and the notes
+  that may come back (any one of them passes), reading as the seed's master. Its first run is
+  asked, so the suite page and Knowledge's "Evals: n of m pass" button have numbers.
+
+  The last five share no word with their notes but a common one ("get", "help", "posts"), the
+  questions a person asked of a live Gemini space (#236): they hold that search ranks by meaning
+  when the words of a question say little. A case's note is found by its title, or by the start
+  of a longer one, so a note a person wrote on the site counts too (the support desk's
+  "Our support desk answers in English and Arabic, ..."); a case none of whose notes is on the
+  site is not added.
 
   A note or a case already there by its title or name is left, so the seed runs again safely.
   """
@@ -72,7 +79,17 @@ defmodule MishkaAutomation.Dev.EvalSamples do
     {"New account links", "a comment with a link from a new account", "Rules for comments"},
     {"Insults", "insults in comments", "Rules for comments"},
     {"Changelog", "cite the changelog in a release post", "Reviewer said: cite the changelog"},
-    {"Headings", "house style for a heading", "House style for posts"}
+    {"Headings", "house style for a heading", "House style for posts"},
+    {"Talk to a person", "when can I talk to a human for help",
+     ["Support hours", "Our support desk answers in English and Arabic"]},
+    {"Money back time", "how long do I have to get my money back",
+     ["refund-rules", "Refund policy"]},
+    {"Parcel day", "what day are packages sent",
+     ["Shipping and delivery", "Our team ships orders on Monday"]},
+    {"Replies under posts", "rules for writing replies under posts",
+     ["Rules for comments", "House style for posts"]},
+    {"Support languages", "who answers support in other languages",
+     ["Our support desk answers in English and Arabic", "Support hours"]}
   ]
 
   @doc "Keeps the notes and the suite on `site_id` as `master`, and asks its first run."
@@ -96,7 +113,8 @@ defmodule MishkaAutomation.Dev.EvalSamples do
 
     for {name, question, title} <- @cases,
         not MapSet.member?(named, name),
-        %{id: note_id} <- [titles[title]] do
+        expect = expected(titles, List.wrap(title)),
+        expect != [] do
       EvalCase
       |> Ash.Changeset.for_create(
         :add,
@@ -104,7 +122,7 @@ defmodule MishkaAutomation.Dev.EvalSamples do
           suite_id: suite.id,
           name: name,
           input: %{"question" => question},
-          expect: [%{"note_id" => note_id}]
+          expect: expect
         },
         tenant: site_id,
         authorize?: false
@@ -113,6 +131,15 @@ defmodule MishkaAutomation.Dev.EvalSamples do
     end
 
     Eval.ask(site_id, :hand)
+  end
+
+  # The notes of `titles` on the site, each by its title or the start of a longer one.
+  defp expected(notes, titles) do
+    for title <- titles,
+        {kept, %{id: note_id}} <- notes,
+        is_binary(kept) and (kept == title or String.starts_with?(kept, title)),
+        uniq: true,
+        do: %{"note_id" => note_id}
   end
 
   defp notes(site_id, master, memory) do
