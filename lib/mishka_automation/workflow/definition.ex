@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   │             retry, timeout, position on the canvas
   ├── edges     from, to, on, max_visits                 (MishkaAutomation.Workflow.Edge)
   ├── limits    autonomy level, run time, step count, cost, run mode (durable or memory)
+  ├── knowledge the memories its Knowledge steps read and the one they keep notes in
   ├── groups    the Builder's groups the steps came from   (MishkaAutomation.Workflow.Draft.Group)
   ├── pipes     the Builder's pipes the edges came from    (MishkaAutomation.Workflow.Draft.Pipe)
   └── metadata  free-form, keys kept as given
@@ -198,6 +199,28 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
+  defmodule Knowledge do
+    @moduledoc """
+    The memories a workflow's Knowledge steps read and the one they keep notes in (#241):
+    `reads`, the memories its searches look in (none named: every memory the run's person may
+    read), and `writes`, the memory its notes go to (none named: its project's memory). A step
+    may narrow what it reads and name another memory to write in
+    (`MishkaAutomation.Knowledge.RunReaders`); the person's own rights hold either way.
+    """
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :reads, list(String.t()),
+        default: [],
+        derives: "sanitize(uniq) validate(list, max_len=50, each=[uuid])",
+        doc: "The ids of the memories its searches read; none is every one the run may read."
+
+      field :writes, String.t(),
+        derives: "validate(optional=[uuid])",
+        doc: "The id of the memory its notes go to; none is its project's memory."
+    end
+  end
+
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
     field :meta, map(),
       default: %{},
@@ -225,6 +248,11 @@ defmodule MishkaAutomation.Workflow.Definition do
     field :limits, map(),
       default: %{},
       doc: "Built with `MishkaAutomation.Workflow.Definition.Limits`; every limit has a default."
+
+    field :knowledge, map(),
+      default: %{},
+      doc:
+        "Built with `MishkaAutomation.Workflow.Definition.Knowledge`; none named reads every memory."
 
     field :groups, list(),
       default: [],
@@ -323,6 +351,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     built = [
       meta: part(attrs, :meta, __MODULE__.Meta),
       limits: part(attrs, :limits, __MODULE__.Limits),
+      knowledge: part(attrs, :knowledge, __MODULE__.Knowledge),
       triggers: build_triggers(Map.get(attrs, :triggers)),
       steps: build_steps(Map.get(attrs, :steps)),
       edges: build_edges(Map.get(attrs, :edges) || []),

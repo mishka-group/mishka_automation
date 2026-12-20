@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   ```text
   Draft
-  ├── meta, triggers, inputs, limits, metadata  as the Definition takes them, passed on as given
+  ├── meta, triggers, inputs, limits, knowledge, metadata  as the Definition takes them, passed on as given
   ├── groups   key, name, mode, x, y, note, rules (items or times, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
   └── pipes    from group, to group, kind, on, label, tone, condition or script, max_visits
@@ -301,6 +301,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     field :triggers, list()
     field :inputs, map()
     field :limits, map(), default: %{}
+    field :knowledge, map()
     field :groups, list(), default: [], derives: "validate(list, max_len=200)"
     field :steps, list(), default: [], derives: "validate(list, max_len=500)"
     field :pipes, list(), default: [], derives: "validate(list, max_len=500)"
@@ -1465,7 +1466,16 @@ defmodule MishkaAutomation.Workflow.Draft do
     filled = get_in(data, ["metadata", @tried]) || []
 
     data
-    |> Map.take(["meta", "triggers", "inputs", "limits", "metadata", "groups", "pipes"])
+    |> Map.take([
+      "meta",
+      "triggers",
+      "inputs",
+      "limits",
+      "knowledge",
+      "metadata",
+      "groups",
+      "pipes"
+    ])
     |> Map.update("limits", nil, &set_limits/1)
     |> Map.update("triggers", nil, &unentered/1)
     |> Map.update("metadata", nil, &untried_metadata/1)
@@ -1570,6 +1580,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       "triggers" => entered(draft.triggers, entries),
       "inputs" => draft.inputs,
       "limits" => draft.limits,
+      "knowledge" => draft.knowledge,
       "metadata" => draft.metadata,
       "groups" => draft.groups,
       "pipes" => draft.pipes,
