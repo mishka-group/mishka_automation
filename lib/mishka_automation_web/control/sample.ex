@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Control.Sample do
   @moduledoc """
   What the Control room draws from samples, because it needs AI steps, bots, coding agents, model
-  providers, skills, knowledge, checks or evals, none of which Automation records yet: the model
+  providers, skills, checks or evals, none of which Automation records yet: the model
   calls a minute and the map's boxes of those parts. The tool calls a minute and the MCP hub's
   servers are real (`MishkaAutomationWeb.Control.Page.tool_calls/2` and `hub_servers/1`).
   The spend of the month and the teams of bots are the Overview's own samples
@@ -62,17 +62,16 @@ defmodule MishkaAutomationWeb.Control.Sample do
     }
   end
 
-  @doc "The model providers, and the library's skills and knowledge."
-  # TODO: read the providers, skills and knowledge once the AI plugins add them
-  @spec uses() :: %{providers: [map()], skills: map(), knowledge: map()}
+  @doc "The model providers, and the library's skills."
+  # TODO: read the providers and skills once the AI plugins add them
+  @spec uses() :: %{providers: [map()], skills: map()}
   def uses do
     %{
       providers: [
         %{key: "anthropic", name: "Anthropic", sub: gettext("4 models"), n: "14,131"},
         %{key: "openai", name: "OpenAI", sub: gettext("2 models"), n: "212"}
       ],
-      skills: %{n: "18"},
-      knowledge: %{n: "4"}
+      skills: %{n: "18"}
     }
   end
 
@@ -114,7 +113,7 @@ defmodule MishkaAutomationWeb.Control.Sample do
   def why(:bots), do: OverviewSample.why(:bots)
 
   def why(:uses),
-    do: gettext("Models, skills and knowledge come with the AI plugins. These boxes are samples.")
+    do: gettext("Models and skills come with the AI plugins. These boxes are samples.")
 
   def why(:guards),
     do: gettext("Checks and evals come with the checks plugin. These boxes are samples.")

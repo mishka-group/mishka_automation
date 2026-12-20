@@ -182,9 +182,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   ## What it uses
 
-  @doc "\"What it uses\": its tools, skills, models and the knowledge it reads, as four groups."
-  @spec uses(map(), [map()]) :: [group()]
-  def uses(workflow, lane) do
+  @doc """
+  "What it uses": its tools, skills, models and the knowledge it reads, as four groups; the
+  knowledge is the real one the page read (`MishkaAutomationWeb.Workflow.Page.knowledge_reads/2`).
+  """
+  @spec uses([map()], [%{label: String.t(), href: String.t()}]) :: [group()]
+  def uses(lane, knowledge) do
     ai? = ai?(lane)
     no_ai = gettext("None. It has no AI step.")
 
@@ -195,9 +198,9 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
       group(
         :knowledge,
         gettext("Knowledge it reads"),
-        gettext("None."),
+        gettext("None. It has no Search Knowledge step."),
         false,
-        knowledge(workflow)
+        knowledge
       )
     ]
   end
@@ -246,16 +249,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     agent = if Enum.any?(lane, &(&1.kind == :agent)), do: ["Claude Code"], else: []
     for name <- ai ++ agent, do: %{label: name, href: Routes.settings_path()}
   end
-
-  # TODO: read the memories the workflow's steps read once the step types search Knowledge (#241),
-  # and link each to its memory on the Knowledge page
-  defp knowledge(%{project: %{name: name}}) when is_binary(name),
-    do: [
-      %{label: gettext("{$project} project notes", project: name), href: Routes.knowledge_path()},
-      %{label: gettext("Lessons of this workflow"), href: Routes.knowledge_path(kind: "les")}
-    ]
-
-  defp knowledge(_workflow), do: []
 
   defp slug(name) do
     name

@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       steps' calls and one of the MCP hub's.
     * the servers behind the MCP hub (`hub_servers/1`): one read of the site's outside servers;
       the CMS's own sources of tools come from memory.
+    * Knowledge: the notes the site's runs read today, one count (none on All sites).
     * the cards (`cards/2`): the reader's deck as the Overview counts it
       (`MishkaAutomation.Run.List.cards/3`), and one aggregate read of the site's cards: those
       waiting, asked, answered and expired today, and those asked in each span of ten seconds.
@@ -74,7 +75,8 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   @doc """
   The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, hub_servers:,
-  cards:, work:, connections:, asks:, step_types:, people:}`. See the moduledoc for its queries.
+  cards:, work:, connections:, asks:, step_types:, people:, knowledge:}`. See the moduledoc for its
+  queries.
   """
   @spec read(map(), DateTime.t()) :: map()
   def read(user, now \\ DateTime.utc_now()) do
@@ -89,9 +91,17 @@ defmodule MishkaAutomationWeb.Control.Page do
       asks: asks(user),
       step_types: length(MishkaAutomation.StepType.usable(user.site_id)),
       people: people(user),
+      knowledge: knowledge(user),
       alerts: alerts(user, now)
     }
   end
+
+  # The notes the site's runs read today (`MishkaAutomation.Knowledge.Numbers.reads/2`), one count;
+  # nil on All sites, where each site keeps its own.
+  defp knowledge(%{site_id: site_id} = user) when is_binary(site_id),
+    do: MishkaAutomation.Knowledge.Numbers.reads(user, site_id)
+
+  defp knowledge(_user), do: nil
 
   ## The runs of the last two minutes
 

@@ -33,13 +33,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   def update(assigns, socket) do
     workflow = assigns.record
     lane = Page.lane(workflow)
+    reads = knowledge_reads(socket, workflow, assigns.context.actor)
 
     new_socket =
       socket
       |> assign(workflow: workflow, lane: lane, runs: Page.lane_runs(workflow))
       |> assign(:context, assigns.context)
+      |> assign(:knowledge_reads, {workflow.updated_at, reads})
       |> assign(
-        uses: Sample.uses(workflow, lane),
+        uses: Sample.uses(lane, reads),
         budget: Sample.budget(workflow, lane),
         suite: Sample.suite(workflow, lane),
         check_count: Sample.check_count(lane)
@@ -53,6 +55,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
     {:ok, new_socket}
   end
+
+  # The memories it reads are read once per change of the workflow, as who answers its cards is.
+  defp knowledge_reads(
+         %{assigns: %{knowledge_reads: {updated_at, items}}},
+         %{updated_at: updated_at},
+         _actor
+       ),
+       do: items
+
+  defp knowledge_reads(_socket, workflow, actor), do: Page.knowledge_reads(workflow, actor)
 
   # Who answers its cards is read once per draft: the page hands the tab a new workflow on every
   # change, and the draft names the same people until it is saved again.

@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.Control.Map do
       thousand workflows as for one of six.
     * Done by: the engine (the runs going now and today, the step types the site may use), then
       the teams of bots and the coding agents' machines, which are samples.
-    * Uses: the model providers, skills and knowledge (samples), the servers behind the MCP hub
+    * Uses: the model providers and skills (samples), Knowledge (the notes runs read today), the
+      servers behind the MCP hub
       (the site's outside servers by health, then the CMS's own sources of tools,
       `MishkaAutomationWeb.Control.Page.hub_servers/1`), and the site's connections, by health.
     * Guarded by: the cards waiting for a person, the trust levels and the requests to go up, the
@@ -449,19 +450,21 @@ defmodule MishkaAutomationWeb.Control.Map do
         grp: gettext("Library"),
         kind: gettext("Knowledge"),
         name: gettext("Knowledge"),
-        n: sample.knowledge.n,
+        n: data[:knowledge] && Integer.to_string(data.knowledge),
         slim: true,
         state: :ok,
-        note: gettext("What every run can read."),
-        rows: [{gettext("Sources"), sample.knowledge.n}],
-        sample?: true,
-        href: Routes.library_path(),
-        opens: gettext("the library")
+        note: gettext("What the site's runs read."),
+        rows: knowledge_rows(data[:knowledge]),
+        href: Routes.knowledge_path(),
+        opens: gettext("Knowledge")
       })
     ]
 
     providers ++ servers ++ library ++ connections(data.connections)
   end
+
+  defp knowledge_rows(nil), do: []
+  defp knowledge_rows(read), do: [{gettext("Read by runs today"), Integer.to_string(read)}]
 
   defp server_box(%{id: nil} = server) do
     box(%{

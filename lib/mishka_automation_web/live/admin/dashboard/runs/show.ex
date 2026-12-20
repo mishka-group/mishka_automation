@@ -53,6 +53,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  require Ash.Query
+
   alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics, Workflow}
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Run.List, as: RunList
@@ -147,7 +149,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       panels: PageParts.all(@page, :panel, context),
       header_parts: PageParts.all(@page, :header_action, context),
       may: may(run, user),
-      answer: Page.answer(run, user)
+      answer: Page.answer(run, user),
+      read_notes: read_notes(run, user, lane)
     )
     |> read_log(step)
     |> read_journal(run)
@@ -629,24 +632,57 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp site(_run, _user), do: nil
 
-  @doc false
-  def fact_links(run),
-    do: [
-      %{
-        key: "trust",
-        label: gettext("Level and budget"),
-        navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "trust")
-      },
-      %{
-        key: "checks",
-        label: gettext("Its checks"),
-        navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "checks")
-      },
-      read_link()
-    ]
+  # The step types that read Knowledge: Search Knowledge, and a Lua script's `knowledge.search`.
+  @reading_types ["knowledge.search", "script.lua"]
 
-  # TODO: open only the notes this run read once its steps search Knowledge (#241)
-  defp read_link,
+  # The notes the run's steps read (`MishkaAutomation.KnowledgeRead`), at most two ids, for "What
+  # it read": one query, none for a run with no Knowledge or script step.
+  defp read_notes(run, user, lane) do
+    case Enum.any?(lane, &(&1.type in @reading_types)) do
+      false ->
+        []
+
+      true ->
+        MishkaAutomation.KnowledgeRead
+        |> Ash.Query.filter(run_id == ^run.id and not is_nil(note_id))
+        |> Ash.Query.select([:id, :note_id])
+        |> Ash.Query.distinct(:note_id)
+        |> Ash.Query.limit(2)
+        |> Ash.read!(actor: user, tenant: run.site_id)
+        |> Enum.map(& &1.note_id)
+    end
+  end
+
+  @doc false
+  def fact_links(run, read_notes \\ []),
+    do:
+      [
+        %{
+          key: "trust",
+          label: gettext("Level and budget"),
+          navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "trust")
+        },
+        %{
+          key: "checks",
+          label: gettext("Its checks"),
+          navigate: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id, "checks")
+        },
+        read_link(read_notes)
+      ]
+      |> Enum.reject(&is_nil/1)
+
+  # "What it read": the one note it read, on the note's "Used by runs" tab, or Knowledge, whose
+  # "Read by runs today" lists its searches; no link when it read nothing.
+  defp read_link([]), do: nil
+
+  defp read_link([note_id]),
+    do: %{
+      key: "read",
+      label: gettext("What it read"),
+      navigate: MishkaAutomationWeb.Routes.knowledge_note_path(note_id, "runs")
+    }
+
+  defp read_link(_notes),
     do: %{
       key: "read",
       label: gettext("What it read"),

@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
@@ -448,6 +449,48 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} -> MishkaAutomation.Plugins.values(module).kind
       :error -> :auto
+    end
+  end
+
+  @doc """
+  "Knowledge it reads" (#241): the memories the workflow's Search Knowledge steps read, for
+  `actor`, each `%{label:, href:}` linking to Knowledge filtered to it: the ones the workflow names
+  (`MishkaAutomation.Workflow.Definition.Knowledge`), else every one a run of it may read (the
+  site's and its own project's, `MishkaAutomation.Knowledge.RunReaders`), the ones `actor` may read
+  among them, at most twenty. `[]` with no search step, with no query.
+  """
+  @spec knowledge_reads(Workflow.t(), map()) :: [%{label: String.t(), href: String.t()}]
+  def knowledge_reads(workflow, actor) do
+    case Enum.any?(steps(workflow), &match?(%{"type" => "knowledge.search"}, &1)) do
+      false ->
+        []
+
+      true ->
+        workflow |> knowledge() |> Map.get("reads") |> List.wrap() |> memories(workflow, actor)
+    end
+  end
+
+  defp knowledge(%{live_version: %{definition: %{"knowledge" => %{} = knowledge}}}), do: knowledge
+  defp knowledge(%{live_version: %{definition: %{}}}), do: %{}
+  defp knowledge(%{draft: %{"knowledge" => %{} = knowledge}}), do: knowledge
+  defp knowledge(_workflow), do: %{}
+
+  defp memories(reads, %{site_id: site_id, project_id: project_id}, actor) do
+    MishkaAutomation.KnowledgeMemory
+    |> Ash.Query.filter(is_nil(project_id) or project_id == ^project_id)
+    |> then(fn query ->
+      if reads == [], do: query, else: Ash.Query.filter(query, id in ^reads)
+    end)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.Query.limit(20)
+    |> Ash.read(actor: actor, tenant: site_id, page: false)
+    |> case do
+      {:ok, rows} ->
+        Enum.map(rows, &%{label: to_string(&1.name), href: Routes.knowledge_path(mem: &1.id)})
+
+      {:error, _not_allowed} ->
+        []
     end
   end
 

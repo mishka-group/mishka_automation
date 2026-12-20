@@ -160,7 +160,7 @@
           <Parts.facts
             facts={facts_of(@run, @current_user, @zone)}
             budget={MishkaAutomationWeb.Workflow.Sample.run_budget(@lane)}
-            links={fact_links(@run)}
+            links={fact_links(@run, @read_notes)}
           >
             <div :for={part <- @facts} data-testid={"run-fact-part-" <> part.key}>
               <PageParts.part

@@ -735,7 +735,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
 
       assert has_element?(view, "[data-testid=uses-models]", words("None. It has no AI step."))
-      assert has_element?(view, "[data-testid=uses-knowledge]", words("Content project notes"))
+
+      assert has_element?(
+               view,
+               "[data-testid=uses-knowledge]",
+               words("None. It has no Search Knowledge step.")
+             )
+
       assert has_element?(view, "[data-testid=proof-evals]", words("none"))
       assert has_element?(view, "[data-testid=proof-step-checks]", words("2"))
 
