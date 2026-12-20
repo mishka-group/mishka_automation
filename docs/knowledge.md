@@ -426,6 +426,11 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    - **Score** is how well the hit answers, 0 to 1: each arm's strength times its weight
      against the largest, joined as `1 - (1 - a)(1 - b)`. On the Gemini space a note that
      answers the question shows 0.8 to 1, a note on another topic 0.2 to 0.45 or nothing.
+   - **Weak match**: a hit only the words arm found whose best piece holds under a third of the
+     question's words is `weak: true` and labelled "weak match" on Find a note. It keeps its
+     place and is never dropped; a question that names something exactly has no weak hit, since
+     its one matching code is the answer. The live 30-case suite ranked the same before and
+     after.
    With one kind of arm only (no embedder) the weights are left aside.
 5. **Narrow first.** A piece of a narrower scope gets a small bonus, so the step's own notes come
    before the site's when they are as good. "Looked in" counts the hits per scope from the same

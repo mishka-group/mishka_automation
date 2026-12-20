@@ -95,6 +95,31 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
     assert passage =~ ~r/refund/i
   end
 
+  test "a words-only hit holding under a third of the question's words is weak, kept in its place",
+       ctx do
+    refunds = note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
+
+    boxes =
+      note!(ctx.memory,
+        title: "Boxes",
+        text: "Shipping boxes come in two sizes, see INV-7.",
+        actor: ctx.admin
+      )
+
+    index!(ctx.site)
+
+    assert [%{note_id: first, weak: false}, %{note_id: second, weak: true}] =
+             search(ctx.admin, "refund take fourteen days desk shipping").hits
+
+    assert {first, second} == {refunds.id, boxes.id}
+
+    assert %{weak: false} =
+             ctx.admin
+             |> search("INV-7 refund take fourteen days desk")
+             |> Map.fetch!(:hits)
+             |> Enum.find(&(&1.note_id == boxes.id))
+  end
+
   test "the pieces of one note fold into one hit with its best passages", ctx do
     note = note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
     index!(ctx.site)

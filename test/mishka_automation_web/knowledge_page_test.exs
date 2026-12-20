@@ -229,6 +229,24 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     refute has_element?(view, "[data-testid=knowledge-find-words-only]")
   end
 
+  test "Find a note labels a hit that holds few of the question's words a weak match", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.") |> Kit.index!()
+    note!(ctx, title: "Boxes", text: "Shipping boxes come in two sizes.") |> Kit.index!()
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+
+      view
+      |> form("#knowledge-find-form")
+      |> render_change(%{"q" => "refund takes fourteen days shipping"})
+
+      render_async(view)
+      assert [strong, weak] = text(view, "[data-testid=knowledge-hit]")
+      assert strong =~ "Refund policy" and not (strong =~ "weak match")
+      assert weak =~ "Boxes" and weak =~ "weak match"
+    end
+  end
+
   test "a second tab sees a new note with no reload", ctx do
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
     assert titles(view) == []

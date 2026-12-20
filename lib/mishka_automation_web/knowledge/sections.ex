@@ -400,8 +400,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
               >
                 {hit.score}
               </div>
-              <div class="text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]">
-                {gettext("match")}
+              <div
+                class="text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]"
+                data-weak={to_string(hit.weak)}
+              >
+                {(hit.weak && gettext("weak match")) || gettext("match")}
               </div>
               <div class="mt-[5px] flex h-[5px] overflow-hidden rounded-[3px] bg-[#ecebe6]">
                 <span class="bg-[#5b57d6]" style={"width: #{hit.meaning}%"}></span>
@@ -492,13 +495,14 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       )
 
   # A hit as Find by meaning draws it: its score, how well it answers the question from 0.00 to
-  # 1.00 (`Search.fuse/2`, not its place), and the part of its fused rank each arm gave, in
-  # percent: a hit only meaning found is 100/0.
+  # 1.00 (`Search.fuse/2`, not its place), the part of its fused rank each arm gave, in
+  # percent (a hit only meaning found is 100/0), and whether it is a weak match.
   defp hit(hit) do
     %{
       score: :erlang.float_to_binary(hit.score * 1.0, decimals: 2),
       meaning: round(hit.share.meaning * 100),
       words: round(hit.share.words * 100),
+      weak: Map.get(hit, :weak, false),
       title: hit.title,
       passage: List.first(hit.passages) || "",
       scope: hit.scope,

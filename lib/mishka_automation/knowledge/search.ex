@@ -41,7 +41,9 @@ defmodule MishkaAutomation.Knowledge.Search do
      `exact?`); with one kind of arm only, the weights are left aside. `share` is each kind's
      part of the fused score (a hit only meaning found is 100/0); `score` is how well the hit
      answers, 0 to 1, from the arms' strengths and not from its place, so a weak first hit says
-     it is weak.
+     it is weak. A hit only the words arm found whose best piece holds under a third of the
+     question's words is `weak: true`, kept in its place, so a page labels it a weak match; a
+     question that names something exactly has no weak hit.
   5. **Hits**: the pieces of one item fold into one hit, its best passages with it, and each hit
      carries its citation: the title, the source, the note and its version or the address (and
      a linked record's `record_id`), the piece's place and the passage.
@@ -145,6 +147,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           scope: atom(),
           score: float(),
           share: %{meaning: float(), words: float()},
+          weak: boolean(),
           heading_path: [String.t()],
           passages: [String.t()],
           cite: map()
@@ -278,6 +281,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     {hits, refused} = arms |> fuse(weights(question, reader.site_id)) |> hits(reader, take)
     hits = hits |> reranked(reranker, question, reader.site_id) |> Enum.take(options.limit)
     {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
+    hits = weakened(hits, question)
     looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
     keys = Enum.map(arms, &elem(&1, 0))
     mode = if Enum.all?(arms, &words?/1), do: :words, else: :hybrid
@@ -646,6 +650,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         scope: best.scope,
         score: score,
         share: share,
+        weak: weak?(best, share),
         heading_path: best.heading_path,
         passages:
           pieces
@@ -665,6 +670,13 @@ defmodule MishkaAutomation.Knowledge.Search do
       }
     end
   end
+
+  # A hit only the words arm found, whose best piece holds under a third of the question's words.
+  defp weak?(best, %{meaning: meaning}), do: meaning <= 0 and strength(best) < 1 / 3
+
+  # A question that names something exactly trusts its words, so none of its hits is weak.
+  defp weakened(hits, %{exact?: true}), do: Enum.map(hits, &Map.put(&1, :weak, false))
+  defp weakened(hits, _question), do: Enum.map(hits, &Map.put_new(&1, :weak, false))
 
   defp items(_reader, []), do: %{}
 
