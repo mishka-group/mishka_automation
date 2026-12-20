@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   `automation-knowledge-page`, `knowledge-section-<key>`, `knowledge-head-<key>`,
   `knowledge-pick-site`, `knowledge-memory-window`, `knowledge-memory-save`,
   `knowledge-note-window`, `knowledge-note-save`, `knowledge-system-drawer` (with
-  `knowledge-system-drawer-<built-in|linked|plugin>`, `knowledge-system-pages`,
+  `knowledge-system-drawer-<built-in|linked|store|plugin>`, `knowledge-system-pages`, `knowledge-system-notes`, `knowledge-system-plugin-note`,
   `knowledge-system-memory`, `knowledge-system-waiting`), `knowledge-capture-place-window`,
   `knowledge-capture-place-save`; the sections' own in `MishkaAutomationWeb.Knowledge.Sections`
   and `MishkaAutomationWeb.Knowledge.CaptureSection`.
@@ -867,6 +867,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           numbers={@numbers}
           reader={@reader}
           memories={@drawer_memories}
+          plugged={Enum.filter(Systems.all(), & &1.plugin)}
         />
       </Windows.drawer>
 
@@ -1021,6 +1022,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp drawer_sub(:plugin), do: gettext("A plugin point, not a setting")
   defp drawer_sub(%{linked: true}), do: gettext("Its published pages, read as a memory")
+  defp drawer_sub(%{plugin: true}), do: gettext("A memory system a plugin added")
   defp drawer_sub(%{}), do: gettext("The memory system that comes with Automation")
   defp drawer_sub(nil), do: nil
 
@@ -1028,6 +1030,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   attr(:numbers, AsyncResult, required: true)
   attr(:reader, :map, default: nil)
   attr(:memories, :list, default: [])
+  attr(:plugged, :list, default: [])
 
   defp system_drawer(%{drawer: :plugin} = assigns) do
     ~H"""
@@ -1049,11 +1052,64 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           Components.mono_font()
         ]}>{plugin_code()}</pre>
       </section>
-      <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-semibold text-[#5c5a54]">
-        {gettext(
-          "No installed plugin adds a system yet. The built-in one is the one this site has. The plugin point comes with #243."
-        )}
+      <div
+        class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-semibold text-[#5c5a54]"
+        data-testid="knowledge-system-plugin-note"
+      >
+        {plugged_note(@plugged)}
       </div>
+    </div>
+    """
+  end
+
+  defp system_drawer(%{drawer: %{plugin: true}} = assigns) do
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="knowledge-system-drawer-store">
+      <div class="flex flex-wrap gap-1.5">
+        <span
+          class="rounded-[20px] bg-[#f2f1fc] px-2.5 py-[3px] text-[10.5px] font-bold text-[#4f4bcc]"
+          data-testid="knowledge-system-notes"
+        >
+          {Words.notes(Enum.sum_by(@memories, &(&1.notes_count || 0)))}
+        </span>
+        <span class="rounded-[20px] bg-[#f2f1ec] px-2.5 py-[3px] text-[10.5px] font-bold text-[#5c5a54]">
+          {Systems.store(@drawer)}
+        </span>
+      </div>
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("What it is")}</h3>
+        <p class="mt-1 text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {Systems.about(@drawer)}
+        </p>
+        <p class="mt-1 text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {gettext(
+            "A plugin keeps these notes' pieces there. The notes, their scopes, sharing and the run record stay here, and a search hands it the reader's filter before it ranks."
+          )}
+        </p>
+      </section>
+      <section>
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Used by")}</h3>
+        <ul class="mt-2 flex list-none flex-col gap-2 p-0">
+          <li
+            :for={memory <- @memories}
+            class="flex items-start gap-2.5"
+            data-testid="knowledge-system-memory"
+          >
+            <span class="mt-[5px] size-2 flex-none rounded-full bg-[#1f9d6b]"></span>
+            <span>
+              <span class="block text-[12.5px] font-bold text-[#17161a]">{memory.name}</span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {Words.memory_kind_text(memory.kind)} · {Words.notes(memory.notes_count || 0)}
+              </span>
+            </span>
+          </li>
+          <li :if={@memories == []} class="text-[12px] font-medium text-[#6f6d68]">
+            {gettext(
+              "No memory of this site keeps its notes here yet. Pick it as the system of a new memory."
+            )}
+          </li>
+        </ul>
+      </section>
     </div>
     """
   end
@@ -1218,7 +1274,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     |> Ash.read!(actor: reader, tenant: site_id)
   end
 
+  defp linked_memories(%{site_id: site_id} = reader, %{plugin: true, key: key})
+       when is_binary(site_id) do
+    KnowledgeMemory
+    |> Ash.Query.filter(system == ^key)
+    |> Ash.Query.select([:id, :name, :kind, :system])
+    |> Ash.Query.load(:notes_count)
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.read!(actor: reader, tenant: site_id)
+  end
+
   defp linked_memories(_reader, _drawer), do: []
+
+  defp plugged_note([]),
+    do:
+      gettext(
+        "No installed plugin adds a system yet. The built-in one is the one this site keeps notes in."
+      )
+
+  defp plugged_note(plugged),
+    do:
+      gettext("Installed through a plugin: {$systems}. Each one shows above as a chip.",
+        systems: Enum.map_join(plugged, ", ", &Systems.label/1)
+      )
 
   defp built_in_steps,
     do: [
@@ -1232,16 +1310,38 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   defp plugin_code,
     do: """
+    defmodule MyExtension.KnowledgeSystems do
+      use MishkaInstaller.Event.Hook, event: "automation:memory"
+
+      @impl true
+      def call(%{modules: modules} = data),
+        do: {:reply, %{data | modules: modules ++ [MyExtension.Knowledge.Qdrant]}}
+    end
+
     defmodule MyExtension.Knowledge.Qdrant do
       use MishkaAutomation.Knowledge.System,
         key: "my_extension.qdrant",
-        label: "Qdrant"
+        label: "Qdrant",
+        store: "a Qdrant collection",
+        summary: "Keeps pieces and vectors in a Qdrant collection per site."
 
       @impl true
-      def keep(pieces, context), do: ...
-      def search(%{words: words, filter: filter, limit: limit}, context), do: ...
-      def read(piece_ids, context), do: ...
-      def forget(piece_ids, context), do: ...
+      def keep(pieces, context), do: Qdrant.replace(context.item_id, pieces)
+
+      # The reader's filter is applied before anything is ranked.
+      @impl true
+      def search(%{words: words, vector: vector, filter: filter, limit: limit}, context),
+        do: Qdrant.query(context.site_id, words, vector, filter, limit)
+
+      @impl true
+      def read(item_ids, context), do: Qdrant.pieces(context.site_id, item_ids)
+
+      @impl true
+      def forget(item_ids, context), do: Qdrant.delete(context.site_id, item_ids)
+    end
+
+    defmodule MyExtension.QdrantSystemTest do
+      use MishkaAutomation.Test.KnowledgeSystemCase, module: MyExtension.Knowledge.Qdrant
     end
     """
 end

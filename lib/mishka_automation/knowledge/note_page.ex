@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.{Reader, Search}
+  alias MishkaAutomation.Knowledge.System, as: MemorySystem
+  alias MishkaAutomation.Knowledge.System.Filter
   alias MishkaAutomation.{KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion, KnowledgePiece}
   alias MishkaAutomation.KnowledgeRead
   alias MishkaAutomation.Resources.Calculations.PersonText
@@ -131,6 +133,32 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   @doc "The note's pieces, in their order: their place, first words and size."
   @spec pieces(KnowledgeNote.t(), map()) :: {:ok, [KnowledgePiece.t()]}
   def pieces(note, actor) do
+    case MemorySystem.of_memory(note.site_id, note.memory_id) do
+      MemorySystem.Postgres -> built_in_pieces(note, actor)
+      store -> store_pieces(store, note)
+    end
+  end
+
+  # A note kept in a store a plugin added: its item's pieces as the store reads them back, when
+  # the note's item is fresh (who reads the note was asked when it was opened).
+  defp store_pieces(store, note) do
+    with {:ok, %KnowledgeItem{id: id}} <-
+           KnowledgeItem
+           |> Ash.Query.filter(note_id == ^note.id and state == :fresh)
+           |> Ash.Query.select([:id])
+           |> Ash.read_one(tenant: note.site_id, authorize?: false),
+         {:ok, pieces} <- store.read([id], %{site_id: note.site_id}) do
+      {:ok,
+       pieces
+       |> Enum.take(50)
+       |> Enum.map(&%{id: &1[:id], place: &1.place, text: &1.text, tokens: &1[:tokens] || 0})}
+    else
+      {:ok, nil} -> {:ok, []}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp built_in_pieces(note, actor) do
     KnowledgePiece
     |> Ash.Query.filter(item.note_id == ^note.id)
     |> Ash.Query.sort(place: :asc)
@@ -199,10 +227,12 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     * `:other_site`, never: a search reads only its own site.
   """
   @spec who(KnowledgeNote.t(), map()) :: {:ok, [{atom(), :yes | :no | :never}]}
-  def who(%KnowledgeNote{scope: :personal} = note, actor) do
+  def who(note, actor), do: note |> kept_in() |> who(note, actor)
+
+  defp who(kept, %KnowledgeNote{scope: :personal} = note, actor) do
     {:ok,
      [
-       own: found?(note, page_reader(note, actor)),
+       own: found?(kept, note, page_reader(note, actor)),
        project: :no,
        other_project: :no,
        outsider: :no,
@@ -210,14 +240,14 @@ defmodule MishkaAutomation.Knowledge.NotePage do
      ]}
   end
 
-  def who(note, actor) do
+  defp who(kept, note, actor) do
     {:ok,
      [
-       own: found?(note, run_reader(note, actor, own_ids(note))),
+       own: found?(kept, note, run_reader(note, actor, own_ids(note))),
        project:
-         found?(note, run_reader(note, actor, %{project_id: note.project_id || stranger()})),
-       other_project: found?(note, run_reader(note, actor, %{project_id: stranger()})),
-       outsider: outsider(note),
+         found?(kept, note, run_reader(note, actor, %{project_id: note.project_id || stranger()})),
+       other_project: found?(kept, note, run_reader(note, actor, %{project_id: stranger()})),
+       outsider: outsider(kept, note),
        other_site: :never
      ]}
   end
@@ -236,7 +266,35 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   defp run_reader(note, actor, ids),
     do: struct(page_reader(note, actor), Map.put(ids, :caller, :step))
 
-  defp found?(note, reader) do
+  # Where the note's pieces are: the built-in rows, asked in SQL; or a store a plugin added
+  # (`MishkaAutomation.Knowledge.System`), whose fresh item's copies are asked the same rule as
+  # data (`MishkaAutomation.Knowledge.System.Filter`), one read of the item.
+  defp kept_in(note) do
+    case MemorySystem.of_memory(note.site_id, note.memory_id) do
+      MemorySystem.Postgres ->
+        :built_in
+
+      _store ->
+        KnowledgeItem
+        |> Ash.Query.filter(note_id == ^note.id and state == :fresh)
+        |> Ash.read_one(tenant: note.site_id, authorize?: false)
+        |> case do
+          {:ok, %KnowledgeItem{} = item} -> {:store, item}
+          _none -> {:store, nil}
+        end
+    end
+  end
+
+  defp found?({:store, nil}, _note, _reader), do: :no
+
+  defp found?({:store, item}, note, reader) do
+    reader
+    |> Filter.new([note.memory_id])
+    |> Filter.match?(item)
+    |> then(&if(&1, do: :yes, else: :no))
+  end
+
+  defp found?(:built_in, note, reader) do
     reader
     |> Search.base(%{memory_ids: reader.memory_ids, widest: :site})
     |> Ash.Query.filter(item.note_id == ^note.id)
@@ -246,7 +304,13 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
   # A person of the site with no project and no notebook: the note's own read rule, filled for
   # an account that holds nothing, over its pieces.
-  defp outsider(note) do
+  defp outsider({:store, _item} = kept, note) do
+    nobody = %{id: stranger(), site_id: note.site_id, permissions: []}
+
+    found?(kept, note, %Reader{actor: nobody, site_id: note.site_id, memory_ids: [note.memory_id]})
+  end
+
+  defp outsider(:built_in, note) do
     nobody = %{id: stranger(), site_id: note.site_id, permissions: []}
 
     rule =
