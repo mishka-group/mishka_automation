@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Knowledge.SpikeTest do
   @moduledoc """
   The ground work of Knowledge (#229), answered from running code: what `mix ash.codegen` writes
   for a table partitioned by site with vectors of any size and a weighted full text column, how
-  Postgres plans a filtered search on it, and the shape `ReqLLM.embed/3` answers. Removed when
-  stage 2 (#231) lands `MishkaAutomation.KnowledgePiece` with the same shape.
+  Postgres plans a filtered search on it, and the shape `ReqLLM.embed/3` answers. The pieces'
+  half now lives in `MishkaAutomation.KnowledgePiece` (#231, `index_test.exs`); the tests stay as
+  the pin on AshPostgres and pgvector until `KnowledgeVector` (#236) takes the vector half.
   """
   use MishkaAutomation.Test.Case, async: true
 

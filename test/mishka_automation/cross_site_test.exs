@@ -416,7 +416,8 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     {:ok, _featured} = MishkaAutomation.feature_template("check_addresses", opts)
 
-    # Knowledge: the Site memory, the project's memory its create made, and a note with its version.
+    # Knowledge: the Site memory, the project's memory its create made, a note with its version,
+    # and the note's item and pieces once its index job ran.
     {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(site.id)
 
     note =
@@ -427,6 +428,8 @@ defmodule MishkaAutomation.CrossSiteTest do
         text: "Every site keeps its own notes.",
         actor: admin
       )
+
+    MishkaAutomation.Test.Knowledge.index!(site)
 
     %{
       site: site,
@@ -476,7 +479,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       user_id: world.admin.id,
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
-      note_id: world.note.id
+      note_id: world.note.id,
+      item_id: hd(rows[MishkaAutomation.KnowledgeItem]).id
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -1265,7 +1269,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubSignIn, :keep_pending},
     # A project's memory is made by the project's own create; a version by its note's add or edit.
     {KnowledgeMemory, :for_project},
-    {KnowledgeNoteVersion, :write}
+    {KnowledgeNoteVersion, :write},
+    # An item is marked by its note's own actions, and its pieces are kept by its index job.
+    {MishkaAutomation.KnowledgeItem, :track},
+    {MishkaAutomation.KnowledgePiece, :keep}
   ]
 
   defp fresh(world, resource, id),

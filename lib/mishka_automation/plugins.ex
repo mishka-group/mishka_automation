@@ -28,6 +28,9 @@ defmodule MishkaAutomation.Plugins do
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
+  | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv` |
+  | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
+  | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -77,6 +80,7 @@ defmodule MishkaAutomation.Plugins do
     Template
   }
 
+  alias MishkaAutomation.Knowledge.{Chunker, Enricher, Parser}
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
 
   @kinds %{
@@ -220,6 +224,21 @@ defmodule MishkaAutomation.Plugins do
       event: Events.script_languages(),
       behaviour: ScriptLanguage,
       core: [ScriptLanguage.Lua]
+    },
+    knowledge_parsers: %{
+      event: Events.knowledge_parsers(),
+      behaviour: Parser,
+      core: [Parser.Text, Parser.Markdown, Parser.Html, Parser.Csv]
+    },
+    knowledge_chunkers: %{
+      event: Events.knowledge_chunkers(),
+      behaviour: Chunker,
+      core: [Chunker.Structure, Chunker.Fixed]
+    },
+    knowledge_enrichers: %{
+      event: Events.knowledge_enrichers(),
+      behaviour: Enricher,
+      core: [Enricher.LeadSummary, Enricher.Language, Enricher.PrivateShapes]
     }
   }
 
@@ -239,6 +258,9 @@ defmodule MishkaAutomation.Plugins do
           | :pipe_colours
           | :risk_classes
           | :script_languages
+          | :knowledge_parsers
+          | :knowledge_chunkers
+          | :knowledge_enrichers
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

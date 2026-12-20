@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
+  @moduledoc """
+  `private_shapes` (#231): a key by the hub's leads, a Bearer value or a web token, an email
+  address and a phone number written the common ways, and nothing in dates, prices and order
+  numbers.
+  """
+  use ExUnit.Case, async: true
+  doctest MishkaAutomation.Knowledge.Enricher.PrivateShapes
+
+  alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
+
+  @facts %{title: nil, summary: nil, language: nil, tags: [], private: []}
+
+  test "finds a key by the leads the hub refuses to keep, a Bearer value and a web token" do
+    assert PrivateShapes.shapes("The live key is sk_live_51Habcdefghijklmnop") == [:key]
+    assert PrivateShapes.shapes("Use ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ012345 on CI") == [:key]
+    assert PrivateShapes.shapes("Authorization: Bearer abcdefghijklmnopqrstuvwx") == [:key]
+
+    assert PrivateShapes.shapes(
+             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N"
+           ) == [:key]
+  end
+
+  test "finds an email address and a phone number written the common ways" do
+    assert PrivateShapes.shapes("Write to desk@shop.example") == [:email]
+    assert PrivateShapes.shapes("Call +971 4 123 4567 after nine") == [:phone]
+    assert PrivateShapes.shapes("Call (555) 010-2030") == [:phone]
+    assert PrivateShapes.shapes("Call 050 123 4567") == [:phone]
+
+    assert PrivateShapes.shapes("desk@shop.example or +44 20 7946 0958 with sk_test_abcdefghijkl") ==
+             [:key, :email, :phone]
+  end
+
+  test "finds nothing in dates, times, prices, versions and one run of digits" do
+    for text <- [
+          "Refunds take 14 days.",
+          "On 2026-12-20 at 12:30 the price was 1,250.00.",
+          "Order 123456789012 shipped.",
+          "Version 1.20.5 of the app.",
+          "The sk_ prefix names a key."
+        ],
+        do: assert(PrivateShapes.shapes(text) == [], text)
+  end
+
+  test "answers the shapes in the facts, never the values" do
+    %{private: [:email]} =
+      facts = PrivateShapes.enrich(@facts, [%{text: "desk@shop.example"}], %{})
+
+    refute inspect(facts) =~ "desk@"
+  end
+end

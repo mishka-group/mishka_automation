@@ -329,6 +329,11 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
+| `"knowledge:parsers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Parser` modules; the first that names an item's media type reads it | `knowledge/index_plugins_test.exs` |
+| `"knowledge:chunkers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Chunker` modules; the index settings' `chunker` key picks one | `knowledge/index_plugins_test.exs` |
+| `"knowledge:enrichers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Enricher` modules, run in order after the core's | `knowledge/index_plugins_test.exs` |
+| `"knowledge:item:before_index"` | `%{site_id:, item:, title:, language:, blocks:, skip: nil}` | other `blocks` or `title`, or a reason in `skip` to keep the item out of search; a plugin that raises or cannot run fails the item | `knowledge/index_plugins_test.exs` |
+| `"knowledge:item:indexed"` | `%{site_id:, item:, pieces:, written:, kept:}` | nothing: it is told once the pieces are kept | `knowledge/index_plugins_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
 | `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
 | `"automation:run:before_start"` | `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}` | a sentence in `refuse` to stop the start | `engine/before_start_test.exs` |
@@ -513,6 +518,40 @@ end
 
 `reader(site, project: project, role: :editor)` is a person who reads Knowledge, with a role in
 the project; `note!(nil, actor: person)` keeps a personal note in their notebook.
+
+A saved note waits for its index job; `index!(site)` runs the waiting jobs now, and
+`pieces(note)` and `item(note)` read what they kept. A parser or a chunker is proved with one
+line each, which reads a spread of inputs and checks every answer against its contract:
+
+```elixir
+defmodule MyExtension.OrgParserTest do
+  use MishkaAutomation.Test.KnowledgeParserCase,
+    module: MyExtension.Knowledge.OrgParser,
+    samples: [{"* Refunds\nWithin 14 days.", [:heading, :paragraph]}]
+end
+
+defmodule MyExtension.ByPageTest do
+  use MishkaAutomation.Test.KnowledgeChunkerCase, module: MyExtension.Knowledge.ByPage
+end
+
+defmodule MyExtension.OrgIndexTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Knowledge
+
+  setup :automation_site
+
+  test "an Org note is cut at its headings", ctx do
+    :ok = plug_in(:knowledge_parsers, MyExtension.Knowledge.OrgParsers)
+    {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+
+    note = note!(memory, title: "Refunds", text: "Within 14 days.", actor: ctx.admin)
+    index!(ctx.site)
+
+    assert [%{text: "Within 14 days."}] = pieces(note)
+  end
+end
+```
 
 ## A section of the MCP hub's pages
 

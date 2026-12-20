@@ -198,9 +198,9 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
+The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each) and the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
-- [ ] **The index** (parse, cut, pieces) with no model. Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
+- [ ] **The index's speed bar:** `mix test --slowest 10` shows no index test over 100 ms. The job itself takes 4 to 7 ms; on the owner's Mac the tests take 30 to 140 ms, mostly making sites and people, so the bar is read on CI once it runs again (#229). Issue: [#231](https://github.com/mishka-group/mishka_automation/issues/231).
 - [ ] **Search**, full text, filtered before it ranks. Issue: [#232](https://github.com/mishka-group/mishka_automation/issues/232).
 - [ ] **The Knowledge page** (#39). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
 - [ ] **A site set up, or a project made, before #230 has no Site memory or project memory:** the Knowledge page makes the missing ones when it opens (`MishkaAutomation.Knowledge.site_memory/1`, `KnowledgeMemory :for_project`). Issue: [#233](https://github.com/mishka-group/mishka_automation/issues/233).
@@ -209,6 +209,7 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **Embeddings, hybrid search and a model change.** Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236).
 - [ ] **Capture in five steps.** Issue: [#237](https://github.com/mishka-group/mishka_automation/issues/237).
 - [ ] **Sources that capture by themselves** (a crawl, a feed, a folder; a chat room waits for #46). Issue: [#238](https://github.com/mishka-group/mishka_automation/issues/238).
+- [ ] **An item's `indexing` state is not set yet:** a note's item goes from stale to fresh in one transaction; the sources that fetch before they cut set it while they fetch. Issue: [#238](https://github.com/mishka-group/mishka_automation/issues/238). `lib/mishka_automation/resources/knowledge_item.ex`
 - [ ] **Linked sources**, searched as the reader; the blog's and the documentation's sources are issues to file in their repositories. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239).
 - [ ] **The built-in system's drawer has no table of items that wait or failed on the design board:** the plan adds one; the board gets it first. Issue: [#239](https://github.com/mishka-group/mishka_automation/issues/239). `develop/mishka_automation_design/kit2/pages/Knowledge.page`
 - [ ] **MCP tools and Lua** (`knowledge.search`, `knowledge.ask`, `knowledge.save`, `knowledge.add_source`). Issue: [#240](https://github.com/mishka-group/mishka_automation/issues/240).

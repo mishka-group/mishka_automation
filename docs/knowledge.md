@@ -206,8 +206,9 @@ per memory, with these defaults.
 An enricher adds facts to an item before it is saved: the summary, the tags, the language, and
 whether it looks private. With no model: `lead_summary` keeps the first sentences, `language`
 reads the site's and the text's script, `private_shapes` holds back a text with a key, a phone
-number or an email address (the hub's `"agent:secret_shapes"` list and two patterns), and the
-tags are the person's own. With the AI step, model enrichers on the same event write the summary
+number or an email address (the hub's `"agent:secret_shapes"` list and two patterns; the index
+settings' `hold:` names which shapes hold, all three by default), and the tags are the person's
+own. With the AI step, model enrichers on the same event write the summary
 and the tags. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs)
 light up either way and each says what it did ("first lines kept, no model is set").
 
@@ -244,7 +245,7 @@ machine. An in-process model (Bumblebee) is shown in the plugin guide as an exam
 |---|---|---|
 | `KnowledgeMemory` | name, kind, system, project or owner, writers, keep time, embedder choice | three are made for a site: Site memory, a memory per project, a notebook per person on first use |
 | `KnowledgeNote`, `KnowledgeNoteVersion` | the note and every version | an edit adds a version; the older one is marked old and stays readable by the runs that read it |
-| `KnowledgeItem` | source, record, content hash, reach, state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`), the times | one per live note version or linked record |
+| `KnowledgeItem` | source, record, content hash, reach, state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`), the times | one per note (its current version) or linked record, so an edit keeps the pieces it did not change |
 | `KnowledgePiece` | text, heading path, place, tokens, hash, language, `tsvector`, and a copy of the site, memory, scope and reach | hash partitions by `site_id` |
 | `KnowledgeSpace` | embedder, model, size, state (`building`, `live`, `retired`), progress, cost | one live per site, one more while a change builds |
 | `KnowledgeVector` | piece, space, the vector | hash partitions by `site_id`; apart from pieces so a new space is built beside the old one and another system can replace only this |
@@ -351,8 +352,9 @@ every hit of a search is a record the reader can read through the resource itsel
   (the taps the CMS event trigger already has) and marks the item stale; a destroy marks it gone.
   A sweep (an AshOban trigger) reads what changed since the last mark for sources whose resource
   has no notifier, and repairs a missed event.
-- **Archived, old, expired**: an old or archived note leaves search at once (its pieces are no
-  longer fresh) and stays in the run records that read it. A note with an end date goes old by a
+- **Archived, old, expired**: an old or archived note leaves search at once (its pieces are
+  deleted in the note's own transaction and its item is `gone`; an edit makes them again) and
+  stays in the run records that read it. A note with an end date goes old by a
   trigger. An archived note is deleted with its pieces after 90 days.
 - **What is stale** shows where the board already has its place: the Pieces number ("99.6%
   embedded"), the built-in system's drawer ("waiting to be embedded 164 pieces") and, added to

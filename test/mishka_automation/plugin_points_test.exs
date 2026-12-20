@@ -164,7 +164,22 @@ defmodule MishkaAutomation.PluginPointsTest do
        "plug_in(:pipe_colours, MishkaAutomation.Test.Hooks.BrandColour)"},
     knowledge_note_before_save:
       {"test/mishka_automation/knowledge/before_save_test.exs",
-       "plug_in(BeforeSave.event(), NoPrices)"}
+       "plug_in(BeforeSave.event(), NoPrices)"},
+    knowledge_parsers:
+      {"test/mishka_automation/knowledge/index_plugins_test.exs",
+       "plug_in(:knowledge_parsers, OrgParsers)"},
+    knowledge_chunkers:
+      {"test/mishka_automation/knowledge/index_plugins_test.exs",
+       "plug_in(:knowledge_chunkers, ByLines)"},
+    knowledge_enrichers:
+      {"test/mishka_automation/knowledge/index_plugins_test.exs",
+       "plug_in(:knowledge_enrichers, Glossaries)"},
+    knowledge_item_before_index:
+      {"test/mishka_automation/knowledge/index_plugins_test.exs",
+       "plug_in(Index.before_event(), NoDrafts)"},
+    knowledge_item_indexed:
+      {"test/mishka_automation/knowledge/index_plugins_test.exs",
+       "plug_in(Index.indexed_event(), Heard)"}
   }
 
   @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]

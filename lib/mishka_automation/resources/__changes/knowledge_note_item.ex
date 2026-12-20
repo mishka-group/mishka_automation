@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
+  @moduledoc """
+  Keeps a note's `MishkaAutomation.KnowledgeItem` in step with the note, inside the note's own
+  action, so search never sees a note it should not:
+
+    * a note that is fresh once the action is written (an add, an edit, an approve) makes or
+      marks its item stale with a copy of its memory, scope and current version
+      (`KnowledgeItem :track`, one upsert) and queues the item's `:index` job (one insert);
+    * a note that is old, archived or waits for a person withdraws its item (a new note that
+      waits has none yet): its pieces are
+      deleted and the item is `:gone` (one delete and one update, no read).
+
+  Telemetry: `[:mishka_cms, :automation_knowledge, :item, :stale]` and `[..., :item, :gone]`
+  (`%{count: 1}`, `site_id`, `memory_id`, `source`).
+  """
+
+  use Ash.Resource.Change
+  require Ash.Query
+
+  alias MishkaAutomation.{KnowledgeItem, KnowledgePiece}
+
+  @stale [:mishka_cms, :automation_knowledge, :item, :stale]
+  @gone [:mishka_cms, :automation_knowledge, :item, :gone]
+
+  @doc "The telemetry event of an item marked stale."
+  @spec stale_event() :: [atom()]
+  def stale_event, do: @stale
+
+  @doc "The telemetry event of an item taken out of search."
+  @spec gone_event() :: [atom()]
+  def gone_event, do: @gone
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    Ash.Changeset.after_action(changeset, fn changeset, note ->
+      case {note.state, changeset.action_type} do
+        {:fresh, _type} -> tracked(note)
+        {_held, :create} -> {:ok, note}
+        _out -> withdrawn(note)
+      end
+    end)
+  end
+
+  defp tracked(note) do
+    KnowledgeItem
+    |> Ash.Changeset.for_create(:track, copies(note), tenant: note.site_id, authorize?: false)
+    |> Ash.create()
+    |> case do
+      {:ok, item} ->
+        AshOban.run_trigger(item, :index, tenant: note.site_id)
+        told(@stale, note)
+        {:ok, note}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp copies(note) do
+    note
+    |> Map.take([
+      :memory_id,
+      :title,
+      :scope,
+      :project_id,
+      :workflow_id,
+      :run_id,
+      :step_id,
+      :owner_id,
+      :summary,
+      :tags,
+      :language
+    ])
+    |> Map.merge(%{
+      note_id: note.id,
+      version_number: note.version_number,
+      media_type: "text/markdown"
+    })
+  end
+
+  defp withdrawn(note) do
+    opts = [tenant: note.site_id, authorize?: false, strategy: :atomic, return_errors?: true]
+
+    with %Ash.BulkResult{status: :success} <-
+           KnowledgePiece
+           |> Ash.Query.filter(item.note_id == ^note.id)
+           |> Ash.bulk_destroy(:drop, %{}, opts),
+         %Ash.BulkResult{status: :success, records: _} <-
+           KnowledgeItem
+           |> Ash.Query.filter(note_id == ^note.id and state != :gone)
+           |> Ash.bulk_update(:withdraw, %{}, opts) do
+      told(@gone, note)
+      {:ok, note}
+    else
+      %Ash.BulkResult{errors: errors} -> {:error, errors}
+    end
+  end
+
+  defp told(event, note),
+    do:
+      :telemetry.execute(event, %{count: 1}, %{
+        site_id: note.site_id,
+        memory_id: note.memory_id,
+        source: "note"
+      })
+end

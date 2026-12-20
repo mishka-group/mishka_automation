@@ -79,6 +79,11 @@ defmodule MishkaAutomation.Events do
   | Function | Event | Fired by |
   |---|---|---|
   | `knowledge_note_before_save/0` | `"knowledge:note:before_save"` | `MishkaAutomation.Knowledge.BeforeSave`: hold a note for a person or refuse it |
+  | `knowledge_parsers/0` | `"knowledge:parsers"` | `MishkaAutomation.Plugins`: the `:knowledge_parsers` kind |
+  | `knowledge_chunkers/0` | `"knowledge:chunkers"` | `MishkaAutomation.Plugins`: the `:knowledge_chunkers` kind |
+  | `knowledge_enrichers/0` | `"knowledge:enrichers"` | `MishkaAutomation.Plugins`: the `:knowledge_enrichers` kind |
+  | `knowledge_item_before_index/0` | `"knowledge:item:before_index"` | `MishkaAutomation.Knowledge.Index`: change an item's text or skip it with a reason |
+  | `knowledge_item_indexed/0` | `"knowledge:item:indexed"` | `MishkaAutomation.Knowledge.Index`: an item was indexed; react, never change it |
 
   ## Page keys
 
@@ -341,6 +346,26 @@ defmodule MishkaAutomation.Events do
   @doc ~s(Where a plugin holds a note for a person or refuses it: `"knowledge:note:before_save"`.)
   @spec knowledge_note_before_save() :: String.t()
   def knowledge_note_before_save, do: "knowledge:note:before_save"
+
+  @doc ~s(The event of the `:knowledge_parsers` kind: `"knowledge:parsers"`.)
+  @spec knowledge_parsers() :: String.t()
+  def knowledge_parsers, do: "knowledge:parsers"
+
+  @doc ~s(The event of the `:knowledge_chunkers` kind: `"knowledge:chunkers"`.)
+  @spec knowledge_chunkers() :: String.t()
+  def knowledge_chunkers, do: "knowledge:chunkers"
+
+  @doc ~s(The event of the `:knowledge_enrichers` kind: `"knowledge:enrichers"`.)
+  @spec knowledge_enrichers() :: String.t()
+  def knowledge_enrichers, do: "knowledge:enrichers"
+
+  @doc ~s(Where a plugin changes an item's text or skips it before it is cut: `"knowledge:item:before_index"`.)
+  @spec knowledge_item_before_index() :: String.t()
+  def knowledge_item_before_index, do: "knowledge:item:before_index"
+
+  @doc ~s(What a plugin hears once an item's pieces are kept: `"knowledge:item:indexed"`.)
+  @spec knowledge_item_indexed() :: String.t()
+  def knowledge_item_indexed, do: "knowledge:item:indexed"
 
   @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
   @spec hub_mcp_page() :: String.t()

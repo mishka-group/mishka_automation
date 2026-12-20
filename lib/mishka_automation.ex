@@ -90,6 +90,17 @@ defmodule MishkaAutomation do
       define :note_versions, action: :of_note, args: [:note_id]
     end
 
+    resource MishkaAutomation.KnowledgeItem do
+      define :list_knowledge_items, action: :list
+      define :try_again_item, action: :try_again
+      define :skip_item, action: :skip
+      define :bring_back_item, action: :bring_back
+    end
+
+    resource MishkaAutomation.KnowledgePiece do
+      define :item_pieces, action: :of_item, args: [:item_id]
+    end
+
     resource MishkaAutomation.Project do
       define :create_project, action: :create
       define :get_project, action: :read, get_by: :id

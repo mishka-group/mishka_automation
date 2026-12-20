@@ -74,7 +74,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **Knowledge's own rows** (#230): the three memories every site has (`KnowledgeMemory
       :provision`, `:for_project`, `:notebook`), each made once by the install, the project's
       create or a person's first personal note; a note's versions (`KnowledgeNoteVersion
-      :write`), written only by its add and edit; the triggers' read, `:mark_old` and `:purge`.
+      :write`), written only by its add and edit; an item's mark (`KnowledgeItem :track`,
+      `:withdraw`), written only inside its note's actions; a piece's writes (`KnowledgePiece
+      :keep`, `:move`, `:drop`), the index job's own (#231); the triggers' read, `:mark_old`,
+      `:purge`, `:index` and `:give_up`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
       `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
 
@@ -171,9 +174,11 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     HubRule,
     HubServer,
     HubSignIn,
+    KnowledgeItem,
     KnowledgeMemory,
     KnowledgeNote,
     KnowledgeNoteVersion,
+    KnowledgePiece,
     LedgerExport,
     LevelChange,
     LogExport,
@@ -491,7 +496,13 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeNote, [:read], @primary},
           {KnowledgeNote, [:engine_read, :mark_old, :purge], @engine},
           {KnowledgeNoteVersion, [:read], @primary},
-          {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"}
+          {KnowledgeNoteVersion, [:write], "a version, written only by its note's add and edit"},
+          {KnowledgeItem, [:read], @primary},
+          {KnowledgeItem, [:engine_read, :index, :give_up], @engine},
+          {KnowledgeItem, [:track, :withdraw],
+           "an item's mark, written only inside its note's add, edit, approve, mark_old and archive"},
+          {KnowledgePiece, [:read], @primary},
+          {KnowledgePiece, [:keep, :move, :drop], "a piece, written only by its item's index job"}
         ] ++
           for(form <- @builder_forms, do: {form, :all, @builder}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++
@@ -552,6 +563,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Trigger, [:add, :edit, :switch, :remove, :bring_back]},
     {KnowledgeMemory, [:create, :update]},
     {KnowledgeNote, [:archive]},
+    {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {Channel, [:create, :update]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},

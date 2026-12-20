@@ -29,6 +29,12 @@ defmodule MishkaAutomation.KnowledgeNote do
   person makes has its `master_` twin (`MishkaAutomation.Scope`); `site_id` is never input to a
   site action.
 
+  ## Search
+
+  A fresh note has one `MishkaAutomation.KnowledgeItem`, cut into pieces by its `:index` job: each
+  write marks it stale and queues the job, and a note that turns old, archived or held deletes
+  its pieces in the same transaction (`MishkaAutomation.Resources.Changes.KnowledgeNoteItem`).
+
   Changes are broadcast on `automation:knowledge_note:<site_id>:changed`.
   """
 
@@ -41,7 +47,7 @@ defmodule MishkaAutomation.KnowledgeNote do
     notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaAutomation.Knowledge.NoteScope
-  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
+  alias MishkaAutomation.Resources.Changes.{KnowledgeNoteItem, KnowledgeNoteSave}
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -234,6 +240,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: false}
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       change KnowledgeNoteSave
+      change KnowledgeNoteItem
     end
 
     create :master_add do
@@ -247,6 +254,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       change KnowledgeNoteSave
+      change KnowledgeNoteItem
     end
 
     update :edit do
@@ -258,6 +266,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       argument :what_changed, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
       change KnowledgeNoteSave
+      change KnowledgeNoteItem
     end
 
     update :master_edit do
@@ -270,6 +279,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change KnowledgeNoteSave
+      change KnowledgeNoteItem
     end
 
     update :approve do
@@ -279,6 +289,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: false}
       change transition_state(:fresh)
       change set_attribute(:held_reason, nil)
+      change KnowledgeNoteItem
     end
 
     update :master_approve do
@@ -290,6 +301,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       change TenantFromSite
       change transition_state(:fresh)
       change set_attribute(:held_reason, nil)
+      change KnowledgeNoteItem
     end
 
     update :mark_old do
@@ -297,6 +309,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       require_atomic? false
       accept []
       change transition_state(:old)
+      change KnowledgeNoteItem
     end
 
     destroy :archive do
@@ -305,6 +318,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       require_atomic? false
       validate {TenantContext, require_master: false}
       change set_attribute(:state, :archived)
+      change KnowledgeNoteItem
     end
 
     destroy :master_archive do
@@ -314,6 +328,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change set_attribute(:state, :archived)
+      change KnowledgeNoteItem
     end
 
     destroy :purge do

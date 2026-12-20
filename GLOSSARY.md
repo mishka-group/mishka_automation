@@ -1052,7 +1052,8 @@ _Avoid_: global totals, all-sites stats
 
 Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code's names when its
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
-(stage 1, #230).
+(stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
+#231).
 
 **Memory (of Knowledge)**:
 A shelf of notes with its own readers and writers: shared with the site, of one project, or one
@@ -1098,13 +1099,32 @@ source indexes an extension's own records where they are, read only, and makes n
 _Avoid_: connector, loader, importer, memory system (that is the store)
 
 **Item**:
-One indexed thing: the live version of a note or one record of a linked source, with its hash,
-reach and state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`).
+One indexed thing: a note (its current version) or one record of a linked source, with its hash,
+reach and state (`fresh`, `stale`, `indexing`, `failed`, `gone`, `skipped`)
+(`KnowledgeItem`). Only a fresh item has pieces; a note that is old, archived or held makes its
+item `gone`.
 _Avoid_: document, entry
 
+**Heading path**:
+The headings above a piece, outer first ("Billing > Refunds"); searched above the piece's text
+and shown with a hit (`KnowledgePiece.heading_path`).
+_Avoid_: breadcrumb, section path
+
+**Parser**, **Chunker**, **Enricher**:
+The three plugin kinds of the index job (`MishkaAutomation.Knowledge.Parser`, `.Chunker`,
+`.Enricher`): what reads a media type into blocks, what cuts blocks into pieces, and what adds
+facts (summary, language, tags, private shapes). "Cut" in UI text, never "chunk".
+_Avoid_: loader, splitter, extractor
+
+**Held back (an item)**:
+An item that failed because its text holds a private shape (a key, an email address, a phone
+number) and nobody said it may be found; Try again with "Index it anyway" lets it be.
+Not a Held note, which waits before it is kept.
+_Avoid_: quarantined, redacted, blocked
+
 **Piece**:
-A part of an item's text, about 300 tokens, with its place and heading path; search finds pieces
-and answers items.
+A part of an item's text, about 300 tokens, with its place and heading path
+(`KnowledgePiece`, hash-partitioned by site); search finds pieces and answers items.
 _Avoid_: chunk (in UI text), fragment, segment, passage (that is the text a hit shows)
 
 **Embedder**:

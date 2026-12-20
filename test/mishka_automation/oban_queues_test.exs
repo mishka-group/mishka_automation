@@ -7,13 +7,15 @@ defmodule MishkaAutomation.ObanQueuesTest do
   The engine's three queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
   `automation_runs`, a group's branches on `automation_branches`, and everything that keeps time
   on `automation`, every scheduler job included, so a slow step never holds a slot a tick, an
-  expiry or an alert needs.
+  expiry or an alert needs. Knowledge parses and cuts on its own, `knowledge_index`, so a large
+  import never slows a run.
   """
   use ExUnit.Case, async: true
 
   @own %{
     {MishkaAutomation.Run, :advance} => :automation_runs,
-    {MishkaAutomation.Branch, :advance} => :automation_branches
+    {MishkaAutomation.Branch, :advance} => :automation_branches,
+    {MishkaAutomation.KnowledgeItem, :index} => :knowledge_index
   }
 
   defp triggers do
@@ -30,7 +32,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
         do: {resource, schedule}
   end
 
-  test "a run's steps and a group's branches have their own queue, and every other job is on automation" do
+  test "a run's steps, a group's branches and Knowledge's index have their own queue, and every other job is on automation" do
     for {resource, trigger} <- triggers() do
       assert trigger.queue == Map.get(@own, {resource, trigger.name}, :automation),
              "#{inspect(resource)} #{trigger.name} runs on #{trigger.queue}"
@@ -58,6 +60,6 @@ defmodule MishkaAutomation.ObanQueuesTest do
 
     assert Enum.sort(Enum.uniq(used)) == Enum.sort(declared)
     assert MishkaAutomation.Test.Engine.queues() == declared
-    assert declared == [:automation, :automation_runs, :automation_branches]
+    assert declared == [:automation, :automation_runs, :automation_branches, :knowledge_index]
   end
 end

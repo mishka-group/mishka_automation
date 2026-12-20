@@ -136,7 +136,7 @@ development run PostgreSQL 18.
 
 Ash 3.42.1, AshPostgres 2.16.0, Postgres 18.7, pgvector 0.8.7 locally and 1.0.0 on CI
 (`pgvector/pgvector:1.0.0-pg18`). Each line is held by `test/mishka_automation/knowledge/spike_test.exs`
-(stage 0), then by the pieces' own tests once #231 lands them.
+(stage 0) and, for the pieces, by `MishkaAutomation.KnowledgePiece`'s own tests (#231).
 
 - **Hash partitions by site are generated.** `create_table_options "PARTITION BY HASH (site_id)"`
   and one `custom_statements` entry with a `DO` loop that makes the partitions; the generator
@@ -146,6 +146,11 @@ Ash 3.42.1, AshPostgres 2.16.0, Postgres 18.7, pgvector 0.8.7 locally and 1.0.0 
   table to hold the partition key, so the `site` belongs_to is `primary_key? true`. Ash then
   wants `site_id` before the tenant is written, so the create carries
   `MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant`.
+- **The `site` key is `reference :site, ignore?: true`.** When the sites table comes later in
+  the same migration (a test's one `setup` migration), the generator adds the foreign key as a
+  later `modify`, and Postgres refuses to alter a partition key ("cannot alter column site_id
+  because it is part of the partition key"). The rows go with a parent that has the site's key
+  and cascades: a piece with its item (#231).
 - **Identities hold, but AshPostgres cannot name a taken key or upsert.** Postgres reports a
   taken key under the partition's own index (`<table>_p3_site_id_heading_idx`), which
   `unique_index_names` (exact strings only) cannot match, so it is an unknown error; and every

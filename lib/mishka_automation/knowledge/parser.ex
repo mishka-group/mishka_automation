@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.Parser do
+  @moduledoc """
+  What reads a source's bytes into blocks a chunker can cut on structure (`docs/knowledge.md`,
+  "Parsing"). The core's are `text`, `markdown`, `html` and `csv`; an extension adds its own on
+  `"knowledge:parsers"` (`MishkaAutomation.Plugins`), keyed by the media types it reads:
+
+      defmodule MyExtension.Knowledge.OrgParser do
+        use MishkaAutomation.Knowledge.Parser,
+          key: "my_extension.org",
+          label: "Org files",
+          summary: "Reads an Org file's headings and text.",
+          media_types: ["text/org"]
+
+        @impl true
+        def parse(binary, _options),
+          do: {:ok, %{title: nil, language: nil, blocks: MyExtension.Org.blocks(binary)}}
+      end
+
+  `parse/2` answers `{:ok, %{title:, language:, blocks:}}` or `{:error, sentence}`, the sentence
+  a person reads on the failed item. A block is one of:
+
+    * `%{type: :heading, level: 1..6, text: text}`;
+    * `%{type: :paragraph, text: text}`;
+    * `%{type: :list, items: [text]}`;
+    * `%{type: :table, header: [text] | nil, rows: [[text]]}`;
+    * `%{type: :code, text: text, language: text | nil}`.
+
+  A block of another shape is dropped and told (`[:mishka_cms, :automation_knowledge, :plugin,
+  :dropped]`, `blocks/2`). The test kit is `MishkaAutomation.Test.KnowledgeParserCase`.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+
+  alias MishkaAutomation.Plugins
+
+  @typedoc "One block of a parsed text."
+  @type block :: %{required(:type) => atom(), optional(atom()) => term()}
+
+  @typedoc "What a parser answers."
+  @type parsed :: %{title: String.t() | nil, language: String.t() | nil, blocks: [block()]}
+
+  @dropped [:mishka_cms, :automation_knowledge, :plugin, :dropped]
+
+  guardedstruct do
+    field :media_types, list(String.t()),
+      enforce: true,
+      derives: "validate(list, not_empty)",
+      doc: "The media types it reads (`text/markdown`); the first parser of a type is used."
+
+    callback :parse,
+             [binary :: binary(), options :: map()],
+             {:ok, parsed()} | {:error, String.t()},
+             doc: "Reads `binary` into its title, language and blocks, or answers why it cannot."
+  end
+
+  @doc """
+  The parser of `media_type` (its part before any `;`), after the kind's plugins had their say:
+  the first that names it; `text` for a type no parser names.
+  """
+  @spec for_media_type(String.t() | nil) :: module()
+  def for_media_type(media_type) do
+    type =
+      media_type |> to_string() |> String.split(";") |> hd() |> String.trim() |> String.downcase()
+
+    parsers = Plugins.all(:knowledge_parsers)
+
+    Enum.find(parsers, &(type in Plugins.values(&1).media_types)) ||
+      Enum.find(parsers, &(Plugins.key(&1) == "text"))
+  end
+
+  @doc """
+  Reads `binary` with `parser` and keeps only the blocks of a known shape, each dropped one told
+  on the `:plugin, :dropped` telemetry with the parser's key. A parser that answers neither
+  `{:ok, map}` nor `{:error, sentence}` is a failure with a plain sentence.
+  """
+  @spec parse(module(), binary(), map()) :: {:ok, parsed()} | {:error, String.t()}
+  def parse(parser, binary, options \\ %{}) do
+    case parser.parse(binary, options) do
+      {:ok, %{blocks: blocks} = parsed} when is_list(blocks) ->
+        {:ok,
+         %{
+           title: text_or_nil(parsed[:title]),
+           language: text_or_nil(parsed[:language]),
+           blocks: blocks(blocks, parser)
+         }}
+
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, sentence}
+
+      _other ->
+        dropped(parser, :answer)
+        {:error, "The #{Plugins.key(parser)} parser answered something it should not."}
+    end
+  end
+
+  @doc "The blocks of a known shape among `blocks`, with blank ones left out."
+  @spec blocks([term()], module()) :: [block()]
+  def blocks(blocks, parser) do
+    Enum.flat_map(blocks, fn block ->
+      case shape(block) do
+        :blank -> []
+        {:ok, block} -> [block]
+        :error -> dropped(parser, :block)
+      end
+    end)
+  end
+
+  @doc """
+  `block` as it is kept (`{:ok, block}`, its text trimmed), `:blank` when it holds no words, or
+  `:error` when it is of no known shape.
+  """
+  @spec shape(term()) :: {:ok, block()} | :blank | :error
+  def shape(%{type: :heading, level: level, text: text})
+      when level in 1..6 and is_binary(text),
+      do: blank_or(text, %{type: :heading, level: level, text: String.trim(text)})
+
+  def shape(%{type: :paragraph, text: text}) when is_binary(text),
+    do: blank_or(text, %{type: :paragraph, text: String.trim(text)})
+
+  def shape(%{type: :list, items: items}) when is_list(items) do
+    case for item <- items, is_binary(item), String.trim(item) != "", do: String.trim(item) do
+      [] -> :blank
+      items -> {:ok, %{type: :list, items: items}}
+    end
+  end
+
+  def shape(%{type: :table, rows: rows} = table) when is_list(rows) do
+    header = table[:header]
+
+    case Enum.all?(rows, &cells?/1) and (is_nil(header) or cells?(header)) do
+      true when rows == [] -> :blank
+      true -> {:ok, %{type: :table, header: header, rows: rows}}
+      false -> :error
+    end
+  end
+
+  def shape(%{type: :code, text: text} = code) when is_binary(text),
+    do: blank_or(text, %{type: :code, text: text, language: text_or_nil(code[:language])})
+
+  def shape(_other), do: :error
+
+  defp cells?(cells), do: is_list(cells) and Enum.all?(cells, &is_binary/1)
+
+  defp blank_or(text, block), do: if(String.trim(text) == "", do: :blank, else: {:ok, block})
+
+  defp text_or_nil(text) when is_binary(text) and text != "", do: text
+  defp text_or_nil(_none), do: nil
+
+  @doc "Tells that `module` of a Knowledge kind answered a shape it should not (`what`)."
+  @spec dropped(module(), atom()) :: []
+  def dropped(module, what) do
+    :telemetry.execute(@dropped, %{count: 1}, %{module: module, what: what})
+    []
+  end
+
+  @doc "The telemetry event of a module or a map that does not meet its contract."
+  @spec dropped_event() :: [atom()]
+  def dropped_event, do: @dropped
+end

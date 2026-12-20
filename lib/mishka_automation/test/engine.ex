@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Test.Engine do
 
   @doc """
   The engine's queues a drain runs, in the order it runs them: the housekeeping queue, a run's
-  steps, a group's branches (`oban_queues` in the app env).
+  steps, a group's branches and Knowledge's index (`oban_queues` in the app env).
   """
   @spec queues() :: [atom()]
   def queues, do: Keyword.keys(Application.fetch_env!(:mishka_automation, :oban_queues))

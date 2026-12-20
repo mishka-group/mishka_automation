@@ -20,7 +20,10 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
 
       authorize_if {KnowledgeReach, of: :note}
 
-  **A version** (`of: :version`) is read by whoever reads its note.
+  **A version** (`of: :version`) is read by whoever reads its note. **An item** and **a piece**
+  (`of: :item`, `of: :piece`) carry a copy of their note's memory and scope, so the same rule reads
+  their own columns: search (#232) filters the pieces with it before it ranks, with no join to
+  the note.
 
   `:write` (`of: :note, write: true`) asks whether the actor may add to the note's memory: a
   shared memory takes notes from everyone who may write Knowledge, a project's from the roles it
@@ -54,7 +57,7 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
 
   defp rule(:memory, _write?, wide?), do: memory_read(wide?)
 
-  defp rule(:note, false, wide?),
+  defp rule(of, false, wide?) when of in [:note, :item, :piece],
     do: expr(exists(memory, ^memory_read(wide?)) and ^scope_read(wide?))
 
   defp rule(:note, true, wide?), do: expr(exists(memory, ^memory_write(wide?)))

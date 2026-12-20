@@ -41,6 +41,27 @@ each pushed to `master` when its tests pass: #229 (ground work), #230 (data), #2
   `knowledge_memory/1`, `knowledge_note/1`; the guide's "Knowledge's rows".
 - Sites set up and projects made before this have no memories yet: TODO.md, #233.
 
+## Stage 2, #231: built, one check waits for CI
+
+- Two resources: `KnowledgeItem` (one per note, or per linked record from #239; states,
+  Try again, Skip and Bring back the CMS's way, `MishkaCmsCore.Skip`) and `KnowledgePiece`
+  (hash-partitioned by site, a weighted `tsvector` kept by a trigger, a copy of the memory,
+  scope and reach, read with the same `KnowledgeReach` rule).
+- Three plugin kinds in `MishkaAutomation.Plugins`: `:knowledge_parsers` (text, markdown, html
+  through `LazyHTML`, which is now a runtime dependency, csv), `:knowledge_chunkers` (structure,
+  fixed), `:knowledge_enrichers` (lead_summary, language, private_shapes, which reuses the hub's
+  `SecretShapes`).
+- `MishkaAutomation.Knowledge.Index` is the item's `:index` change (queue `knowledge_index`,
+  added to `oban_queues`): hash-idempotent, at most six queries, held by `index_test.exs`;
+  events `"knowledge:item:before_index"` and `"knowledge:item:indexed"`; span `:index`.
+- `MishkaAutomation.Resources.Changes.KnowledgeNoteItem` runs in every note write: a fresh note
+  marks its item stale and queues the job; old, archived or held deletes its pieces in the same
+  transaction.
+- Test kit: `Test.Knowledge.index!/1`, `item/1`, `pieces/1`, `Test.KnowledgeParserCase`,
+  `Test.KnowledgeChunkerCase`; the guide's rows and example.
+- Open: the "no index test over 100 ms" bar (FRICTION.md, TODO.md); `indexing` waits for #238.
+  The spike stays as the vector pin until #236.
+
 ## Gotchas
 
 - GitHub Actions did not start (billing), so nothing here has been seen on CI (`FRICTION.md`).
@@ -52,3 +73,7 @@ each pushed to `master` when its tests pass: #229 (ground work), #230 (data), #2
 - A FilterCheck can be built from smaller expressions with `^`: `expr(exists(memory, ^rule))`.
 - `MishkaAutomation.CrossSiteTest` reads every resource of the domain: a new one needs rows in
   `world!/0` and each write naming another row in `references/0` or `@engine_only`.
+- A partitioned table's `site` reference is `ignore?: true`: with `on_delete` the generator
+  writes a later `modify`, which Postgres refuses on a partition key.
+- `AshOban.run_trigger/3` inside an action's `after_action` inserts the job in the same
+  transaction; `Test.Knowledge.index!/1` drains `knowledge_index` with `with_safety: false`.

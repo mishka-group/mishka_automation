@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Test.KnowledgeSpike do
   The ground work of Knowledge (#229): one scratch resource that proves, from running code, what
   the pieces and vectors tables need before they are written: hash partitions by `site_id`, a
   `vector` column with no size and a partial `halfvec` HNSW index per size, and a weighted
-  `tsvector` the database keeps, all from `mix ash.codegen`. It goes when stage 2 (#231) lands
-  `MishkaAutomation.KnowledgePiece`, which takes its shape.
+  `tsvector` the database keeps, all from `mix ash.codegen`. `MishkaAutomation.KnowledgePiece`
+  (#231) took its partitions and its `tsvector`; its vector half stays here as the upstream pin
+  until `KnowledgeVector` takes it (#236), and the spike goes then.
   """
   use Ash.Domain, validate_config_inclusion?: false
 
@@ -168,7 +169,7 @@ defmodule MishkaAutomation.Test.KnowledgeSpike.Actions do
   @moduledoc """
   The spike's rows are a test table, never a hub tool: the hub's coverage test reads every
   domain the suite configures, so the spike says why it is left out. Goes with the spike when
-  `KnowledgePiece` lands (#231).
+  `KnowledgeVector` lands (#236).
   """
 
   use MishkaCmsCore.Agent.Actions,

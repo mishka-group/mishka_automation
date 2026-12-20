@@ -127,10 +127,16 @@ defmodule MishkaAutomation.MixProject do
       # adds every extension's declared queues to its own Oban config
       # (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
       # triggers have their queue without the host naming Automation; the host's own entry wins.
+      # `knowledge_index` parses and cuts Knowledge's items (`MishkaAutomation.Knowledge.Index`).
       # Knowledge's pieces and vectors need pgvector: a host's repo installs what every extension
       # declares here (`MishkaCmsCore.Runtime.Handlers.BootHandler.postgres_extensions/2`).
       env: [
-        oban_queues: [automation: 10, automation_runs: 10, automation_branches: 10],
+        oban_queues: [
+          automation: 10,
+          automation_runs: 10,
+          automation_branches: 10,
+          knowledge_index: 5
+        ],
         postgres_extensions: [MishkaAutomation.Knowledge.Pgvector]
       ]
     ]
@@ -157,7 +163,7 @@ defmodule MishkaAutomation.MixProject do
       {:crontab, "~> 1.2"},
       {:req, "~> 0.7.5"},
       {:telemetry, "~> 1.4"},
-      {:lazy_html, "~> 0.1.17", only: :test},
+      {:lazy_html, "~> 0.1.17"},
       {:toml, "~> 0.7.0"},
       mishka_dep(:mishka_cms_core, "~> 0.0.9"),
       mishka_dep(:mishka_installer, "~> 0.1.19"),
