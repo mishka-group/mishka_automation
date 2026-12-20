@@ -119,7 +119,13 @@ defmodule MishkaAutomation.KnowledgeItem do
 
     custom_indexes do
       index [:memory_id, :state]
+      index [:memory_id], all_tenants?: true
       index [:state], where: "state = 'stale'", all_tenants?: true
+      index [:note_id], where: "note_id IS NOT NULL", all_tenants?: true
+      index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
+      index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
     end
   end
 

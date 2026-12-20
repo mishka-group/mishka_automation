@@ -126,12 +126,15 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     custom_indexes do
       index [:memory_id, :updated_at]
+      index [:memory_id], all_tenants?: true
       index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
       index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:ends_at], where: "ends_at IS NOT NULL AND state = 'fresh'", all_tenants?: true
       index [:archived_at], where: "archived_at IS NOT NULL", all_tenants?: true
+      index [:added_by_id], where: "added_by_id IS NOT NULL", all_tenants?: true
+      index [:replaces_id], where: "replaces_id IS NOT NULL", all_tenants?: true
     end
   end
 

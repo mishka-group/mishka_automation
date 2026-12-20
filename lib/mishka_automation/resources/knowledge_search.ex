@@ -63,6 +63,9 @@ defmodule MishkaAutomation.KnowledgeSearch do
         where: "question IS NOT NULL",
         all_tenants?: true,
         name: "mishka_automation_knowledge_searches_kept_index"
+
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
     end
   end
 

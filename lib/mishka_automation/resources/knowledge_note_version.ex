@@ -44,6 +44,11 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
       reference :note, on_delete: :delete
       reference :by, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:note_id], all_tenants?: true
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   actions do

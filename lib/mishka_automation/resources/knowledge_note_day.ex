@@ -37,6 +37,10 @@ defmodule MishkaAutomation.KnowledgeNoteDay do
       reference :site, on_delete: :delete
       reference :note, on_delete: :delete
     end
+
+    custom_indexes do
+      index [:note_id], all_tenants?: true
+    end
   end
 
   actions do

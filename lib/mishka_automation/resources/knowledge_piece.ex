@@ -118,8 +118,12 @@ defmodule MishkaAutomation.KnowledgePiece do
     end
 
     custom_indexes do
-      index [:item_id, :place]
-      index [:memory_id]
+      index [:item_id, :site_id, :place], all_tenants?: true
+      index [:memory_id, :site_id], all_tenants?: true
+      index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
+      index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:search], using: "gin", all_tenants?: true
     end
   end

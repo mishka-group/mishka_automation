@@ -50,7 +50,11 @@ defmodule MishkaAutomation.KnowledgeRead do
 
     custom_indexes do
       index [:run_id, :inserted_at]
+      index [:run_id], all_tenants?: true
       index [:note_id], where: "note_id IS NOT NULL", all_tenants?: true
+      index [:search_id], where: "search_id IS NOT NULL", all_tenants?: true
+      index [:item_id], where: "item_id IS NOT NULL", all_tenants?: true
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
     end
   end
 
