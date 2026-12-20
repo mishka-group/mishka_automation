@@ -58,6 +58,7 @@ defmodule MishkaAutomation.EvalRun do
 
     custom_indexes do
       index [:suite_id, :finished_at], all_tenants?: true
+      index [:inserted_at]
       index [:space_id], where: "space_id IS NOT NULL", all_tenants?: true
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
       index [:reader_id], where: "reader_id IS NOT NULL", all_tenants?: true

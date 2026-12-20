@@ -47,6 +47,7 @@ defmodule MishkaAutomation.EvalResult do
 
     custom_indexes do
       index [:run_id], all_tenants?: true
+      index [:inserted_at]
       index [:case_id, :inserted_at], where: "case_id IS NOT NULL", all_tenants?: true
     end
   end

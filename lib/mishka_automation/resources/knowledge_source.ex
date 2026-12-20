@@ -88,6 +88,7 @@ defmodule MishkaAutomation.KnowledgeSource do
       index [:inserted_at]
       index [:memory_id], all_tenants?: true
       index [:folder_id], where: "folder_id IS NOT NULL", all_tenants?: true
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
       index [:next_run_at], where: "\"on\" AND archived_at IS NULL", all_tenants?: true
       index [:archived_at], where: "archived_at IS NOT NULL", all_tenants?: true
     end

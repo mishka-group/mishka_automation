@@ -97,6 +97,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       index [:site_id, :state, :inserted_at]
       index [:note_id], all_tenants?: true
       index [:to_memory_id], all_tenants?: true
+      index [:decided_memory_id], where: "decided_memory_id IS NOT NULL", all_tenants?: true
       index [:asked_by_id], where: "asked_by_id IS NOT NULL", all_tenants?: true
       index [:decider_id], where: "decider_id IS NOT NULL", all_tenants?: true
       index [:decided_by_id], where: "decided_by_id IS NOT NULL", all_tenants?: true
