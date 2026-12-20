@@ -462,7 +462,12 @@ defmodule MishkaAutomation.Knowledge.Source do
     |> text_or_nil()
   end
 
-  @doc "The reach tags of `record`: `[\"public\"]` unless the source says."
+  @doc """
+  The reach tags of `record`: `[\"public\"]` unless the source says. A source that gives a record
+  no tag (none at all, none that is a text, or a lock only `admin:api:…` names) gives it
+  `[\"nobody\"]`, a tag no reader holds: search reads a piece with no tag as a note's, open to its
+  memory's readers, so a record with none would reach everyone before ranking.
+  """
   @spec reach(source(), struct()) :: [String.t()]
   def reach(%{module: module} = source, record) do
     case module && function_exported?(module, :reach, 1) do
@@ -472,6 +477,10 @@ defmodule MishkaAutomation.Knowledge.Source do
     |> List.wrap()
     |> Enum.filter(&is_binary/1)
     |> Enum.uniq()
+    |> case do
+      [] -> ["nobody"]
+      tags -> tags
+    end
   end
 
   defp reach_of(reach, _record) when is_list(reach), do: reach
