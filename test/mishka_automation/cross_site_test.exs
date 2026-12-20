@@ -1289,6 +1289,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {KnowledgeNoteVersion, :write},
     # An item is marked by its note's own actions, and its pieces are kept by its index job.
     {MishkaAutomation.KnowledgeItem, :track},
+    {MishkaAutomation.KnowledgeItem, :follow},
     {MishkaAutomation.KnowledgePiece, :keep},
     # A search keeps its own log, finds and reads (`MishkaAutomation.Knowledge.Search`).
     {MishkaAutomation.KnowledgeSearch, :log},
