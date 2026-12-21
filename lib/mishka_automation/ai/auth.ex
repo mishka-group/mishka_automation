@@ -36,16 +36,19 @@ defmodule MishkaAutomation.AI.Auth do
   report (an error of the `[:otp | _]` domain, which may hold a process's state) is cut too.
   Every other event is passed on at once, with no table read, so an SQL line costs the filter a
   map match whatever is in flight. A message keeps its shape: text stays text, and every binary
-  inside a report or a format's arguments is cut where it is.
+  inside a report, a format's arguments or the event's metadata (a `crash_reason` and its
+  stacktrace's arguments) is cut where it is; an event is copied only when it holds a key.
 
   The table belongs to a small process started by the first call under
   `MishkaAutomation.Engine.Instances`, which adds the filter before it makes the table. A call
   puts its row in itself and casts to the owner, so no call waits on it; the owner watches each
   caller and drops its rows when it dies, and the call drops its own when it answers, raises or
-  throws. The supervisor is the table's heir, so a killed owner leaves the table, and the owner
-  the next call starts watches every caller in it. `:logger` drops a filter that raised once;
-  this one never raises (an event it cannot read while a key is in flight is dropped), and every
-  call adds it again if it is missing.
+  throws. The table's heir is `MishkaAutomation.AI.Auth.Heir`, a process of the extension's own
+  supervision tree that does nothing else: a killed owner leaves the table, with every key in
+  flight still cut, to the heir, which gives it to the owner the next call starts; a killed heir
+  leaves it with the owner. `:logger` drops a filter that raised once; this one never raises (an
+  event it cannot read while a key is in flight, or one read while the table goes, is dropped),
+  and every call adds it again if it is missing.
 
   No Mishka code attaches to Finch's telemetry (`[:finch, …]`), whose events carry the request
   and so its headers and key: a host never lists one in `MishkaAutomation.Triggers.Bridges`.
@@ -129,28 +132,23 @@ defmodule MishkaAutomation.AI.Auth do
   def child_spec(opts),
     do: %{id: __MODULE__, start: {__MODULE__, :start_link, [opts]}, restart: :temporary}
 
-  # The filter is in place before the table can hold a key. A table that outlived its owner (held
-  # by the heir) is kept, and each caller with a key in it is watched again.
+  # The filter is in place before the table can hold a key. A new table names `Heir` its heir; a
+  # table the heir kept is asked back, so this owner owns it, and each caller with a key in it is
+  # watched again.
   @impl GenServer
   def init(nil) do
     :ok = filtered()
-
-    if :ets.whereis(@held) == :undefined do
-      :ets.new(@held, [
-        :named_table,
-        :public,
-        :duplicate_bag,
-        heir(),
-        read_concurrency: true,
-        write_concurrency: true
-      ])
-    end
-
+    :ok = @held |> :ets.whereis() |> owned()
     {:ok, @held |> :ets.select(@callers) |> Enum.uniq() |> Enum.reduce(%{}, &watched/2)}
   end
 
   @impl GenServer
   def handle_cast({:watch, caller}, watching), do: {:noreply, watched(caller, watching)}
+
+  def handle_cast({:heir, heir}, watching) do
+    :ok = @held |> :ets.info(:owner) |> heir_set(heir)
+    {:noreply, watching}
+  end
 
   @impl GenServer
   def handle_info({:DOWN, _ref, :process, caller, _why}, watching) do
@@ -163,17 +161,32 @@ defmodule MishkaAutomation.AI.Auth do
   defp watched(caller, watching) when is_map_key(watching, caller), do: watching
   defp watched(caller, watching), do: Map.put(watching, caller, Process.monitor(caller))
 
-  # The supervisor the owner runs under keeps the table if the owner is killed.
-  defp heir do
-    case Process.get(:"$ancestors") do
-      [parent | _above] when is_atom(parent) -> parent |> Process.whereis() |> heir()
-      [parent | _above] -> heir(parent)
-      _none -> heir(nil)
-    end
+  defp owned(:undefined) do
+    _table =
+      :ets.new(@held, [
+        :named_table,
+        :public,
+        :duplicate_bag,
+        __MODULE__.Heir |> Process.whereis() |> heir(),
+        read_concurrency: true,
+        write_concurrency: true
+      ])
+
+    :ok
   end
 
-  defp heir(parent) when is_pid(parent), do: {:heir, parent, nil}
-  defp heir(_none), do: {:heir, :none}
+  defp owned(_kept), do: __MODULE__.Heir.back(self())
+
+  # A restarted heir is named the table's heir again, so the owner killed next leaves the table.
+  defp heir_set(owner, heir) when owner == self() do
+    true = :ets.setopts(@held, heir(heir))
+    :ok
+  end
+
+  defp heir_set(_owner, _heir), do: :ok
+
+  defp heir(heir) when is_pid(heir), do: {:heir, heir, nil}
+  defp heir(nil), do: {:heir, :none}
 
   @doc """
   Runs `fun` (one call to a provider, signed with `secret`) and answers what it answers, with
@@ -223,14 +236,20 @@ defmodule MishkaAutomation.AI.Auth do
   defp held(event, table) do
     case :ets.info(table, :size) do
       size when size in [0, :undefined] -> event
-      _held -> cut(event, :ets.select(table, @patterns))
+      _held -> cut(event, table)
     end
   end
 
-  defp cut(%{msg: msg} = event, patterns) do
-    case cut_message(msg, patterns) do
-      ^msg -> event
-      cut -> %{event | msg: cut}
+  # The table is read inside the `catch`: a table gone since `held/2` saw a key in it, like any
+  # event it cannot read, drops the event. Its message and its metadata (a `crash_reason`, a
+  # stacktrace's arguments) are cut, and the event is copied only when one held a key.
+  defp cut(event, table) do
+    patterns = :ets.select(table, @patterns)
+    %{msg: msg, meta: meta} = event
+
+    case {cut_message(msg, patterns), cut_term(meta, patterns)} do
+      {^msg, ^meta} -> event
+      {cut_msg, cut_meta} -> %{event | msg: cut_msg, meta: cut_meta}
     end
   catch
     _kind, _reason -> :stop
@@ -248,19 +267,38 @@ defmodule MishkaAutomation.AI.Auth do
   defp cut_message({:report, report}, patterns), do: {:report, cut_term(report, patterns)}
   defp cut_message(msg, patterns), do: cut_term(msg, patterns)
 
-  # Every binary inside a term (a report, a format's arguments) cut, its shape kept.
-  defp cut_term(binary, patterns) when is_binary(binary), do: cut_text(binary, patterns)
+  # Every binary inside a term (a report, a format's arguments, the metadata) cut, its shape kept;
+  # a term with no key in it is answered as it is, never copied.
+  defp cut_term(term, patterns) do
+    case holds?(term, patterns) do
+      true -> cut_all(term, patterns)
+      false -> term
+    end
+  end
 
-  defp cut_term([head | tail], patterns),
-    do: [cut_term(head, patterns) | cut_term(tail, patterns)]
+  defp holds?(binary, patterns) when is_binary(binary),
+    do: Enum.any?(patterns, &(:binary.match(binary, &1) != :nomatch))
 
-  defp cut_term(tuple, patterns) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> cut_term(patterns) |> List.to_tuple()
+  defp holds?([head | tail], patterns), do: holds?(head, patterns) or holds?(tail, patterns)
 
-  defp cut_term(map, patterns) when is_map(map),
-    do: :maps.map(fn _key, value -> cut_term(value, patterns) end, map)
+  defp holds?(tuple, patterns) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> holds?(patterns)
 
-  defp cut_term(other, _patterns), do: other
+  defp holds?(map, patterns) when is_map(map), do: map |> :maps.values() |> holds?(patterns)
+  defp holds?(_other, _patterns), do: false
+
+  defp cut_all(binary, patterns) when is_binary(binary), do: cut_text(binary, patterns)
+
+  defp cut_all([head | tail], patterns),
+    do: [cut_all(head, patterns) | cut_all(tail, patterns)]
+
+  defp cut_all(tuple, patterns) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> cut_all(patterns) |> List.to_tuple()
+
+  defp cut_all(map, patterns) when is_map(map),
+    do: :maps.map(fn _key, value -> cut_all(value, patterns) end, map)
+
+  defp cut_all(other, _patterns), do: other
 
   defp cut_text(text, patterns), do: Enum.reduce(patterns, text, &Said.cut_compiled(&2, &1))
 
@@ -317,4 +355,73 @@ defmodule MishkaAutomation.AI.Auth do
 
   defp added(:ok), do: :ok
   defp added({:error, {:already_exist, __MODULE__}}), do: :ok
+end
+
+defmodule MishkaAutomation.AI.Auth.Heir do
+  @moduledoc """
+  The heir of the key table of `MishkaAutomation.AI.Auth`: a process that does nothing else, so
+  it outlives every owner. It starts first in the extension's supervision tree, before anything
+  can make a call (`MishkaAutomation.Plugins.ai_children/0`).
+
+  When the owner dies, the table passes to the heir with every key in flight, so the log filter
+  keeps cutting them; the next owner asks for it back (`back/1`) and gets it. When the heir dies,
+  the owner keeps the table, and the heir its supervisor starts again names itself the table's
+  heir (`{:heir, pid}` cast to the owner).
+  """
+
+  use GenServer
+
+  @held MishkaAutomation.AI.Auth
+
+  @doc false
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
+
+  @doc """
+  Gives the table to `owner` when the heir holds it, and answers `:ok` once it is given, or when
+  the heir holds none or is down.
+  """
+  @spec back(pid()) :: :ok
+  def back(owner) when is_pid(owner) do
+    _answer =
+      __MODULE__
+      |> :gen_server.send_request({:back, owner})
+      |> :gen_server.receive_response(5_000)
+
+    :ok
+  end
+
+  @impl GenServer
+  def init(nil) do
+    :ok = GenServer.cast(@held, {:heir, self()})
+    {:ok, nil}
+  end
+
+  @impl GenServer
+  def handle_call({:back, owner}, _from, nil) do
+    :ok = handed(owner)
+    {:reply, :ok, nil}
+  end
+
+  # The table of a killed owner: given at once to the owner already started, if one is.
+  @impl GenServer
+  def handle_info({:"ETS-TRANSFER", @held, _from, _data}, nil) do
+    :ok = @held |> Process.whereis() |> handed()
+    {:noreply, nil}
+  end
+
+  def handle_info(_other, nil), do: {:noreply, nil}
+
+  defp handed(owner) when is_pid(owner) and owner != self() do
+    case :ets.info(@held, :owner) == self() and Process.alive?(owner) do
+      true ->
+        true = :ets.give_away(@held, owner, nil)
+        :ok
+
+      false ->
+        :ok
+    end
+  end
+
+  defp handed(_none), do: :ok
 end

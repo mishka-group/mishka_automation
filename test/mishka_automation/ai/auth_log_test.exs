@@ -8,14 +8,16 @@ defmodule MishkaAutomation.AI.AuthLogTest do
   primary `:logger` filter, #256): which events it reads (ReqLLM's, Finch's, Req's, Mint's and
   crash reports, by their metadata) and which it passes on at once, every shape of message it
   cuts, the key leaving the table however its call ends, the filter in place before any key and
-  again after `:logger` dropped it, and the table kept when its owner is killed. Not async: it
-  stops the owner and the filter, which every call of the node shares.
+  again after `:logger` dropped it, and the table kept by its heir when its owner is killed and by
+  its owner when the heir stops. Not async: it stops the owner, the heir and the filter, which
+  every call of the node shares.
   """
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
 
   alias MishkaAutomation.AI.Auth
+  alias MishkaAutomation.AI.Said
 
   @req_llm %{application: :req_llm, mfa: {ReqLLM.Streaming.Failure, :log, 1}, domain: [:elixir]}
 
@@ -56,6 +58,17 @@ defmodule MishkaAutomation.AI.AuthLogTest do
       _handled = :sys.get_state(owner)
     after
       :erlang.trace(owner, false, [:receive])
+    end
+  end
+
+  # Runs `fun` with `pid`'s received messages traced to the test, so a test waits on what it got.
+  defp tracing(pid, fun) do
+    1 = :erlang.trace(pid, true, [:receive])
+
+    try do
+      fun.()
+    after
+      :erlang.trace(pid, false, [:receive])
     end
   end
 
@@ -215,6 +228,57 @@ defmodule MishkaAutomation.AI.AuthLogTest do
       assert filtered?()
     end
 
+    test "the key in the metadata is cut: an exception in crash_reason and its stacktrace" do
+      secret = secret()
+      error = %RuntimeError{message: "key #{secret} refused"}
+      stacktrace = [{ReqLLM, :stream_text, [%{api_key: secret}], [file: ~c"lib/req_llm.ex"]}]
+      meta = Map.put(@req_llm, :crash_reason, {error, stacktrace})
+      crash = %{event({:report, %{label: :crash}}, %{domain: [:otp]}) | level: :error}
+      crash = %{crash | meta: Map.put(crash.meta, :crash_reason, {error, stacktrace})}
+
+      assert %{msg: {:string, "Task failed"}, meta: %{crash_reason: {cut, [entry]}} = cut_meta} =
+               Auth.unlogged(secret, fn ->
+                 Auth.log_filter(event({:string, "Task failed"}, meta), Auth)
+               end)
+
+      assert cut == %RuntimeError{message: "key [key] refused"}
+      assert {ReqLLM, :stream_text, [%{api_key: "[key]"}], [file: ~c"lib/req_llm.ex"]} = entry
+      assert cut_meta.application == :req_llm
+
+      assert %{meta: %{crash_reason: {%RuntimeError{message: "key [key] refused"}, _trace}}} =
+               Auth.unlogged(secret, fn -> Auth.log_filter(crash, Auth) end)
+    end
+
+    test "an event with no key is answered as it is, not copied" do
+      line = event({:report, %{error: %RuntimeError{message: "no key"}, n: 1}})
+
+      assert Auth.unlogged(secret(), fn -> :erts_debug.same(Auth.log_filter(line, Auth), line) end)
+    end
+
+    test "a table it cannot read while it holds a key drops the event and never raises" do
+      test = self()
+
+      keeper =
+        spawn(fn ->
+          :auth_log_test_private = :ets.new(:auth_log_test_private, [:named_table, :private])
+          true = :ets.insert(:auth_log_test_private, {self(), make_ref(), Said.pattern("sk-1")})
+          send(test, :made)
+
+          receive do
+            :done -> :ok
+          end
+        end)
+
+      assert_receive :made
+
+      try do
+        assert :ets.info(:auth_log_test_private, :size) == 1
+        assert Auth.log_filter(event({:string, "key sk-1"}), :auth_log_test_private) == :stop
+      after
+        send(keeper, :done)
+      end
+    end
+
     test "chardata of code points and bytes, and an improper list, are read whole" do
       secret = secret()
       line = event({:string, [~c"key ", secret, ?\s | "end"]})
@@ -247,23 +311,76 @@ defmodule MishkaAutomation.AI.AuthLogTest do
       assert rows(pid) == []
     end
 
-    test "with its owner killed, the table is kept and its callers are watched again" do
+    test "with its owner killed, the heir keeps the table with every key cut, and no error is logged" do
       secret = secret()
       pid = holding(secret)
       owner = Process.whereis(Auth)
-      ref = Process.monitor(owner)
+      heir = Process.whereis(Auth.Heir)
 
-      capture_log(fn ->
-        Process.exit(owner, :kill)
-        assert_receive {:DOWN, ^ref, :process, ^owner, :killed}
-        # A later call finds the owner again, started by the supervisor or by itself.
-        assert Auth.unlogged(secret(), fn -> :sent end) == :sent
-      end)
+      log =
+        capture_log(fn ->
+          tracing(heir, fn ->
+            Process.exit(owner, :kill)
+            assert_receive {:trace, ^heir, :receive, {:"ETS-TRANSFER", Auth, ^owner, nil}}
+          end)
 
+          _handled = :sys.get_state(heir)
+          _told = :sys.get_state(MishkaAutomation.Engine.Instances)
+        end)
+
+      refute log =~ "unexpected message"
+      refute log =~ "ETS-TRANSFER"
+      assert :ets.info(Auth, :owner) == heir
       assert [_held] = rows(pid)
 
       assert %{msg: {:string, "key [key]"}} =
                Auth.log_filter(event({:string, "key #{secret}"}), Auth)
+
+      # The owner the next call starts has the table back and watches its callers again.
+      assert Auth.unlogged(secret(), fn -> :ets.info(Auth, :owner) end) == Process.whereis(Auth)
+      assert :ets.info(Auth, :heir) == heir
+
+      kill_and_forget(pid)
+      assert rows(pid) == []
+    end
+
+    test "with its heir stopped, the owner keeps the table, and the heir started again is its heir" do
+      secret = secret()
+      pid = holding(secret)
+      owner = Process.whereis(Auth)
+      heir = Process.whereis(Auth.Heir)
+      ref = Process.monitor(heir)
+
+      # Stopped and started by its supervisor's own calls: a kill would count towards the restarts
+      # of the extension's whole tree in a repeated run.
+      :ok = Supervisor.terminate_child(MishkaAutomation.Supervisor, Auth.Heir)
+      assert_receive {:DOWN, ^ref, :process, ^heir, _why}
+
+      assert :ets.info(Auth, :owner) == owner
+      assert [_held] = rows(pid)
+
+      assert %{msg: {:string, "key [key]"}} =
+               Auth.log_filter(event({:string, "key #{secret}"}), Auth)
+
+      tracing(owner, fn ->
+        {:ok, started} = Supervisor.restart_child(MishkaAutomation.Supervisor, Auth.Heir)
+        assert_receive {:trace, ^owner, :receive, {:"$gen_cast", {:heir, ^started}}}
+        _handled = :sys.get_state(owner)
+        assert :ets.info(Auth, :heir) == started
+      end)
+
+      # The owner killed next leaves the table to the new heir.
+      started = Process.whereis(Auth.Heir)
+
+      capture_log(fn ->
+        tracing(started, fn ->
+          Process.exit(owner, :kill)
+          assert_receive {:trace, ^started, :receive, {:"ETS-TRANSFER", Auth, ^owner, nil}}
+        end)
+      end)
+
+      assert [_held] = rows(pid)
+      assert Auth.unlogged(secret(), fn -> :sent end) == :sent
 
       kill_and_forget(pid)
       assert rows(pid) == []

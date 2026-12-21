@@ -80,10 +80,16 @@ sent.
   sits in a table of the node, and a primary `:logger` filter that `AI.Auth` adds cuts every key
   in that table, as it is and URL-encoded, out of every log event of ReqLLM, Finch, Req and Mint
   (read from the `application` metadata their `Logger` calls carry) and every crash report,
-  whichever process logs it. Every other event (an SQL line, a line of Mishka code) is passed on
-  at once, with no table read: under 100 ns a line however many keys are in flight. A key leaves
-  the table when its call answers, raises or throws, and when its process dies; the filter is in
-  place before the first key, comes back if `:logger` ever dropped it, and never raises.
+  whichever process logs it, in the message and in the metadata (a `crash_reason` and its
+  stacktrace's arguments); an event is copied only when it holds a key. Every other event (an SQL
+  line, a line of Mishka code) is passed on at once, with no table read: under 100 ns a line
+  however many keys are in flight. A key leaves the table when its call answers, raises or
+  throws, and when its process dies; the filter is in place before the first key, comes back if
+  `:logger` ever dropped it, and never raises (an event read while the table goes is dropped).
+  The table outlives its owner: its heir, `AI.Auth.Heir`, starts first in the extension's
+  supervision tree, keeps the table with every key still cut when the owner is killed and gives
+  it to the next owner; a stopped heir leaves it with the owner, and the heir started again is
+  named its heir.
   Sentences are cut the same way (`AI.Said.cut/2`). No Mishka code attaches to Finch's
   telemetry (`[:finch, …]`), whose events carry the request with its headers and so the key; a
   host never lists one in `MishkaAutomation.Triggers.Bridges`.

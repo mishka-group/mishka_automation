@@ -222,7 +222,11 @@ defmodule MishkaAutomation.Application do
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
     :ok = MishkaAutomation.Engine.QueueTime.attach()
-    Supervisor.start_link(children, strategy: :one_for_one, name: MishkaAutomation.Supervisor)
+
+    Supervisor.start_link(MishkaAutomation.Plugins.ai_children() ++ children,
+      strategy: :one_for_one,
+      name: MishkaAutomation.Supervisor
+    )
   end
 
   @doc """

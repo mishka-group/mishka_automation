@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Plugins do
   (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).
   """
 
-  alias MishkaAutomation.AI.{Conformance, Job, Provider}
+  alias MishkaAutomation.AI.{Auth, Conformance, Job, Provider}
   alias MishkaAutomation.AI.Hooks.{BudgetGate, CardClasses, ProviderTest, RunPage, StepTypes}
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -368,6 +368,14 @@ defmodule MishkaAutomation.Plugins do
   @spec ai_hooks() :: [module()]
   def ai_hooks,
     do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest, CardClasses, RunPage]
+
+  @doc """
+  The processes of the AI folder, started first in Automation's supervision tree
+  (`MishkaAutomation.Application`) and named only here: the heir of the key table
+  (`MishkaAutomation.AI.Auth.Heir`), up before any call can put a key in it (#256).
+  """
+  @spec ai_children() :: [module()]
+  def ai_children, do: [Auth.Heir]
 
   @doc "Every kind of plugin (the table above), by name."
   @spec kinds() :: [kind()]
