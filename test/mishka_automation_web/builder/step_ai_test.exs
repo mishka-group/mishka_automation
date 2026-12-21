@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   An AI step in the builder's Step tab (#266), against a stand-in provider, for the five types and as
   a master and a site admin:
 
-    * its chips Prompt, Tools, Skills and Checks stand before Guard, Sandbox and Logs, and the Prompt
+    * its chips Prompt, Tools, Skills and Checks stand before Guard, Logs and Sandbox, and the Prompt
       draws only what its type holds;
     * what is typed is saved setting by setting, so the prompt never puts the tools or the skills
       back, and a chip opened again opens on what is saved;
@@ -24,6 +24,8 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Builder.{Offers, Shelf}
+  alias MishkaAutomation.Repo
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.{Document, Live}
@@ -131,9 +133,6 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     step["settings"]
   end
 
-  defp chip(view, key) do
-    view |> element("#step-chip-#{key}") |> render_click()
-    render_async(view)
   # What the Audit says stops a publish of the saved draft.
   defp wrong(ctx, workflow) do
     {:ok, saved} =
@@ -147,7 +146,19 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     |> Enum.filter(&(&1.level == :error))
   end
 
+  defp chip(view, key) do
+    view |> element("#step-chip-#{key}") |> render_click()
+    render_async(view)
     view
+  end
+
+  defp chips(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[id^=step-chip-]")
+    |> LazyHTML.attribute("id")
+    |> Enum.map(&String.replace_prefix(&1, "step-chip-", ""))
   end
 
   defp type(view, values, prefix \\ "step-setup") do
@@ -205,8 +216,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
           workflow = workflow!(ctx, unquote(type))
           view = open(conn, workflow)
 
-          for key <- ~w(setup tools skills checks guard sandbox logs),
-              do: assert(has_element?(view, "#step-chip-#{key}"), key)
+          assert chips(view) == ~w(setup tools skills checks guard logs sandbox)
 
           for field <- ["prompt", "instructions", "max_tokens" | shown],
               do: assert(has_element?(view, "[name^='form[#{field}]']"), field)
@@ -246,6 +256,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       assert text(view, "[data-testid=ai-job-model]") == "stand-in-small"
       assert text(view, "[data-testid=ai-job-effort]") == "medium"
+      assert text(view, "[data-testid=ai-job-facts]") =~ "If it fails stand-in-large fallback"
       assert text(view, "[data-testid=ai-job-fallback]") == "stand-in-large"
       assert text(view, "[data-testid=ai-job-cheaper]") =~ "may use the cheaper model"
     end
@@ -295,18 +306,6 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert has_element?(view, "[data-testid=ai-step-inspector]", "20")
     end
 
-    test "the rows of a read step are added and named, a half typed one kept out of the rest",
-         ctx do
-      workflow = workflow!(ctx, "ai.extract")
-      view = open(ctx.conns.admin, workflow)
-
-      type(view, %{
-        "fields" => %{"0" => %{"name" => "total", "kind" => "whole_number", "help" => "In cents"}}
-      })
-
-      assert [%{"name" => "total", "kind" => "whole_number", "help" => "In cents"}] =
-               settings(view, workflow)["fields"]
-    end
     test "a cap that caps nothing is kept as typed, said by the Audit, and stops a publish",
          ctx do
       for_each_person(ctx, fn conn ->
@@ -327,6 +326,18 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
     end
 
+    test "the rows of a read step are added and named, a half typed one kept out of the rest",
+         ctx do
+      workflow = workflow!(ctx, "ai.extract")
+      view = open(ctx.conns.admin, workflow)
+
+      type(view, %{
+        "fields" => %{"0" => %{"name" => "total", "kind" => "whole_number", "help" => "In cents"}}
+      })
+
+      assert [%{"name" => "total", "kind" => "whole_number", "help" => "In cents"}] =
+               settings(view, workflow)["fields"]
+    end
 
     test "+ Skill opens the Skills with their list, and back the prompt is what was typed", ctx do
       workflow = workflow!(ctx, "ai.generate")
@@ -487,12 +498,49 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       {skills, asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:skills, site, ctx.admin) end)
 
-      assert {length(skills), length(asked)} == {3, 1}
+      assert Enum.count(skills, &(&1.name =~ "style-")) == 3
+      assert length(asked) == 1
 
       {[_tool | _more], asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:tools, site, ctx.admin) end)
 
       assert length(asked) <= 1
+    end
+
+    test "is what the step cost a run lately, in two queries, for who may read what is spent",
+         ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      usual = &SpendPage.usual(workflow.id, "ask", ctx.site.id, &1)
+      assert {nil, [_runs]} = MishkaAutomation.Test.Case.queries(fn -> usual.(ctx.admin) end)
+
+      refute has_element?(open(ctx.conns.admin, workflow), "[data-testid=ai-job-cost]")
+
+      workflow =
+        workflow!(ctx, "ai.generate")
+        |> then(
+          &MishkaAutomation.save_draft!(
+            &1,
+            put_in(&1.draft, ["steps", Access.at(0), "sandbox"], %{"mode" => "run"}),
+            ctx.opts
+          )
+        )
+
+      for _run <- 1..2 do
+        AI.expect_call(ctx.stand_in, {:text, "Tea.", usage: %{in: 10, out: 4}})
+        try!(ctx, workflow)
+      end
+
+      Repo.query!("UPDATE mishka_automation_usages SET cost = 0.03, cost_from = 'price_list'")
+      usual = &SpendPage.usual(workflow.id, "ask", ctx.site.id, &1)
+
+      assert {%{"runs" => 2, "unpriced" => 0}, [_runs, _sums]} =
+               MishkaAutomation.Test.Case.queries(fn -> usual.(ctx.admin) end)
+
+      assert usual.(create_user!(site_id: ctx.site.id, email: "reads-nothing@example.com")) == nil
+
+      for_each_person(ctx, fn conn ->
+        assert text(open(conn, workflow), "[data-testid=ai-job-cost]") == "about $0.03 a run"
+      end)
     end
   end
 
@@ -503,55 +551,6 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     end
   end
 
-  describe "the judge" do
-    test "is said to grade its own work as soon as a candidate is picked", ctx do
-      AI.provider!(
-        ctx.stand_in,
-        [job: "judge", models: ["judge-model"], fallback: false] ++ ctx.opts
-      )
-
-      AI.provider!(
-        ctx.stand_in,
-        [job: "writing", models: ["writing-model"], fallback: false] ++ ctx.opts
-      )
-
-      workflow =
-        workflow!(ctx, "ai.compare", %{
-          "prompt" => "A title",
-          "candidates" => [%{"job" => "writing"}, %{"job" => "default"}]
-        })
-
-      view = open(ctx.conns.admin, workflow)
-      assert text(view, "[data-testid=ai-judge-model]") == "judge-model"
-      refute has_element?(view, "[data-testid=ai-judge-clash]")
-
-      [judge] =
-        for job <- MishkaAutomation.ModelJob |> Ash.read!(tenant: ctx.site.id, authorize?: false),
-            job.job == "judge",
-            do: job.model_id
-
-      pick(view, %{
-        candidates: ["job:writing", "model:" <> judge]
-      })
-
-      assert text(view, "[data-testid=ai-judge-clash]") =~ "grades its own work"
-    end
-  end
-
-  describe "the Sandbox" do
-    test "offers the call for real and says it costs money, and answers with a label", ctx do
-      workflow = workflow!(ctx, "ai.classify")
-      view = ctx.conns.admin |> open(workflow) |> chip("sandbox")
-
-      assert has_element?(view, "option[value=record]", "Write it down, call no model")
-      assert has_element?(view, "option[value=run]", "costs money")
-
-      type(view, %{"mode" => "run"}, "step-sandbox")
-      render(view)
-      assert text(view, "[data-testid=sandbox-ready]") =~ "counts against the site's budgets"
-      type(view, %{"mode" => "answer"}, "step-sandbox")
-
-      for label <- ~w(refund question unsure refused error),
   describe "the models it compares" do
     test "are two or three: one alone is said under the field, a fourth is not offered or taken",
          ctx do
@@ -616,6 +615,55 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     defp inspector_text(view), do: text(view, "[data-testid=ai-step-inspector]")
   end
 
+  describe "the judge" do
+    test "is said to grade its own work as soon as a candidate is picked", ctx do
+      AI.provider!(
+        ctx.stand_in,
+        [job: "judge", models: ["judge-model"], fallback: false] ++ ctx.opts
+      )
+
+      AI.provider!(
+        ctx.stand_in,
+        [job: "writing", models: ["writing-model"], fallback: false] ++ ctx.opts
+      )
+
+      workflow =
+        workflow!(ctx, "ai.compare", %{
+          "prompt" => "A title",
+          "candidates" => [%{"job" => "writing"}, %{"job" => "default"}]
+        })
+
+      view = open(ctx.conns.admin, workflow)
+      assert text(view, "[data-testid=ai-judge-model]") == "judge-model"
+      refute has_element?(view, "[data-testid=ai-judge-clash]")
+
+      [judge] =
+        for job <- MishkaAutomation.ModelJob |> Ash.read!(tenant: ctx.site.id, authorize?: false),
+            job.job == "judge",
+            do: job.model_id
+
+      pick(view, %{
+        candidates: ["job:writing", "model:" <> judge]
+      })
+
+      assert text(view, "[data-testid=ai-judge-clash]") =~ "grades its own work"
+    end
+  end
+
+  describe "the Sandbox" do
+    test "offers the call for real and says it costs money, and answers with a label", ctx do
+      workflow = workflow!(ctx, "ai.classify")
+      view = ctx.conns.admin |> open(workflow) |> chip("sandbox")
+
+      assert has_element?(view, "option[value=record]", "Write it down, call no model")
+      assert has_element?(view, "option[value=run]", "costs money")
+
+      type(view, %{"mode" => "run"}, "step-sandbox")
+      render(view)
+      assert text(view, "[data-testid=sandbox-ready]") =~ "counts against the site's budgets"
+      type(view, %{"mode" => "answer"}, "step-sandbox")
+
+      for label <- ~w(refund question unsure refused error),
           do: assert(has_element?(view, "option[value=#{label}]"), label)
     end
 

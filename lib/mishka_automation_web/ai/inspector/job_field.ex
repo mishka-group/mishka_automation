@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomationWeb.AI.Inspector.JobField do
   @moduledoc """
-  What answers an AI step, as its "Model" is picked (`MishkaAutomation.AI.Builder.PromptSetup`), a
-  mishka_gervaz field type that shows and holds nothing: the model, the effort, what follows a
-  refusal or a failure, and whether the cheaper model may answer near a budget. The fallback and the
+  What answers an AI step, under its "Model" (`MishkaAutomation.AI.Builder.PromptSetup`), a
+  mishka_gervaz field type that shows and holds nothing: what the step cost a run lately, when it
+  has called a model, "If it fails" with the fallback, then the model, the effort and whether the
+  cheaper model may answer near a budget. The fallback and the
   budget's word are the job's, set in Settings for every step, so they are read here with a link
   there; a step that names a model has no fallback.
   """
@@ -18,6 +19,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
   alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{FormState, Routes}
+  alias MishkaAutomationWeb.Run.Costs
 
   @levels %{"low" => 1, "medium" => 2, "high" => 3, "max" => 4}
 
@@ -27,17 +29,39 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
     offers = state.defaults[:offers]
     effort = Map.get(@levels, FormState.value(state, :effort, ""))
 
-    {job, rows} =
+    {job, fails, rows} =
       case Offers.of(FormState.value(state, :model, "job:default")) do
         %{"job" => key} -> offers |> Offers.job(key) |> job_rows(effort)
-        %{"model_id" => id} -> {nil, model_rows(offers, id, effort)}
-        nil -> {nil, []}
+        %{"model_id" => id} -> {nil, gettext("the step stops"), model_rows(offers, id, effort)}
+        nil -> {nil, nil, []}
       end
 
-    assigns = assign(assigns, job: job, rows: rows)
+    assigns = assign(assigns, job: job, fails: fails, rows: rows, cost: cost(offers))
 
     ~H"""
     <div data-role="automation-own-label" data-testid="ai-job-facts">
+      <p
+        :if={@cost}
+        class="m-0 -mt-1.5 mb-2.5 text-right text-[11.5px] font-medium text-(--pb-text-hint)"
+        title={gettext("The average of its last runs that called a model.")}
+        data-testid="ai-job-cost"
+      >
+        {gettext("about {$cost} a run", cost: @cost)}
+      </p>
+      <div :if={@fails} class="mb-2.5">
+        <div class="mb-1.5 text-[10.5px] font-bold text-(--pb-text-hint)">
+          {gettext("If it fails")}
+        </div>
+        <div class="flex min-h-[42px] items-center justify-between gap-2 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3 text-[12.5px] font-semibold text-(--pb-text-2)">
+          <span class="min-w-0 break-words" data-testid="ai-job-fallback">{@fails}</span>
+          <span
+            :if={@job && @job.fallback != "stop"}
+            class="flex-none text-[11.5px] font-medium text-(--pb-text-hint)"
+          >
+            {gettext("fallback")}
+          </span>
+        </div>
+      </div>
       <dl
         :if={@rows != []}
         class="m-0 flex flex-col gap-[7px] rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5 text-[12px] font-medium"
@@ -73,14 +97,22 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
     """
   end
 
-  defp job_rows(nil, _effort), do: {nil, []}
+  defp cost(%{usual: %{"spent" => spent} = usual}) do
+    case Decimal.gt?(spent, 0) do
+      true -> Costs.a_run(usual)
+      false -> nil
+    end
+  end
+
+  defp cost(_offers), do: nil
+
+  defp job_rows(nil, _effort), do: {nil, nil, []}
 
   defp job_rows(job, effort) do
-    {job,
+    {job, fallback(job),
      [
        {"model", gettext("Model"), job.model_name || gettext("none yet")},
        {"effort", gettext("Effort"), Providers.effort(effort || job.effort)},
-       {"fallback", gettext("If it refuses or fails"), fallback(job)},
        {"cheaper", gettext("Near a budget"), cheaper(job)}
      ]}
   end
@@ -95,7 +127,6 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
     [
       {"model", gettext("Model"), name},
       {"effort", gettext("Effort"), Providers.effort(effort || 2)},
-      {"fallback", gettext("If it refuses or fails"), gettext("the step stops")},
       {"cheaper", gettext("Near a budget"), gettext("the same model answers")}
     ]
   end

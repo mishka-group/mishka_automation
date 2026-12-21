@@ -1103,8 +1103,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     own ++
       [
         {"guard", gettext("Guard")},
-        {"sandbox", gettext("Sandbox")},
-        {"logs", gettext("Logs")}
+        {"logs", gettext("Logs")},
+        {"sandbox", gettext("Sandbox")}
       ]
   end
 

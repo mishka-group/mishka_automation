@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.AI.StepInspector do
   @moduledoc """
   An AI step in the Builder's Step tab (#266), drawn as the board Editor draws it: the chips
-  Prompt, Tools, Skills and Checks, before the rail's Guard, Sandbox and Logs.
+  Prompt, Tools, Skills and Checks, before the rail's Guard, Logs and Sandbox.
 
     * **Prompt** (`MishkaAutomation.AI.Builder.PromptSetup`): what it asks, who does the work, the
       job or model with its fallback, and what its type adds. The jobs and models of the site are
@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, SkillsSetup, ToolsSetup}
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Builder.StepRail
   alias MishkaAutomationWeb.{Components, Routes}
 
@@ -66,9 +67,16 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   defp offers(
          %{assigns: %{chip: "setup", offers: nil, kept: %{setup: %{site_id: site}}}} = socket
        ) do
+    %{session: session, step: %{id: step_id}, current_user: actor} = socket.assigns
+    workflow_id = session.resource_id
+
     socket
     |> assign(:offers, :reading)
-    |> start_async(:offers, fn -> Offers.read(site) end)
+    |> start_async(:offers, fn ->
+      site
+      |> Offers.read()
+      |> Map.put(:usual, SpendPage.usual(workflow_id, step_id, site, actor))
+    end)
   end
 
   defp offers(%{assigns: %{chip: chip}} = socket) when chip != "skills",

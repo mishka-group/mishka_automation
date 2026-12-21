@@ -17,11 +17,16 @@ defmodule MishkaAutomation.AI.Builder.Offers do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Providers
 
-  @typedoc "What `read/1` answers; `jobs` as `MishkaAutomation.Settings.Providers.jobs/2`, with `cheaper?`."
+  @typedoc """
+  What `read/1` answers; `jobs` as `MishkaAutomation.Settings.Providers.jobs/2`, with `cheaper?`.
+  `usual` is what the step's last runs cost (`MishkaAutomation.Spend.Page.usual/4`), which the
+  Prompt chip adds.
+  """
   @type t :: %{
-          jobs: [map()],
-          models: [{String.t(), String.t()}],
-          shapes: [{String.t(), String.t()}]
+          required(:jobs) => [map()],
+          required(:models) => [{String.t(), String.t()}],
+          required(:shapes) => [{String.t(), String.t()}],
+          optional(:usual) => map() | nil
         }
 
   @doc "What `site_id` offers; nothing to pick without a site."

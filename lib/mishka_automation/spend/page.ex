@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Spend.Page do
   | `live/3` | 1: the calls of the last two minutes |
   | `run/3` | 1: the run's calls |
   | `step/5` | 2: the sums of one step's calls in a run, and its first calls; 3 for an agent, whose turns hold its tool calls |
+  | `usual/4` | 2: the workflow's last 20 runs, and the sums of the step's calls in them; 1 before a run |
   | `workflow_month/2` | 2: the workflow's month budget, and its day lines of the month |
   | `run_budget/2` | 2: the budgets the run counts against, and what each spent |
   | `provider/5` | 2: a model provider's month of day lines, and its refusals of 7 days |
@@ -40,7 +41,7 @@ defmodule MishkaAutomation.Spend.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, Budget, ModelProvider, Spend, StepRun, Usage, UsageDay}
+  alias MishkaAutomation.{AgentTurn, Budget, ModelProvider, Run, Spend, StepRun, Usage, UsageDay}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Spend.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -273,6 +274,56 @@ defmodule MishkaAutomation.Spend.Page do
        |> Map.put(:tool_calls, sums.tool_calls + tool_calls)
        |> Map.merge(%{calls: Enum.take(calls, limit), more?: length(calls) > limit})}
     end
+  end
+
+  @doc """
+  What the step `step_id` of the workflow `workflow_id` spends in a run, from the calls it made in
+  the workflow's last 20 runs (a try in the sandbox that really called its model too): in how many
+  of them it called (`runs`), what that cost (`spent`) and the calls with no known price
+  (`unpriced`), the shape `MishkaAutomationWeb.Run.Costs.a_run/1` words as an average. nil when it
+  never called, and for a person who may not read usage.
+  """
+  @spec usual(String.t() | nil, String.t(), String.t() | nil, map() | nil) :: map() | nil
+  def usual(workflow_id, step_id, site_id, actor)
+      when is_binary(workflow_id) and is_binary(site_id) do
+    with true <- reads?(actor),
+         {:ok, [_one | _more] = runs} <- last_runs(workflow_id, site_id, actor),
+         {:ok, %{runs: count} = sums} when count > 0 <- step_usual(runs, step_id, site_id, actor) do
+      %{"runs" => count, "spent" => to_string(sums.cost), "unpriced" => sums.unpriced}
+    else
+      _none_or_refused -> nil
+    end
+  end
+
+  def usual(_workflow_id, _step_id, _site_id, _actor), do: nil
+
+  defp last_runs(workflow_id, site_id, actor) do
+    Run
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(workflow_id == ^workflow_id)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(20)
+    |> Ash.Query.select([:id])
+    |> Ash.read(page: false)
+  end
+
+  defp step_usual(runs, step_id, site_id, actor) do
+    ids = Enum.map(runs, & &1.id)
+
+    Usage
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(
+      kind == :model and run_id in ^ids and
+        exists(StepRun, id == parent(step_run_id) and step_id == ^step_id)
+    )
+    |> Ash.aggregate(
+      [
+        {:runs, :count, field: :run_id, uniq?: true},
+        {:unpriced, :count, query: Ash.Query.filter(Usage, cost_from in [:none, :partial])},
+        {:cost, :sum, field: :cost, default: Decimal.new(0)}
+      ],
+      opts(site_id, actor)
+    )
   end
 
   defp step_sums do
