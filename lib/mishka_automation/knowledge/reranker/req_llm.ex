@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
   site picks one of them (`MishkaAutomation.Knowledge.Reranker.pick/3`).
 
   Its one setting is `connection`, the name of the site's connection whose secret is the
-  provider's key (`MishkaAutomation.Resources.Actions.Sign.for_model/2`, opened for the one call
-  and kept nowhere), sent only to the connection's address when it has one (checked as a step's
+  provider's key (`MishkaAutomation.AI.Auth.connection/2`, opened for the one call and kept
+  nowhere), sent only to the connection's address when it has one (checked as a step's
   is, `MishkaAutomation.StepType.Net`), else to the provider's own. No retry inside the call
   (`max_retries: 0`): a reranker that does not answer at once leaves the fused order.
 
@@ -37,8 +37,7 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Actions.Sign
-  alias MishkaAutomation.StepType.Net
+  alias MishkaAutomation.AI.{Auth, Said}
 
   @impl true
   def models(_settings) do
@@ -64,7 +63,7 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
       {:ok, Enum.map(results, &%{index: &1.index, score: &1[:relevance_score]})}
     else
       {:error, %ReqLLM.Error.API.Request{status: status}} when status in [401, 403] ->
-        {:error, gettext("The provider refused the key.")}
+        {:error, Said.refused_key()}
 
       {:error, sentence} when is_binary(sentence) ->
         {:error, sentence}
@@ -77,21 +76,7 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
   defp auth(_site_id, nil),
     do: {:error, gettext("Pick the connection that holds the provider's key.")}
 
-  defp auth(site_id, name) do
-    with {:ok, %{connection: connection, secret: secret}} <- Sign.for_model(site_id, name),
-         {:ok, base} <- base(connection) do
-      {:ok, [api_key: secret] ++ base}
-    end
-  end
-
-  defp base(%{base_url: url}) when is_binary(url) and url != "" do
-    case Net.check_address(url) do
-      :ok -> {:ok, [base_url: url]}
-      {:error, sentence} -> {:error, sentence}
-    end
-  end
-
-  defp base(_connection), do: {:ok, []}
+  defp auth(site_id, name), do: Auth.connection(site_id, name)
 
   defp options do
     env = Application.get_env(:mishka_automation, __MODULE__, [])

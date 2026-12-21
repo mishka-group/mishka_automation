@@ -12,8 +12,8 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   the batch's pieces instead (`MishkaAutomation.Knowledge.Embedding`).
 
   Its one setting is `connection`, the name of the site's connection whose secret is the
-  provider's key (`MishkaAutomation.Resources.Actions.Sign.for_model/2`, opened for the one call
-  and kept nowhere). The key goes only where the connection says: to its address when it has
+  provider's key (`MishkaAutomation.AI.Auth.connection/2`, opened for the one call and kept
+  nowhere). The key goes only where the connection says: to its address when it has
   one (a proxy, an Azure resource, a local server), else to the provider's own.
 
   **A local model** is the same embedder: a model id of a local provider (`ollama:<name>`,
@@ -63,8 +63,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Actions.Sign
-  alias MishkaAutomation.StepType.Net
+  alias MishkaAutomation.AI.{Auth, Said}
 
   @local ~w(ollama lmstudio vllm)
   @purposes %{document: "RETRIEVAL_DOCUMENT", query: "RETRIEVAL_QUERY"}
@@ -127,9 +126,6 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
         |> ReqLLM.embed(texts, options(auth, provider, purpose))
         |> answered(id, auth[:api_key])
 
-      {:error, _why, sentence} ->
-        {:error, sentence}
-
       {:error, sentence} ->
         {:error, sentence}
     end
@@ -145,52 +141,19 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
     end
   end
 
-  defp answered({:error, %ReqLLM.Error.API.Request{status: status}}, _id, _secret)
-       when status in [429, 503, 529],
-       do: {:snooze, slow_down_seconds()}
-
-  defp answered({:error, %ReqLLM.Error.API.Request{status: status}}, _id, _secret)
-       when status in [401, 403],
-       do: {:error, gettext("The provider refused the key.")}
-
-  defp answered({:error, error}, _id, secret), do: {:error, error |> why() |> without(secret)}
-
-  # The provider's own reason: its status and the message of its answer, else what kept it from
-  # answering.
-  defp why(%ReqLLM.Error.API.Request{status: status} = error) when is_integer(status),
-    do:
-      gettext("The provider answered {$status}: {$message}",
-        status: status,
-        message: said(error.response_body) || error.reason
-      )
-
-  defp why(%ReqLLM.Error.API.Request{cause: cause}) when is_exception(cause), do: why(cause)
-
-  defp why(%{reason: :timeout}), do: late()
-  defp why(%ReqLLM.Error.API.Timeout{}), do: late()
-
-  defp why(error) when is_exception(error),
-    do: gettext("The provider could not embed these texts: {$why}", why: Exception.message(error))
-
-  defp why(error),
-    do: gettext("The provider could not embed these texts: {$why}", why: inspect(error))
-
-  defp late,
-    do:
-      gettext("The provider did not answer within {$seconds} seconds.",
-        seconds: div(receive_timeout(), 1000)
-      )
-
-  defp said(%{"error" => %{"message" => message}}) when is_binary(message), do: message
-  defp said(%{"error" => message}) when is_binary(message), do: message
-  defp said(%{"message" => message}) when is_binary(message), do: message
-  defp said([first | _rest]), do: said(first)
-  defp said(_body), do: nil
-
-  defp without(sentence, secret) when is_binary(secret) and secret != "",
-    do: sentence |> String.replace(secret, "[key]") |> String.slice(0, 400)
-
-  defp without(sentence, _secret), do: String.slice(sentence, 0, 400)
+  defp answered({:error, error}, _id, secret) do
+    case Said.heard(error,
+           secret: secret,
+           slow_down: slow_down_seconds(),
+           timeout: receive_timeout(),
+           could_not: fn why ->
+             gettext("The provider could not embed these texts: {$why}", why: why)
+           end
+         ) do
+      {:key_refused, sentence} -> {:error, sentence}
+      heard -> heard
+    end
+  end
 
   # ReqLLM rounds a small batch's `total_cost` to 0.0, so the cost is the tokens at the model's
   # price in llm_db; nil when llm_db has no price (a local model's is 0).
@@ -222,21 +185,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   defp auth(_site_id, nil, _provider),
     do: {:error, gettext("Pick the connection that holds the provider's key.")}
 
-  defp auth(site_id, name, _provider) do
-    with {:ok, %{connection: connection, secret: secret}} <- Sign.for_model(site_id, name),
-         {:ok, base} <- base(connection) do
-      {:ok, [api_key: secret] ++ base}
-    end
-  end
-
-  defp base(%{base_url: url}) when is_binary(url) and url != "" do
-    case Net.check_address(url) do
-      :ok -> {:ok, [base_url: url]}
-      {:error, sentence} -> {:error, sentence}
-    end
-  end
-
-  defp base(_connection), do: {:ok, []}
+  defp auth(site_id, name, _provider), do: Auth.connection(site_id, name)
 
   defp spec(id, provider) when provider in @local do
     [_provider, name] = String.split(id, ":", parts: 2)
