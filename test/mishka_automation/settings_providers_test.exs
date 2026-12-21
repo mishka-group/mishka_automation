@@ -156,4 +156,34 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
 
     assert %{on?: false, needs: :both} = Providers.find(ctx.site.id, "our-gateway")
   end
+
+  test "a key over 4096 characters is refused and nothing is saved", ctx do
+    long = String.duplicate("k", 4097)
+
+    assert {:error, error} =
+             MishkaAutomation.create_connection(
+               %{
+                 name: "Long key",
+                 kind: "api_key",
+                 base_url: "https://api.example",
+                 secret: long
+               },
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+
+    assert Exception.message(error) =~ "This is too long for a secret."
+
+    assert {:ok, _kept} =
+             MishkaAutomation.create_connection(
+               %{
+                 name: "Long enough key",
+                 kind: "api_key",
+                 base_url: "https://api.example",
+                 secret: String.duplicate("k", 4096)
+               },
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+  end
 end

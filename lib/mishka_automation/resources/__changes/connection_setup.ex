@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
       kind's own settings, keeping only what it declares;
     * a kind that is sent needs a `base_url` (http or https, with a host, kept without its trailing
       `/`); one that is never sent keeps none;
-    * the `secret` argument, at least 8 characters, is sealed into `sealed_secret`
+    * the `secret` argument, 8 to 4096 bytes, is sealed into `sealed_secret`
       (`MishkaAutomation.Resources.Actions.Sign.seal/1`); a create needs one, an update without one keeps the
       saved secret;
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
@@ -97,6 +97,9 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
 
       {typed, _type} when byte_size(typed) < 8 ->
         refuse(changeset, :secret, gettext("This looks too short for a secret."), :argument)
+
+      {typed, _type} when byte_size(typed) > 4096 ->
+        refuse(changeset, :secret, gettext("This is too long for a secret."), :argument)
 
       {typed, _type} ->
         Changeset.force_change_attribute(changeset, :sealed_secret, Sign.seal(typed))

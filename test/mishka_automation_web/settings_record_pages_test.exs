@@ -590,6 +590,21 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=provider-model-open-claude-haiku-5-5]")
     end
 
+    test "a key over 4096 characters is refused under its field and nothing is saved", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("google"))
+      view |> element("[data-testid=provider-add]") |> render_click()
+      settled(view)
+
+      html =
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{"form" => %{"secret" => String.duplicate("k", 5000)}})
+        |> unmarked()
+
+      assert html =~ "This is too long for a secret."
+      assert has_element?(view, "[data-testid=provider-state]", "Not connected")
+    end
+
     test "a new key's name is one no connection of the site holds", ctx do
       MishkaAutomation.create_connection!(
         %{name: "Google key", kind: "webhook_secret", secret: @secret},
