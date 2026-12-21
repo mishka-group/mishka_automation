@@ -20,6 +20,16 @@ steps (#259). Built beside #260 (`ai.agent`), #262 (skills), #263, #267 and the 
   the step reads its checkpoint back from the step run of the same key that waited (a wait
   starts a new step run).
 
+## Follow-up done: #277 (2026-12-21)
+
+- **A slowed-down candidate's skill reads** are kept in the checkpoint with its `snoozed` entry
+  (`so_far`: the messages they added, the reads, their usage; `AI.Skills.ask/3`), so the wake goes
+  on from the turn that was slowed down and the candidate's tokens count every turn.
+- **A judge's first verdict** that did not fit, when the second ask was slowed down, is kept in
+  the checkpoint (`judge`: the answer, its object, the seconds): the step goes on once with that
+  checkpoint, then waits, and the wake makes only the second ask.
+- No query was added: the wake reads the checkpoint it read before.
+
 ## The check of #261 (fixed on master after f87ae23f)
 
 - **The judge's message is fenced** (`Judge.messages/4`): the question and each answer sit

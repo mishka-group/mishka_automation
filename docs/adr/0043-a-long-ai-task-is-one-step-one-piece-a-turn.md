@@ -31,8 +31,15 @@ would be lost on the first resume (a resumed step starts a fresh step run with n
 5. **Tools go through the hub's door** as the person who started the run
    (`Hub.Call.verdict/3` before the call, `Hub.Call.run/4` with `asked:` after a card), with the
    level's gate (`Trust.Gate.cell/2`) and the plugin event `"automation:ai:tool:before_call"`.
+   A skill's file is read inside the loop too (`read_skill_file`), but it is no hub tool: it
+   counts under the cap on tool calls and has the skills' own limit of three files a step,
+   counted from the turns' rows (#275).
 6. **Caps** (rounds, tool calls, minutes, cost) end the step with outcome `capped` and a log
    line that says which.
+
+7. **The message kept is the answering model's** (#274). The loop builds the assistant's message
+   with the builder of the job's model; when the job's fallback answered on another wire,
+   `Agent.Wire.rebuilt/2` puts the message `AI.Call` built in its place before the turn is kept.
 
 ## What it costs
 

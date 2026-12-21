@@ -436,10 +436,14 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
 - **The verdict** is typed (`Judge.Verdict`, a guarded_struct: `winner`, `ranking`, `why`), asked
   as a JSON schema whose letters are an `enum` (a list, which `Jido.Joi` cannot read); a verdict
   whose ranking is not each letter once, the winner first, is asked once more, then `unknown`.
+  When that second ask is slowed down, the first verdict is kept in the checkpoint (`judge`) and
+  the wake makes only the second ask.
 - **A candidate asked to slow down** (a 429) is not a failed one: the answers so far are the
   step's checkpoint, the step waits on a timer (the longest any provider asked), and the wake
-  asks only the candidates that waited, each at its own place and usage turn, then judges. No
-  candidate is asked or billed twice; one that asks to slow down again after the wait is left out.
+  asks only the candidates that waited, each at its own place and usage turn, then judges. The
+  skill files a candidate had read are kept with it (`AI.Skills.ask/3`: the messages so far, the
+  reads and their usage), so it goes on from the turn that was slowed down. No candidate, and no
+  read, is asked or billed twice; one that asks to slow down again after the wait is left out.
 - **A candidate left out**: one that is refused, fails or does not answer in five minutes is
   named in `left_out`, and the rest are judged; one answer left wins without a judge
   (`judged: false`). With none: `refused` when all refused, the gate's hold when one was held
@@ -451,8 +455,7 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
   usage row: turn `0`, `1`, `2` for the candidates in their order, `3` (then `4`) for the judge,
   each times `AI.Skills.turns/1` when skills have files, so the keys are
   `run:step:visit:attempt:<turn>:<call>`. A piece woken after a slow-down asks in turns of its own,
-  five slots later: a skill file a slowed-down candidate read before the wait, and reads again
-  after it (#277), keeps a row for each read. The log has a `model_call` line per call; the
+  five slots later, so no two calls share a key. The log has a `model_call` line per call; the
   output's `usage` adds every call up.
 
 ## The agent step (#260)
@@ -476,10 +479,19 @@ the design; the parts:
   (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
   level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure). Approved, the calls run; rejected or expired, the model is told the person's reason
   (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
-- A plugin on `"automation:ai:tool:before_call"` (`Events.ai_tool_before_call/0`) sees each call
-  and answers `{:refuse, reason}` or `:ask`.
+- A plugin on `"automation:ai:tool:before_call"` (`Events.ai_tool_before_call/0`) sees each hub
+  call and answers `{:refuse, reason}` or `:ask`.
 - Skills: each live skill's `SKILL.md` ends the system prompt, as on every AI step; a skill not
-  live fails the step; its files are not offered yet (#275).
+  live fails the step. When a `SKILL.md` names another file, the loop also offers
+  `read_skill_file`: each read counts under `max_tool_calls`, and the step reads at most three
+  files in all its turns, each once, only by the path `SKILL.md` names, in the same fence
+  (`AI.Skills.read/5`). It is no hub tool: it asks nobody and no plugin sees it. Each skill keeps
+  one `SkillUse` for the step's visit, written with the first turn and again only by a turn that
+  read a file of it.
+- **A fallback on another wire**: a turn the job's fallback answered (the model refused, or the
+  budget gate moved the call) keeps the assistant's message as the answering model's wire builds
+  it (`Agent.Wire.rebuilt/2`), so an Anthropic fallback's signed blocks go back in
+  their order in the next round's request.
 - Outcomes: `ok`, `capped` (rounds, tool calls, minutes or cost), `stopped`, `refused` (the
   budget gate). In a sandbox run only read tools run, and nothing asks.
 

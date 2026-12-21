@@ -101,6 +101,9 @@ The other `Hook.call`s list or add things (step types, tool risks, sections, til
 sinks) and decide nothing alone. `automation:tool_risks` names a tool's risk class: a raise keeps
 each tool's own class, and the hub's rules and the level gate still hold.
 
+An agent step's `read_skill_file` (#275) is no hub tool and passes no gate event: it reads only a
+file a live skill of the step names in its `SKILL.md`, by its exact path, at most three a step.
+
 ## Not covered here
 
 - A real agent client (Claude Code or the MCP Inspector) signed in on `http://localhost:4030`:

@@ -19,6 +19,8 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 | #265 | Models tab, Add a model, Limits, Settings' model numbers | `2026-12-21-provider-models.md` |
 | #267 | Trust and budgets: This month, Today, By model, New budget | `2026-12-21-budgets-page.md` |
 | #268 | Spend on People, One person, Overview, Control room | `2026-12-21-spend-pages.md` |
+| #274 #275 | `ai.agent`: a fallback on another wire keeps its own message; skill files read in the loop, one use a step | `2026-12-21-ai-agent.md` |
+| #277 | `ai.compare`: a slow-down keeps a candidate's skill reads and a judge's first verdict | `2026-12-21-ai-compare.md` |
 | #276 | Usage key `run:step:visit:attempt:turn:call`; retries and crash replays bill and count right | `2026-12-21-ai-steps.md` |
 
 ## Next, in this order
@@ -32,9 +34,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
    - #271: a Knowledge space names a provider.
    - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
    - #273: a tool running when the node stops may run again; hub writes need an idempotency key.
-   - #274: a fallback on another wire.
-   - #275: the agent's skill files.
-   - #277: compare skill reads after a wake.
+   - #283: a one-call AI step reads its skill files again after a slow-down.
    - #278: the gate prices ReqLLM's raised thinking cap.
    - #279: "Tries after a failure" is not read.
    - #280: a key typed on a page can still reach a crash report; core's `ExtensionLiveView` drops `log:`.
