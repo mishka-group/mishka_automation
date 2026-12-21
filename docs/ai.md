@@ -199,11 +199,15 @@ model call is checked before it is sent and no other step pays for it. For one c
    anywhere counts as zero**, as its usage row does, so a budget holds nothing back for it: give
    a model `llm_db` does not know (a gateway's, one added by hand) its prices on its row.
 3. `MishkaAutomation.Spend.Gate` (pure) takes the tightest budget: under its warning line the
-   call goes; at the line it moves to the job's fallback when the budget, the job
+   call goes; at the line it moves to the job's fallback when the budget (`at_limit: :cheaper`),
+   the job
    (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest and the
    judge) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
-   it, `stop` is "Held: … is spent." and nothing reaches the provider.
+   it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
+   run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
+   what its calls in flight hold and this call's worst case) and `per_loop`, how many times a
+   loop may go around (the step's `visit`). `stop` then says which limit it was.
 
 Calls sent at once near a cap never pass it together, on any number of nodes: the lock of their
 budget (`FOR NO KEY UPDATE`, always taken in the order of the budgets' ids) lets them read and hold

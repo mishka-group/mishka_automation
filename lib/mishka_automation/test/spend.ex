@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Test.Spend do
   @doc """
   A budget of `site` (`MishkaAutomation.Budget :set`, `MishkaAutomation.Dev.Generator.budget/1`):
   the site's, $100 a month, unless `opts` names its `scope`, `scope_id`, `period`, `cap`,
-  `warn_at` or `cheaper_at_warning`. With an `:actor`, set as that person; a master names the
+  `warn_at`, `at_limit`, `per_run`, `per_loop` or `why`. With an `:actor`, set as that person; a master names the
   site. Answers the budget.
   """
   @spec budget!(map(), keyword()) :: MishkaAutomation.Budget.t()

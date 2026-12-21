@@ -201,7 +201,7 @@ defmodule MishkaAutomation.AI.CallTriesTest do
           prices: %{"stand-in-small" => {Decimal.new(4), Decimal.new(4)}}
         )
 
-      MishkaAutomation.Test.Spend.budget!(ctx.site, cap: 4, cheaper_at_warning: false)
+      MishkaAutomation.Test.Spend.budget!(ctx.site, cap: 4, at_limit: :hold)
       checked = watch_telemetry([BudgetGate.checked_event()])
 
       assert {:error, "Held: the site's budget of the month is spent."} =

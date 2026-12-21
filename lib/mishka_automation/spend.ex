@@ -320,6 +320,15 @@ defmodule MishkaAutomation.Spend do
     |> then(fn sums -> Map.new(named, fn {name, budget} -> {budget.id, sums[name]} end) end)
   end
 
+  @doc "What the run `run_id` of `site_id` spent so far, in US dollars: one sum of its usage rows."
+  @spec spent_by_run(String.t(), String.t()) :: Decimal.t()
+  def spent_by_run(site_id, run_id) do
+    Usage
+    |> Ash.Query.filter(run_id == ^run_id)
+    |> Ash.sum!(:cost, tenant: site_id, authorize?: false)
+    |> Kernel.||(Decimal.new(0))
+  end
+
   defp summed({name, %{period: period} = budget}, today) do
     %Date.Range{first: first, last: last} = days(nil, {period, today})
 

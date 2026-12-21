@@ -7,8 +7,8 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   **New budget** and **Budget of <name>** on Trust and budgets (#267, #37), as mishka_gervaz
   declares them: what it is for (the site, a project, a workflow or a person; a team of bots once
   teams have rows, #58), the project, the workflows or the person (searchable pickers that read a
-  page at a time), the amount, the period (a day or a month), where the owner is warned, and
-  whether a step moves to its job's cheaper model at that line. A master on All sites picks the
+  page at a time), the amount, the period (a day or a month), what happens when it is reached,
+  where the owner is warned, the most one run may spend, how often a loop may go around, and why. A master on All sites picks the
   site first; a master with one site picked and a site admin work on their own site.
 
   It holds nothing of its own: `:save` writes `MishkaAutomation.Budget` as the person, so its
@@ -19,14 +19,14 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       toast says so), so a second Save never makes a second budget;
     * several workflows at once (the Workflows selection bar) get one budget each;
     * with `budget_id` (the page opens it from a budget row or "Change the site budget") it
-      changes that budget's amount, warning line and cheaper model: its scope cannot be changed.
+      changes everything of that budget but its scope and period.
 
   The record it answers says what happened, for the page's toast: `outcome` (`:set`, `:existed`,
   `:site`, `:changed` or `:lifted`), the `name` of what it is for, `count` budgets written, the
   `amount` and `period`.
 
-  The page opens it with `defaults`: `budget_id`, `scope`, `period`, `amount`, `warn_at`,
-  `cheaper_at_warning` and `workflow_ids` as the form starts, and the words it shows: `spent`
+  The page opens it with `defaults`: `budget_id`, `scope`, `period`, `amount`, `at_limit`,
+  `warn_at`, `per_run`, `per_loop` and `workflow_ids` as the form starts, and the words it shows: `spent`
   (what the budget spent, for "Budget of <name>"), `left` (what the site's month leaves), `about`
   (the note of a budget whose scope is fixed) and `site_note` (the site budget's note).
 
@@ -83,8 +83,11 @@ defmodule MishkaAutomation.Trust.BudgetForm do
             :person_id,
             :amount,
             :period,
+            :at_limit,
             :warn_at,
-            :cheaper_at_warning
+            :per_run,
+            :per_loop,
+            :why
           ]
 
           ui do
@@ -249,6 +252,23 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           end
         end
 
+        field :at_limit, :select do
+          default "cheaper"
+          options &__MODULE__.at_limit_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "When it is reached") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "At the amount its model calls stop. They go on when the budget is raised or the period ends."
+              )
+            end
+          end
+        end
+
         field :warn_at, :select do
           default "80"
           options &__MODULE__.warn_options/0
@@ -259,18 +279,46 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           end
         end
 
-        field :cheaper_at_warning, :toggle do
-          default true
+        field :per_run, :number do
+          default "0.50"
 
           ui do
-            span 2
-            label fn -> dgettext("mishka_gervaz", "Use the cheaper model at the warning line") end
+            label fn -> dgettext("mishka_gervaz", "At most, for one run") end
+            suffix "USD"
 
-            note fn ->
+            description fn ->
               dgettext(
                 "mishka_gervaz",
-                "From the warning line on, a step moves to its job's cheaper model; at the amount it holds."
+                "A run that would cost more stops and says so. Empty: no limit for one run."
               )
+            end
+          end
+        end
+
+        field :per_loop, :number do
+          default "12"
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A loop may go around at most") end
+            suffix fn -> dgettext("mishka_gervaz", "times") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "For every loop with an AI step under this budget. Empty: only the workflow's own cap."
+              )
+            end
+          end
+        end
+
+        field :why, :text do
+          max_length 120
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Why (kept with the change)") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "The release week needs more fixes")
             end
           end
         end
@@ -299,8 +347,11 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         :person_id,
         :amount,
         :period,
+        :at_limit,
         :warn_at,
-        :cheaper_at_warning
+        :per_run,
+        :per_loop,
+        :why
       ]
 
       validate present(:amount), message: dgettext_noop("mishka_gervaz", "This is needed.")
@@ -310,6 +361,21 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
       validate compare(:amount, less_than_or_equal_to: 5000),
         message: dgettext_noop("mishka_gervaz", "At most 5000 USD.")
+
+      validate compare(:per_run, greater_than_or_equal_to: Decimal.new("0.01")),
+        message: dgettext_noop("mishka_gervaz", "At least 0.01 USD.")
+
+      validate compare(:per_run, less_than_or_equal_to: 50),
+        message: dgettext_noop("mishka_gervaz", "At most 50 USD.")
+
+      validate compare(:per_loop, greater_than_or_equal_to: 1),
+        message: dgettext_noop("mishka_gervaz", "At least once.")
+
+      validate compare(:per_loop, less_than_or_equal_to: 100),
+        message: dgettext_noop("mishka_gervaz", "At most 100 times.")
+
+      validate string_length(:why, max: 120),
+        message: dgettext_noop("mishka_gervaz", "At most 120 characters.")
 
       validate MishkaAutomation.Trust.BudgetForm.Picked
 
@@ -333,7 +399,15 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       constraints: [one_of: [:month, :day]]
 
     attribute :warn_at, :integer, public?: true, default: 80, constraints: [min: 1, max: 99]
-    attribute :cheaper_at_warning, :boolean, public?: true, default: true
+
+    attribute :at_limit, :atom,
+      public?: true,
+      default: :cheaper,
+      constraints: [one_of: [:cheaper, :hold, :ask]]
+
+    attribute :per_run, :decimal, public?: true
+    attribute :per_loop, :integer, public?: true
+    attribute :why, :string, public?: true
 
     attribute :outcome, :atom do
       public? true
@@ -437,6 +511,15 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   def period_options,
     do: [{dgettext("mishka_gervaz", "Day"), "day"}, {dgettext("mishka_gervaz", "Month"), "month"}]
 
+  @doc "The choices of When it is reached: the cheaper model first, a stop, or a card to the owner."
+  @spec at_limit_options() :: [{String.t(), String.t()}]
+  def at_limit_options,
+    do: [
+      {dgettext("mishka_gervaz", "Switch to the cheaper model first, then hold"), "cheaper"},
+      {dgettext("mishka_gervaz", "Hold and tell the owner"), "hold"},
+      {dgettext("mishka_gervaz", "Ask the owner with a card"), "ask"}
+    ]
+
   @doc "The choices of Warn the owner at: 50%, 80% or 95%."
   @spec warn_options() :: [{String.t(), String.t()}]
   def warn_options, do: [{"50%", "50"}, {"80%", "80"}, {"95%", "95"}]
@@ -528,7 +611,10 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       fields = %{
         cap: get.(:amount),
         warn_at: get.(:warn_at) || 80,
-        cheaper_at_warning: get.(:cheaper_at_warning) != false
+        at_limit: get.(:at_limit) || :cheaper,
+        per_run: get.(:per_run),
+        per_loop: get.(:per_loop),
+        why: get.(:why)
       }
 
       case get.(:budget_id) do

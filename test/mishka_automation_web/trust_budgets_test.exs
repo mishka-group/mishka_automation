@@ -89,6 +89,9 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     })
   end
 
+  defp field(view, name),
+    do: attrs(view, "[id^=trust-budget-form] [name='form[#{name}]']", "value")
+
   defp window?(view, text), do: has_element?(view, "#trust-budget-window", words(text))
 
   defp toast(view), do: text(view, "[data-role=gervaz-toast]")
@@ -271,6 +274,71 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert has_element?(view, "[data-role=gervaz-toast][data-tone=info]")
     end
 
+    test "what happens at the amount, what one run and one loop may use, and why are kept", ctx do
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+
+      for user <- [ctx.admin, ctx.master] do
+        view = open(user)
+        view |> element("[data-testid=trust-budget-site-change]") |> render_click()
+        scope = if window?(view, "New budget"), do: %{"scope" => "site"}, else: %{}
+
+        submit(
+          view,
+          Map.merge(scope, %{
+            "amount" => "90",
+            "at_limit" => "ask",
+            "per_run" => "0.25",
+            "per_loop" => "4",
+            "why" => "The release week"
+          })
+        )
+
+        assert toast(view) =~ "$90.00 a month."
+
+        assert [%{at_limit: :ask, per_loop: 4, why: "The release week"} = budget] =
+                 Ash.read!(Budget, tenant: ctx.site.id, authorize?: false)
+
+        assert Decimal.equal?(budget.per_run, "0.25")
+        assert budget.set_by_id == user.id
+
+        settle(view)
+        view |> element("[data-testid=trust-budget-site-change]") |> render_click()
+        assert window?(view, "Its last change: The release week")
+        assert field(view, "per_run") == ["0.25"]
+        assert field(view, "per_loop") == ["4"]
+        assert field(view, "why") in [[], [""]]
+
+        submit(view, %{"amount" => "80", "per_run" => "", "per_loop" => ""})
+
+        assert [%{per_run: nil, per_loop: nil, why: nil, at_limit: :ask}] =
+                 Ash.read!(Budget, tenant: ctx.site.id, authorize?: false)
+
+        settle(view)
+        view |> element("[data-testid=trust-budget-site-change]") |> render_click()
+        assert field(view, "per_run") in [[], [""]]
+        assert field(view, "per_loop") in [[], [""]]
+      end
+    end
+
+    test "a new budget starts with $0.50 a run and 12 times a loop, each within its range", ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=trust-budget-new]") |> render_click()
+      assert field(view, "per_run") == ["0.50"]
+      assert field(view, "per_loop") == ["12"]
+
+      html =
+        submit(view, %{
+          "scope" => "site",
+          "amount" => "10",
+          "per_run" => "51",
+          "per_loop" => "101"
+        })
+
+      assert unmarked(html) =~ "At most 50 USD."
+      assert unmarked(html) =~ "At most 100 times."
+      assert Budget |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+    end
+
     test "the amount's range and the scope's pick are checked; nothing is saved", ctx do
       view = open(ctx.admin)
       view |> element("[data-testid=trust-budget-new]") |> render_click()
@@ -351,7 +419,16 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
                40
              )
 
-      submit(view, %{"amount" => "20", "warn_at" => "80"})
+      Ash.Changeset.for_update(budget, :change, %{per_run: 1}, tenant: ctx.site.id)
+      |> Ash.update!(authorize?: false)
+
+      view = open(owner, Form.path(budget: budget.id))
+      submit(view, %{"amount" => "20", "per_run" => ""})
+
+      assert unmarked(render(view)) =~
+               "A budget is raised only by the owner of the level above it"
+
+      submit(view, %{"amount" => "20", "per_run" => "0.50", "per_loop" => "3"})
       assert toast(view) =~ "The budget of"
 
       assert Decimal.equal?(

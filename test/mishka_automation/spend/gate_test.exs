@@ -24,7 +24,9 @@ defmodule MishkaAutomation.Spend.GateTest do
           period: :month,
           cap: Decimal.new(100),
           warn_at: 80,
-          cheaper_at_warning: true
+          at_limit: :cheaper,
+          per_run: nil,
+          per_loop: nil
         },
         Map.new(attrs)
       )
@@ -124,7 +126,7 @@ defmodule MishkaAutomation.Spend.GateTest do
         scope: :workflow,
         scope_id: Ecto.UUID.generate(),
         cap: Decimal.new(1000),
-        cheaper_at_warning: false
+        at_limit: :hold
       )
 
     assert {:near, %{budget: ^site}} = decide([line(site, 85), line(workflow, 1)])
@@ -134,8 +136,25 @@ defmodule MishkaAutomation.Spend.GateTest do
   end
 
   test "a budget without the cheaper model at its line stays on the model" do
-    month = budget(cheaper_at_warning: false)
+    month = budget(at_limit: :hold)
     assert {:near, _} = decide([line(month, 85)])
+
+    asks = budget(at_limit: :ask)
+    assert {:near, _} = decide([line(asks, 85)])
+    assert {:stop, _} = decide([line(asks, 100)])
+  end
+
+  test "one run is held to the least its budgets give it" do
+    wide = budget(per_run: Decimal.new(2), per_loop: 12)
+    tight = budget(per_run: Decimal.new("0.50"), per_loop: 3)
+    limit = &Gate.run_limit([wide, tight, budget([])], &1)
+
+    assert limit.(%{visit: 3, after: Decimal.new("0.50")}) == nil
+    assert limit.(%{visit: 1, after: Decimal.new("0.51")}) == {:per_run, tight}
+    assert limit.(%{visit: 1, after: Decimal.new(9)}) == {:per_run, tight}
+    assert limit.(%{visit: 4, after: Decimal.new("0.10")}) == {:per_loop, tight}
+    assert limit.(%{visit: 4, after: nil}) == {:per_loop, tight}
+    assert Gate.run_limit([budget([])], %{visit: 100, after: Decimal.new(9)}) == nil
   end
 
   test "the worst case: the prompt at the input price and the output cap at the output price" do

@@ -252,7 +252,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
         scope: :workflow,
         scope_id: workflow.id,
         cap: 10,
-        cheaper_at_warning: false
+        at_limit: :hold
       )
 
       usage!(ctx.site, workflow_id: workflow.id, cost: "7.50")
@@ -267,6 +267,40 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     end
   end
 
+  describe "what one run may use" do
+    test "a run that would pass its budget's limit for one run is stopped, another goes", ctx do
+      %{workflow: workflow} = live_workflow(%{"type" => "manual"}, site: ctx.site)
+      budget!(ctx.site, scope: :workflow, scope_id: workflow.id, cap: 100, per_run: 2)
+      flow = %{workflow_id: workflow.id, run_id: Ecto.UUID.generate()}
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+
+      usage!(ctx.site, workflow_id: workflow.id, run_id: flow.run_id, cost: "0.90")
+      assert {:ok, %{text: "Hi"}} = Call.text(ask(ctx, flow))
+      usage!(ctx.site, workflow_id: workflow.id, run_id: flow.run_id, cost: "0.50")
+
+      assert {:error,
+              "Stopped: one run may spend $2.00 at most under this workflow's budget of the month, and this call could pass it."} =
+               Call.text(ask(ctx, flow))
+
+      assert {:ok, _another} = Call.text(ask(ctx, %{flow | run_id: Ecto.UUID.generate()}))
+      assert {:ok, []} = {:ok, InFlight.held(ctx.site.id)}
+    end
+
+    test "a loop goes around as often as its budget lets it", ctx do
+      budget!(ctx.site, cap: 100, per_loop: 2)
+      budget!(ctx.site, cap: 100, period: :day, per_loop: 5)
+      run = %{run_id: Ecto.UUID.generate()}
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+
+      assert {:ok, _second} = Call.text(ask(ctx, Map.put(run, :visit, 2)))
+
+      assert {:error,
+              "Stopped: a loop may go around 2 times at most under the site's budget of the month."} =
+               Call.text(ask(ctx, Map.put(run, :visit, 3)))
+    end
+  end
+
   describe "a refusal's fallback" do
     test "passes the gate: it is held when its worst case would pass the cap", ctx do
       AI.provider!(ctx.stand_in,
@@ -277,7 +311,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
         prices: %{"write-a" => {"0", "10000"}, "write-b" => {"0", "100000"}}
       )
 
-      budget!(ctx.site, cap: 5, cheaper_at_warning: false)
+      budget!(ctx.site, cap: 5, at_limit: :hold)
       AIStandIn.add!(ctx.stand_in, [:refusal, answer("Hi")])
 
       assert {:error, "Held: the site's budget of the month is spent."} =
@@ -548,7 +582,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     end
 
     test "a killed caller's hold counts until its time is over, and for nothing after", ctx do
-      budget = budget!(ctx.site, cap: 10, cheaper_at_warning: false)
+      budget = budget!(ctx.site, cap: 10, at_limit: :hold)
       usage!(ctx.site, cost: "6.00")
       AIStandIn.add!(ctx.stand_in, [{:hold, answer("Hi")}, answer("Hi"), answer("Hi")])
       port = ctx.stand_in.port
@@ -597,7 +631,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
 
   describe "calls at once near the cap" do
     test "never pass it together: each holds its worst case while it is in flight", ctx do
-      budget!(ctx.site, cap: 10, cheaper_at_warning: false)
+      budget!(ctx.site, cap: 10, at_limit: :hold)
       usage!(ctx.site, cost: "7.00")
       AIStandIn.add!(ctx.stand_in, for(_ <- 1..6, do: {:hold, answer("Hi")}))
       site_id = ctx.site.id
@@ -632,7 +666,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     end
 
     test "with no max_tokens each holds the model's own output limit and none passes it", ctx do
-      budget!(ctx.site, cap: 100, cheaper_at_warning: false)
+      budget!(ctx.site, cap: 100, at_limit: :hold)
       usage!(ctx.site, cost: "70.00")
       long = {:text, "Hi", usage: %{in: 10, out: 1024}}
       AIStandIn.add!(ctx.stand_in, for(_ <- 1..5, do: {:hold, long}))

@@ -85,8 +85,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   end
 
   @doc """
-  What the form of one budget starts with: its id, amount, warning line and cheaper model, what
-  it spent, and the note that its scope cannot be changed. `budget` is read with `spent` and
+  What the form of one budget starts with: its id, amount, limits and warning line, what it spent,
+  and the note that its scope cannot be changed, with the reason of its last change. Why starts
+  empty, for the reason of this one. `budget` is read with `spent` and
   `name` (`MishkaAutomation.Budget :rows`).
   """
   @spec change_defaults(map()) :: map()
@@ -96,13 +97,20 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
       site_id: budget.site_id,
       scope: Atom.to_string(budget.scope),
       period: Atom.to_string(budget.period),
-      amount: budget.cap |> Decimal.normalize() |> Decimal.to_string(:normal),
+      amount: number(budget.cap),
       warn_at: to_string(budget.warn_at),
-      cheaper_at_warning: budget.cheaper_at_warning,
+      at_limit: Atom.to_string(budget.at_limit),
+      per_run: budget.per_run && number(budget.per_run),
+      per_loop: budget.per_loop && to_string(budget.per_loop),
       spent: Money.money(Cells.spent(budget)),
-      about: about(budget)
+      about: budget |> about() |> with_why(budget.why)
     }
   end
+
+  defp number(decimal), do: decimal |> Decimal.normalize() |> Decimal.to_string(:normal)
+
+  defp with_why(about, nil), do: about
+  defp with_why(about, why), do: about <> " " <> gettext("Its last change: {$why}", why: why)
 
   defp about(%{scope: :site}),
     do: gettext("The site. The scope of a budget cannot be changed. Make a new budget instead.")

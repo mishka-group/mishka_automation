@@ -16,12 +16,15 @@ defmodule MishkaAutomation.Spend.Gate do
   The **tightest** one decides: a held one before a near one before one on track, and among
   equals the one at the higher share of its cap (a day's before a month's, then the narrower
   scope, on a tie). A held one stops the call. A near one moves the call to the job's cheaper
-  model when the budget says so (`cheaper_at_warning`), the job allows it (`cheaper?:`, off for
-  the judge) and no workflow budget among them forbids it (its own `cheaper_at_warning` off);
-  otherwise the call goes on its own model and stops only at the cap.
+  model when the budget says so (`at_limit: :cheaper`), the job allows it (`cheaper?:`, off for
+  the judge) and every workflow budget among them says so too; otherwise the call goes on its own
+  model and stops only at the cap.
+
+  Before that, `run_limit/3` holds one run to the least its budgets give it: what it may spend
+  (`per_run`) and how many times a loop of it may go around (`per_loop`).
 
       iex> budget = %{id: "b", scope: :site, period: :month, cap: Decimal.new(100), warn_at: 80,
-      ...>            cheaper_at_warning: true}
+      ...>            at_limit: :cheaper}
       iex> {decision, _line} =
       ...>   MishkaAutomation.Spend.Gate.decide([%{budget: budget, spent: Decimal.new(85)}],
       ...>     Decimal.new(0), cheaper?: true)
@@ -98,13 +101,44 @@ defmodule MishkaAutomation.Spend.Gate do
       job_allows? and
         not Enum.any?(
           lines,
-          &match?(%{budget: %{scope: :workflow, cheaper_at_warning: false}}, &1)
+          &match?(%{budget: %{scope: :workflow, at_limit: other}} when other != :cheaper, &1)
         )
 
   defp decision(%{state: :held}, _cheaper?), do: :stop
-  defp decision(%{state: :near, budget: %{cheaper_at_warning: true}}, true), do: :cheaper
+  defp decision(%{state: :near, budget: %{at_limit: :cheaper}}, true), do: :cheaper
   defp decision(%{state: :near}, _cheaper?), do: :near
   defp decision(%{state: :on_track}, _cheaper?), do: :go
+
+  @doc """
+  The limit of its run a call passes, over the call's `budgets`: `{:per_loop, budget}` when the
+  step is reached for the `visit`th time and a budget lets a loop go around fewer times;
+  `{:per_run, budget}` when what the run spent with this call's worst case is over what a budget
+  lets one run spend; the budget with the least decides. nil when it passes none. `run` is
+  `%{visit:, after:}`, `after` nil for a call of no run.
+
+      iex> budget = %{per_run: Decimal.new("0.50"), per_loop: 3}
+      iex> MishkaAutomation.Spend.Gate.run_limit([budget], %{visit: 4, after: nil})
+      {:per_loop, %{per_run: Decimal.new("0.50"), per_loop: 3}}
+      iex> MishkaAutomation.Spend.Gate.run_limit([budget], %{visit: 1, after: Decimal.new("0.50")})
+      nil
+  """
+  @spec run_limit([map()], %{visit: pos_integer(), after: Decimal.t() | nil}) ::
+          {:per_run | :per_loop, map()} | nil
+  def run_limit(budgets, %{visit: visit, after: after_call}) do
+    cond do
+      budget = passed(budgets, :per_loop, visit) -> {:per_loop, budget}
+      budget = passed(budgets, :per_run, after_call) -> {:per_run, budget}
+      true -> nil
+    end
+  end
+
+  defp passed(_budgets, _field, nil), do: nil
+
+  defp passed(budgets, field, used) do
+    budgets
+    |> Enum.filter(&(Map.fetch!(&1, field) != nil and Decimal.gt?(used, Map.fetch!(&1, field))))
+    |> Enum.min_by(&Decimal.to_float(Decimal.new(Map.fetch!(&1, field))), fn -> nil end)
+  end
 
   @doc """
   The most a call may cost, in dollars: `tokens_in` at `prices.input`, or at `prices.cache_write`

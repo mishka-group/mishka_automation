@@ -8,8 +8,11 @@ defmodule MishkaAutomation.Budget do
   a project, a workflow, a team of bots or a person (`scope`, with the id of what it is for in
   `scope_id`; none for the site), each month (the default) or each day (`period`). `cap` is in
   US dollars; `warn_at` is the line, in percent of the cap, where the owner is warned (80 unless
-  set) and where, with `cheaper_at_warning`, a step moves to its job's cheaper model; `set_by`
-  is who set it last. A site has one budget for each scope and period: a second one for the same
+  set). `at_limit` says what then happens: `:cheaper` moves a step to its job's cheaper model from
+  the warning line on and stops its calls at the cap, `:hold` stops them at the cap, and `:ask`
+  stops them there and asks the owner. `per_run` is the most one run may spend under it, and
+  `per_loop` how many times a loop may go around (none unless set). `set_by` is who set it last
+  and `why` the reason they gave. A site has one budget for each scope and period: a second one for the same
   thing is refused, and the change goes through `:change`.
 
   The budget gate marks the period it told people of a held budget or one at its line in
@@ -28,7 +31,7 @@ defmodule MishkaAutomation.Budget do
     * a master and the site's owner (a person holding all of Automation) set and change any;
     * a workflow's budget is set and raised by a publisher of its project, the owner of the
       level above; the workflow's own owner may lower it or move its warning line, never raise
-      it;
+      it (its cap, what one run may spend or how often a loop may go around);
     * a project's, a team's, a person's and the site's are set and raised by the site's owner;
       a publisher of the project may lower the project's, and a person their own.
 
@@ -72,7 +75,8 @@ defmodule MishkaAutomation.Budget do
 
   @scopes [:site, :project, :workflow, :team, :person]
   @periods [:month, :day]
-  @fields [:cap, :warn_at, :cheaper_at_warning]
+  @at_limit [:cheaper, :hold, :ask]
+  @fields [:cap, :warn_at, :at_limit, :per_run, :per_loop, :why]
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
@@ -83,6 +87,10 @@ defmodule MishkaAutomation.Budget do
   @doc "How long a budget's cap lasts: a month or a day."
   @spec periods() :: [atom()]
   def periods, do: @periods
+
+  @doc "What happens at a budget's cap: the cheaper model first, a stop, or a question to its owner."
+  @spec at_limits() :: [atom()]
+  def at_limits, do: @at_limit
 
   postgres do
     table "mishka_automation_budgets"
@@ -242,7 +250,7 @@ defmodule MishkaAutomation.Budget do
     end
 
     update :change do
-      description "Changes a budget's cap, its warning line or its cheaper model at the line."
+      description "Changes a budget's cap, its warning line, what happens at the cap, or what one run or loop may use."
       require_atomic? false
       accept @fields
       validate {TenantContext, require_master: false}
@@ -377,11 +385,32 @@ defmodule MishkaAutomation.Budget do
       description "Where the owner is warned, in percent of the cap."
     end
 
-    attribute :cheaper_at_warning, :boolean do
+    attribute :at_limit, :atom do
       allow_nil? false
-      default true
+      default :cheaper
       public? true
-      description "Whether a step moves to its job's cheaper model at the warning line."
+      constraints one_of: @at_limit
+
+      description "What happens when it is reached: its job's cheaper model from the warning line, then a stop; a stop; or a stop and a question to its owner."
+    end
+
+    attribute :per_run, :decimal do
+      public? true
+      constraints greater_than: 0
+      description "The most one run may spend under it, in US dollars; nil: no limit of its own."
+    end
+
+    attribute :per_loop, :integer do
+      public? true
+      constraints min: 1, max: 100
+
+      description "How many times a loop of a run may go around under it; nil: no limit of its own."
+    end
+
+    attribute :why, :string do
+      public? true
+      constraints max_length: 120
+      description "Why it was set or last changed."
     end
 
     attribute :held_told_for, :date do

@@ -321,7 +321,8 @@ defmodule MishkaAutomation.Spend.Page do
 
   @typedoc """
   The budget that stops a run first: its scope, period and cap, what is left of it, and `stops_at`,
-  what the run will have cost when it holds the run's next call.
+  what the run will have cost when it holds the run's next call, or the most its budgets let one
+  run spend when that is less.
   """
   @type run_budget :: %{
           scope: atom(),
@@ -359,12 +360,12 @@ defmodule MishkaAutomation.Spend.Page do
     budgets
     |> Enum.map(&%{budget: &1, spent: spent[&1.id]})
     |> Gate.decide(Decimal.new(0), [])
-    |> stopping(run)
+    |> stopping(run, budgets |> Enum.map(& &1.per_run) |> Enum.reject(&is_nil/1))
   end
 
-  defp stopping({_go, nil}, _run), do: nil
+  defp stopping({_go, nil}, _run, _per_run), do: nil
 
-  defp stopping({_decision, %{budget: budget, spent: spent}}, run) do
+  defp stopping({_decision, %{budget: budget, spent: spent}}, run, per_run) do
     left = budget.cap |> Decimal.sub(spent) |> Decimal.max(0)
 
     %{
@@ -372,7 +373,7 @@ defmodule MishkaAutomation.Spend.Page do
       period: budget.period,
       cap: budget.cap,
       left: left,
-      stops_at: Decimal.add(run.cost, left)
+      stops_at: Enum.min([Decimal.add(run.cost, left) | per_run], Decimal)
     }
   end
 

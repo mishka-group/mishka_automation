@@ -821,7 +821,10 @@ defmodule MishkaAutomation.Dev.Generator do
         period: :month,
         cap: Decimal.new(100),
         warn_at: 80,
-        cheaper_at_warning: true,
+        at_limit: :cheaper,
+        per_run: nil,
+        per_loop: nil,
+        why: nil,
         site_id: nil
       )
     )
@@ -838,7 +841,10 @@ defmodule MishkaAutomation.Dev.Generator do
         [
           cap: budget.cap,
           warn_at: budget.warn_at,
-          cheaper_at_warning: budget.cheaper_at_warning
+          at_limit: budget.at_limit,
+          per_run: budget.per_run,
+          per_loop: budget.per_loop,
+          why: budget.why
         ],
         budget
       )

@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
        call that ends in between is counted twice for a moment, never not at all;
     4. and, for a call that goes, writes its own hold.
 
-  Four queries, one when no budget applies, and one more to let the hold go. Calls that share a
+  Four queries, one when no budget applies, one more when a budget says what one run may spend
+  (`per_run`: what the run spent already), and one to let the hold go. Calls that share a
   budget pass these one after another, on any number of nodes, so each sees every hold taken
   before it and none passes a cap together with another. The lock is never held while the model
   is asked.
@@ -43,12 +44,14 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   `MishkaAutomation.Spend.Gate` decides on the tightest budget:
 
     * on track: the call goes;
-    * at the warning line, when the budget, the job (`cheaper_at_warning` of
-      `MishkaAutomation.AI.Job`) and the workflow's budget allow it and the job has a fallback:
+    * at the warning line, when the budget (`at_limit: :cheaper`), the job (`cheaper_at_warning`
+      of `MishkaAutomation.AI.Job`) and the workflow's budget allow it and the job has a fallback:
       the call moves to the fallback (`fall_back:`), and its answer says "The cheaper model was
       used: … is at n%" in `fell_back.said`, for the step's log; else it goes on its own model;
     * at the cap, or when this call would pass it: `stop` is "Held: … is spent.", so the step
-      fails at once and nothing reaches the provider.
+      fails at once and nothing reaches the provider;
+    * past what a budget lets one run spend (`per_run`) or a loop go around (`per_loop`): `stop`
+      says which, whatever the budget itself has left.
 
   A call that goes holds its worst case until its usage row is kept
   (`MishkaAutomation.AI.Hooks.BudgetGate.Release`) or, in any case, until the call ends
@@ -68,7 +71,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
     * `[:mishka_cms, :automation_budget, :checked]` for each call: measurements `:budgets` (how
       many applied) and `:worst` (dollars, a float); metadata `:site_id`, `:run_id`,
-      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`), and the tightest
+      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`, `:per_run`, `:per_loop`), and the tightest
       budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied).
     * `[:mishka_cms, :automation_budget, :held]` and `[:mishka_cms, :automation_budget, :near]`
       with the events above, measurement `:share`, metadata `:site_id`, `:budget_id`, `:scope`,
@@ -84,6 +87,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   alias MishkaAutomation.{Budget, Events, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Spend.{Gate, InFlight}
+  alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaInstaller.Event.Hook, as: Installer
 
   @checked [:mishka_cms, :automation_budget, :checked]
@@ -142,10 +146,17 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     holds = InFlight.held(site_id)
     spent = Spend.spent(site_id, budgets)
 
+    lines =
+      Enum.map(
+        budgets,
+        &%{budget: &1, spent: Decimal.add(spent[&1.id], InFlight.against(holds, &1))}
+      )
+
     {decision, tightest} =
-      budgets
-      |> Enum.map(&%{budget: &1, spent: Decimal.add(spent[&1.id], InFlight.against(holds, &1))})
-      |> Gate.decide(worst, cheaper?: cheaper?(data))
+      case Gate.run_limit(budgets, of_run(budgets, subject, holds, worst, data)) do
+        nil -> Gate.decide(lines, worst, cheaper?: cheaper?(data))
+        {limit, budget} -> {limit, %{budget: budget, spent: spent[budget.id], share: nil}}
+      end
 
     taken(decision, subject, worst, data)
 
@@ -157,7 +168,21 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     }
   end
 
-  defp taken(:stop, _subject, _worst, _data), do: :ok
+  # What the call's run is at with this call: how many times its step was reached, and what the run
+  # spends with it, read only when a budget says what one run may spend.
+  defp of_run(budgets, %{run_id: run_id, site_id: site_id}, holds, worst, %{request: request}) do
+    spent =
+      if is_binary(run_id) and Enum.any?(budgets, & &1.per_run),
+        do:
+          site_id
+          |> Spend.spent_by_run(run_id)
+          |> Decimal.add(InFlight.of_run(holds, run_id))
+          |> Decimal.add(worst)
+
+    %{visit: request.visit, after: spent}
+  end
+
+  defp taken(stop, _subject, _worst, _data) when stop in [:stop, :per_run, :per_loop], do: :ok
   defp taken(_goes, subject, worst, data), do: InFlight.hold(subject, worst, until(data))
 
   # The budget's row is locked, so of all the calls of its period, on any node, one is the first.
@@ -185,6 +210,11 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   defp answered({:stop, tightest}, data) do
     stopped = Map.put(data, :stop, held(tightest.budget))
+    {:reply, :halt, stopped}
+  end
+
+  defp answered({limit, %{budget: budget}}, data) when limit in [:per_run, :per_loop] do
+    stopped = Map.put(data, :stop, over(limit, budget))
     {:reply, :halt, stopped}
   end
 
@@ -311,6 +341,28 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   defp held(budget),
     do: plain("default", gettext_noop("Held: {$budget} is spent."), budget: named(budget))
+
+  defp over(:per_run, budget),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Stopped: one run may spend {$cap} at most under {$budget}, and this call could pass it."
+        ),
+        cap: Money.money(budget.per_run),
+        budget: named(budget)
+      )
+
+  defp over(:per_loop, budget),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{Stopped: a loop may go around once at most under {$budget}.}}\n* {{Stopped: a loop may go around {$count} times at most under {$budget}.}}"
+        ),
+        count: budget.per_loop,
+        budget: named(budget)
+      )
 
   defp cheaper(%{budget: budget, share: share}),
     do:

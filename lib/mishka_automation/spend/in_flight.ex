@@ -59,6 +59,14 @@ defmodule MishkaAutomation.Spend.InFlight do
   defp counts?(hold, %{scope: scope, scope_id: id}),
     do: Map.fetch!(hold, Keyword.fetch!(@scopes, scope)) == id
 
+  @doc "What of `holds` (`held/1`) the run `run_id` holds, in US dollars."
+  @spec of_run([SpendHold.t()], String.t()) :: Decimal.t()
+  def of_run(holds, run_id) do
+    holds
+    |> Enum.filter(&(&1.run_id == run_id))
+    |> Enum.reduce(Decimal.new(0), &Decimal.add(&1.amount, &2))
+  end
+
   @doc """
   Holds `amount` dollars of the calling process's call for at most `until_ms` milliseconds.
   `subject` says the site and what the call counts against (`:site_id`, and `:workflow_id`,
