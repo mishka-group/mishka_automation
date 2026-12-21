@@ -285,8 +285,9 @@ defmodule MishkaAutomation.Settings.Providers do
   @spec job_models([provider()]) :: [{String.t(), String.t()}]
   def job_models(providers) do
     models =
-      for %{on?: true, off?: false} = provider <- providers,
-          %{off?: false, conformed?: true} = model <- provider.models,
+      for provider <- providers,
+          model <- provider.models,
+          usable?(provider, model),
           do: {provider, model}
 
     twice =
@@ -305,24 +306,42 @@ defmodule MishkaAutomation.Settings.Providers do
     end
   end
 
+  defp usable?(%{on?: true, off?: false}, %{off?: false, conformed?: true}), do: true
+  defp usable?(_provider, _model), do: false
+
+  # A job's model or fallback as its select draws it: the provider's id of it, marked when it
+  # may no longer take a job, so a select still shows what the job uses.
+  defp job_label(provider, model) do
+    case {usable?(provider, model), model.conformed?} do
+      {true, _conformed?} -> model.id
+      {false, true} -> gettext("{$model} (off)", model: model.id)
+      {false, false} -> gettext("{$model} (not tested)", model: model.id)
+    end
+  end
+
   @doc """
   Every job installed (`:model_jobs`), with what `site_id` set for it: `id` (its key), `name`,
   `sub`, `icon`, `tone`, `model` (its model's row id, nil while none is set), `model_name` (the
   provider's id of it), `effort` (1 low to 4 max), `fallback` (a model's row id, or `"stop"`), and
-  the sample `calls` today. `providers` are `list/1`'s, so no model is read twice: one query.
+  the sample `calls` today. `labels` names its model and its fallback as their selects draw them
+  (`%{row_id => label}`), marked "(off)" or "(not tested)" when one may no longer take a job, so
+  a select still shows what the job uses. `providers` are `list/1`'s, so no model is read twice:
+  one query.
   """
   @spec jobs(String.t() | nil, [provider()]) :: [map()]
   def jobs(site_id, providers) do
     rows = rows(site_id)
 
     names =
-      for provider <- providers, model <- provider.models, into: %{}, do: {model.key, model.id}
+      for provider <- providers,
+          model <- provider.models,
+          into: %{},
+          do: {model.key, {model.id, job_label(provider, model)}}
 
     for module <- Plugins.all(:model_jobs) do
       key = Plugins.key(module)
       info = module.info()
       values = Plugins.values(module)
-      row = Map.get(rows, key)
 
       %{
         id: key,
@@ -330,14 +349,33 @@ defmodule MishkaAutomation.Settings.Providers do
         sub: info.summary,
         icon: values.icon,
         tone: values.tone,
-        model: row && row.model_id,
-        model_name: row && Map.get(names, row.model_id),
-        effort: effort_level((row && row.effort) || values.effort),
-        fallback: (row && row.fallback_id) || "stop",
-        calls: Sample.job_calls(key),
-        row: row
+        effort: effort_level(values.effort),
+        calls: Sample.job_calls(key)
       }
+      |> Map.merge(row_values(Map.get(rows, key), names))
     end
+  end
+
+  # What a job's row sets, over the job's own default effort; nothing set while it has no row.
+  defp row_values(nil, _names),
+    do: %{model: nil, model_name: nil, fallback: "stop", labels: %{}, row: nil}
+
+  defp row_values(%ModelJob{} = row, names) do
+    {model_name, _label} = Map.get(names, row.model_id, {nil, nil})
+
+    %{
+      model: row.model_id,
+      model_name: model_name,
+      effort: effort_level(row.effort),
+      fallback: row.fallback_id || "stop",
+      labels:
+        for(
+          {id, {_name, label}} <- Map.take(names, [row.model_id, row.fallback_id]),
+          into: %{},
+          do: {id, label}
+        ),
+      row: row
+    }
   end
 
   defp rows(nil), do: %{}
@@ -375,8 +413,9 @@ defmodule MishkaAutomation.Settings.Providers do
   Saves the jobs `typed` (`%{job => %{"model", "effort", "fallback"}}`, a model's row id, 1 to 4,
   a model's row id or `"stop"`) for `site_id` as `actor`, every job in one transaction: the rows'
   rules hold against the jobs as typed, so swapping the writer's and the judge's models is one
-  save. A job with no model typed is left as it is. Answers `{:ok, count}` or `{:error, sentence}`
-  with nothing saved.
+  save. A job with no model typed, or typed as it is saved, is left as it is, so saving one job
+  never refuses on another's untouched values (a fallback turned off since). Answers
+  `{:ok, count}` (the jobs written) or `{:error, sentence}` with nothing saved.
   """
   @spec save_jobs(map(), String.t() | nil, map()) :: {:ok, non_neg_integer()} | {:error, term()}
   def save_jobs(_actor, nil, _typed),
@@ -399,16 +438,19 @@ defmodule MishkaAutomation.Settings.Providers do
     models =
       Map.new(planned, fn {job, params} -> {job, {params.model_id, params.fallback_id}} end)
 
+    saved = rows(site_id)
+    changed = Enum.reject(planned, fn {job, params} -> as_saved?(saved[job], params) end)
+
     ModelJob
     |> Ash.DataLayer.transaction(
-      fn -> Enum.flat_map(planned, &saved_job(actor, site_id, &1, models)) end,
+      fn -> Enum.flat_map(changed, &saved_job(actor, site_id, &1, models)) end,
       nil,
       %{type: :custom, metadata: %{saves: :model_jobs}}
     )
     |> case do
       {:ok, notifications} ->
         Ash.Notifier.notify(notifications)
-        {:ok, map_size(planned)}
+        {:ok, length(changed)}
 
       {:error, _sentence} = refused ->
         refused
@@ -422,6 +464,13 @@ defmodule MishkaAutomation.Settings.Providers do
       {:error, error} -> Ash.DataLayer.rollback(ModelJob, sentence(error))
     end
   end
+
+  defp as_saved?(%ModelJob{} = row, params),
+    do:
+      {row.model_id, row.effort, row.fallback_id} ==
+        {params.model_id, params.effort, params.fallback_id}
+
+  defp as_saved?(nil, _params), do: false
 
   defp fallback(id) when id in [nil, "", "stop"], do: nil
   defp fallback(id), do: id

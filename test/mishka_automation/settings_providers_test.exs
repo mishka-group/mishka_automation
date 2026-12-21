@@ -70,6 +70,40 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert {:error, _sentence} = Providers.save_jobs(ctx.admin, nil, typed)
   end
 
+  test "a save writes only the jobs typed differently, so a fallback turned off since refuses only its own job",
+       ctx do
+    opus = ctx.models["claude-opus-5-5"]
+    sonnet = ctx.models["claude-sonnet-5-5"]
+    default = %{"model" => sonnet.id, "effort" => "2", "fallback" => opus.id}
+
+    assert {:ok, 1} = Providers.save_jobs(ctx.admin, ctx.site.id, %{"default" => default})
+
+    provider = Providers.find(ctx.site.id, "anthropic")
+    {:ok, _off} = Providers.switch_model(ctx.admin, provider, "claude-opus-5-5", false)
+
+    providers = Providers.list(ctx.site.id)
+    saved = ctx.site.id |> Providers.jobs(providers) |> Enum.find(&(&1.id == "default"))
+
+    assert Map.new(saved.labels, fn {id, label} -> {id, unmarked(label)} end) ==
+             %{sonnet.id => "claude-sonnet-5-5", opus.id => "claude-opus-5-5 (off)"}
+
+    typed = %{
+      "default" => default,
+      "writing" => %{"model" => sonnet.id, "effort" => "2", "fallback" => "stop"}
+    }
+
+    assert {:ok, 1} = Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+    assert {:ok, 0} = Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+
+    touched = put_in(typed, ["default", "effort"], "3")
+    assert {:error, sentence} = Providers.save_jobs(ctx.admin, ctx.site.id, touched)
+    assert unmarked(sentence) =~ "is turned off, so it cannot take a job"
+
+    jobs = ctx.site.id |> Providers.jobs(Providers.list(ctx.site.id)) |> Map.new(&{&1.id, &1})
+    assert {jobs["default"].effort, jobs["default"].fallback} == {2, opus.id}
+    assert jobs["writing"].model == sonnet.id
+  end
+
   test "a provider is turned off and on again for one site", ctx do
     provider = Providers.find(ctx.site.id, "anthropic")
     assert {:ok, _off} = Providers.switch(ctx.admin, provider, false, "budget")

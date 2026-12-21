@@ -186,6 +186,60 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
            )
   end
 
+  test "a job's model turned off stays its chosen value, and saving another job leaves it as it is",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: models} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5), opts)
+
+    %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet, "claude-haiku-5-5" => haiku} =
+      models
+
+    {:ok, 2} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => sonnet.id, "effort" => "2", "fallback" => opus.id},
+        "judge" => %{"model" => haiku.id, "effort" => "2", "fallback" => "stop"}
+      })
+
+    provider = MishkaAutomation.Settings.Providers.find(ctx.site.id, "anthropic")
+
+    {:ok, _off} =
+      MishkaAutomation.Settings.Providers.switch_model(
+        ctx.admin,
+        provider,
+        "claude-opus-5-5",
+        false
+      )
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    fallback = "[data-testid=settings-job-default-fallback]"
+
+    assert has_element?(
+             view,
+             fallback <> ~s( option[value="#{opus.id}"][selected]),
+             words("claude-opus-5-5 (off)")
+           )
+
+    refute has_element?(
+             view,
+             "[data-testid=settings-job-judge-model]" <> ~s( option[value="#{opus.id}"])
+           )
+
+    view
+    |> form("#site-jobs-0-form")
+    |> render_submit(%{"form" => %{"jobs" => %{"judge" => %{"effort" => "3"}}}})
+
+    text = unmarked(settled(view))
+    assert text =~ "The jobs are saved."
+    refute text =~ "never falls back"
+    refute text =~ "cannot take a job"
+
+    jobs = MishkaAutomation.list_model_jobs!(opts) |> Map.new(&{&1.job, &1})
+    assert {jobs["default"].model_id, jobs["default"].fallback_id} == {sonnet.id, opus.id}
+    assert {jobs["judge"].model_id, jobs["judge"].effort} == {haiku.id, :high}
+  end
+
   test "a site with no provider row still lists the kinds it can connect", ctx do
     view = open(ctx.site_conn, @path <> "?section=models")
 

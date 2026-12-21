@@ -14,10 +14,11 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.Providers.jobs/2`),
   the models a job may take from `models` (`{label, id}`, `MishkaAutomation.Settings.Providers.job_models/1`),
   and the value is `%{job_id => %{"model", "effort", "fallback"}}`, each model a model row's id. A
-  job with no model yet offers "Pick a model" first; a job whose model may no longer take a job
-  (turned off) still shows it, so the row says what it uses. The effort bars are radios, so
-  a press is a change of the form like any other; a row that differs from what is saved has the
-  amber edge. The stock label above the field is not drawn
+  job with no model yet offers "Pick a model" first; a job whose model or fallback may no longer
+  take a job (turned off, or not tested) still shows it as chosen, marked "(off)" or "(not
+  tested)", so the row says what it uses and a save of another job posts it unchanged. The effort
+  bars are radios, so a press is a change of the form like any other; a row that differs from
+  what is saved has the amber edge. The stock label above the field is not drawn
   (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
   """
 
@@ -55,7 +56,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           effort: effort,
           changed?: {model, fallback, effort} != {job.model, job.fallback, job.effort},
           id: "#{assigns.id}-#{job.id}",
-          models: with_own(models, job)
+          models: with_own(models, job, job.model),
+          fallbacks: with_own(models, job, job.fallback)
         }
       end
 
@@ -152,7 +154,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             data-testid={"settings-job-" <> row.job.id <> "-fallback"}
           >
             <option
-              :for={{label, id} <- row.models}
+              :for={{label, id} <- row.fallbacks}
               value={id}
               selected={id == row.fallback}
             >
@@ -177,15 +179,16 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   defp given_model(id) when is_binary(id) and id != "", do: id
   defp given_model(_id), do: nil
 
-  # The models a job may take, with the one it uses now when that one may no longer take it.
-  defp with_own(models, %{model: id, model_name: name}) when is_binary(id) do
+  # The models a job may take, with the saved one (`id`, its model or its fallback) first when it
+  # may no longer take a job, marked as such, so the select still shows it and posts it unchanged.
+  defp with_own(models, _job, id) when id in [nil, "stop"], do: models
+
+  defp with_own(models, job, id) do
     case Enum.any?(models, fn {_label, model} -> model == id end) do
       true -> models
-      false -> [{name || id, id} | models]
+      false -> [{Map.get(job.labels, id, id), id} | models]
     end
   end
-
-  defp with_own(models, _job), do: models
 
   defp effort(value, default) do
     case Integer.parse(to_string(value || "")) do
