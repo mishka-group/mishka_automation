@@ -154,6 +154,12 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert {:error, "Held: this workflow's budget of the month is spent."} =
                Call.text(ask(ctx, %{workflow_id: workflow.id, project_id: ctx.project.id}))
 
+      budget!(ctx.site, scope: :project, scope_id: ctx.project.id, cap: 2)
+      usage!(ctx.site, project_id: ctx.project.id, cost: "1.50")
+
+      assert {:error, "Held: this project's budget of the month is spent."} =
+               Call.text(ask(ctx, %{project_id: ctx.project.id}))
+
       budget!(ctx.site, scope: :person, scope_id: ctx.admin.id, period: :day, cap: 1)
       usage!(ctx.site, started_by_kind: :person, started_by_id: ctx.admin.id, cost: "0.50")
 
