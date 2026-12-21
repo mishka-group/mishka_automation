@@ -105,8 +105,8 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     )
   end
 
-  test "generate, then classify, then the pipe of its label; each call keeps a usage row of its step",
-       ctx do
+  # The desk with a drafted reply and a "refund" answer, run to its end.
+  defp desk_run!(ctx) do
     AI.expect_call(
       ctx.stand_in,
       {:text, "We are sorry, a refund is on its way.", usage: %{in: 30, out: 9}}
@@ -118,6 +118,11 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     )
 
     run = run!(ctx, desk!(ctx), %{"message" => "I want my money back."})
+    {run, Map.new(step_runs(run, opts(ctx)), &{&1.step_id, &1.id})}
+  end
+
+  test "generate, then classify, then the pipe of its label", ctx do
+    {run, _step_runs} = desk_run!(ctx)
 
     assert run.state == :succeeded
     steps = run.data["steps"]
@@ -127,32 +132,38 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert Map.has_key?(steps, "refund")
     refute Map.has_key?(steps, "question")
 
-    step_runs = step_runs(run, opts(ctx))
-    by_step = Map.new(step_runs, &{&1.step_id, &1})
+    %{headers: headers} = AI.assert_asked(ctx.stand_in)
+    assert headers["x-api-key"]
+    assert %{body: %{"output_config" => _format}} = AI.assert_asked(ctx.stand_in)
+  end
+
+  test "each call keeps a usage row of its run, step run, workflow, project and person", ctx do
+    {run, step_runs} = desk_run!(ctx)
 
     assert [draft, sort] = usages(ctx, run)
-    assert draft.step_run_id == by_step["draft"].id
-    assert sort.step_run_id == by_step["sort"].id
+    assert {draft.step_run_id, sort.step_run_id} == {step_runs["draft"], step_runs["sort"]}
     assert draft.workflow_id == run.workflow_id
     assert draft.project_id == ctx.project.id
     assert draft.key == "#{run.id}:draft:1:0:0"
     assert draft.started_by_id == ctx.admin.id
     assert {draft.tokens_in, draft.tokens_out} == {30, 9}
     assert Decimal.equal?(draft.cost, Decimal.div(Decimal.new(30 + 45), Decimal.new(1_000_000)))
+  end
 
-    %{headers: headers} = AI.assert_asked(ctx.stand_in)
-    assert headers["x-api-key"]
-    _sort = AI.assert_asked(ctx.stand_in)
+  test "each call writes a model line in its step's log: the model, the tokens and the cost",
+       ctx do
+    {run, step_runs} = desk_run!(ctx)
 
     lines =
       MishkaAutomation.RunEvent
-      |> Ash.Query.for_read(:journal, %{run_id: run.id}, opts(ctx))
-      |> Ash.read!()
-      |> Enum.filter(&(&1.kind == "log_info" and &1.step_run_id == by_step["draft"].id))
-      |> Enum.map(& &1.message)
+      |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.filter(&(&1.step_run_id == step_runs["draft"]))
 
     assert [line] = lines
-    assert line =~ "stand-in-small" and line =~ "$0.000075"
+    assert line.message =~ "stand-in-small" and line.message =~ "$0.000075"
+    assert %{"model" => "stand-in-small", "tokens_in" => 30, "tokens_out" => 9} = line.meta
+    assert MishkaAutomation.Run.Log.source_of(line.kind) == :model
   end
 
   test "a label of the step that is not one of its pipes' outcomes is refused when published",

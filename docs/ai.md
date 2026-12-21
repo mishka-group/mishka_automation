@@ -220,7 +220,8 @@ the step added up) and `card`.
 - **Usage**: each call's row names the run, the step's run row (`:step_run_id`, now in every
   step's context), the workflow, the project (one read of the workflow), the visit and the
   person; its key is `run:step:visit:turn:call` and its session id `run_id:step_id`. The step's
-  log has a line per call: the model, the tokens, the cache read, the cost and a fallback.
+  log has a `model_call` line per call (the log's Models source, `Run.Log`): the model, the
+  tokens, the cache read, the cost and a fallback, in its words and in its `meta`.
 - **A refusal** takes `refused` (a failure outcome). **A slow-down** (`{:snooze, seconds}`) is
   the engine's timer wait, `{:ok, %{wait: %{until: at}}}`; a step that snoozes again when it
   wakes fails that try and its retry policy decides. Nothing sleeps.

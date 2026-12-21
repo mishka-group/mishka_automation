@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Engine.Lines do
   require Logger
 
   alias MishkaAutomation.Engine.Journal
+  alias MishkaAutomation.Helpers.Value
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
@@ -102,6 +103,10 @@ defmodule MishkaAutomation.Engine.Lines do
   `warn` and `error`, `info` for any other), each written on `step_run` as `log_<level>`, so its
   step's log and the run's journal list it, in one insert. Each is kept once per step run.
   `step_done/8` writes them with the step's "done" line instead, when the step went on.
+
+  A line may name a `kind` of its own that starts with `model_` (an AI step's `model_call`,
+  counted by the log's Models chip, `MishkaAutomation.Run.Log`) and a `meta` map kept beside its
+  level; any other kind is written as `log_<level>`.
   """
   @spec step_log(map(), map(), map(), [map()]) :: :ok
   def step_log(run, step, step_run, lines), do: write_lines(run, log_lines(step, step_run, lines))
@@ -118,12 +123,25 @@ defmodule MishkaAutomation.Engine.Lines do
           line: line_value(line, :message)
         )
 
-      meta = Map.put(at(step_run), "level", level)
-      line("log_" <> level, message, step_run, meta, once("log_#{index}", step_run))
+      meta = line |> line_meta() |> Map.merge(at(step_run)) |> Map.put("level", level)
+      line(line_kind(line, level), message, step_run, meta, once("log_#{index}", step_run))
     end)
   end
 
   defp log_lines(_step, _step_run, _lines), do: []
+
+  defp line_kind(line, level) do
+    kind = line_value(line, :kind)
+
+    case Regex.match?(~r/^model_[a-z0-9_]{1,70}$/, kind) do
+      true -> kind
+      false -> "log_" <> level
+    end
+  end
+
+  defp line_meta(%{meta: %{} = meta}), do: Value.string_keys(meta)
+  defp line_meta(%{"meta" => %{} = meta}), do: meta
+  defp line_meta(_line), do: %{}
 
   defp line_value(line, key) when is_map(line),
     do: to_string(Map.get(line, key, Map.get(line, Atom.to_string(key))) || "")

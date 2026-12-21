@@ -317,7 +317,19 @@ defmodule MishkaAutomation.AI.Step do
         cost: dollars(usage.cost)
       )
 
-    %{level: "info", message: said <> fell_back_said(answer.fell_back)}
+    %{
+      kind: "model_call",
+      level: "info",
+      message: said <> fell_back_said(answer.fell_back),
+      meta: %{
+        "model" => model,
+        "tokens_in" => usage.tokens_in,
+        "tokens_out" => usage.tokens_out,
+        "cache_read" => usage.cache_read,
+        "cost" => usage.cost,
+        "fell_back" => answer.fell_back && to_string(answer.fell_back.from)
+      }
+    }
   end
 
   defp fell_back_said(%{from: from}),
