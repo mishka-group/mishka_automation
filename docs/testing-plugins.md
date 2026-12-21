@@ -302,7 +302,7 @@ with `plug_in/2` and checks that Automation uses what the hook answers. Every ev
 (`test/mishka_automation/plugin_points_test.exs` lists where). That file fails when a new event
 has no probe or no row here.
 
-The thirteen plugin kinds are handed `%{modules: core_modules}` and answer the modules to use:
+Each plugin kind (`MishkaAutomation.Plugins.kinds/0`) is handed `%{modules: core_modules}` and answers the modules to use:
 the core's first, then the plugin's own, a core one replaced by key, or one dropped
 (`MishkaAutomation.Plugins`). A module that does not use the kind's contract is dropped.
 
@@ -321,6 +321,8 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:pipe_kinds"` | `%{modules: [...]}` | `MishkaAutomation.PipeKind` modules | `pipe_kinds_test.exs` |
 | `"automation:pipe_colours"` | `%{modules: [...]}` | `MishkaAutomation.PipeColour` modules, the palette of a line's colour | `pipe_colour_test.exs` |
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
+| `"automation:models"` | `%{modules: [...]}` | `MishkaAutomation.AI.Provider` modules, the kinds of model provider a site may add (the core's: Anthropic, OpenAI, Google, a model on your server, another OpenAI- or Anthropic-compatible address); `Test.AIProviderCase` proves a developer's own | `ai/models_test.exs`, `ai/core_providers_test.exs` |
+| `"automation:model_jobs"` | `%{modules: [...]}` | `MishkaAutomation.AI.Job` modules, the jobs an AI step names instead of a model; a site sets each one's model, effort and fallback | `ai/models_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
@@ -502,6 +504,65 @@ workflows with no listener: Automation taps it while an active trigger names it
 (`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
 that fires its events (`MishkaAutomation.Test.ProbeShop`), a workflow listening on one, and the
 tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
+
+### A model provider and a job
+
+A model provider is one module on `"automation:models"` (`MishkaAutomation.AI.Provider`): the
+wire its address speaks, what a site's row of it needs (a key, an address, or both), its models,
+a ReqLLM model for each id and what each can do. A site adds a row of it on Settings, Models and
+providers; the row's key is a connection of the site. No model is called while a test runs it.
+
+```elixir
+defmodule MyExtension.AI.Gateway do
+  use MishkaAutomation.AI.Provider,
+    key: "my_extension.gateway",
+    label: "Our gateway",
+    summary: "Every model our gateway serves, with one key.",
+    wire: :openai_chat,
+    needs: :key,
+    base_url: "https://gateway.example.com/v1"
+
+  @impl true
+  def models(_provider), do: [%{id: "small", name: "Small", price_in: 0.1, price_out: 0.4}]
+
+  @impl true
+  def spec(_provider, id), do: MishkaAutomation.AI.Provider.chat_spec(id)
+
+  @impl true
+  def abilities(_id), do: %{tools: true, typed_output: true}
+end
+
+defmodule MyExtension.GatewayTest do
+  use MishkaAutomation.Test.AIProviderCase,
+    module: MyExtension.AI.Gateway,
+    provider: %{base_url: "https://gateway.example.com/v1"}
+end
+```
+
+A job is one module on `"automation:model_jobs"` (`MishkaAutomation.AI.Job`): its effort, the job
+whose model it may never use (`differs_from`), how the page draws it, and `picks/1`, the model it
+starts with. A site's `MishkaAutomation.ModelJob` row says which model does it;
+`MishkaAutomation.AI.Models.for_job/3` reads that row with its fallback.
+
+```elixir
+defmodule MyExtension.AI.Translate do
+  use MishkaAutomation.AI.Job,
+    key: "my_extension.translate",
+    label: "Translating",
+    summary: "turns a post into another language",
+    effort: :low
+
+  @impl true
+  def picks(models), do: MishkaAutomation.AI.Job.by_price(models, :low)
+end
+
+plug_in("automation:model_jobs", MyExtension.Test.Jobs)
+{:ok, _row} = MishkaAutomation.set_model_job(%{job: "my_extension.translate", model_id: model.id}, opts)
+assert {:ok, %{model: %{model_id: "small"}}} = MishkaAutomation.AI.Models.for_job(site.id, "my_extension.translate")
+```
+
+A model can take a job only once its conformance test passed; a test marks one with
+`MishkaAutomation.Dev.Generator.conformed/1`. `ai/models_test.exs` is the whole test.
 
 ## Knowledge's rows
 

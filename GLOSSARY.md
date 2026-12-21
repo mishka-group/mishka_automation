@@ -1380,3 +1380,45 @@ _Avoid_: position, rank (that is one read's)
 A note search no longer returns, by hand (Mark it old, with an optional reason) or at its end
 date; its versions and past runs' reads stay. Mark it fresh brings it back.
 _Avoid_: stale (that is an item's mark), expired, deprecated
+
+## AI
+
+**Model provider** (a **provider** on the pages):
+A row of the site that answers AI steps (`MishkaAutomation.ModelProvider`): its kind (a plugin on
+`"automation:models"`), address, wire, keys and models. "Connected" once it has what its kind
+needs: a key, an address, or both.
+_Avoid_: vendor, backend, LLM (alone), integration
+
+**Kind** (of a provider):
+The plugin a provider row is made from (`MishkaAutomation.AI.Provider`): Anthropic, OpenAI,
+Google, a model on your server, another compatible address, or a developer's own.
+_Avoid_: type, driver, adapter
+
+**Wire**:
+The request shape a provider's address speaks: `anthropic`, `openai_chat`, `openai_responses` or
+`google`.
+_Avoid_: protocol, API style, format
+
+**Model**:
+A row of a provider (`MishkaAutomation.Model`), one its plugin lists or one added by hand by its
+id; a site may turn it off.
+_Avoid_: engine, LLM, version
+
+**Job** (of a model):
+What an AI step names instead of a model (`MishkaAutomation.AI.Job`): Default, Fast and cheap,
+Writing, Hardest, Judge, or a plugin's own. A site's job row says which model does it.
+_Avoid_: role, task, preset, tier
+
+**Effort**:
+How hard a job's model thinks: low, medium, high or max (1 to 4 on the page).
+_Avoid_: reasoning level, thinking budget, temperature
+
+**Fallback** (of a job):
+The model a job uses when its own cannot answer (off, its provider off or with no key, no key
+for a run nobody started), or "stop". Not a workflow group's fallback.
+_Avoid_: backup, spare model, secondary
+
+**Conformance test**:
+The check a model passes before it may take a job (its `conformance_at`; #263): it answers in
+the shapes Automation needs on its provider's wire.
+_Avoid_: health check, smoke test, validation
