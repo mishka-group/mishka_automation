@@ -96,4 +96,36 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
                %{}
              )
   end
+
+  describe "the words of a page" do
+    defp words(body, rule \\ %{}) do
+      set = %{"words" => Map.put(rule, "words", "steps.fetch.output.body")}
+      Transform.made(%{set: set}, %{"steps" => %{"fetch" => %{"output" => %{"body" => body}}}})
+    end
+
+    test "are its headings, paragraphs and lists, with no script, style, menu or comment" do
+      page = """
+      <html><head><title>Mugs</title><style>p { color: red }</style></head>
+      <body><nav><a href="/">Home</a></nav><!-- a note for robots -->
+      <h1>New mugs</h1><p>Blue <b>and</b> green.</p><ul><li>Dishwasher safe</li></ul>
+      <script>alert("x")</script></body></html>
+      """
+
+      assert words(page) == %{"words" => "# New mugs\n\nBlue and green.\n\n- Dishwasher safe"}
+    end
+
+    test "are cut after the letters it may keep" do
+      assert words("<p>abcdef</p>", %{"most" => 3}) == %{"words" => "abc"}
+      long = String.duplicate("a", 30_000)
+      assert String.length(words("<p>#{long}</p>")["words"]) == 20_000
+    end
+
+    test "are JSON for an answer that was decoded, and nothing for one with no words" do
+      assert words(%{"a" => [1]}) == %{"words" => ~s({"a":[1]})}
+
+      for empty <- ["", "<html><body><script>x()</script></body></html>", <<255, 254>>, nil] do
+        assert words(empty) == %{}, inspect(empty)
+      end
+    end
+  end
 end

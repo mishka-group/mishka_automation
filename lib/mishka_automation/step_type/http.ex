@@ -51,9 +51,11 @@ defmodule MishkaAutomation.StepType.Http do
   (`MishkaAutomation.StepType.Helpers`): `https://shop.example.com/orders/{{input.order_id}}`.
 
     * The address: when it is saved, its placeholders are masked and what is left must still be an
-      `http` or `https` address with a host, so the scheme is never a placeholder. Once filled, it
-      passes the same address check as any other (`MishkaAutomation.StepType.Net.check_address/1`):
-      a value that turns it into an address inside this network is refused, and with a connection
+      `http` or `https` address with a host. An address that is one placeholder and nothing else
+      (`{{input.url}}`, a page a person names when they start the run) is taken too, never with a
+      connection. Once filled, it passes the same address check as any other
+      (`MishkaAutomation.StepType.Net.check_address/1`): a value that is not an `http` or `https`
+      address, or that turns it into one inside this network, is refused, and with a connection
       the filled path must stay under the connection's address.
     * The body is filled as text. A body that is JSON (an object or a list once its placeholders
       are masked) is filled as JSON: a value inside a JSON string is escaped, so a quote in it
@@ -144,11 +146,33 @@ defmodule MishkaAutomation.StepType.Http do
          do: {:ok, attrs}
 
     defp address(%{url: url} = attrs) when is_binary(url) do
-      with {:ok, _masked} <- Net.url_setting(%{attrs | url: Helpers.masked(url, "x")}),
-           do: {:ok, attrs}
+      case url |> String.trim() |> Helpers.parts() do
+        [{:path, _path, _written}] ->
+          whole_address(attrs)
+
+        _parts ->
+          with {:ok, _masked} <- Net.url_setting(%{attrs | url: Helpers.masked(url, "x")}),
+               do: {:ok, attrs}
+      end
     end
 
     defp address(attrs), do: Net.url_setting(attrs)
+
+    # An address that is one placeholder is known only once filled, so it never goes with a
+    # connection: its sign-in is for the address a person saved.
+    defp whole_address(%{connection: name}) when is_binary(name) and name != "" do
+      {:error,
+       %{
+         field: :url,
+         action: :url,
+         message:
+           gettext(
+             "With a connection the address may not be only a placeholder: write a path, such as /orders."
+           )
+       }}
+    end
+
+    defp whole_address(attrs), do: {:ok, attrs}
   end
 
   defmodule Output do
@@ -300,7 +324,7 @@ defmodule MishkaAutomation.StepType.Http do
 
     %{
       method: settings.method,
-      url: Helpers.written(settings.url, data),
+      url: settings.url |> Helpers.written(data) |> String.trim(),
       headers: idempotency(%{settings | headers: headers}, context),
       body: Helpers.written_body(settings.body, data),
       timeout_ms: settings.timeout_ms

@@ -317,8 +317,74 @@ defmodule MishkaAutomation.StepTypesTest do
       assert {:ok, %Http.Settings{url: "https://{{input.host}}/x/{{ input.id }}"}} =
                Http.Settings.builder(%{"url" => "https://{{input.host}}/x/{{ input.id }}"})
 
-      assert {:error, _} = Http.Settings.builder(%{"url" => "{{input.address}}"})
       assert {:error, _} = Http.Settings.builder(%{"url" => "{{input.scheme}}://example.com"})
+      assert {:error, _} = Http.Settings.builder(%{"url" => "{{input.scheme}}{{input.rest}}"})
+    end
+
+    test "an address that is one placeholder saves, but never with a connection" do
+      assert {:ok, %Http.Settings{url: "{{input.url}}"}} =
+               Http.Settings.builder(%{"url" => " {{input.url}} "})
+
+      assert {:error, _} =
+               Http.Settings.builder(%{"url" => "{{input.url}}", "connection" => "The service"})
+    end
+
+    test "an address a person gives when they start the run is checked before it is asked" do
+      test = self()
+
+      Req.Test.stub(Net, fn conn ->
+        send(test, {:reached, conn.host})
+        Plug.Conn.send_resp(conn, 200, "ok")
+      end)
+
+      http = settings(Http, %{"url" => "{{input.url}}"})
+      ask = fn url -> exec(Http, http, %{input: %{"input" => %{"url" => url}}}) end
+
+      for url <- [
+            "http://127.0.0.1:4030/admin",
+            "http://localhost:4030/",
+            "http://0.0.0.0/",
+            "http://10.0.0.5/",
+            "http://172.16.0.1/",
+            "http://192.168.1.1/",
+            "http://100.64.0.1/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+            "http://[fd00::1]/",
+            "http://[fe80::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[64:ff9b::a9fe:a9fe]/",
+            "http://[2002:7f00:1::]/",
+            "http://2130706433/",
+            "http://0x7f.1/"
+          ] do
+        assert {:error, error} = ask.(url), url
+        assert Exception.message(error) =~ "inside this network", url
+      end
+
+      for url <- ["file:///etc/passwd", "ftp://93.184.215.14/", "93.184.215.14", "", "/admin"] do
+        assert {:error, error} = ask.(url), url
+        assert Exception.message(error) =~ "must start with http", url
+      end
+
+      refute_received {:reached, _host}
+      assert {:ok, %{output: %{"body" => "ok"}}} = ask.(" #{@public}/news \n")
+      assert_received {:reached, "93.184.215.14"}
+    end
+
+    test "a page that sends the reader on is not followed, so an address behind it is never asked" do
+      Req.Test.stub(Net, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("location", "http://169.254.169.254/latest/")
+        |> Plug.Conn.send_resp(302, "")
+      end)
+
+      assert {:error, error} =
+               exec(Http, settings(Http, %{"url" => "{{input.url}}"}), %{
+                 input: %{"input" => %{"url" => @public}}
+               })
+
+      assert Exception.message(error) =~ "302"
     end
 
     test "a filled address that points inside the network is refused, and never sent" do

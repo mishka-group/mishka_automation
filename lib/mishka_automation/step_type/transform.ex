@@ -20,6 +20,10 @@ defmodule MishkaAutomation.StepType.Transform do
     * `%{"sort" => path, "by" => field}`: a list sorted, by a field of its items when given;
     * `%{"filter" => path, "where" => %{field => value}}`: the items of a list whose fields hold
       those values;
+    * `%{"words" => path, "most" => 20_000}`: the words of a web page an HTTP step read, as a
+      text without its scripts, styles and menus (`MishkaAutomation.Knowledge.Parser.Html`), cut
+      after `most` letters (20,000 unless given, at most 100,000); a list or a map is written as
+      JSON;
     * a number, a true or false, or nil, as it is.
 
   A path the run does not have gives nothing: its name is left out of the output, never a crash.
@@ -38,7 +42,11 @@ defmodule MishkaAutomation.StepType.Transform do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.Knowledge.Parser.Html
   alias MishkaAutomation.StepType.{Condition, Helpers}
+
+  @most_words 100_000
 
   defmodule Settings do
     @moduledoc "The values it makes: a name, then a text with `{{path}}` or one rule."
@@ -102,6 +110,9 @@ defmodule MishkaAutomation.StepType.Transform do
   defp value(%{"filter" => path, "where" => where}, data) when is_map(where),
     do: data |> read(path) |> kept(where)
 
+  defp value(%{"words" => path} = rule, data),
+    do: data |> read(path) |> words() |> cut(rule["most"]) |> present()
+
   defp value(value, _data) when is_number(value) or is_boolean(value), do: value
   defp value(_rule, _data), do: nil
 
@@ -127,6 +138,23 @@ defmodule MishkaAutomation.StepType.Transform do
          text <> with <> plain("default", gettext_noop("and {$count} more"), count: total - shown)
 
   defp more(text, _shown, _total, _with), do: text
+
+  defp words(page) when is_binary(page) do
+    case Html.parse(page, %{}) do
+      {:ok, %{blocks: blocks}} -> Capture.markdown(blocks)
+      {:error, _not_text} -> nil
+    end
+  end
+
+  defp words(value) when is_map(value) or is_list(value), do: JSON.encode!(value)
+  defp words(_none), do: nil
+
+  defp cut(nil, _most), do: nil
+
+  defp cut(text, most) when is_integer(most) and most > 0,
+    do: String.slice(text, 0, min(most, @most_words))
+
+  defp cut(text, _most), do: String.slice(text, 0, 20_000)
 
   defp picked(list, field) when is_list(list) and is_binary(field),
     do: Enum.map(list, &field(&1, field))

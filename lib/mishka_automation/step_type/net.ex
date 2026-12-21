@@ -190,7 +190,15 @@ defmodule MishkaAutomation.StepType.Net do
     end
   end
 
-  @doc "Whether an IP address is inside a network: loopback, private, link-local and the like."
+  @doc """
+  Whether an IP address is inside a network: loopback, private, link-local and the like. An IPv6
+  address that carries an IPv4 one (mapped, compatible, NAT64, 6to4) is read as the one it carries.
+
+      iex> MishkaAutomation.StepType.Net.private?({0x64, 0xFF9B, 0, 0, 0, 0, 0xA9FE, 0xA9FE})
+      true
+      iex> MishkaAutomation.StepType.Net.private?({93, 184, 215, 14})
+      false
+  """
   @spec private?(:inet.ip_address()) :: boolean()
   def private?({10, _, _, _}), do: true
   def private?({127, _, _, _}), do: true
@@ -203,6 +211,10 @@ defmodule MishkaAutomation.StepType.Net do
   def private?({0, 0, 0, 0, 0, 0, 0, 0}), do: true
   def private?({0, 0, 0, 0, 0, 0, 0, 1}), do: true
   def private?({0, 0, 0, 0, 0, 0xFFFF, a, b}), do: private?(from_mapped(a, b))
+  def private?({0, 0, 0, 0, 0, 0, a, b}), do: private?(from_mapped(a, b))
+  def private?({0x64, 0xFF9B, 0, 0, 0, 0, a, b}), do: private?(from_mapped(a, b))
+  def private?({0x64, 0xFF9B, 1, _, _, _, _, _}), do: true
+  def private?({0x2002, a, b, _, _, _, _, _}), do: private?(from_mapped(a, b))
   def private?({a, _, _, _, _, _, _, _}) when a in 0xFC00..0xFDFF, do: true
   def private?({a, _, _, _, _, _, _, _}) when a in 0xFE80..0xFEBF, do: true
   def private?({a, _, _, _, _, _, _, _}) when a in 0xFF00..0xFFFF, do: true
