@@ -1183,7 +1183,8 @@ defmodule MishkaAutomation.Workflow.Draft do
   Definition finds on a step or an edge `compile/1` made names its group or pipe instead. A draft
   that does not compile still says each step that is not set up and each rule path that reads
   nothing (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
-  is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`).
+  is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`), and whose
+  rows a step type's `c:MishkaAutomation.StepType.check_site/2` reads once the definition builds.
 
   `step_retries:` in `opts` is the workflow's "When a step fails": a step of a stored draft that
   sets no `retry.max_attempts` is tried that many times again (`step_retries + 1` tries), and the
@@ -1198,7 +1199,10 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     case {compile(draft, site_id), starts_errors(draft, site_id) ++ gone_tools(draft, site_id)} do
       {{:ok, attrs}, []} ->
-        built(Definition.builder(attrs), attrs)
+        attrs
+        |> Definition.builder()
+        |> on_site(site_id)
+        |> built(attrs)
 
       {{:ok, _attrs}, over} ->
         {:error, over}
@@ -1255,6 +1259,26 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       false ->
         []
+    end
+  end
+
+  # A step type's own rules on the site's rows (`c:MishkaAutomation.StepType.check_site/2`), asked
+  # once the definition builds, each refusal said on its step.
+  defp on_site({:ok, definition}, site_id) when is_binary(site_id) do
+    definition.steps
+    |> Enum.flat_map(&site_errors(&1, site_id))
+    |> checked(definition)
+  end
+
+  defp on_site(built, _site_id), do: built
+
+  defp site_errors(step, site_id) do
+    with {:ok, module} <- Plugins.fetch(:step_types, step.type),
+         true <- function_exported?(module, :check_site, 2),
+         {:error, message} <- module.check_site(step.settings, site_id) do
+      :steps |> error(message, step: step.id, rule: "site_check") |> found()
+    else
+      _fine -> []
     end
   end
 

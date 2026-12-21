@@ -290,6 +290,17 @@ defmodule MishkaAutomation.StepType do
       the step.
       """
 
+    callback :check_site,
+             [settings :: struct(), site_id :: String.t()],
+             :ok | {:error, String.t()},
+             optional: true,
+             doc: """
+             Rules on the built settings that need the workflow's site's own rows, such as "the judge's
+             model is not one of the models it compares". `MishkaAutomation.Workflow.Draft.definition/3`
+             asks it when a draft is built for a site (a publish, the Builder's problems) and reports
+             the error on the step. It reads as few rows as it can: it runs at every build.
+             """
+
     callback :setup_keys, [context :: map()], [keyword()],
       optional: true,
       doc: """
