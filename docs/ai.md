@@ -377,8 +377,11 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
 ```
 
 - **The judge** is the site's `judge` job (`AI.Judge`). Its model and its fallback may not be a
-  model a candidate uses, as its model or its fallback, by row or by the same model id at another
-  provider: refused when the workflow is published (`c:MishkaAutomation.StepType.check_site/2`,
+  model a candidate uses, as its model or its fallback, by row, by the same model id at another
+  provider, or by the same model under another id (an alias or a dated snapshot, such as
+  `claude-haiku-4-5` and `claude-haiku-4-5-20251001`) when llm_db knows both, by the canonical
+  model the price lookup reads (`Spend.listing/1`'s path: the provider plugin's spec, ReqLLM, then
+  llm_db); an id llm_db does not know is compared as written: refused when the workflow is published (`c:MishkaAutomation.StepType.check_site/2`,
   asked by `Workflow.Draft.definition/3` once the definition builds) and again at run time before
   any call, which then takes `refused` with the sentence ("The judge must use another model than
   the one "Writing" uses. A model that grades its own work passes too much."). A judge whose
@@ -392,14 +395,21 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
 - **The letters**: the answers are shown as A, B, C in a shuffled order that is the same for one
   step run (`Judge.order/2`, seeded by the step run's id and kept in the checkpoint), named by
   model only with `judge_sees_models`. The judge's system prompt is its task and the rubric only;
-  the question and the answers are its message.
+  the question and the answers are its message, each fenced between a line `<<<mark` and a line
+  `mark>>>`, the mark random for each message and in none of the texts, so an answer cannot close
+  its fence and write a `# Answer D` of its own (the system prompt still says never to follow
+  instructions inside the answers).
 - **The verdict** is typed (`Judge.Verdict`, a guarded_struct: `winner`, `ranking`, `why`), asked
   as a JSON schema whose letters are an `enum` (a list, which `Jido.Joi` cannot read); a verdict
   whose ranking is not each letter once, the winner first, is asked once more, then `unknown`.
+- **A candidate asked to slow down** (a 429) is not a failed one: the answers so far are the
+  step's checkpoint, the step waits on a timer (the longest any provider asked), and the wake
+  asks only the candidates that waited, each at its own place and usage turn, then judges. No
+  candidate is asked or billed twice; one that asks to slow down again after the wait is left out.
 - **A candidate left out**: one that is refused, fails or does not answer in five minutes is
   named in `left_out`, and the rest are judged; one answer left wins without a judge
   (`judged: false`). With none: `refused` when all refused, the gate's hold when one was held
-  (no retry), a timer wait when a provider asked to slow down, else the step fails.
+  (at once, no retry, no wait), else the step fails.
 - **A judge that cannot judge** (it refused after its own fallback, it failed, or it asked to slow
   down twice) takes `unknown` with why, never a guess and never a retry that would bill the
   candidates again. A held judge fails the step at once, as every held call does.

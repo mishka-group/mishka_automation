@@ -25,10 +25,14 @@ defmodule MishkaAutomation.AI.StepType.Compare do
        only when `judge_sees_models` is on. The judge's verdict is typed (`Judge.Verdict`); one
        that does not fit is asked once more, then the step goes on as `unknown`.
 
-  A candidate that is refused, fails or does not answer in time is left out and named
-  (`left_out`); with one answer left there is nothing to compare and it wins without a judge
-  (`judged: false`); with none the step is `refused` when every candidate refused, held when the
-  budget gate held one, waits when a provider asked to slow down, and fails otherwise. A judge
+  A candidate whose provider asked to slow down is not a failed one: the answers so far are the
+  step's checkpoint, the step waits on a timer (the longest the providers asked), and the wake
+  asks only the candidates that waited, at their own places, so none is asked or billed twice;
+  one that asks to slow down again is left out. A candidate that is refused, fails or does not
+  answer in time is left out and named (`left_out`); with one answer left there is nothing to
+  compare and it wins without a judge (`judged: false`); with none the step is `refused` when
+  every candidate refused, held when the budget gate held one (at once, with no wait), and fails
+  otherwise. A judge
   that refuses (after its own fallback, when it has one), errs or asks to slow down twice ends as
   `unknown`, never a guess, and never a retry that would bill the candidates again. A judge
   whose answer came from a candidate's model is refused at the end too.
@@ -289,14 +293,36 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do
       case context[:checkpoint] || saved(context) do
-        %{"candidates" => _asked} = checkpoint -> judge(checkpoint, settings, data, context)
-        _first -> candidates(settings, data, context)
+        %{"candidates" => entries} = checkpoint ->
+          entries
+          |> Enum.filter(&snoozed?/1)
+          |> checkpointed(checkpoint, settings, data, context)
+
+        _first ->
+          candidates(settings, data, context)
       end
     end
   end
 
-  # A wait starts a new step run, so after the judge's slow-down the candidates' answers are read
-  # from the step run that waited: one query, only on a wake.
+  # With every candidate answered, refused or failed the judge is next; with one asked to slow
+  # down the step waits first, and on the wake asks only those.
+  defp checkpointed([], checkpoint, settings, data, context),
+    do: judge(checkpoint, settings, data, context)
+
+  defp checkpointed(snoozed, checkpoint, settings, data, context) do
+    case context[:resume] do
+      nil -> snoozed |> Enum.map(& &1["seconds"]) |> slow_down(context)
+      _woke -> again(snoozed, checkpoint, settings, data, context)
+    end
+  end
+
+  defp snoozed?(%{"state" => "snoozed"}), do: true
+  defp snoozed?(_entry), do: false
+
+  defp slow_down(seconds, context), do: Step.finish({:snooze, Enum.max(seconds)}, context)
+
+  # A wait starts a new step run, so after a slow-down (a candidate's or the judge's) the answers
+  # so far are read from the step run that waited: one query, only on a wake.
   defp saved(%{resume: resume, key: key} = context) when is_map(resume) and is_binary(key) do
     StepRun
     |> Ash.Query.filter(key == ^key and not is_nil(checkpoint))
@@ -338,22 +364,53 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   end
 
   defp ask(settings, data, context, names) do
-    base = base(settings, data, context)
+    entries =
+      settings.candidates
+      |> Enum.with_index()
+      |> called(base(settings, data, context))
+      |> Enum.zip(names)
+      |> Enum.with_index(&entry/2)
 
-    settings.candidates
-    |> Enum.with_index()
-    |> Task.async_stream(&called(&1, base),
-      max_concurrency: 3,
-      ordered: true,
-      timeout: @call_ms,
-      on_timeout: :kill_task
-    )
-    |> Enum.zip(names)
-    |> Enum.with_index(&entry/2)
-    |> asked(context)
+    asked(entries, Judge.order(length(entries), seed(context)), context)
   end
 
-  defp called({candidate, place}, base) do
+  # After a slow-down: only the candidates that were asked to wait are asked again, each at its
+  # own place, and their answers take the places they held; a second slow-down leaves it out.
+  defp again(snoozed, %{"candidates" => entries, "order" => order}, settings, data, context) do
+    asked_again =
+      snoozed
+      |> Enum.map(&{Enum.at(settings.candidates, &1["place"]), &1["place"]})
+      |> called(base(settings, data, context))
+      |> Enum.zip(snoozed)
+      |> Map.new(fn {result, entry} -> {entry["place"], again_entry(result, entry)} end)
+
+    entries
+    |> Enum.map(&Map.get(asked_again, &1["place"], &1))
+    |> asked(order, context)
+  end
+
+  defp again_entry({:ok, {:snooze, _seconds}}, %{"place" => place, "name" => name}),
+    do: %{
+      "place" => place,
+      "name" => name,
+      "state" => "failed",
+      "why" => gettext("Its provider asked to slow down again after the step waited.")
+    }
+
+  defp again_entry(result, %{"place" => place, "name" => name}), do: entry({result, name}, place)
+
+  defp called(candidates, base),
+    do:
+      candidates
+      |> Task.async_stream(&call(&1, base),
+        max_concurrency: 3,
+        ordered: true,
+        timeout: @call_ms,
+        on_timeout: :kill_task
+      )
+      |> Enum.to_list()
+
+  defp call({candidate, place}, base) do
     base
     |> Map.merge(model(candidate))
     |> Map.put(:turn, place * Skills.turns(base))
@@ -403,18 +460,17 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   defp plain(value), do: value
 
-  defp asked(entries, context) do
-    case Enum.filter(entries, &(&1["state"] == "answered")) do
-      [] ->
-        none(entries, context)
+  # A candidate asked to slow down is not one that failed: while one waits, the answers so far
+  # are the checkpoint, the step waits, and the wake asks only the ones that waited.
+  defp asked(entries, order, context) do
+    answered = Enum.filter(entries, &(&1["state"] == "answered"))
 
-      [_one] ->
-        alone(entries)
-
-      _two_or_more ->
-        order = Judge.order(length(entries), seed(context))
-        checkpoint = %{"candidates" => entries, "order" => order}
-        {:ok, %{continue: checkpoint}}
+    case {answered, Enum.any?(entries, &held?/1), Enum.any?(entries, &snoozed?/1)} do
+      {[], true, _snoozed} -> none(entries, context)
+      {_answered, _held, true} -> {:ok, %{continue: %{"candidates" => entries, "order" => order}}}
+      {[], _held, false} -> none(entries, context)
+      {[_one], _held, false} -> alone(entries)
+      _two_or_more -> {:ok, %{continue: %{"candidates" => entries, "order" => order}}}
     end
   end
 
@@ -427,10 +483,6 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     cond do
       Enum.any?(entries, &held?/1) ->
         Step.finish({:error, Enum.find(entries, &held?/1)["why"]}, context)
-
-      Enum.any?(entries, &(&1["state"] == "snoozed")) ->
-        seconds = entries |> Enum.map(&(&1["seconds"] || 0)) |> Enum.max()
-        Step.finish({:snooze, seconds}, context)
 
       Enum.all?(entries, &(&1["state"] == "refused")) ->
         Step.finish({:refused, said}, context)
@@ -445,9 +497,6 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   defp left_out(%{"state" => "refused", "name" => name, "why" => why}),
     do: gettext("{$name} refused: {$why}", name: name, why: why)
-
-  defp left_out(%{"state" => "snoozed", "name" => name}),
-    do: gettext("{$name} was asked to slow down.", name: name)
 
   defp left_out(%{"name" => name, "why" => why}),
     do: gettext("{$name} failed: {$why}", name: name, why: why)
@@ -582,7 +631,10 @@ defmodule MishkaAutomation.AI.StepType.Compare do
        )
        when is_map(resume) do
     sentence =
-      gettext("The judge's provider asked to wait {$seconds} seconds again.", seconds: seconds)
+      gettext(
+        "The judge's provider asked to wait {$seconds} seconds, and the step has already waited once.",
+        seconds: seconds
+      )
 
     undecided(sentence, entries, shown, before, settings)
   end

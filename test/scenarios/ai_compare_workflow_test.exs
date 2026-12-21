@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     * a judge whose model is a candidate's is refused when the workflow is published, and at run
       time (when the job moved after publishing) before any call;
     * a crash after the candidates answered asks none of them again;
-    * a judge's slow-down waits on a timer, and the wake asks only the judge.
+    * a judge's slow-down waits on a timer, and the wake asks only the judge;
+    * a candidate's slow-down waits too, with the answers so far kept, and the wake asks only it.
 
   The engine's jobs are drained in the test (`MishkaAutomation.Test.Engine.drain/1`).
   """
@@ -146,7 +147,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
 
     asked = if is_binary(asked), do: asked, else: Enum.map_join(asked, & &1["text"])
     winner = output["winner"]
-    assert asked =~ "Answer B\n\n" <> winner["text"]
+    assert asked =~ ~r/# Answer B\n<<<(\S+)\n#{Regex.escape(winner["text"])}\n\1>>>/
     assert asked =~ "Write a title for: Elixir 2"
     refute asked =~ "-model"
   end
@@ -360,4 +361,52 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     do: Enum.map_join(blocks, &(&1["text"] || ""))
 
   defp system_text(_body), do: ""
+
+  test "a candidate's slow-down waits with the answers kept, and the wake asks only it before the judge",
+       ctx do
+    expect(ctx, "writing", {:text, "Elixir 2 is out", usage: %{in: 20, out: 5}})
+    expect(ctx, "fast_cheap", {:status, 429, [{"retry-after", "7"}]})
+    expect(ctx, "fast_cheap", {:text, "New Elixir", usage: %{in: 20, out: 3}})
+    expect(ctx, "judge", verdict("B", ["B", "A"]))
+
+    two = compare(%{"candidates" => [%{"job" => "writing"}, %{"job" => "fast_cheap"}]})
+    run = run!(ctx, workflow!(ctx, [two]))
+    assert run.state == :waiting
+    assert usages(ctx, run) |> Enum.map(& &1.key) == ["#{run.id}:pick:1:0:0"]
+
+    writing = port(ctx, "writing")
+    fast = port(ctx, "fast_cheap")
+    judge = port(ctx, "judge")
+    assert_received {:ai_stand_in, ^writing, _answered}
+    assert_received {:ai_stand_in, ^fast, _slowed}
+    refute_received {:ai_stand_in, ^judge, _too_soon}
+
+    wait =
+      Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
+
+    assert DateTime.after?(wait.until, DateTime.utc_now())
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_waits SET until = now() WHERE id = $1",
+      [Ecto.UUID.dump!(wait.id)]
+    )
+
+    drain(scheduled: true)
+    run = reload(ctx, run)
+    assert run.state == :succeeded, inspect(run.error)
+
+    output = run.data["steps"]["pick"]["output"]
+    assert output["judged"] == true
+    assert output["left_out"] == []
+    assert Enum.map(output["candidates"], & &1["state"]) == ["answered", "answered"]
+    assert output["winner"]["letter"] == "B"
+
+    assert_received {:ai_stand_in, ^fast, _answered}
+    assert_received {:ai_stand_in, ^judge, _judged}
+    refute_received {:ai_stand_in, ^writing, _again}
+    refute_received {:ai_stand_in, ^fast, _third}
+
+    keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
+    assert keys == Enum.map([0, 1, 3], &"#{run.id}:pick:1:#{&1}:0")
+  end
 end

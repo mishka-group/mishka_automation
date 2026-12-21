@@ -142,6 +142,30 @@ defmodule MishkaAutomation.AI.CompareTest do
                ])
     end
 
+    test "a judge on a candidate's model under another id llm_db knows (a dated snapshot) is refused",
+         ctx do
+      job_model = fn job, model ->
+        AI.provider!(AI.stand_in!(),
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          models: [model],
+          job: job,
+          fallback: false
+        )
+      end
+
+      job_model.("writing", "claude-haiku-4-5")
+      candidates = [%{job: "writing", model_id: nil}, %{job: "hardest", model_id: nil}]
+      assert {:ok, _names} = Judge.apart(ctx.site.id, candidates)
+
+      job_model.("judge", "claude-haiku-4-5-20251001")
+      assert {:refused, sentence} = Judge.apart(ctx.site.id, candidates)
+      assert unmarked(sentence) =~ ~s(another model than the one "Writing" uses)
+
+      job_model.("judge", "claude-sonnet-4-5-20250929")
+      assert {:ok, _names} = Judge.apart(ctx.site.id, candidates)
+    end
+
     test "a site with no model for the judge stops as unknown", ctx do
       MishkaAutomation.Repo.query!(
         "DELETE FROM mishka_automation_model_jobs WHERE job = 'judge' AND site_id = $1",
@@ -168,6 +192,46 @@ defmodule MishkaAutomation.AI.CompareTest do
 
       assert Enum.map(entries, & &1["answer"]["text"]) == ["One", "Two"]
       assert Enum.sort(order) == [0, 1]
+    end
+
+    test "one answer and a slow-down: the answer is the checkpoint, the step waits, and is not judged alone",
+         ctx do
+      expect(ctx, "writing", {:text, "One"})
+      expect(ctx, "hardest", {:status, 429, [{"retry-after", "7"}]})
+
+      assert {:ok, %{continue: %{"candidates" => entries} = checkpoint}} =
+               run(settings(), context(ctx))
+
+      assert Enum.map(entries, & &1["state"]) == ["answered", "snoozed"]
+
+      assert {:ok, %{wait: %{until: %DateTime{}}}} =
+               run(settings(), context(ctx, %{checkpoint: checkpoint}))
+
+      writing = ctx.stands["writing"].stand_in.port
+      hardest = ctx.stands["hardest"].stand_in.port
+      assert_received {:ai_stand_in, ^writing, _answered}
+      assert_received {:ai_stand_in, ^hardest, _slowed}
+      refute_received {:ai_stand_in, _port, _more}
+    end
+
+    test "after the wait only the slowed one is asked, and a second slow-down leaves it out",
+         ctx do
+      expect(ctx, "writing", {:text, "One"})
+      expect(ctx, "hardest", {:status, 429, [{"retry-after", "7"}]})
+      expect(ctx, "hardest", {:status, 429, [{"retry-after", "7"}]})
+
+      {:ok, %{continue: checkpoint}} = run(settings(), context(ctx))
+      woke = context(ctx, %{checkpoint: checkpoint, resume: %{"woke_by" => "timer"}})
+
+      assert {:ok, %{outcome: "ok", output: output}} = run(settings(), woke)
+      assert output["judged"] == false
+      assert output["winner"]["text"] == "One"
+      assert [left_out] = output["left_out"]
+      assert unmarked(left_out) =~ "Hardest work failed: Its provider asked to slow down again"
+
+      writing = ctx.stands["writing"].stand_in.port
+      assert_received {:ai_stand_in, ^writing, _once}
+      refute_received {:ai_stand_in, ^writing, _twice}
     end
 
     @tag :capture_log
