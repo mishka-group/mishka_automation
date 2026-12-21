@@ -14,7 +14,8 @@ defmodule MishkaAutomationWeb.UIAdapter.Audit do
 
     * the summary never says that nothing stops a publish while a warning is open, since the first
       try in the sandbox is one and a publish waits for it
-      (`MishkaAutomation.Builder.Publishing.holds?/1`).
+      (`MishkaAutomation.Builder.Publishing.holds?/1`);
+    * a row breaks a long address instead of running over its card.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -31,4 +32,11 @@ defmodule MishkaAutomationWeb.UIAdapter.Audit do
   end
 
   def audit_summary(assigns), do: Audit.audit_summary(assigns)
+
+  @doc "One finding, a long word of it broken at the card's edge."
+  def audit_row(assigns) do
+    ~H"""
+    <div class="min-w-0 [overflow-wrap:anywhere]">{Audit.audit_row(assigns)}</div>
+    """
+  end
 end

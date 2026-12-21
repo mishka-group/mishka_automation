@@ -818,6 +818,33 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert summary(%{error: 1}) =~ "Nothing stops a publish."
       assert summary(%{}) =~ "Nothing stops a publish."
     end
+
+    test "a long address breaks inside its row" do
+      url = "https://docs.example.test/" <> String.duplicate("a", 200)
+
+      html =
+        render_component(&UIAdapter.Audit.audit_row/1,
+          id: "row",
+          level: :warning,
+          message: "Read it",
+          detail: url,
+          suggestion: nil,
+          part: nil,
+          count: 1,
+          at: nil,
+          select: nil,
+          refused: nil,
+          fixes: []
+        )
+
+      [_row] =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(".min-w-0[class*='overflow-wrap:anywhere'] [data-testid=kind-finding]")
+        |> Enum.to_list()
+
+      assert html =~ url
+    end
   end
 
   describe "Lua scripts (#94)" do
