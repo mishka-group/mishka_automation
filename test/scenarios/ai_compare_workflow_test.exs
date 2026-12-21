@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
       time (when the job moved after publishing) before any call;
     * a crash after the candidates answered asks none of them again;
     * a judge's slow-down waits on a timer, and the wake asks only the judge;
-    * a candidate's slow-down waits too, with the answers so far kept, and the wake asks only it.
+    * a candidate's slow-down waits too, with the answers so far kept, and the wake asks only it,
+      after the skill files it had read;
+    * a judge's slow-down at its second ask keeps its first verdict.
 
   The engine's jobs are drained in the test (`MishkaAutomation.Test.Engine.drain/1`).
   """
@@ -410,7 +412,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     assert keys == Enum.map([0, 6, 8], &"#{run.id}:pick:1:1:#{&1}:0")
   end
 
-  test "a candidate that read a skill file before its slow-down reads it again after the wake, and each billed turn keeps its row",
+  test "a candidate that read a skill file before its slow-down goes on after it on the wake: three asks, one read",
        ctx do
     skill_md =
       "---\nname: title-rules\ndescription: A step writes a title.\n---\nKeep it under six words. See examples/good.md."
@@ -430,7 +432,6 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     expect(ctx, "writing", {:text, "Elixir 2 is out", usage: %{in: 20, out: 5}})
     expect(ctx, "fast_cheap", read)
     expect(ctx, "fast_cheap", {:status, 429, [{"retry-after", "7"}]})
-    expect(ctx, "fast_cheap", read)
     expect(ctx, "fast_cheap", {:text, "New Elixir", usage: %{in: 20, out: 3}})
     expect(ctx, "judge", verdict("B", ["B", "A"]))
 
@@ -457,8 +458,21 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     assert run.data["steps"]["pick"]["output"]["winner"]["letter"] == "B"
 
     fast = port(ctx, "fast_cheap")
-    for _turn <- 1..4, do: assert_received({:ai_stand_in, ^fast, _asked})
-    refute_received {:ai_stand_in, ^fast, _fifth}
+    assert_received {:ai_stand_in, ^fast, _read}
+    assert_received {:ai_stand_in, ^fast, %{body: slowed}}
+    assert_received {:ai_stand_in, ^fast, %{body: woken}}
+    refute_received {:ai_stand_in, ^fast, _fourth}
+    assert woken["messages"] == slowed["messages"]
+    assert inspect(woken["messages"]) =~ "The file examples/good.md of the skill title-rules"
+
+    # The read's tokens are in the candidate's count, and its use names the file.
+    candidates = run.data["steps"]["pick"]["output"]["candidates"]
+    assert %{"tokens_in" => 32, "tokens_out" => 8} = Enum.at(candidates, 1)
+
+    assert [%{files_read: ["examples/good.md"]}] =
+             MishkaAutomation.SkillUse
+             |> Ash.Query.filter(run_id == ^run.id)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
     turns = 1 + MishkaAutomation.AI.Skills.most_reads()
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
@@ -466,9 +480,56 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     assert keys ==
              Enum.sort(
                Enum.map(
-                 [0, turns, 6 * turns, 6 * turns + 1, 8 * turns],
+                 [0, turns, 6 * turns + 1, 8 * turns],
                  &"#{run.id}:pick:1:1:#{&1}:0"
                )
              )
+  end
+
+  test "a judge slowed down at its second ask keeps its first verdict, which is billed once",
+       ctx do
+    titles(ctx)
+    expect(ctx, "judge", verdict("B", ["B", "B", "B"]))
+    expect(ctx, "judge", {:status, 429, [{"retry-after", "7"}]})
+    expect(ctx, "judge", verdict("A", ["A", "B", "C"]))
+
+    run = run!(ctx, workflow!(ctx, [compare()]))
+    assert run.state == :waiting
+
+    wait =
+      Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
+
+    assert DateTime.after?(wait.until, DateTime.utc_now())
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_waits SET until = now() WHERE id = $1",
+      [Ecto.UUID.dump!(wait.id)]
+    )
+
+    drain(scheduled: true)
+    run = reload(ctx, run)
+    assert run.state == :succeeded, inspect(run.error)
+    output = run.data["steps"]["pick"]["output"]
+    assert output["judged"] == true
+    assert output["winner"]["letter"] == "A"
+
+    judge = port(ctx, "judge")
+    assert_received {:ai_stand_in, ^judge, _first}
+    assert_received {:ai_stand_in, ^judge, %{body: slowed}}
+    assert_received {:ai_stand_in, ^judge, %{body: woken}}
+    refute_received {:ai_stand_in, ^judge, _fourth}
+    # The same second ask, its fence's mark new: the verdict that did not fit, and why.
+    assert [_question, %{"role" => "assistant"}, %{"role" => "user"}] = woken["messages"]
+    assert tl(woken["messages"]) == tl(slowed["messages"])
+
+    keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
+    assert keys == Enum.map([0, 1, 2, 3, 9], &"#{run.id}:pick:1:1:#{&1}:0")
+
+    lines =
+      RunEvent
+      |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
+      |> Ash.count!(tenant: ctx.site.id, authorize?: false)
+
+    assert lines == 5
   end
 end

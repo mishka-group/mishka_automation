@@ -212,6 +212,14 @@ defmodule MishkaAutomation.AI.Step do
   def text(request), do: Skills.ask(request, &Call.text/1)
 
   @doc """
+  `text/1` for a step that keeps the skill reads a slow-down stopped, going on from `so_far`
+  (`MishkaAutomation.AI.Skills.ask/3`): a slow-down after a read is `{:snooze, seconds, so_far}`.
+  """
+  @spec text(map(), Skills.so_far() | nil) ::
+          Call.result() | {:snooze, pos_integer(), Skills.so_far()} | {:error, map()}
+  def text(request, so_far), do: Skills.ask(request, &Call.text/1, so_far)
+
+  @doc """
   Asks for typed output: `MishkaAutomation.AI.Call.object/2`, reading the skills' files the
   model asks for (`MishkaAutomation.AI.Skills.ask/2`).
   """

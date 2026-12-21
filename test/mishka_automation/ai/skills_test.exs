@@ -39,8 +39,8 @@ defmodule MishkaAutomation.AI.SkillsTest do
           do: %{name: AISkills.tool_name(), arguments: %{"skill" => "tone", "path" => path}}
         )
 
-    defp ask!(turns) do
-      request = %{
+    defp request,
+      do: %{
         site_id: Ecto.UUID.generate(),
         turn: 0,
         messages: [%{role: "user", content: "Write."}],
@@ -48,6 +48,14 @@ defmodule MishkaAutomation.AI.SkillsTest do
         skills: [reader()]
       }
 
+    defp answer(calls),
+      do: %MishkaAutomation.AI.Call.Answer{
+        tool_calls: calls,
+        text: "ok",
+        usage: %{tokens_in: 10, tokens_out: 1, cost: 0.1}
+      }
+
+    defp ask!(turns) do
       call = fn sent ->
         send(self(), {:asked, sent})
 
@@ -55,7 +63,7 @@ defmodule MishkaAutomation.AI.SkillsTest do
          %MishkaAutomation.AI.Call.Answer{tool_calls: Enum.at(turns, sent.turn, []), text: "ok"}}
       end
 
-      AISkills.ask(request, call)
+      AISkills.ask(request(), call)
     end
 
     defp asked do
@@ -112,6 +120,47 @@ defmodule MishkaAutomation.AI.SkillsTest do
       assert told(fourth) =~ "limit of 3 skill files"
       refute told(fourth) =~ "File 4."
       assert fourth.tools == []
+    end
+
+    test "a slow-down after a read hands the reads so far on, and the next ask goes on from them" do
+      ref = watch_telemetry([AISkills.read_event()])
+      event = AISkills.read_event()
+
+      slowed = fn
+        %{turn: 0} -> {:ok, answer(reads(["notes/1.md"]))}
+        %{turn: 1} -> {:snooze, 7}
+      end
+
+      assert {:snooze, 7, so_far} = AISkills.ask(request(), slowed, nil)
+      assert_receive {^event, ^ref, _m, %{path: "notes/1.md"}}
+
+      going_on = fn sent ->
+        send(self(), {:asked, sent})
+        {:ok, answer(if(sent.turn == 1, do: reads(["notes/1.md", "notes/2.md"]), else: []))}
+      end
+
+      assert {:ok, %{usage: %{tokens_in: 30, cost: cost}}} =
+               AISkills.ask(request(), going_on, so_far |> JSON.encode!() |> JSON.decode!())
+
+      assert_in_delta cost, 0.3, 0.0001
+      second = asked()
+      assert second.turn == 1
+      assert told(second) =~ "File 1."
+      third = asked()
+      assert told(third) =~ "notes/1.md of the skill tone was sent above"
+      assert told(third) =~ "File 2."
+      assert asked() == nil
+    end
+
+    test "a slow-down before any read, or of a step that keeps none, is a plain one" do
+      assert {:snooze, 7} = AISkills.ask(request(), fn _sent -> {:snooze, 7} end, nil)
+
+      slowed = fn
+        %{turn: 0} -> {:ok, answer(reads(["notes/1.md"]))}
+        %{turn: 1} -> {:snooze, 7}
+      end
+
+      assert {:snooze, 7} = AISkills.ask(request(), slowed)
     end
   end
 end
