@@ -5,16 +5,13 @@
 defmodule MishkaAutomation.AI.CallPartsTest do
   @moduledoc """
   The parts of the model call (#256) one at a time: what a provider's failure means
-  (`MishkaAutomation.AI.Said`), which addresses a call may reach and the key kept out of the log
-  (`MishkaAutomation.AI.Auth`), a request that cannot be sent, the session id, and the provider's
-  minute limits (`MishkaAutomation.AI.Limits`).
+  (`MishkaAutomation.AI.Said`), which addresses a call may reach (`MishkaAutomation.AI.Auth`; the
+  key kept out of the log is `MishkaAutomation.AI.AuthLogTest`), a request that cannot be sent,
+  the session id, and the provider's minute limits (`MishkaAutomation.AI.Limits`).
   """
   use ExUnit.Case, async: true
 
-  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
-
-  require Logger
 
   alias MishkaAutomation.AI.{Auth, Call, Limits, Said}
   alias ReqLLM.Error.API
@@ -122,43 +119,6 @@ defmodule MishkaAutomation.AI.CallPartsTest do
       # config/test.exs names localhost, as a host names its own Ollama.
       assert "localhost" in Auth.private_hosts()
       assert {:ok, [base_url: "http://localhost:11434"]} = Auth.address("http://localhost:11434")
-    end
-  end
-
-  describe "a key in flight is kept out of every log line" do
-    test "from the caller and from any other process, as it is and URL-encoded" do
-      secret = "sk-test-logged/#{System.unique_integer([:positive])}"
-      encoded = URI.encode_www_form(secret)
-
-      log =
-        capture_log([level: :debug], fn ->
-          assert :answered =
-                   Auth.unlogged(secret, fn ->
-                     Logger.warning("Here: #{secret} and #{encoded}")
-                     Logger.warning(fn -> "Lazy: #{secret}" end)
-
-                     Task.async(fn -> Logger.error("Elsewhere: #{inspect(%{key: secret})}") end)
-                     |> Task.await()
-
-                     :logger.warning(~c"Erlang: ~s", [secret])
-                     :answered
-                   end)
-        end)
-
-      refute log =~ secret
-      refute log =~ encoded
-      assert log =~ "Here: [key] and [key]"
-      assert log =~ "Lazy: [key]"
-      assert log =~ "Elsewhere: %{key: \"[key]\"}"
-    end
-
-    test "a line with no key, or no key in flight, is left as it is" do
-      event = %{level: :info, msg: {:string, "Nothing secret."}, meta: %{}}
-
-      assert Auth.log_filter(event, Auth) == event
-      assert Auth.unlogged(nil, fn -> :sent end) == :sent
-      assert Auth.unlogged("sk-test-held", fn -> Auth.log_filter(event, Auth) end) == event
-      assert Auth.log_filter(event, :no_such_table) == event
     end
   end
 

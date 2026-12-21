@@ -118,25 +118,53 @@ defmodule MishkaAutomation.AI.Said do
 
   @doc """
   `text` with every copy of `secret` replaced by `[key]`: as it is, and URL-encoded (as a query
-  string or a form carries it).
+  string or a form carries it). `text` is read as bytes, so a binary that is not valid UTF-8 is
+  cut too.
 
       iex> MishkaAutomation.AI.Said.cut("key=sk%2Fa%2Bb and sk/a+b", "sk/a+b")
       "key=[key] and [key]"
   """
-  @spec cut(String.t(), String.t() | nil) :: String.t()
+  @spec cut(binary(), String.t() | nil) :: binary()
   def cut(text, secret) when is_binary(secret) and secret != "",
-    do:
-      String.replace(
-        text,
-        Enum.uniq([
-          secret,
-          URI.encode_www_form(secret),
-          URI.encode(secret, &URI.char_unreserved?/1)
-        ]),
-        "[key]"
-      )
+    do: cut_compiled(text, pattern(secret))
 
   def cut(text, _secret), do: text
+
+  @doc """
+  `cut/2` with the secret's compiled `pattern/1`, made once for many texts: one scan of `text`,
+  and a copy only when it holds the key.
+
+      iex> pattern = MishkaAutomation.AI.Said.pattern("sk-1")
+      iex> MishkaAutomation.AI.Said.cut_compiled(<<255, "sk-1 and sk-2">>, pattern)
+      <<255, "[key] and sk-2">>
+  """
+  @spec cut_compiled(binary(), :binary.cp()) :: binary()
+  def cut_compiled(text, pattern) do
+    case :binary.match(text, pattern) do
+      :nomatch -> text
+      _found -> :binary.replace(text, pattern, "[key]", [:global])
+    end
+  end
+
+  @doc """
+  The forms of `secret` a text may carry it in: as it is, `URI.encode_www_form/1`'s and
+  `URI.encode/2`'s of the unreserved characters, each once.
+
+      iex> MishkaAutomation.AI.Said.forms("sk/a b")
+      ["sk/a b", "sk%2Fa+b", "sk%2Fa%20b"]
+  """
+  @spec forms(String.t()) :: [String.t()]
+  def forms(secret) when is_binary(secret) and secret != "",
+    do:
+      Enum.uniq([
+        secret,
+        URI.encode_www_form(secret),
+        URI.encode(secret, &URI.char_unreserved?/1)
+      ])
+
+  @doc "`forms/1` of `secret` as one compiled pattern, for `cut/2` to scan a text once."
+  @spec pattern(String.t()) :: :binary.cp()
+  def pattern(secret), do: secret |> forms() |> :binary.compile_pattern()
 
   defp retry_after(headers) when is_map(headers) or is_list(headers) do
     with [value | _rest] <- header(headers, "retry-after"),
