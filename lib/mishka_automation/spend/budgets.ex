@@ -183,15 +183,19 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   # The workflows that spent most today, each with its runs today: one read of the workflows,
   # their spend summed from the day lines and their runs counted from the usage rows in the same
-  # query, only those that spent.
+  # query, only those that spent. The sum is compared as a decimal: a bare `> 0` made Postgres
+  # cast it to a bigint, so a workflow that spent under half a dollar counted as nothing.
   defp spenders(site_id, actor, day, start) do
     spent =
       Ash.Expr.expr(
-        fragment(
-          "(SELECT COALESCE(SUM(d.cost), 0) FROM mishka_automation_usage_days AS d WHERE d.site_id = ? AND d.day = (?)::date AND d.workflow_id = ?)",
-          site_id,
-          ^day,
-          id
+        type(
+          fragment(
+            "(SELECT COALESCE(SUM(d.cost), 0) FROM mishka_automation_usage_days AS d WHERE d.site_id = ? AND d.day = (?)::date AND d.workflow_id = ?)",
+            site_id,
+            ^day,
+            id
+          ),
+          :decimal
         )
       )
 
@@ -208,7 +212,7 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     Workflow
     |> workflows(site_id, actor)
-    |> Ash.Query.filter(^spent > 0)
+    |> Ash.Query.filter(^spent > ^Decimal.new(0))
     |> Ash.Query.calculate(:spent_today, :decimal, spent)
     |> Ash.Query.calculate(:runs_today, :integer, runs)
     |> Ash.Query.sort([{Ash.Sort.expr_sort(^spent, :decimal), :desc}, id: :asc])

@@ -105,6 +105,19 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       assert Decimal.equal?(second_row.cost, "0.50")
       assert Decimal.equal?(today.rest.cost, 0)
     end
+
+    test "a workflow that spent under a dollar is still where it went", ctx do
+      %{workflow: cents} = live_workflow(%{"type" => "manual"}, site: ctx.site)
+      usage!(ctx.site, workflow_id: ctx.workflow.id, run_id: Ecto.UUID.generate(), cost: "0.49")
+      usage!(ctx.site, workflow_id: cents.id, run_id: Ecto.UUID.generate(), cost: "0.04")
+
+      today = Budgets.today(ctx.site.id, ctx.admin)
+
+      assert [%{id: first_id} = first, %{id: second_id} = second] = today.spenders
+      assert first_id == ctx.workflow.id and Decimal.equal?(first.cost, "0.49")
+      assert second_id == cents.id and Decimal.equal?(second.cost, "0.04")
+      assert Decimal.equal?(today.rest.cost, 0)
+    end
   end
 
   describe "By model" do
