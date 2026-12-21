@@ -670,6 +670,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       {:noreply,
        assign(socket, capture: AsyncResult.ok(capture), capture_error: nil, capture_kept: nil)}
 
+  def handle_info({:form_failed, "knowledge-capture-form-" <> _round, _failure}, socket),
+    do: {:noreply, assign(socket, capture_error: nil, capture_kept: nil)}
+
   def handle_info({:form_saved, :create, %CapturePlaceForm{capture: capture}}, socket),
     do: {:noreply, socket |> Windows.close(@place_window) |> placed(capture)}
 

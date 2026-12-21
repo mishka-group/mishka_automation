@@ -173,6 +173,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
         assert capture.failure =~ "This address is a feed."
         assert capture.failure =~ "Sources that capture by themselves"
         assert capture.note_id == nil
+        assert capture.title == "docs.example.com" <> path
         assert_received {:served, ^path}
         refute_received {:served, _again}
       end
@@ -359,7 +360,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
           relative_path: relative
         )
 
-      %{media: media}
+      %{media: media, path: path}
     end
 
     test "is read through core's storage and kept as a file note", ctx do
@@ -375,7 +376,25 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
       capture = capture!("file", %{media_id: ctx.media.id}, admin)
       assert capture.failure == "This file is not in the media library of this site."
+      assert capture.title == nil
     end
+
+    test "that cannot be read is named by the file's name", ctx do
+      File.rm!(ctx.path)
+      capture = capture!("file", %{media_id: ctx.media.id}, ctx.admin)
+      assert capture.state == :failed
+      assert capture.failure == "The file could not be read from where the site keeps it."
+      assert capture.title == ctx.media.name
+    end
+  end
+
+  test "a text whose person is gone fails, named by its first line", ctx do
+    {:ok, capture} = Capture.start("text", %{text: "# Refunds\nThey take 14 days."}, ctx.admin)
+    {:ok, ended} = Capture.run(capture, nil)
+    assert ended.state == :failed
+    assert ended.failure == "Whoever captured it is gone."
+    assert ended.title == "Refunds"
+    assert ended.input == nil
   end
 
   describe "Add a note's link and file" do

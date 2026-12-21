@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Knowledge, only: [decide_share: 4, run_captures!: 0, serve_page: 1]
+  import MishkaAutomation.Test.Knowledge,
+    only: [decide_share: 4, run_captures!: 0, serve_page: 1, serve_page: 2]
 
   require Ash.Query
 
@@ -103,6 +104,34 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     refute has_element?(view, "[data-testid=knowledge-captured-row]")
     refute KnowledgeCapture |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> Enum.any?()
     refute KnowledgeNote |> Ash.read!(tenant: ctx.site.id, authorize?: false) |> Enum.any?()
+  end
+
+  test "a new Save clears the last failure, and a failed capture is named by its address", ctx do
+    feed =
+      ~s(<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title><item><guid>1</guid><title>Hello</title></item></channel></rss>)
+
+    serve_page(feed, "application/rss+xml")
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "link", "url" => "https://ash-hq.org/feed"})
+    run_captures!()
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=knowledge-capture-error]", "This address is a feed.")
+    assert has_element?(view, "[data-testid=knowledge-captured-row]", "ash-hq.org/feed")
+
+    assert has_element?(
+             view,
+             "[data-testid=knowledge-captured-row][data-pill='Could not be captured']",
+             "This address is a feed."
+           )
+
+    refute has_element?(view, "[data-testid=knowledge-captured-row]", "Capturing…")
+
+    save(view, %{"source" => "link", "url" => "http://elixir-lang.org/blog/"})
+    assert unmarked(render(view)) =~ "A link starts with https:// and names a site."
+    refute has_element?(view, "[data-testid=knowledge-capture-error]")
   end
 
   test "a pasted text placed in the project, and the whole site asks a person", ctx do

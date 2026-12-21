@@ -178,6 +178,11 @@ workflow (`KnowledgeNote :place`, only to a project memory they may write), only
 whole site, which keeps it theirs and waits for the share request (#235). A capture whose text
 looks private is held for a person (`needs_approval`), and an approved held note indexes its
 private shapes. Add a note takes a link or a file the same way, fetched when it is saved.
+A capture that cannot be done ends `:failed` with its sentence in `failure`, and its input is
+cleared; one that failed before its source found a title is named by what the person gave: a
+link's address as the sources list writes it (`Capture.address/2`), a file's name (read as the
+person), a text's first line. The page shows the sentence under Capture until the next Save, a
+refused one included (the form is mounted with gervaz's `notify_failed`).
 
 A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
 address pinned, no address inside the network, at most 5 MB in 15 seconds, text, HTML or PDF): it

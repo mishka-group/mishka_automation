@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   It is drawn with the page's `context` (`MishkaAutomationWeb.Knowledge.Sections`) and these of
   its own: `capture`, the `Phoenix.LiveView.AsyncResult` of the person's capture under way
   (`MishkaAutomation.Knowledge.Capture.current/2`, `nil` for none); `capture_error`, the sentence
-  of the last one that could not be captured; `capture_kept`, the note a saved link is kept in
+  of the last one that could not be captured, until the next Save (the form, mounted with
+  `notify_failed`, tells the page of a refused one); `capture_kept`, the note a saved link is kept in
   already (`MishkaAutomation.Knowledge.Page.CaptureForm.Save`), shown with Open it and Keep
   another copy, which sends the page `knowledge_capture_again`; `capture_round`, which starts the form over once a
   capture found its place. A press sends the page `knowledge_capture_busy` (Save while one is
@@ -80,6 +81,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             defaults={%{}}
             navigation={:free}
             submit={:external}
+            notify_failed={true}
           />
         </div>
         <.save under_way={@under_way} asking?={@asking?} round={@round} />

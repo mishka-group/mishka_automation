@@ -188,12 +188,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
   @spec kept_link(String.t(), map(), String.t(), {:memory, String.t()} | :notebook | :any) ::
           %{id: String.t(), title: String.t(), memory: String.t()} | nil
   def kept_link(url, actor, site_id, where) when is_binary(url) do
-    source =
-      url
-      |> String.trim()
-      |> String.replace_prefix("https://", "")
-      |> String.slice(0, 300)
-      |> String.trim_trailing("/")
+    source = url |> String.trim() |> address(300)
 
     KnowledgeNote
     |> Ash.Query.filter(kind == :web_page and source in ^[source, source <> "/"])
@@ -210,6 +205,21 @@ defmodule MishkaAutomation.Knowledge.Capture do
       _none ->
         nil
     end
+  end
+
+  @doc """
+  The address `url` as a note's source and the sources list write it: without `https://` or a
+  trailing `/`, cut to `most` characters.
+
+      iex> MishkaAutomation.Knowledge.Capture.address("https://mishka.tools/feed/")
+      "mishka.tools/feed"
+  """
+  @spec address(String.t(), pos_integer()) :: String.t()
+  def address(url, most \\ 200) do
+    url
+    |> String.replace_prefix("https://", "")
+    |> String.slice(0, most)
+    |> String.trim_trailing("/")
   end
 
   defp kept_in(query, {:memory, id}, _actor), do: Ash.Query.filter(query, memory_id == ^id)
@@ -346,7 +356,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp held?(%{steps: steps}), do: Enum.any?(steps, &(&1["said"] == "held"))
 
-  defp steps(capture, nil), do: failed(capture, "fetch", gettext("Whoever captured it is gone."))
+  defp steps(capture, nil),
+    do: failed(capture, "fetch", gettext("Whoever captured it is gone."), [], given(capture, nil))
 
   defp steps(capture, actor) do
     capture = advance(capture, %{steps: [step("fetch", "running", running_said(capture))]})
@@ -354,7 +365,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
     case read(capture.source, Map.put(capture.input || %{}, "title", capture.title), context) do
       {:ok, read} -> enriched(capture, read, actor)
-      {:error, sentence} -> failed(capture, "fetch", sentence)
+      {:error, sentence} -> failed(capture, "fetch", sentence, [], given(capture, actor))
     end
   end
 
@@ -395,7 +406,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
     case kept(capture, read, facts, tags, actor) do
       {:ok, note} -> asked(capture, note, done, actor)
-      {:error, sentence} -> failed(capture, "embed", sentence, done)
+      {:error, sentence} -> failed(capture, "embed", sentence, done, capture.title)
     end
   end
 
@@ -501,9 +512,34 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end
   end
 
-  defp failed(capture, key, sentence, done \\ []) do
+  # A capture that fails before its source found a title is named by what the person gave: a
+  # link's address (`address/1`), a file's name, the first line of a text. Its input is cleared.
+  defp given(%{title: title}, _actor) when is_binary(title), do: title
+  defp given(capture, actor), do: capture.input |> input() |> given_title(capture.site_id, actor)
+
+  defp given_title(%{url: url}, _site_id, _actor) when is_binary(url),
+    do: url |> String.trim() |> address()
+
+  defp given_title(%{media_id: id}, site_id, actor) when is_binary(id) and is_map(actor) do
+    case Ash.get(MishkaCmsCore.Runtime.Media, id, actor: actor, tenant: site_id) do
+      {:ok, media} -> String.slice(media.name, 0, 200)
+      {:error, _gone_or_refused} -> nil
+    end
+  end
+
+  defp given_title(%{text: text}, _site_id, _actor) when is_binary(text) do
+    case Source.Text.first_line(text) do
+      "" -> nil
+      line -> line
+    end
+  end
+
+  defp given_title(_input, _site_id, _actor), do: nil
+
+  defp failed(capture, key, sentence, done, title) do
     advance(capture, %{
       state: :failed,
+      title: title,
       failure: String.slice(sentence, 0, 500),
       input: nil,
       steps: done ++ [step(key, "failed", "failed", %{"sentence" => sentence})]

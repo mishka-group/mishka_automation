@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
       </span>
       <span class="min-w-0 flex-auto">
         <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
-          {@record.title || gettext("Capturing…")}
+          {title(@record)}
         </span>
         <span class="block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
       </span>
@@ -188,8 +188,17 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
     end
   end
 
+  # A capture is named by its note's title; one still running before it has one is "Capturing…",
+  # and one that ended without one (its job stopped) by its source.
+  defp title(%{title: title}) when is_binary(title), do: title
+  defp title(%{state: state}) when state in [:running, :asking], do: gettext("Capturing…")
+  defp title(capture), do: source_name(capture.source)
+
   # "Link · summary and 2 tags", "Chat message · Telegram · Newsroom": the source, then where it
-  # came from when the source says, else what the steps found.
+  # came from when the source says, else what the steps found; a failed one says why.
+  defp sub(%{state: :failed, failure: failure} = capture) when is_binary(failure),
+    do: source_name(capture.source) <> " · " <> failure
+
   defp sub(capture) do
     found = Map.new(capture.steps || [], &{&1["key"], &1})
     from = get_in(found, ["fetch", "values", "from"])
