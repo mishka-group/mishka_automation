@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       its questions (`MishkaAutomation.Resources.Changes.FromTemplate`), named as given or as the
       template, in the project given, else
       the project named like the template's group, else the person's first project they may edit.
-      `template_key` keeps which template it came from.
+      `template_key` keeps which template it came from, and the budgets the template gives it are
+      set once it is made, or kept (`MishkaAutomation.Resources.Changes.TemplateBudgets`).
     * The Templates page tries the draft once in the sandbox before the person creates it, and a
       sandbox run needs its workflow: the page makes the draft with `try: true` (`template_try`),
       its try is a sandbox run of it (so "Try it once in the sandbox" is already done), and
@@ -108,6 +109,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
 
       validate {TenantContext, require_master: false}
       change Changes.FromTemplate
+      change Changes.TemplateBudgets
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -152,6 +154,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.FromTemplate
+      change Changes.TemplateBudgets
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -258,6 +261,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       validate {TenantContext, require_master: false}
       validate attribute_equals(:template_try, true)
       change set_attribute(:template_try, false)
+      change Changes.TemplateBudgets
     end
 
     update :master_keep_template do
@@ -268,6 +272,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       change TenantFromSite
       validate attribute_equals(:template_try, true)
       change set_attribute(:template_try, false)
+      change Changes.TemplateBudgets
     end
 
     destroy :drop_template_try do

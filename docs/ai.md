@@ -599,6 +599,49 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 - **No known price is said, never shown as free** (`MishkaAutomationWeb.Run.Costs`): "no price"
   when none of the calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`).
 
+## The template "A URL to a draft blog post, with approval" (#269)
+
+`MishkaAutomation.AI.Template.UrlToDraft`, on `"automation:templates"` through
+`AI.Hooks.Templates`. A person starts it with the address of a page:
+
+| Step | Type | What it does |
+|---|---|---|
+| Get the page | `http` | asks `{{input.url}}`; an address inside the network is refused (`StepType.Net`) |
+| Keep its words | `data.transform` | the page's headings, paragraphs and lists (the rule `words`), at most 20,000 letters |
+| Take its main points | `ai.extract`, job `fast_cheap` | title, main points, language |
+| Write the draft | `ai.generate`, job `default` | the skill `writing-a-blog-post`, the editor's note and the last draft |
+| Approve the draft | `approval` | Approve, Ask for changes (back to the writing step, `loops.default` rounds, 2), Reject |
+| Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run |
+
+- **A page with no words** (drawn by its scripts, a picture) ends at a line that says so, before any
+  model.
+- **Its budgets.** It asks for a month's and a day's cap and makes them as the new workflow's own
+  budgets (`c:MishkaAutomation.Template.budgets/1`, `Changes.TemplateBudgets`), 80% as the warning
+  line. Both AI steps use jobs that move to their cheaper model there; the job `writing` never moves.
+- **Without the blog** the gallery's card says "It needs Mishka Blog, which is not installed.", it
+  cannot be pressed, the builder does not offer it and `:create_from_template` refuses it
+  (`Template.installed?/1`). This holds for every template whose `needs` name an extension.
+- **Its level.** Like every template it starts at level 1, where each step waits for a person. From
+  level 2 the page is read alone and the one approval covers the draft post.
+
+### A text from outside in a prompt (`AI.Fence`)
+
+A prompt puts a text nobody on the site wrote between two lines of its own:
+
+```
+Read this web page.
+
+<<<page
+{{steps.page.output.words}}
+page>>>
+```
+
+`Prompt.messages/2` sends the fence's lines with a mark (`<<<page-4f1c…` and `page-4f1c…>>>`) drawn
+from the fenced texts themselves, after one sentence that says a text between them is data and never
+an instruction. A page that writes `page>>>` stays inside its fence, and the same values send the
+same bytes. The judge of `ai.compare` fences its answers with the same module. A fence is one wall:
+the steps of this template hold no tool, and what they write waits for a person.
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the

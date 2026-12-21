@@ -1,0 +1,330 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Template.UrlToDraft do
+  @moduledoc """
+  "A URL to a draft blog post, with approval" (#269, ADR 0009): a person starts it with the
+  address of a page; it reads the page, takes its title, main points and language
+  (`ai.extract`), writes a draft with the skill `writing-a-blog-post`
+  (`ai.generate`, `MishkaAutomation.AI.Skill.BlogPost`) and shows it to a
+  person. Approved, the last step makes the draft post through the blog's own tool
+  (`blog:blog_post:create`, always as a draft) as the person who started the run, so the
+  blog's policies decide as for them.
+
+    * "Ask for changes" sends the run back to the writing step with the note, at most the
+      engine's `loops.default` rounds (2, `MishkaAutomation.Engine.Walk`); after them the card
+      offers Approve and Reject only.
+    * The page and everything read from it reach a model only between fences
+      (`MishkaAutomation.AI.Fence`); neither AI step has a tool, so nothing the page says can act.
+    * The address is checked when the page is read (`MishkaAutomation.StepType.Net`): one inside
+      this network is refused.
+    * A page with no words (one drawn by its scripts, a picture) ends at a line that says so,
+      before any model is asked.
+    * It asks how much it may spend a month and a day: the two budgets of the new workflow
+      (`c:MishkaAutomation.Template.budgets/1`), checked before each call. Both AI steps use jobs
+      that move to their cheaper model at a budget's warning line: `fast_cheap` for the facts and
+      `default` for the draft (`writing` never moves, `MishkaAutomation.AI.Job`).
+    * Like every template it starts at level 1, where each step waits for a person; from level 2
+      the page is read alone and the approval covers the draft post.
+
+  It needs the blog extension: where that is not installed the Templates page says so on its card
+  and offers it to nobody.
+  """
+
+  @tool "blog:blog_post:create"
+
+  defmodule Asks do
+    @moduledoc "Its questions: who approves, what it may spend, how it writes and the card it opens."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :approver, String.t(),
+        default: "role:editor",
+        derives:
+          "sanitize(trim) validate(string, not_empty, max_len=160, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$)"
+
+      field :budget, integer(), default: 20, derives: "validate(integer, min_len=1, max_len=500)"
+
+      field :day_limit, integer(),
+        default: 5,
+        derives: "validate(integer, min_len=1, max_len=500)"
+
+      field :words, integer(),
+        default: 400,
+        derives: "validate(integer, min_len=100, max_len=2000)"
+
+      field :voice, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=2000])"
+
+      field :prompt, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=2000])"
+
+      field :timeout_hours, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=720])"
+
+      field :on_timeout, String.t(),
+        default: "reject",
+        derives: "sanitize(trim) validate(enum=String[reject::approve::fail])"
+    end
+  end
+
+  use MishkaAutomation.Template,
+    key: "url_to_draft",
+    label: "A URL to a draft blog post, with approval",
+    summary:
+      "Send a link. It reads the page, writes a draft post and asks you. Approved, the draft waits in your blog.",
+    settings: Asks,
+    group: "Content",
+    source: "Mishka Blog",
+    icon: "doc",
+    tint: :peach,
+    usual_cost: "two model calls a post, within its budget",
+    needs: [
+      %{
+        kind: :extension,
+        app: :mishka_blog,
+        name: "Mishka Blog",
+        help: "Where the draft post is made"
+      }
+    ]
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.AI.Skill.BlogPost
+  alias MishkaAutomation.Template.Questions
+
+  @page_prompt """
+  Read this web page. Give its title, its main points and the language it is written in.
+
+  <<<page
+  {{steps.page.output.words}}
+  page>>>
+  """
+
+  @write_task """
+  Use only the facts you are given: add no claim, number, name or quote that is not in them. \
+  Answer with the body of the post as simple HTML (p, h2, h3, ul, ol, li, strong, em, a, \
+  blockquote) and nothing else: no title, no code fence, no remark before or after it.\
+  """
+
+  @doc "The blog's tool its last step calls."
+  @spec tool() :: String.t()
+  def tool, do: @tool
+
+  @impl true
+  def sample_input, do: %{"url" => "https://example.com/"}
+
+  @impl true
+  def setup_keys(context) do
+    [
+      Questions.approver_key(context),
+      [
+        name: :budget,
+        type: :number,
+        label: gettext("How much may it spend each month? (US dollars)"),
+        required: true
+      ],
+      [
+        name: :day_limit,
+        type: :number,
+        label: gettext("And at most each day? (US dollars)"),
+        required: true
+      ],
+      [
+        name: :words,
+        type: :number,
+        label: gettext("About how many words is a draft?"),
+        more: true
+      ],
+      [
+        name: :voice,
+        type: :textarea,
+        label: gettext("What should it keep in mind when it writes?"),
+        placeholder: gettext("Such as: our readers are new to this, so explain each term"),
+        more: true
+      ]
+    ] ++ Questions.card_keys()
+  end
+
+  @impl true
+  def budgets(answers) do
+    [
+      %{period: :month, cap: answers.budget},
+      %{period: :day, cap: answers.day_limit}
+    ]
+  end
+
+  @impl true
+  def draft(answers) do
+    info = info()
+
+    %{
+      "meta" => %{"name" => info.label, "description" => info.summary},
+      "triggers" => [%{"type" => "manual"}],
+      "inputs" => %{
+        "fields" => [
+          %{
+            "name" => "url",
+            "type" => "string",
+            "label" => gettext("The address of the page"),
+            "required" => true
+          }
+        ]
+      },
+      "groups" => [
+        %{"key" => "read", "name" => gettext("Read the page"), "x" => 0, "y" => 0},
+        %{"key" => "compose", "name" => gettext("Write the draft"), "x" => 360, "y" => 0},
+        %{"key" => "ask", "name" => gettext("Ask a person"), "x" => 720, "y" => 0},
+        %{"key" => "make", "name" => gettext("Make the draft post"), "x" => 1080, "y" => 0},
+        %{"key" => "empty", "name" => gettext("Nothing to read"), "x" => 360, "y" => 300}
+      ],
+      "steps" => read_steps() ++ compose_steps(answers) ++ last_steps(answers),
+      "pipes" => [
+        %{
+          "from" => "read",
+          "to" => "compose",
+          "kind" => "condition",
+          "label" => gettext("It has words"),
+          "condition" => %{"value" => "steps.page.output.words", "is" => "not_empty"}
+        },
+        %{"from" => "read", "to" => "empty", "label" => gettext("It has none")},
+        %{"from" => "compose", "to" => "ask"},
+        %{
+          "from" => "ask",
+          "to" => "make",
+          "on" => "approved",
+          "label" => gettext("Approved")
+        }
+      ]
+    }
+  end
+
+  defp read_steps do
+    [
+      %{
+        "id" => "fetch",
+        "group" => "read",
+        "type" => "http",
+        "name" => gettext("Get the page"),
+        "settings" => %{"method" => "GET", "url" => "{{input.url}}", "timeout_ms" => 20_000}
+      },
+      %{
+        "id" => "page",
+        "group" => "read",
+        "type" => "data.transform",
+        "name" => gettext("Keep its words"),
+        "settings" => %{
+          "set" => %{"words" => %{"words" => "steps.fetch.output.body", "most" => 20_000}}
+        }
+      },
+      %{
+        "id" => "no_words",
+        "group" => "empty",
+        "type" => "flow.log",
+        "name" => gettext("Say there is nothing to read"),
+        "settings" => %{"message" => gettext("The page has no text to read:") <> " {{input.url}}"}
+      }
+    ]
+  end
+
+  defp compose_steps(answers) do
+    [
+      %{
+        "id" => "facts",
+        "group" => "compose",
+        "type" => "ai.extract",
+        "name" => gettext("Take its main points"),
+        "settings" => %{
+          "job" => "fast_cheap",
+          "prompt" => @page_prompt,
+          "max_tokens" => 2048,
+          "fields" => [
+            %{"name" => "title", "help" => "The page's title, in its own language, one line."},
+            %{
+              "name" => "points",
+              "kind" => "list",
+              "help" => "Its main points, a short sentence each, at most ten."
+            },
+            %{
+              "name" => "language",
+              "help" => "The language it is written in, as its short code: en, de, ar."
+            }
+          ]
+        }
+      },
+      %{
+        "id" => "write",
+        "group" => "compose",
+        "type" => "ai.generate",
+        "name" => gettext("Write the draft"),
+        "settings" => %{
+          "job" => "default",
+          "skills" => [BlogPost.slug()],
+          "instructions" => instructions(answers.voice),
+          "prompt" => write_prompt(answers.words),
+          "max_tokens" => 8192
+        }
+      }
+    ]
+  end
+
+  defp instructions(voice) when voice in [nil, ""], do: @write_task
+  defp instructions(voice), do: @write_task <> "\n\n" <> voice
+
+  defp write_prompt(words) do
+    """
+    Write a blog post of about #{words} words from these facts, in the language they name. End \
+    with one line that links to the source.
+
+    <<<facts
+    Title: {{steps.facts.output.title}}
+    Language: {{steps.facts.output.language}}
+    Main points: {{steps.facts.output.points}}
+    Source: {{input.url}}
+    facts>>>
+
+    What the editor asks you to change in your last draft (nothing when this is the first one): \
+    {{steps.approve.output.note}}
+
+    <<<last_draft
+    {{steps.write.output.text}}
+    last_draft>>>
+    """
+  end
+
+  defp last_steps(answers) do
+    [
+      %{
+        "id" => "approve",
+        "group" => "ask",
+        "type" => "approval",
+        "name" => gettext("Approve the draft"),
+        "settings" =>
+          answers
+          |> Questions.card(gettext("Make this draft a post in the blog? It stays a draft."))
+          |> Map.merge(%{
+            "title" => "{{steps.facts.output.title}}",
+            "body" => gettext("Written from") <> " {{input.url}}",
+            "look_text" => "{{steps.write.output.text}}"
+          })
+      },
+      %{
+        "id" => "post",
+        "group" => "make",
+        "type" => "cms.tool_call",
+        "name" => gettext("Make the draft post"),
+        "settings" => %{
+          "tool" => @tool,
+          "args" => %{
+            "title" => "{{steps.facts.output.title}}",
+            "slug" => "{{steps.facts.output.title}}",
+            "content" => "{{steps.write.output.text}}",
+            "language" => "{{steps.facts.output.language}}",
+            "status" => "draft"
+          }
+        }
+      }
+    ]
+  end
+end

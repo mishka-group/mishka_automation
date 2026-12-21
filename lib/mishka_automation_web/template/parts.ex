@@ -132,7 +132,8 @@ defmodule MishkaAutomationWeb.Template.Parts do
   @doc """
   A template's card; the chosen one has an indigo border and reads "In setup →". A saved template
   the person may change has a "⋯" menu at its corner (`card_menu/1`), drawn beside the card's own
-  button so no button holds another. Its face is `card_face/1`.
+  button so no button holds another. Its face is `card_face/1`. One that cannot be used here
+  (`refused`, an extension it needs is not installed) is disabled and says why in place of "Use".
   """
   attr(:entry, :map, required: true)
   attr(:on, :boolean, required: true)
@@ -146,9 +147,10 @@ defmodule MishkaAutomationWeb.Template.Parts do
         phx-click="use"
         phx-value-template={@entry.key}
         aria-pressed={to_string(@on)}
+        disabled={@entry.refused != nil}
         data-testid={"template-card-#{@entry.key}"}
         class={[
-          "mk-card mk-in flex h-full w-full cursor-pointer flex-col rounded-2xl border bg-white p-[18px] text-left text-[#1b1a18] shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+          "mk-card mk-in flex h-full w-full cursor-pointer flex-col rounded-2xl border bg-white p-[18px] text-left text-[#1b1a18] shadow-[0_1px_2px_rgba(30,28,24,0.04)] disabled:cursor-not-allowed",
           @on && "border-[#8b87ea]",
           !@on && "border-[#ecebe6]"
         ]}
@@ -164,7 +166,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   What a template's card shows, inside whatever holds it (the gallery's button, a radio of the
   "New workflow" form): the tint tile and the source chip, "Featured" when the site features it,
   the name and the description, the bars of its steps and their shape line, what it needs, and
-  "Use" ("In setup →" when `on`).
+  "Use" ("In setup →" when `on`); or why it cannot be used here (`refused`) in place of both.
   """
   attr(:entry, :map, required: true)
   attr(:on, :boolean, default: false)
@@ -211,8 +213,18 @@ defmodule MishkaAutomationWeb.Template.Parts do
       {@entry.shape}
     </span>
     <span class="mt-3 flex items-center justify-between gap-2 border-t border-[#f0efea] pt-3">
-      <span class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
-      <span class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]">
+      <span
+        :if={@entry.refused}
+        class="text-xs font-bold text-[#8a5a00]"
+        data-testid={"template-refused-#{@entry.key}"}
+      >
+        {@entry.refused}
+      </span>
+      <span :if={!@entry.refused} class="text-xs font-medium text-[#6f6d68]">{@needs}</span>
+      <span
+        :if={!@entry.refused}
+        class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc]"
+      >
         {if @on, do: gettext("In setup →"), else: gettext("Use")}
       </span>
     </span>

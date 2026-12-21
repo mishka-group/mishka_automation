@@ -55,7 +55,12 @@ defmodule MishkaAutomation.Template do
 
   A need is `%{kind: :connection, name:, help:, connection_kind:}` (connected when the site has a
   `MishkaAutomation.Connection` of that name) or `%{kind: :extension, app:, name:, help:}`
-  (connected when that OTP application is loaded).
+  (connected when that OTP application is loaded). A template that needs an extension the CMS does
+  not have is shown with that sentence and cannot be used (`MishkaAutomation.Template.Page.Entry`
+  `refused`): its steps could never run. A connection can be made later, so it only warns.
+
+  An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
+  (`MishkaAutomation.Budget`), from the answers.
 
   The rest of this module is the gallery the Templates page reads: every template in the one shape
   `MishkaAutomation.Template.Page.Entry` says, whatever it came from. Every template but a step
@@ -164,6 +169,11 @@ defmodule MishkaAutomation.Template do
     callback :setup_keys, [context :: map()], [keyword()],
       doc:
         "The keys of its questions form, given `%{site_id:, actor:}`; a key with `more: true` sits under \"More options\".",
+      optional: true
+
+    callback :budgets, [answers :: struct() | nil], [map()],
+      doc:
+        "The budgets of the workflow made from it: `%{period: :month | :day, cap: dollars}` each; none when left out.",
       optional: true
 
     callback :describe, [answers :: struct()], String.t(),
@@ -416,6 +426,25 @@ defmodule MishkaAutomation.Template do
   def draft(%Entry{origin: {:step_type, module}}, _answers), do: Entry.one_step(module)
 
   @doc """
+  The budgets `entry` gives the workflow made from it with the built `answers`, as a draft's
+  metadata keeps them: `[%{"period" => "month", "cap" => 20}]`; none for a template without
+  `budgets/1`.
+  """
+  @spec budgets(Entry.t(), struct() | nil) :: [map()]
+  def budgets(%Entry{origin: {:module, module}}, answers) do
+    case function_exported?(module, :budgets, 1) do
+      true ->
+        for %{period: period, cap: cap} <- module.budgets(answers),
+            do: %{"period" => to_string(period), "cap" => cap}
+
+      false ->
+        []
+    end
+  end
+
+  def budgets(_entry, _answers), do: []
+
+  @doc """
   What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
   the site (one query for them all), or an extension that is loaded. A master on All sites has no
   site, so no connection is connected.
@@ -496,10 +525,13 @@ defmodule MishkaAutomation.Template do
   defp connected?(%{kind: :connection, name: name}, names),
     do: String.downcase(name) in names
 
-  defp connected?(%{kind: :extension, app: app}, _names),
-    do: Application.spec(app, :vsn) != nil
+  defp connected?(%{kind: :extension, app: app}, _names), do: installed?(app)
 
   defp connected?(_need, _names), do: false
+
+  @doc "Whether the extension whose OTP application is `app` is installed."
+  @spec installed?(atom()) :: boolean()
+  def installed?(app), do: Application.spec(app, :vsn) != nil
 
   @doc "The saved template row of `entry`, or nil for one that was not saved."
   @spec saved_row(Entry.t()) :: SavedTemplate.t() | nil

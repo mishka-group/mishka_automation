@@ -10,14 +10,15 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   name and description, level 1 ("Level 1, asks every time"), and its key in `template_key`, with its
   key and name in the draft's `metadata` (`template`, `template_name`) so the workflow still says
   which template it came from once that template is removed
-  (`MishkaAutomationWeb.Template.Origin`). A
+  (`MishkaAutomationWeb.Template.Origin`), and the budgets the template gives it under
+  `budgets` (`MishkaAutomation.Resources.Changes.TemplateBudgets` sets them). A
   `name` given wins over the template's; given blank, or longer than a workflow's name may be
   (the `:name` attribute's `max_length`), it is refused on `:name`.
 
   With no project given it goes to the project named like the template's group, else to the
   first project (by name) the person may edit; a person with none is told to make one. A key no
-  template has, or an answer its questions refuse, is refused on `:template` or `:answers` with
-  the page's sentence. `MishkaAutomation.Resources.Changes.StartDraft` then keeps the draft as a
+  template has, one whose extension is not installed, or an answer its questions refuse, is
+  refused on `:template` or `:answers` with the page's sentence. `MishkaAutomation.Resources.Changes.StartDraft` then keeps the draft as a
   new workflow keeps one.
   """
 
@@ -49,6 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
         entry
         |> Template.draft(answers)
         |> leveled(entry, named)
+        |> budgeted(Template.budgets(entry, answers))
 
       changeset
       |> Changeset.set_argument(:draft, draft)
@@ -67,7 +69,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
   defp template(changeset, context) do
     case Template.fetch(Changeset.get_argument(changeset, :template), context) do
-      {:ok, entry} -> {:ok, entry}
+      {:ok, %{refused: nil} = entry} -> {:ok, entry}
+      {:ok, %{refused: sentence}} -> {:error, field: :template, message: sentence}
       :error -> {:error, field: :template, message: gettext("There is no such template.")}
     end
   end
@@ -130,6 +133,9 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
     Map.merge(draft, %{"meta" => meta, "limits" => limits, "metadata" => metadata})
   end
+
+  defp budgeted(draft, []), do: draft
+  defp budgeted(draft, budgets), do: put_in(draft, ["metadata", "budgets"], budgets)
 
   defp project(changeset, entry, actor) do
     case Changeset.get_attribute(changeset, :project_id) do

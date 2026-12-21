@@ -264,15 +264,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   defp choose(socket, key) do
     case Template.fetch(key, socket.assigns.context) do
-      {:ok, entry} -> assign(socket, :entry, entry)
+      {:ok, %{refused: nil} = entry} -> assign(socket, :entry, entry)
+      {:ok, %{refused: sentence}} -> gone(socket, sentence)
       :error -> gone(socket)
     end
   end
 
-  defp gone(socket) do
+  defp gone(socket, sentence \\ gettext("This template is no longer there.")) do
     socket
     |> assign(:entry, nil)
-    |> put_flash(:error, gettext("This template is no longer there."))
+    |> put_flash(:error, sentence)
     |> patch(%{"template" => nil, "use" => nil, "step" => nil})
   end
 
@@ -314,10 +315,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_event("use", %{"template" => key}, socket) do
     new_socket =
       case Template.fetch(key, socket.assigns.context) do
-        {:ok, entry} ->
+        {:ok, %{refused: nil} = entry} ->
           socket
           |> assign(:entry, entry)
           |> patch(%{"template" => key, "step" => nil, "use" => "1"})
+
+        {:ok, %{refused: sentence}} ->
+          gone(socket, sentence)
 
         :error ->
           gone(socket)

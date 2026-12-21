@@ -85,7 +85,9 @@ defmodule MishkaAutomation.Plugins do
     KeyCheck,
     ProviderTest,
     RunPage,
-    StepTypes
+    Skills,
+    StepTypes,
+    Templates
   }
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
@@ -375,7 +377,8 @@ defmodule MishkaAutomation.Plugins do
   agent #260), the conformance test on `"automation:models:test"` (#263), the check of a typed key
   on `"automation:models:key_check"` (#264), the agent's Tool review
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
-  AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`).
+  AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`), the templates with
+  AI steps on `"automation:templates"` and the skills they use on `"automation:skills"` (#269).
   """
   @spec ai_hooks() :: [module()]
   def ai_hooks,
@@ -387,7 +390,9 @@ defmodule MishkaAutomation.Plugins do
       KeyCheck,
       CardClasses,
       RunPage,
-      Audit
+      Audit,
+      Templates,
+      Skills
     ]
 
   @doc """

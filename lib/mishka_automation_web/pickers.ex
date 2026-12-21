@@ -441,10 +441,14 @@ defmodule MishkaAutomationWeb.Pickers do
     context = %{actor: Map.get(state, :current_user), site_id: site_id(state)}
 
     context
-    |> MishkaAutomation.Template.list()
+    |> offered()
     |> Enum.group_by(&(&1.group || ""), &{&1.name, &1.key})
     |> Enum.sort_by(fn {group, _options} -> group end)
   end
+
+  # The templates of the gallery that may be used here: one whose extension is missing is left out.
+  defp offered(context),
+    do: context |> MishkaAutomation.Template.list() |> Enum.filter(&is_nil(&1.refused))
 
   @doc """
   The template cards under the "New workflow" form's template search
@@ -459,11 +463,7 @@ defmodule MishkaAutomationWeb.Pickers do
   @spec start_templates(map(), pos_integer()) ::
           {:featured | :newest, [MishkaAutomation.Template.Page.Entry.t()]}
   def start_templates(state, count \\ 3) do
-    entries =
-      MishkaAutomation.Template.list(%{
-        actor: Map.get(state, :current_user),
-        site_id: site_id(state)
-      })
+    entries = offered(%{actor: Map.get(state, :current_user), site_id: site_id(state)})
 
     case entries
          |> Enum.filter(& &1.featured_at)

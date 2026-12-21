@@ -488,7 +488,10 @@ defmodule MishkaAutomation.SkillsTest do
       assert unmarked(said) =~ "not on this site"
       assert {:ok, [%{slug: "global-style"}]} = Skills.live(other.id, ["global-style"])
 
-      assert Enum.map(Skills.library(other.id), & &1.id) == ["global-style"]
+      assert Enum.map(Skills.library(other.id), & &1.id) == [
+               "global-style",
+               "writing-a-blog-post"
+             ]
     end
 
     test "a global skill is written by a master only", ctx do

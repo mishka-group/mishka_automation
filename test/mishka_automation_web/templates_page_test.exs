@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
           ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "6")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "7")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "3")
     refute has_element?(view, "[data-testid=templates-more]")
     assert html =~ "Describe what you want"
@@ -86,6 +86,43 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     view |> element("[data-testid=templates-show-all]") |> render_click()
     assert_patch(view, @root)
     assert has_element?(view, "[data-testid=template-card-watch_site]")
+  end
+
+  describe "a template whose extension is not installed" do
+    @sentence "It needs Mishka Blog, which is not installed."
+
+    test "says so on its card, which cannot be pressed", ctx do
+      {view, _html} = open(ctx)
+      card = "[data-testid=template-card-url_to_draft]"
+
+      assert has_element?(view, "[data-testid=template-refused-url_to_draft]", words(@sentence))
+      assert has_element?(view, card <> "[disabled]")
+      refute has_element?(view, card, words("Use"))
+      refute has_element?(view, "[data-testid=template-card-watch_site][disabled]")
+    end
+
+    test "is refused from its address and from a forged press, with the reason", ctx do
+      for query <- ["?template=url_to_draft&use=1", "?template=url_to_draft&step=1"] do
+        assert {:error, {:live_redirect, %{to: @root, flash: flash}}} =
+                 live(ctx.site_conn, @root <> query)
+
+        assert unmarked(flash["error"]) == @sentence
+      end
+
+      {view, _html} = open(ctx)
+      render_click(view, "use", %{"key" => "url_to_draft"})
+      assert unmarked(render(view)) =~ @sentence
+      refute has_element?(view, "[data-testid=template-use-step-by-step]")
+    end
+
+    test "is offered as any other once it is", ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+      {view, _html} = open(ctx)
+      refute has_element?(view, "[data-testid=template-refused-url_to_draft]")
+
+      view |> element("[data-testid=template-card-url_to_draft]") |> render_click()
+      assert has_element?(view, "[data-testid=template-use-step-by-step]")
+    end
   end
 
   test "the panel goes in order, checks the questions, tries once and makes the workflow", ctx do
