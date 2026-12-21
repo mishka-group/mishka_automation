@@ -552,6 +552,70 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       type(view, %{"mode" => "answer"}, "step-sandbox")
 
       for label <- ~w(refund question unsure refused error),
+  describe "the models it compares" do
+    test "are two or three: one alone is said under the field, a fourth is not offered or taken",
+         ctx do
+      [first, second] = Enum.map(ctx.models, fn {_name, model} -> "model:" <> model.id end)
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.compare")
+        view = open(conn, workflow)
+
+        view |> chip_off("job:hardest") |> settings(workflow)
+        assert inspector_text(view) =~ "Compare two or three models."
+        refute has_element?(view, "[data-role=gervaz-relation-list]"), "a removal opened the list"
+        assert settings(view, workflow)["candidates"] == [%{"job" => "writing"}]
+
+        focus(view)
+        view |> option(first) |> render_click()
+        refute inspector_text(view) =~ "two or three models."
+        assert has_element?(view, "[data-role=gervaz-relation-list]"), "a pick shut the list"
+
+        view |> option(second) |> render_click()
+        assert length(settings(view, workflow)["candidates"]) == 3
+
+        assert options(view) == Enum.sort(["job:writing", first, second])
+        focus(view)
+        assert options(view) == Enum.sort(["job:writing", first, second])
+
+        view |> option(first) |> render_click(%{"id" => "job:default", "label" => "Default"})
+        assert length(settings(view, workflow)["candidates"]) == 3
+
+        view |> option(second) |> render_click()
+        assert length(settings(view, workflow)["candidates"]) == 2
+        assert "job:default" in options(view)
+      end)
+    end
+
+    defp chip_off(view, value) do
+      view
+      |> element("[data-role=gervaz-multi-selected] [phx-value-id='#{value}']")
+      |> render_click()
+
+      view
+    end
+
+    defp focus(view) do
+      view
+      |> element("#multi-select-step-setup-ask-candidates")
+      |> render_hook("relation_focus", %{"filter" => "candidates"})
+    end
+
+    defp option(view, value),
+      do: element(view, "[data-role=gervaz-relation-list] [phx-value-id='#{value}']")
+
+    defp options(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-role=gervaz-relation-list] [role=option]")
+      |> LazyHTML.attribute("phx-value-id")
+      |> Enum.sort()
+    end
+
+    defp inspector_text(view), do: text(view, "[data-testid=ai-step-inspector]")
+  end
+
           do: assert(has_element?(view, "option[value=#{label}]"), label)
     end
 

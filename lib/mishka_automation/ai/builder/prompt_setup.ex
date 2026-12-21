@@ -26,9 +26,19 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
   alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
   alias MishkaAutomation.Shapes
-  alias MishkaAutomationWeb.AI.Inspector.{JobField, JudgeField, PromptField, WorkField}
-  alias MishkaAutomationWeb.Templates.WorkflowParts
 
+  alias MishkaAutomationWeb.AI.Inspector.{
+    JobField,
+    JudgeField,
+    PicksHandler,
+    PromptField,
+    WorkField
+  }
+
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaGervaz.Form.Web.Events.RelationHandler
+
+  @most_candidates 3
   @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens)
   @texts ~w(prompt instructions rubric effort shape)
   @switches ~w(unsure judge_sees_models)
@@ -56,8 +66,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             :candidates,
             :judge,
             :model,
-            :effort,
             :job_facts,
+            :effort,
             :fields,
             :shape,
             :labels,
@@ -109,7 +119,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           live_errors true
           readonly &AskSetup.looking?/1
           visible &PromptSetup.holds?(&1, :candidates)
-          options &PromptSetup.models/1
+          options &PromptSetup.candidates/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "The models it compares") end
@@ -453,6 +463,10 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         on_validate &Typed.changed/2
       end
 
+      events do
+        relation PicksHandler
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -536,6 +550,24 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   end
 
   def models(_state), do: []
+
+  @doc """
+  The jobs and models a comparison may still pick: every one (`models/1`), or, once three are picked
+  (`most_candidates/0`), those three alone, so a fourth is never offered.
+  """
+  @spec candidates(map()) :: [{String.t(), String.t()}]
+  def candidates(state) do
+    picked = RelationHandler.get_current_selected_list(state, :candidates)
+
+    case length(picked) >= @most_candidates do
+      true -> state |> models() |> Enum.filter(&(elem(&1, 1) in picked))
+      false -> models(state)
+    end
+  end
+
+  @doc "The most models one comparison asks (`MishkaAutomation.AI.StepType.Compare`)."
+  @spec most_candidates() :: pos_integer()
+  def most_candidates, do: @most_candidates
 
   @doc "The efforts, `{label, value}`; none picked leaves the job's own."
   @spec efforts() :: [{String.t(), String.t()}]

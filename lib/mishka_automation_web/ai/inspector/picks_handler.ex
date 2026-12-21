@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
+  @moduledoc """
+  The picks of the Prompt chip's lists (`MishkaAutomation.AI.Builder.PromptSetup`: the models a
+  comparison asks, who approves an agent's tools), handled as mishka_gervaz does, with three
+  differences:
+
+    * a fourth model is not picked, and none is offered once three are;
+    * a pick that does not fit (one model alone, the judge's own) is said under its field at once,
+      as a typed value is, although the form was never saved;
+    * a chip taken off leaves the list as it was, open or shut.
+  """
+  use MishkaGervaz.Form.Web.Events.RelationHandler
+
+  import Phoenix.Component, only: [assign: 3]
+
+  alias MishkaAutomation.AI.Builder.PromptSetup
+  alias MishkaGervaz.Form.Web.Events
+  alias MishkaGervaz.Form.Web.Events.RelationHandler
+  alias MishkaGervaz.Form.Web.State
+
+  @impl true
+  def handle("toggle", params, state, socket) do
+    with {:ok, name, field} <- RelationHandler.get_field(params, state),
+         false <- full?(name, params, state) do
+      before = RelationHandler.get_current_opts(state, name)
+      {:noreply, new_socket} = super("toggle", params, state, socket)
+      new_state = new_socket.assigns.form_state |> listed(name, field, before) |> said()
+      {:noreply, assign(new_socket, :form_state, new_state)}
+    else
+      _unknown_or_full -> {:noreply, socket}
+    end
+  end
+
+  def handle("clear", params, state, socket) do
+    {:noreply, new_socket} = super("clear", params, state, socket)
+    {:noreply, assign(new_socket, :form_state, said(new_socket.assigns.form_state))}
+  end
+
+  def handle(action, params, state, socket), do: super(action, params, state, socket)
+
+  defp full?(:candidates, params, state) do
+    picked = RelationHandler.get_current_selected_list(state, :candidates)
+    to_string(params["id"]) not in picked and length(picked) >= PromptSetup.most_candidates()
+  end
+
+  defp full?(_name, _params, _state), do: false
+
+  # The list after a pick: shut when it was shut, else what may still be picked under the words it
+  # was searched with.
+  defp listed(state, name, field, before) do
+    case before[:dropdown_open?] do
+      true -> put_list(state, name, offered(state, field, before[:search_term]))
+      _shut -> put_list(state, name, %{dropdown_open?: false})
+    end
+  end
+
+  defp offered(state, field, search_term) do
+    loader = RelationHandler.relation_loader(state)
+
+    read =
+      case search_term do
+        text when is_binary(text) and text != "" -> loader.search_options(field, state, text)
+        _none -> loader.load_options(field, state)
+      end
+
+    case read do
+      {:ok, options, more?} ->
+        %{options: options, has_more?: more?, page: 1, search_term: search_term}
+
+      {:error, _unread} ->
+        %{}
+    end
+  end
+
+  defp put_list(state, name, changes) do
+    list = state |> RelationHandler.get_current_opts(name) |> Map.merge(changes)
+    State.update(state, relation_options: Map.put(state.relation_options, name, list))
+  end
+
+  # The errors of the fields that say theirs while the form is filled in and hold something.
+  defp said(%{form: %{source: source} = form} = state) do
+    params = AshPhoenix.Form.params(source)
+
+    names =
+      for %{live_errors: true, name: name} <- state.static.fields,
+          params[to_string(name)] not in [nil, "", []],
+          do: name
+
+    errors = state |> Events.validation_handler() |> then(& &1.build_errors(form))
+    State.update(state, errors: Map.take(errors, names))
+  end
+
+  defp said(state), do: state
+end
