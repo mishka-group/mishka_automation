@@ -4,24 +4,33 @@
 
 defmodule MishkaAutomation.AI.StepsRecordedTest do
   @moduledoc """
-  The one-call AI steps (#259) against answers recorded from Anthropic's API (Claude Haiku 5.5):
-  each step once, its prompt and its typed output as a real model answers them, read back as the
-  step's outcome and output.
+  The one-call AI steps (#259) against answers recorded from real providers: each step once on
+  Anthropic's API (Claude Haiku 5.5), and Sort with a model on OpenCode Go's
+  `deepseek-v4.1-flash` on both its wires (Anthropic's and OpenAI's), its prompt and its typed
+  output as a real model answers them, read back as the step's outcome and output.
 
-  Every run replays `test/fixtures/ai/anthropic/step_*.json` through the stand-in provider, with
-  no key and no network. A recording run (`MISHKA_AI_RECORD=1`, `MISHKA_AI_TEST_ENV` naming the
-  env file outside the repository) forwards each step's one call to the real API and writes its
-  fixture again, scrubbed: three calls, `max_tokens` 64, effort low, stopped at $0.05. A step
-  that would ask a second time (an answer that did not fit) finds no turn left, so a recording
-  run never makes a fourth call.
+  Every run replays `test/fixtures/ai/anthropic/step_*.json` and
+  `test/fixtures/ai/opencode_go/<wire>/step_*.json` through the stand-in provider, with no key
+  and no network. A recording run (`MISHKA_AI_RECORD=1`, `MISHKA_AI_TEST_ENV` naming the env file
+  outside the repository) forwards each step's one call to the real API and writes its fixture
+  again, scrubbed: one call a test, `max_tokens` 64, effort low, stopped at $0.05. A step that
+  would ask a second time (an answer that did not fit) finds no turn left, so a recording run
+  never makes more calls than it has tests.
+
+  On OpenCode Go's chat-completions wire `deepseek-v4.1-flash` spends a 64-token cap on its
+  reasoning before it answers a label (recorded 2026-12-21): its test reads that answer as the
+  miss it is.
   """
   # Recording runs share one budget of real calls.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.StepType.{Classify, Extract, Generate}
   alias MishkaAutomation.Test.{AI, AIStandIn, StepTypeCase}
 
   @fixtures "test/fixtures/ai/anthropic"
+  @gateway "test/fixtures/ai/opencode_go"
+  @gateway_model "deepseek-v4.1-flash"
 
   setup_all do
     if AI.recording?(), do: AIStandIn.real_budget(0.05)
@@ -32,7 +41,11 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
 
   setup do
     env = AI.real_env()
-    %{key: (AI.recording?() && env["ANTHROPIC_API_KEY"]) || "sk-test-recorded"}
+
+    %{
+      key: (AI.recording?() && env["ANTHROPIC_API_KEY"]) || "sk-test-recorded",
+      gateway_key: (AI.recording?() && env["OPENCODE_API_KEY"]) || "sk-test-recorded"
+    }
   end
 
   defp haiku!(ctx, fixture) do
@@ -47,6 +60,38 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
       kind: "anthropic",
       keys: [ctx.key],
       models: ["claude-haiku-5-5"],
+      fallback: false,
+      effort: :low
+    )
+
+    stand_in
+  end
+
+  # OpenCode Go on `wire`, its address the env file's line `address` in a recording run; each
+  # of `turns` a fixture's name, or a stand-in's own turn.
+  defp gateway!(ctx, wire, address, turns) do
+    stand_in =
+      turns
+      |> Enum.map(fn
+        fixture when is_binary(fixture) ->
+          AI.recorded(
+            address,
+            "OPENCODE_API_KEY",
+            Path.join([@gateway, Atom.to_string(wire), fixture])
+          )
+
+        turn ->
+          turn
+      end)
+      |> AI.stand_in!()
+
+    AI.provider!(stand_in,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      wire: wire,
+      keys: [ctx.gateway_key],
+      models: [@gateway_model],
+      session_header: "x-opencode-session",
       fallback: false,
       effort: :low
     )
@@ -98,15 +143,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     assert output["total"] == 42.5
   end
 
-  # Its first recording was refused (400: Anthropic's output format takes no `minimum` or
-  # `maximum` on an integer, now left out); it is recorded again with #263's run (TODO.md).
-  @tag skip:
-         (not File.exists?("test/fixtures/ai/anthropic/step_classify.json") and
-            not MishkaAutomation.Test.AI.recording?()) &&
-           "Sort with a model's answer not recorded yet"
-  test "Sort with a model: one of the labels, why and how sure", ctx do
-    haiku!(ctx, "step_classify.json")
-
+  defp sort(ctx) do
     settings = %{
       "prompt" => "{{input.message}}",
       "labels" => [
@@ -115,11 +152,47 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
       ]
     }
 
-    assert {:ok, %{outcome: "refund", output: output}} =
-             run(ctx, Classify, settings, %{"input" => %{"message" => "I want my money back."}})
+    run(ctx, Classify, settings, %{"input" => %{"message" => "I want my money back."}})
+  end
+
+  defp sorts_a_refund(ctx, model) do
+    assert {:ok, %{outcome: "refund", output: output, log: [_one_call]}} = sort(ctx)
 
     assert output["label"] == "refund"
     assert output["confidence"] in 0..100
     assert byte_size(output["why"]) > 0
+    assert output["model"] == model
+  end
+
+  test "Sort with a model: one of the labels, why and how sure", ctx do
+    haiku!(ctx, "step_classify.json")
+    sorts_a_refund(ctx, "claude-haiku-5-5")
+  end
+
+  test "Sort with a model on OpenCode Go's anthropic wire, #{@gateway_model}", ctx do
+    gateway!(ctx, :anthropic, "OPENCODE_BASE_URL", ["step_classify.json"])
+    sorts_a_refund(ctx, @gateway_model)
+  end
+
+  # Recorded 2026-12-21: on the chat-completions wire the model's reasoning took the whole
+  # 64-token cap (`finish_reason` "length", no content), so the step asked again. The second call
+  # is the stand-in's slow-down, never a recorded answer: the step keeps the first one.
+  test "Sort with a model on OpenCode Go's openai_chat wire, #{@gateway_model}: its reasoning takes the 64-token cap",
+       ctx do
+    stand_in =
+      gateway!(ctx, :openai_chat, "OPENCODE_OPENAI_BASE_URL", [
+        "step_classify.json",
+        {:status, 429, [{"retry-after", "7"}]}
+      ])
+
+    assert {:ok, %{wait: %{until: %DateTime{}}, kept: [first]}} = sort(ctx)
+    assert %Answer{stop: :length, model: @gateway_model, usage: %{tokens_out: 64}} = first
+
+    _first = AI.assert_asked(stand_in)
+
+    %{body: %{"messages" => [_system, _user, _answer, %{"content" => said}]}} =
+      AI.assert_asked(stand_in)
+
+    assert inspect(said) =~ "did not fit"
   end
 end
