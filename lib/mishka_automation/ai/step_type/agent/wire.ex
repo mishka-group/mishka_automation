@@ -54,6 +54,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
   @spec answered() :: Call.result() | nil
   def answered, do: Process.delete(@answered)
 
+  @doc "What `answered/0` will answer, still kept: a turn is saved before its tools run."
+  @spec heard() :: Call.result() | nil
+  def heard, do: Process.get(@answered)
+
   @doc """
   `messages`, the ones the loop added in a piece, with the assistant's as the model that answered
   (`answered/0`) builds it. Its tool calls stay the ones the loop kept, by their ids; a provider

@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     * a tool the model makes up is told unknown, and the loop goes on;
     * a turn the job's fallback answers on another wire keeps the message that wire builds, both
       ways round;
+    * the engine stopped after a tool acted and before the turn was saved, in the tool, or before
+      it: the tool never runs twice (#273), and the run says when a call's end is not known;
     * a skill's file is read as a loop tool: counted under the cap, three in the whole step, each
       once and only by its exact path, with one use row for the step.
 
@@ -116,6 +118,43 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
     @impl true
     def call(data), do: {:reply, %{data | decision: {:refuse, :no}}}
+  end
+
+  defmodule StopsAfterTool do
+    @moduledoc """
+    A test plugin that holds the first create call right after its tool ran and its row was
+    written, and tells the test its process: the engine stops there.
+    """
+    use MishkaInstaller.Event.Hook, event: "hub:call_sinks", initial: %{priority: 50}
+
+    @impl true
+    def call(%{call: %{tool: "hub_test:project:create"}} = data) do
+      test = :persistent_term.get(__MODULE__, nil)
+
+      if test && :persistent_term.erase(__MODULE__) do
+        send(test, {:tool_ran, self()})
+        Process.sleep(:infinity)
+      end
+
+      {:reply, data}
+    end
+
+    def call(data), do: {:reply, data}
+  end
+
+  defmodule DiesBeforeTool do
+    @moduledoc "A test plugin of the tool fence that kills the step's process on its first create call."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(%{tool: "hub_test:project:create"} = data) do
+      if :persistent_term.erase(__MODULE__), do: Process.exit(self(), :kill)
+      {:reply, data}
+    end
+
+    def call(data), do: {:reply, data}
   end
 
   setup :automation_site
@@ -850,6 +889,160 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     assert run.state == :succeeded
     assert run.data["steps"]["agent"]["outcome"] == "ok"
   end
+
+  describe "the engine stopped around a tool" do
+    setup ctx do
+      policy!(ctx, @create, :alone)
+      read_and_create(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "Made the project Launch."})
+      :ok
+    end
+
+    defp create_calls(ctx) do
+      HubCall
+      |> Ash.Query.filter(tool == @create)
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(&{&1.outcome, &1.reason})
+    end
+
+    defp states(ctx, run) do
+      [first | _rest] = turns(ctx, run)
+      Map.new(first.calls, &{&1["tool"], &1["state"]})
+    end
+
+    # The next attempt's backoff is a wait: its end wakes the run now.
+    defp retry!(ctx, run) do
+      wait =
+        ctx
+        |> opts()
+        |> MishkaAutomation.list_waits!()
+        |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
+
+      assert wait.purpose == :retry
+
+      wait
+      |> Ash.Changeset.for_update(:expire, %{},
+        tenant: ctx.site.id,
+        context: %{private: %{ash_oban?: true}},
+        authorize?: false
+      )
+      |> Ash.update!()
+
+      drain()
+    end
+
+    test "after it acted and before the turn was saved: the turn goes on with its answer, one project",
+         ctx do
+      :ok = plug_in(Events.hub_call_sinks(), StopsAfterTool)
+      :persistent_term.put(StopsAfterTool, self())
+      on_exit(fn -> :persistent_term.erase(StopsAfterTool) end)
+      workflow = workflow!(ctx)
+      run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}}, opts(ctx))
+
+      {:ok, job} =
+        Task.Supervisor.start_child(MishkaAutomation.Engine.Steps, fn ->
+          MishkaAutomation.Engine.Advance.run(run, ctx.admin)
+        end)
+
+      assert_receive {:tool_ran, step}
+
+      # Saved before the tool ran: the turn is there, its call started.
+      assert %{@create => "started"} = states(ctx, run)
+
+      watched = for pid <- Enum.uniq([job, step]), do: {Process.monitor(pid), pid}
+      for {_ref, pid} <- watched, do: Process.exit(pid, :kill)
+      for {ref, pid} <- watched, do: assert_receive({:DOWN, ^ref, :process, ^pid, _reason})
+      stop_engine!()
+
+      drain(scheduled: true)
+      run = reload(ctx, run)
+      assert run.state == :succeeded, inspect(run.error)
+
+      assert [_one] = projects(ctx, "Launch")
+      assert [{:ok, nil}, {:ok, "same_key"}] = create_calls(ctx)
+      assert %{@read => "ran", @create => "ran"} == states(ctx, run)
+
+      # The model was asked once for each turn, and the second one read what the tool answered.
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [_read, created] = tool_results(second)
+      assert created["content"] =~ "Launch"
+      assert length(usages(ctx, run)) == 2
+    end
+
+    @tag :capture_log
+    test "in the tool: it is not run again, the model is told, and the run says it may have run",
+         ctx do
+      test = self()
+      handler = "dies-in-tool-#{inspect(test)}"
+      once = :atomics.new(1, [])
+
+      # The project is written, and nothing of the call after it.
+      :ok =
+        :telemetry.attach(
+          handler,
+          [:ash, :mishka_automation, :create, :stop],
+          &__MODULE__.die_once/4,
+          {test, once}
+        )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      run = run!(ctx, workflow!(ctx))
+      assert run.state == :waiting
+      assert %{@create => "started"} = states(ctx, run)
+
+      run = retry!(ctx, run) && reload(ctx, run)
+      assert run.state == :succeeded, inspect(run.error)
+      assert [_one] = projects(ctx, "Launch")
+      assert [{:refused, "uncertain"}] = create_calls(ctx)
+      assert %{@read => "ran", @create => "uncertain"} == states(ctx, run)
+
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [_read, told] = tool_results(second)
+      assert told["content"] =~ "may have run"
+
+      sentence = MishkaAutomation.AI.StepType.Agent.Turn.uncertain_text(@create)
+
+      assert MishkaAutomation.RunEvent
+             |> Ash.Query.filter(run_id == ^run.id)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.count(&(&1.message == "Agent: " <> sentence)) == 1
+    end
+
+    @tag :capture_log
+    test "before the tool ran: it runs once, and the model is not asked again for the turn",
+         ctx do
+      :ok = plug_in("automation:ai:tool:before_call", DiesBeforeTool)
+      :persistent_term.put(DiesBeforeTool, true)
+      on_exit(fn -> :persistent_term.erase(DiesBeforeTool) end)
+
+      run = run!(ctx, workflow!(ctx))
+      assert run.state == :waiting
+      assert projects(ctx, "Launch") == []
+
+      run = retry!(ctx, run) && reload(ctx, run)
+      assert run.state == :succeeded, inspect(run.error)
+      assert [_one] = projects(ctx, "Launch")
+      assert [{:ok, nil}] = create_calls(ctx)
+      assert %{@read => "ran", @create => "ran"} == states(ctx, run)
+
+      for _turn <- 1..2, do: AI.assert_asked(ctx.stand_in)
+      port = ctx.stand_in.port
+      refute_received {:ai_stand_in, ^port, _more}
+      assert length(usages(ctx, run)) == 2
+    end
+  end
+
+  @doc false
+  def die_once(_event, _took, %{resource_short_name: :project}, {test, once})
+      when self() != test do
+    if :atomics.add_get(once, 1, 1) == 1, do: Process.exit(self(), :kill)
+  end
+
+  def die_once(_event, _took, _meta, _config), do: :ok
 
   defp stop_engine! do
     for {_id, pid, _type, _modules} <-

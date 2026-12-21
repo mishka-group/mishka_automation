@@ -90,8 +90,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.KnowledgeCapture
   ]
 
-  # Rows only the engine reads, on its own path: a person, a master too, reads none.
-  @engine_read [MishkaAutomation.RefusedStreak]
+  # Rows only the engine or the hub's door reads, on its own path: a person, a master too, reads none.
+  @engine_read [MishkaAutomation.RefusedStreak, MishkaAutomation.HubClaim]
 
   # Rows only the OAuth server (ash_authentication_oauth2_server) reads and writes, on its own
   # path: a person, a master too, is refused every read of them.
@@ -363,6 +363,16 @@ defmodule MishkaAutomation.CrossSiteTest do
         authorize?: false
       )
       |> Ash.create!()
+
+    # A keyed call's claim (`MishkaAutomation.Hub.Claims`).
+    MishkaAutomation.HubClaim
+    |> Ash.Changeset.for_create(
+      :start,
+      %{key: "call:1", tool: "a.b", user_id: admin.id, input_hash: "hash"},
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
 
     server =
       HubServer
@@ -1590,6 +1600,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
     {HubCall, :log},
+    {MishkaAutomation.HubClaim, :start},
     {HubOAuthCode, :create},
     {HubOAuthToken, :issue},
     {HubOAuthToken, :rotate},

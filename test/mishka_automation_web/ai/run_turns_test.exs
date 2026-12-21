@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
   @moduledoc """
   One run's Turns tab (#260, `MishkaAutomationWeb.AI.Run.Turns`): an agent step's turns, each
   with its calls and what it cost, a turn that waits on a card, and the next turn drawn live once
-  the card is answered; a step that is not an agent says so.
+  the card is answered; a call whose end is not known says so in plain words, to a site admin and
+  a master; a step that is not an agent says so.
   """
   # serve_localhost!/1 caches the master site for the node; the step types, the hub's test tools
   # and the stand-in's provider are plugins on global events.
@@ -107,6 +108,32 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
 
     assert render(view) =~ "Made the project Launch."
     assert view |> element("[data-testid=run-turns]") |> render() |> count_turns() == 2
+  end
+
+  test "a call that was started and never ended says it may have run, to a site admin and a master",
+       ctx do
+    AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+    AI.expect_call(ctx.stand_in, {:text, "I stopped there."})
+    run = run!(ctx)
+
+    [first, _second] =
+      MishkaAutomation.AgentTurn |> Ash.read!(opts(ctx)) |> Enum.sort_by(& &1.turn)
+
+    calls = Enum.map(first.calls, &%{&1 | "state" => "uncertain"})
+    Ash.Seed.update!(first, %{calls: calls})
+
+    for user <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+      {:ok, view, _html} =
+        build_conn_for_host()
+        |> log_in(user)
+        |> live(@root <> run.id <> "?tab=ai.turns&step=agent")
+
+      assert has_element?(
+               view,
+               "[data-testid=run-turn-call]",
+               "the run stopped here: it may have run"
+             )
+    end
   end
 
   test "a step that is not an agent says its turns show on an agent step", ctx do

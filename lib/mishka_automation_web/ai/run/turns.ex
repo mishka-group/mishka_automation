@@ -204,15 +204,17 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   defp dollars(%Decimal{} = cost), do: "$" <> (cost |> Decimal.round(4) |> Decimal.to_string())
   defp dollars(_none), do: "$0"
 
+  defp state_text("started"), do: gettext("started")
   defp state_text("ran"), do: gettext("ran")
   defp state_text("approved"), do: gettext("ran, approved")
   defp state_text("asked"), do: gettext("waits for a person")
   defp state_text("denied"), do: gettext("a person said no")
   defp state_text("refused"), do: gettext("refused")
   defp state_text("capped"), do: gettext("past the cap")
+  defp state_text("uncertain"), do: gettext("the run stopped here: it may have run")
   defp state_text(_failed), do: gettext("failed")
 
   defp tone(state) when state in ["ran", "approved"], do: "text-[#2f7d4f]"
-  defp tone("asked"), do: "text-[#4f4bcc]"
+  defp tone(state) when state in ["started", "asked"], do: "text-[#4f4bcc]"
   defp tone(_refused), do: "text-[#b4232c]"
 end

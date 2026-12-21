@@ -867,6 +867,12 @@ the hub's verdict (the Library's choice and every hub rule), the checks, Ask fir
 the caller's person, and one log row (`MishkaAutomation.HubCall`).
 _Avoid_: gateway, proxy, dispatcher
 
+**Claim**:
+The door's note of a hub call that has a key and changes something (`MishkaAutomation.HubClaim`),
+written before the tool runs and finished with its answer. A second call under the key gets that
+answer, or is refused as **uncertain** when the first one's end is not known.
+_Avoid_: lock, idempotency record
+
 **Hub rule**:
 One cap on what an agent may do with the tools it covers (`MishkaAutomation.Hub.Rule`): a tool, a
 prefix or every tool, a cap and, for a person, a line. It comes from an extension (`"hub:rules"`),

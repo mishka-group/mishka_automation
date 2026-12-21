@@ -38,6 +38,15 @@ The built-in steps:
 | Call a web address, GET or HEAD | harmless (it only reads) |
 | Call a web address, any other method | keyed; unsafe when its receiver is set to "Ignores it" |
 
+## Let a model use tools: each call once
+
+The agent step gives every call of a hub tool its own key, `<run>:<step>:<visit>:<turn>:<call>`, and
+the hub runs a tool that changes something at most once under one key (`MishkaAutomation.Hub.Call`,
+"A key"). When the server stopped after the tool ended, the resumed step gets the first answer.
+When it stopped while the tool ran, nobody can say whether it acted: the tool is not run again, the
+model is told, and the run's Turns tab and log say **it may have run**, so a person can look. A tool
+that only reads runs again.
+
 ## Call a web address: the receiver
 
 An HTTP step with a method other than GET or HEAD sends its key in the `idempotency-key` header. Its

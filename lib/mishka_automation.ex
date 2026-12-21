@@ -497,6 +497,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubClient
     resource MishkaAutomation.HubKey
     resource MishkaAutomation.HubCall
+    resource MishkaAutomation.HubClaim
     resource MishkaAutomation.HubServer
     resource MishkaAutomation.HubSignIn
     resource MishkaAutomation.HubDoor

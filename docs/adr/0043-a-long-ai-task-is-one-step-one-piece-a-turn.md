@@ -43,8 +43,8 @@ would be lost on the first resume (a resumed step starts a fresh step run with n
 
 ## What it costs
 
-- A tool that was running when the node stopped may run again on resume (its result was not yet
-  saved). The hub's write tools are keyed by the person's input, not by the turn.
+- A tool that was running when the node stopped is not run again, and its end is not known: ADR
+  0044 (#273) saves the turn before its tools and keys each call.
 - The engine writes a step's log lines only with its done answer, so the `model_call` lines of
   every turn are written at the end, not as each turn ends (the usage rows and the Turns tab are
   live).

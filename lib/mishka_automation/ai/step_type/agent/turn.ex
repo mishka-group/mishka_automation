@@ -20,6 +20,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       piece stopped between them): only those run, and the piece goes on in the same turn;
     * else, under its caps, the model is called for a new turn, and the tools it asks for run.
 
+  A turn that asked for tools is saved before the first of them runs (state `:tools`, each call
+  `started`), so its calls and their ids are fixed: a piece that stopped between them runs only
+  the ones with no result, each under the key it had, and the hub's door runs none twice
+  (`MishkaAutomation.AI.StepType.Agent.Tools`, "Each call runs once").
+
   Then it saves the turn (an upsert on `run:step:visit:turn`) and answers the engine:
   `continue` for the next turn, a decision wait when a tool asks a person
   (`MishkaAutomation.AI.StepType.Agent.Review`), or done. A piece run again after a crash
@@ -38,10 +43,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   person said no to a call and the model then ended, `refused` when the model refused, `capped`
   at a cap. Its output: `text`, `turns`, `tool_calls`, `capped` (the cap's kind, or nil),
   `answer` (the fields, also each by its name), and as every AI step `model`, `fell_back`,
-  `usage` (every turn summed) and `card`. Its log has one `model_call` line for each turn.
+  `usage` (every turn summed) and `card`. Its log has one `model_call` line for each turn, and
+  a warning for each call that was started before and may have run.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias AshAi.{ToolLoop, Transcript}
   alias MishkaAutomation.AgentTurn
@@ -52,7 +60,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Topics
-  alias ReqLLM.Context
+  alias ReqLLM.{Context, ToolCall}
 
   @engine %{private: %{ash_oban?: true}}
   @result_said 2_000
@@ -155,6 +163,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   defp loop(settings, data, context, turns, plan, current) do
     number = if current, do: current.turn, else: length(turns) + 1
+    plan = Tools.of_turn(plan, number, key(context, number))
     system = Prompt.system(settings, task(plan.fields))
 
     request =
@@ -205,7 +214,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       )
       |> Enum.reduce_while(
         %{messages: [], calls: [], results: %{}, pending: [], error: nil, done: nil},
-        &heard/2
+        fn event, walked ->
+          :ok = begun(event, number, plan, context, started)
+          heard(event, walked)
+        end
       )
 
     ran = System.monotonic_time(:millisecond) - started
@@ -214,7 +226,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     answered = Wire.answered()
     walked = Map.update!(walked, :messages, &Wire.rebuilt(&1, answered))
     kept = %{walked: walked, taken: taken, answered: answered, ran: ran, names: names(plan)}
-    :ok = used(plan, request, number, answered)
+    :ok = used(plan, request, first_sent?(number, current, answered))
 
     case after_loop(walked, answered, context) do
       :saved ->
@@ -227,18 +239,21 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   # Each skill's use is kept once for the step's visit: with the turn that first sent its SKILL.md
-  # (refused or not), and again, on the same row, only by a turn that read a file of it. It is
-  # kept before the turn is, so a piece run again after a crash keeps it too.
-  defp used(%{skills: []}, _request, _number, _answered), do: :ok
+  # (refused or not), and again, on the same row, only by a turn that read a file of it. The piece
+  # that goes on with a first turn stopped between its tools keeps it too.
+  defp used(%{skills: []}, _request, _first?), do: :ok
 
-  defp used(%{skills: skills, reads: before}, request, number, answered) do
+  defp used(%{skills: skills, reads: before}, request, first?) do
     reads = Tools.reads()
-    first? = number == 1 and match?({status, _said} when status in [:ok, :refused], answered)
 
     skills
     |> Enum.filter(&(first? or Enum.any?(reads, fn read -> read.skill == &1.slug end)))
     |> Skills.record(request, before ++ reads)
   end
+
+  defp first_sent?(1, %{state: :tools}, _answered), do: true
+  defp first_sent?(1, nil, {status, _said}) when status in [:ok, :refused], do: true
+  defp first_sent?(_number, _current, _answered), do: false
 
   defp task(nil), do: String.trim(@task)
   defp task(_fields), do: String.trim(@task) <> "\n" <> @answer_task
@@ -298,13 +313,46 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   defp names(plan), do: Map.new(plan.tools, fn {wire, entry} -> {wire, entry.name} end)
 
-  # TODO: a tool running when the node stops runs again; hub writes need an idempotency key (#273).
+  defp key(context, number),
+    do: AgentTurn.key(context.run_id, context.step_id, context[:visit] || 1, number)
+
+  # The model asked for tools: the loop tells its message before it runs the first of them, and the
+  # turn is kept now, each call started, so a piece run again finds these calls and their ids.
+  defp begun(
+         {:message, %{role: :assistant, tool_calls: [_one | _more]} = said},
+         number,
+         plan,
+         context,
+         at
+       ) do
+    answered = Wire.heard()
+    [%{tool_calls: calls}] = messages = Wire.rebuilt([said], answered)
+    calls = Enum.map(calls, &ToolCall.to_map/1)
+
+    walked = %{messages: messages, calls: calls, results: %{}, pending: [], error: nil, done: nil}
+    states = Map.new(calls, &{&1.id, "started"})
+    ran = System.monotonic_time(:millisecond) - at
+
+    kept = %{
+      walked: walked,
+      taken: {states, nil},
+      answered: answered,
+      ran: ran,
+      names: names(plan)
+    }
+
+    _turn = save(nil, number, kept, context)
+    :ok
+  end
+
+  defp begun(_event, _number, _plan, _context, _at), do: :ok
+
   defp save(current, number, %{walked: walked, taken: {states, _capped}} = kept, context) do
     pending = Enum.map(walked.pending, &call_of(&1, states, kept))
 
     attrs =
       %{
-        key: AgentTurn.key(context.run_id, context.step_id, context[:visit] || 1, number),
+        key: key(context, number),
         run_id: context.run_id,
         step_run_id: context[:step_run_id],
         step_id: context.step_id,
@@ -387,7 +435,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp again(%{"id" => id} = call, states, results) do
     case Map.fetch(results, id) do
       {:ok, result} -> Map.merge(call, said(id, result, states))
-      :error -> call
+      :error -> %{call | "state" => Map.get(states, id, call["state"])}
     end
   end
 
@@ -483,12 +531,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       }
       |> Map.merge(answer || %{})
 
+    warned = uncertain_log(calls) ++ capped_log(capped)
     answers = Enum.map(turns, &answer_of/1)
     card = card(answers, turns, calls)
 
     case answers do
       [] -> {:ok, %{outcome: outcome, output: output, log: capped_log(capped)}}
-      _some -> {:done, outcome, output, answers, card} |> Step.finish(context) |> with_log(capped)
+      _some -> {:done, outcome, output, answers, card} |> Step.finish(context) |> with_log(warned)
     end
   end
 
@@ -533,8 +582,27 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     )
   end
 
-  defp with_log({:ok, done}, capped),
-    do: {:ok, Map.update(done, :log, capped_log(capped), &(&1 ++ capped_log(capped)))}
+  defp with_log({:ok, done}, warned),
+    do: {:ok, Map.update(done, :log, warned, &(&1 ++ warned))}
+
+  defp uncertain_log(calls),
+    do:
+      for(
+        %{"state" => "uncertain", "tool" => tool} <- calls,
+        do: %{level: "warn", message: uncertain_text(tool)}
+      )
+
+  @doc "The sentence a step's log says of a call of `tool` that was started and never ended."
+  @spec uncertain_text(String.t()) :: String.t()
+  def uncertain_text(tool),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The run stopped while the agent used the tool {$tool}, so it may have run. It was not run again: check what is there."
+        ),
+        tool: tool
+      )
 
   defp capped_log(nil), do: []
 

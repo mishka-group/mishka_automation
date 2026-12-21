@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Hub.Call do
        own input). It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
        default) and `context: %{shared: %{hub: %{client_id, client_name, client_app, group,
-       read_only, approved}}}` (`client_app` the app the agent said it is,
+       read_only, approved, key}}}` (`client_app` the app the agent said it is,
        `MishkaAutomation.Hub.ClientApp`), so the CMS's events tell a hub call apart, the builder's History names the
        agent by its key's name ("Agent" for none), and an action's own rule
        (`MishkaAutomation.Hub.Checks.Agent`) knows whether a person approved this very call
@@ -157,6 +157,28 @@ defmodule MishkaAutomation.Hub.Call do
   call log (it is not a call; only a caller over its calls a minute is logged, once a minute, as
   for a call) and hands nothing to the sinks.
 
+  ## A key
+
+  `run(caller, name, args, key: key)` gives the call a name of the caller's own (#273, ADR 0044),
+  so a call sent again after its answer was lost, as an agent step does when the node stopped
+  between the tool and its turn's save, never runs its tool twice. Every step above still runs
+  first, so a caller who lost the tool is refused as before. Then, for a tool that changes
+  something (a read runs again; an open MCP's caller has no key), the door claims the key on the
+  caller's site (`MishkaAutomation.Hub.Claims`), runs the tool and keeps its answer. A second call
+  under the key:
+
+    * after the first one ended, well or failed: the first one's answer; nothing runs, and its
+      row's reason is `same_key`;
+    * while the first one runs, or after it stopped with no end written: `{:refused, {:uncertain,
+      sentence}}`; nothing runs, since the tool may have (row reason `uncertain`);
+    * with another person, tool or input: `{:refused, {:invalid, sentence, table}}` with the code
+      `key_reused`, saying nothing of the first call.
+
+  The tool so runs at most once under one key. The action reads the key in
+  `context.shared.hub.key`, to hand on to a provider that takes one (a mail, a payment); an outside
+  MCP server is not sent it, since MCP names no field for it. A keyed change costs two writes more,
+  a call with no key and a read none.
+
   ## Refused at the door
 
   A key or an agent's sign-in the door knows by its token but refuses (revoked, ended, its person
@@ -167,9 +189,10 @@ defmodule MishkaAutomation.Hub.Call do
 
     * `[:mishka_cms, :automation_hub, :call]` (`event/0`), a span: `:start` and `:stop` with the
       metadata `:site_id`, `:client_id`, `:user_id`, `:group`, `:tool`, and on `:stop` the
-      `:outcome` (`:ok`, `:asked`, `:refused`, `:failed`) and the `:rule_source` (the source of
+      `:outcome` (`:ok`, `:asked`, `:refused`, `:failed`), the `:rule_source` (the source of
       the verdict that held, `:policy` or `:default` when no rule capped it; nil when the tool was
-      not found).
+      not found) and `:repeat` (what the call's key said: `:same_key`, `:uncertain` or
+      `:key_reused`, else `:none`).
     * `[:mishka_cms, :automation_hub, :rule, :capped]` (`capped_event/0`) when a rule refused a
       call or sent it to a card, with the metadata `:site_id`, `:client_id`, `:user_id`, `:tool`,
       `:cap` and `:source`.
@@ -192,6 +215,7 @@ defmodule MishkaAutomation.Hub.Call do
     Asked,
     Caller,
     Catalog,
+    Claims,
     DoorInput,
     DryRun,
     Error,
@@ -222,6 +246,7 @@ defmodule MishkaAutomation.Hub.Call do
   @window :timer.minutes(1)
   @limit 100
   @source_key {__MODULE__, :rule_source}
+  @repeat_key {__MODULE__, :repeat}
   @pending_salt "mishka_automation hub pending call"
   @deciders ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
@@ -234,6 +259,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :call_not_found
           | {:check, String.t()}
           | {:invalid, String.t(), Error.t()}
+          | {:uncertain, String.t()}
           | :site
           | {:slow_down, pos_integer()}
   @type answer ::
@@ -253,16 +279,18 @@ defmodule MishkaAutomation.Hub.Call do
   @doc """
   Calls the tool `name` with `args` as `caller`, see the moduledoc. `opts`: `asked: true` when a
   person already approved this very call elsewhere (a workflow's tool step asked first, ADR
-  0016), so step 5 does not ask again; every other step still runs.
+  0016), so step 5 does not ask again; every other step still runs. `key: "…"`, the caller's own
+  name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
   """
   @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
   def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
     meta = meta(caller, name)
 
     :telemetry.span(@event, meta, fn ->
-      answer = door(caller, name, args, Keyword.get(opts, :asked, false))
+      answer = door(caller, name, args, Map.new(opts))
       source = Process.delete(@source_key)
-      {answer, Map.merge(meta, %{outcome: elem(answer, 0), rule_source: source})}
+      repeat = Process.delete(@repeat_key) || :none
+      {answer, Map.merge(meta, %{outcome: elem(answer, 0), rule_source: source, repeat: repeat})}
     end)
   end
 
@@ -293,7 +321,7 @@ defmodule MishkaAutomation.Hub.Call do
           |> DryRun.preview(args,
             actor: actor(caller, tenant),
             tenant: tenant,
-            context: %{shared: shared(caller, false)}
+            context: %{shared: shared(caller, %{})}
           )
           |> ruled_by(verdict)
         else
@@ -356,8 +384,9 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp door(caller, name, args, asked?) do
+  defp door(caller, name, args, opts) do
     started = System.monotonic_time()
+    asked? = opts[:asked] == true
 
     with :ok <- room(caller, name),
          {:ok, tool, verdict} <- found(caller, name),
@@ -367,7 +396,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
       case {ask?, asked?} do
         {true, false} -> ask(caller, tool, args, verdict)
-        _alone_or_asked -> ran(caller, tool, args, site_id, started, asked?)
+        _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
       {:refused, {:slow_down, _ms}} = refused ->
@@ -775,29 +804,92 @@ defmodule MishkaAutomation.Hub.Call do
     |> Ash.create()
   end
 
-  defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _approved?) do
+  defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _opts) do
     cut = Open.arguments(tool, args)
     {outcome, answer, kept} = Open.run(caller, tool, cut)
     log(caller, tool.name, outcome, %{args: cut, answer: kept, started: started})
     answer
   end
 
-  defp ran(caller, tool, args, site_id, started, approved?) do
-    {outcome, answer, kept} = executed(caller, tool, args, site_id, approved?)
+  defp ran(caller, tool, args, site_id, started, opts) do
+    how = %{approved: opts[:asked] == true, key: keyed(tool, opts[:key])}
+    {{outcome, answer, kept}, said} = once(caller, tool, args, site_id, how)
     {reason, failed} = failure(answer)
+
+    facts =
+      Map.merge(
+        %{args: args, answer: kept, started: started, reason: reason, failed: failed},
+        said
+      )
 
     caller
     |> logged_on(site_id)
-    |> log(tool.name, outcome, %{
-      args: args,
-      answer: kept,
-      started: started,
-      reason: reason,
-      failed: failed
-    })
+    |> log(tool.name, outcome, facts)
 
     answer
   end
+
+  # A read changes nothing, so it runs again under the same key and writes no claim.
+  defp keyed(%{risk: :read}, _key), do: nil
+  defp keyed(_tool, key), do: key
+
+  # Runs the tool, once under its key (`MishkaAutomation.Hub.Claims`): what it answered, and what
+  # the call's row says instead of the tool's own when nothing ran.
+  defp once(caller, tool, args, site_id, %{key: nil} = how),
+    do: {executed(caller, tool, args, site_id, how), %{}}
+
+  defp once(caller, tool, args, site_id, %{key: key} = how) do
+    case Claims.start(caller, tool, args, key) do
+      {:ok, claim} ->
+        {_outcome, answer, _kept} = ran = executed(caller, tool, args, site_id, how)
+        :ok = Claims.finish(claim, answer)
+        {ran, %{}}
+
+      {:done, {outcome, _answered} = answer} ->
+        repeat(:same_key)
+        {{outcome, answer, answered_before(answer)}, %{reason: "same_key"}}
+
+      :uncertain ->
+        repeat(:uncertain)
+        sentence = uncertain()
+        {{:refused, {:refused, {:uncertain, sentence}}, %{}}, not_run("uncertain", sentence)}
+
+      :key_reused ->
+        repeat(:key_reused)
+        table = Error.invalid("key_reused", key_reused(), [])
+        sentence = Error.sentence_of(table)
+
+        {{:refused, {:refused, {:invalid, sentence, table}}, %{}},
+         not_run("key_reused", sentence)}
+
+      :error ->
+        {{:failed, {:failed, gettext("The tool could not run.")}, %{}}, %{}}
+    end
+  end
+
+  defp repeat(repeat), do: Process.put(@repeat_key, repeat)
+  defp not_run(reason, sentence), do: %{reason: reason, said: sentence}
+
+  defp answered_before({:ok, %{"id" => id}}), do: %{id: Redactor.id(id)}
+  defp answered_before(_answer), do: %{}
+
+  defp uncertain,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "This call was started before and its end is not known: it may have run. Check what is there before you do it again."
+        ),
+        []
+      )
+
+  defp key_reused,
+    do:
+      plain(
+        "default",
+        gettext_noop("This key was used for another call: send a new call under a new key."),
+        []
+      )
 
   # What a failed call's row keeps of why: the first code of the error table the agent read
   # (`MishkaAutomation.Hub.Error.of/1`) and its sentences, never a stack or a value it did not see.
@@ -849,7 +941,7 @@ defmodule MishkaAutomation.Hub.Call do
       case Ash.get(tool.resource, id,
              action: read,
              actor: caller.user,
-             context: %{shared: shared(caller, false)}
+             context: %{shared: shared(caller, %{})}
            ) do
         {:ok, %{^attribute => ^site_id}} ->
           :ok
@@ -1011,7 +1103,9 @@ defmodule MishkaAutomation.Hub.Call do
       "when" => verdict.when
     }
 
-  defp executed(caller, %Tool{server_id: server_id} = tool, args, _site_id, approved?)
+  # `how`: whether a person approved this very call (`approved`) and its key (`key`), handed to
+  # the action (`shared/2`).
+  defp executed(caller, %Tool{server_id: server_id} = tool, args, _site_id, how)
        when is_binary(server_id) do
     HubServer
     |> Ash.ActionInput.for_action(
@@ -1019,20 +1113,20 @@ defmodule MishkaAutomation.Hub.Call do
       %{server_id: server_id, tool: tool.remote, arguments: args},
       actor: caller.user,
       tenant: caller.site_id,
-      context: %{shared: shared(caller, approved?)}
+      context: %{shared: shared(caller, how)}
     )
     |> Ash.run_action()
     |> outside(tool)
   end
 
-  defp executed(caller, tool, args, site_id, approved?) do
+  defp executed(caller, tool, args, site_id, how) do
     case Tool.action_for(tool, caller) do
       nil -> {:refused, {:refused, {:check, master_only()}}, %{}}
-      name -> run_action(caller, %{tool | action: name}, args, site_id, approved?)
+      name -> run_action(caller, %{tool | action: name}, args, site_id, how)
     end
   end
 
-  defp run_action(caller, tool, args, site_id, approved?) do
+  defp run_action(caller, tool, args, site_id, how) do
     {tenant, sited} =
       Tool.on_site(
         tool,
@@ -1043,7 +1137,7 @@ defmodule MishkaAutomation.Hub.Call do
     context = %{
       actor: actor(caller, tenant),
       tenant: tenant,
-      context: %{shared: shared(caller, approved?)}
+      context: %{shared: shared(caller, how)}
     }
 
     action = Info.action(tool.resource, tool.action)
@@ -1210,14 +1304,15 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp required_first(_none), do: []
 
-  defp shared(caller, approved?) do
+  defp shared(caller, how) do
     hub = %{
       client_id: caller.client_id,
       client_name: caller.client_name || gettext("Agent"),
       client_app: caller.client_app,
       group: caller.group,
       read_only: caller.read_only,
-      approved: approved? == true
+      approved: how[:approved] == true,
+      key: how[:key]
     }
 
     case caller.origin do
@@ -1428,7 +1523,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
-      {outcome, answer, kept} = executed(caller, tool, args, site_id, true)
+      {outcome, answer, kept} = executed(caller, tool, args, site_id, %{approved: true})
       {reason, failed} = failure(answer)
       settle(claimed, outcome, reason, (failed && HubCall.failed(failed)) || kept, started)
       answer

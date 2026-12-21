@@ -509,6 +509,10 @@ the design; the parts:
   (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
   level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure). Approved, the calls run; rejected or expired, the model is told the person's reason
   (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
+- **Each call runs once** (#273, ADR 0044): the turn is saved before its first tool runs, and each
+  call goes to the door under `run:step:visit:turn:call`. After a node stop, a call that ended
+  answers its first result, and one that was started and never ended is not run again: its state is
+  `uncertain`, the model is told, the Turns tab says it may have run and the step's log warns.
 - A plugin on `"automation:ai:tool:before_call"` (`Events.ai_tool_before_call/0`) sees each hub
   call and answers `{:refuse, reason}` or `:ask`.
 - Skills: each live skill's `SKILL.md` ends the system prompt, as on every AI step; a skill not

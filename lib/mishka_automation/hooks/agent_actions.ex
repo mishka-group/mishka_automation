@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       actor but AshOban's jobs and the engine's signals by policy, so a tool for one could only
       fail; the rest are the engine's own reads and counts.
       `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat` and `RefusedStreak`
-      are the engine's whole.
+      are the engine's whole; `HubClaim` is the hub door's.
     * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
       `live`, `sign_in_with_api_key`, `get_by_subject`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
       master's All sites rows and the jobs read through them; a master reads a site through the
@@ -195,6 +195,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     EvalRun,
     EvalSuite,
     HubCall,
+    HubClaim,
     HubClient,
     HubDoor,
     HubKey,
@@ -549,6 +550,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubCall, [:read], @primary},
           {HubCall, [:master_get], @one_row},
           {HubCall, [:engine_read, :log, :claim, :settle, :flush_open, :forget], @engine},
+          {HubClaim, :all, "the door's own note of a keyed call, so it runs once"},
           {HubServer, [:read], @primary},
           {HubServer, [:master_get], @one_row},
           {HubServer, [:live, :engine_read, :note_failure, :note_answer, :put_client], @engine},

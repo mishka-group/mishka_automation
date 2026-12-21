@@ -160,6 +160,9 @@ defmodule MishkaAutomationWeb.Hub.Cells do
     |> Enum.join(", ")
   end
 
+  def outcome_text(%{outcome: :ok, reason: "same_key"}),
+    do: gettext("answered again, nothing ran twice")
+
   def outcome_text(%{outcome: :ok}), do: gettext("answered")
   def outcome_text(%{outcome: :asked}), do: gettext("waits for a person")
   def outcome_text(%{outcome: :failed}), do: gettext("failed")
@@ -191,6 +194,8 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text("ended"), do: gettext("refused: key ended")
   def refused_text("not_allowed"), do: gettext("refused: its person may no longer use it")
   def refused_text("invalid"), do: gettext("refused: input the tool does not take")
+  def refused_text("uncertain"), do: gettext("refused: it may have run before")
+  def refused_text("key_reused"), do: gettext("refused: its key was another call's")
   def refused_text(_reason), do: gettext("refused")
 
   @doc """

@@ -14,12 +14,14 @@ defmodule MishkaAutomation.HubCall do
       as `rule:site` or `rule:plugin`), `check` (a `"hub:checks"` plugin), or `waiting` for the
       same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
-      `rejected`, `expired`, `invalid` (it sent input the tool does not take); and, for a known
+      `rejected`, `expired`, `invalid` (it sent input the tool does not take), and of a keyed call
+      (#273) `uncertain` (it was started before and may have run) or `key_reused`; and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
       minute a client: `Hub.Call.refused_at_door/3`), `:failed` (the action answered an error:
       `reason` the first code of the error table the agent read, `unknown` for an error of the
       code itself, `required`, `not_found`…; for a script, what stopped it; `answer` its
-      sentence, `failed/1`).
+      sentence, `failed/1`). A keyed call answered with the first call's result, nothing run
+      again, ends as that one did with the reason `same_key`.
     * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
       hold: short identifier-like values, never a title, a body or a secret. A row refused as
       `invalid` keeps instead the sentence the hub answered and what the input did wrong in a

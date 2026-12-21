@@ -42,6 +42,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   run, on the run's site. In a sandbox try only reads run. A call whose result a turn kept is
   never run again: the loop reads it from the turn's messages.
 
+  ## Each call runs once
+
+  Every call of a hub tool goes to the door under the key `run:step:visit:turn:call`
+  (`MishkaAutomation.AgentTurn.key/4` and the call's id), so a call run again after the node
+  stopped answers what it answered the first time (`MishkaAutomation.Hub.Call`, "A key"). One that
+  was started and never ended is not run again: the model is told so, and the call's state is
+  `uncertain`. When the model then asks for the same thing, that is a new call, which passes the
+  whole fence again.
+
   A skill's file is no hub tool: `read_skill_file` counts under the step's cap on tool calls
   (1), then reads with the rules of every AI step (`MishkaAutomation.AI.Skills.read/5`): only a
   file its `SKILL.md` names, each once, at most three in the whole step, whatever the turn. It
@@ -82,6 +91,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           fields: term() | nil,
           skills: [MishkaAutomation.Skills.live()],
           reads: [Skills.sent()],
+          key: String.t() | nil,
           about: map()
         }
 
@@ -92,8 +102,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @doc """
   The plan of one piece of a step with `settings`, for the engine's `context`, after the turns
   kept so far (`calls` of each, their ids counted against the cap, the skill files they read
-  against the skills' limit), and the shape of its answer (`fields`, nil for none). Its `skills`
-  are put in once the piece has them. `{:error, sentence}` when the run has no person to act as.
+  against the skills' limit), and the shape of its answer (`fields`, nil for none). A call that
+  was started and has no result yet is not counted: it is decided again. Its `skills` and the
+  turn it runs (`of_turn/3`) are put in once the piece has them. `{:error, sentence}` when the
+  run has no person to act as.
   """
   @spec plan(struct(), map(), [map()], term() | nil) :: {:ok, plan()} | {:error, String.t()}
   def plan(settings, context, turns, fields) do
@@ -109,11 +121,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            sandbox: context[:sandbox] == true,
            ask_before: settings.ask_before,
            approvals: %{},
-           counted: MapSet.new(calls, & &1["id"]),
+           counted:
+             for(call <- calls, call["state"] != "started", into: MapSet.new(), do: call["id"]),
            most: settings.max_tool_calls,
            fields: fields,
            skills: [],
            reads: for(%{"state" => "ran"} = call <- calls, read = read_of(call), do: read),
+           key: nil,
            about: %{
              site_id: context[:site_id],
              run_id: context[:run_id],
@@ -127,6 +141,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         {:error, gettext("An agent step runs only as a person of this site.")}
     end
   end
+
+  @doc "`plan` for the turn `number` of the step, whose calls go to the door under its `key`."
+  @spec of_turn(plan(), pos_integer(), String.t()) :: plan()
+  def of_turn(plan, number, key), do: %{plan | key: key, about: %{plan.about | turn: number}}
 
   defp read_of(%{"tool" => name, "arguments" => %{"skill" => skill, "path" => path}}) do
     if name == Skills.tool_name(), do: %{skill: skill, path: path}
@@ -300,9 +318,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @spec reads() :: [Skills.sent()]
   def reads, do: Process.delete(@reads) || []
 
-  defp answered(call, plan, :approve) do
+  defp answered(call, _plan, :approve) do
     state(call.id, "approved")
-    keep(%{entry: plan.tools[call.name], asked: true})
+    keep(%{id: call.id, asked: true})
   end
 
   defp answered(call, _plan, {:deny, reason}) do
@@ -368,7 +386,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         :ask
 
       :go ->
-        keep(%{entry: entry, asked: false})
+        keep(%{id: call.id, asked: false})
     end
   end
 
@@ -402,7 +420,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   @doc """
   What the fence decided of each call of this piece so far, by id (`approved`, `denied`,
-  `refused`, `asked`, `capped`), and whether the cap on tool calls was reached; both forgotten.
+  `refused`, `asked`, `capped`, `uncertain`), and whether the cap on tool calls was reached; both forgotten.
   """
   @spec taken() :: {%{String.t() => String.t()}, :tool_calls | nil}
   def taken, do: {Process.delete(@states) || %{}, Process.delete(@capped)}
@@ -425,18 +443,25 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   def run(plan, entry, args) do
     case Process.delete(@call) do
       %{refused: sentence} -> {:error, error(sentence)}
-      %{asked: asked?} -> ran(plan, entry, args, asked?)
+      %{asked: _asked?} = call -> ran(plan, entry, args, call)
       _undecided -> {:error, error(gettext("This tool call was not decided."))}
     end
   end
 
-  defp ran(%{sandbox: true}, %{effect: effect}, _args, _asked?) when effect != :none,
+  defp ran(%{sandbox: true}, %{effect: effect}, _args, _call) when effect != :none,
     do: {:error, error(gettext("In a sandbox try only reads run; this tool changes something."))}
 
-  defp ran(plan, entry, args, asked?) do
-    case Call.run(plan.caller, entry.name, arguments(args), asked: asked?) do
+  defp ran(plan, entry, args, %{id: id, asked: asked?}) do
+    case Call.run(plan.caller, entry.name, arguments(args),
+           asked: asked?,
+           key: "#{plan.key}:#{id}"
+         ) do
       {:ok, answer} ->
         {:ok, answer |> JSON.encode!() |> String.slice(0, @result_most)}
+
+      {:refused, {:uncertain, sentence}} ->
+        state(id, "uncertain")
+        {:error, error(sentence)}
 
       {:asked, _card} ->
         {:error, error(gettext("This tool asks a person first."))}
