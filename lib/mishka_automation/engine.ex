@@ -17,6 +17,14 @@ defmodule MishkaAutomation.Engine do
   Only the engine's own jobs reach it, never a request, with ids built from a row read under the
   site's policies, so one instance serves every site.
 
+  The instance's namespace pins how its records are laid out: Jido writes the
+  layout into the namespace the first time it opens it, and refuses to start on a namespace
+  that another layout opened (`:persistence_namespace_mismatch`). The layout here is Jido's
+  default for `Jido.Persistence.Ecto`: Agents as SQL rows, Durable executions as byte records in
+  `MishkaAutomation.DurableRecord`. Automation starts no Agent, so it needs no Agent table. A
+  change of layout takes a new namespace, and the records of the one before are left in the
+  table.
+
   ## Queues
 
   The engine's jobs run on three Oban queues, and Knowledge's on two more, declared in the app env (`oban_queues`) and added
@@ -39,7 +47,7 @@ defmodule MishkaAutomation.Engine do
   """
 
   @instance :mishka_automation_jido
-  @namespace "mishka_automation"
+  @namespace "mishka_automation/2"
 
   @doc "The name of Automation's Jido instance."
   @spec instance() :: atom()
