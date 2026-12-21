@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Hub.SecurityReviewTest do
       "`TenantContext` and a filter on the tenant keep it to the site's rows and the global ones",
     "runtime:site:get_archived" => "`TenantContext` keeps it a master's",
     "runtime:site:archived" => "`TenantContext` keeps it a master's",
+    "automation:skill:for_site" => @globals,
     "runtime:component:for_tenant_with_globals" => @globals,
     "runtime:component:get_for_tenant_with_globals" => @globals,
     "runtime:layout:for_tenant_with_globals" => @globals,

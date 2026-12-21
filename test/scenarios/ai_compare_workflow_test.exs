@@ -314,4 +314,50 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
       refute_received {:ai_stand_in, ^port, _second}
     end
   end
+
+  test "with a skill, each candidate sends its SKILL.md, the judge none, a skill's turns apart",
+       ctx do
+    skill_md =
+      "---\nname: title-rules\ndescription: A step writes a title.\n---\nKeep it under six words. See examples/good.md."
+
+    %{
+      files: [
+        %{path: "SKILL.md", text: skill_md},
+        %{path: "examples/good.md", text: "Elixir 2 is out"}
+      ]
+    }
+    |> MishkaAutomation.create_skill!(opts(ctx))
+    |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+
+    titles(ctx)
+    expect(ctx, "judge", verdict("A", ["A", "B", "C"]))
+
+    run = run!(ctx, workflow!(ctx, [compare(%{"skills" => ["title-rules"]})]))
+    assert run.state == :succeeded, inspect(run.error)
+
+    for job <- @jobs do
+      %{body: body} = AI.assert_asked(ctx.stands[job].stand_in)
+      assert system_text(body) =~ "Keep it under six words."
+    end
+
+    %{body: judged} = AI.assert_asked(ctx.stands["judge"].stand_in)
+    refute system_text(judged) =~ "Keep it under six words."
+    refute Enum.any?(judged["tools"] || [], &(&1["name"] == "read_skill_file"))
+
+    turns = 1 + MishkaAutomation.AI.Skills.most_reads()
+    keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
+    assert keys == Enum.sort(Enum.map(0..3, &"#{run.id}:pick:1:#{&1 * turns}:0"))
+
+    assert [%{skill_slug: "title-rules", state: :loaded}] =
+             MishkaAutomation.SkillUse
+             |> Ash.Query.filter(run_id == ^run.id)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp system_text(%{"system" => system}) when is_binary(system), do: system
+
+  defp system_text(%{"system" => blocks}) when is_list(blocks),
+    do: Enum.map_join(blocks, &(&1["text"] || ""))
+
+  defp system_text(_body), do: ""
 end

@@ -34,7 +34,7 @@ defmodule MishkaAutomation.AI.Prompt do
     |> Enum.join("\n\n")
   end
 
-  @doc """
+  @doc ~S"""
   The system prompt `system` with the `skills` after it (`MishkaAutomation.Skills.live/2`, sorted
   by name): for each, its name, when it loads, its instructions and the other files its
   instructions name, which the model may read with `read_skill_file`. Words to the model, so no
