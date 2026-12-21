@@ -178,7 +178,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   class options: 540px wide with square corners, a head padded 20px 22px 16px (24px at the bottom
   without chips, where the design keeps their row's margin) with a Space Grotesk title, round
   chips and a 32px close button with a border and the design's `x`, a body padded 18px 22px
-  in which a gervaz form's hidden field takes no place (as in `window/1`), and a footer bar on the warm grey that keeps its children's own layout on a phone.
+  in which a gervaz form's hidden field takes no place (as in `window/1`), and a footer bar on the
+  warm grey that keeps its children's own layout on a phone.
   A page asks for it with `ui={MishkaAutomationWeb.UIAdapter}` on `Windows.drawer`; a `:class`
   still sets the width.
   """

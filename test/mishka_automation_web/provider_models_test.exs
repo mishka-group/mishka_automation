@@ -81,6 +81,9 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       |> LazyHTML.query("[data-role=gervaz-panel-chip]")
       |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
 
+  defp local_slug(site),
+    do: site.id |> Providers.list() |> Enum.find(&(&1.kind == "local")) |> Map.fetch!(:id)
+
   # The browser is told to focus the line `id`, which is on the page.
   defp assert_focus(view, id) do
     assert has_element?(view, "##{id}[tabindex='-1']")
@@ -157,6 +160,32 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       view |> element("[data-testid=provider-models-more]") |> render_click()
       assert view |> render() |> String.split(~s(data-testid="provider-model")) |> length() == 24
       refute has_element?(view, "[data-testid=provider-models-more]")
+    end
+
+    test "a hosted model with no known price says so; only one at your address runs on your hardware",
+         ctx do
+      for {kind, id} <- [{"anthropic", ctx.anthropic.provider.id}, {"local", nil}] do
+        provider_id = id || model_provider!(kind, [], ctx.opts).provider.id
+
+        ctx.opts
+        |> Keyword.merge(
+          provider_id: provider_id,
+          model_id: "unpriced-1",
+          added_by_hand?: true,
+          price_in: nil,
+          price_out: nil
+        )
+        |> MishkaAutomation.Dev.Generator.model()
+        |> MishkaAutomation.Dev.Generator.generate()
+      end
+
+      view = open(ctx.site_conn, "anthropic")
+      assert text(view, "[data-model=unpriced-1]") =~ "price not known"
+      refute text(view, "[data-testid=provider-models]") =~ "your own hardware"
+      assert text(view, "[data-model=claude-opus-5-5]") =~ "$4 in · $20 out"
+
+      view = open(ctx.site_conn, local_slug(ctx.site))
+      assert text(view, "[data-model=unpriced-1]") =~ "your own hardware"
     end
 
     test "with no model: the empty state in the board's words, Add a key when not connected",

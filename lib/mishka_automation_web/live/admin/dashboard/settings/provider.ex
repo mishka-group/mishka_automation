@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Helpers, PageRead, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
+  alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -578,19 +578,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp price_text(%{price_in: price_in, price_out: price_out})
-       when price_in in [nil, 0] and price_out in [nil, 0],
-       do: gettext("your own hardware")
+  # A model at an address with no price listed for it runs on the site's own hardware; a hosted
+  # one has a price that is not known here.
+  defp price_text(model, own?) do
+    case {own?, CatalogCells.free?(model)} do
+      {true, true} -> gettext("your own hardware")
+      _hosted -> CatalogCells.prices(model.price_in, model.price_out)
+    end
+  end
 
-  defp price_text(model),
-    do:
-      gettext("${$in} in · ${$out} out",
-        in: to_string(model.price_in),
-        out: to_string(model.price_out)
-      )
+  defp price_row(nil, true), do: gettext("none")
+  defp price_row(price, _own?), do: CatalogCells.dollars(price)
 
-  defp dollars(price) when price in [nil, 0], do: gettext("none")
-  defp dollars(price), do: "$" <> to_string(price)
+  defp own_hardware?(%{needs: needs} = provider),
+    do: needs in [:address, :both] and not Providers.listed?(provider)
 
   defp jobs_of(model, jobs) do
     case Enum.filter(jobs, &(&1.model == model.key)) do
@@ -1244,6 +1245,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         price_form: "provider-price-#{assigns.round}",
         catalog: @catalog,
         listed?: Providers.listed?(provider),
+        own_hardware?: own_hardware?(provider),
         limits_form: "#{@limits}-#{assigns.round}",
         tabs: tabs(assigns)
       )
@@ -1588,7 +1590,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                     Components.card_mode(:cell)
                   ]}>
                     <Components.card_label>{gettext("Price for 1M tokens")}</Components.card_label>
-                    {price_text(model)}
+                    {price_text(model, @own_hardware?)}
                   </span>
                   <span
                     class={[
@@ -2032,8 +2034,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Does the job"), jobs_of(@model, @jobs)},
               {gettext("Calls today"),
                (@reads? && Frame.number(Map.get(@model_calls, @model.id, 0))) || "—"},
-              {gettext("Price for 1M tokens in"), dollars(@model.price_in)},
-              {gettext("Price for 1M tokens out"), dollars(@model.price_out)},
+              {gettext("Price for 1M tokens in"), price_row(@model.price_in, @own_hardware?)},
+              {gettext("Price for 1M tokens out"), price_row(@model.price_out, @own_hardware?)},
               {gettext("Conformance test"), model_test_text(@model)}
             ]} />
           </Components.drawer_section>
