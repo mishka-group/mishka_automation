@@ -59,8 +59,8 @@ defmodule MishkaAutomation.Events do
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
-  | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period on each node |
-  | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period on each node |
+  | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
+  | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
   | `model_key_check/0` | `"automation:models:key_check"` | the Provider page's key window (`MishkaAutomation.Settings.ProviderKeys`): the AI plugin checks a typed key with one listing call before it is sealed |
   | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills |

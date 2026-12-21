@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Spend do
       or Held.
     * `projection/2` is what the month will have spent at its pace so far
       (`MishkaAutomation.Spend.Projection`).
-    * `applies/1` is every budget a call counts against: the site's, its project's, its
+    * `applies/2` is every budget a call counts against: the site's, its project's, its
       workflow's, its team's and its person's, for the day and the month, in one read.
 
   The reads run as the system on the site they are given: the gate and the pages that call them
@@ -237,11 +237,13 @@ defmodule MishkaAutomation.Spend do
   What `llm_db` lists for the ReqLLM model `spec` (a `"provider:id"` string or a map, as a
   provider plugin's `spec/2` gives it): `cost`, its prices in US dollars a million tokens (each a
   `Decimal`: `:input`, `:output`, `:cache_read`, `:cache_write`…), and `limits` (`:output`, the
-  most tokens an answer may hold, `:context`); both empty for a model it does not know. A spec
+  most tokens an answer may hold, `:context`); both empty for a model it does not know and for no spec (nil). A spec
   given as a map carries neither, so the catalog's row of its provider and id is read. No query.
   The budget gate's worst case and a call's own cost read the same prices through it.
   """
   @spec listing(term()) :: %{cost: %{atom() => Decimal.t()}, limits: map()}
+  def listing(nil), do: listing(%{}, nil)
+
   def listing(spec) do
     case ReqLLM.model(spec) do
       {:ok, %{cost: %{} = cost} = model} -> listing(cost, model.limits)
@@ -299,7 +301,7 @@ defmodule MishkaAutomation.Spend do
   end
 
   @doc """
-  What each of `budgets` (of `site_id`, as `applies/1` answers them) spent in its own period, the
+  What each of `budgets` (of `site_id`, as `applies/2` answers them) spent in its own period, the
   site's today for a day's and its month for a month's: `%{budget_id => dollars}`, in one read of
   the day lines of the month, one sum for each budget. No query for no budget. A call counts
   against at most ten budgets (five scopes, two periods), so `budgets` holds at most ten.
@@ -367,9 +369,13 @@ defmodule MishkaAutomation.Spend do
   Every budget a call counts against, in one read: the site's, and those of the project,
   workflow, team and person `subject` names (`:site_id`, `:project_id`, `:workflow_id`,
   `:team_id`, `:person_id`; a usage row or a map of a run's), for the day and the month.
+
+  With `lock: true`, inside a transaction, the budgets stay locked until it ends (`FOR NO KEY
+  UPDATE`, always in the order of their ids, so two callers never wait on each other): the
+  budget gate decides one call of a budget at a time.
   """
-  @spec applies(map()) :: [Budget.t()]
-  def applies(%{site_id: site_id} = subject) do
+  @spec applies(map(), keyword()) :: [Budget.t()]
+  def applies(%{site_id: site_id} = subject, opts \\ []) do
     filter =
       for {kind, field} <- @scoped,
           id = Map.get(subject, field),
@@ -380,8 +386,14 @@ defmodule MishkaAutomation.Spend do
 
     Budget
     |> Ash.Query.filter(^filter)
+    |> locked(Keyword.get(opts, :lock, false))
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
   end
+
+  defp locked(query, false), do: query
+
+  defp locked(query, true),
+    do: query |> Ash.Query.sort(id: :asc) |> Ash.Query.lock("FOR NO KEY UPDATE")
 
   ## Refusals
 

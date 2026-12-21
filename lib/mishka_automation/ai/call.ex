@@ -31,9 +31,9 @@ defmodule MishkaAutomation.AI.Call do
 
     1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
        fallback and every key it may try) or the named model's (`for_model/3`).
-    2. The plugins of `"automation:ai:before_call"`, handed `%{request:, site_id:, job:, provider:,
-       model:, effort:, fallback:, fall_back: nil, stop: nil}` (`effort` the job's, or the
-       request's over it): a plugin stops the call with a sentence in
+    2. The plugins of `"automation:ai:before_call"`, handed `%{kind:, request:, site_id:, job:,
+       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil}` (`kind` is `:text`,
+       `:object`, `:stream` or `:turn`; `effort` the job's, or the request's over it): a plugin stops the call with a sentence in
        `stop`, changes the request (a redaction, a policy), or moves the call to the job's
        fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
@@ -399,6 +399,7 @@ defmodule MishkaAutomation.AI.Call do
 
   defp hooked(kind, request, chosen, fallback) do
     data = %{
+      kind: kind,
       request: request,
       site_id: request.site_id,
       job: request.job,

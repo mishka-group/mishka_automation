@@ -91,7 +91,11 @@ defmodule MishkaAutomation.CrossSiteTest do
   ]
 
   # Rows only the engine or the hub's door reads, on its own path: a person, a master too, reads none.
-  @engine_read [MishkaAutomation.RefusedStreak, MishkaAutomation.HubClaim]
+  @engine_read [
+    MishkaAutomation.RefusedStreak,
+    MishkaAutomation.HubClaim,
+    MishkaAutomation.SpendHold
+  ]
 
   # Rows only the OAuth server (ash_authentication_oauth2_server) reads and writes, on its own
   # path: a person, a master too, is refused every read of them.
@@ -321,6 +325,13 @@ defmodule MishkaAutomation.CrossSiteTest do
       })
 
     opts |> Generator.budget() |> Generator.generate()
+
+    :ok =
+      MishkaAutomation.Spend.InFlight.hold(
+        %{site_id: site.id, run_id: run.id},
+        Decimal.new("0.10"),
+        60_000
+      )
 
     MishkaAutomation.Test.Receipts.install!(site.id)
     :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
@@ -1597,6 +1608,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     # written only by the usage row's own write.
     {MishkaAutomation.Usage, :record},
     {MishkaAutomation.UsageDay, :add},
+    # What a call in flight may still cost is held by the budget gate alone.
+    {MishkaAutomation.SpendHold, :hold},
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
     {HubCall, :log},

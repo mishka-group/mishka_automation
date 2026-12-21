@@ -171,12 +171,14 @@ failure with the same `MishkaAutomation.AI.Said`.
 `MishkaAutomation.AI.Hooks.BudgetGate` is a plugin on `"automation:ai:before_call"`, so every
 model call is checked before it is sent and no other step pays for it. For one call:
 
-1. The budgets the call counts against (`Spend.applies/1`: the site's, its project's, its
-   workflow's and its person's, day and month) and what each spent in its period
-   (`Spend.spent/2`, one sum each over the month's day lines): **two queries**, one when no
-   budget applies.
-2. What the calls still in flight hold against each (`MishkaAutomation.Spend.InFlight`, one
-   atomic ETS counter a budget, no query, no process to wait on), plus this call's worst case:
+1. In one short transaction, **four queries** for a call that goes (one when no budget applies),
+   and one more to let its hold go once it ended (`ai/budget_gate_test.exs` counts them):
+   the budgets the call counts against, locked (`Spend.applies/2`: the site's, its project's, its
+   workflow's and its person's, day and month); what the calls still in flight hold
+   (`MishkaAutomation.Spend.InFlight`, one `MishkaAutomation.SpendHold` row a call); what each
+   budget spent in its period (`Spend.spent/2`, one sum each over the month's day lines); and the
+   call's own hold.
+2. What the call holds is its worst case:
    - its prompt, a token for every four bytes of its system prompt, its messages and its tools'
      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
      higher (a call with the prompt cache writes its prompt at it);
@@ -198,16 +200,18 @@ model call is checked before it is sent and no other step pays for it. For one c
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
    it, `stop` is "Held: … is spent." and nothing reaches the provider.
 
-Calls sent at once near a cap never pass it together on one node: each sees what the calls held
-before it hold, so exactly as many go as fit (`ai/budget_gate_test.exs`, "calls at once"). A hold
-ends when its call ends, however it ended (an answer, a refusal, an error, a snooze, a timeout or
-a plugin's stop: `AI.Call` lets it go; a kept usage row lets it go a moment sooner), and when its
-process's next call starts. A hold whose process exited (a killed caller) or whose call passed
-twice the provider's timeout counts for nothing from then on: the next hold, and every read of
-the holds, drops it first. A refusal's fallback passes the gate as a call of its own: it holds
-its worst case, or is held with "Held: …". Each node holds its own calls: a cluster may pass a cap by what its other nodes
-hold in flight. A held budget and one at its line are told once a period on each node:
-`"automation:budget:held"`, `"automation:budget:near"` and their telemetry.
+Calls sent at once near a cap never pass it together, on any number of nodes: the lock of their
+budget (`FOR NO KEY UPDATE`, always taken in the order of the budgets' ids) lets them read and hold
+one after another, so exactly as many go as fit (`ai/budget_gate_nodes_test.exs`, on real
+connections; `ai/budget_gate_test.exs`, "calls at once"). The lock is never held while a model is
+asked. A hold ends when its call ends, however it ended (an answer, a refusal, an error, a snooze,
+a timeout or a plugin's stop: `AI.Call` lets it go; a kept usage row lets it go a moment sooner).
+A killed call's hold counts for as long as the call could have taken, then for nothing: twice the
+provider's timeout, or a step's longest try (20 minutes) for a stream, whose timeout is only the
+wait for its next piece. `SpendHold`'s `:forget` deletes such rows each hour. A refusal's fallback
+and each new try pass the gate as calls of their own. A held budget and one at its line are told
+once a period, whatever node stopped the call (`Budget :told`), and again after a change of the
+budget: `"automation:budget:held"`, `"automation:budget:near"` and their telemetry.
 
 ### Testing a call
 

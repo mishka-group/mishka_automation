@@ -5,16 +5,16 @@
 defmodule MishkaAutomation.Helpers.NodeTableTest do
   use ExUnit.Case, async: true
 
+  alias MishkaAutomation.AI.Limits
   alias MishkaAutomation.Helpers.NodeTable
-  alias MishkaAutomation.Spend.InFlight
 
   test "the table's owner is started once, and asked nothing once the table exists" do
-    assert :ok = NodeTable.ensure(InFlight, InFlight)
-    owner = Process.whereis(InFlight)
+    assert :ok = NodeTable.ensure(Limits, Limits)
+    owner = Process.whereis(Limits)
     assert is_pid(owner)
-    assert :ets.whereis(InFlight) != :undefined
+    assert :ets.whereis(Limits) != :undefined
 
-    assert :ok = NodeTable.ensure(InFlight, InFlight)
-    assert Process.whereis(InFlight) == owner
+    assert :ok = NodeTable.ensure(Limits, Limits)
+    assert Process.whereis(Limits) == owner
   end
 end

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Helpers.NodeTable do
   @moduledoc """
   A node's memory table that a small process owns and every caller reads and writes itself
-  (`MishkaAutomation.AI.Limits`, `MishkaAutomation.Spend.InFlight`): the owner is started on the
+  (`MishkaAutomation.AI.Limits`): the owner is started on the
   first use under `MishkaAutomation.Engine.Instances`, and nobody waits on it after that.
   """
 

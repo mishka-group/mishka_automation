@@ -7,12 +7,23 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   The budget gate (#258): a plugin on `"automation:ai:before_call"`, so every model call, a step's
   or a turn of an agent's, is checked before it is sent, and nothing else is.
 
-  For one call it reads every budget the call counts against (`MishkaAutomation.Spend.applies/1`:
-  the site's, its project's, its workflow's and its person's, for the day and the month) and what
-  each spent in its period (`MishkaAutomation.Spend.spent/2`): two queries, one when no budget
-  applies. It adds what the calls still in flight hold against each
-  (`MishkaAutomation.Spend.InFlight`, no query) and the call's worst case
-  (`MishkaAutomation.Spend.Gate.worst/3`):
+  For one call it reads, in one short transaction:
+
+    1. every budget the call counts against, locked until the transaction ends
+       (`MishkaAutomation.Spend.applies/2`: the site's, its project's, its workflow's and its
+       person's, for the day and the month);
+    2. what the calls still in flight hold against each (`MishkaAutomation.Spend.InFlight`);
+    3. what each spent in its period (`MishkaAutomation.Spend.spent/2`), read after the holds: a
+       call that ends in between is counted twice for a moment, never not at all;
+    4. and, for a call that goes, writes its own hold.
+
+  Four queries, one when no budget applies, and one more to let the hold go. Calls that share a
+  budget pass these one after another, on any number of nodes, so each sees every hold taken
+  before it and none passes a cap together with another. The lock is never held while the model
+  is asked.
+
+  What a call holds is its worst case (`MishkaAutomation.Spend.Gate.worst/3`), worked out before
+  the transaction:
 
     * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
       definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
@@ -41,15 +52,17 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   A call that goes holds its worst case until its usage row is kept
   (`MishkaAutomation.AI.Hooks.BudgetGate.Release`) or, in any case, until the call ends
-  (`MishkaAutomation.AI.Call`), so calls sent at once near a cap cannot pass it together on one
-  node. A fallback passes the gate as a call of its own, and so does each new try of a failed
-  call.
+  (`MishkaAutomation.AI.Call`). A killed call's hold counts for as long as the call could have
+  taken, then for nothing: twice its provider's `timeout`, or the longest try of a step
+  (`MishkaAutomation.Engine.Limits`) for a stream, whose timeout is the wait for its next piece.
+  A fallback passes the gate as a call of its own, and so does each new try of a failed call.
 
   ## Events
 
     * `"automation:budget:held"` and `"automation:budget:near"` (`MishkaAutomation.Events`), with
       `%{budget:, site_id:, spent:, share:}`, the first time a budget stops a call or reaches its
-      line in its period, on each node.
+      line in its period, once for all nodes: the same transaction marks the budget as told
+      (`MishkaAutomation.Budget :told`, one query then). A changed budget is told of again.
 
   ## Telemetry
 
@@ -68,7 +81,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.AI.{Job, Provider}
-  alias MishkaAutomation.{Events, ModelProvider, Plugins, Spend}
+  alias MishkaAutomation.{Budget, Events, ModelProvider, Plugins, Spend, SpendHold}
+  alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Spend.{Gate, InFlight}
   alias MishkaInstaller.Event.Hook, as: Installer
 
@@ -77,6 +91,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     held: [:mishka_cms, :automation_budget, :held],
     near: [:mishka_cms, :automation_budget, :near]
   }
+
+  @moments %{stop: :held, near: :near, cheaper: :near}
+  @told_for %{held: :held_told_for, near: :near_told_for}
 
   @doc "The telemetry event of each call the gate checked, see the moduledoc."
   @spec checked_event() :: [atom()]
@@ -90,53 +107,85 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   def call(%{stop: stop} = data) when is_binary(stop) and stop != "", do: {:reply, data}
 
   def call(%{request: request} = data) do
-    data
-    |> subject()
-    |> Spend.applies()
-    |> checked(data, request)
+    InFlight.release()
+    worst = worst(data)
+
+    {:ok, %{decision: decision, tightest: tightest} = decided} =
+      Ash.transact([Budget, SpendHold], fn -> data |> subject() |> decided(worst, data) end)
+
+    checked(decided, request, worst)
+    tell(decided, request.site_id)
+    answered({decision, tightest}, data)
   end
 
-  defp subject(%{request: request, site_id: site_id}),
+  defp subject(%{request: request, site_id: site_id, provider: provider}),
     do: %{
       site_id: site_id,
       project_id: request.project_id,
       workflow_id: request.workflow_id,
-      person_id: person(request)
+      person_id: person(request),
+      run_id: request.run_id,
+      provider_id: provider.id
     }
 
   defp person(%{started_by_kind: :person, actor_id: id}), do: id
   defp person(_request), do: nil
 
-  defp checked([], data, request) do
-    told(:go, nil, request, 0, Decimal.new(0))
-    {:reply, data}
+  defp decided(subject, worst, data) do
+    case Spend.applies(subject, lock: true) do
+      [] -> %{decision: :go, tightest: nil, budgets: 0, told: nil}
+      budgets -> decided(budgets, subject, worst, data)
+    end
   end
 
-  defp checked(budgets, data, request) do
-    worst = worst(data)
-    spent = Spend.spent(request.site_id, budgets)
-    ids = Enum.map(budgets, & &1.id)
-    opts = [cheaper?: cheaper?(data)]
+  defp decided(budgets, %{site_id: site_id} = subject, worst, data) do
+    holds = InFlight.held(site_id)
+    spent = Spend.spent(site_id, budgets)
 
-    ids
-    |> InFlight.reserve(worst, until(data.provider))
-    |> then(&decided(budgets, spent, &1, worst, opts))
-    |> tap(fn {decision, tightest} ->
-      told(decision, tightest, request, length(budgets), worst)
-    end)
-    |> answered(data)
+    {decision, tightest} =
+      budgets
+      |> Enum.map(&%{budget: &1, spent: Decimal.add(spent[&1.id], InFlight.against(holds, &1))})
+      |> Gate.decide(worst, cheaper?: cheaper?(data))
+
+    taken(decision, subject, worst, data)
+
+    %{
+      decision: decision,
+      tightest: tightest,
+      budgets: length(budgets),
+      told: first(@moments[decision], tightest, site_id)
+    }
   end
 
-  defp decided(budgets, spent, held, worst, opts) do
-    budgets
-    |> Enum.map(&%{budget: &1, spent: Decimal.add(spent[&1.id], held[&1.id])})
-    |> Gate.decide(worst, opts)
+  defp taken(:stop, _subject, _worst, _data), do: :ok
+  defp taken(_goes, subject, worst, data), do: InFlight.hold(subject, worst, until(data))
+
+  # The budget's row is locked, so of all the calls of its period, on any node, one is the first.
+  defp first(nil, _tightest, _site_id), do: nil
+
+  defp first(moment, %{budget: budget}, site_id) do
+    period = Spend.days(site_id, {budget.period, Spend.today(site_id)}).first
+    field = @told_for[moment]
+
+    case Map.fetch!(budget, field) do
+      ^period ->
+        nil
+
+      _another_or_none ->
+        budget
+        |> Ash.Changeset.for_update(:told, %{field => period},
+          tenant: site_id,
+          context: %{private: %{ash_oban?: true}}
+        )
+        |> Ash.update!()
+
+        moment
+    end
   end
 
   defp answered({:stop, tightest}, data) do
-    InFlight.release()
-    held = Map.put(data, :stop, held(tightest.budget))
-    {:reply, :halt, held}
+    stopped = Map.put(data, :stop, held(tightest.budget))
+    {:reply, :halt, stopped}
   end
 
   defp answered({:cheaper, tightest}, data) do
@@ -235,9 +284,17 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp out(nil, _limits, :anthropic), do: 1024
   defp out(nil, _limits, _wire), do: 4096
 
-  # A call waits at most its provider's timeout for each key it tries and once more for its
-  # fallback: twice the timeout bounds a hold whose call ended without a usage row.
-  defp until(provider), do: ModelProvider.limits(provider)["timeout"] * 2_000
+  # The longest the call may still be in flight, in milliseconds: a stream may go on for as long as
+  # its pieces come, so only the step's own time ends it; any other call waits its provider's
+  # timeout, twice for a key that was over its limit.
+  defp until(%{provider: provider} = data) do
+    timeout = ModelProvider.limits(provider)["timeout"] * 2_000
+
+    case data[:kind] do
+      kind when kind in [:stream, :turn] -> max(timeout, Limits.get().attempt_max * 1000)
+      _answered_at_once -> timeout
+    end
+  end
 
   defp cheaper?(%{fallback: nil}), do: false
 
@@ -277,7 +334,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   ## What it tells
 
-  defp told(decision, tightest, request, budgets, worst) do
+  defp checked(%{decision: decision, tightest: tightest, budgets: budgets}, request, worst) do
     :telemetry.execute(
       @checked,
       %{budgets: budgets, worst: Decimal.to_float(worst)},
@@ -291,8 +348,6 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
         tightest_meta(tightest)
       )
     )
-
-    once(decision, tightest, request.site_id)
   end
 
   defp tightest_meta(nil), do: %{budget_id: nil, scope: nil, period: nil, share: nil}
@@ -300,35 +355,22 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp tightest_meta(%{budget: budget, share: share}),
     do: %{budget_id: budget.id, scope: budget.scope, period: budget.period, share: share}
 
-  defp once(:stop, tightest, site_id), do: tell(:held, tightest, site_id)
+  defp tell(%{told: nil}, _site_id), do: :ok
 
-  defp once(decision, tightest, site_id) when decision in [:near, :cheaper],
-    do: tell(:near, tightest, site_id)
+  defp tell(%{told: moment, tightest: %{budget: budget} = tightest}, site_id) do
+    :telemetry.execute(@told[moment], %{share: tightest.share}, %{
+      site_id: site_id,
+      budget_id: budget.id,
+      scope: budget.scope,
+      period: budget.period
+    })
 
-  defp once(_go, _tightest, _site_id), do: :ok
-
-  defp tell(moment, %{budget: budget} = tightest, site_id) do
-    first = Spend.days(site_id, {budget.period, Spend.today(site_id)}).first
-
-    case InFlight.once?({moment, budget.id}, first) do
-      true ->
-        :telemetry.execute(@told[moment], %{share: tightest.share}, %{
-          site_id: site_id,
-          budget_id: budget.id,
-          scope: budget.scope,
-          period: budget.period
-        })
-
-        fire(moment, %{
-          budget: budget,
-          site_id: site_id,
-          spent: tightest.spent,
-          share: tightest.share
-        })
-
-      false ->
-        :ok
-    end
+    fire(moment, %{
+      budget: budget,
+      site_id: site_id,
+      spent: tightest.spent,
+      share: tightest.share
+    })
   end
 
   defp fire(:held, data) do

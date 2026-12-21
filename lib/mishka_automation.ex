@@ -363,6 +363,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Usage
     resource MishkaAutomation.UsageDay
+    resource MishkaAutomation.SpendHold
     resource MishkaAutomation.AgentTurn
 
     resource MishkaAutomation.Budget do

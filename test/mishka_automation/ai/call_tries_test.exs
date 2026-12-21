@@ -223,9 +223,12 @@ defmodule MishkaAutomation.AI.CallTriesTest do
       {{:ok, _answer}, once} = queries(fn -> Call.text(ask(ctx)) end)
       {{:ok, %Answer{text: "Two"}}, twice} = queries(fn -> Call.text(ask(ctx)) end)
 
-      assert Enum.sort(twice -- once) == [
+      # One more pass of the gate (its hold let go, the budgets, the holds, the spend, its new hold,
+      # between the transaction's begin and commit) and one more read of the key.
+      assert twice |> Kernel.--(once) |> Enum.reject(&is_nil/1) |> Enum.sort() == [
                "mishka_automation_budgets",
                "mishka_automation_connections",
+               "mishka_automation_spend_holds",
                "mishka_automation_usage_days"
              ]
 

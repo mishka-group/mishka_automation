@@ -12,8 +12,12 @@ defmodule MishkaAutomation.Budget do
   is who set it last. A site has one budget for each scope and period: a second one for the same
   thing is refused, and the change goes through `:change`.
 
+  The budget gate marks the period it told people of a held budget or one at its line in
+  (`held_told_for`, `near_told_for`, `:told`), so they hear of it once a period whatever node
+  stopped the call; a change of the budget clears both.
+
   Budgets overlap: a call counts against its workflow, its project, its team, its person and the
-  site, each for the day and the month (`MishkaAutomation.Spend.applies/1`); the budget gate
+  site, each for the day and the month (`MishkaAutomation.Spend.applies/2`); the budget gate
   (#258) takes the tightest. A person's budget counts the runs they start, the steps on their own
   agent and the runs of the bots they own (`MishkaAutomation.Usage`'s `person_id`).
 
@@ -243,6 +247,8 @@ defmodule MishkaAutomation.Budget do
       accept @fields
       validate {TenantContext, require_master: false}
       change relate_actor(:set_by, allow_nil?: true)
+      change set_attribute(:held_told_for, nil)
+      change set_attribute(:near_told_for, nil)
     end
 
     update :master_change do
@@ -253,10 +259,25 @@ defmodule MishkaAutomation.Budget do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change relate_actor(:set_by, allow_nil?: true)
+      change set_attribute(:held_told_for, nil)
+      change set_attribute(:near_told_for, nil)
+    end
+
+    update :told do
+      description "Marks a budget as told of for its period, held or at its line: the budget gate, once a period."
+      accept [:held_told_for, :near_told_for]
     end
   end
 
   policies do
+    bypass [action(:told), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(:told) do
+      forbid_if always()
+    end
+
     policy always() do
       authorize_if {AccessPermissions, permissions: @areas}
     end
@@ -361,6 +382,14 @@ defmodule MishkaAutomation.Budget do
       default true
       public? true
       description "Whether a step moves to its job's cheaper model at the warning line."
+    end
+
+    attribute :held_told_for, :date do
+      description "The first day of the period people were last told in that it stopped a call."
+    end
+
+    attribute :near_told_for, :date do
+      description "The first day of the period people were last told in that it reached its warning line."
     end
 
     create_timestamp :inserted_at, public?: true

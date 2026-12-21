@@ -7,19 +7,20 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   The budget gate on the model call (#258), against the stand-in provider: a call that would pass
   its budget, or its day's, is stopped before it is sent; at the warning line it goes on the job's
   cheaper model and says so; a judge, a workflow that forbids it and a budget without it stay on
-  their model; two queries a call at most, one with no budget; another site's budget never counts;
+  their model; four queries a call that goes, one with no budget; another site's budget never counts;
   a held budget and one at its line are told once; calls sent at once near a cap cannot pass it,
   with or without their `max_tokens`; a hold ends with its call, however it ended, and a refusal's
   fallback is gated like any call.
   """
-  # The gate's events are plugged into per test, and a budget's hold is the node's.
+  # The gate's events are plugged into per test.
   use MishkaAutomation.Test.Case, async: false
 
+  import Ecto.Query, only: [from: 2]
   import MishkaAutomation.Test.Spend
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Hooks.BudgetGate
-  alias MishkaAutomation.{Events, Spend, Usage}
+  alias MishkaAutomation.{Events, Spend, SpendHold, Usage}
   alias MishkaAutomation.Spend.InFlight
   alias MishkaAutomation.Test.{AI, AIStandIn}
 
@@ -103,13 +104,33 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     {caller, result}
   end
 
+  # The table of each query, the transaction's own begin and commit left out.
+  defp tables(fun) do
+    {result, sources} = queries(fun)
+    {result, Enum.reject(sources, &is_nil/1)}
+  end
+
+  # The hold's time is over: written as its trigger would find it, with no wait.
+  defp over!(hold) do
+    MishkaAutomation.Repo.update_all(
+      from(h in "mishka_automation_spend_holds", where: h.id == type(^hold.id, :binary_id)),
+      set: [until: DateTime.add(DateTime.utc_now(), -1)]
+    )
+  end
+
   defp done(caller) do
     send(caller.pid, :done)
     Task.await(caller)
   end
 
   defp assert_held(budget, dollars),
-    do: assert(Decimal.equal?(InFlight.others([budget.id])[budget.id], dollars))
+    do:
+      assert(
+        budget.site_id
+        |> InFlight.held()
+        |> InFlight.against(budget)
+        |> Decimal.equal?(dollars)
+      )
 
   defp checked(ctx) do
     site_id = ctx.site.id
@@ -270,7 +291,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   end
 
   describe "what it costs" do
-    test "two queries a call with budgets, one without, read as the system", ctx do
+    test "four queries a call that goes, three one that stops, one with no budget", ctx do
       data = fn ->
         {:ok, chosen} = MishkaAutomation.AI.Models.for_job(ctx.site.id, "default")
         {:ok, request} = Call.Request.builder(ask(ctx))
@@ -290,14 +311,28 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       given = data.()
 
       assert {{:reply, ^given}, ["mishka_automation_budgets"]} =
-               queries(fn -> BudgetGate.call(given) end)
+               tables(fn -> BudgetGate.call(given) end)
 
       budget!(ctx.site, cap: 100)
       budget!(ctx.site, period: :day, cap: 10)
       given = data.()
 
-      assert {{:reply, ^given}, ["mishka_automation_budgets", "mishka_automation_usage_days"]} =
-               queries(fn -> BudgetGate.call(given) end)
+      read = [
+        "mishka_automation_budgets",
+        "mishka_automation_spend_holds",
+        "mishka_automation_usage_days"
+      ]
+
+      hold = "mishka_automation_spend_holds"
+      assert {{:reply, ^given}, tables} = tables(fn -> BudgetGate.call(given) end)
+      assert tables == read ++ [hold]
+      assert {:ok, [^hold]} = queries(&InFlight.release/0)
+
+      usage!(ctx.site, cost: "10.00")
+      assert {:reply, :halt, _the_first_stop_marks_it_told} = BudgetGate.call(given)
+
+      assert {{:reply, :halt, %{stop: "Held: " <> _day}}, ^read} =
+               tables(fn -> BudgetGate.call(given) end)
     end
 
     test "a call with no max_tokens counts its model's output limit, its tools and cache writes",
@@ -512,10 +547,10 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert_spent(ctx.site, :site, :month, "0.10")
     end
 
-    test "a killed caller's hold counts for nothing in the next call", ctx do
+    test "a killed caller's hold counts until its time is over, and for nothing after", ctx do
       budget = budget!(ctx.site, cap: 10, cheaper_at_warning: false)
       usage!(ctx.site, cost: "6.00")
-      AIStandIn.add!(ctx.stand_in, [{:hold, answer("Hi")}, answer("Hi")])
+      AIStandIn.add!(ctx.stand_in, [{:hold, answer("Hi")}, answer("Hi"), answer("Hi")])
       port = ctx.stand_in.port
       callers = start_supervised!(Task.Supervisor)
 
@@ -527,9 +562,36 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert_receive {:DOWN, ref, :process, _pid, :killed} when ref == killed.ref
       AIStandIn.release(request)
 
+      assert_held(budget, 1)
+      assert {:ok, %{text: "Hi"}} = Call.text(ask(ctx))
+      {_measured, %{decision: :near, share: 80}} = checked(ctx)
+
+      [hold] = Ash.read!(SpendHold, tenant: ctx.site.id, authorize?: false)
+      left = DateTime.diff(hold.until, DateTime.utc_now())
+      assert left in 1..240
+      over!(hold)
+
       assert_held(budget, 0)
       assert {:ok, %{text: "Hi"}} = Call.text(ask(ctx))
-      {_measured, %{decision: :go, share: 70}} = checked(ctx)
+      {_measured, %{decision: :near, share: 80}} = checked(ctx)
+    end
+
+    test "a stream's hold lasts as long as a step may, since its pieces may keep coming", ctx do
+      budget!(ctx.site, cap: 100)
+      port = ctx.stand_in.port
+      AIStandIn.add!(ctx.stand_in, [{:hold, answer("Hi")}])
+
+      stream =
+        Task.async(fn -> Call.stream(ask(ctx), on_chunk: fn _piece -> :ok end) end)
+
+      assert_receive {:ai_stand_in_held, ^port, request}
+      [hold] = Ash.read!(SpendHold, tenant: ctx.site.id, authorize?: false)
+      longest = MishkaAutomation.Engine.Limits.get().attempt_max
+      assert DateTime.diff(hold.until, DateTime.utc_now()) in (longest - 60)..longest
+
+      AIStandIn.release(request)
+      assert {:ok, %{text: "Hi"}} = Task.await(stream)
+      assert [] = Ash.read!(SpendHold, tenant: ctx.site.id, authorize?: false)
     end
   end
 

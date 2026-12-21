@@ -10,11 +10,12 @@ and #257 (usage rows, budgets). What it left is #272.
   module). Every model call is checked; no other step is. `docs/ai.md` "The budget gate".
 - `MishkaAutomation.Spend.Gate`: the pure decision (tightest budget, `:go`, `:near`, `:cheaper`,
   `:stop`), `worst/3`, `tokens/1`.
-- `MishkaAutomation.Spend.InFlight`: the worst cases of calls in flight, one atomic ETS counter a
-  budget; `reserve/3`, `release/0`, `sweep/0`, `others/1`, `once?/2`. Released by `AI.Call` when
-  a call ends, whatever it answered, and sooner by `BudgetGate.Release` on
-  `"automation:spend:recorded"`; `reserve/3` and `others/1` drop the holds of exited processes
-  and of calls past their longest wait first.
+- `MishkaAutomation.Spend.InFlight`: the worst cases of calls in flight, one row a call
+  (`MishkaAutomation.SpendHold`, #272); `held/1`, `against/2`, `hold/3`, `release/0`. Released by
+  `AI.Call` when a call ends, whatever it answered, and sooner by `BudgetGate.Release` on
+  `"automation:spend:recorded"`. A killed call's row counts until its `until`; `:forget` deletes
+  it. The gate locks the call's budgets (`FOR NO KEY UPDATE`, by id) in one short transaction, so
+  no node passes a cap.
 - `Spend.spent/2`: what each of a call's budgets spent in its own period, one query.
 - `Spend.listing/1`: what `llm_db` lists for a model spec (prices, limits), read by the gate's
   worst case and the call's cost alike; and `record/1` now prices the kinds it can (`cost_from: :partial` for the
@@ -23,18 +24,19 @@ and #257 (usage rows, budgets). What it left is #272.
   fallback (`AI.Models.to_fallback/3`, no query) and the answer says `fell_back: %{from:, why:,
   said:}`. A refusal's fallback passes the before-call plugins too (gated and held).
 - `AI.Job` has `cheaper_at_warning` (on for `default` and `fast_cheap`).
-- Events `"automation:budget:held"` and `"automation:budget:near"`, once a period on each node;
+- Events `"automation:budget:held"` and `"automation:budget:near"`, once a period, whatever the node (`Budget :told`);
   telemetry `[:mishka_cms, :automation_budget, :checked | :held | :near]`.
 - Test kit: the stand-in's `{:hold, turn}` and `AIStandIn.release/1` keep calls in flight at once.
 
 ## Numbers
 
-- With budgets: two queries a call (`mishka_automation_budgets`, `mishka_automation_usage_days`),
-  one without; none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
+- With budgets: four queries a call that goes (budgets, holds, day lines, its own hold) and one to
+  let the hold go; three for one that stops; one without budgets; none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
 - Six calls at once, $7 spent of $10, $1 worst case each: three go, three stop, $10 spent.
 - Five calls at once with no `max_tokens`, $70 spent of $100, 1024 tokens out at $10,000 a
   million ($10.24 each): two go, three stop, $90.48 spent (before the fix all five went).
-- A hold: one `:ets.select/2` over the holds and a `Process.alive?/1` for each, per call.
+- Many connections: 60 calls at once over four budgets, exactly as many go as fit
+  (`ai/budget_gate_nodes_test.exs`). The added time a call is on #272.
 
 ## For the steps that think (#259, #260, #266)
 
@@ -50,7 +52,7 @@ and #257 (usage rows, budgets). What it left is #272.
 ## Open
 
 - #272: a held run not started, the Settings switch, the provider's own cap, the owner's alert
-  and the Held broadcast, the cap's form fields, holds across nodes.
+  and the Held broadcast, the cap's form fields.
 - #58: a team's budget is not held to its site (no team rows).
 
 ## Gotchas
