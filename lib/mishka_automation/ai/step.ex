@@ -24,7 +24,10 @@ defmodule MishkaAutomation.AI.Step do
       * a snooze (`{:snooze, seconds}`, the provider asked to slow down): the engine's timer
         wait until then, a Wait row the run keeps (`{:ok, %{wait: %{until: at}}}`), never a
         sleep; a step that snoozes again when it wakes fails that try, so its retry policy
-        decides what follows;
+        decides what follows. A snooze on a later call (`{:snooze, seconds, answers}`, from
+        `keeping/2`) keeps the answers the provider already billed in the piece's saved Durable
+        answer (`kept`), and the woken piece goes on from that call (`first/3`): an answer that
+        cost money is never asked for again;
       * a call the budget gate held (`{:error, "Held: …"}`): the step's failure at once, with
         no retry (`retryable: false`);
       * anything else: the step's failure, tried again by its policy.
@@ -34,15 +37,20 @@ defmodule MishkaAutomation.AI.Step do
 
   A step type that repeats (`repeat: :keyed`) runs as a Durable piece, so a job that crashes
   after the call and before the engine settles the step reads the step's saved answer and never
-  calls the model a second time (`MishkaAutomation.Engine.Piece`).
+  calls the model a second time (`MishkaAutomation.Engine.Piece`). The same saved answer carries
+  a step's billed answers over a slow-down's wait: the woken piece is a Durable execution of its
+  own (`:resume` after the id of the one that waited), which reads the answers the one before
+  it kept (`first/3`) and asks only the call that was asked to wait.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias Jido.Durable
   alias MishkaAutomation.AI.{Call, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.Engine
   alias MishkaAutomation.StepType.Helpers
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
@@ -58,6 +66,9 @@ defmodule MishkaAutomation.AI.Step do
 
   @typedoc "What a step has once its model answered: its outcome, its output, the answers, its card."
   @type done :: {:done, String.t(), map(), [Answer.t()], map()}
+
+  @typedoc "A slow-down on a later call of the step, with the answers before it (`keeping/2`)."
+  @type snoozed :: {:snooze, pos_integer(), [Answer.t()]}
 
   @doc """
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
@@ -210,6 +221,49 @@ defmodule MishkaAutomation.AI.Step do
   def object_of(%Answer{object: object}), do: MishkaAutomation.Shapes.to_data(object || %{})
 
   @doc """
+  The step's first answer: the one the piece that waited on a slow-down kept (`finish/2`), when
+  this piece woke from that wait, else what `ask` answers for `request`. A woken piece reads its
+  step run's execution id and the saved Durable answer of the piece before it (two reads, only
+  after a wait); every other piece reads nothing.
+  """
+  @spec first(map(), map(), (map() -> Call.result())) :: Call.result()
+  def first(request, context, ask) do
+    case kept(context) do
+      [answer | _later] -> {:ok, answer}
+      [] -> ask.(request)
+    end
+  end
+
+  defp kept(%{resume: resume, step_run_id: id, site_id: site_id})
+       when is_map(resume) and is_binary(id) do
+    with {:ok, %{execution_id: woken}} <- execution(id, site_id),
+         {:ok, ref} <- Durable.ref(Engine.instance(), String.replace_suffix(woken, ":resume", "")),
+         {:ok, %{kept: [%Answer{} | _later] = answers}} <- Durable.result(Engine.instance(), ref) do
+      answers
+    else
+      _none -> []
+    end
+  end
+
+  defp kept(_context), do: []
+
+  defp execution(step_run_id, site_id) do
+    MishkaAutomation.StepRun
+    |> Ash.Query.filter(id == ^step_run_id)
+    |> Ash.Query.select([:execution_id])
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+  end
+
+  @doc """
+  What a later call of the step answered (`result`), with the `answers` before it kept when the
+  provider asked to slow down (`{:snooze, seconds, answers}`), so `finish/2` saves them for the
+  woken piece; any other result as it is.
+  """
+  @spec keeping(Call.result(), [Answer.t()]) :: Call.result() | snoozed()
+  def keeping({:snooze, seconds}, answers), do: {:snooze, seconds, answers}
+  def keeping(result, _answers), do: result
+
+  @doc """
   The same request asked once more, as its next turn: the model's answer and `said` (what was
   wrong with it) added to its messages, so it can answer again. Its turn comes after the ones
   the first ask may have taken to read the skills' files (`MishkaAutomation.AI.Skills.turns/1`),
@@ -230,7 +284,7 @@ defmodule MishkaAutomation.AI.Step do
   end
 
   @doc "The step's answer for the engine, from what its model said (see the moduledoc)."
-  @spec finish(done() | Call.result(), map()) :: {:ok, map()} | {:error, term()}
+  @spec finish(done() | snoozed() | Call.result(), map()) :: {:ok, map()} | {:error, term()}
   def finish({:done, outcome, output, answers, card}, _context) do
     done = %{
       outcome: outcome,
@@ -250,7 +304,9 @@ defmodule MishkaAutomation.AI.Step do
          log: [%{level: "warn", message: sentence}]
        }}
 
-  def finish({:snooze, seconds}, %{resume: resume} = _context) when is_map(resume),
+  def finish({:snooze, seconds}, context), do: finish({:snooze, seconds, []}, context)
+
+  def finish({:snooze, seconds, _answers}, %{resume: resume} = _context) when is_map(resume),
     do:
       {:error,
        gettext(
@@ -258,9 +314,9 @@ defmodule MishkaAutomation.AI.Step do
          seconds: seconds
        )}
 
-  def finish({:snooze, seconds}, context) do
+  def finish({:snooze, seconds, answers}, context) do
     until = DateTime.add(context[:now] || DateTime.utc_now(), seconds, :second)
-    {:ok, %{wait: %{until: until}}}
+    {:ok, %{wait: %{until: until}, kept: answers}}
   end
 
   def finish({:error, "Held: " <> _rest = sentence}, _context),

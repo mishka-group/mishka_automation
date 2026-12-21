@@ -200,7 +200,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Write with a model) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Read fields with a model) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`) or `shape` (a guarded_struct module an extension ships) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Read fields with a model) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Sort with a model) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 
 The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
@@ -241,7 +241,13 @@ the step added up) and `card`.
   tokens, the cache read, the cost and a fallback, in its words and in its `meta`.
 - **A refusal** takes `refused` (a failure outcome). **A slow-down** (`{:snooze, seconds}`) is
   the engine's timer wait, `{:ok, %{wait: %{until: at}}}`; a step that snoozes again when it
-  wakes fails that try and its retry policy decides. Nothing sleeps.
+  wakes fails that try and its retry policy decides. Nothing sleeps. A slow-down on the second
+  call of extract or classify keeps the first answer, which the provider billed, in the piece's
+  saved Durable answer (`kept`); the woken piece reads it (`AI.Step.first/3`, two reads, only
+  after a wait) and asks only the second call, so each billed call keeps one usage row.
+- **A shape** is looked up by its name among the offered modules, never made into an atom; a
+  name nobody offers, a module `Jido.Joi` cannot read, or a field named as the output's own
+  (`model`, `usage`, `card`, …) is refused when the workflow is published, with a sentence.
 - **A crash** between the call and the engine's settle reads the step's saved Durable answer: the
   model is asked once.
 - **The sandbox** writes an AI step down with its sample (and what it would send) unless its

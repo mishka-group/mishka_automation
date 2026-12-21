@@ -380,7 +380,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         Step.request(settings, data, context, Prompt.system(settings, task()), schema: json)
 
       request
-      |> Step.object()
+      |> Step.first(context, &Step.object/1)
       |> read(request, shape, [])
       |> Step.finish(context)
     end
@@ -412,6 +412,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         request
         |> Step.again(object, said)
         |> Step.object()
+        |> Step.keeping(answers)
         |> read(request, shape, answers)
 
       {{:error, sentences}, _again} ->

@@ -414,6 +414,29 @@ defmodule MishkaAutomation.AI.StepTypesTest do
 
       assert said =~ "again"
     end
+
+    test "a slow-down on the second call keeps the first answer, which the provider billed",
+         ctx do
+      AI.expect_call(
+        ctx.stand_in,
+        {:object, %{"label" => "angry", "why" => "?", "confidence" => 5}}
+      )
+
+      AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+
+      assert {:ok, %{wait: %{until: %DateTime{}}, kept: [first]}} =
+               run(Classify, %{"prompt" => "x", "labels" => @labels}, %{}, context(ctx))
+
+      assert %MishkaAutomation.AI.Call.Answer{object: object} = first
+      assert MishkaAutomation.Shapes.to_data(object)["label"] == "angry"
+
+      AI.expect_call(ctx.stand_in, {:object, %{"total" => "a lot"}})
+      AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+      fields = [%{"name" => "total", "kind" => "number"}]
+
+      assert {:ok, %{wait: %{until: %DateTime{}}, kept: [_first]}} =
+               run(Extract, %{"prompt" => "x", "fields" => fields}, %{}, context(ctx))
+    end
   end
 
   describe "the sandbox" do

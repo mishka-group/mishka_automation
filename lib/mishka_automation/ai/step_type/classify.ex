@@ -12,7 +12,9 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   An answer whose label is not one of the keys, or whose sureness is not from 0 to 100, is asked
   once more with what was wrong; a second such answer takes `unsure` when the step allows it, and
-  fails the step otherwise.
+  fails the step otherwise. When the provider asks to slow down on that second call, the first
+  answer is kept over the wait and the woken step asks only the second
+  (`MishkaAutomation.AI.Step.first/3`).
 
   Its output: `label`, `why`, `confidence` (0 to 100), beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`). It changes nothing, spends, sends its key and may wait on
@@ -264,7 +266,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
       request = Step.request(settings, data, context, system(settings), schema: schema(settings))
 
       request
-      |> Step.object()
+      |> Step.first(context, &Step.object/1)
       |> sorted(request, settings, [])
       |> Step.finish(context)
     end
@@ -284,6 +286,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
         request
         |> Step.again(object, said)
         |> Step.object()
+        |> Step.keeping(answers)
         |> sorted(request, settings, answers)
 
       {{:error, sentences}, _again, true} ->

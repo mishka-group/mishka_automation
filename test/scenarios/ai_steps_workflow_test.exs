@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     * a refusal takes the `refused` pipe;
     * a job that crashes after the call and before the engine settles the step reads the step's
       saved answer: the model is asked once;
-    * a slow-down parks the run on a timer wait, and the run goes on when it wakes;
+    * a slow-down parks the run on a timer wait, and the run goes on when it wakes; one on the
+      second call of classify or extract keeps the first, billed answer over the wait, so the
+      woken step asks only the second call and each billed call keeps one usage row;
     * an Approval after an AI step shows the AI step's chips and evidence on its card;
     * a sandbox try writes the steps down with their samples, asking no model.
 
@@ -331,6 +333,74 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     run = wake!(ctx, run)
     assert run.state == :succeeded
     assert run.data["steps"]["draft"]["output"]["text"] == "After the wait."
+  end
+
+  # A step whose first answer does not fit, whose second call is asked to slow down, and whose
+  # second call answers after the wait: three requests, two the provider billed.
+  defp billed_over_a_wait!(ctx, step, first, last) do
+    AI.expect_call(ctx.stand_in, {:object, first})
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    AI.expect_call(ctx.stand_in, {:object, last})
+
+    run = run!(ctx, workflow!(ctx, [step], []), %{"message" => "I want my money back."})
+    assert run.state == :waiting
+    run = wake!(ctx, run)
+
+    asked = for _call <- 1..3, do: AI.assert_asked(ctx.stand_in)
+    port = ctx.stand_in.port
+    refute_received {:ai_stand_in, ^port, _fourth}
+
+    {run, asked}
+  end
+
+  test "a slow-down on classify's second call keeps the first answer: the woken step asks only the second",
+       ctx do
+    sort = step("sort", "ai.classify", %{"prompt" => "{{input.message}}", "labels" => @labels})
+
+    {run, [first, _slowed, after_wait]} =
+      billed_over_a_wait!(
+        ctx,
+        sort,
+        %{"label" => "angry", "why" => "?", "confidence" => 5},
+        %{"label" => "refund", "why" => "Money back.", "confidence" => 90}
+      )
+
+    assert run.state == :succeeded, inspect(run.error)
+    assert run.data["steps"]["sort"]["outcome"] == "refund"
+
+    assert [%{"role" => "user"}] = first.body["messages"]
+
+    assert [_user, %{"role" => "assistant", "content" => answered}, %{"role" => "user"}] =
+             after_wait.body["messages"]
+
+    assert inspect(answered) =~ "angry"
+
+    assert ["#{run.id}:sort:1:0:0", "#{run.id}:sort:1:1:0"] ==
+             Enum.map(usages(ctx, run), & &1.key)
+
+    [one, two] = usages(ctx, run)
+    output = run.data["steps"]["sort"]["output"]
+    assert output["usage"]["tokens_in"] == one.tokens_in + two.tokens_in
+    assert length(model_lines(ctx, run)) == 2
+  end
+
+  test "a slow-down on extract's second call keeps the first answer: one usage row a billed call",
+       ctx do
+    read =
+      step("read", "ai.extract", %{
+        "prompt" => "{{input.message}}",
+        "fields" => [%{"name" => "total", "kind" => "number"}]
+      })
+
+    {run, [_first, _slowed, after_wait]} =
+      billed_over_a_wait!(ctx, read, %{"total" => "a lot"}, %{"total" => 42.5})
+
+    assert run.state == :succeeded, inspect(run.error)
+    assert %{"total" => 42.5} = run.data["steps"]["read"]["output"]
+    assert [_user, %{"role" => "assistant"}, %{"role" => "user"}] = after_wait.body["messages"]
+
+    assert ["#{run.id}:read:1:0:0", "#{run.id}:read:1:1:0"] ==
+             Enum.map(usages(ctx, run), & &1.key)
   end
 
   test "extract reads the order's fields, which a Log step and a Lua script read after it", ctx do
