@@ -31,6 +31,20 @@ defmodule MishkaAutomation.Knowledge.Source.LinkTest do
     assert {:error, _sentence} = Source.Link.check(%{})
   end
 
+  test "a link with a space inside it says so; spaces around it are trimmed" do
+    spaced = [
+      "https://elixir-lang.org/my blog/",
+      "https://elixir-lang.org/a\tb",
+      "https://a b.com"
+    ]
+
+    for url <- spaced do
+      assert {:error, "A link cannot have spaces in it."} = Source.Link.check(%{url: url}), url
+    end
+
+    assert :ok = Source.Link.check(%{url: "\n https://elixir-lang.org/blog/ \t"})
+  end
+
   test "a page is read by its bytes: a PDF, a web page, else a text" do
     assert Source.Link.media_type("%PDF-1.7 ...") == "application/pdf"
     assert Source.Link.media_type("\n <html lang=en><body>") == "text/html"

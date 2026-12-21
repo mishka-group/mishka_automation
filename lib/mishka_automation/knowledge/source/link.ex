@@ -22,7 +22,8 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   `fetch` is handed to `SafeFetch.download/2` over these defaults (the suite names a `Req.Test`
   plug and a resolver there).
 
-  `check/1` refuses what the fetch would before anything is kept: an address that is not
+  `check/1` refuses what the fetch would before anything is kept, once the spaces around it are
+  trimmed: an address with a space inside it ("A link cannot have spaces in it."), one that is not
   `https://` or names no site, one on `localhost` or a `*.localhost` name, and through
   `SafeFetch.check/2` (which connects to nothing) one
   whose host is, or resolves to, an address inside a private network ("The address points inside
@@ -65,12 +66,22 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   def check(%{url: url}) when is_binary(url) do
     url = String.trim(url)
 
-    with :ok <- shaped(url),
+    with :ok <- spaceless(url),
+         :ok <- shaped(url),
          {:ok, _target} <- SafeFetch.check(url, options()),
          do: :ok
   end
 
   def check(_input), do: refused()
+
+  # Spaces around a link are trimmed; one inside it is said as such, not as a link that names no
+  # site.
+  defp spaceless(url) do
+    case String.match?(url, ~r/\s/u) do
+      true -> {:error, gettext("A link cannot have spaces in it.")}
+      false -> :ok
+    end
+  end
 
   defp shaped(url) do
     case URI.new(url) do

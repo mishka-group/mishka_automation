@@ -189,7 +189,8 @@ Enter: the form refuses it on the server (`Page.CaptureForm.Save`, one read of
 Once that capture is placed or cancelled, another of the person's still asking (a bot's) is read
 and asks next.
 
-A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
+A link is trimmed first; one with a space inside it is refused with "A link cannot have spaces
+in it." A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
 address pinned, no address inside the network, at most 5 MB in 15 seconds, text, HTML or PDF): it
 follows at most three redirects and checks every hop as the first, rather than refusing every
 redirect, since most public pages answer one (FRICTION, 2026-12-20). The same check runs when a

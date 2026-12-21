@@ -158,6 +158,9 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     save(view, %{"source" => "link", "url" => "ash-hq.org"})
     assert unmarked(render(view)) =~ "A link starts with https:// and names a site."
 
+    save(view, %{"source" => "link", "url" => "https://elixir-lang.org/my blog/"})
+    assert unmarked(render(view)) =~ "A link cannot have spaces in it."
+
     save(view, %{"source" => "text", "text" => "  "})
     assert unmarked(render(view)) =~ "There is nothing to save yet."
 
