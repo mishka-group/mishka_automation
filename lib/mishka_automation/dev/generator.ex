@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Dev.Generator do
 
   alias MishkaAutomation.{
     BlockRule,
+    Budget,
     Channel,
     Connection,
     ConnectionCall,
@@ -75,11 +76,13 @@ defmodule MishkaAutomation.Dev.Generator do
     Scope,
     StepRun,
     Trigger,
+    Usage,
     Wait,
     Workflow
   }
 
   @call [:actor, :tenant, :authorize?, :context]
+  @engine %{private: %{ash_oban?: true}}
   @chunk 1_000
 
   ## People and projects
@@ -748,6 +751,93 @@ defmodule MishkaAutomation.Dev.Generator do
       HubMcpPerson,
       twin(HubMcpPerson, :add, opts),
       options(opts, mcp_id: nil, user_id: nil, site_id: nil)
+    )
+  end
+
+  ## Spend
+
+  @doc """
+  One call that spent (`MishkaAutomation.Usage`, `:record`, the engine's, as
+  `MishkaAutomation.Spend.record/1` writes it): a model call of today with no tokens and no
+  cost, unless named. Its `key` makes it one; a key already kept writes nothing again. Its day
+  line (`MishkaAutomation.UsageDay`) is kept by the write. `cost` is taken as given:
+  `Spend.record/1` is what prices a call from the price list.
+  """
+  @spec usage(keyword()) :: Ash.Generator.stream_data()
+  def usage(opts \\ []) do
+    changeset_generator(
+      Usage,
+      twin(Usage, :record, opts),
+      options(Keyword.put_new(opts, :context, @engine),
+        key: sequence(:automation_usage_key, &"usage-#{&1}"),
+        run_id: nil,
+        step_run_id: nil,
+        turn: nil,
+        workflow_id: nil,
+        project_id: nil,
+        started_by_id: nil,
+        started_by_kind: nil,
+        person_id: nil,
+        bot_id: nil,
+        team_id: nil,
+        own_agent: false,
+        kind: :model,
+        provider: nil,
+        model: nil,
+        job: nil,
+        tool: nil,
+        mcp_server: nil,
+        day: StreamData.repeatedly(&Date.utc_today/0),
+        tokens_in: 0,
+        tokens_out: 0,
+        cache_read: 0,
+        cache_write: 0,
+        reasoning: 0,
+        cost: Decimal.new(0),
+        cost_from: :provider,
+        fell_back: false,
+        refused: false
+      )
+    )
+  end
+
+  @doc """
+  A budget (`MishkaAutomation.Budget`, `:set`; a master's `:master_set` names the site): the
+  site's, $100 a month, warned at 80% with the cheaper model from there, unless named. Who may
+  set it is the budget's own policy.
+  """
+  @spec budget(keyword()) :: Ash.Generator.stream_data()
+  def budget(opts \\ []) do
+    changeset_generator(
+      Budget,
+      twin(Budget, :set, opts),
+      options(opts,
+        scope: :site,
+        scope_id: nil,
+        period: :month,
+        cap: Decimal.new(100),
+        warn_at: 80,
+        cheaper_at_warning: true,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc "`budget` changed (`:change`): what is not named stays as it is."
+  @spec change_budget(Budget.t(), keyword()) :: Ash.Generator.stream_data()
+  def change_budget(%Budget{} = budget, opts \\ []) do
+    changeset_generator(
+      subject(budget, opts),
+      twin(Budget, :change, opts),
+      options(
+        opts,
+        [
+          cap: budget.cap,
+          warn_at: budget.warn_at,
+          cheaper_at_warning: budget.cheaper_at_warning
+        ],
+        budget
+      )
     )
   end
 

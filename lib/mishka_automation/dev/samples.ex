@@ -54,6 +54,11 @@ defmodule MishkaAutomation.Dev.Samples do
   overwritten" has a trail) and three in the Content project's memory (a lesson, an article, a
   chat message). A note already there by its title is left as it is.
 
+  ## Spend
+
+  A month of model and tool calls of the first workflows, and the site's month and day budgets
+  (`MishkaAutomation.Dev.SpendSamples`).
+
   ## The dates
 
   The engine stamps everything it writes with the time it runs, so a run made today says today.
@@ -155,6 +160,7 @@ defmodule MishkaAutomation.Dev.Samples do
     signals(site_id, made)
     knowledge(site_id, master, projects)
     MishkaAutomation.Dev.EvalSamples.seed(site_id, master)
+    MishkaAutomation.Dev.SpendSamples.seed(site_id, master)
     filled = design(opts[:scale], site_id, master, %{people: people, projects: projects}, opts)
 
     %{workflows: made ++ filled}

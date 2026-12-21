@@ -300,6 +300,18 @@ defmodule MishkaAutomation.CrossSiteTest do
       opts
     )
 
+    {:ok, _usage} =
+      MishkaAutomation.Spend.record(%{
+        site_id: site.id,
+        key: "cross-site",
+        kind: :model,
+        workflow_id: workflow.id,
+        run_id: run.id,
+        cost: "0.10"
+      })
+
+    opts |> Generator.budget() |> Generator.generate()
+
     MishkaAutomation.Test.Receipts.install!(site.id)
     :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
 
@@ -1041,6 +1053,26 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {MishkaAutomation.Budget, [:set, :master_set], "caps a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.Budget,
+           :set,
+           %{scope: :workflow, scope_id: there.workflow.id, cap: 5},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.Budget, [:set, :master_set], "caps a person of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.Budget,
+           :set,
+           %{scope: :person, scope_id: there.newcomer.id, cap: 5},
+           actor,
+           home.site.id
+         )
+       end},
       {Alert, [:create, :master_create], "tells a person of another site",
        fn actor, home, there ->
          Scope.create(
@@ -1484,6 +1516,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {LogExport, :build},
     {LogExport, :fail},
     {MishkaAutomation.Receipt, :save},
+    # What a call spent is the engine's (`MishkaAutomation.Spend.record/1`); its day line is
+    # written only by the usage row's own write.
+    {MishkaAutomation.Usage, :record},
+    {MishkaAutomation.UsageDay, :add},
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
     {HubCall, :log},

@@ -1,0 +1,320 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Spend do
+  @moduledoc """
+  What every model, tool and agent call cost, and the caps on it (#257): the one writer of
+  `MishkaAutomation.Usage` and the reads the budgets need (`MishkaAutomation.Budget`,
+  `MishkaAutomation.UsageDay`). The budget gate (#258) and the pages of Trust and budgets,
+  People, One person, Overview and One run (#267, #268, #266) read through it.
+
+    * `record/1` keeps one call that spent, once by its key: its cost, from the provider's own
+      number or the model's price list; its day, the site's. Two queries, in one transaction:
+      the row's insert and its day line's upsert; no read. A call written again by its key
+      writes nothing and tells nothing.
+    * `spent/3` is what a scope spent in a period: one read of the day lines, whatever the
+      period holds.
+    * `state/2` is where a budget stands (`MishkaAutomation.Spend.State`): On track, Near limit
+      or Held.
+    * `projection/2` is what the month will have spent at its pace so far
+      (`MishkaAutomation.Spend.Projection`).
+    * `applies/1` is every budget a call counts against: the site's, its project's, its
+      workflow's, its team's and its person's, for the day and the month, in one read.
+
+  The reads run as the system on the site they are given: the gate and the pages that call them
+  have already checked who reads.
+
+  ## Events
+
+    * `"automation:spend:recorded"` (`MishkaAutomation.Events.spend_recorded/0`): a plugin hears
+      each usage row once it is kept, `%{usage: usage, site_id: site_id}`, for a bill or an
+      alert. It runs in the caller's process, after the write: a plugin that does slow work hands
+      it to its own process, so a step never waits on it.
+    * The core's resource events of `MishkaAutomation.Budget`.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_spend, :recorded]` once a usage row is kept, with the
+      measurements `:cost` (US dollars, a float), `:tokens_in` and `:tokens_out`, and the
+      metadata `:site_id`, `:usage_id`, `:kind`, `:provider`, `:model`, `:workflow_id`,
+      `:run_id` and `:cost_from`.
+
+  ## Real time
+
+  Each kept row is broadcast on `automation:<site_id>:spend` (`MishkaAutomation.Topics.spend/1`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Expr
+  require Ash.Query
+
+  alias MishkaAutomation.{Budget, Events, Usage, UsageDay}
+  alias MishkaAutomation.Spend.{Projection, State}
+  alias MishkaInstaller.Event.Hook
+
+  @recorded [:mishka_cms, :automation_spend, :recorded]
+  @engine %{private: %{ash_oban?: true}}
+  @million Decimal.new(1_000_000)
+  @priced [
+    tokens_in: :input,
+    tokens_out: :output,
+    cache_read: :cache_read,
+    cache_write: :cache_write,
+    reasoning: :reasoning
+  ]
+  @scoped [
+    project: :project_id,
+    workflow: :workflow_id,
+    team: :team_id,
+    person: :person_id
+  ]
+
+  @typedoc "What a budget or a sum is for: the whole site, or one project, workflow, team or person."
+  @type scope :: :site | {:project | :workflow | :team | :person, String.t()}
+
+  @typedoc """
+  A period: the site's `:day` or `:month` of today, the day or the month of a given date
+  (`{:month, ~D[2026-11-12]}`), or any range of days.
+  """
+  @type period :: :day | :month | {:day | :month, Date.t()} | Date.Range.t()
+
+  @doc "The telemetry event of a usage row kept, see the moduledoc."
+  @spec recorded_event() :: [atom()]
+  def recorded_event, do: @recorded
+
+  @doc """
+  The key of one call of a step: `run:step:visit:turn:call`, what `record/1` writes a call once
+  by. `turn` is the turn inside the step (0 for a step of one call), `call` the call inside the
+  turn.
+  """
+  @spec key(String.t(), String.t(), pos_integer(), non_neg_integer(), non_neg_integer()) ::
+          String.t()
+  def key(run_id, step_id, visit, turn, call),
+    do: Enum.join([run_id, step_id, visit, turn, call], ":")
+
+  @doc """
+  Keeps one call that spent (`MishkaAutomation.Usage`), once by its `:key`; see the moduledoc.
+
+  `attrs` holds the site (`:site_id`), the key, the `:kind` (`:model`, `:tool`, `:agent`) and
+  what the usage row names: the run, step run, turn, workflow, project, who started the run, the
+  person it counts against (who started it, when a person did and none is given), the bot and
+  team, the provider, model, job, tool and MCP server, the tokens, `fell_back` and `refused`.
+
+  `:cost` is the provider's own number, in US dollars (`cost_from: :provider`). Without one the
+  cost is the tokens at the model's prices in `llm_db` (`:price_list`, by `{provider, model}`
+  or a model id that names its provider), and 0 when the list has no price for a kind of token
+  the call used (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
+  moment.
+
+  Answers `{:ok, usage}` for a row kept now, `{:ok, :duplicate}` for a key already kept (nothing
+  written, nothing told), or `{:error, error}`.
+  """
+  @spec record(map() | keyword()) :: {:ok, Usage.t() | :duplicate} | {:error, term()}
+  def record(attrs) do
+    attrs = Map.new(attrs)
+    site_id = Map.fetch!(attrs, :site_id)
+
+    Usage
+    |> Ash.Changeset.for_create(:record, row(attrs, site_id),
+      tenant: site_id,
+      context: @engine
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, usage} -> kept(usage, Ash.Resource.get_metadata(usage, :upsert_action))
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp row(attrs, site_id) do
+    {cost, cost_from} = cost(attrs)
+
+    attrs
+    |> Map.drop([:site_id, :at, :cost, :cost_from])
+    |> Map.put_new_lazy(:day, fn -> today(site_id, Map.get(attrs, :at, DateTime.utc_now())) end)
+    |> Map.put_new_lazy(:person_id, fn -> starter(attrs) end)
+    |> Map.merge(%{cost: cost, cost_from: cost_from})
+  end
+
+  defp starter(%{started_by_kind: :person, started_by_id: id}), do: id
+  defp starter(_attrs), do: nil
+
+  defp kept(_usage, :update), do: {:ok, :duplicate}
+
+  defp kept(usage, _inserted) do
+    :telemetry.execute(
+      @recorded,
+      %{
+        cost: Decimal.to_float(usage.cost),
+        tokens_in: usage.tokens_in,
+        tokens_out: usage.tokens_out
+      },
+      %{
+        site_id: usage.site_id,
+        usage_id: usage.id,
+        kind: usage.kind,
+        provider: usage.provider,
+        model: usage.model,
+        workflow_id: usage.workflow_id,
+        run_id: usage.run_id,
+        cost_from: usage.cost_from
+      }
+    )
+
+    Hook.call(Events.spend_recorded(), %{usage: usage, site_id: usage.site_id})
+    {:ok, usage}
+  end
+
+  @doc false
+  def first_write?(%{data: usage}),
+    do: Ash.Resource.get_metadata(usage, :upsert_action) != :update
+
+  ## The cost
+
+  defp cost(%{cost: cost} = attrs) when not is_nil(cost),
+    do: {decimal(cost), Map.get(attrs, :cost_from, :provider)}
+
+  defp cost(attrs) do
+    case prices(attrs) do
+      {:ok, prices} -> priced(attrs, prices)
+      :error -> {Decimal.new(0), :none}
+    end
+  end
+
+  defp prices(%{provider: provider, model: model}) when is_binary(provider) and is_binary(model),
+    do: listed(LLMDB.model({provider, model}))
+
+  defp prices(%{model: model}) when is_binary(model), do: listed(LLMDB.model(model))
+  defp prices(_attrs), do: :error
+
+  defp listed({:ok, %{cost: %{} = cost}}), do: {:ok, cost}
+  defp listed(_unknown), do: :error
+
+  defp priced(attrs, prices) do
+    @priced
+    |> Enum.reduce_while(Decimal.new(0), fn {tokens, price}, sum ->
+      case {Map.get(attrs, tokens, 0), prices[price]} do
+        {0, _any} -> {:cont, sum}
+        {_used, nil} when price == :reasoning -> {:cont, sum}
+        {_used, nil} -> {:halt, :unpriced}
+        {used, per_million} -> {:cont, Decimal.add(sum, at(used, per_million))}
+      end
+    end)
+    |> case do
+      :unpriced -> {Decimal.new(0), :none}
+      sum -> {sum, :price_list}
+    end
+  end
+
+  defp at(tokens, per_million),
+    do: tokens |> Decimal.new() |> Decimal.mult(decimal(per_million)) |> Decimal.div(@million)
+
+  defp decimal(%Decimal{} = value), do: value
+  defp decimal(value) when is_integer(value), do: Decimal.new(value)
+  defp decimal(value) when is_float(value), do: Decimal.from_float(value)
+  defp decimal(value) when is_binary(value), do: Decimal.new(value)
+
+  ## The day
+
+  @doc """
+  The site's day at `at` (now by default), in the site's time zone (its triggers' zone,
+  `MishkaAutomation.Run.List.zone/1`): the day a call's spend is counted on and a day's budget
+  ends at its midnight. No query: the zone is read from memory.
+  """
+  @spec today(String.t() | nil, DateTime.t()) :: Date.t()
+  def today(site_id, at \\ DateTime.utc_now()) do
+    case DateTime.shift_zone(at, MishkaAutomation.Run.List.zone(site_id)) do
+      {:ok, local} -> DateTime.to_date(local)
+      {:error, _unknown_zone} -> DateTime.to_date(at)
+    end
+  end
+
+  ## The reads
+
+  @doc """
+  What `scope` spent on `site_id` in `period`, in US dollars: one read of the day lines
+  (`MishkaAutomation.UsageDay`), whatever the period holds.
+
+      Spend.spent(site_id, :site, :month)
+      Spend.spent(site_id, {:workflow, workflow_id}, :day)
+      Spend.spent(site_id, {:person, person_id}, {:month, ~D[2026-11-12]})
+  """
+  @spec spent(String.t(), scope(), period()) :: Decimal.t()
+  def spent(site_id, scope, period) do
+    %Date.Range{first: first, last: last} = days(site_id, period)
+
+    UsageDay
+    |> Ash.Query.filter(day >= ^first and day <= ^last)
+    |> of_scope(scope)
+    |> Ash.sum!(:cost, tenant: site_id, authorize?: false)
+    |> case do
+      nil -> Decimal.new(0)
+      sum -> sum
+    end
+  end
+
+  defp of_scope(query, :site), do: query
+
+  defp of_scope(query, {scope, id}),
+    do: Ash.Query.do_filter(query, [{Keyword.fetch!(@scoped, scope), id}])
+
+  @doc """
+  The days of `period` on `site_id`: the site's today, or the whole month of it, or the day or
+  month of a given date, or a range as it is.
+  """
+  @spec days(String.t() | nil, period()) :: Date.Range.t()
+  def days(_site_id, %Date.Range{} = range), do: range
+  def days(_site_id, {:day, %Date{} = day}), do: Date.range(day, day)
+
+  def days(_site_id, {:month, %Date{} = day}),
+    do: Date.range(Date.beginning_of_month(day), Date.end_of_month(day))
+
+  def days(site_id, period) when period in [:day, :month],
+    do: days(site_id, {period, today(site_id)})
+
+  @doc "Where `budget` stands once `spent` is spent: `:on_track`, `:near_limit` or `:held`."
+  @spec state(Budget.t() | map(), Decimal.t()) :: State.t()
+  def state(budget, spent), do: State.of(budget, spent)
+
+  @doc "What a month will have spent by its end at the pace of `spent` until `today`."
+  @spec projection(Decimal.t(), Date.t()) :: Decimal.t()
+  def projection(spent, today), do: Projection.of(spent, today)
+
+  @doc """
+  Every budget a call counts against, in one read: the site's, and those of the project,
+  workflow, team and person `subject` names (`:site_id`, `:project_id`, `:workflow_id`,
+  `:team_id`, `:person_id`; a usage row or a map of a run's), for the day and the month.
+  """
+  @spec applies(map()) :: [Budget.t()]
+  def applies(%{site_id: site_id} = subject) do
+    filter =
+      for {kind, field} <- @scoped,
+          id = Map.get(subject, field),
+          not is_nil(id),
+          reduce: Ash.Expr.expr(scope == :site) do
+        any -> Ash.Expr.expr(^any or (scope == ^kind and scope_id == ^id))
+      end
+
+    Budget
+    |> Ash.Query.filter(^filter)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+  end
+
+  ## Refusals
+
+  @doc false
+  def set_refused(_subject, _context),
+    do:
+      gettext(
+        "Only the owner of the level above sets this budget: a publisher of its project for a workflow, the site's owner for a project, a team, a person or the site."
+      )
+
+  @doc false
+  def raise_refused(_subject, _context),
+    do:
+      gettext(
+        "A budget is raised only by the owner of the level above it: a publisher of its project for a workflow, the site's owner for a project, a team, a person or the site. Its own owner may lower it."
+      )
+end

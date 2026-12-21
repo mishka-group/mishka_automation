@@ -35,7 +35,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **Rows written only as a line of another action**: a version (`publish`, `restore`), a
       history line (`ConnectionChange`, `TriggerChange`, `LevelChange :record`), a project's first
       publisher (`ProjectMember :first`), a level card (`Wait :open_level`, through
-      `Workflow :ask_level`).
+      `Workflow :ask_level`), a usage row's day line (`UsageDay :add`, #257).
+    * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
+      for the engine; its policy refuses every person.
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
@@ -128,6 +130,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
       raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
+      setting or changing a budget (`Budget :set`, `:change`), which may raise what a site spends;
       publishing (`Workflow :publish`, `:restore`, `:go_live`).
     * `:person`: settings that loosen a limit. The site's limits (`Settings.LimitsForm`), what a
       role may do and a provider's limits (`Settings.StandInForm`), the triggers' defaults, which
@@ -174,6 +177,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     Alert,
     BlockRule,
     Branch,
+    Budget,
     Channel,
     Connection,
     ConnectionCall,
@@ -233,6 +237,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ToolChange,
     Trigger,
     TriggerChange,
+    Usage,
+    UsageDay,
     Version,
     Wait,
     Workflow,
@@ -472,6 +478,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {ConnectionChange, [:record], @line},
           {Receipt, [:read], @primary},
           {Receipt, [:save, :purge, :purged], @engine},
+          {Usage, [:record], @engine},
+          {UsageDay, [:add], "a usage row's day line, written only by the usage row's own write"},
           {BlockRule, [:read], @primary},
           {BlockRule, [:master_get], @one_row},
           {TriggerChange, :all, "a trigger's history, " <> @line <> ", Trigger :new_secret"},
@@ -625,6 +633,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
     {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {Budget, [:set, :change]},
     {MishkaAutomation.Settings.LimitsForm, [:save]},
     {MishkaAutomation.Settings.StandInForm, [:save]},
     {MishkaAutomation.Triggers.DefaultsForm, [:save]},

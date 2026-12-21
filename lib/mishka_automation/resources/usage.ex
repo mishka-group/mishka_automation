@@ -1,0 +1,329 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Usage do
+  @moduledoc """
+  One call that spent (#257): a model call, a tool call or a coding agent's turn, with what it
+  cost. A core row, not an AI one: tools and coding agents spend too (#27 splits the spend into
+  models, tools and coding agents by `kind`).
+
+  It names where the call came from (the run, its step run and the turn inside the step, the
+  workflow and its project), who started the run (`started_by_id`, `started_by_kind`, as
+  `MishkaAutomation.Run` keeps them), the bot and the team when one did it, and whose budget it
+  counts against (`person_id`: the person who started the run, the person whose own agent ran
+  the step, or the owner of the bot that started it; `own_agent` marks the second). The model's
+  provider and model are plain keys (the provider's key, the model's id), not links to their
+  rows, so a row outlives a removed provider. A tool call names its tool and, through the hub, its
+  MCP server.
+
+  `tokens_in` is the input the call was charged for uncached; `cache_read` and `cache_write` are
+  counted apart, as the providers bill them, and `reasoning` too when the price list prices it
+  (else the provider counts it in `tokens_out`). `cost` is in US dollars, a decimal, and
+  `cost_from` says where it came from: the provider's own number (`:provider`), the model's
+  price list in `llm_db` (`:price_list`), or neither (`:none`, cost 0). `day` is the site's day
+  when it was spent, in the site's time zone (`MishkaAutomation.Spend.today/2`).
+
+  ## Writing
+
+  Only `MishkaAutomation.Spend.record/1` writes one (`:record`, in AshOban's private context, as
+  the engine's other writes); no person writes, changes or deletes a usage row: it is append
+  only, with no update or destroy action. A row is written once by its `key`
+  (`run:step:visit:turn:call`, `MishkaAutomation.Spend.key/5`): the write is an upsert on the
+  key that changes nothing on a second write, and only a first write emits `:spent`
+  (`MishkaAutomation.Spend.Signals`), which adds it to its day's line
+  (`MishkaAutomation.UsageDay`) in the same transaction. So a repeated step, a retried job or a
+  replayed turn adds nothing. Its queries: the insert of the row and the upsert of its day line,
+  in one transaction, and no read.
+
+  ## Reading
+
+  A person who holds the workflow or the run area of Automation reads the usage of their own
+  site (`:read`); a master reads one site at a time, by its tenant. A page sums the day lines,
+  never these rows.
+
+  ## Real time
+
+  Each first write is broadcast on `automation:<site_id>:spend`
+  (`MishkaAutomation.Topics.spend/1`), the usage row as the notification's data; a repeated
+  write broadcasts nothing.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @kinds [:model, :tool, :agent]
+  @cost_from [:provider, :price_list, :none]
+  @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source, :workflow]
+  @readers [
+    "admin:dashboard:automation:workflow",
+    "admin:api:automation:workflow",
+    "admin:dashboard:automation:run",
+    "admin:api:automation:run"
+  ]
+
+  @doc "The kinds of call that spend: a model's, a tool's and a coding agent's."
+  @spec kinds() :: [atom()]
+  def kinds, do: @kinds
+
+  @doc "The permission names whose holders read a site's usage and its day lines."
+  @spec readers() :: [String.t()]
+  def readers, do: @readers
+
+  postgres do
+    table "mishka_automation_usages"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:run_id], where: "run_id IS NOT NULL"
+    end
+  end
+
+  actions do
+    read :read do
+      description "What each model, tool and agent call of the person's own site cost."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    create :record do
+      description "Spend's own: keeps one call that spent, once by its key."
+
+      accept [
+        :key,
+        :run_id,
+        :step_run_id,
+        :turn,
+        :workflow_id,
+        :project_id,
+        :started_by_id,
+        :started_by_kind,
+        :person_id,
+        :bot_id,
+        :team_id,
+        :own_agent,
+        :kind,
+        :provider,
+        :model,
+        :job,
+        :tool,
+        :mcp_server,
+        :day,
+        :tokens_in,
+        :tokens_out,
+        :cache_read,
+        :cache_write,
+        :reasoning,
+        :cost,
+        :cost_from,
+        :fell_back,
+        :refused
+      ]
+
+      upsert? true
+      upsert_identity :one_key
+      upsert_fields [:key]
+
+      emit MishkaAutomation.Spend.Signals, :spent, dynamic?: true
+      change MishkaAutomation.Resources.Changes.EmitSpent
+    end
+  end
+
+  policies do
+    bypass [action(:record), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(:record) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation"
+    publish :record, [:site_id, "spend"], filter: &MishkaAutomation.Spend.first_write?/1
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :key, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 300
+
+      description "What makes the call one: `run:step:visit:turn:call` for a step's call (`MishkaAutomation.Spend.key/5`)."
+    end
+
+    attribute :run_id, :uuid, public?: true
+    attribute :step_run_id, :uuid, public?: true
+
+    attribute :turn, :integer do
+      public? true
+      constraints min: 0
+      description "The turn inside the step (an agent's loop); nil for a step of one call."
+    end
+
+    attribute :workflow_id, :uuid, public?: true
+    attribute :project_id, :uuid, public?: true
+    attribute :started_by_id, :uuid, public?: true
+
+    attribute :started_by_kind, :atom do
+      public? true
+      constraints one_of: @started_by
+      description "How the run was started, as `MishkaAutomation.Run` keeps it."
+    end
+
+    attribute :person_id, :uuid do
+      public? true
+
+      description "Whose budget it counts against: who started the run, whose own agent ran the step, or who owns the bot."
+    end
+
+    attribute :bot_id, :uuid, public?: true
+    attribute :team_id, :uuid, public?: true
+
+    attribute :own_agent, :boolean do
+      allow_nil? false
+      default false
+      public? true
+      description "Whether a person's own agent ran the step."
+    end
+
+    attribute :kind, :atom, allow_nil?: false, public?: true, constraints: [one_of: @kinds]
+
+    attribute :provider, :string do
+      public? true
+      constraints max_length: 120
+      description "The provider's key, a plain key and not a link to its row."
+    end
+
+    attribute :model, :string do
+      public? true
+      constraints max_length: 200
+      description "The model's id, as the provider names it."
+    end
+
+    attribute :job, :string do
+      public? true
+      constraints max_length: 120
+      description "The job the model was picked for (default, fast and cheap, judge…)."
+    end
+
+    attribute :tool, :string, public?: true, constraints: [max_length: 200]
+
+    attribute :mcp_server, :string do
+      public? true
+      constraints max_length: 200
+      description "The MCP server the tool was called through, when it was."
+    end
+
+    attribute :day, :date do
+      allow_nil? false
+      public? true
+      description "The site's day it was spent on, in the site's time zone."
+    end
+
+    attribute :tokens_in, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :tokens_out, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :cache_read, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :cache_write, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :reasoning, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :cost, :decimal do
+      allow_nil? false
+      default Decimal.new(0)
+      public? true
+      constraints min: 0
+      description "What it cost, in US dollars."
+    end
+
+    attribute :cost_from, :atom do
+      allow_nil? false
+      default :none
+      public? true
+      constraints one_of: @cost_from
+      description "Where the cost came from: the provider's number, the price list, or neither."
+    end
+
+    attribute :fell_back, :boolean do
+      allow_nil? false
+      default false
+      public? true
+      description "Whether the call used the job's fallback model."
+    end
+
+    attribute :refused, :boolean do
+      allow_nil? false
+      default false
+      public? true
+      description "Whether the provider refused the call."
+    end
+
+    create_timestamp :inserted_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      attribute_public? false
+      public? true
+    end
+  end
+
+  identities do
+    identity :one_key, [:key]
+  end
+end

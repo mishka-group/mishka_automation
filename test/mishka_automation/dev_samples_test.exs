@@ -231,6 +231,31 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert workflow_id == workflow.id
   end
 
+  test "a month of spend counts against the sample workflows, under the site's month and day budgets",
+       ctx do
+    lines = Ash.read!(MishkaAutomation.UsageDay, tenant: ctx.site.id, authorize?: false)
+    assert lines != []
+    assert lines |> MapSet.new(& &1.day) |> MapSet.size() == 30
+    assert Enum.all?(lines, &(&1.workflow_id && &1.person_id))
+
+    assert [{:day, 20}, {:month, 600}] =
+             MishkaAutomation.Budget
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.map(&{&1.period, Decimal.to_integer(&1.cap)})
+             |> Enum.sort()
+
+    assert Decimal.gt?(
+             MishkaAutomation.Spend.spent(
+               ctx.site.id,
+               :site,
+               Date.range(Date.add(Date.utc_today(), -40), Date.add(Date.utc_today(), 2))
+             ),
+             0
+           )
+
+    assert MishkaAutomation.Dev.SpendSamples.seed(ctx.site.id, ctx.master) == 0
+  end
+
   test "the blocklist names tools the site has, and refuses every run of Remove unused libraries",
        ctx do
     patterns =

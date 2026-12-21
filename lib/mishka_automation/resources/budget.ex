@@ -1,0 +1,279 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Budget do
+  @moduledoc """
+  A cap on what one site spends on model, tool and agent calls (#257, #37): for the whole site,
+  a project, a workflow, a team of bots or a person (`scope`, with the id of what it is for in
+  `scope_id`; none for the site), each month (the default) or each day (`period`). `cap` is in
+  US dollars; `warn_at` is the line, in percent of the cap, where the owner is warned (80 unless
+  set) and where, with `cheaper_at_warning`, a step moves to its job's cheaper model; `set_by`
+  is who set it last. A site has one budget for each scope and period: a second one for the same
+  thing is refused, and the change goes through `:change`.
+
+  Budgets overlap: a call counts against its workflow, its project, its team, its person and the
+  site, each for the day and the month (`MishkaAutomation.Spend.applies/1`); the budget gate
+  (#258) takes the tightest. A person's budget counts the runs they start, the steps on their own
+  agent and the runs of the bots they own (`MishkaAutomation.Usage`'s `person_id`).
+
+  ## Who sets and raises one
+
+  Its policies say it, not a page (#37: "a budget is raised by the owner of the level above it"):
+
+    * a master and the site's owner (a person holding all of Automation) set and change any;
+    * a workflow's budget is set and raised by a publisher of its project, the owner of the
+      level above; the workflow's own owner may lower it or move its warning line, never raise
+      it;
+    * a project's, a team's, a person's and the site's are set and raised by the site's owner;
+      a publisher of the project may lower the project's, and a person their own.
+
+  A refusal says so in a sentence (`MishkaAutomation.Spend.set_refused/2`,
+  `MishkaAutomation.Spend.raise_refused/2`). Every one also needs the workflow area of
+  Automation, and a site user writes only on their own site (`:set`, `:change`; a master names
+  the site with `:master_set` and changes any with `:master_change`).
+
+  ## Events
+
+  Its writes fire the core's resource events (`MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook`):
+  `"automation:budget:after_set"`, `"…:after_master_set"`, `"…:after_change"`,
+  `"…:after_master_change"` and `"automation:budget:after_save"`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
+
+  alias MishkaAutomation.Resources.Checks.{BudgetRaised, Master}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @scopes [:site, :project, :workflow, :team, :person]
+  @periods [:month, :day]
+  @fields [:cap, :warn_at, :cheaper_at_warning]
+  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  @doc "What a budget may be for: the site, a project, a workflow, a team of bots or a person."
+  @spec scopes() :: [atom()]
+  def scopes, do: @scopes
+
+  @doc "How long a budget's cap lasts: a month or a day."
+  @spec periods() :: [atom()]
+  def periods, do: @periods
+
+  postgres do
+    table "mishka_automation_budgets"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :set_by, on_delete: :nilify
+      reference :workflow, ignore?: true
+      reference :project, ignore?: true
+      reference :person, ignore?: true
+    end
+
+    custom_indexes do
+      index [:set_by_id], where: "set_by_id IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  actions do
+    read :read do
+      description "The budgets of the person's own site: what each is for, its cap, its period and its warning line."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    create :set do
+      description "Sets a budget of the person's own site, for one scope and period."
+      accept [:scope, :scope_id, :period | @fields]
+      validate {TenantContext, require_master: false}
+      validate MishkaAutomation.Resources.Validations.BudgetScope
+      change relate_actor(:set_by, allow_nil?: true)
+    end
+
+    create :master_set do
+      description "Sets a budget of the site `site_id`, for one scope and period: a master."
+      accept [:site_id, :scope, :scope_id, :period | @fields]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate MishkaAutomation.Resources.Validations.BudgetScope
+      change relate_actor(:set_by, allow_nil?: true)
+    end
+
+    update :change do
+      description "Changes a budget's cap, its warning line or its cheaper model at the line."
+      require_atomic? false
+      accept @fields
+      validate {TenantContext, require_master: false}
+      change relate_actor(:set_by, allow_nil?: true)
+    end
+
+    update :master_change do
+      description "Changes a budget of any site: a master."
+      require_atomic? false
+      accept @fields
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change relate_actor(:set_by, allow_nil?: true)
+    end
+  end
+
+  policies do
+    policy always() do
+      authorize_if {AccessPermissions, permissions: @areas}
+    end
+
+    policy action_type([:read, :update]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action([:set, :master_set]) do
+      error_message &MishkaAutomation.Spend.set_refused/2
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+
+      authorize_if expr(
+                     scope == :workflow and
+                       exists(
+                         workflow.project.members,
+                         user_id == ^actor(:id) and role == :publisher
+                       )
+                   )
+    end
+
+    policy action([:change, :master_change]) do
+      error_message &MishkaAutomation.Spend.raise_refused/2
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+
+      authorize_if expr(
+                     scope == :workflow and
+                       exists(
+                         workflow.project.members,
+                         user_id == ^actor(:id) and role == :publisher
+                       )
+                   )
+
+      forbid_if BudgetRaised
+
+      authorize_if expr(
+                     (scope == :workflow and workflow.owner_id == ^actor(:id)) or
+                       (scope == :project and
+                          exists(project.members, user_id == ^actor(:id) and role == :publisher)) or
+                       (scope == :person and scope_id == ^actor(:id))
+                   )
+    end
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :scope, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: @scopes
+      description "What it is for: the site, a project, a workflow, a team of bots or a person."
+    end
+
+    attribute :scope_id, :uuid do
+      public? true
+      description "The id of the project, workflow, team or person it is for; nil for the site."
+    end
+
+    attribute :period, :atom do
+      allow_nil? false
+      default :month
+      public? true
+      constraints one_of: @periods
+      description "How long its cap lasts: the site's calendar month, or its day."
+    end
+
+    attribute :cap, :decimal do
+      allow_nil? false
+      public? true
+      constraints greater_than: 0
+      description "The most it may spend in its period, in US dollars."
+    end
+
+    attribute :warn_at, :integer do
+      allow_nil? false
+      default 80
+      public? true
+      constraints min: 1, max: 99
+      description "Where the owner is warned, in percent of the cap."
+    end
+
+    attribute :cheaper_at_warning, :boolean do
+      allow_nil? false
+      default true
+      public? true
+      description "Whether a step moves to its job's cheaper model at the warning line."
+    end
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :set_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "Who set or changed it last."
+    end
+
+    belongs_to :workflow, MishkaAutomation.Workflow do
+      source_attribute :scope_id
+      define_attribute? false
+      public? true
+      read_action :read_any
+      description "The workflow it is for, when its scope is a workflow."
+    end
+
+    belongs_to :project, MishkaAutomation.Project do
+      source_attribute :scope_id
+      define_attribute? false
+      public? true
+      read_action :read_any
+      description "The project it is for, when its scope is a project."
+    end
+
+    belongs_to :person, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      source_attribute :scope_id
+      define_attribute? false
+      public? true
+      read_action :related
+      sortable? false
+      description "The person it is for, when its scope is a person."
+    end
+  end
+
+  identities do
+    identity :one_per_scope, [:scope, :scope_id, :period], nils_distinct?: false
+  end
+end

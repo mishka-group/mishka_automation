@@ -321,6 +321,17 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.RefusedStreak
 
+    resource MishkaAutomation.Usage
+    resource MishkaAutomation.UsageDay
+
+    resource MishkaAutomation.Budget do
+      define :set_budget, action: :set
+      define :master_set_budget, action: :master_set
+      define :change_budget, action: :change
+      define :master_change_budget, action: :master_change
+      define :list_budgets, action: :read
+    end
+
     resource MishkaAutomation.Receipt do
       define :get_receipt, action: :get_by_receipt_id, args: [:receipt_id]
       define :recent_receipts, action: :recent

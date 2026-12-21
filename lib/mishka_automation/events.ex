@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Events do
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
+  | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
 
   ## The MCP hub's events
 
@@ -201,6 +202,10 @@ defmodule MishkaAutomation.Events do
   """
   @spec people_tiles() :: String.t()
   def people_tiles, do: "automation:people:tiles"
+
+  @doc ~s(What a plugin hears once a usage row is kept, for a bill or an alert: `"automation:spend:recorded"`.)
+  @spec spend_recorded() :: String.t()
+  def spend_recorded, do: "automation:spend:recorded"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()
