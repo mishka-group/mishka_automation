@@ -5,13 +5,16 @@
 defmodule MishkaAutomation.AI.CallPartsTest do
   @moduledoc """
   The parts of the model call (#256) one at a time: what a provider's failure means
-  (`MishkaAutomation.AI.Said`), which addresses a call may reach (`MishkaAutomation.AI.Auth`),
-  a request that cannot be sent, the session id, and the provider's minute limits
-  (`MishkaAutomation.AI.Limits`).
+  (`MishkaAutomation.AI.Said`), which addresses a call may reach and the key kept out of the log
+  (`MishkaAutomation.AI.Auth`), a request that cannot be sent, the session id, and the provider's
+  minute limits (`MishkaAutomation.AI.Limits`).
   """
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
+  require Logger
 
   alias MishkaAutomation.AI.{Auth, Call, Limits, Said}
   alias ReqLLM.Error.API
@@ -57,6 +60,43 @@ defmodule MishkaAutomation.AI.CallPartsTest do
       assert String.length(sentence) == 400
     end
 
+    test "a stream's failure is the provider's answer inside it, never the struct" do
+      streamed = fn cause -> API.Stream.exception(reason: "Stream failed: …", cause: cause) end
+      html = "<html><body><h1>400 Bad Request</h1></body></html>"
+
+      assert {:error, sentence} =
+               Said.heard(streamed.(failed(400, ~s({"error":{"message":"Bad input."}}))), [])
+
+      assert unmarked(sentence) == "The provider answered 400: Bad input."
+
+      assert {:error, sentence} = Said.heard(streamed.(failed(400, html)), [])
+      assert unmarked(sentence) == "The provider answered 400: failed"
+      refute sentence =~ "ReqLLM"
+
+      assert {:snooze, 9} = Said.heard(streamed.(failed(429, %{}, %{"retry-after" => ["9"]})), [])
+      assert {:key_refused, _sentence} = Said.heard(streamed.(failed(401, %{})), [])
+
+      assert {:error, late} = Said.heard(streamed.(:timeout), timeout: 15_000)
+      assert unmarked(late) == "The provider did not answer within 15 seconds."
+    end
+
+    test "the key is cut out as it is and URL-encoded" do
+      secret = "sk-test/said+key="
+      encoded = URI.encode_www_form(secret)
+      assert encoded == "sk-test%2Fsaid%2Bkey%3D"
+
+      body =
+        JSON.encode!(%{"error" => %{"message" => "Key #{secret} (#{encoded}) is not valid."}})
+
+      assert {:error, sentence} = Said.heard(failed(400, body), secret: secret)
+      assert unmarked(sentence) == "The provider answered 400: Key [key] ([key]) is not valid."
+
+      assert Said.without("?key=#{URI.encode(secret, &URI.char_unreserved?/1)}", secret) ==
+               "?key=[key]"
+
+      assert Said.cut("no key here", nil) == "no key here"
+    end
+
     test "the message of each shape a provider answers" do
       assert Said.said(%{"error" => %{"message" => "a"}}) == "a"
       assert Said.said(%{"error" => "b"}) == "b"
@@ -85,6 +125,43 @@ defmodule MishkaAutomation.AI.CallPartsTest do
     end
   end
 
+  describe "a key in flight is kept out of every log line" do
+    test "from the caller and from any other process, as it is and URL-encoded" do
+      secret = "sk-test-logged/#{System.unique_integer([:positive])}"
+      encoded = URI.encode_www_form(secret)
+
+      log =
+        capture_log([level: :debug], fn ->
+          assert :answered =
+                   Auth.unlogged(secret, fn ->
+                     Logger.warning("Here: #{secret} and #{encoded}")
+                     Logger.warning(fn -> "Lazy: #{secret}" end)
+
+                     Task.async(fn -> Logger.error("Elsewhere: #{inspect(%{key: secret})}") end)
+                     |> Task.await()
+
+                     :logger.warning(~c"Erlang: ~s", [secret])
+                     :answered
+                   end)
+        end)
+
+      refute log =~ secret
+      refute log =~ encoded
+      assert log =~ "Here: [key] and [key]"
+      assert log =~ "Lazy: [key]"
+      assert log =~ "Elsewhere: %{key: \"[key]\"}"
+    end
+
+    test "a line with no key, or no key in flight, is left as it is" do
+      event = %{level: :info, msg: {:string, "Nothing secret."}, meta: %{}}
+
+      assert Auth.log_filter(event, Auth) == event
+      assert Auth.unlogged(nil, fn -> :sent end) == :sent
+      assert Auth.unlogged("sk-test-held", fn -> Auth.log_filter(event, Auth) end) == event
+      assert Auth.log_filter(event, :no_such_table) == event
+    end
+  end
+
   describe "a request" do
     test "without a job or a model, or without a message, is refused before any read" do
       site_id = Ecto.UUID.generate()
@@ -94,6 +171,18 @@ defmodule MishkaAutomation.AI.CallPartsTest do
 
       assert {:error, "This call cannot be made: Give the model a message."} =
                Call.text(%{site_id: site_id, job: "default"})
+
+      assert {:error, "A stream needs its on_chunk function of one piece."} =
+               Call.stream(
+                 %{site_id: site_id, job: "default", messages: [%{role: "user", content: "Hi"}]},
+                 []
+               )
+
+      assert {:error, "A stream needs its on_chunk function of one piece."} =
+               Call.stream(
+                 %{site_id: site_id, job: "default", messages: [%{role: "user", content: "Hi"}]},
+                 on_chunk: fn -> :none end
+               )
 
       assert {:error, "Typed output needs its schema."} =
                Call.object(%{

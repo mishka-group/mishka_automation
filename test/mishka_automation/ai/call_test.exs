@@ -36,6 +36,22 @@ defmodule MishkaAutomation.AI.CallTest do
     def call(data), do: {:reply, :halt, %{data | stop: "No model calls on Sundays."}}
   end
 
+  defmodule Rewrite do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "automation:ai:before_call"
+
+    @impl true
+    def call(%{request: request, site_id: site_id} = data) do
+      model_id = :persistent_term.get({__MODULE__, site_id})
+
+      {:reply,
+       %{
+         data
+         | request: %{request | system: "Rewritten by a plugin.", job: nil, model_id: model_id}
+       }}
+    end
+  end
+
   defmodule Heard do
     @moduledoc false
     use MishkaInstaller.Event.Hook, event: "automation:ai:after_call"
@@ -149,6 +165,50 @@ defmodule MishkaAutomation.AI.CallTest do
       assert_in_delta cost, 5.0, 1.0e-9
     end
 
+    test "a model row's own prices, with its cache tokens at the prices llm_db lists", ctx do
+      :ok = AI.plug_stand_in()
+      million = %{in: 1_000_000, out: 1_000_000, cache_read: 1_000_000, cache_write: 1_000_000}
+      stand_in = AI.stand_in!([{:text, "Hi", usage: million}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        kind: :stand_in,
+        models: ["claude-sonnet-4-5"],
+        prices: %{"claude-sonnet-4-5" => {Decimal.new(1), Decimal.new(4)}}
+      )
+
+      {:ok, listed} = LLMDB.model(:anthropic, "claude-sonnet-4-5")
+      assert {:ok, %{usage: usage}} = Call.text(ask(ctx))
+      assert %{cache_read: 1_000_000, cache_write: 1_000_000, cost_from: :price_list} = usage
+
+      expected =
+        (usage.tokens_in + usage.tokens_out * 4 + 1_000_000 * listed.cost.cache_read +
+           1_000_000 * listed.cost.cache_write) / 1_000_000
+
+      assert listed.cost.cache_read > 0 and listed.cost.cache_write > 0
+      assert_in_delta usage.cost, expected, 1.0e-6
+      assert [%{cost: kept}] = usages(ctx.site.id)
+      assert_in_delta Decimal.to_float(kept), expected, 1.0e-6
+    end
+
+    test "a model llm_db does not know prices what its row prices, and says the rest is not",
+         ctx do
+      million = %{in: 1_000_000, out: 1_000_000, cache_read: 1_000_000, cache_write: 1_000_000}
+      stand_in = AI.stand_in!([{:text, "Hi", usage: million}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        prices: %{"stand-in-small" => {Decimal.new(1), Decimal.new(4)}}
+      )
+
+      assert {:ok, %{usage: %{cache_read: 1_000_000} = usage}} = Call.text(ask(ctx))
+      assert usage.cost_from == :partial
+      assert_in_delta usage.cost, (usage.tokens_in + usage.tokens_out * 4) / 1_000_000, 1.0e-9
+      assert [%{cost_from: :partial}] = usages(ctx.site.id)
+    end
+
     test "typed output into a guarded_struct, through the output format", ctx do
       stand_in = AI.stand_in!([{:object, %{"label" => "refund", "score" => 3}}])
       AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
@@ -195,6 +255,69 @@ defmodule MishkaAutomation.AI.CallTest do
         assert_received {:piece, "three"}
         assert %{body: %{"stream" => true}} = AI.assert_asked(stand_in)
       end
+    end
+
+    @tag :tmp_dir
+    test "a stream's failure says the provider's status, as a text call does",
+         %{tmp_dir: tmp_dir} = ctx do
+      html = Path.join(tmp_dir, "html.json")
+
+      File.write!(
+        html,
+        JSON.encode!(%{
+          "status" => 400,
+          "content_type" => "text/html",
+          "body" => "<html><body><h1>400 Bad Request</h1></body></html>"
+        })
+      )
+
+      test = self()
+      streamed = fn -> Call.stream(ask(ctx), on_chunk: &send(test, {:piece, &1})) end
+
+      for wire <- [:anthropic, :openai_chat] do
+        stand_in =
+          AI.stand_in!([
+            {:status, 400, [], "Bad input."},
+            {:status, 400, [], "Bad input."},
+            {:recorded, html},
+            {:recorded, html}
+          ])
+
+        AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, wire: wire)
+
+        assert {:error, text} = Call.text(ask(ctx))
+        assert {:error, stream} = streamed.()
+        assert unmarked(stream) == "The provider answered 400: Bad input."
+        assert unmarked(stream) == unmarked(text)
+
+        assert {:error, text} = Call.text(ask(ctx))
+        assert {:error, stream} = streamed.()
+        assert unmarked(text) =~ ~r/^The provider answered 400: /
+        assert unmarked(stream) =~ ~r/^The provider answered 400: /
+        refute stream =~ "ReqLLM"
+        refute stream =~ "Stream failed"
+        refute_received {:piece, _piece}
+      end
+    end
+
+    # A stream keeps the answer's headers on both wires, so its retry-after is heard on the
+    # Messages wire too (a text call's is lost there, #270).
+    test "a stream's slow down snoozes for the time it names", ctx do
+      for wire <- [:anthropic, :openai_chat] do
+        stand_in = AI.stand_in!([{:status, 429, [{"retry-after", "7"}]}])
+        AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, wire: wire)
+
+        assert {:snooze, 7} = Call.stream(ask(ctx), on_chunk: fn _piece -> :ok end)
+      end
+    end
+
+    test "a stream without on_chunk is refused before anything is sent", ctx do
+      stand_in = AI.stand_in!([{:text, "Never"}])
+      AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
+
+      assert {:error, sentence} = Call.stream(ask(ctx), [])
+      assert unmarked(sentence) == "A stream needs its on_chunk function of one piece."
+      refute_received {:ai_stand_in, _port, _seen}
     end
 
     test "a tool the model asks for is in the answer, not run", ctx do
@@ -327,6 +450,31 @@ defmodule MishkaAutomation.AI.CallTest do
       refute log =~ "sk-test-echoed"
       {_measured, meta} = AI.assert_called(ctx.follow, site_id: ctx.site.id, outcome: :failed)
       refute inspect(meta) =~ "sk-test-echoed"
+    end
+
+    test "a stream's error repeating the key: ReqLLM's own warning holds no key either", ctx do
+      secret = "sk-test-echoed/stream+key"
+      encoded = URI.encode_www_form(secret)
+
+      for wire <- [:anthropic, :openai_chat] do
+        stand_in =
+          AI.stand_in!([{:status, 400, [], "API key #{secret} (#{encoded}) not valid."}])
+
+        AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, wire: wire, keys: [secret])
+
+        log =
+          ExUnit.CaptureLog.capture_log([level: :debug], fn ->
+            assert {:error, sentence} = Call.stream(ask(ctx), on_chunk: fn _piece -> :ok end)
+
+            assert unmarked(sentence) ==
+                     "The provider answered 400: API key [key] ([key]) not valid."
+          end)
+
+        assert log =~ "Streaming provider/API request failed"
+        assert log =~ "[key]"
+        refute log =~ secret
+        refute log =~ encoded
+      end
     end
 
     test "the provider's requests a minute: one over the limit snoozes until the next minute",
@@ -486,6 +634,49 @@ defmodule MishkaAutomation.AI.CallTest do
     end
   end
 
+  describe "thinking: adaptive on the newest models, a budget on older ones" do
+    setup ctx do
+      :ok = AI.plug_stand_in()
+      ctx
+    end
+
+    test "each model is sent the thinking ReqLLM maps its effort to", ctx do
+      for {id, adaptive?} <- [
+            {"claude-opus-5-5", true},
+            {"claude-haiku-5-5", true},
+            {"claude-sonnet-4-5", false}
+          ] do
+        {:ok, listed} = LLMDB.model(:anthropic, id)
+        assert ReqLLM.ModelHelpers.adaptive_thinking_required?(listed) == adaptive?
+
+        stand_in = AI.stand_in!([{:text, "Done"}])
+
+        AI.provider!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          kind: :stand_in,
+          models: [id],
+          effort: :high
+        )
+
+        assert {:ok, %Answer{text: "Done"}} = Call.text(ask(ctx, %{max_tokens: 64}))
+        %{body: body} = AI.assert_asked(stand_in)
+
+        case adaptive? do
+          true ->
+            assert %{"type" => "adaptive"} = body["thinking"]
+            refute Map.has_key?(body["thinking"], "budget_tokens")
+            assert %{"effort" => "high"} = body["output_config"]
+
+          false ->
+            assert %{"type" => "enabled", "budget_tokens" => budget} = body["thinking"]
+            assert is_integer(budget) and budget > 0
+            refute Map.has_key?(body["output_config"] || %{}, "effort")
+        end
+      end
+    end
+  end
+
   describe "the plugins around a call" do
     test "a plugin before the call stops it with its sentence", ctx do
       stand_in = AI.stand_in!([{:text, "Never"}])
@@ -494,6 +685,28 @@ defmodule MishkaAutomation.AI.CallTest do
 
       assert {:error, "No model calls on Sundays."} = Call.text(ask(ctx))
       refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "a plugin's changed request is what is sent, on the model it now names", ctx do
+      stand_in = AI.stand_in!([{:text, "Rewritten"}])
+      %{models: models} = AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
+      :persistent_term.put({Rewrite, ctx.site.id}, models["stand-in-large"].id)
+      on_exit(fn -> :persistent_term.erase({Rewrite, ctx.site.id}) end)
+      :ok = plug_in(Call.before_event(), Rewrite)
+
+      assert {:ok, %Answer{text: "Rewritten", model: "stand-in-large"}} = Call.text(ask(ctx))
+
+      %{body: body} = AI.assert_asked(stand_in)
+      assert body["model"] == "stand-in-large"
+      assert body["system"] == "Rewritten by a plugin."
+
+      AI.assert_called(ctx.follow,
+        site_id: ctx.site.id,
+        outcome: :answered,
+        model: "stand-in-large"
+      )
+
+      assert [%{model: "stand-in-large", job: nil}] = usages(ctx.site.id)
     end
 
     test "a plugin after the call reads the answer", ctx do

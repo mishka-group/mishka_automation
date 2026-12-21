@@ -19,8 +19,12 @@ defmodule MishkaAutomation.AI.Said do
       message of its answer ("The provider answered 400: API key not valid."), or what kept it from
       answering. Its `could_not` sentence, a function of the reason, words the rest.
 
-  The key is cut out of every sentence wherever the provider repeated it (`without/2`), and a
-  sentence is at most 400 characters.
+  A stream's failure (`ReqLLM.Error.API.Stream`) is read as the failure inside it, so a stream
+  answering 400 says "The provider answered 400: …" as a text call does, and a stream's 429
+  snoozes.
+
+  The key is cut out of every sentence wherever the provider repeated it, as it is and
+  URL-encoded (`without/2`, `cut/2`), and a sentence is at most 400 characters.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -41,6 +45,8 @@ defmodule MishkaAutomation.AI.Said do
   answering the sentence for any other failure).
   """
   @spec heard(term(), keyword()) :: heard()
+  def heard(%API.Stream{cause: %API.Request{} = cause}, opts), do: heard(cause, opts)
+
   def heard(%API.Request{status: status} = error, opts) when status in @slow_down,
     do: {:snooze, retry_after(error.headers) || Keyword.get(opts, :slow_down, 30)}
 
@@ -64,6 +70,8 @@ defmodule MishkaAutomation.AI.Said do
       )
 
   defp why(%API.Request{cause: cause}, opts) when is_exception(cause), do: why(cause, opts)
+  defp why(%API.Stream{cause: cause}, opts) when not is_nil(cause), do: why(cause, opts)
+  defp why(:timeout, opts), do: late(opts)
   defp why(%{reason: :timeout}, opts), do: late(opts)
   defp why(%API.Timeout{}, opts), do: late(opts)
 
@@ -104,12 +112,31 @@ defmodule MishkaAutomation.AI.Said do
 
   def said(_body), do: nil
 
-  @doc "`sentence` with every copy of `secret` replaced by `[key]`, at most 400 characters."
+  @doc "`sentence` without `secret` (`cut/2`), at most 400 characters."
   @spec without(String.t(), String.t() | nil) :: String.t()
-  def without(sentence, secret) when is_binary(secret) and secret != "",
-    do: sentence |> String.replace(secret, "[key]") |> String.slice(0, 400)
+  def without(sentence, secret), do: sentence |> cut(secret) |> String.slice(0, 400)
 
-  def without(sentence, _secret), do: String.slice(sentence, 0, 400)
+  @doc """
+  `text` with every copy of `secret` replaced by `[key]`: as it is, and URL-encoded (as a query
+  string or a form carries it).
+
+      iex> MishkaAutomation.AI.Said.cut("key=sk%2Fa%2Bb and sk/a+b", "sk/a+b")
+      "key=[key] and [key]"
+  """
+  @spec cut(String.t(), String.t() | nil) :: String.t()
+  def cut(text, secret) when is_binary(secret) and secret != "",
+    do:
+      String.replace(
+        text,
+        Enum.uniq([
+          secret,
+          URI.encode_www_form(secret),
+          URI.encode(secret, &URI.char_unreserved?/1)
+        ]),
+        "[key]"
+      )
+
+  def cut(text, _secret), do: text
 
   defp retry_after(headers) when is_map(headers) or is_list(headers) do
     with [value | _rest] <- header(headers, "retry-after"),

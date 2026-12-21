@@ -36,7 +36,9 @@ defmodule MishkaAutomation.AI.Call do
        fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
        `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
-       leaves the call on its own model.
+       leaves the call on its own model. The changed request is what is sent: when a plugin
+       changed what picks the model (`site_id`, `job`, `model_id`, `attended?` or `effort`), the
+       model, its provider and its keys are resolved again for it first.
     3. The provider's address (`MishkaAutomation.AI.Auth.address/1`: the row's `base_url`, else its
        kind's), and its requests and tokens a minute.
     4. Its keys, in order: each opened for this one call (`MishkaAutomation.AI.Auth.key/2`); a key
@@ -47,14 +49,18 @@ defmodule MishkaAutomation.AI.Call do
        `req_http_options: [headers: …]` (`MishkaAutomation.AI.Provider.headers/3`: the user agent,
        the row's headers, the plugin's, and the row's session header with a stable id: `run_id:step_id`,
        or a hash of the site and the request's `conversation`). Nothing is put in ReqLLM's global
-       config, and a key is never read from the host's environment.
+       config, and a key is never read from the host's environment. The call runs inside
+       `MishkaAutomation.AI.Auth.unlogged/2`, so no log line written meanwhile, ReqLLM's own
+       included, holds its key.
 
   ## The Claude API rules (#18)
 
     * Thinking is set by the job's effort (`reasoning_effort:`), sent only to a model that can
-      think (`abilities.thinking`); ReqLLM sends a model that thinks adaptively (the newest Claude
-      models, from `llm_db`) `thinking: {type: "adaptive"}` with `output_config.effort`, never a
-      thinking budget.
+      think (`abilities.thinking`). ReqLLM sends a model that thinks adaptively (the newest Claude
+      models, `adaptive_thinking_required?` from `llm_db`) `thinking: {type: "adaptive"}` with
+      `output_config.effort`, never a thinking budget; an older model that thinks with a budget
+      (`claude-sonnet-4-5`) gets ReqLLM's `thinking: {type: "enabled", budget_tokens: …}` for the
+      effort instead.
     * Typed output goes through the output format: `anthropic_structured_output_mode:
       :json_schema` and `openai_structured_output_mode: :json_schema`, so the schema is sent as
       `output_config.format` (Messages) or `response_format` (chat completions), never as a forced
@@ -73,9 +79,13 @@ defmodule MishkaAutomation.AI.Call do
   Every call that answered, refused or not, keeps its usage row through
   `MishkaAutomation.Spend.record/1`: tokens in (without the cached ones), out, cache read and
   write, reasoning; the cost from the provider's own number when it sends one
-  (`cost_from: :provider`), else the tokens at the model row's prices (`:price_list`), else
-  `llm_db`'s. Its key is `run:step:visit:turn:call` (`call` 1 for a fallback), or a fresh one for
-  a call with no run.
+  (`cost_from: :provider`), else the tokens at the model's prices (`:price_list`). A model row
+  with a price of its own prices its tokens in and out with it, and each kind it has no price for
+  (cache reads and writes always: a row keeps no cache price) at the price `llm_db` lists for it;
+  a kind used that neither prices counts 0 and the row says `cost_from: :partial` (a model added
+  by hand that `llm_db` does not know, say a gateway's, with cache tokens). A row with no price of
+  its own leaves the whole cost to `Spend.record/1`, which reads `llm_db` the same way. Its key is `run:step:visit:turn:call` (`call` 1 for a
+  fallback), or a fresh one for a call with no run.
 
   ## Events
 
@@ -153,15 +163,17 @@ defmodule MishkaAutomation.AI.Call do
 
   @doc """
   The model's answer streamed: `on_chunk` (in `opts`) is called with each piece of text in order
-  as it arrives, and the whole answer, with its usage, is answered at the end.
+  as it arrives, and the whole answer, with its usage, is answered at the end. Without an
+  `on_chunk` of one argument it answers `{:error, sentence}` and calls nothing.
   """
   @spec stream(Request.t() | map(), keyword()) :: result()
   def stream(request, opts), do: call(:stream, request, opts)
 
   defp call(kind, attrs, opts) do
-    with {:ok, request} <- built(attrs, kind),
-         {:ok, chosen} <- chosen(request),
-         {:ok, request, chosen} <- before_call(request, chosen) do
+    with {:ok, asked} <- built(attrs, kind),
+         :ok <- chunked(kind, opts),
+         {:ok, chosen} <- chosen(asked),
+         {:ok, request, chosen} <- before_call(asked, chosen) do
       start = %{
         site_id: request.site_id,
         provider: chosen.provider.slug,
@@ -193,6 +205,19 @@ defmodule MishkaAutomation.AI.Call do
 
   defp shaped(request, _kind), do: {:ok, request}
 
+  defp chunked(:stream, opts) do
+    case Keyword.get(opts, :on_chunk) do
+      on_chunk when is_function(on_chunk, 1) ->
+        :ok
+
+      _none ->
+        {:error,
+         plain("default", gettext_noop("A stream needs its on_chunk function of one piece."), [])}
+    end
+  end
+
+  defp chunked(_kind, _opts), do: :ok
+
   defp invalid([%{message: message} | _rest]) when is_binary(message),
     do: plain("default", gettext_noop("This call cannot be made: {$why}"), why: message)
 
@@ -214,6 +239,17 @@ defmodule MishkaAutomation.AI.Call do
     |> case do
       {:ok, chosen} -> {:ok, Map.update!(chosen, :effort, &(request.effort || &1))}
       {:error, why} -> {:error, unusable(why)}
+    end
+  end
+
+  # A plugin of `"automation:ai:before_call"` that changed what picks the model (the budget gate
+  # moving a call to the job's fallback) is sent on the model it now names.
+  @picks [:site_id, :job, :model_id, :attended?, :effort]
+
+  defp again(changed, asked, chosen) do
+    case Map.take(changed, @picks) == Map.take(asked, @picks) do
+      true -> {:ok, changed, chosen}
+      false -> with {:ok, chosen} <- chosen(changed), do: {:ok, changed, chosen}
     end
   end
 
@@ -258,10 +294,13 @@ defmodule MishkaAutomation.AI.Call do
 
     case Hook.call(@before_call, data) do
       %{stop: stop} when is_binary(stop) and stop != "" -> {:error, stop}
-      %{request: %Request{} = request} = data -> {:ok, request, moved(chosen, request, data)}
+      %{request: %Request{} = changed} = data -> changed |> again(request, chosen) |> placed(data)
       _other -> {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
     end
   end
+
+  defp placed({:ok, request, chosen}, data), do: {:ok, request, moved(chosen, request, data)}
+  defp placed(error, _data), do: error
 
   defp moved(chosen, request, %{fall_back: %{why: why} = fall_back}) when is_atom(why) do
     opts = [site_id: request.site_id, job: request.job, started_by: started_by(request)]
@@ -362,8 +401,8 @@ defmodule MishkaAutomation.AI.Call do
   defp keyed(sent, [name | others]) do
     case secret(sent.request.site_id, name) do
       {:ok, secret} ->
-        sent
-        |> sent(secret)
+        secret
+        |> Auth.unlogged(fn -> sent(sent, secret) end)
         |> answered(sent, secret)
         |> next(sent, name, others)
 
@@ -562,6 +601,14 @@ defmodule MishkaAutomation.AI.Call do
   defp answered({:error, sentence}, _sent, _secret) when is_binary(sentence),
     do: {:error, sentence}
 
+  # A stream's failure is the provider's answer inside it, so its 429 tries the next key too.
+  defp answered(
+         {:error, %ReqLLM.Error.API.Stream{cause: %ReqLLM.Error.API.Request{} = cause}},
+         sent,
+         secret
+       ),
+       do: answered({:error, cause}, sent, secret)
+
   defp answered({:error, error}, sent, secret) do
     timeout = ModelProvider.limits(sent.chosen.provider)["timeout"] * 1000
 
@@ -659,7 +706,7 @@ defmodule MishkaAutomation.AI.Call do
       fell_back: call > 0 or chosen.fell_back != nil,
       refused: refused?
     }
-    |> Map.merge(cost(usage, chosen.model))
+    |> Map.merge(cost(usage, sent))
     |> Spend.record()
     |> case do
       {:ok, %{cost: cost, cost_from: cost_from}} ->
@@ -683,21 +730,57 @@ defmodule MishkaAutomation.AI.Call do
 
   defp usage_key(_request, _call), do: "call:" <> Ecto.UUID.generate()
 
-  defp cost(%{provider_cost: cost}, _model) when is_number(cost),
+  defp cost(%{provider_cost: cost}, _sent) when is_number(cost),
     do: %{cost: cost, cost_from: :provider}
 
-  defp cost(usage, %{price_in: %Decimal{} = price_in, price_out: %Decimal{} = price_out}),
-    do: %{
-      cost:
-        usage.tokens_in
-        |> Decimal.new()
-        |> Decimal.mult(price_in)
-        |> Decimal.add(Decimal.mult(Decimal.new(usage.tokens_out), price_out))
-        |> Decimal.div(@million),
-      cost_from: :price_list
-    }
+  # A model row with no price of its own is priced by `Spend.record/1` from `llm_db`.
+  defp cost(_usage, %{chosen: %{model: %{price_in: nil, price_out: nil}}}), do: %{}
 
-  defp cost(_usage, _model), do: %{}
+  # A kind of token used with no price anywhere counts 0 and marks the row `:partial`, as
+  # `Spend.record/1` marks one it prices from `llm_db`.
+  defp cost(usage, %{chosen: %{model: model}, spec: spec}) do
+    listed = listed(spec)
+
+    {sum, cost_from} =
+      Enum.reduce(
+        [
+          {usage.tokens_in, model.price_in || listed[:input]},
+          {usage.tokens_out, model.price_out || listed[:output]},
+          {usage.cache_read, listed[:cache_read]},
+          {usage.cache_write, listed[:cache_write]}
+        ],
+        {Decimal.new(0), :price_list},
+        fn
+          {0, _price}, acc ->
+            acc
+
+          {_tokens, nil}, {sum, _from} ->
+            {sum, :partial}
+
+          {tokens, price}, {sum, from} ->
+            {tokens |> Decimal.new() |> Decimal.mult(price(price)) |> Decimal.add(sum), from}
+        end
+      )
+
+    %{cost: Decimal.div(sum, @million), cost_from: cost_from}
+  end
+
+  # The prices `llm_db` lists for the model of `spec`: a spec given as a map carries none of its
+  # own, so the catalog's row of its provider and id is read (in memory, no query).
+  defp listed(spec) do
+    case ReqLLM.model(spec) do
+      {:ok, %{cost: %{} = cost}} -> cost
+      {:ok, %{provider: provider, id: id}} -> provider |> LLMDB.model(id) |> catalog_cost()
+      _unknown -> %{}
+    end
+  end
+
+  defp catalog_cost({:ok, %{cost: %{} = cost}}), do: cost
+  defp catalog_cost(_unlisted), do: %{}
+
+  defp price(%Decimal{} = price), do: price
+  defp price(price) when is_integer(price), do: Decimal.new(price)
+  defp price(price) when is_float(price), do: Decimal.from_float(price)
 
   ## Telemetry
 

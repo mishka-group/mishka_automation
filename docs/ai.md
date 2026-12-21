@@ -61,7 +61,9 @@ Every model call goes through `MishkaAutomation.AI.Call` (#256): `text/2`, `obje
 output into a guarded_struct) and `stream/2` (`on_chunk:`), each with one
 `MishkaAutomation.AI.Call.Request` (a site, a job or a model, the system prompt, the messages,
 tools, `max_tokens`, and the run, step and visit that keep its usage row). It answers
-`{:ok, %Answer{}}`, `{:refused, sentence}`, `{:snooze, seconds}` or `{:error, sentence}`.
+`{:ok, %Answer{}}`, `{:refused, sentence}`, `{:snooze, seconds}` or `{:error, sentence}`; a
+stream without its `on_chunk` function answers `{:error, sentence}` before anything is read or
+sent.
 
 ```elixir
 {:ok, %Answer{text: text, usage: usage}} =
@@ -73,6 +75,14 @@ tools, `max_tokens`, and the run, step and visit that keep its usage row). It an
   provider's address, `max_retries: 0`, the timeout and the headers go to ReqLLM per call. An
   address inside the network is refused unless the host names it
   (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: [...]`).
+- **No key in a log line.** A provider may repeat the key in its error, and ReqLLM logs a failed
+  stream's answer whole from its own process ("Streaming provider/API request failed: …"), with
+  no option to leave it out. So the call runs inside `AI.Auth.unlogged/2`: while it runs, its key
+  sits in a table of the node, and a primary `:logger` filter that `AI.Auth` adds cuts every key
+  in that table out of every log message, as it is and URL-encoded, whichever process logs it.
+  Sentences are cut the same way (`AI.Said.cut/2`). No Mishka code attaches to Finch's
+  telemetry (`[:finch, …]`), whose events carry the request with its headers and so the key; a
+  host never lists one in `MishkaAutomation.Triggers.Bridges`.
 - **Headers.** The user agent `mishka-automation/<version>`, the row's headers, and its session
   header (OpenCode's `x-opencode-session`) with one id for every call of a step (`run_id:step_id`)
   or of a conversation.
@@ -82,14 +92,23 @@ tools, `max_tokens`, and the run, step and visit that keep its usage row). It an
   row's requests and tokens a minute snooze until the next minute (`MishkaAutomation.AI.Limits`).
   The job waits; nothing sleeps.
 - **The Claude API rules.** Effort as `output_config.effort` with adaptive thinking on a model
-  that thinks; typed output through `output_config.format` (or `response_format`), never a forced
-  tool; the stable prompt first with the prompt cache on; tool search past `tool_search_after`
+  that thinks adaptively (the newest Claude models, as `llm_db` marks them), never a thinking
+  budget there; an older model that thinks with a budget (`claude-sonnet-4-5`) gets ReqLLM's
+  `thinking.budget_tokens` for the effort instead. Typed output through `output_config.format`
+  (or `response_format`), never a forced tool; the stable prompt first with the prompt cache on; tool search past `tool_search_after`
   tools; a refusal falls back once to the job's fallback and says so (`fell_back`).
 - **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
-  provider's own when it sends one, else the model's prices.
+  provider's own when it sends one, else the model's prices: a model row's own price in and out,
+  and every kind of token the row has no price for (cache reads and writes always, since a row
+  keeps no cache price) at the price `llm_db` lists for the model. A kind used that neither
+  prices counts 0 and the row says `cost_from: :partial` (a model added by hand that `llm_db`
+  does not know, with cache tokens); a row with no price of its own is priced by
+  `Spend.record/1` from `llm_db` the same way.
 - **Plugin points.** `"automation:ai:before_call"` may stop or change a call, or send it to the
-  job's fallback (`fall_back: %{why:, said:}`; the budget gate below); `"automation:ai:after_call"`
-  reads the answer.
+  job's fallback (`fall_back: %{why:, said:}`; the budget gate below); the changed request is what
+  is sent, and when the plugin changed its site, job, model, `attended?` or effort, the model, its
+  provider and its keys are resolved again for it first. `"automation:ai:after_call"` reads the
+  answer.
 - **Telemetry.** The span `[:mishka_cms, :automation_ai, :call]`, and `:refused`, `:fell_back`,
   `:key_refused`. Never a prompt, an answer or a key.
 
