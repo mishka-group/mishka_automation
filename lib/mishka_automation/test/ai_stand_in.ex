@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `:refusal`: the model refuses (Anthropic's `refusal` stop reason, OpenAI's content filter);
     * `{:status, status}`, `{:status, status, headers}` or `{:status, status, headers, message}`:
       an error answer in the wire's shape, such as `{:status, 429, [{"retry-after", "7"}]}`;
+    * `{:hold, turn}`: the request waits, told to the test as `{:ai_stand_in_held, port, pid}`,
+      until the test lets it go (`release/1`), then answers `turn`: calls a test holds in flight
+      at once;
     * `{:recorded, path}`: an answer recorded from a real provider, a fixture file of
       `test/fixtures/ai/` (`%{"status", "content_type", "retry_after", "body"}`, its keys,
       session ids and account ids cut out by `scrubbed/2`);
@@ -76,10 +79,31 @@ defmodule MishkaAutomation.Test.AIStandIn do
       [turn | rest] -> {turn, rest}
       [] -> {nil, []}
     end)
+    |> held(owner, request.port)
     |> case do
       {:forward, address, path} -> forwarded(address, path, wire, request)
       turn -> reply(turn, wire, body)
     end
+  end
+
+  defp held({:hold, turn}, owner, port) do
+    send(owner, {:ai_stand_in_held, port, self()})
+
+    receive do
+      :ai_stand_in_release -> turn
+    end
+  end
+
+  defp held(turn, _owner, _port), do: turn
+
+  @doc """
+  Lets a request held by a `{:hold, turn}` go on (`pid`, from its
+  `{:ai_stand_in_held, port, pid}` message): it answers its turn now.
+  """
+  @spec release(pid()) :: :ok
+  def release(pid) do
+    send(pid, :ai_stand_in_release)
+    :ok
   end
 
   defp decoded(""), do: %{}

@@ -22,6 +22,8 @@ defmodule MishkaAutomation.AI.Limits do
 
   use GenServer
 
+  alias MishkaAutomation.Helpers.NodeTable
+
   @table __MODULE__
 
   @doc false
@@ -85,20 +87,5 @@ defmodule MishkaAutomation.AI.Limits do
     {div(second, 60), 60 - rem(second, 60)}
   end
 
-  defp ensure do
-    case :ets.whereis(@table) do
-      :undefined ->
-        started(DynamicSupervisor.start_child(MishkaAutomation.Engine.Instances, __MODULE__))
-
-      _table ->
-        :ok
-    end
-  end
-
-  defp started({:ok, _pid}), do: :ok
-  # The name is taken before `init/1` made the table: waiting on the process's state waits for it.
-  defp started({:error, {:already_started, pid}}) do
-    _waited = :sys.get_state(pid)
-    :ok
-  end
+  defp ensure, do: NodeTable.ensure(@table, __MODULE__)
 end

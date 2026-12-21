@@ -106,6 +106,35 @@ defmodule MishkaAutomation.AI.Models do
     end
   end
 
+  @doc """
+  `chosen`, an answer of `for_job/3`, moved to its fallback because `why` (a plugin of the call
+  asks it, such as the budget gate's `:budget`): no query, the fallback was read with it. The
+  answer says `fell_back: why` and `from` the job model's id, and tells
+  `[:mishka_cms, :automation_ai, :fell_back]`; `:error` when it has no fallback, or the fallback
+  cannot be used for this kind of run. `opts`: the call's `site_id:` and `job:` (for the
+  telemetry), and `started_by:` as `for_job/3` takes it.
+  """
+  @spec to_fallback(answer(), atom(), keyword()) :: {:ok, answer()} | :error
+  def to_fallback(%{fallback: %Model{} = fallback, model: model} = chosen, why, opts) do
+    case usable(fallback, Keyword.get(opts, :started_by, :person)) do
+      {:ok, keys} ->
+        :telemetry.execute(@fell_back, %{count: 1}, %{
+          site_id: Keyword.get(opts, :site_id),
+          job: Keyword.get(opts, :job),
+          model: model.model_id,
+          fallback: fallback.model_id,
+          why: why
+        })
+
+        {:ok, Map.put(shaped(fallback, keys, chosen.effort, nil, why), :from, model.model_id)}
+
+      {:error, _why} ->
+        :error
+    end
+  end
+
+  def to_fallback(_chosen, _why, _opts), do: :error
+
   defp row(site_id, job) do
     ModelJob
     |> Ash.Query.filter(job in ^[job | ModelJob.apart(job)])

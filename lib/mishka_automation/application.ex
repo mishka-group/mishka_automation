@@ -157,8 +157,9 @@ defmodule MishkaAutomation.Application do
   @receipts [MishkaAutomation.Hooks.SaveReceipts]
 
   @doc """
-  Every mishka_installer hook this extension ships, all of which `start/2` supervises. A hook
-  left out of it never registers, so the event it listens on never reaches it. The builder's (the
+  Every mishka_installer hook this extension ships, all of which `start/2` supervises, the AI
+  folder's among them (`MishkaAutomation.Plugins.ai_hooks/0`). A hook left out of it never
+  registers, so the event it listens on never reaches it. The builder's (the
   workflow builder, a kind of mishka_cms_builder on `builder:kinds`, the keys of the groups it adds
   on `builder:node:before_add_container`, its History sheet's Drafts and Versions tabs on
   `builder:sheet:tabs`, its pipe menu on `builder:context:actions`, and its Audit's card on
@@ -187,6 +188,7 @@ defmodule MishkaAutomation.Application do
         @activity_sources ++
         @receipts ++
         @hub ++
+        MishkaAutomation.Plugins.ai_hooks() ++
         builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."

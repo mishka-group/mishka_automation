@@ -1,0 +1,333 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.BudgetGateTest do
+  @moduledoc """
+  The budget gate on the model call (#258), against the stand-in provider: a call that would pass
+  its budget, or its day's, is stopped before it is sent; at the warning line it goes on the job's
+  cheaper model and says so; a judge, a workflow that forbids it and a budget without it stay on
+  their model; two queries a call at most, one with no budget; another site's budget never counts;
+  a held budget and one at its line are told once; calls sent at once near a cap cannot pass it.
+  """
+  # The gate's events are plugged into per test, and a budget's hold is the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Spend
+
+  alias MishkaAutomation.AI.Call
+  alias MishkaAutomation.AI.Hooks.BudgetGate
+  alias MishkaAutomation.{Events, Usage}
+  alias MishkaAutomation.Test.{AI, AIStandIn}
+
+  defmodule Heard do
+    @moduledoc false
+    def call(%{budget: budget, share: share} = data) do
+      send(:persistent_term.get({__MODULE__, :test}), {:budget_told, budget.id, share})
+      {:reply, data}
+    end
+  end
+
+  @draft %{
+    "meta" => %{"name" => "Digest"},
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [%{"key" => "g", "name" => "g"}],
+    "steps" => [
+      %{
+        "id" => "note",
+        "group" => "g",
+        "type" => "flow.log",
+        "name" => "Note",
+        "settings" => %{"message" => "No model here."}
+      }
+    ]
+  }
+
+  setup :automation_site
+
+  setup ctx do
+    stand_in = AI.stand_in!()
+
+    %{models: models} =
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        prices: %{"stand-in-small" => {"0", "10000"}, "stand-in-large" => {"0", "1000"}}
+      )
+
+    checked = watch_telemetry([BudgetGate.checked_event()])
+    %{stand_in: stand_in, models: models, checked: checked}
+  end
+
+  # A call whose worst case is $1: no price in, 100 tokens out at $10,000 a million.
+  defp ask(ctx, attrs \\ %{}),
+    do:
+      Map.merge(
+        %{
+          site_id: ctx.site.id,
+          job: "default",
+          messages: [%{role: "user", content: "Two words for hello."}],
+          max_tokens: 100
+        },
+        attrs
+      )
+
+  defp answer(text), do: {:text, text, usage: %{in: 10, out: 100}}
+
+  defp asked?(%{port: port}) do
+    receive do
+      {:ai_stand_in, ^port, _seen} -> true
+    after
+      0 -> false
+    end
+  end
+
+  defp checked(ctx) do
+    site_id = ctx.site.id
+    ref = ctx.checked
+
+    assert_receive {[:mishka_cms, :automation_budget, :checked], ^ref, measured,
+                    %{site_id: ^site_id} = meta}
+
+    {measured, meta}
+  end
+
+  describe "stopped before the call" do
+    test "a call that would pass the month's budget never reaches the provider", ctx do
+      budget = budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "9.50")
+
+      assert {:error, held} = Call.text(ask(ctx))
+      assert held == "Held: the site's budget of the month is spent."
+      refute asked?(ctx.stand_in)
+
+      {%{budgets: 1, worst: 1.0}, meta} = checked(ctx)
+      assert %{decision: :stop, scope: :site, period: :month, share: 105} = meta
+      assert meta.budget_id == budget.id
+      assert Ash.read!(Usage, tenant: ctx.site.id, authorize?: false) |> length() == 1
+    end
+
+    test "a call that would pass the day's limit never reaches the provider", ctx do
+      budget!(ctx.site, cap: 600)
+      budget!(ctx.site, period: :day, cap: 3)
+      usage!(ctx.site, cost: "2.50")
+
+      assert {:error, "Held: the site's budget of the day is spent."} = Call.text(ask(ctx))
+      refute asked?(ctx.stand_in)
+      {_measured, %{decision: :stop, period: :day}} = checked(ctx)
+    end
+
+    test "a held workflow, project or person budget names itself", ctx do
+      workflow = create_workflow!(%{project_id: ctx.project.id, draft: @draft}, opts(ctx))
+      budget!(ctx.site, scope: :workflow, scope_id: workflow.id, cap: 1)
+      usage!(ctx.site, workflow_id: workflow.id, cost: "1.00")
+
+      assert {:error, "Held: this workflow's budget of the month is spent."} =
+               Call.text(ask(ctx, %{workflow_id: workflow.id, project_id: ctx.project.id}))
+
+      budget!(ctx.site, scope: :person, scope_id: ctx.admin.id, period: :day, cap: 1)
+      usage!(ctx.site, started_by_kind: :person, started_by_id: ctx.admin.id, cost: "0.50")
+
+      assert {:error, "Held: this person's budget of the day is spent."} =
+               Call.text(ask(ctx, %{actor_id: ctx.admin.id}))
+
+      refute asked?(ctx.stand_in)
+    end
+
+    test "another site's budget and spend never count", ctx do
+      other = automation_site(%{})
+      budget!(other.site, cap: 1)
+      usage!(other.site, cost: "5.00")
+      budget!(ctx.site, cap: 100)
+
+      AI.expect_call(ctx.stand_in, answer("Hello there"))
+      assert {:ok, %{text: "Hello there", fell_back: nil}} = Call.text(ask(ctx))
+      {_measured, %{decision: :go, share: 1}} = checked(ctx)
+    end
+  end
+
+  describe "the cheaper model at the warning line" do
+    test "the call goes on the job's fallback and its answer says so", ctx do
+      budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "7.50")
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+
+      assert {:ok, answer} = Call.text(ask(ctx))
+      assert answer.model == "stand-in-large"
+
+      assert answer.fell_back == %{
+               from: "stand-in-small",
+               why: :budget,
+               said: "The cheaper model was used: the site's budget of the month is at 85%."
+             }
+
+      assert %{body: %{"model" => "stand-in-large"}} = AI.assert_asked(ctx.stand_in)
+      {_measured, %{decision: :cheaper, share: 85}} = checked(ctx)
+
+      assert [_seeded, %Usage{model: "stand-in-large", fell_back: true}] =
+               Usage
+               |> Ash.Query.sort(inserted_at: :asc)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "a judge stays on its model up to the cap", ctx do
+      %{models: models} =
+        AI.provider!(ctx.stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          job: "judge",
+          models: ["judge-a", "judge-b"],
+          prices: %{"judge-a" => {"0", "10000"}}
+        )
+
+      assert map_size(models) == 2
+      budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "7.50")
+      AI.expect_call(ctx.stand_in, answer("Pass"))
+
+      assert {:ok, %{model: "judge-a", fell_back: nil}} = Call.text(ask(ctx, %{job: "judge"}))
+      {_measured, %{decision: :near}} = checked(ctx)
+    end
+
+    test "a workflow budget that forbids it keeps the model, and stops at the cap only", ctx do
+      workflow = create_workflow!(%{project_id: ctx.project.id, draft: @draft}, opts(ctx))
+
+      budget!(ctx.site,
+        scope: :workflow,
+        scope_id: workflow.id,
+        cap: 10,
+        cheaper_at_warning: false
+      )
+
+      usage!(ctx.site, workflow_id: workflow.id, cost: "7.50")
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      flow = %{workflow_id: workflow.id}
+
+      assert {:ok, %{model: "stand-in-small", fell_back: nil}} = Call.text(ask(ctx, flow))
+      usage!(ctx.site, workflow_id: workflow.id, cost: "1.60")
+
+      assert {:error, "Held: this workflow's budget of the month is spent."} =
+               Call.text(ask(ctx, flow))
+    end
+  end
+
+  describe "what it costs" do
+    test "two queries a call with budgets, one without, read as the system", ctx do
+      data = fn ->
+        {:ok, chosen} = MishkaAutomation.AI.Models.for_job(ctx.site.id, "default")
+        {:ok, request} = Call.Request.builder(ask(ctx))
+
+        %{
+          request: request,
+          site_id: ctx.site.id,
+          job: "default",
+          provider: chosen.provider,
+          model: chosen.model,
+          fallback: chosen.fallback,
+          fall_back: nil,
+          stop: nil
+        }
+      end
+
+      given = data.()
+
+      assert {{:reply, ^given}, ["mishka_automation_budgets"]} =
+               queries(fn -> BudgetGate.call(given) end)
+
+      budget!(ctx.site, cap: 100)
+      budget!(ctx.site, period: :day, cap: 10)
+      given = data.()
+
+      assert {{:reply, ^given}, ["mishka_automation_budgets", "mishka_automation_usage_days"]} =
+               queries(fn -> BudgetGate.call(given) end)
+    end
+
+    test "a step that calls no model is never gated", ctx do
+      budget!(ctx.site, cap: 1)
+      usage!(ctx.site, cost: "5.00")
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: @draft}, opts(ctx))
+
+      {run, tables} =
+        queries(fn ->
+          run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+          drain()
+          MishkaAutomation.get_run!(run.id, opts(ctx))
+        end)
+
+      assert run.state == :succeeded
+      refute "mishka_automation_budgets" in tables
+      refute "mishka_automation_usage_days" in tables
+      ref = ctx.checked
+      refute_received {[:mishka_cms, :automation_budget, :checked], ^ref, _, _}
+    end
+  end
+
+  describe "telling people" do
+    setup do
+      :persistent_term.put({Heard, :test}, self())
+      on_exit(fn -> :persistent_term.erase({Heard, :test}) end)
+      plug_in(Events.budget_held(), Heard)
+      plug_in(Events.budget_near(), Heard)
+      :ok
+    end
+
+    test "a held budget and one at its line are told once a period", ctx do
+      near = budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "7.50")
+
+      for _call <- 1..2 do
+        AI.expect_call(ctx.stand_in, answer("Hi"))
+        assert {:ok, _answer} = Call.text(ask(ctx))
+      end
+
+      id = near.id
+      assert_received {:budget_told, ^id, 85}
+      refute_received {:budget_told, _, _}
+
+      day = budget!(ctx.site, period: :day, cap: 1)
+      assert {:error, _held} = Call.text(ask(ctx))
+      assert {:error, _held} = Call.text(ask(ctx))
+
+      id = day.id
+      assert_received {:budget_told, ^id, _share}
+      refute_received {:budget_told, _, _}
+    end
+  end
+
+  describe "calls at once near the cap" do
+    test "never pass it together: each holds its worst case while it is in flight", ctx do
+      budget!(ctx.site, cap: 10, cheaper_at_warning: false)
+      usage!(ctx.site, cost: "7.00")
+      AIStandIn.add!(ctx.stand_in, for(_ <- 1..6, do: {:hold, answer("Hi")}))
+      site_id = ctx.site.id
+      port = ctx.stand_in.port
+      ref = ctx.checked
+
+      tasks = for _call <- 1..6, do: Task.async(fn -> Call.text(ask(ctx)) end)
+
+      decisions =
+        for _call <- 1..6 do
+          assert_receive {[:mishka_cms, :automation_budget, :checked], ^ref, _measured,
+                          %{site_id: ^site_id, decision: decision}}
+
+          decision
+        end
+
+      assert Enum.frequencies(decisions) == %{near: 3, stop: 3}
+
+      held =
+        for _call <- 1..3 do
+          assert_receive {:ai_stand_in_held, ^port, pid}
+          pid
+        end
+
+      refute_received {:ai_stand_in_held, ^port, _pid}
+      Enum.each(held, &AIStandIn.release/1)
+
+      results = Task.await_many(tasks)
+      assert Enum.count(results, &match?({:ok, _answer}, &1)) == 3
+      assert Enum.count(results, &match?({:error, "Held: " <> _}, &1)) == 3
+      assert_spent(ctx.site, :site, :month, "10.00")
+    end
+  end
+end

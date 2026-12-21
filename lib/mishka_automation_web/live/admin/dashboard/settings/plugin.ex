@@ -108,6 +108,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @spend_recorded Events.spend_recorded()
   @ai_before_call Events.ai_before_call()
   @ai_after_call Events.ai_after_call()
+  @budget_held Events.budget_held()
+  @budget_near Events.budget_near()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1289,6 +1291,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("stops or changes a model call before it is sent")
 
   defp other_event_text(@ai_after_call), do: gettext("reads a model call's answer")
+  defp other_event_text(@budget_held), do: gettext("hears a budget that stopped a model call")
+
+  defp other_event_text(@budget_near),
+    do: gettext("hears a budget that reached its warning line")
 
   defp other_event_text(_event), do: gettext("an installer event")
 

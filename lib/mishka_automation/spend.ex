@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Spend do
       the row's insert and its day line's upsert; no read. A call written again by its key
       writes nothing and tells nothing.
     * `spent/3` is what a scope spent in a period: one read of the day lines, whatever the
-      period holds.
+      period holds; `spent/2` is what each of a call's budgets spent in its own period, in one
+      read too (the budget gate's, `MishkaAutomation.Spend.Gate`).
     * `state/2` is where a budget stands (`MishkaAutomation.Spend.State`): On track, Near limit
       or Held.
     * `projection/2` is what the month will have spent at its pace so far
@@ -64,6 +65,7 @@ defmodule MishkaAutomation.Spend do
     cache_write: :cache_write,
     reasoning: :reasoning
   ]
+  @sums for index <- 0..9, do: :"budget_#{index}"
   @scoped [
     project: :project_id,
     workflow: :workflow_id,
@@ -102,10 +104,13 @@ defmodule MishkaAutomation.Spend do
   person it counts against (who started it, when a person did and none is given), the bot and
   team, the provider, model, job, tool and MCP server, the tokens, `fell_back` and `refused`.
 
-  `:cost` is the provider's own number, in US dollars (`cost_from: :provider`). Without one the
-  cost is the tokens at the model's prices in `llm_db` (`:price_list`, by `{provider, model}`
-  or a model id that names its provider), and 0 when the list has no price for a kind of token
-  the call used (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
+  `:cost` is the provider's own number, in US dollars (`cost_from: :provider`); a cost that is
+  not a number is refused like a negative one, `{:error, error}`. Without one the cost is the
+  tokens at the model's prices in `llm_db` (`:price_list`, by `{provider, model}` or a model id
+  that names its provider). When the list has no price for a kind of token the call used (a
+  cache read or write), the kinds it prices are counted and the row says the rest were not
+  (`:partial`), so a budget never counts such a call as free; a model the list does not know
+  costs 0 (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
   moment.
 
   Answers `{:ok, usage}` for a row kept now, `{:ok, :duplicate}` for a key already kept (nothing
@@ -193,19 +198,14 @@ defmodule MishkaAutomation.Spend do
   defp listed(_unknown), do: :error
 
   defp priced(attrs, prices) do
-    @priced
-    |> Enum.reduce_while(Decimal.new(0), fn {tokens, price}, sum ->
+    Enum.reduce(@priced, {Decimal.new(0), :price_list}, fn {tokens, price}, {sum, from} ->
       case {Map.get(attrs, tokens, 0), prices[price]} do
-        {0, _any} -> {:cont, sum}
-        {_used, nil} when price == :reasoning -> {:cont, sum}
-        {_used, nil} -> {:halt, :unpriced}
-        {used, per_million} -> {:cont, Decimal.add(sum, at(used, per_million))}
+        {0, _any} -> {sum, from}
+        {_used, nil} when price == :reasoning -> {sum, from}
+        {_used, nil} -> {sum, :partial}
+        {used, per_million} -> {Decimal.add(sum, at(used, per_million)), from}
       end
     end)
-    |> case do
-      :unpriced -> {Decimal.new(0), :none}
-      sum -> {sum, :price_list}
-    end
   end
 
   defp at(tokens, per_million),
@@ -214,7 +214,33 @@ defmodule MishkaAutomation.Spend do
   defp decimal(%Decimal{} = value), do: value
   defp decimal(value) when is_integer(value), do: Decimal.new(value)
   defp decimal(value) when is_float(value), do: Decimal.from_float(value)
-  defp decimal(value) when is_binary(value), do: Decimal.new(value)
+
+  defp decimal(value) when is_binary(value) do
+    case Decimal.parse(value) do
+      {%Decimal{} = parsed, ""} -> parsed
+      _not_a_number -> value
+    end
+  end
+
+  defp decimal(value), do: value
+
+  @doc """
+  The prices of `model` of `provider` (its kind) in `llm_db`, in US dollars a million tokens:
+  `%{input:, output:}`, nil for a kind it has no price for or a model it does not know. No query.
+  """
+  @spec price_list(String.t() | nil, String.t()) :: %{
+          input: Decimal.t() | nil,
+          output: Decimal.t() | nil
+        }
+  def price_list(provider, model) do
+    case prices(%{provider: provider, model: model}) do
+      {:ok, cost} -> %{input: listed_price(cost[:input]), output: listed_price(cost[:output])}
+      :error -> %{input: nil, output: nil}
+    end
+  end
+
+  defp listed_price(nil), do: nil
+  defp listed_price(price), do: decimal(price)
 
   ## The day
 
@@ -253,6 +279,44 @@ defmodule MishkaAutomation.Spend do
       nil -> Decimal.new(0)
       sum -> sum
     end
+  end
+
+  @doc """
+  What each of `budgets` (of `site_id`, as `applies/1` answers them) spent in its own period, the
+  site's today for a day's and its month for a month's: `%{budget_id => dollars}`, in one read of
+  the day lines of the month, one sum for each budget. No query for no budget. A call counts
+  against at most ten budgets (five scopes, two periods), so `budgets` holds at most ten.
+  """
+  @spec spent(String.t(), [Budget.t()]) :: %{String.t() => Decimal.t()}
+  def spent(_site_id, []), do: %{}
+
+  def spent(site_id, budgets) when length(budgets) <= length(@sums) do
+    today = today(site_id)
+    %Date.Range{first: first, last: last} = days(site_id, {:month, today})
+    named = Enum.zip(@sums, budgets)
+
+    UsageDay
+    |> Ash.Query.filter(day >= ^first and day <= ^last)
+    |> Ash.aggregate!(Enum.map(named, &summed(&1, today)), tenant: site_id, authorize?: false)
+    |> then(fn sums -> Map.new(named, fn {name, budget} -> {budget.id, sums[name]} end) end)
+  end
+
+  defp summed({name, %{period: period} = budget}, today) do
+    %Date.Range{first: first, last: last} = days(nil, {period, today})
+
+    {name, :sum,
+     expr: of_budget(budget, first, last), expr_type: :decimal, default: Decimal.new(0)}
+  end
+
+  defp of_budget(%{scope: :site}, first, last),
+    do: Ash.Expr.expr(if(day >= ^first and day <= ^last, do: cost, else: 0))
+
+  defp of_budget(%{scope: scope, scope_id: id}, first, last) do
+    field = Keyword.fetch!(@scoped, scope)
+
+    Ash.Expr.expr(
+      if(day >= ^first and day <= ^last and ^Ash.Expr.ref(field) == ^id, do: cost, else: 0)
+    )
   end
 
   defp of_scope(query, :site), do: query

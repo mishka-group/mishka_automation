@@ -21,8 +21,11 @@ defmodule MishkaAutomation.AI.Job do
           tone: :b
       end
 
-  `effort` is the effort a new row starts with; `differs_from` names another job whose model this
-  one may never use (the judge differs from the writer: a model that grades its own work passes
+  `effort` is the effort a new row starts with; `cheaper_at_warning` (off unless set) lets the
+  budget gate move a step of the job to its fallback at a budget's warning line
+  (`MishkaAutomation.AI.Hooks.BudgetGate`): on for `default` and `fast_cheap`, off for the
+  writer, the hardest work and the judge, whose model is chosen for its quality; `differs_from`
+  names another job whose model this one may never use (the judge differs from the writer: a model that grades its own work passes
   too much), held by `MishkaAutomation.ModelJob`'s validation both ways. `icon` and `tone` are
   how the Settings page draws it (one of the design's glyphs, and `:l`, `:g`, `:b`, `:a`, `:r` or
   `:n`).
@@ -45,6 +48,11 @@ defmodule MishkaAutomation.AI.Job do
     field :differs_from, String.t(),
       derives: "validate(optional=[string, not_empty, max_len=80])",
       doc: "The key of a job whose model this one may never use, or nil."
+
+    field :cheaper_at_warning, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a step of the job moves to its fallback at a budget's warning line (#258)."
 
     field :icon, String.t(),
       default: "spark",
@@ -99,6 +107,7 @@ defmodule MishkaAutomation.AI.Job.Default do
     key: "default",
     label: "Default",
     summary: "any AI step that does not choose",
+    cheaper_at_warning: true,
     effort: :medium,
     icon: "spark",
     tone: :l
@@ -115,6 +124,7 @@ defmodule MishkaAutomation.AI.Job.FastCheap do
     key: "fast_cheap",
     label: "Fast and cheap",
     summary: "classify, extract, route",
+    cheaper_at_warning: true,
     effort: :low,
     icon: "bolt",
     tone: :g

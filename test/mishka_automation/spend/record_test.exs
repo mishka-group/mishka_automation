@@ -103,6 +103,44 @@ defmodule MishkaAutomation.Spend.RecordTest do
       assert Decimal.equal?(Decimal.round(usage.cost, 6), Decimal.round(want, 6))
     end
 
+    test "a kind of token the price list has no price for leaves the priced ones counted", ctx do
+      {:ok, %{cost: prices}} = LLMDB.model("openai:gpt-4o-mini")
+      refute Map.has_key?(prices, :cache_write)
+
+      usage =
+        usage!(ctx.site,
+          provider: "openai",
+          model: "gpt-4o-mini",
+          tokens_in: 1_000_000,
+          cache_read: 1_000_000,
+          cache_write: 1_000
+        )
+
+      assert usage.cost_from == :partial
+      want = Decimal.from_float((prices.input + prices.cache_read) / 1)
+      assert Decimal.equal?(Decimal.round(usage.cost, 6), Decimal.round(want, 6))
+      assert_spent(ctx.site, :site, :day, usage.cost)
+    end
+
+    test "a cost that is not a number is refused, like a negative one, and nothing is kept",
+         ctx do
+      for cost <- ["abc", "1.5x", "-1"] do
+        assert {:error, %Ash.Error.Invalid{}} =
+                 Spend.record(%{
+                   site_id: ctx.site.id,
+                   key: "bad-#{cost}",
+                   kind: :model,
+                   cost: cost
+                 })
+      end
+
+      assert rows(ctx.site) == []
+      assert lines(ctx.site) == []
+
+      assert {:ok, %Usage{}} =
+               Spend.record(%{site_id: ctx.site.id, key: "ok", kind: :model, cost: "0.25"})
+    end
+
     test "a model the price list does not know costs nothing, and says so", ctx do
       usage = usage!(ctx.site, provider: "nowhere", model: "unknown-model", tokens_in: 500)
       assert Decimal.equal?(usage.cost, 0)

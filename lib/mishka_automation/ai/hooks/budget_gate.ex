@@ -1,0 +1,288 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Hooks.BudgetGate do
+  @moduledoc """
+  The budget gate (#258): a plugin on `"automation:ai:before_call"`, so every model call, a step's
+  or a turn of an agent's, is checked before it is sent, and nothing else is.
+
+  For one call it reads every budget the call counts against (`MishkaAutomation.Spend.applies/1`:
+  the site's, its project's, its workflow's and its person's, for the day and the month) and what
+  each spent in its period (`MishkaAutomation.Spend.spent/2`): two queries, one when no budget
+  applies. It adds what the calls still in flight hold against each
+  (`MishkaAutomation.Spend.InFlight`, no query) and the call's worst case: its prompt (a token for
+  every four bytes of its system prompt and messages) at the model's input price, and its
+  `max_tokens` at its output price (the model row's prices, else `llm_db`'s; a missing price or
+  no `max_tokens` counts as zero). `MishkaAutomation.Spend.Gate` decides on the tightest budget:
+
+    * on track: the call goes;
+    * at the warning line, when the budget, the job (`cheaper_at_warning` of
+      `MishkaAutomation.AI.Job`) and the workflow's budget allow it and the job has a fallback:
+      the call moves to the fallback (`fall_back:`), and its answer says "The cheaper model was
+      used: … is at n%" in `fell_back.said`, for the step's log; else it goes on its own model;
+    * at the cap, or when this call would pass it: `stop` is "Held: … is spent.", so the step
+      fails at once and nothing reaches the provider.
+
+  A call that goes holds its worst case until its usage row is kept
+  (`MishkaAutomation.AI.Hooks.BudgetGate.Release`), so calls sent at once near a cap cannot pass
+  it together on one node.
+
+  ## Events
+
+    * `"automation:budget:held"` and `"automation:budget:near"` (`MishkaAutomation.Events`), with
+      `%{budget:, site_id:, spent:, share:}`, the first time a budget stops a call or reaches its
+      line in its period, on each node.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_budget, :checked]` for each call: measurements `:budgets` (how
+      many applied) and `:worst` (dollars, a float); metadata `:site_id`, `:run_id`,
+      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`), and the tightest
+      budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied).
+    * `[:mishka_cms, :automation_budget, :held]` and `[:mishka_cms, :automation_budget, :near]`
+      with the events above, measurement `:share`, metadata `:site_id`, `:budget_id`, `:scope`,
+      `:period`.
+  """
+
+  use MishkaInstaller.Event.Hook, event: "automation:ai:before_call", initial: %{priority: 10}
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.AI.Job
+  alias MishkaAutomation.{Events, ModelProvider, Plugins, Spend}
+  alias MishkaAutomation.Spend.{Gate, InFlight}
+  alias MishkaInstaller.Event.Hook, as: Installer
+
+  @checked [:mishka_cms, :automation_budget, :checked]
+  @told %{
+    held: [:mishka_cms, :automation_budget, :held],
+    near: [:mishka_cms, :automation_budget, :near]
+  }
+
+  @doc "The telemetry event of each call the gate checked, see the moduledoc."
+  @spec checked_event() :: [atom()]
+  def checked_event, do: @checked
+
+  @doc "The telemetry event of a budget held (`:held`) or at its line (`:near`)."
+  @spec told_event(:held | :near) :: [atom()]
+  def told_event(moment), do: @told[moment]
+
+  @impl true
+  def call(%{stop: stop} = data) when is_binary(stop) and stop != "", do: {:reply, data}
+
+  def call(%{request: request} = data) do
+    data
+    |> subject()
+    |> Spend.applies()
+    |> checked(data, request)
+  end
+
+  defp subject(%{request: request, site_id: site_id}),
+    do: %{
+      site_id: site_id,
+      project_id: request.project_id,
+      workflow_id: request.workflow_id,
+      person_id: person(request)
+    }
+
+  defp person(%{started_by_kind: :person, actor_id: id}), do: id
+  defp person(_request), do: nil
+
+  defp checked([], data, request) do
+    told(:go, nil, request, 0, Decimal.new(0))
+    {:reply, data}
+  end
+
+  defp checked(budgets, data, request) do
+    worst = worst(data)
+    spent = Spend.spent(request.site_id, budgets)
+    ids = Enum.map(budgets, & &1.id)
+    opts = [cheaper?: cheaper?(data)]
+
+    ids
+    |> InFlight.reserve(worst, until(data.provider))
+    |> then(&decided(budgets, spent, &1, worst, opts))
+    |> swept(budgets, spent, ids, worst, opts)
+    |> tap(fn {decision, tightest} ->
+      told(decision, tightest, request, length(budgets), worst)
+    end)
+    |> answered(data)
+  end
+
+  defp decided(budgets, spent, held, worst, opts) do
+    budgets
+    |> Enum.map(&%{budget: &1, spent: Decimal.add(spent[&1.id], held[&1.id])})
+    |> Gate.decide(worst, opts)
+    |> then(&{&1, held})
+  end
+
+  # A stop that others' holds count toward is decided again once the holds of calls that ended
+  # without a usage row are let go.
+  defp swept({{:stop, _tightest} = stopped, held}, budgets, spent, ids, worst, opts) do
+    case Enum.any?(held, fn {_id, dollars} -> Decimal.gt?(dollars, 0) end) and
+           InFlight.sweep() > 0 do
+      true ->
+        {decision, _held} = decided(budgets, spent, InFlight.others(ids), worst, opts)
+        decision
+
+      false ->
+        stopped
+    end
+  end
+
+  defp swept({decision, _held}, _budgets, _spent, _ids, _worst, _opts), do: decision
+
+  defp answered({:stop, tightest}, data) do
+    InFlight.release()
+    held = Map.put(data, :stop, held(tightest.budget))
+    {:reply, :halt, held}
+  end
+
+  defp answered({:cheaper, tightest}, data) do
+    moved = Map.put(data, :fall_back, %{why: :budget, said: cheaper(tightest)})
+    {:reply, moved}
+  end
+
+  defp answered(_go_or_near, data), do: {:reply, data}
+
+  ## The worst case
+
+  defp worst(%{request: request, provider: provider, model: model}) do
+    prices = prices(provider, model)
+
+    [request.system | Enum.map(request.messages || [], & &1.content)]
+    |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
+    |> Gate.tokens()
+    |> Gate.worst(request.max_tokens || 0, prices)
+  end
+
+  defp prices(provider, model) do
+    listed = Spend.price_list(provider.kind, model.model_id)
+    %{input: model.price_in || listed.input, output: model.price_out || listed.output}
+  end
+
+  # A call waits at most its provider's timeout for each key it tries and once more for its
+  # fallback: twice the timeout bounds a hold whose call ended without a usage row.
+  defp until(provider), do: ModelProvider.limits(provider)["timeout"] * 2_000
+
+  defp cheaper?(%{fallback: nil}), do: false
+
+  defp cheaper?(%{job: job}) when is_binary(job) do
+    case Job.fetch(job) do
+      {:ok, module} -> Plugins.values(module).cheaper_at_warning == true
+      :error -> false
+    end
+  end
+
+  defp cheaper?(_data), do: false
+
+  ## What it says
+
+  defp held(budget),
+    do: plain("default", gettext_noop("Held: {$budget} is spent."), budget: named(budget))
+
+  defp cheaper(%{budget: budget, share: share}),
+    do:
+      plain("default", gettext_noop("The cheaper model was used: {$budget} is at {$share}%."),
+        budget: named(budget),
+        share: share
+      )
+
+  defp named(%{scope: scope, period: period}), do: plain("default", phrase(scope, period), [])
+
+  defp phrase(:site, :month), do: gettext_noop("the site's budget of the month")
+  defp phrase(:site, :day), do: gettext_noop("the site's budget of the day")
+  defp phrase(:project, :month), do: gettext_noop("this project's budget of the month")
+  defp phrase(:project, :day), do: gettext_noop("this project's budget of the day")
+  defp phrase(:workflow, :month), do: gettext_noop("this workflow's budget of the month")
+  defp phrase(:workflow, :day), do: gettext_noop("this workflow's budget of the day")
+  defp phrase(:team, :month), do: gettext_noop("this team's budget of the month")
+  defp phrase(:team, :day), do: gettext_noop("this team's budget of the day")
+  defp phrase(:person, :month), do: gettext_noop("this person's budget of the month")
+  defp phrase(:person, :day), do: gettext_noop("this person's budget of the day")
+
+  ## What it tells
+
+  defp told(decision, tightest, request, budgets, worst) do
+    :telemetry.execute(
+      @checked,
+      %{budgets: budgets, worst: Decimal.to_float(worst)},
+      Map.merge(
+        %{
+          site_id: request.site_id,
+          run_id: request.run_id,
+          workflow_id: request.workflow_id,
+          decision: decision
+        },
+        tightest_meta(tightest)
+      )
+    )
+
+    once(decision, tightest, request.site_id)
+  end
+
+  defp tightest_meta(nil), do: %{budget_id: nil, scope: nil, period: nil, share: nil}
+
+  defp tightest_meta(%{budget: budget, share: share}),
+    do: %{budget_id: budget.id, scope: budget.scope, period: budget.period, share: share}
+
+  defp once(:stop, tightest, site_id), do: tell(:held, tightest, site_id)
+
+  defp once(decision, tightest, site_id) when decision in [:near, :cheaper],
+    do: tell(:near, tightest, site_id)
+
+  defp once(_go, _tightest, _site_id), do: :ok
+
+  defp tell(moment, %{budget: budget} = tightest, site_id) do
+    first = Spend.days(site_id, {budget.period, Spend.today(site_id)}).first
+
+    case InFlight.once?({moment, budget.id}, first) do
+      true ->
+        :telemetry.execute(@told[moment], %{share: tightest.share}, %{
+          site_id: site_id,
+          budget_id: budget.id,
+          scope: budget.scope,
+          period: budget.period
+        })
+
+        fire(moment, %{
+          budget: budget,
+          site_id: site_id,
+          spent: tightest.spent,
+          share: tightest.share
+        })
+
+      false ->
+        :ok
+    end
+  end
+
+  defp fire(:held, data) do
+    Installer.call(Events.budget_held(), data)
+    :ok
+  end
+
+  defp fire(:near, data) do
+    Installer.call(Events.budget_near(), data)
+    :ok
+  end
+
+  defmodule Release do
+    @moduledoc """
+    Lets a call's hold on its budgets go (`MishkaAutomation.Spend.InFlight.release/0`) once its
+    usage row is kept: a plugin on `"automation:spend:recorded"`, which runs in the process that
+    made the call, right after the row's write, so its cost is counted by the day lines from then
+    on instead.
+    """
+
+    use MishkaInstaller.Event.Hook, event: "automation:spend:recorded"
+
+    @impl true
+    def call(data) do
+      MishkaAutomation.Spend.InFlight.release()
+      {:reply, data}
+    end
+  end
+end

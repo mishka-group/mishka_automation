@@ -172,6 +172,10 @@ defmodule MishkaAutomation.PluginPointsTest do
       {"test/mishka_automation/spend/record_test.exs", "plug_in(Events.spend_recorded(), "},
     ai_before_call: {"test/mishka_automation/ai/call_test.exs", "plug_in(Call.before_event(), "},
     ai_after_call: {"test/mishka_automation/ai/call_test.exs", "plug_in(Call.after_event(), "},
+    budget_held:
+      {"test/mishka_automation/ai/budget_gate_test.exs", "plug_in(Events.budget_held(), "},
+    budget_near:
+      {"test/mishka_automation/ai/budget_gate_test.exs", "plug_in(Events.budget_near(), "},
     step_confidence:
       {"test/mishka_automation/trust/level_gate_test.exs",
        "plug_in(MishkaAutomation.Events.step_confidence(), "},

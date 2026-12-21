@@ -31,8 +31,12 @@ defmodule MishkaAutomation.AI.Call do
     1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
        fallback and every key it may try) or the named model's (`for_model/3`).
     2. The plugins of `"automation:ai:before_call"`, handed `%{request:, site_id:, job:, provider:,
-       model:, fallback:, stop: nil}`: a plugin stops the call with a sentence in `stop`, or
-       changes the request (a redaction, a policy). The budget gate (#258) is the next step here.
+       model:, fallback:, fall_back: nil, stop: nil}`: a plugin stops the call with a sentence in
+       `stop`, changes the request (a redaction, a policy), or moves the call to the job's
+       fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
+       line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
+       `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
+       leaves the call on its own model.
     3. The provider's address (`MishkaAutomation.AI.Auth.address/1`: the row's `base_url`, else its
        kind's), and its requests and tokens a minute.
     4. Its keys, in order: each opened for this one call (`MishkaAutomation.AI.Auth.key/2`); a key
@@ -157,7 +161,7 @@ defmodule MishkaAutomation.AI.Call do
   defp call(kind, attrs, opts) do
     with {:ok, request} <- built(attrs, kind),
          {:ok, chosen} <- chosen(request),
-         {:ok, request} <- before_call(request, chosen) do
+         {:ok, request, chosen} <- before_call(request, chosen) do
       start = %{
         site_id: request.site_id,
         provider: chosen.provider.slug,
@@ -248,15 +252,27 @@ defmodule MishkaAutomation.AI.Call do
       provider: chosen.provider,
       model: chosen.model,
       fallback: chosen.fallback,
+      fall_back: nil,
       stop: nil
     }
 
     case Hook.call(@before_call, data) do
       %{stop: stop} when is_binary(stop) and stop != "" -> {:error, stop}
-      %{request: %Request{} = request} -> {:ok, request}
+      %{request: %Request{} = request} = data -> {:ok, request, moved(chosen, request, data)}
       _other -> {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
     end
   end
+
+  defp moved(chosen, request, %{fall_back: %{why: why} = fall_back}) when is_atom(why) do
+    opts = [site_id: request.site_id, job: request.job, started_by: started_by(request)]
+
+    case Models.to_fallback(chosen, why, opts) do
+      {:ok, moved} -> Map.put(moved, :said, Map.get(fall_back, :said))
+      :error -> chosen
+    end
+  end
+
+  defp moved(chosen, _request, _data), do: chosen
 
   defp after_call({:ok, answer} = result, request) do
     Hook.call(@after_call, %{request: request, answer: answer, site_id: request.site_id})
@@ -276,7 +292,9 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   defp fell_back(%{fell_back: nil}), do: nil
-  defp fell_back(%{fell_back: why, from: from}), do: %{from: from, why: why}
+
+  defp fell_back(%{fell_back: why, from: from} = chosen),
+    do: Map.merge(%{from: from, why: why}, Map.take(chosen, [:said]))
 
   defp fall_back(_kind, _request, %{fallback: nil}, sentence, _opts), do: {:refused, sentence}
 

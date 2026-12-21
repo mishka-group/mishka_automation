@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Spend.Gate do
+  @moduledoc """
+  The budget gate's decision (#258), pure: the budgets a call counts against with what each spent
+  in its period, and the call's worst case, in; go, the cheaper model or stop, out. No query.
+
+  Each budget is looked at with the call added (`spent` + `worst`):
+
+    * **held** when its period already spent its cap, or this call would pass it;
+    * **near** from its warning line (`warn_at`, 80% unless set) up to the cap;
+    * **on track** below the line.
+
+  The **tightest** one decides: a held one before a near one before one on track, and among
+  equals the one at the higher share of its cap (a day's before a month's, then the narrower
+  scope, on a tie). A held one stops the call. A near one moves the call to the job's cheaper
+  model when the budget says so (`cheaper_at_warning`), the job allows it (`cheaper?:`, off for
+  the judge) and no workflow budget among them forbids it (its own `cheaper_at_warning` off);
+  otherwise the call goes on its own model and stops only at the cap.
+
+      iex> budget = %{id: "b", scope: :site, period: :month, cap: Decimal.new(100), warn_at: 80,
+      ...>            cheaper_at_warning: true}
+      iex> {decision, _line} =
+      ...>   MishkaAutomation.Spend.Gate.decide([%{budget: budget, spent: Decimal.new(85)}],
+      ...>     Decimal.new(0), cheaper?: true)
+      iex> decision
+      :cheaper
+  """
+
+  @million Decimal.new(1_000_000)
+  @states %{held: 3, near: 2, on_track: 1}
+  @periods %{day: 2, month: 1}
+  @scopes %{person: 5, workflow: 4, team: 3, project: 2, site: 1}
+
+  @typedoc "One budget a call counts against and what its period spent."
+  @type line :: %{budget: map(), spent: Decimal.t()}
+
+  @typedoc "The tightest budget as the gate saw it: with the call added, its state and share."
+  @type tightest :: %{
+          budget: map(),
+          spent: Decimal.t(),
+          after: Decimal.t(),
+          state: :on_track | :near | :held,
+          share: non_neg_integer()
+        }
+
+  @typedoc "What the call does."
+  @type decision :: :go | :near | :cheaper | :stop
+
+  @doc """
+  The decision for a call whose worst case is `worst` dollars, over `lines` (see the moduledoc),
+  with the tightest budget; `{:go, nil}` when no budget applies. `opts`: `cheaper?:` whether the
+  call's job may move to its cheaper model (false unless given).
+  """
+  @spec decide([line()], Decimal.t(), keyword()) :: {decision(), tightest() | nil}
+  def decide([], _worst, _opts), do: {:go, nil}
+
+  def decide(lines, %Decimal{} = worst, opts) do
+    tightest =
+      lines
+      |> Enum.map(&seen(&1, worst))
+      |> Enum.max_by(&rank/1)
+
+    {decision(tightest, cheaper?(lines, Keyword.get(opts, :cheaper?, false))), tightest}
+  end
+
+  defp seen(%{budget: budget, spent: spent}, worst) do
+    after_call = Decimal.add(spent, worst)
+
+    %{
+      budget: budget,
+      spent: spent,
+      after: after_call,
+      state: state(budget, spent, after_call),
+      share: share(after_call, budget.cap)
+    }
+  end
+
+  defp state(%{cap: cap, warn_at: warn_at}, spent, after_call) do
+    cond do
+      Decimal.compare(spent, cap) != :lt -> :held
+      Decimal.compare(after_call, cap) == :gt -> :held
+      Decimal.compare(Decimal.mult(after_call, 100), Decimal.mult(cap, warn_at)) != :lt -> :near
+      true -> :on_track
+    end
+  end
+
+  defp share(after_call, cap),
+    do: after_call |> Decimal.mult(100) |> Decimal.div_int(cap) |> Decimal.to_integer()
+
+  defp rank(%{state: state, share: share, budget: budget}),
+    do: {@states[state], share, @periods[budget.period], @scopes[budget.scope]}
+
+  defp cheaper?(lines, job_allows?),
+    do:
+      job_allows? and
+        not Enum.any?(
+          lines,
+          &match?(%{budget: %{scope: :workflow, cheaper_at_warning: false}}, &1)
+        )
+
+  defp decision(%{state: :held}, _cheaper?), do: :stop
+  defp decision(%{state: :near, budget: %{cheaper_at_warning: true}}, true), do: :cheaper
+  defp decision(%{state: :near}, _cheaper?), do: :near
+  defp decision(%{state: :on_track}, _cheaper?), do: :go
+
+  @doc """
+  The most a call may cost, in dollars: `tokens_in` at `prices.input` and `tokens_out` (its output
+  cap) at `prices.output`, each in dollars a million tokens; a price that is nil counts as zero.
+
+      iex> MishkaAutomation.Spend.Gate.worst(1_000, 500, %{input: Decimal.new(3), output: nil})
+      Decimal.new("0.003")
+  """
+  @spec worst(non_neg_integer(), non_neg_integer(), %{input: term(), output: term()}) ::
+          Decimal.t()
+  def worst(tokens_in, tokens_out, prices) do
+    tokens_in
+    |> priced(prices.input)
+    |> Decimal.add(priced(tokens_out, prices.output))
+    |> Decimal.div(@million)
+  end
+
+  defp priced(_tokens, nil), do: Decimal.new(0)
+  defp priced(tokens, %Decimal{} = price), do: Decimal.mult(Decimal.new(tokens), price)
+
+  @doc """
+  The tokens a prompt of `bytes` bytes is taken to hold for its worst case: one for every four
+  bytes, rounded up, which counts high for words outside the Latin script.
+  """
+  @spec tokens(non_neg_integer()) :: non_neg_integer()
+  def tokens(bytes), do: div(bytes + 3, 4)
+end

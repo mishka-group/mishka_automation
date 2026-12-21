@@ -27,6 +27,14 @@ defmodule MishkaAutomation.Spend.BudgetTest do
     ]
   }
 
+  defmodule Heard do
+    @moduledoc false
+    def call(data) do
+      send(:persistent_term.get({__MODULE__, :test}), {:budget_heard, data})
+      {:reply, data}
+    end
+  end
+
   setup do
     site = create_site!()
     owner = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
@@ -209,5 +217,55 @@ defmodule MishkaAutomation.Spend.BudgetTest do
              MapSet.new([site.id, day.id, project.id, person.id, team.id])
 
     assert [_site, _day] = Spend.applies(%{site_id: ctx.site.id})
+  end
+
+  test "spent/2 is what each budget spent in its own period, in one read", ctx do
+    today = Spend.today(ctx.site.id)
+    yesterday = Date.add(today, -1)
+    month = set(ctx, ctx.owner, cap: Decimal.new(600))
+    day = set(ctx, ctx.owner, period: :day, cap: Decimal.new(20))
+    flow = set(ctx, ctx.owner, scope: :workflow, scope_id: ctx.workflow.id, cap: Decimal.new(9))
+    person = set(ctx, ctx.owner, scope: :person, scope_id: ctx.maker.id, cap: Decimal.new(9))
+
+    usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "1.50", day: today)
+    usage!(ctx.site, workflow_id: ctx.workflow.id, person_id: ctx.maker.id, cost: "2.00")
+
+    if yesterday.month == today.month,
+      do: usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "4.00", day: yesterday)
+
+    before_month = Date.add(Date.beginning_of_month(today), -1)
+    usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "100.00", day: before_month)
+
+    other = create_site!()
+    usage!(other, workflow_id: ctx.workflow.id, cost: "50.00")
+
+    {spent, tables} = queries(fn -> Spend.spent(ctx.site.id, [month, day, flow, person]) end)
+
+    assert tables == ["mishka_automation_usage_days"]
+    earlier = if yesterday.month == today.month, do: "4.00", else: "0"
+
+    assert Decimal.equal?(spent[month.id], Decimal.add("3.50", earlier))
+    assert Decimal.equal?(spent[day.id], "3.50")
+    assert Decimal.equal?(spent[flow.id], Decimal.add("3.50", earlier))
+    assert Decimal.equal?(spent[person.id], "2.00")
+    assert {%{}, []} = queries(fn -> Spend.spent(ctx.site.id, []) end)
+  end
+
+  test "a budget set or changed fires the core's resource events", ctx do
+    :persistent_term.put({Heard, :test}, self())
+    on_exit(fn -> :persistent_term.erase({Heard, :test}) end)
+
+    for event <- ["automation:budget:after_set", "automation:budget:after_change"],
+        do: plug_in(event, Heard)
+
+    budget = set(ctx, ctx.owner, cap: Decimal.new(50))
+    id = budget.id
+    assert_receive {:budget_heard, %Budget{id: ^id, cap: cap}}
+    assert Decimal.equal?(cap, 50)
+
+    {:ok, _changed} = change(ctx, budget, ctx.owner, cap: Decimal.new(60))
+    assert_receive {:budget_heard, %Budget{id: ^id, cap: cap}}
+    assert Decimal.equal?(cap, 60)
+    refute_received {:budget_heard, _}
   end
 end

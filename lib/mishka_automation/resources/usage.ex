@@ -21,7 +21,9 @@ defmodule MishkaAutomation.Usage do
   counted apart, as the providers bill them, and `reasoning` too when the price list prices it
   (else the provider counts it in `tokens_out`). `cost` is in US dollars, a decimal, and
   `cost_from` says where it came from: the provider's own number (`:provider`), the model's
-  price list in `llm_db` (`:price_list`), or neither (`:none`, cost 0). `day` is the site's day
+  price list in `llm_db` (`:price_list`), that list for only some of the kinds of token the call
+  used (`:partial`: a cache read or write it has no price for is not counted), or neither
+  (`:none`, cost 0). `day` is the site's day
   when it was spent, in the site's time zone (`MishkaAutomation.Spend.today/2`).
 
   ## Writing
@@ -62,7 +64,7 @@ defmodule MishkaAutomation.Usage do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @kinds [:model, :tool, :agent]
-  @cost_from [:provider, :price_list, :none]
+  @cost_from [:provider, :price_list, :partial, :none]
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source, :workflow]
   @readers [
     "admin:dashboard:automation:workflow",

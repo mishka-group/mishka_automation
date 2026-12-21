@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Plugins do
   (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).
   """
 
+  alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.AI.{Job, Provider}
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -337,6 +338,15 @@ defmodule MishkaAutomation.Plugins do
           settings: module() | nil,
           module: module()
         }
+
+  @doc """
+  The hooks of the AI folder (`MishkaAutomation.AI`), started with Automation's own
+  (`MishkaAutomation.Application.plugins/0`) and named only here, so the rest of Automation never
+  names an AI module: the budget gate on `"automation:ai:before_call"` and its release on
+  `"automation:spend:recorded"` (#258).
+  """
+  @spec ai_hooks() :: [module()]
+  def ai_hooks, do: [BudgetGate, BudgetGate.Release]
 
   @doc "Every kind of plugin (the table above), by name."
   @spec kinds() :: [kind()]

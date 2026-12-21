@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Resources.Validations.BudgetScope do
   defp check(_scope, nil, _site_id),
     do: {:error, field: :scope_id, message: gettext("Pick what this budget is for.")}
 
+  # TODO: hold a team's budget to its site once teams of bots have rows (#58).
   defp check(:team, _id, _site_id), do: :ok
 
   defp check(scope, id, site_id) when is_binary(site_id) do

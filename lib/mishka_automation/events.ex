@@ -57,6 +57,8 @@ defmodule MishkaAutomation.Events do
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
+  | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period on each node |
+  | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period on each node |
 
   ## The MCP hub's events
 
@@ -226,6 +228,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(Where a plugin reads a model call's answer and its usage: `"automation:ai:after_call"`.)
   @spec ai_after_call() :: String.t()
   def ai_after_call, do: "automation:ai:after_call"
+
+  @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
+  @spec budget_held() :: String.t()
+  def budget_held, do: "automation:budget:held"
+
+  @doc "A budget reached its warning line: `%{budget:, site_id:, spent:, share:}`."
+  @spec budget_near() :: String.t()
+  def budget_near, do: "automation:budget:near"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()
