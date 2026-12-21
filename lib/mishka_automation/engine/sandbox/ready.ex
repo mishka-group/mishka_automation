@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     * a step picked to run for real: a **warning** that it reaches outside for real;
     * what its step type asks to set up (`c:MishkaAutomation.StepType.sandbox_warnings/2`).
 
+  A type's own words name no step, so the workflow's lines say them once with the names of every step
+  they are about (`steps`), and one step's lines (`step_lines/3`) with none.
+
   A step whose type is not installed is left out: the draft's problems name it.
   """
 
@@ -38,7 +41,8 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
           step: String.t() | nil,
           name: String.t() | nil,
           level: :warning | :info,
-          text: String.t()
+          text: String.t(),
+          steps: [String.t()]
         }
 
   @doc """
@@ -46,25 +50,39 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   step id to `%{"outcome", "output"}`) and `:site_id` (for a step type's own warnings).
   """
   @spec lines(map(), keyword()) :: [line()]
-  def lines(workflow, opts \\ []) do
+  def lines(workflow, opts \\ []), do: workflow |> each(opts) |> joined()
+
+  defp joined(lines) do
+    names = Enum.group_by(lines, & &1.text, & &1.steps)
+
+    {warnings, infos} =
+      lines
+      |> Enum.uniq_by(&((&1.steps == [] && &1) || &1.text))
+      |> Enum.map(&%{&1 | steps: Enum.concat(names[&1.text])})
+      |> Enum.split_with(&(&1.level == :warning))
+
+    warnings ++ infos
+  end
+
+  defp each(workflow, opts) do
     steps = workflow["steps"] || []
     pipes = workflow["edges"] || workflow["pipes"] || []
     stand_ins = opts[:stand_ins] || %{}
 
-    lines =
-      for step <- steps,
-          {:ok, module} <- [Plugins.fetch(:step_types, step["type"])],
-          line <- step_lines(step, module, choice(step, stand_ins), steps, pipes, opts),
-          do: line
-
-    {warnings, infos} = Enum.split_with(lines, &(&1.level == :warning))
-    warnings ++ infos
+    for step <- steps,
+        {:ok, module} <- [Plugins.fetch(:step_types, step["type"])],
+        line <- step_lines(step, module, choice(step, stand_ins), steps, pipes, opts),
+        do: line
   end
 
   @doc "The lines of the one step `id` of `workflow`, as `lines/2` gives them."
   @spec step_lines(map(), String.t(), keyword()) :: [line()]
   def step_lines(workflow, id, opts \\ []) do
-    workflow |> lines(opts) |> Enum.filter(&(&1.step == id))
+    workflow
+    |> each(opts)
+    |> Enum.filter(&(&1.step == id))
+    |> Enum.map(&%{&1 | steps: []})
+    |> Enum.sort_by(&(&1.level != :warning))
   end
 
   defp choice(%{"id" => id} = step, stand_ins) do
@@ -80,7 +98,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
 
     [own(lane, step, info, choice, steps, pipes) | type_warnings(module, step, choice, opts)]
     |> List.flatten()
-    |> Enum.map(&Map.merge(%{step: step["id"], name: step["name"] || step["id"]}, &1))
+    |> Enum.map(&Map.merge(%{step: step["id"], name: step["name"] || step["id"], steps: []}, &1))
   end
 
   defp lane(info, %{"mode" => "answer"}), do: {:answer, info}
@@ -228,11 +246,14 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     with true <- function_exported?(module, :sandbox_warnings, 2),
          {:ok, settings} <- settings(Plugins.values(module).settings, step["settings"]) do
       context = %{sandbox: choice["mode"] || "record", site_id: opts[:site_id]}
-      Enum.map(module.sandbox_warnings(settings, context), &%{level: :warning, text: &1})
+      Enum.map(module.sandbox_warnings(settings, context), &type_warning(&1, step))
     else
       _none -> []
     end
   end
+
+  defp type_warning(text, step),
+    do: %{level: :warning, text: text, steps: [step["name"] || step["id"]]}
 
   defp settings(nil, _stored), do: {:ok, nil}
   defp settings(module, stored), do: module.builder(stored || %{})

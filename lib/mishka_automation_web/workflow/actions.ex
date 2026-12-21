@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Scope, Workflow}
   alias MishkaAutomation.Workflow.Definition
@@ -323,6 +324,33 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       stand_ins: stand_ins,
       site_id: workflow.site_id
     )
+  end
+
+  @doc """
+  What a person reads before "Run now" starts a workflow with steps that ask a model: which ones,
+  and that a run for real pays for their calls; nil when it has none.
+  """
+  @spec models_note(Workflow.t()) :: String.t() | nil
+  def models_note(workflow) do
+    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+
+    names =
+      for %{"type" => type} = step <- (definition || %{})["steps"] || [],
+          {:ok, module} <- [Plugins.fetch(:step_types, type)],
+          Plugins.values(module).kind == :ai,
+          do: step["name"] || step["id"]
+
+    case names do
+      [] ->
+        nil
+
+      names ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{This step calls a model, and a run outside the sandbox pays for it: {$names}.}}\n* {{These steps call a model, and a run outside the sandbox pays for each call: {$names}.}}",
+          count: length(names),
+          names: Enum.join(names, ", ")
+        )
+    end
   end
 
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."

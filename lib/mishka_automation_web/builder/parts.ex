@@ -108,6 +108,13 @@ defmodule MishkaAutomationWeb.Builder.Parts do
       >
         <span :if={line.level == :warning} class="font-bold">{gettext("Before you try:")}</span>
         {line.text}
+        <span :if={line.steps != []} data-testid="sandbox-ready-steps">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{Step: {$names}.}}\n* {{Steps: {$names}.}}",
+            count: length(line.steps),
+            names: Enum.join(line.steps, ", ")
+          )}
+        </span>
       </li>
     </ul>
     """

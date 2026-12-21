@@ -190,6 +190,7 @@ SPDX-License-Identifier: Apache-2.0
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
     <div :if={@run_workflow}>
+      <MishkaAutomationWeb.Workflow.Parts.models_note workflow={@run_workflow} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={run_form_id(assigns)}

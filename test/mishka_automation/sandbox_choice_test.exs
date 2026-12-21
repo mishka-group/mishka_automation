@@ -13,10 +13,13 @@ defmodule MishkaAutomation.SandboxChoiceTest do
   # The job queue, the plugin event and the telemetry handlers are every test's.
   use MishkaAutomation.Test.Case, async: false
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias MishkaAutomation.Builder.{StepSandbox, Typed}
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomationWeb.Workflow.Actions
 
   require Ash.Query
 
@@ -237,6 +240,54 @@ defmodule MishkaAutomation.SandboxChoiceTest do
              Ready.step_lines(draft([message()]), "tell",
                stand_ins: %{"tell" => %{"outcome" => "sent"}}
              )
+  end
+
+  test "what a step type asks is said once for the workflow, with the names of its steps" do
+    real = fn id, name ->
+      %{
+        "id" => id,
+        "type" => "ai.generate",
+        "name" => name,
+        "settings" => %{"prompt" => "x"},
+        "sandbox" => %{"mode" => "run"}
+      }
+    end
+
+    draft = draft([real.("a", "Write"), real.("b", "Check")])
+
+    assert [%{level: :warning, steps: ["Write", "Check"], text: text}] =
+             draft |> Ready.lines() |> Enum.filter(&(&1.text =~ "calls the model"))
+
+    assert text =~ "counts against the site's budgets"
+    assert [%{steps: [], text: ^text} | _own] = Ready.step_lines(draft, "a")
+
+    html =
+      render_component(&MishkaAutomationWeb.Builder.Parts.sandbox_lines/1,
+        lines: Ready.lines(draft)
+      )
+
+    assert unmarked(html) =~ "Steps: Write, Check."
+    assert [_once] = Regex.scan(~r/calls the model and counts/, html)
+  end
+
+  test "Run now says which steps cost money, and nothing for a workflow that asks no model" do
+    ask = %{"id" => "a", "type" => "ai.generate", "name" => "Write", "settings" => %{}}
+    workflow = &%MishkaAutomation.Workflow{live_version: nil, draft: draft(&1)}
+
+    note = Actions.models_note(workflow.([ask, message()]))
+    assert unmarked(note) =~ "This step calls a model, and a run outside the sandbox pays for it"
+    assert unmarked(note) =~ "Write"
+    refute unmarked(note) =~ "Tell"
+
+    html =
+      render_component(&MishkaAutomationWeb.Workflow.Parts.models_note/1,
+        workflow: workflow.([ask, %{ask | "name" => "Check"}])
+      )
+
+    assert unmarked(html) =~ "These steps call a model"
+    assert unmarked(html) =~ "Write, Check"
+
+    assert Actions.models_note(workflow.([message()])) == nil
   end
 
   test "the Sandbox chip's form makes the step's choice, and the default leaves none" do

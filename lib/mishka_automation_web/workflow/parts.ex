@@ -589,6 +589,26 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   ## The "Run now" window
 
   @doc """
+  Over a "Run now" form, that the run's model calls cost money, and which steps make them
+  (`MishkaAutomationWeb.Workflow.Actions.models_note/1`); nothing for a workflow that asks no model.
+  """
+  attr(:workflow, :map, required: true)
+
+  def models_note(assigns) do
+    assigns = assign(assigns, :note, Actions.models_note(assigns.workflow))
+
+    ~H"""
+    <p
+      :if={@note}
+      class="m-0 mb-3 rounded-[10px] border border-[#e8c674] bg-[#fdf8ec] px-3 py-2 text-[12px] font-semibold text-[#8a5a00]"
+      data-testid="run-models"
+    >
+      {@note}
+    </p>
+    """
+  end
+
+  @doc """
   The "Run now" window (#56): the run form of `MishkaAutomation.Run` (its input, the sandbox and
   why), opened with the sandbox on for a draft and from "Try it", then with what to set up before a
   sandbox try over it (`MishkaAutomationWeb.Workflow.Actions.ready/2`), and the level's note under
@@ -616,6 +636,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@sandbox or @workflow.state == :draft}
           lines={Actions.ready(@workflow)}
         />
+        <.models_note workflow={@workflow} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
