@@ -136,17 +136,18 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
                        %{resource_short_name: :workflow}}
     end
 
-    test "the button's look: changes to publish, the live version, then changes again",
+    test "the button's look: held until it was tried, the live version, then changes again",
          %{ctx: ctx} = setup do
       assert {:ok, {Live, :stage_state}} =
                MishkaCmsCore.Builder.Kind.Info.stage_state(
                  MishkaAutomationWeb.Builder.WorkflowKind
                )
 
-      assert Live.stage_state(ctx) == :changes
+      assert Live.stage_state(ctx) == :blocked
       assert unmarked(Live.stage_label(ctx)) == "Publish v1"
 
       tried(setup)
+      assert Live.stage_state(ctx) == :changes
       {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
       assert Live.stage_state(ctx) == :live
       assert unmarked(Live.stage_label(ctx)) == "v1 is live"

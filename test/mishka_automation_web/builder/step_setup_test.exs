@@ -471,6 +471,13 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     assert has_element?(view, "[data-testid=builder-publish-window]")
     assert has_element?(view, "[data-testid=builder-publish-window] textarea", "Adds the loop")
+
+    assert view |> element("[data-testid=publish-refused][role=alert]") |> render() |> unmarked() =~
+             "Fix 1 thing first: Try it once in the sandbox."
+
+    view |> element("[data-testid=publish-wait-fix]") |> render_click()
+    refute has_element?(view, "[data-testid=builder-publish-window]")
+    assert has_element?(view, "[data-testid=builder-preview-window]")
   end
 
   test "a step added from the library is chosen and its Step tab opens", %{

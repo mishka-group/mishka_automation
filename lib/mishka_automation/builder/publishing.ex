@@ -120,6 +120,14 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   @doc """
+  Whether a finding of the Audit holds a publish: an error, or the first try in the sandbox, which
+  is a warning there because an error would also stop the Preview that does it.
+  """
+  @spec holds?(map()) :: boolean()
+  def holds?(%{level: :error}), do: true
+  def holds?(finding), do: finding[:rule] == "sandbox"
+
+  @doc """
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
   findings (`MishkaAutomationWeb.Builder.Audit`), read from the draft alone, with no query: every
   item but the draft's own problems (`steps`, `set_up`, already its findings) and the first try in

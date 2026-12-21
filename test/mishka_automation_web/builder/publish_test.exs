@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.PublishTest do
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Builder.{PublishNote, RollBack}
+  alias MishkaAutomation.Builder.{Publishing, PublishNote, RollBack}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Workflow
   import Phoenix.LiveViewTest
@@ -167,13 +167,39 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       assert unmarked(publish_window(ctx)) =~ "The draft is the same as v1."
     end
 
-    test "the Audit's warnings are listed, and none when there are none", ctx do
+    test "what a publish waits for stands apart from the Audit's warnings, with a way to do it",
+         ctx do
       html = publish_window(ctx, @draft)
-      assert html =~ "data-testid=\"publish-warning\""
-      assert html =~ "Never tried in the sandbox"
+      refute html =~ ~s(data-testid="publish-warning")
+      assert unmarked(html) =~ "Never tried in the sandbox"
+      assert unmarked(html) =~ "A publish waits for one run in the sandbox"
+
+      [button] =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=publish-wait-fix]")
+        |> LazyHTML.attributes()
+
+      assert {"phx-click", "audit_fix"} in button
+      assert {"phx-value-rule", "sandbox"} in button and {"phx-value-fix", "try"} in button
 
       tried(ctx)
-      refute publish_window(ctx, @draft) =~ "data-testid=\"publish-warning\""
+      refute publish_window(ctx, @draft) =~ ~s(data-testid="publish-waits")
+    end
+
+    test "a refused press says why in the window", ctx do
+      {:error, reason} =
+        Publishing.publish(%{}, %{"note" => "x"}, %{id: ctx.workflow.id, actor: ctx.admin})
+
+      html = publish_window(ctx, @draft, %{refused: reason})
+
+      said =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=publish-refused][role=alert]")
+        |> LazyHTML.text()
+
+      assert unmarked(said) =~ "Fix 1 thing first: Try it once in the sandbox."
     end
   end
 
@@ -210,9 +236,10 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     assert [%{kind: :steps_added, names: ["A", "B"]}] = VersionChanges.named(nil, before)
   end
 
-  defp publish_window(ctx, draft \\ nil) do
+  defp publish_window(ctx, draft \\ nil, params \\ %{}) do
     render_component(FormWindow.Publish,
       id: "publish",
+      params: params,
       session: session(ctx, draft),
       current_user: ctx.admin
     )

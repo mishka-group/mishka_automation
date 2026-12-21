@@ -31,8 +31,11 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   # One test registers a plugin on a global mishka_installer event.
   use MishkaAutomation.Test.Case, async: false
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
+  alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
 
@@ -791,6 +794,30 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     assert {:window, MishkaAutomationWeb.Builder.Preview.Window} =
              Audit.fix("sandbox", "try", [], document(@draft), ctx)
+  end
+
+  describe "Automation's pieces of the Audit" do
+    defp summary(counts) do
+      render_component(&UIAdapter.Audit.audit_summary/1,
+        id: "audit",
+        counts: Map.merge(%{error: 0, warning: 0, note: 0, ok: 1}, counts),
+        open: 1,
+        worst: :warning,
+        heading: "Audit",
+        title: "1 warning",
+        summary: "Nothing stops a publish.",
+        note: nil,
+        rerun_event: nil,
+        publish_event: nil,
+        may_publish?: true
+      )
+    end
+
+    test "a warning never reads as nothing stopping a publish" do
+      assert summary(%{warning: 1}) =~ "No errors. Read the warnings before you publish."
+      assert summary(%{error: 1}) =~ "Nothing stops a publish."
+      assert summary(%{}) =~ "Nothing stops a publish."
+    end
   end
 
   describe "Lua scripts (#94)" do

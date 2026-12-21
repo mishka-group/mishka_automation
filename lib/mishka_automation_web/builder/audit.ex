@@ -1271,7 +1271,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       message: gettext("Never tried in the sandbox"),
       detail:
         gettext(
-          "It is published once it has run in the sandbox, where outside actions are only written down."
+          "A publish waits for one run in the sandbox, where outside actions are only written down."
         ),
       suggestion: gettext("Try it in the sandbox from the top bar."),
       fixes: [%{fix: "try", label: gettext("Try it now")}]

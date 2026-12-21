@@ -658,7 +658,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what the publish changes
   since the live version, by name (`MishkaAutomation.Builder.Publishing.changes/1`; every step is
   new before the first publish), the Audit's warnings of the open draft (an error stops the
-  builder before the window opens), the note of what changed
+  builder before the window opens), what it still waits for (the first try in the sandbox, with
+  "Try it now", and why the last press was refused), the note of what changed
   (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
   finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
   (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
@@ -692,7 +693,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
       |> assign_new(:read, fn -> Publishing.read(ctx) end)
-      |> assign_new(:warnings, fn -> warnings(assigns.session, assigns.current_user) end)
+      |> assign_new(:found, fn -> warnings(assigns.session, assigns.current_user) end)
 
     read = new_socket.assigns.read
 
@@ -701,8 +702,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       |> assign_new(:stage, fn -> Map.take(read, [:live, :next, :changed?]) end)
       |> assign_new(:changes, fn -> Publishing.changes(read.workflow) end)
       |> assign_new(:running, fn -> in_flight(read.workflow, assigns.current_user) end)
+      |> assign(waiting(new_socket.assigns.found, assigns[:params]))
 
     {:ok, final_socket}
+  end
+
+  # What holds the publish, apart from what is only worth knowing, and the builder's answer to the
+  # last press.
+  defp waiting(found, params) do
+    {waits, warnings} = Enum.split_with(found, &Publishing.holds?/1)
+    [waits: waits, warnings: warnings, refused: (params || %{})[:refused]]
   end
 
   defp in_flight(%MishkaAutomation.Workflow{id: id, site_id: site_id}, actor) do
@@ -770,6 +779,32 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         note={flight(@running, @stage)}
         data-flight={@running}
       >
+        <section
+          :if={@refused || @waits != []}
+          class="mb-3 rounded-[10px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2.5 text-[11.5px] font-medium text-(--pb-danger)"
+          data-testid="publish-waits"
+        >
+          <p :if={@refused} role="alert" class="m-0 font-bold" data-testid="publish-refused">
+            {@refused}
+          </p>
+          <div :for={wait <- @waits} class={@refused && "mt-1.5"} data-testid="publish-wait">
+            <p class="m-0">
+              <span class="font-bold">{wait.message}.</span>
+              {wait[:detail]}
+            </p>
+            <button
+              :for={fix <- wait.fixes}
+              type="button"
+              phx-click="audit_fix"
+              phx-value-rule={wait.rule}
+              phx-value-fix={fix.fix}
+              data-testid="publish-wait-fix"
+              class="mt-1.5 inline-flex h-7 items-center rounded-[8px] border border-(--pb-danger-line) bg-(--pb-float) px-2.5 text-[11.5px] font-bold text-(--pb-ink)"
+            >
+              {fix.label}
+            </button>
+          </div>
+        </section>
         <section class="mb-3" data-testid="publish-changes">
           <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
             {(@stage.live && gettext("Since v{$n}", n: @stage.live)) ||
