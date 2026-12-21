@@ -174,11 +174,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     %{provider: provider, jobs: jobs} = socket.assigns
     ids = model_ids(provider)
     {mine, others} = Enum.split_with(jobs, &(&1.model in ids))
+    {stops, falls} = Enum.split_with(mine, &(&1.fallback == "stop" or &1.fallback in ids))
     backups = Enum.filter(others, &(&1.fallback in ids))
 
     confirm = [
       title: gettext("Turn {$provider} off?", provider: provider.name),
-      body: off_text(mine, backups),
+      body: off_text(falls, stops, backups),
       tone: ((mine == [] and backups == []) && :warn) || :danger,
       confirm_label: gettext("Turn it off"),
       cancel_label: gettext("Cancel")
@@ -218,11 +219,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
       model ->
         {users, others} = Enum.split_with(socket.assigns.jobs, &(&1.model == model.key))
+        gone = ["stop" | for(%{off?: true, key: key} <- socket.assigns.provider.models, do: key)]
+        {stops, falls} = Enum.split_with(users, &(&1.fallback in gone))
         backups = Enum.filter(others, &(&1.fallback == model.key))
 
         confirm = [
           title: gettext("Turn {$model} off?", model: model.name),
-          body: model_off_text(users, backups),
+          body: model_off_text(falls, stops, backups),
           tone: ((users == [] and backups == []) && :warn) || :danger,
           confirm_label: gettext("Turn it off"),
           cancel_label: gettext("Cancel")
@@ -326,19 +329,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp off_text([], []),
+  defp off_text([], [], []),
     do:
       gettext(
         "No job uses its models. Its key stays sealed and nothing is deleted. You can turn it on again at any time."
       )
 
-  defp off_text(mine, backups),
+  defp off_text(falls, stops, backups),
     do:
       [
-        mine != [] &&
+        falls != [] &&
           gettext(
             "These jobs use its models: {$jobs}. Each one uses its fallback until you change it.",
-            jobs: Enum.map_join(mine, ", ", & &1.name)
+            jobs: Enum.map_join(falls, ", ", & &1.name)
+          ),
+        stops != [] &&
+          gettext(
+            "These jobs use its models and fall back to no other model: {$jobs}. Each one stops until you change it.",
+            jobs: Enum.map_join(stops, ", ", & &1.name)
           ),
         backups != [] &&
           gettext(
@@ -352,15 +360,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp find_model(provider, id), do: Enum.find(provider.models, &(&1.id == id))
 
-  defp model_off_text([], []),
+  defp model_off_text([], [], []),
     do: gettext("No job uses it. No step can pick it until you turn it on again.")
 
-  defp model_off_text(users, backups),
+  defp model_off_text(falls, stops, backups),
     do:
       [
-        users != [] &&
+        falls != [] &&
           gettext("The job {$jobs} uses it. From the next call it uses its fallback.",
-            jobs: quoted(users)
+            jobs: quoted(falls)
+          ),
+        stops != [] &&
+          gettext(
+            "The job {$jobs} uses it and has no fallback it can use. From the next call it stops.",
+            jobs: quoted(stops)
           ),
         backups != [] &&
           gettext(

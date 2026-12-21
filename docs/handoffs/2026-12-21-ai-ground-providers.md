@@ -75,3 +75,17 @@ On a database seeded before, Settings shows every kind as "not connected" until 
 - The jobs table's save bar ("Changes not saved", Discard, Save the jobs) stays, deliberately: it
   is how the gervaz form saves every job in one transaction, and the board draws the same bar
   while its jobs hold changes (`jobsDirty` in `Settings.page`).
+
+## Fixes after the second check (2026-12-21)
+
+- A job's model or fallback that may no longer take a job (turned off, its provider off, or not
+  tested) stays the chosen value of its select, marked "(off)" or "(not tested)"
+  (`Providers.jobs/2`'s `labels`, `JobRows.with_own/3`), so a save posts it unchanged.
+- `Providers.save_jobs/3` writes only the jobs typed differently from their rows; the others still
+  count in `planned_jobs` for the judge rule. Saving the judge no longer refuses on Default's
+  fallback turned off since; touching Default itself still says its fallback is off.
+- Turning a model or a provider off says a job stops when its fallback is "stop" (or off too),
+  and that it uses its fallback only when it has one it can use.
+- Left as the board draws it: a card with "Add a key" opens the provider's page, whose band has
+  the "Add a key" button (`Settings.page` `go: H.go({ provider: p.id })`, `Provider.page` band);
+  the board does not open the key form from Settings.

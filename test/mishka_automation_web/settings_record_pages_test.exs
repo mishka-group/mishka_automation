@@ -631,31 +631,58 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       text = unmarked(settled(view))
 
       assert text =~
-               "The job &quot;Writing&quot; uses it. From the next call it uses its fallback."
+               "The job &quot;Writing&quot; uses it and has no fallback it can use. From the next call it stops."
+
+      refute text =~ "uses its fallback"
 
       assert text =~
                "The job &quot;Default&quot; falls back to it. From the next call it stops when its own model fails."
 
       view |> element("[data-testid=provider-model-switch-claude-opus-5-5]") |> render_click()
       text = unmarked(settled(view))
-      assert text =~ "The job &quot;Default&quot; uses it."
+
+      assert text =~
+               "The job &quot;Default&quot; uses it. From the next call it uses its fallback."
+
       refute text =~ "falls back to it"
+      refute text =~ "it stops."
+
+      view |> element("[data-testid=provider-model-switch-claude-sonnet-5-5]") |> render_click()
+      settled(view)
+      render_submit(view, "question_confirm", %{})
+      settled(view)
+
+      view |> element("[data-testid=provider-model-switch-claude-opus-5-5]") |> render_click()
+
+      assert unmarked(settled(view)) =~
+               "The job &quot;Default&quot; uses it and has no fallback it can use. From the next call it stops."
     end
 
     test "Turn it off asks first, then only this site has it off", ctx do
       gpt = ctx.openai.models["gpt-5.5"]
       opus = ctx.anthropic.models["claude-opus-5-5"]
+      sonnet = ctx.anthropic.models["claude-sonnet-5-5"]
 
-      {:ok, 1} =
+      {:ok, 3} =
         MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
-          "default" => %{"model" => opus.id, "fallback" => gpt.id}
+          "default" => %{"model" => opus.id, "fallback" => gpt.id},
+          "fast_cheap" => %{"model" => gpt.id, "fallback" => "stop"},
+          "hardest" => %{"model" => gpt.id, "fallback" => sonnet.id}
         })
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("openai"))
 
       view |> element("[data-testid=provider-off]") |> render_click()
       assert unmarked(settled(view)) =~ "Turn OpenAI off?"
-      assert unmarked(render(view)) =~ "These jobs fall back to its models: Default."
+      text = unmarked(render(view))
+      assert text =~ "These jobs fall back to its models: Default."
+
+      assert text =~
+               "These jobs use its models: Hardest work. Each one uses its fallback until you change it."
+
+      assert text =~
+               "These jobs use its models and fall back to no other model: Fast and cheap. Each one stops until you change it."
+
       render_submit(view, "question_confirm", %{})
       settled(view)
 
