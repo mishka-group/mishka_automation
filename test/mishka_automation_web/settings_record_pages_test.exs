@@ -565,7 +565,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
              )
 
       view |> element("[data-testid=provider-model-switch-#{id}]") |> render_click()
-      assert unmarked(settled(view)) =~ "Turn #{model.name} off?"
+      assert unmarked(settled(view)) =~ "Turn off #{model.name}?"
       render_submit(view, "question_confirm", %{})
       settled(view)
 
