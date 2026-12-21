@@ -44,8 +44,7 @@ and write real rows. No Sample chip is left on these parts.
 ## Open
 
 - "· the default" (`default?`) is data only; no form sets it, and #73 / #265 do not ask for one.
-- Minute limits are per node (#270); the monthly cap is not read (#272); Tries after a failure is
-  not read by `AI.Call` (#279).
+- Minute limits are per node (#270); the monthly cap is not read (#272).
 - No browser check was done in this lane: the coordinator's Chrome pass on :4030 is still due
   (master with the picker and a site admin, phone width).
 

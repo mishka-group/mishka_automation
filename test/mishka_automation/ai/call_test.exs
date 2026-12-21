@@ -573,7 +573,7 @@ defmodule MishkaAutomation.AI.CallTest do
 
       assert {:snooze, _seconds} = Call.text(ask(ctx))
       assert {:error, sentence} = Call.text(ask(ctx))
-      assert sentence =~ "599"
+      assert sentence =~ "402"
       assert %{calls: 1, stopped: "the provider asked" <> _rest} = AIStandIn.real_spent()
     end
   end

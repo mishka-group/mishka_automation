@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Test.Helpers.Http do
     * `{status, headers, body}`: one answer with its length;
     * `{:chunked, status, headers, chunks}`: an answer sent piece by piece
       (`transfer-encoding: chunked`), each chunk written as it comes, as a stream is;
+    * `{:broken, status, headers, chunks}`: the same, but the connection closes after the last of
+      `chunks` instead of ending the answer;
+    * `:closed`: the connection closes with no answer;
     * `:hang`: no answer at all, until the client gives up.
 
   Each connection is read until its client closes it, so a client that keeps its connection
@@ -30,6 +33,8 @@ defmodule MishkaAutomation.Test.Helpers.Http do
   @type reply ::
           {pos_integer(), [{String.t(), String.t()}], iodata()}
           | {:chunked, pos_integer(), [{String.t(), String.t()}], [iodata()]}
+          | {:broken, pos_integer(), [{String.t(), String.t()}], [iodata()]}
+          | :closed
           | :hang
 
   @doc "Starts a listener for the calling test, see the moduledoc; answers its port."
@@ -75,12 +80,17 @@ defmodule MishkaAutomation.Test.Helpers.Http do
     with {:ok, method, path, headers} <- head(socket),
          {:ok, body} <- body(socket, headers) do
       request = %{method: method, path: path, headers: headers, body: body, port: port}
-      write(socket, answer.(request))
-      requests(socket, answer, port)
+
+      socket
+      |> write(answer.(request))
+      |> next(socket, answer, port)
     else
       _closed -> :gen_tcp.close(socket)
     end
   end
+
+  defp next(:closed, socket, _answer, _port), do: :gen_tcp.close(socket)
+  defp next(_written, socket, answer, port), do: requests(socket, answer, port)
 
   defp head(socket) do
     :ok = :inet.setopts(socket, packet: :http_bin)
@@ -123,7 +133,24 @@ defmodule MishkaAutomation.Test.Helpers.Http do
     end
   end
 
+  defp write(_socket, :closed), do: :closed
+
   defp write(socket, {:chunked, status, headers, chunks}) do
+    pieces(socket, status, headers, chunks)
+    :gen_tcp.send(socket, "0\r\n\r\n")
+  end
+
+  defp write(socket, {:broken, status, headers, chunks}) do
+    pieces(socket, status, headers, chunks)
+    :closed
+  end
+
+  defp write(socket, {status, headers, body}) do
+    length = {"content-length", Integer.to_string(IO.iodata_length(body))}
+    :gen_tcp.send(socket, [status_line(status), lines([length | headers]), "\r\n", body])
+  end
+
+  defp pieces(socket, status, headers, chunks) do
     :ok =
       :gen_tcp.send(socket, [
         status_line(status),
@@ -139,13 +166,6 @@ defmodule MishkaAutomation.Test.Helpers.Http do
         "\r\n"
       ])
     end)
-
-    :gen_tcp.send(socket, "0\r\n\r\n")
-  end
-
-  defp write(socket, {status, headers, body}) do
-    length = {"content-length", Integer.to_string(IO.iodata_length(body))}
-    :gen_tcp.send(socket, [status_line(status), lines([length | headers]), "\r\n", body])
   end
 
   defp status_line(status), do: "HTTP/1.1 #{status} #{reason(status)}\r\n"

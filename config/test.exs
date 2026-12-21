@@ -196,6 +196,9 @@ config :mishka_automation, decision_settle_ms: 600_000
 config :mishka_automation, MishkaAutomation.Knowledge.Embedder.ReqLlm,
   req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Embedder.ReqLlm}]
 
+# A failed model call is tried again after a wait that starts here instead of at one second.
+config :mishka_automation, MishkaAutomation.AI.Call, try_wait: 1
+
 # The `req_llm` reranker (`MishkaAutomation.Knowledge.Reranker.ReqLlm`) the same way.
 config :mishka_automation, MishkaAutomation.Knowledge.Reranker.ReqLlm,
   req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Reranker.ReqLlm}]

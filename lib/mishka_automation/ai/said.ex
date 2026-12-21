@@ -23,6 +23,9 @@ defmodule MishkaAutomation.AI.Said do
   answering 400 says "The provider answered 400: …" as a text call does, and a stream's 429
   snoozes.
 
+  `passing?/1` says whether a failure may pass on its own, so the model call asks again
+  (`MishkaAutomation.AI.Call`).
+
   The key is cut out of every sentence wherever the provider repeated it, as it is and
   URL-encoded (`without/2`, `cut/2`), and a sentence is at most 400 characters.
   """
@@ -34,6 +37,14 @@ defmodule MishkaAutomation.AI.Said do
   @slow_down [429, 503, 529]
   @refused [401, 403]
   @hour 3600
+  @broken [
+    Finch.TransportError,
+    Mint.TransportError,
+    Mint.HTTPError,
+    Req.TransportError,
+    Req.HTTPError
+  ]
+  @passing_codes ~w(api_error overloaded_error timeout_error)
 
   @typedoc "What a failed call means for its caller."
   @type heard :: {:snooze, pos_integer()} | {:key_refused, String.t()} | {:error, String.t()}
@@ -55,6 +66,31 @@ defmodule MishkaAutomation.AI.Said do
 
   def heard(error, opts),
     do: {:error, error |> why(opts) |> without(opts[:secret])}
+
+  @doc """
+  Whether `error` is a failure that may pass on its own when the same call is sent again: the
+  provider did not answer in time, answered a server error (a 5xx that is not a slow down), said
+  one inside a stream, or the connection broke. A slow down, a refused key and a request the
+  provider does not take are not.
+
+      iex> MishkaAutomation.AI.Said.passing?(%ReqLLM.Error.API.Request{status: 502})
+      true
+      iex> MishkaAutomation.AI.Said.passing?(%ReqLLM.Error.API.Request{status: 429})
+      false
+      iex> MishkaAutomation.AI.Said.passing?(%ReqLLM.Error.API.Request{status: 400})
+      false
+  """
+  @spec passing?(term()) :: boolean()
+  def passing?(%API.Stream{cause: cause}) when not is_nil(cause), do: passing?(cause)
+
+  def passing?(%API.Request{status: status}) when is_integer(status),
+    do: status >= 500 and status not in @slow_down
+
+  def passing?(%API.Request{provider_code: code}) when code in @passing_codes, do: true
+  def passing?(%API.Request{cause: cause}) when not is_nil(cause), do: passing?(cause)
+  def passing?(%API.Timeout{}), do: true
+  def passing?(%{__struct__: module}) when module in @broken, do: true
+  def passing?(error), do: error in [:timeout, {:error, :timeout}]
 
   @doc "The sentence of a provider that refused the key."
   @spec refused_key() :: String.t()

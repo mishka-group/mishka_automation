@@ -108,8 +108,20 @@ sent.
   the next and tells `[:mishka_cms, :automation_ai, :key_refused]`.
 - **Limits.** A 429, 503 or 529 snoozes for the provider's `retry-after` (else 30 seconds); the
   row's requests and tokens a minute snooze until the next minute (`MishkaAutomation.AI.Limits`,
-  counted on each node, #270). The job waits; nothing sleeps. The monthly cap (#272) and Tries
-  after a failure (#279) are saved, not yet read.
+  counted on each node, #270). The job waits; nothing sleeps. The monthly cap (#272) is saved,
+  not yet read.
+- **Tries after a failure.** No answer in time, a server error (a 5xx but 503 and 529) or a broken
+  connection is tried again in place, up to the provider's `tries` (0 asks once), before it counts
+  as failed; then the job's fallback is asked, with its own provider's tries, and the answer says
+  `fell_back: %{from:, why: :failed}`. The wait before each try doubles from one second to at most
+  eight (3 seconds in all with the default two tries, 23 with five); it holds the job's process,
+  which is why it is short, and a slow down is never waited for this way. Each try passes the
+  budget gate and the minute limits again, opens its key again (three queries a try, none without
+  one) and tells `[:mishka_cms, :automation_ai, :tried_again]`.
+  A stream that already sent a word to the page is not started again. A stream that broke after
+  the provider counted its prompt keeps a usage row at the call's key with `:try:n` after it, so a
+  step run again after a crash counts nothing twice. The step's own retry applies on top, and its
+  time limit ends the tries.
 - **The Claude API rules.** Effort as `output_config.effort` with adaptive thinking on a model
   that thinks adaptively (the newest Claude models, as `llm_db` marks them), never a thinking
   budget there; an older model that thinks with a budget (`claude-sonnet-4-5`) gets ReqLLM's

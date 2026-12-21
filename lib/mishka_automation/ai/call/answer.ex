@@ -16,7 +16,7 @@ defmodule MishkaAutomation.AI.Call.Answer do
     * `model`: the model id that answered, `provider`: its provider row's slug;
     * `fell_back`: nil, or `%{from:, why:}` when another model answered (the job's fallback, or
       for a refusal one the provider asked itself): the model id that
-      did not, and why (`:refusal`, a reason of `MishkaAutomation.AI.Models.for_job/3`, or a
+      did not, and why (`:refusal`, `:failed` once its tries were spent, a reason of `MishkaAutomation.AI.Models.for_job/3`, or a
       plugin's such as the budget gate's `:budget`, with `said:`, the sentence the step's log
       shows);
     * `cache`: `%{read:, write:}`, the prompt tokens read from and written to the provider's cache;

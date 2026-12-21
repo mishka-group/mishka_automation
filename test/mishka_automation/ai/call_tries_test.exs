@@ -1,0 +1,235 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.CallTriesTest do
+  @moduledoc """
+  A failed model call is tried again (#279), against the stand-in provider: a server error and a
+  broken connection are tried again up to the provider's `tries`, each after a longer wait, then
+  the job's fallback is asked; a slow down snoozes at once; a stream that reached the page is not
+  started again; a try the provider billed keeps a usage row of its own, and a step that runs
+  again counts none of them twice; each try passes the budget gate.
+  """
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.AI.Call
+  alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.AI.Hooks.BudgetGate
+  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Usage
+
+  @run "0b8f6c1e-3d2a-4f5b-9c7d-1e2f3a4b5c6d"
+
+  setup :automation_site
+
+  setup do
+    %{
+      ref:
+        watch_telemetry([Call.tried_again_event(), MishkaAutomation.AI.Models.fell_back_event()])
+    }
+  end
+
+  defp ask(ctx, attrs \\ %{}),
+    do:
+      Map.merge(
+        %{
+          site_id: ctx.site.id,
+          job: "default",
+          messages: [%{role: "user", content: "Say hello."}],
+          max_tokens: 32
+        },
+        attrs
+      )
+
+  defp provider!(ctx, turns, opts) do
+    stand_in = AI.stand_in!(turns)
+    AI.provider!(stand_in, [actor: ctx.admin, tenant: ctx.site.id] ++ opts)
+    stand_in
+  end
+
+  defp usages(ctx) do
+    Usage
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp waits(ref, seen \\ []) do
+    receive do
+      {[:mishka_cms, :automation_ai, :tried_again], ^ref, %{wait: wait, try: try}, _meta} ->
+        waits(ref, [{try, wait} | seen])
+    after
+      0 -> Enum.reverse(seen)
+    end
+  end
+
+  defp asked_count(%{port: port}, count \\ 0) do
+    receive do
+      {:ai_stand_in, ^port, _seen} -> asked_count(%{port: port}, count + 1)
+    after
+      0 -> count
+    end
+  end
+
+  describe "a failure that may pass" do
+    test "is tried again until the provider answers, on both wires", ctx do
+      for wire <- [:anthropic, :openai_chat] do
+        stand_in =
+          provider!(ctx, [{:status, 500}, :closed, {:text, "Hello"}],
+            wire: wire,
+            limits: %{tries: 2}
+          )
+
+        assert {:ok, %Answer{text: "Hello", fell_back: nil, model: "stand-in-small"}} =
+                 Call.text(ask(ctx))
+
+        assert asked_count(stand_in) == 3
+        assert waits(ctx.ref) == [{1, 1}, {2, 2}]
+      end
+    end
+
+    test "waits twice as long each time, up to eight times the first wait", ctx do
+      provider!(ctx, List.duplicate({:status, 502}, 6), limits: %{tries: 5}, fallback: false)
+
+      assert {:error, sentence} = Call.text(ask(ctx))
+      assert unmarked(sentence) =~ "The provider answered 502"
+      assert waits(ctx.ref) == [{1, 1}, {2, 2}, {3, 4}, {4, 8}, {5, 8}]
+      assert usages(ctx) == []
+    end
+
+    test "once its tries are spent the job's fallback is asked, with tries of its own", ctx do
+      stand_in =
+        provider!(
+          ctx,
+          [{:status, 500}, {:status, 500}, {:status, 500}, {:text, "Fine"}],
+          limits: %{tries: 1}
+        )
+
+      assert {:ok, %Answer{text: "Fine", model: "stand-in-large"} = answer} = Call.text(ask(ctx))
+      assert answer.fell_back == %{from: "stand-in-small", why: :failed}
+      assert asked_count(stand_in) == 4
+      assert waits(ctx.ref) == [{1, 1}, {1, 1}]
+
+      ref = ctx.ref
+
+      assert_received {[:mishka_cms, :automation_ai, :fell_back], ^ref, _measured,
+                       %{why: :failed, fallback: "stand-in-large"}}
+
+      assert [%{model: "stand-in-large", fell_back: true}] = usages(ctx)
+    end
+
+    test "tries 0 asks once", ctx do
+      stand_in = provider!(ctx, [{:status, 500}], limits: %{tries: 0}, fallback: false)
+
+      assert {:error, _sentence} = Call.text(ask(ctx))
+      assert asked_count(stand_in) == 1
+      assert waits(ctx.ref) == []
+    end
+  end
+
+  describe "not tried in place" do
+    test "a slow down snoozes at once, and what the provider does not take fails at once", ctx do
+      for {turn, expected} <- [
+            {{:status, 429, [{"retry-after", "7"}]}, {:snooze, 7}},
+            {{:status, 503}, {:snooze, 30}},
+            {{:status, 529}, {:snooze, 30}},
+            {{:status, 400, [], "Bad input."}, :error}
+          ] do
+        stand_in = provider!(ctx, [turn], limits: %{tries: 3})
+        result = Call.text(ask(ctx))
+
+        case expected do
+          :error -> assert {:error, _sentence} = result
+          snooze -> assert result == snooze
+        end
+
+        assert asked_count(stand_in) == 1
+        assert waits(ctx.ref) == []
+      end
+    end
+  end
+
+  describe "a stream" do
+    test "that broke before its first word is started again, and its billed try keeps a row",
+         ctx do
+      answer = {:text, "One two", usage: %{in: 9, out: 2}}
+
+      stand_in =
+        provider!(ctx, [{:broken, answer, 1}, answer, {:broken, answer, 1}, answer],
+          limits: %{tries: 1}
+        )
+
+      test = self()
+      step = ask(ctx, %{run_id: @run, step_id: "draft"})
+      streamed = fn -> Call.stream(step, on_chunk: &send(test, {:piece, &1})) end
+
+      assert {:ok, %Answer{text: "One two"}} = streamed.()
+      assert_received {:piece, "One "}
+      assert_received {:piece, "two"}
+      refute_received {:piece, _again}
+      assert asked_count(stand_in) == 2
+
+      assert [%{tokens_in: 9, key: billed}, %{tokens_in: 9, tokens_out: 2, key: key}] =
+               usages(ctx)
+
+      assert billed == key <> ":try:1"
+
+      assert {:ok, %Answer{text: "One two"}} = streamed.()
+      assert length(usages(ctx)) == 2
+    end
+
+    test "that sent text to the page is not started again, nor moved to the fallback", ctx do
+      stand_in =
+        provider!(ctx, [{:broken, {:text, "One two three"}, 3}, {:text, "Never"}],
+          limits: %{tries: 3}
+        )
+
+      test = self()
+      assert {:error, _sentence} = Call.stream(ask(ctx), on_chunk: &send(test, {:piece, &1}))
+      assert_received {:piece, "One "}
+      refute_received {:piece, _more}
+      assert asked_count(stand_in) == 1
+      assert waits(ctx.ref) == []
+    end
+  end
+
+  describe "the budget gate" do
+    test "checks each try, and a try that would pass the cap is held", ctx do
+      stand_in =
+        provider!(ctx, [{:broken, {:text, "One", usage: %{in: 1_000_000, out: 1}}, 1}],
+          limits: %{tries: 3},
+          fallback: false,
+          prices: %{"stand-in-small" => {Decimal.new(4), Decimal.new(4)}}
+        )
+
+      MishkaAutomation.Test.Spend.budget!(ctx.site, cap: 4, cheaper_at_warning: false)
+      checked = watch_telemetry([BudgetGate.checked_event()])
+
+      assert {:error, "Held: the site's budget of the month is spent."} =
+               Call.stream(ask(ctx), on_chunk: fn _piece -> :ok end)
+
+      assert asked_count(stand_in) == 1
+
+      assert_received {[:mishka_cms, :automation_budget, :checked], ^checked, _m,
+                       %{decision: :go}}
+
+      assert_received {[:mishka_cms, :automation_budget, :checked], ^checked, _m,
+                       %{decision: :stop}}
+    end
+
+    test "a new try reads the budgets and the key again, and nothing else", ctx do
+      provider!(ctx, [{:text, "One"}, {:status, 500}, {:text, "Two"}], limits: %{tries: 1})
+      MishkaAutomation.Test.Spend.budget!(ctx.site, cap: 100)
+
+      {{:ok, _answer}, once} = queries(fn -> Call.text(ask(ctx)) end)
+      {{:ok, %Answer{text: "Two"}}, twice} = queries(fn -> Call.text(ask(ctx)) end)
+
+      assert Enum.sort(twice -- once) == [
+               "mishka_automation_budgets",
+               "mishka_automation_connections",
+               "mishka_automation_usage_days"
+             ]
+
+      assert once -- twice == []
+    end
+  end
+end

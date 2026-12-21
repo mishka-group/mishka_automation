@@ -57,6 +57,30 @@ defmodule MishkaAutomation.AI.Call do
        `MishkaAutomation.AI.Auth.unlogged/2`, so no log line written meanwhile, ReqLLM's own
        included, holds its key.
 
+  ## Tries after a failure
+
+  A failure that may pass on its own (`MishkaAutomation.AI.Said.passing?/1`: no answer in time, a
+  server error, a broken connection) is tried again in place, up to the provider's `tries`, before
+  it counts as failed:
+
+    * the wait before each next try doubles, from one second to at most eight (`try_wait` in
+      `config :mishka_automation, MishkaAutomation.AI.Call, try_wait: 1000` is the first one, in
+      milliseconds): with the default two tries, three seconds in all, and never more than 23;
+    * each try is a call of its own: it passes the plugins of `"automation:ai:before_call"` again
+      (the budget gate holds its worst case, or stops it; what they change is left out, since the
+      request already carries it from the first try), counts in the provider's requests a
+      minute, and tells `[:mishka_cms, :automation_ai, :tried_again]`;
+    * a stream that already gave its `on_chunk` a piece of text is never started again, nor moved
+      to the fallback: it fails with the provider's reason;
+    * a stream that broke after the provider counted its prompt was billed for it, so that try
+      keeps a usage row of its own;
+    * once the tries are spent the job's fallback is asked, with the tries of its own provider,
+      and its answer says `fell_back: %{from:, why: :failed}`. `tries: 0` asks once.
+
+  A slow down (429, 503, 529) is never waited for here: it answers `{:snooze, seconds}` and the
+  caller's job waits. The tries of a step end with the step's own time limit
+  (`MishkaAutomation.Engine.Limits`).
+
   ## The Claude API rules (#18)
 
     * Thinking is set by the job's effort (`reasoning_effort:`), sent only to a model that can
@@ -110,8 +134,9 @@ defmodule MishkaAutomation.AI.Call do
   a kind used that neither prices counts 0 and the row says `cost_from: :partial` (a model added
   by hand that `llm_db` does not know, say a gateway's, with cache tokens). A row with no price of
   its own leaves the whole cost to `Spend.record/1`, which reads `llm_db` the same way. Its key is `run:step:visit:attempt:turn:call` (`call` 1 for a
-  fallback), or a fresh one for a call with no run. An attempt the provider's own fallback took
-  over keeps a row at the same key with `:declined` after it.
+  fallback), or a fresh one for a call with no run. The answer has that key whichever try got it,
+  so a step run again after a crash counts once; a try that broke but was billed adds `:try:n`,
+  and an attempt the provider's own fallback took over adds `:declined`.
 
   ## The budget's hold
 
@@ -130,9 +155,12 @@ defmodule MishkaAutomation.AI.Call do
       `:provider` (the row's slug), `:model` (its id) and `:job`; `:stop` adds the measurements
       `:tokens_in`, `:tokens_out` and `:cost` (US dollars) and the metadata `:outcome`
       (`:answered`, `:refused`, `:snoozed`, `:failed`) and `:model` (the one that answered).
+    * `[:mishka_cms, :automation_ai, :tried_again]` before a failed call is tried again:
+      measurements `:wait` (milliseconds) and `:try` (1 for the first one after the failure),
+      metadata `:site_id`, `:provider`, `:model` and `:job`.
     * `[:mishka_cms, :automation_ai, :refused]` when a model refuses (`:site_id`, `:model`,
       `:job`), `[:mishka_cms, :automation_ai, :fell_back]` when its fallback is asked (as
-      `MishkaAutomation.AI.Models` tells it, `why: :refusal`), and
+      `MishkaAutomation.AI.Models` tells it, `why: :refusal` or `:failed`), and
       `[:mishka_cms, :automation_ai, :key_refused]` when a key is refused (`:site_id`,
       `:provider`, `:key` its connection's name, `:why` `:refused` or `:limit`).
 
@@ -158,6 +186,8 @@ defmodule MishkaAutomation.AI.Call do
   @call [:mishka_cms, :automation_ai, :call]
   @refused [:mishka_cms, :automation_ai, :refused]
   @key_refused [:mishka_cms, :automation_ai, :key_refused]
+  @tried_again [:mishka_cms, :automation_ai, :tried_again]
+  @longest_wait 8
   @before_call Events.ai_before_call()
   @after_call Events.ai_after_call()
   @million Decimal.new(1_000_000)
@@ -188,6 +218,10 @@ defmodule MishkaAutomation.AI.Call do
   @doc "The telemetry event of a key the provider refused."
   @spec key_refused_event() :: [atom()]
   def key_refused_event, do: @key_refused
+
+  @doc "The telemetry event of a failed call tried again, see the moduledoc."
+  @spec tried_again_event() :: [atom()]
+  def tried_again_event, do: @tried_again
 
   @doc "The model's answer as text, see the moduledoc."
   @spec text(Request.t() | map(), keyword()) :: result()
@@ -357,9 +391,9 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
-  # A refusal's fallback passes the plugins as a call of its own, with no fallback to move to, and
-  # stays on the fallback model.
-  defp before_fallback(kind, request, chosen) do
+  # A fallback, and each new try, passes the plugins as a call of its own, with no fallback to move
+  # to, and stays on its model.
+  defp before_next(kind, request, chosen) do
     with {:ok, changed, _data} <- hooked(kind, request, chosen, nil), do: {:ok, changed, chosen}
   end
 
@@ -439,12 +473,18 @@ defmodule MishkaAutomation.AI.Call do
 
   defp after_call(result, _request), do: result
 
-  ## One model, then its fallback
+  ## One model with its tries, then its fallback
 
   defp asked(kind, request, chosen, opts) do
-    case once(kind, request, chosen, 0, opts) do
-      {:refused, sentence} -> fall_back(kind, request, chosen, sentence, opts)
-      other -> other
+    case tried(kind, request, chosen, 0, opts) do
+      {:refused, sentence} ->
+        fall_back(kind, request, chosen, :refusal, {:refused, sentence}, opts)
+
+      {:failed, sentence} ->
+        fall_back(kind, request, chosen, :failed, {:error, sentence}, opts)
+
+      other ->
+        other
     end
   end
 
@@ -453,25 +493,26 @@ defmodule MishkaAutomation.AI.Call do
   defp fell_back(%{fell_back: why, from: from} = chosen),
     do: Map.merge(%{from: from, why: why}, Map.take(chosen, [:said]))
 
-  defp fall_back(_kind, _request, %{fallback: nil}, sentence, _opts), do: {:refused, sentence}
+  defp fall_back(_kind, _request, %{fallback: nil}, _why, ended, _opts), do: ended
 
-  defp fall_back(kind, request, %{fallback: fallback} = chosen, sentence, opts) do
-    told_fallback(request, chosen, fallback.model_id, :refusal)
+  defp fall_back(kind, request, %{fallback: fallback} = chosen, why, ended, opts) do
+    told_fallback(request, chosen, fallback.model_id, why)
 
     with {:ok, again} <-
            Models.for_model(request.site_id, fallback.id, started_by: started_by(request)),
          again =
            Map.merge(again, %{
              effort: chosen.effort,
-             fell_back: :refusal,
+             fell_back: why,
              from: chosen.model.model_id
            }),
-         {:ok, request, again} <- before_fallback(kind, request, again),
-         {:ok, answer} <- once(kind, request, again, 1, opts) do
+         {:ok, request, again} <- before_next(kind, request, again),
+         {:ok, answer} <- tried(kind, request, again, 1, opts) do
       {:ok, answer}
     else
-      {:refused, _again} -> {:refused, sentence}
-      {:error, why} when is_atom(why) -> {:refused, sentence}
+      {:refused, _again} when why == :refusal -> ended
+      {:failed, sentence} -> {:error, sentence}
+      {:error, unusable} when is_atom(unusable) -> ended
       other -> other
     end
   end
@@ -486,10 +527,39 @@ defmodule MishkaAutomation.AI.Call do
         why: why
       })
 
+  # `{:failed, sentence}` once every try of the provider's `tries` failed.
+  defp tried(kind, request, chosen, call, opts, failed \\ 0) do
+    with {:failed, _sentence} = ended <- once(kind, request, chosen, {call, failed}, opts) do
+      case failed < ModelProvider.limits(chosen.provider)["tries"] do
+        true -> try_again(kind, request, chosen, call, opts, failed + 1)
+        false -> ended
+      end
+    end
+  end
+
+  defp try_again(kind, request, chosen, call, opts, failed) do
+    wait = wait(failed)
+
+    :telemetry.execute(@tried_again, %{wait: wait, try: failed}, %{
+      site_id: request.site_id,
+      provider: chosen.provider.slug,
+      model: chosen.model.model_id,
+      job: request.job
+    })
+
+    Process.sleep(wait)
+
+    with {:ok, _same, _chosen} <- before_next(kind, request, chosen),
+         do: tried(kind, request, chosen, call, opts, failed)
+  end
+
+  defp wait(failed),
+    do: Keyword.get(env(), :try_wait, 1000) * min(Integer.pow(2, failed - 1), @longest_wait)
+
   defp started_by(%{attended?: true}), do: :person
   defp started_by(_request), do: :itself
 
-  defp once(kind, request, %{provider: provider, model: model} = chosen, call, opts) do
+  defp once(kind, request, %{provider: provider, model: model} = chosen, {call, failed}, opts) do
     with {:ok, plugin} <- plugin(provider),
          {:ok, base} <- Auth.address(provider.base_url || Plugins.values(plugin).base_url),
          :ok <- Limits.take(request.site_id, provider) do
@@ -500,6 +570,7 @@ defmodule MishkaAutomation.AI.Call do
         plugin: plugin,
         base: base,
         call: call,
+        failed: failed,
         server_fallback: server_fallback(kind, request, chosen),
         spec: plugin.spec(ModelProvider.as_map(provider), model.model_id),
         abilities:
@@ -588,18 +659,12 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
-  defp sent(%{kind: :stream, on_chunk: on_chunk} = sent, secret) when is_function(on_chunk, 1) do
-    with {:ok, streamed} <-
-           ReqLLM.stream_text(sent.spec, context(sent.request), options(sent, secret)) do
-      StreamResponse.process_stream(streamed, on_result: on_chunk)
-    end
-  end
-
-  # A turn reads the whole stream here, inside the key's unlogged span, and keeps its chunks and
-  # metadata for the loop that rebuilds the assistant's message from them. ReqLLM reads the stream
-  # into its response (a stream that fails midway answers its error); the provider's metadata
-  # stays readable through a handle of its own until the turn has it.
-  defp sent(%{kind: :turn} = sent, secret) do
+  # A stream is read whole here, inside the key's unlogged span, and its chunks and metadata are
+  # kept: a turn's loop rebuilds the assistant's message from them, and a stream that broke says by
+  # them what it already told and used. ReqLLM reads the stream into its response (a stream that
+  # fails midway answers its error); the provider's metadata stays readable through a handle of its
+  # own until the call has it.
+  defp sent(sent, secret) do
     with {:ok, streamed} <-
            ReqLLM.stream_text(sent.spec, context(sent.request), options(sent, secret)) do
       original = streamed.metadata_handle
@@ -608,7 +673,7 @@ defmodule MishkaAutomation.AI.Call do
 
       %{streamed | stream: teed, metadata_handle: proxy}
       |> StreamResponse.to_response()
-      |> turned(Process.delete(@chunks) || [], streamed)
+      |> streamed(Process.delete(@chunks) || [], streamed)
     end
   end
 
@@ -618,22 +683,22 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   defp told(%ReqLLM.StreamChunk{type: :content, text: text}, on_chunk)
-       when is_binary(text) and is_function(on_chunk, 1),
+       when is_binary(text) and text != "" and is_function(on_chunk, 1),
        do: on_chunk.(text)
 
   defp told(_chunk, _on_chunk), do: :ok
 
-  defp turned({:ok, response}, chunks, streamed) do
+  defp streamed({:ok, response}, chunks, streamed) do
     metadata = MetadataHandle.await(streamed.metadata_handle)
     StreamResponse.close(streamed)
 
-    {:turned, response,
+    {:streamed, response,
      %{chunks: Enum.reverse(chunks), metadata: metadata, message: response.message}}
   end
 
-  defp turned({:error, error}, _chunks, streamed) do
+  defp streamed({:error, error}, chunks, streamed) do
     StreamResponse.close(streamed)
-    {:error, error}
+    {:broke, error, chunks}
   end
 
   defp json_schema(schema) when is_map(schema) and not is_struct(schema), do: {:ok, schema}
@@ -790,10 +855,21 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
-  defp answered({:turned, response, replay}, sent, secret) do
-    case answered({:ok, response}, sent, secret) do
-      {:ok, answer} -> {:ok, %{answer | replay: replay}}
-      other -> other
+  defp answered({:streamed, response, replay}, sent, secret) do
+    case {answered({:ok, response}, sent, secret), sent.kind} do
+      {{:ok, answer}, :turn} -> {:ok, %{answer | replay: replay}}
+      {other, _kind} -> other
+    end
+  end
+
+  # A stream that broke keeps a row of what the provider said it used, and is not asked again once
+  # its text reached the page.
+  defp answered({:broke, error, chunks}, sent, secret) do
+    broken_usage(chunks, sent)
+
+    case {answered({:error, error}, sent, secret), on_page?(chunks, sent)} do
+      {{:failed, sentence}, true} -> {:error, sentence}
+      {other, _told} -> other
     end
   end
 
@@ -813,7 +889,23 @@ defmodule MishkaAutomation.AI.Call do
 
     case {Said.heard(error, secret: secret, timeout: timeout), error} do
       {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
+      {{:error, sentence}, error} -> ended(sentence, Said.passing?(error))
       {heard, _error} -> heard
+    end
+  end
+
+  defp ended(sentence, true), do: {:failed, sentence}
+  defp ended(sentence, false), do: {:error, sentence}
+
+  defp on_page?(chunks, %{on_chunk: on_chunk}) when is_function(on_chunk, 1),
+    do: Enum.any?(chunks, &match?(%{type: :content, text: text} when text not in [nil, ""], &1))
+
+  defp on_page?(_chunks, _sent), do: false
+
+  defp broken_usage(chunks, sent) do
+    case Enum.find_value(chunks, &(&1.metadata || %{})[:usage]) do
+      nil -> :ok
+      used -> used |> read_usage() |> recorded(sent, false, ":try:#{sent.failed + 1}")
     end
   end
 

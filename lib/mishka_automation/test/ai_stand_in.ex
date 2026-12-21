@@ -33,6 +33,9 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `:refusal`: the model refuses (Anthropic's `refusal` stop reason, OpenAI's content filter);
     * `{:status, status}`, `{:status, status, headers}` or `{:status, status, headers, message}`:
       an error answer in the wire's shape, such as `{:status, 429, [{"retry-after", "7"}]}`;
+    * `:closed`: the connection closes with no answer, and `{:broken, turn, events}` closes it after
+      the first `events` server-sent events of `turn`'s stream (on the Messages wire 1 is the
+      start with the prompt's tokens, 3 reaches the first word);
     * `{:served_by, model, turn}`: on the Messages wire, as JSON, what Anthropic's server-side
       fallback answers: the asked model refused, and `model` answered `turn`, with the `fallback`
       block and one entry for each in `usage.iterations`;
@@ -46,7 +49,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
       the request goes on to the real provider at `address` with its own headers (the key among
       them, never written), and the answer is answered and written to the fixture `path`,
       scrubbed. Real calls stop for the rest of the run after a slow down or a usage limit, or
-      once their cost passes the run's budget (`real_budget/1`): a stopped forward answers 599.
+      once their cost passes the run's budget (`real_budget/1`): a stopped forward answers 402,
+      which no call tries again.
 
   A stream sends its text a word at a time, then its usage.
   """
@@ -142,6 +146,13 @@ defmodule MishkaAutomation.Test.AIStandIn do
 
   defp reply({:recorded, path}, _wire, _body),
     do: path |> File.read!() |> JSON.decode!() |> replayed()
+
+  defp reply(:closed, _wire, _body), do: :closed
+
+  defp reply({:broken, turn, events}, wire, body) do
+    {:chunked, status, headers, chunks} = reply(turn, wire, Map.put(body, "stream", true))
+    {:broken, status, headers, Enum.take(chunks, events)}
+  end
 
   defp reply({:tool_call, name, arguments}, wire, body),
     do: reply({:tool_calls, [{name, arguments}]}, wire, body)
@@ -491,7 +502,7 @@ defmodule MishkaAutomation.Test.AIStandIn do
         forwarded(address, path, wire, request, real)
 
       %{stopped: why} ->
-        {599, @json, JSON.encode!(%{"error" => %{"message" => "Real calls stopped: " <> why}})}
+        {402, @json, JSON.encode!(%{"error" => %{"message" => "Real calls stopped: " <> why}})}
     end
   end
 

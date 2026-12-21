@@ -474,7 +474,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   describe "a hold ends with its call" do
     test "an errored call holds nothing once it answered", ctx do
       budget = budget!(ctx.site, cap: 100)
-      AI.expect_call(ctx.stand_in, {:status, 500})
+      AI.expect_call(ctx.stand_in, {:status, 400})
 
       {caller, result} = called(fn -> Call.text(ask(ctx)) end)
       assert {:error, _sentence} = result
