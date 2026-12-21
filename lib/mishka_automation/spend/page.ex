@@ -29,6 +29,9 @@ defmodule MishkaAutomation.Spend.Page do
   | `days/4` | 1: the person's day lines of 14 days |
   | `live/3` | 1: the calls of the last two minutes |
   | `run/3` | 1: the run's calls |
+  | `step/5` | 2: the sums of one step's calls in a run, and its first calls; 3 for an agent, whose turns hold its tool calls |
+  | `workflow_month/2` | 2: the workflow's month budget, and its day lines of the month |
+  | `run_budget/2` | 2: the budgets the run counts against, and what each spent |
   | `provider/5` | 2: a model provider's month of day lines, and its refusals of 7 days |
   | `job_calls/6` | 1: the calls of today of each job, to one provider's models |
   | `model_calls/5` | 1: the calls of today of each model of one provider |
@@ -37,8 +40,9 @@ defmodule MishkaAutomation.Spend.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, ModelProvider, Spend, Usage, UsageDay}
+  alias MishkaAutomation.{AgentTurn, Budget, ModelProvider, Spend, StepRun, Usage, UsageDay}
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Spend.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.Helper
 
@@ -224,6 +228,171 @@ defmodule MishkaAutomation.Spend.Page do
       |> Reads.counted()
 
     %{calls: sums[:calls] || 0, tokens: sums[:tokens] || 0, cost: decimal(sums[:cost])}
+  end
+
+  @typedoc """
+  What one step spent in a run, every try, round and branch of it added up: its model calls,
+  those its price list prices only in part or not at all, the tool calls its agent made, the
+  tokens it was asked (`tokens_in`, the cached ones too) and those of them read from a cache, the
+  tokens it wrote, its cost, and its first calls (`calls`, oldest first, `more?` when there are
+  others).
+  """
+  @type step :: %{
+          model_calls: non_neg_integer(),
+          unpriced_calls: non_neg_integer(),
+          tool_calls: non_neg_integer(),
+          tokens_in: non_neg_integer(),
+          cache_read: non_neg_integer(),
+          tokens_out: non_neg_integer(),
+          cost: Decimal.t(),
+          calls: [Usage.t()],
+          more?: boolean()
+        }
+
+  @doc """
+  What the step `step_id` (of the type `type`) of `run` spent, with its first `limit` calls
+  (`t:step/0`), as `actor` may read it. Two queries on the usage rows' `run_id` index, and one of
+  the agent's turns for an `ai.agent` step.
+  """
+  @spec step(map(), String.t(), String.t() | nil, map() | nil, pos_integer()) ::
+          {:ok, step()} | {:error, term()}
+  def step(%{id: run_id, site_id: site_id}, step_id, type, actor, limit) do
+    query =
+      Usage
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(
+        run_id == ^run_id and
+          exists(StepRun, id == parent(step_run_id) and step_id == ^step_id)
+      )
+
+    with {:ok, sums} <- Ash.aggregate(query, step_sums(), opts(site_id, actor)),
+         {:ok, calls} <- first_calls(query, limit),
+         {:ok, tool_calls} <- agent_calls(type, run_id, step_id, site_id, actor) do
+      {:ok,
+       sums
+       |> Map.put(:tool_calls, sums.tool_calls + tool_calls)
+       |> Map.merge(%{calls: Enum.take(calls, limit), more?: length(calls) > limit})}
+    end
+  end
+
+  defp step_sums do
+    zero = Decimal.new(0)
+    model = Ash.Query.filter(Usage, kind == :model)
+
+    [
+      {:model_calls, :count, query: model},
+      {:unpriced_calls, :count, query: Ash.Query.filter(Usage, cost_from in [:none, :partial])},
+      {:tool_calls, :count, query: Ash.Query.filter(Usage, kind == :tool)},
+      {:tokens_in, :sum,
+       expr: Ash.Expr.expr(tokens_in + cache_read + cache_write), expr_type: :integer, default: 0},
+      {:cache_read, :sum, field: :cache_read, default: 0},
+      {:tokens_out, :sum, field: :tokens_out, default: 0},
+      {:cost, :sum, field: :cost, default: zero}
+    ]
+  end
+
+  defp first_calls(query, limit) do
+    query
+    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
+    |> Ash.Query.limit(limit + 1)
+    |> Ash.read(page: false)
+  end
+
+  # An agent's tool calls are kept on its turns; those a person or a rule refused never ran.
+  defp agent_calls("ai.agent", run_id, step_id, site_id, actor) do
+    AgentTurn
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(run_id == ^run_id and step_id == ^step_id)
+    |> Ash.Query.select([:calls])
+    |> Ash.read()
+    |> case do
+      {:ok, turns} ->
+        {:ok,
+         turns
+         |> Enum.flat_map(& &1.calls)
+         |> Enum.count(&(&1["state"] in ["ran", "approved", "failed"]))}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp agent_calls(_type, _run_id, _step_id, _site_id, _actor), do: {:ok, 0}
+
+  @typedoc """
+  The budget that stops a run first: its scope, period and cap, what is left of it, and `stops_at`,
+  what the run will have cost when it holds the run's next call.
+  """
+  @type run_budget :: %{
+          scope: atom(),
+          period: :day | :month,
+          cap: Decimal.t(),
+          left: Decimal.t(),
+          stops_at: Decimal.t()
+        }
+
+  @doc """
+  The budget that stops `run` first (`t:run_budget/0`): the tightest of those its calls count
+  against, as the budget gate ranks them (`MishkaAutomation.Spend.Gate`), its workflow loaded and
+  its `cost` too; nil when no budget is set. Two queries; none for a person who may not read
+  the run's site.
+  """
+  @spec run_budget(map(), map() | nil) :: {:ok, run_budget() | nil} | {:error, term()}
+  def run_budget(%{site_id: site_id} = run, actor) do
+    case Helper.master_user?(actor) or own_site?(site_id, actor) do
+      true -> {:ok, run |> subject() |> Spend.applies() |> tightest(run)}
+      false -> {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  defp subject(run),
+    do: %{
+      site_id: run.site_id,
+      workflow_id: run.workflow_id,
+      project_id: run.workflow.project_id,
+      person_id: if(run.started_by_kind == :person, do: run.started_by_id)
+    }
+
+  defp tightest(budgets, run) do
+    spent = Spend.spent(run.site_id, budgets)
+
+    budgets
+    |> Enum.map(&%{budget: &1, spent: spent[&1.id]})
+    |> Gate.decide(Decimal.new(0), [])
+    |> stopping(run)
+  end
+
+  defp stopping({_go, nil}, _run), do: nil
+
+  defp stopping({_decision, %{budget: budget, spent: spent}}, run) do
+    left = budget.cap |> Decimal.sub(spent) |> Decimal.max(0)
+
+    %{
+      scope: budget.scope,
+      period: budget.period,
+      cap: budget.cap,
+      left: left,
+      stops_at: Decimal.add(run.cost, left)
+    }
+  end
+
+  @doc """
+  What `workflow` spent this month, the cap of its own month budget (nil when none is set) and
+  the share of the cap spent. Two queries; none for a person who may not read its site.
+  """
+  @spec workflow_month(map(), map() | nil) ::
+          {:ok, %{spent: Decimal.t(), cap: Decimal.t() | nil, pct: float()}} | {:error, term()}
+  def workflow_month(%{id: id, site_id: site_id}, actor) do
+    query =
+      Budget
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(scope == :workflow and scope_id == ^id and period == :month)
+
+    with {:ok, budget} <- Ash.read_one(query) do
+      spent = Spend.spent(site_id, {:workflow, id}, :month)
+      cap = budget && budget.cap
+      {:ok, %{spent: spent, cap: cap, pct: pct(spent, cap)}}
+    end
   end
 
   @typedoc """

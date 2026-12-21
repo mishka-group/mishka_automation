@@ -2,7 +2,8 @@
 
 The Step tab of `ai.generate`, `ai.extract`, `ai.classify`, `ai.compare` and `ai.agent`, the
 Sandbox's "Run it for real", the Audit's lines and the Library's "How one step is put together".
-The other half of #266 is the run's Cost tab, its Facts and the cost columns of Runs and Workflows.
+The other half of #266 is the run's Cost tab, its Facts and the cost columns of Runs and Workflows
+(`2026-12-21-run-costs.md`).
 `docs/ai.md`, "The steps in the Builder", says how it works.
 
 ## Where things are

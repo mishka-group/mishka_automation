@@ -1,0 +1,267 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Run.Costs do
+  @moduledoc """
+  How the pages say what a run, a step or a workflow's run cost (#266), from sums they already
+  loaded: `MishkaAutomation.Run`'s and `MishkaAutomation.StepRun`'s aggregates (`cost`,
+  `model_calls`, `unpriced_calls`), a workflow's `run_costs` and a step's sums
+  (`MishkaAutomation.Spend.Page.step/5`). No query here.
+
+  A cost is never shown as free when it is not known: calls to a model with no known price read
+  "no price", or "$0.03+" when only some of them have none, with a title that says so; an amount
+  that rounds to nothing reads "<$0.01".
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomationWeb.Settings.Frame
+
+  @typedoc "What was spent: its cost and how many of its calls have no known price."
+  @type spent :: %{
+          required(:cost) => Decimal.t(),
+          required(:unpriced_calls) => non_neg_integer(),
+          optional(atom()) => term()
+        }
+
+  @doc """
+  What `spent` cost, with `places` decimals (2 unless given):
+
+      iex> alias MishkaAutomationWeb.Run.Costs
+      iex> Costs.text(%{cost: Decimal.new("0.034"), unpriced_calls: 0}, 3)
+      "$0.034"
+      iex> Costs.text(%{cost: Decimal.new("0.0004"), unpriced_calls: 0})
+      "<$0.01"
+      iex> Costs.text(%{cost: Decimal.new("0.03"), unpriced_calls: 2})
+      "$0.03+"
+  """
+  @spec text(spent(), pos_integer()) :: String.t()
+  def text(spent, places \\ 2)
+
+  def text(%{cost: cost, unpriced_calls: unpriced}, places) do
+    case {Decimal.gt?(cost, 0), unpriced} do
+      {false, 0} -> SpendPage.money(cost, places)
+      {false, _some} -> gettext("no price")
+      {true, 0} -> amount(cost, places)
+      {true, _some} -> amount(cost, places) <> "+"
+    end
+  end
+
+  @doc """
+  What `spent` cost inside a sentence: "cost $0.034", or that the price of its models is not
+  known.
+  """
+  @spec cost_words(spent()) :: String.t()
+  def cost_words(spent) do
+    case unknown?(spent) do
+      true -> gettext("called a model with no known price")
+      false -> gettext("cost {$cost}", cost: text(spent, 3))
+    end
+  end
+
+  defp unknown?(%{cost: cost, unpriced_calls: unpriced}),
+    do: unpriced > 0 and not Decimal.gt?(cost, 0)
+
+  defp amount(cost, places) do
+    least = Decimal.new(1, 1, -places)
+
+    case Decimal.lt?(cost, least) do
+      true -> "<" <> SpendPage.money(least, places)
+      false -> SpendPage.money(cost, places)
+    end
+  end
+
+  @doc "What a cost says on hover when some of its calls have no known price; nil when all have one."
+  @spec title(spent()) :: String.t() | nil
+  def title(%{unpriced_calls: 0}), do: nil
+
+  def title(%{unpriced_calls: count}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no full price in the price list, so what it cost is not all counted.}}\n* {{{$count} calls used a model with no full price in the price list, so what they cost is not all counted.}}",
+        count: count
+      )
+
+  @doc """
+  What one run of a workflow costs: the average of its last 20 finished runs outside the sandbox
+  (`run_costs`), as `text/2` says it, "n/a" before one finished.
+
+      iex> MishkaAutomationWeb.Run.Costs.a_run(%{"runs" => 2, "spent" => "0.30", "unpriced" => 0})
+      "$0.15"
+  """
+  @spec a_run(map() | nil) :: String.t()
+  def a_run(%{"runs" => runs} = costs) when runs > 0, do: costs |> average() |> text()
+  def a_run(_none), do: gettext("n/a")
+
+  @doc "What the cost of a workflow's run says on hover (`title/1`), nil when nothing is missing."
+  @spec a_run_title(map() | nil) :: String.t() | nil
+  def a_run_title(%{"runs" => runs} = costs) when runs > 0, do: costs |> average() |> title()
+  def a_run_title(_none), do: nil
+
+  defp average(%{"runs" => runs, "spent" => spent, "unpriced" => unpriced}),
+    do: %{cost: spent |> Decimal.new() |> Decimal.div(runs), unpriced_calls: unpriced}
+
+  @doc """
+  What the tries of one step of a run's lane (`MishkaAutomationWeb.Run.Page.lane/1`) cost, added
+  up; nil when the page holds none of them (not reached, or once for each item of a list).
+  """
+  @spec of_step(map()) :: spent() | nil
+  def of_step(%{attempts: [_one | _more] = tries}) do
+    %{
+      cost: tries |> Enum.map(& &1.cost) |> Enum.reduce(Decimal.new(0), &Decimal.add/2),
+      unpriced_calls: Enum.sum_by(tries, & &1.unpriced_calls)
+    }
+  end
+
+  def of_step(_step), do: nil
+
+  @doc """
+  The cost chip of the record's head: "no cost yet" before the step is reached, else what it cost
+  so far; nil when the page holds none of its tries.
+  """
+  @spec chip(map()) :: String.t() | nil
+  def chip(%{state: :todo}), do: gettext("no cost yet")
+  def chip(%{state: :skipped}), do: SpendPage.money(Decimal.new(0), 3)
+
+  def chip(step) do
+    case of_step(step) do
+      nil -> nil
+      spent -> text(spent, 3)
+    end
+  end
+
+  @doc """
+  The tool calls of a step that is itself a tool call ("Use a CMS tool"): its tries that called
+  the tool, not those only written down in the sandbox.
+  """
+  @spec tool_tries(map()) :: non_neg_integer()
+  def tool_tries(%{attempts: tries}) do
+    Enum.count(
+      tries,
+      &(is_binary(&1.tool) and not &1.recorded and &1.state in [:succeeded, :failed])
+    )
+  end
+
+  @doc """
+  The four tiles of a step's Cost tab, `%{key:, label:, value:, note:, title:}`: its model calls
+  with their tokens, its tool calls, its tries and what it cost, of what `run` cost
+  (`MishkaAutomation.Spend.Page.step/5`'s sums, and the step of the lane).
+  """
+  @spec tiles(map(), map(), map()) :: [map()]
+  def tiles(sums, step, run) do
+    tries = length(step.attempts)
+
+    [
+      %{
+        key: "model",
+        label: gettext("Model calls"),
+        value: to_string(sums.model_calls),
+        note: tokens(sums),
+        title: nil
+      },
+      %{
+        key: "tools",
+        label: gettext("Tool calls"),
+        value: to_string(sums.tool_calls + tool_tries(step)),
+        note: gettext("through the hub"),
+        title: nil
+      },
+      %{
+        key: "tries",
+        label: gettext("Attempts"),
+        value: to_string(tries),
+        note: retries(step.attempts),
+        title: nil
+      },
+      %{
+        key: "cost",
+        label: gettext("Cost"),
+        value: text(sums, 3),
+        note: gettext("of {$cost} for the run", cost: text(run, 3)),
+        title: title(sums)
+      }
+    ]
+  end
+
+  @doc """
+  The tokens of some calls: "21,300 in · 3,480 out · cache 71%", without the cache when nothing
+  was read from one, "no model" with no call.
+  """
+  @spec tokens(map()) :: String.t()
+  def tokens(%{model_calls: 0}), do: gettext("no model")
+
+  def tokens(%{cache_read: 0} = sums),
+    do:
+      gettext("{$in} in · {$out} out",
+        in: Frame.number(sums.tokens_in),
+        out: Frame.number(sums.tokens_out)
+      )
+
+  def tokens(sums),
+    do:
+      gettext("{$in} in · {$out} out · cache {$share}%",
+        in: Frame.number(sums.tokens_in),
+        out: Frame.number(sums.tokens_out),
+        share: round(sums.cache_read / max(sums.tokens_in, 1) * 100)
+      )
+
+  defp retries(tries) do
+    case Enum.count(tries, &(&1.attempt > 1)) do
+      0 ->
+        gettext("no retry")
+
+      count ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} retry}}\n* {{{$count} retries}}",
+          count: count
+        )
+    end
+  end
+
+  @doc """
+  The bar of "Budget for this run": what `run` cost, how far that is on the way to where its
+  tightest budget stops it (`MishkaAutomation.Spend.Page.run_budget/2`), and the words on its
+  right: "stops at $0.50" while the run goes on, the budget's cap once it ended, "no limit set"
+  with no budget.
+  """
+  @spec bar(map(), map() | nil) :: %{
+          spent: String.t(),
+          title: String.t() | nil,
+          pct: float(),
+          limit: String.t()
+        }
+  def bar(run, budget) do
+    going? = run.state in [:held, :queued, :running, :waiting]
+
+    %{
+      spent: spent_words(run),
+      title: title(run),
+      pct: pct(run, budget, going?),
+      limit: limit(budget, going?)
+    }
+  end
+
+  defp spent_words(run) do
+    case unknown?(run) do
+      true -> gettext("no known price")
+      false -> gettext("{$spent} spent", spent: text(run, 3))
+    end
+  end
+
+  defp pct(_run, nil, _going?), do: 0.0
+  defp pct(run, budget, true), do: SpendPage.pct(run.cost, budget.stops_at)
+  defp pct(run, budget, false), do: SpendPage.pct(run.cost, budget.cap)
+
+  defp limit(nil, _going?), do: gettext("no limit set")
+
+  defp limit(budget, true),
+    do: gettext("stops at {$cap}", cap: SpendPage.money(budget.stops_at))
+
+  defp limit(%{period: :day, cap: cap}, false),
+    do: gettext("of {$cap} a day", cap: SpendPage.money(cap))
+
+  defp limit(%{period: :month, cap: cap}, false),
+    do: gettext("of {$cap} a month", cap: SpendPage.money(cap))
+end

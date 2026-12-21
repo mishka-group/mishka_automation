@@ -5,13 +5,12 @@
 defmodule MishkaAutomationWeb.Workflow.Sample do
   @moduledoc """
   What the Automation pages draw where Automation keeps no record yet: the kind of a step the
-  samples stand in for, what a run costs, what a workflow uses (tools, skills, models,
-  knowledge), its budget, the checks on its steps, its eval suite, the evidence for a higher level,
-  the names of a version's checks and what a template usually costs. Each follows the design's own
+  samples stand in for, what a workflow uses (tools, skills, models, knowledge), the checks on its
+  steps, its eval suite, the evidence for a higher level, the names of a version's checks and what
+  a template usually costs. Each follows the design's own
   rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
-  AI step (`:ai` or `:agent`) uses no skill and no model, spends nothing on models and has no eval
-  suite. Where the design shows a number or a name that no record holds yet, the value is a
-  sample worked out from the workflow, so the same workflow always shows the same, and every
+  AI step (`:ai` or `:agent`) uses no skill and no model and has no eval suite. Where the design
+  shows a number or a name that no record holds yet, the value is a sample worked out from the workflow, so the same workflow always shows the same, and every
   function says in its `# TODO` what to connect.
   """
 
@@ -113,67 +112,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   def prompt(_workflow, _step), do: nil
 
-  ## Cost
-
-  @doc ~s(A step's share of what a run of its lane costs, "42%".)
-  @spec cost_share(map(), [map()]) :: String.t()
-  def cost_share(step, lane) do
-    case lane_total(lane) do
-      total when total > 0 -> "#{round(step_cost(step.kind) / total * 100)}%"
-      _free -> "0%"
-    end
-  end
-
-  @doc """
-  What one step of `kind` costs in one run, in dollars: a model call of an AI step, a coding
-  agent's session, a judge of a check; nothing for the rest.
-  """
-  # TODO: read what each step run cost once step runs record their model and tool spend
-  @spec step_cost(atom()) :: float()
-  def step_cost(:ai), do: 0.04
-  def step_cost(:agent), do: 0.62
-  def step_cost(:check), do: 0.01
-  def step_cost(_kind), do: 0.0
-
-  @doc """
-  What a run of the steps `steps` (as the draft holds them) costs: each step's `step_cost/1`.
-  `upto` keeps the first steps only, the ones a run that stopped early ran.
-  """
-  # TODO: read the run's own cost once runs record it
-  @spec run_cost([map()], non_neg_integer() | nil) :: float()
-  def run_cost(steps, upto \\ nil) when is_list(steps) do
-    steps
-    |> then(&if(is_integer(upto), do: Enum.take(&1, upto), else: &1))
-    |> Enum.sum_by(&(&1 |> kind() |> step_cost()))
-  end
-
-  @doc """
-  What a run of a run row cost, as a list row says it ("$0.66"): the steps it got through of the
-  definition it ran (its own, a draft's, or its loaded `version`'s), all of them once it ended well.
-  """
-  # TODO: read the run's own cost once runs record it
-  @spec cost_of(map()) :: String.t()
-  def cost_of(run) do
-    case ran(run) do
-      steps when is_list(steps) ->
-        upto = if run.state == :succeeded, do: nil, else: (run.steps_done || 0) + 1
-        steps |> run_cost(upto) |> money()
-
-      nil ->
-        money(0.0)
-    end
-  end
-
-  defp ran(%{definition: %{"steps" => steps}}) when is_list(steps), do: steps
-  defp ran(%{version: %{definition: %{"steps" => steps}}}) when is_list(steps), do: steps
-  defp ran(_run), do: nil
-
-  @doc "What one run of the workflow costs, from its lane, \"$0.66\"."
-  @spec lane_cost([map()]) :: String.t()
-  def lane_cost(lane), do: lane |> lane_total() |> money()
-
-  defp lane_total(lane), do: Enum.sum_by(lane, &step_cost(&1.kind))
-
   ## What it uses
 
   @doc """
@@ -253,30 +191,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     |> String.replace(~r/[^a-z0-9]+/u, "_")
     |> String.trim("_")
   end
-
-  ## Budget
-
-  @doc """
-  Its budget this month, `%{used:, cap:, percent:}` in dollars, or nil when it calls no model (no
-  step costs anything).
-  """
-  # TODO: read the spend of this month and the cap from the workflow's budget once runs record their cost
-  @spec budget(map(), [map()]) :: %{used: float(), cap: float(), percent: non_neg_integer()} | nil
-  def budget(workflow, lane) do
-    case lane_total(lane) do
-      cost when cost > 0 ->
-        used = Float.round(cost * min(workflow.run_count || 0, 120), 2)
-        cap = max(10.0, Float.ceil(used * 1.6 / 10) * 10)
-        %{used: used, cap: cap, percent: min(round(used / cap * 100), 100)}
-
-      _free ->
-        nil
-    end
-  end
-
-  @doc ~s(An amount in dollars as the pages write it, "$38.20".)
-  @spec money(number()) :: String.t()
-  def money(amount), do: "$" <> :erlang.float_to_binary(amount / 1, decimals: 2)
 
   ## Checks and evals
 
@@ -447,97 +361,22 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   the kinds of its steps (`MishkaAutomation.Template.Entry`'s `steps`), for a template whose
   developer wrote none.
   """
-  # TODO: read the usual cost of a template from the runs of the workflows made from it once runs record their cost
+  # TODO: read the usual cost of a template from the runs of the workflows made from it
   @spec usual_cost([map()]) :: String.t()
   def usual_cost(steps) do
-    case Enum.sum_by(steps, &step_cost(&1[:kind])) do
-      cost when cost > 0 -> gettext("about {$cost} a run", cost: money(cost))
-      _free -> gettext("nothing, it calls no model")
+    case Enum.sum_by(steps, &usual_step_cost(&1[:kind])) do
+      cost when cost > 0 ->
+        gettext("about {$cost} a run", cost: "$" <> :erlang.float_to_binary(cost, decimals: 2))
+
+      _free ->
+        gettext("nothing, it calls no model")
     end
   end
 
-  ## One run
-
-  @run_cap 0.5
-  @ran [:done, :fail, :wait, :run, :stopped]
-
-  @doc """
-  What one step of a run's lane (`MishkaAutomationWeb.Run.Page.lane/1`) cost: its kind's
-  `step_cost/1` once it ran, nothing for a step kept from the run before or not reached.
-  """
-  # TODO: read what the step run cost once step runs record their model and tool spend
-  @spec spent(map()) :: float()
-  def spent(%{state: state, kind: kind}) when state in @ran, do: step_cost(kind)
-  def spent(_step), do: 0.0
-
-  @doc ~s(An amount in dollars to the tenth of a cent, as a run's step writes it, "$0.040".)
-  @spec cents(number()) :: String.t()
-  def cents(amount), do: "$" <> :erlang.float_to_binary(amount / 1, decimals: 3)
-
-  @doc """
-  The budget of one run, as its Facts draw it: `%{spent:, cap:, pct:}`, what its steps cost so far
-  against the cap one run may spend.
-  """
-  # TODO: read the cap from the workflow's budget for one run and the spend from the run once both are stored
-  @spec run_budget([map()]) :: %{spent: String.t(), cap: String.t(), pct: non_neg_integer()}
-  def run_budget(lane) do
-    spent = Enum.sum_by(lane, &spent/1)
-
-    %{
-      spent: cents(spent),
-      cap: money(@run_cap),
-      pct: min(100, round(spent / @run_cap * 100))
-    }
-  end
-
-  @doc """
-  The Cost tab of one step of a run: four tiles, its model calls, its tool calls, its attempts
-  and what it cost, each `%{key:, label:, value:, note:}`.
-  """
-  # TODO: read the model calls, tokens, tool calls and spend of the step run once step runs record them
-  @spec step_costs(map()) :: [map()]
-  def step_costs(%{kind: kind, attempts: attempts} = step) do
-    calls = if kind in @ai, do: length(attempts), else: 0
-    tools = if kind == :tool, do: length(attempts), else: 0
-    tries = length(attempts)
-
-    [
-      %{
-        key: "model",
-        label: gettext("Model calls"),
-        value: to_string(calls),
-        note:
-          gettext(
-            ".input {$count :number}\n.match $count\none {{{$count} token}}\n* {{{$count} tokens}}",
-            count: calls * tokens(kind)
-          )
-      },
-      %{
-        key: "tools",
-        label: gettext("Tool calls"),
-        value: to_string(tools),
-        note: gettext("through the hub")
-      },
-      %{
-        key: "tries",
-        label: gettext("Attempts"),
-        value: to_string(tries),
-        note:
-          gettext(".input {$count :number}\n.match $count\none {{1 try}}\n* {{{$count} tries}}",
-            count: tries
-          )
-      },
-      %{
-        key: "cost",
-        label: gettext("Cost"),
-        value: cents(spent(step)),
-        note: gettext("of {$cap} for the run", cap: money(@run_cap))
-      }
-    ]
-  end
-
-  defp tokens(:agent), do: 18_400
-  defp tokens(_kind), do: 640
+  defp usual_step_cost(:ai), do: 0.04
+  defp usual_step_cost(:agent), do: 0.62
+  defp usual_step_cost(:check), do: 0.01
+  defp usual_step_cost(_kind), do: 0
 
   ## A draft's list
 

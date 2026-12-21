@@ -17,8 +17,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @blocks %{"activity" => :activity, "latest" => :latest}
+  @blocks %{"activity" => :activity, "latest" => :latest, "budget" => :budget}
 
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -27,7 +28,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   @impl true
   def update(%{heard: _message}, socket), do: {:ok, socket}
-  def update(%{changed: true}, socket), do: {:ok, socket |> read(:activity) |> read(:latest)}
+  def update(%{changed: true}, socket), do: {:ok, read_all(socket)}
   def update(%{retry: key}, socket), do: {:ok, read(socket, Map.get(@blocks, key))}
 
   def update(assigns, socket) do
@@ -44,7 +45,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(:models, {workflow.updated_at, models})
       |> assign(
         uses: Sample.uses(lane, reads, models),
-        budget: Sample.budget(workflow, lane),
         suite: Sample.suite(workflow, lane),
         check_count: Sample.check_count(lane)
       )
@@ -91,7 +91,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
   # A block reads when the tab opens, and again when the page hands it a "Try again" or a change.
   defp read_once(%{assigns: %{activity: _read}} = socket), do: socket
-  defp read_once(socket), do: socket |> read(:activity) |> read(:latest)
+  defp read_once(socket), do: read_all(socket)
+
+  defp read_all(socket), do: socket |> read(:activity) |> read(:latest) |> read(:budget)
 
   @doc false
   def read(socket, :activity) do
@@ -109,6 +111,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
     MishkaGervaz.Messages.assign_async(socket, :latest, fn ->
       answer(:latest, Page.latest_runs(id, site, actor, 5))
+    end)
+  end
+
+  def read(socket, :budget) do
+    workflow = socket.assigns.workflow
+    actor = socket.assigns.context.actor
+
+    MishkaGervaz.Messages.assign_async(socket, :budget, fn ->
+      answer(:budget, SpendPage.workflow_month(workflow, actor))
     end)
   end
 
@@ -307,6 +318,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <.tile
                 label={gettext("Cost a run")}
                 value={WorkflowParts.cost(@workflow)}
+                title={WorkflowParts.cost_title(@workflow)}
                 note={
                   gettext(
                     ".input {$count :number}\n.match $count\none {{asked a person once}}\n* {{asked a person {$count} times}}",
@@ -463,24 +475,35 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 {Design.level(@workflow.level).rule}
               </.link>
             </.fact>
-            <div class="border-t border-[#f0efea] py-[9px]" data-testid="fact-budget">
-              <div class="flex items-baseline justify-between gap-2.5">
-                <span class="text-xs font-medium text-[#6f6d68]">{gettext("Budget this month")}</span>
-                <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
-                  {budget_text(@budget)}
-                </span>
-              </div>
-              <div class="mt-[7px] h-1.5 overflow-hidden rounded bg-[#eceae4]">
-                <div
-                  class={[
-                    "h-full rounded",
-                    (@budget && @budget.percent >= 90 && "bg-[#e0a23a]") || "bg-[#5b57d6]"
-                  ]}
-                  style={"width: #{(@budget && @budget.percent) || 0}%"}
-                >
+            <Panel.panel
+              :let={budget}
+              async={@budget}
+              key={:budget}
+              rows={1}
+              error={gettext("Its budget could not be read.")}
+              class="border-t border-[#f0efea] py-[9px]"
+            >
+              <div data-testid="fact-budget">
+                <div class="flex items-baseline justify-between gap-2.5">
+                  <span class="text-xs font-medium text-[#6f6d68]">
+                    {gettext("Budget this month")}
+                  </span>
+                  <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
+                    {budget_text(budget)}
+                  </span>
+                </div>
+                <div class="mt-[7px] h-1.5 overflow-hidden rounded bg-[#eceae4]">
+                  <div
+                    class={[
+                      "h-full rounded",
+                      (budget.pct >= 90 && "bg-[#e0a23a]") || "bg-[#5b57d6]"
+                    ]}
+                    style={"width: #{budget.pct}%"}
+                  >
+                  </div>
                 </div>
               </div>
-            </div>
+            </Panel.panel>
             <.fact label={gettext("Answers its cards")} testid="fact-answers">
               <span
                 :if={elem(@answerers, 1) != []}
@@ -621,11 +644,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   attr(:label, :string, required: true)
   attr(:value, :any, required: true)
   attr(:note, :string, default: nil)
+  attr(:title, :string, default: nil)
   attr(:testid, :string, default: nil)
 
   defp tile(assigns) do
     ~H"""
-    <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5" data-testid={@testid}>
+    <div
+      class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
+      title={@title}
+      data-testid={@testid}
+    >
       <div class="text-[10.5px] font-bold text-[#6f6d68]">{@label}</div>
       <div class={[
         "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -656,10 +684,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     """
   end
 
-  defp budget_text(nil), do: gettext("no model spend")
+  defp budget_text(%{spent: spent, cap: nil}),
+    do: gettext("{$used}, no budget set", used: SpendPage.money(spent))
 
-  defp budget_text(%{used: used, cap: cap}),
-    do: gettext("{$used} of {$cap}", used: Sample.money(used), cap: Sample.money(cap))
+  defp budget_text(%{spent: spent, cap: cap}),
+    do: gettext("{$used} of {$cap}", used: SpendPage.money(spent), cap: SpendPage.money(cap))
 
   defp suite_text(nil), do: gettext("none")
 

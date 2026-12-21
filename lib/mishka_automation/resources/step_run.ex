@@ -34,6 +34,7 @@ defmodule MishkaAutomation.StepRun do
     fragments: [
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       MishkaAutomation.Resources.Fragments.StepRunAdmin,
+      MishkaAutomation.Resources.Fragments.StepRunSpend,
       # Track B
       MishkaAutomation.Resources.Fragments.StepRunKept
     ]

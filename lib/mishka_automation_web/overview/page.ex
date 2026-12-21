@@ -519,8 +519,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @doc """
   What a lane loads, of what a row of the Workflows list loads (`Lanes.loads/0`): its state, how it
-  starts, its steps, its share that finished well, its newest run and its last 20, its project,
-  the version that prices a run, and who paused it (by name in one site, as the list names them);
+  starts, its steps, its share that finished well, its newest run and its last 20, what one
+  costs, its project, and who paused it (by name in one site, as the list names them);
   a master on All sites also its site.
   """
   @spec lane_loads(map()) :: list()
@@ -531,11 +531,11 @@ defmodule MishkaAutomationWeb.Overview.Page do
       :start_count,
       :step_count,
       :well_share,
+      :run_costs,
       :runs_today,
       project: [:name],
       latest_run: [:current_step_name],
-      recent_runs: [:state, :asked],
-      live_version: [:definition]
+      recent_runs: [:state, :asked]
     ] ++ lane_people(user)
   end
 

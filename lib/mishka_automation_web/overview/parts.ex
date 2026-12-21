@@ -1013,7 +1013,11 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             ]}>
               {WorkflowParts.well(workflow)}
             </span>
-            <span class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}>
+            <span
+              class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}
+              title={WorkflowParts.cost_title(workflow)}
+              data-testid="overview-lane-cost"
+            >
               {WorkflowParts.cost(workflow)}
             </span>
           </.link>
@@ -1033,11 +1037,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             shown: length(@lanes),
             total: number(@total)
           )}
-          <Components.sample_chip
-            title={Sample.why(:cost)}
-            class="-my-0.5"
-            testid="overview-lanes-sample"
-          />
         </span>
         <span>
           {gettext(

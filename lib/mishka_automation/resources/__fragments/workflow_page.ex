@@ -263,6 +263,30 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       description "Its last 20 runs in numbers: `finished`, `well`, `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
     end
 
+    calculate :run_costs,
+              :map,
+              expr(
+                fragment(
+                  """
+                  (SELECT jsonb_build_object(
+                     'runs', count(*),
+                     'spent', COALESCE(sum(c.spent), 0)::text,
+                     'calls', COALESCE(sum(c.calls), 0),
+                     'unpriced', COALESCE(sum(c.unpriced), 0))
+                   FROM (SELECT id FROM mishka_automation_runs
+                         WHERE workflow_id = ? AND state IN ('succeeded', 'failed') AND NOT sandbox
+                         ORDER BY inserted_at DESC LIMIT 20) AS r
+                   LEFT JOIN LATERAL (SELECT sum(u.cost) AS spent,
+                                             count(*) FILTER (WHERE u.kind = 'model') AS calls,
+                                             count(*) FILTER (WHERE u.cost_from IN ('none', 'partial')) AS unpriced
+                                      FROM mishka_automation_usages AS u WHERE u.run_id = r.id) AS c ON true)
+                  """,
+                  id
+                )
+              ) do
+      description "What its last 20 finished runs outside the sandbox cost, read from their usage rows: `runs`, `spent` (all of them, dollars as text), `calls` and `unpriced` (`MishkaAutomationWeb.Run.Costs.a_run/1` says it as the cost of one run)."
+    end
+
     calculate :runs_by_day,
               {:array, :map},
               expr(
@@ -289,15 +313,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
               expr(
                 fragment(
                   """
-                  (SELECT jsonb_build_object(
+                  (WITH s AS (SELECT sr.id, sr.run_id, sr.state, sr.attempt, sr.run_ms
+                              FROM mishka_automation_step_runs AS sr
+                              JOIN mishka_automation_runs AS run ON run.id = sr.run_id
+                              WHERE run.workflow_id = ? AND sr.step_id = ?
+                              ORDER BY sr.inserted_at DESC LIMIT 20)
+                   SELECT jsonb_build_object(
                      'runs', count(*),
                      'well', count(*) FILTER (WHERE s.state = 'succeeded'),
                      'again', count(*) FILTER (WHERE s.attempt > 1),
-                     'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY s.run_ms)))
-                   FROM (SELECT sr.state, sr.attempt, sr.run_ms FROM mishka_automation_step_runs AS sr
-                         JOIN mishka_automation_runs AS run ON run.id = sr.run_id
-                         WHERE run.workflow_id = ? AND sr.step_id = ?
-                         ORDER BY sr.inserted_at DESC LIMIT 20) AS s)
+                     'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY s.run_ms)),
+                     'cost_share', (SELECT round(100 * COALESCE(sum(u.cost) FILTER (WHERE u.step_run_id IN (SELECT id FROM s)), 0)
+                                                 / NULLIF(sum(u.cost), 0))
+                                    FROM mishka_automation_usages AS u
+                                    WHERE u.run_id IN (SELECT run_id FROM s)))
+                   FROM s)
                   """,
                   id,
                   ^arg(:step_id)
@@ -306,7 +336,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       argument :step_id, :string, allow_nil?: false
 
-      description "One of its steps over its last 20 records: `runs`, `well`, `again` and `usual_ms`."
+      description "One of its steps over its last 20 records: `runs`, `well`, `again`, `usual_ms` and `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing)."
     end
   end
 

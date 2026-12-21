@@ -26,7 +26,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   reads the older rows again. The footer says how many rows are shown of how many, and holds
   "Load older runs".
 
-  The Cost column shows `MishkaAutomationWeb.Workflow.Sample.cost_of/1` until runs record their cost.
+  The Cost column shows what the run's calls cost so far (#266, `MishkaAutomationWeb.Run.Costs`),
+  a sum the list loads with its rows.
 
   ## One workflow
 
@@ -47,17 +48,17 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Run.Costs
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.Helpers
-  alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @own "96px minmax(0,1.7fr) 190px minmax(0,1.3fr) minmax(0,1fr) 96px 96px 100px"
-  @one "90px 190px minmax(0,1.3fr) minmax(0,1fr) 100px 76px 100px"
+  @own "96px minmax(0,1.7fr) 190px minmax(0,1.3fr) minmax(0,1fr) 96px 96px 64px"
+  @one "90px 190px minmax(0,1.3fr) minmax(0,1fr) 100px 76px 70px"
   @skeleton [{"70%", "80%"}, {"84%", "60%"}, {"58%", "72%"}, {"76%", "66%"}, {"64%", "84%"}]
   @filters [:q, :state, :project, :by, :x]
   @one_page MishkaAutomation.Events.workflow_runs_page()
@@ -114,7 +115,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
             <span>{gettext("Started by")}</span>
             <span>{gettext("When")}</span>
             <span class="text-right">{gettext("Time")}</span>
-            <Components.cost_head class="justify-end" />
+            <span class="text-right">{gettext("Cost")}</span>
             <span :for={part <- @parts.column} data-testid="runs-column-head">
               {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
             </span>
@@ -247,10 +248,11 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           Components.mono_font(),
           Components.card_mode(:cell)
         ]}
+        title={Costs.title(@record)}
         data-testid="run-cost"
       >
-        <Components.card_label><Components.cost_head /></Components.card_label>
-        {Sample.cost_of(@record)}
+        <Components.card_label>{gettext("Cost")}</Components.card_label>
+        {Costs.text(@record)}
       </span>
       <span
         :for={part <- @parts.column}
@@ -359,7 +361,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
               <span>{gettext("Started by")}</span>
               <span>{gettext("Started")}</span>
               <span class="text-right">{gettext("Time")}</span>
-              <Components.cost_head class="justify-end" />
+              <span class="text-right">{gettext("Cost")}</span>
               <span :for={part <- @parts.column} data-testid="runs-column-head">
                 {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
               </span>
@@ -579,10 +581,11 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           Components.mono_font(),
           Components.card_mode(:cell)
         ]}
+        title={Costs.title(@record)}
         data-testid="run-cost"
       >
-        <Components.card_label><Components.cost_head /></Components.card_label>
-        {Sample.cost_of(@record)}
+        <Components.card_label>{gettext("Cost")}</Components.card_label>
+        {Costs.text(@record)}
       </span>
       <span
         :for={part <- @parts.column}

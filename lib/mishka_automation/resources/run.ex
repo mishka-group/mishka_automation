@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Run do
     fragments: [
       MishkaAutomation.Resources.Fragments.RunAdmin,
       MishkaAutomation.Resources.Fragments.RunNumber,
+      MishkaAutomation.Resources.Fragments.RunSpend,
       MishkaAutomation.Resources.Fragments.RunsAdmin,
       MishkaAutomation.Resources.Fragments.RunPage
     ]

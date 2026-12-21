@@ -720,13 +720,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     defp bg(class), do: class |> String.split() |> Enum.find(&String.starts_with?(&1, "bg-"))
 
-    test "a workflow with no AI step: its cost, no model spend, its tools and the proof", ctx do
+    test "a workflow with no AI step: its cost, its spend this month, its tools and the proof",
+         ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)
       render_async(view)
 
       assert has_element?(view, "[data-testid=activity-cost]", words("n/a"))
-      assert has_element?(view, "[data-testid=fact-budget]", words("no model spend"))
+      assert has_element?(view, "[data-testid=fact-budget]", words("$0.00, no budget set"))
 
       assert has_element?(
                view,

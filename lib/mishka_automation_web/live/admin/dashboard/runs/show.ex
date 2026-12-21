@@ -15,6 +15,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   `MishkaAutomation.RunEvent` rows of its step run; the journal reads its last nine lines in a
   block of its own (`MishkaCmsCoreWeb.Live.Admin.Panel`, with its skeleton and "Try again").
 
+  What the run and its steps cost (#266) comes with that one read. Two more blocks read on their
+  own: "Budget for this run" (`MishkaAutomation.Spend.Page.run_budget/2`), again only when the
+  run's cost or its going on changes, and the Cost tab (`MishkaAutomation.Spend.Page.step/5`),
+  only while it is open and again only when its step or the run's calls change; "Show more
+  calls" reads twenty more.
+
   ## Parts
 
   Through `MishkaCmsCoreWeb.Live.Admin.PageParts`, page `automation.run`, every part given the
@@ -23,7 +29,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     * `:tab`: the step record's tabs (ours are `MishkaAutomation.Hooks.RunPage`'s); an unknown
       `tab=` opens the first, and the tab stays when another step is picked;
     * `:fact`: rows after the page's own facts;
-    * `:panel`: cards in the right column, under the facts;
+    * `:panel`: cards in the right column, under the facts, or, of the area `cost`, under the
+      tiles of the Cost tab;
     * `:header_action`: buttons after the page's own, pressed through their `handle`.
 
   ## Live
@@ -31,7 +38,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   Once connected it follows its run, its step runs, its branches and its lines
   (`MishkaAutomation.Topics.run/1`), its site's cards and runs (another workflow's runs are
   dropped), and its site's workflows, so a rename of the workflow it names (its own, the run that
-  started it, the runs it started) shows; another workflow's change is dropped. A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
+  started it, the runs it started) shows; another workflow's change is dropped. The site's spend
+  (`MishkaAutomation.Topics.spend/1`) moves its amounts as each call is kept; another run's call
+  is dropped. A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
   since the last one it holds (`RunEvent :after_seq`), so a missed or doubled message changes
   nothing. Pause live holds it all; Resume reads once. While it follows the newest run, a run of
   its workflow that starts moves the page to it.
@@ -55,9 +64,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   require Ash.Query
 
-  alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics, Workflow}
+  alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics, Usage, Workflow}
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
@@ -70,6 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   @page MishkaAutomation.Events.run_page()
   @run_window "run-window"
   @journal 9
+  @calls 20
   # The topics the page follows itself (`site_topics/1`, `MishkaAutomation.Topics.run/1`); a
   # broadcast of any other is a tab's own.
   @own_topics ~w(automation:run: automation:step_run: automation:branch: automation:run_event:
@@ -90,12 +101,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         tab: nil,
         facts: [],
         panels: [],
+        cost_panels: [],
         header_parts: [],
         may: %{stop: false, run: false, edit: false},
         answer: %{may?: false, approval?: false, who: nil},
         last_seq: 0,
         log_of: nil,
         journal_of: nil,
+        budget: AsyncResult.loading(),
+        budget_of: nil,
+        cost: AsyncResult.loading(),
+        cost_of: nil,
+        calls_shown: @calls,
         all: false,
         form_round: 0,
         run_open: false,
@@ -111,7 +128,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   end
 
   defp site_topics(site_id),
-    do: Topics.cards(site_id) ++ Topics.runs(site_id) ++ Topics.workflows(site_id)
+    do:
+      Topics.cards(site_id) ++
+        Topics.runs(site_id) ++ Topics.workflows(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -138,6 +157,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     lane = Page.lane(run)
     {step, picked} = Page.record(lane, run, socket.assigns.params["step"])
 
+    {cost_panels, panels} =
+      @page |> PageParts.all(:panel, context) |> Enum.split_with(&(&1.area == "cost"))
+
     socket
     |> assign(
       page_title: gettext("Run {$number}", number: Words.number(run)),
@@ -150,7 +172,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       tabs: tabs,
       tab: RecordPage.tab(tabs, socket.assigns.params),
       facts: PageParts.all(@page, :fact, context),
-      panels: PageParts.all(@page, :panel, context),
+      panels: panels,
+      cost_panels: cost_panels,
       header_parts: PageParts.all(@page, :header_action, context),
       may: may(run, user),
       answer: Page.answer(run, user),
@@ -158,6 +181,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     )
     |> read_log(step)
     |> read_journal(run)
+    |> read_budget(run)
+    |> read_cost(run, step)
   end
 
   defp may(%{workflow: workflow}, user) do
@@ -202,6 +227,52 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> assign(:journal_of, run.id)
     |> Panel.read(:journal, fn -> journal(run, actor) end)
   end
+
+  # Its tightest budget, read again only when the run spent or ended.
+  defp read_budget(socket, run) do
+    key = {run.id, run.cost, is_nil(run.finished_at)}
+
+    case socket.assigns.budget_of do
+      ^key ->
+        socket
+
+      _before ->
+        actor = socket.assigns.current_user
+
+        socket
+        |> assign(:budget_of, key)
+        |> Panel.read(:budget, fn -> SpendPage.run_budget(run, actor) end)
+    end
+  end
+
+  # The Cost tab of the step the record shows, read while it is open, and again only when its step
+  # moved, the run called again or more calls are asked. Another step starts from its skeleton.
+  defp read_cost(%{assigns: %{tab: %{key: "cost"}}} = socket, run, %{id: step_id} = step) do
+    %{current_user: actor, cost_of: before} = socket.assigns
+    shown = calls_shown(socket, before, {run.id, step_id})
+    key = {{run.id, step_id}, {run.model_calls, run.cost, step.state, shown}}
+
+    case before do
+      ^key ->
+        socket
+
+      _changed ->
+        socket
+        |> assign(:cost_of, key)
+        |> started_over(before, {run.id, step_id})
+        |> Panel.read(:cost, fn -> SpendPage.step(run, step_id, step.type, actor, shown) end)
+    end
+  end
+
+  defp read_cost(socket, _run, _step), do: socket
+
+  defp calls_shown(socket, {of, _seen}, of), do: socket.assigns.calls_shown
+  defp calls_shown(_socket, _before, _of), do: @calls
+
+  defp started_over(socket, {of, _seen}, of), do: socket
+
+  defp started_over(socket, _before, _of),
+    do: assign(socket, cost: AsyncResult.loading(), calls_shown: @calls)
 
   @doc "The last nine lines of `run`'s journal, oldest first, as `actor` reads them."
   @spec journal(Run.t(), map()) :: {:ok, [RunEvent.t()]} | {:error, term()}
@@ -253,8 +324,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   ## Live
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
-    case {String.starts_with?(topic, @own_topics), ours?(message, socket.assigns.run)} do
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    case {own_topic?(message), ours?(message, socket.assigns.run)} do
       {false, _ours} -> to_tab(message, socket)
       {true, true} -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
       {true, false} -> {:noreply, socket}
@@ -297,10 +368,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp to_tab(_message, socket), do: {:noreply, socket}
 
-  # A run of another workflow of the site is not this page's.
+  # A site's spend has a topic of its own (`Topics.spend/1`), whose message is a call that was kept.
+  defp own_topic?(%{payload: %{data: %Usage{}}}), do: true
+  defp own_topic?(%{topic: topic}), do: String.starts_with?(topic, @own_topics)
+
+  # A run of another workflow of the site, and a call of another run, are not this page's.
   defp ours?(_message, nil), do: false
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{workflow_id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _run), do: false
+  defp ours?(%{payload: %{data: %Usage{run_id: id}}}, run), do: id == run.id
   defp ours?(%{payload: %{data: %Workflow{id: id}}}, run), do: id in named_workflows(run)
   defp ours?(_message, _run), do: true
 
@@ -368,6 +444,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   @impl true
   def handle_event("pick_step", %{"step" => step}, socket),
     do: {:noreply, patch(socket, %{"step" => step})}
+
+  def handle_event("more_calls", _params, %{assigns: %{run: %Run{} = run, step: step}} = socket) do
+    new_socket =
+      socket
+      |> update(:calls_shown, &(&1 + @calls))
+      |> read_cost(run, step)
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("follow_step", _params, socket),
     do: {:noreply, patch(socket, %{"step" => nil})}
@@ -807,6 +892,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       log: assigns.streams.log,
       zone: assigns.zone,
       all: assigns.all,
+      cost: assigns.cost,
+      cost_panels: assigns.cost_panels,
       definition: Enum.find(Page.steps(assigns.run), &(&1["id"] == assigns.step.id)),
       config_note:
         gettext(

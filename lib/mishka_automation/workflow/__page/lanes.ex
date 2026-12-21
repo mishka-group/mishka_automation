@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   gervaz table in `MishkaAutomation.Workflow`:
 
     * `loads/0`, what one row of the list loads with it: the shown state, the newest run and its
-      step, the last 20 runs, the share that finished well, how it starts and its steps, its
+      step, the last 20 runs, the share that finished well and what a run costs, how it starts and its steps, its
       project, site and owner, and the reader's role in its project. Aggregates and calculations
       are part of the read; the newest run, the last 20 runs, the project, the site and the owner
       are one read each for the whole page.
@@ -44,14 +44,14 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
       :run_count,
       :runs_today,
       :actor_role,
+      :run_costs,
       :project,
       :site,
       owner: [:email, :name],
       paused_by: [:email, :name],
       archived_by: [:email, :name],
       latest_run: [:current_step_name],
-      recent_runs: [:state, :asked],
-      live_version: [:definition]
+      recent_runs: [:state, :asked]
     ]
   end
 

@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     * the step lane and a step's state pill are the core's `MishkaCmsCoreWeb.Live.Admin.Stepper`
       (#57's eight states), drawn from `MishkaAutomationWeb.Run.Page.lane/1`;
     * `record_head/1`, the head of the step record;
-    * `log/1`, `io/1` and `config/1`, the record's tabs (`MishkaAutomation.Hooks.RunPage`
+    * `log/1`, `io/1`, `config/1` and `cost/1`, the record's tabs (`MishkaAutomation.Hooks.RunPage`
       registers them as `automation.run` `:tab` parts);
     * `steps_table/1`, "What each step did", one line per attempt;
     * `facts/1` and `journal/1`, the right column.
@@ -29,9 +29,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Helpers
-  alias MishkaAutomationWeb.Run.Page
-  alias MishkaAutomationWeb.Workflow.Sample
-  alias MishkaCmsCoreWeb.Live.Admin.Stepper
+  alias MishkaAutomationWeb.Run.{Costs, Page}
+  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
   @cut 1200
 
@@ -77,13 +77,33 @@ defmodule MishkaAutomationWeb.Run.Parts do
             style={"width: #{Page.percent(@run)}%"}
           />
         </div>
-        <div class="mt-3 text-[12px] font-semibold">
-          {gettext("Elapsed")}
-          <span
-            class={["ml-1 font-bold text-[#17161a]", Components.mono_font()]}
-            data-testid="run-elapsed"
-          >
-            {MishkaAutomationWeb.Run.Words.duration(@run)}
+        <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[12px] font-semibold">
+          <span>
+            {gettext("Elapsed")}
+            <span
+              class={["ml-1 font-bold text-[#17161a]", Components.mono_font()]}
+              data-testid="run-elapsed"
+            >
+              {MishkaAutomationWeb.Run.Words.duration(@run)}
+            </span>
+          </span>
+          <span title={Costs.title(@run)}>
+            {gettext("Cost so far")}
+            <span
+              class={["ml-1 font-bold text-[#17161a]", Components.mono_font()]}
+              data-testid="run-cost-so-far"
+            >
+              {Costs.text(@run, 3)}
+            </span>
+          </span>
+          <span>
+            {gettext("Tokens so far")}
+            <span
+              class={["ml-1 font-bold text-[#17161a]", Components.mono_font()]}
+              data-testid="run-tokens-so-far"
+            >
+              {Frame.number(@run.tokens)}
+            </span>
           </span>
         </div>
       </.panel_box>
@@ -213,9 +233,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :finished} tone={:ok} icon="check">
         <:title>{finished_title(@run)}</:title>
-        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-finished-text">
-          {finished_text(@run, @lane)}
-          <Components.sample_chip title={Components.cost_sample_title()} testid="cost-sample" />
+        <p
+          class="m-0 mt-1 text-[12.5px] font-medium"
+          title={Costs.title(@run)}
+          data-testid="run-finished-text"
+        >
+          {finished_text(@run)}
         </p>
         <.made_list made={@made} />
       </.panel_box>
@@ -349,10 +372,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp finished_title(%{finished_at: at}),
     do: gettext("Finished well {$ago}", ago: Page.ago(at))
 
-  defp finished_text(run, lane) do
-    gettext("It took {$took} and cost {$cost}. {$asked}",
+  defp finished_text(run) do
+    gettext("It took {$took} and {$cost}. {$asked}",
       took: Page.took_all(run),
-      cost: Sample.run_budget(lane).spent,
+      cost: Costs.cost_words(run),
       asked: Page.asked_text(run)
     )
   end
@@ -432,6 +455,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <div class="flex flex-wrap items-center gap-2">
         <Stepper.pill state={@step.state} pill={@step[:pill]} testid="run-record-state" />
         <Components.chip testid="run-record-time">{time_chip(@step)}</Components.chip>
+        <Components.chip :if={Costs.chip(@step)} testid="run-record-cost">
+          {Costs.chip(@step)}
+        </Components.chip>
         <Components.chip
           :if={@step.step_run && @step.step_run.recorded && not stand_in?(@step.step_run)}
           testid="run-record-recorded"
@@ -763,36 +789,47 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp plain(value), do: Jason.encode!(value)
 
   @doc """
-  The Cost tab: what the step spent, as four tiles, its model calls, its tool calls, its attempts
-  and its cost against what one run may spend (`MishkaAutomationWeb.Workflow.Sample.step_costs/1`
-  until step runs record their spend).
+  The Cost tab (#266): what the step spent in the run, as four tiles, its model calls with their
+  tokens, its tool calls, its attempts and its cost of the run's (`MishkaAutomationWeb.Run.Costs`),
+  then the page's `:panel` parts of the area `cost` (the AI steps' calls), each given `record` with
+  the step's `sums`. The page reads the sums on their own (`record.cost`), so the tab has its
+  skeleton and "Try again".
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
   attr(:context, :map, default: %{})
 
   def cost(assigns) do
-    assigns = assign(assigns, :tiles, Sample.step_costs(assigns.record.step))
-
     ~H"""
-    <Components.sample_chip
-      title={Components.cost_sample_title()}
-      testid="cost-sample"
-      class="mb-2.5"
-    />
-    <div class="grid grid-cols-2 gap-2.5 md:grid-cols-4" data-testid="run-cost">
-      <div
-        :for={tile <- @tiles}
-        class="rounded-xl border border-[#f0efea] bg-[#faf9f6] p-3"
-        data-testid={"run-cost-" <> tile.key}
-      >
-        <div class="text-[11px] font-bold text-[#6f6d68]">{tile.label}</div>
-        <div class={["mt-0.5 text-[18px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {tile.value}
+    <Panel.panel
+      :let={sums}
+      async={@record.cost}
+      key={:cost}
+      rows={2}
+      error={gettext("What this step cost could not be read.")}
+    >
+      <div class="grid grid-cols-2 gap-2.5 md:grid-cols-4" data-testid="run-cost">
+        <div
+          :for={tile <- Costs.tiles(sums, @record.step, @record.run)}
+          class="rounded-xl border border-[#f0efea] bg-[#faf9f6] p-3"
+          title={tile.title}
+          data-testid={"run-cost-" <> tile.key}
+        >
+          <div class="text-[11px] font-bold text-[#6f6d68]">{tile.label}</div>
+          <div class={["mt-0.5 text-[18px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {tile.value}
+          </div>
+          <div class="text-[11px] font-medium text-[#6f6d68]">{tile.note}</div>
         </div>
-        <div class="text-[11px] font-medium text-[#6f6d68]">{tile.note}</div>
       </div>
-    </div>
+      <PageParts.part
+        :for={part <- @record.cost_panels}
+        part={part}
+        id={"run-cost-part-" <> part.key}
+        record={Map.put(@record, :sums, sums)}
+        context={@context}
+      />
+    </Panel.panel>
     """
   end
 
@@ -836,7 +873,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             <span>{gettext("Step")}</span>
             <span>{gettext("Kind")}</span>
             <span class="text-right">{gettext("Time")}</span>
-            <Components.cost_head class="justify-end" />
+            <span class="text-right">{gettext("Cost")}</span>
             <span>{gettext("Result")}</span>
           </Components.list_head>
           <p
@@ -875,9 +912,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
             </span>
             <span
               class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}
+              title={Costs.title(row)}
               data-testid="run-step-cost"
             >
-              {row_cost(@names, row)}
+              {row_cost(row)}
             </span>
             <span
               class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row)]}
@@ -893,16 +931,21 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_112px_minmax(0,1.5fr)]"
+  defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_70px_minmax(0,1.5fr)]"
 
   defp row_bg(%{step_id: id}, id), do: "bg-[#f6f5fd]"
   defp row_bg(%{state: :failed}, _selected), do: "bg-[#fdf4f6]"
   defp row_bg(_row, _selected), do: nil
 
-  defp row_cost(names, %{state: state} = row) when state in [:succeeded, :failed],
-    do: names |> kind(row) |> Sample.step_cost() |> Sample.money()
+  # What a try that ended cost; one that still works or waits, once it called a model.
+  defp row_cost(%{state: state} = row) when state in [:succeeded, :failed], do: Costs.text(row)
 
-  defp row_cost(_names, _row), do: ""
+  defp row_cost(row) do
+    case {Decimal.gt?(row.cost, 0), row.unpriced_calls} do
+      {false, 0} -> ""
+      _spent -> Costs.text(row)
+    end
+  end
 
   # A step's kind in words; the steps that shape a run's path (all of the kind `:branch`) say
   # which one they are.
@@ -1007,11 +1050,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
   ## The right column
 
   @doc """
-  The facts of the run (#57, section 4): each `%{key, label, value}`, then a plugin's, the run's
-  budget (`%{spent:, cap:, pct:}`) as a bar, and the links to where its rules live.
+  The facts of the run (#57, section 4): each `%{key, label, value}`, then a plugin's, "Budget for
+  this run" as a bar, what `run` cost against the budget that stops it first (`budget`, the page's
+  read of `MishkaAutomation.Spend.Page.run_budget/2`), and the links to where its rules live.
   """
   attr(:facts, :list, required: true)
-  attr(:budget, :map, default: nil)
+  attr(:run, :map, required: true)
+  attr(:budget, :any, required: true, doc: "the `Phoenix.LiveView.AsyncResult` of its budget")
   attr(:links, :list, default: [])
   slot(:inner_block)
 
@@ -1034,21 +1079,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </div>
       </dl>
       {render_slot(@inner_block)}
-      <div :if={@budget} class="mt-3" data-testid="run-budget">
-        <Components.cost_head
-          label={gettext("Budget for this run")}
-          class="text-[11px] font-bold text-[#6f6d68]"
-        />
-        <div class="mt-1.5 h-2 overflow-hidden rounded bg-[#f0efea]">
-          <div class="h-2 rounded bg-[#5b57d6]" style={"width: #{@budget.pct}%"} />
-        </div>
-        <div class={[
-          "mt-1.5 flex justify-between text-[11px] text-[#6f6d68]",
-          Components.mono_font()
-        ]}>
-          <span data-testid="run-budget-spent">{gettext("{$spent} spent", spent: @budget.spent)}</span>
-          <span>{gettext("stops at {$cap}", cap: @budget.cap)}</span>
-        </div>
+      <div class="mt-3" data-testid="run-budget">
+        <div class="text-[11px] font-bold text-[#6f6d68]">{gettext("Budget for this run")}</div>
+        <Panel.panel
+          :let={budget}
+          async={@budget}
+          key={:budget}
+          rows={1}
+          error={gettext("The budget of this run could not be read.")}
+        >
+          <.budget_bar bar={Costs.bar(@run, budget)} />
+        </Panel.panel>
       </div>
       <div
         :if={@links != []}
@@ -1065,6 +1106,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </.link>
       </div>
     </Components.card>
+    """
+  end
+
+  attr(:bar, :map, required: true)
+
+  defp budget_bar(assigns) do
+    ~H"""
+    <div class="mt-1.5 h-2 overflow-hidden rounded bg-[#f0efea]">
+      <div class="h-2 rounded bg-[#5b57d6]" style={"width: #{@bar.pct}%"} />
+    </div>
+    <div class={[
+      "mt-1.5 flex justify-between text-[11px] text-[#6f6d68]",
+      Components.mono_font()
+    ]}>
+      <span title={@bar.title} data-testid="run-budget-spent">
+        {@bar.spent}
+      </span>
+      <span data-testid="run-budget-limit">{@bar.limit}</span>
+    </div>
     """
   end
 

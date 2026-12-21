@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomationWeb.Run.Page do
   @moduledoc """
-  What One run's page (#57) knows about its run, read once and worked out without another query:
+  What One run's page (#57) knows about its run, read once and worked out without another query
+  (what it and each of its step runs spent, #266, are aggregates of the same queries):
 
     * `read/2`, the run as the person may read it, with its workflow, version, site, who started
       and stopped it, its own step runs and those of the branches of its "together" groups (a
@@ -47,6 +48,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
       )
       |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.Query.load([:cost, :unpriced_calls])
 
     waits = Ash.Query.filter(Wait, state == :open)
 
@@ -64,6 +66,11 @@ defmodule MishkaAutomationWeb.Run.Page do
       :newest_id,
       :card_ends,
       :child_count,
+      :cost,
+      :model_calls,
+      :unpriced_calls,
+      :tokens,
+      :fell_back_calls,
       workflow: [:actor_role, :trigger_kind, :live_version],
       version: [:number],
       site: [:name],

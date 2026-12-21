@@ -79,12 +79,6 @@ defmodule MishkaAutomationWeb.Overview.Sample do
   @spec why(atom()) :: String.t()
   def why(:bots), do: gettext("Automation has no bots yet. These are samples.")
 
-  def why(:cost),
-    do:
-      gettext(
-        "A run's cost is priced from its steps until runs record what their models and tools cost."
-      )
-
   @doc "A sum in dollars, with cents."
   @spec money(number()) :: String.t()
   def money(value), do: TrustSample.money(value, 2)

@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   rows stay; after 0.2 s six grey rows take their place. A read that fails draws the error block
   with "Try again".
 
-  The Cost column shows `WorkflowParts.cost/1`, priced from the live version's steps until runs record their cost.
+  The Cost column shows `WorkflowParts.cost/1`, the average of its last 20 finished runs.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -403,6 +403,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           Components.card_mode(:cell),
           @narrow_hidden
         ]}
+        title={Parts.cost_title(@record)}
         data-testid="workflow-cost"
       >
         <Components.card_label>{gettext("Cost")}</Components.card_label>

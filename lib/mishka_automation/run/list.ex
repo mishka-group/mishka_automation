@@ -202,10 +202,11 @@ defmodule MishkaAutomation.Run.List do
       [
         :shown_state,
         :current_step_name,
+        :cost,
+        :unpriced_calls,
         :site,
         started_by: [:email, :name],
-        workflow: workflow,
-        version: [:definition]
+        workflow: workflow
       ]
   end
 

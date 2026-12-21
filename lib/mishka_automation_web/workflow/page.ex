@@ -87,6 +87,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :well_share,
       :to_do,
       :recent,
+      :run_costs,
       :trigger,
       :start_count,
       :step_count,

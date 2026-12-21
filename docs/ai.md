@@ -557,11 +557,30 @@ another extension's step type may name one too):
   warns on a model with no key, a judge that grades its own work, an agent with no most cost, and
   a tool card nobody may answer.
 
+## What it cost (#266)
+
+The pages read a run's cost from its usage rows, never from the steps' outputs:
+
+- **Lists, with no query of their own.** `Run` and `StepRun` have aggregates over their usage rows
+  (`cost`, `model_calls`, `unpriced_calls`, `tokens`, and `fell_back_calls` on a run;
+  `Resources.Fragments.RunSpend`, `StepRunSpend`), loaded with the rows of Runs and with One run.
+  `Workflow.run_costs` sums the last 20 finished runs outside the sandbox, and "Cost" on
+  Workflows, the Overview's lanes and One workflow is their average.
+- **One run** says the run's cost, "Budget for this run" (`Spend.Page.run_budget/2`: the tightest
+  budget its calls count against; while the run goes on, "stops at" is what it cost and what is
+  left of that budget) and, when a call left its job's model, why (`fell_back` in a step's output,
+  a `:fact` part of `AI.Hooks.RunPage`). It follows `Topics.spend/1`, so each call moves it.
+- **A step's Cost tab** (`Spend.Page.step/5`) adds up every try, round and branch of the step, and
+  the AI steps list their calls under it (`MishkaAutomationWeb.AI.Run.Calls`, a `:panel` part of the
+  area `cost`): a row for each candidate and the judge of `ai.compare` (told apart by the usage
+  row's `job`), for each turn of `ai.agent`, and for each call of the others, twenty at a time.
+- **No known price is said, never shown as free** (`MishkaAutomationWeb.Run.Costs`): "no price"
+  when none of the calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`).
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
 - the Provider page's Models tab reading each model's checks and calls (#265);
-- a step's Cost tab with each candidate's row (#266), and the Builder library's Tools and Skills
-  tabs (#284);
+- the Builder library's Tools and Skills tabs (#284);
 - a skill's page and forms (#65), a skill's eval suites before it goes live (#43).

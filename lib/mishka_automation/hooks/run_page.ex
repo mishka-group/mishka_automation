@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Hooks.RunPage do
   zone:, config_note:, all:}`, the step the record shows (`step.step_run` its newest attempt, nil
   before it ran), that step in the run's definition, and the site's time zone its times are said in.
 
-  The page's other slots, `:fact`, `:panel` and `:header_action`, hold no part of ours.
+  A `:panel` of the area `cost` is drawn in the Cost tab, under its tiles, with the same `record`
+  and the step's sums as `sums` (`MishkaAutomation.Spend.Page.step/5`); any other panel in the
+  right column. These, `:fact` and `:header_action` hold no part of ours.
   """
 
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}

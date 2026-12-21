@@ -817,7 +817,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
               data-testid="step-drawer-cost-share"
             >
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Share of the cost")}</dt>
-              <dd class="m-0 mt-0.5 text-[14px] font-semibold">{Sample.cost_share(@it, @lane)}</dd>
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold">
+                {(@numbers && @numbers["cost_share"]) || 0}%
+              </dd>
             </div>
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Tried again")}</dt>

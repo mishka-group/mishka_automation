@@ -128,9 +128,8 @@ defmodule MishkaAutomationWeb.RunsPageTest do
              words("#1")
            )
 
-    assert has_element?(view, "[data-testid=run-cost]")
-    assert has_element?(view, "[data-testid=run-cost] [data-testid=cost-sample]", words("Sample"))
-    assert has_element?(view, "[data-testid=cost-sample][data-role=sample]")
+    assert has_element?(view, "[data-testid=run-cost]", "$0.00")
+    refute has_element?(view, "[data-testid=cost-sample]")
 
     row = view |> element("[data-testid=run-row]", "#1") |> render()
     assert unmarked(row) =~ MishkaAutomationWeb.Components.card_mode(:row)

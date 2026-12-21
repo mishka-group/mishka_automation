@@ -18,7 +18,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Workflows list
 
-- [ ] **Cost column:** the cost of a run, priced from the live version's steps. Real once runs record what their models and tools cost. `templates/workflow_parts.ex` `cost/1` (#28)
 - [ ] **Evals button** ("Evals: x of y pass"): counts sample eval cases. Real once eval suites exist. `workflow/sample.ex` `evals/1`; its link goes to the failing workflows until the suites page exists, `live/admin/dashboard/workflows/index.ex` `evals_path` (#28)
 
 ## One workflow
@@ -26,8 +25,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ### Overview
 
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
-- [ ] **Cost a run** tile and step costs. Needs runs and step runs that record their spend. `workflow/sample.ex` `run_cost`, `step_cost`, `cost_of` (#27)
-- [ ] **Budget this month** ("$x of $y"). Needs stored budgets and recorded spend. `workflow/sample.ex` `budget` (#27)
 - [ ] **What it uses:** (#27)
   - [ ] **Skills:** linked to the Library's shelf until a Skill page exists. `workflow/sample.ex` `skills` (#65)
   - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
@@ -62,15 +59,14 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ## Runs list and one run
 
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
-- [ ] **Cost** of a run and of each step. Needs recorded spend. `workflow/sample.ex` `run_cost`, `step_costs` (#29, #57)
-- [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent` (#29, #57)
-- [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
+
+- [ ] **Why an agent's turn used the fallback model** is not kept, so One run's Facts count such calls instead of saying the reason, as they do for the other AI steps. Issue: [#282](https://github.com/mishka-group/mishka_automation/issues/282). `ai/step_type/agent/turn.ex`
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
 ## Templates
 
-- [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost` (#34)
+- [ ] **Usual cost** of a template. Real once it is read from the runs of the workflows made from it, which record what they cost now (#266). `workflow/sample.ex` `usual_cost` (#34)
 - [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
 
 ## Decisions
@@ -85,7 +81,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, Never allowed, and Budgets (#267: This month with the site's spend, cap, projection and daily limit, the budget rows by kind with On track, Near limit and Held, Today, By model with its drawer, New budget and Budget of <name>, opened from Workflows, One workflow and One person too) read real data. Hidden until their parts exist (#168):
 
 - [ ] **The price list's note in By model** ("The price list could not be refreshed at 13:10" with Try again): By model reads what each call cost from its usage rows; prices come from llm_db's catalog compiled into the build, with nothing that refreshes them, so there is no failed refresh to say. Issue: [#73](https://github.com/mishka-group/mishka_automation/issues/73) (prices kept and corrected on the Provider page). `trust/budgets/parts.ex` `models/1`
-- [ ] **What a budget does at its cap** (the form's At the limit, Per run, Per loop and Why): `MishkaAutomation.Budget` keeps only the cap, period, warning line and cheaper model at the line; the gate stops at the cap and moves to the cheaper model at the line. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `lib/mishka_automation/resources/budget.ex`
+- [ ] **What a budget does at its cap** (the form's At the limit, Per run, Per loop and Why): `MishkaAutomation.Budget` keeps only the cap, period, warning line and cheaper model at the line; the gate stops at the cap and moves to the cheaper model at the line. With no cap for one run, One run's "Budget for this run" says where the tightest budget stops it. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `lib/mishka_automation/resources/budget.ex`
 - [ ] **Bots on each level** (the tiles' second count): not drawn. Real once Automation has bots (#168).
 - [ ] **The row after a failed check** (How levels work): not drawn. Real once checks record their verdicts and drop a level for them (#168).
 - [ ] **The ready ones first** (Requests' order) counts only the checks put on record, not what the runs measured or a past expiry; the row's status says the rest. Real if the order should read every card's runs (#168). `resources/__fragments/level_request_table.ex` `ready_rank`
@@ -129,10 +125,9 @@ The people, their roles, what they made, the runs they started, the cards they a
 
 ## Overview
 
-The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
+The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
 
 - [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1` (#27)
-- [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above. (#27)
 - [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1` (#27)
 
 ## Control room

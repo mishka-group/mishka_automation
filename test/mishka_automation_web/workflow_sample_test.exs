@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.WorkflowSampleTest do
   @moduledoc """
   The placeholders the pages show until Automation records them
-  (`MishkaAutomationWeb.Workflow.Sample`): a sample step's stand-in kind and what a run cost.
+  (`MishkaAutomationWeb.Workflow.Sample`): a sample step's stand-in kind, a draft's list,
+  its versions' evals and what a template usually costs.
   """
   use ExUnit.Case, async: true
 
@@ -23,23 +24,6 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
              Sample.kind(%{"type" => "condition"})
 
     assert Sample.kind(%{"type" => "delay", "id" => "ai_wait"}) != :ai
-  end
-
-  test "a run's budget counts only the steps that ran, against the run's cap" do
-    lane = [
-      %{kind: :ai, state: :done, attempts: [%{}]},
-      %{kind: :agent, state: :kept, attempts: []},
-      %{kind: :check, state: :fail, attempts: [%{}, %{}]},
-      %{kind: :ai, state: :todo, attempts: []}
-    ]
-
-    assert Sample.run_budget(lane) == %{spent: "$0.050", cap: "$0.50", pct: 10}
-
-    tiles = Map.new(Sample.step_costs(Enum.at(lane, 2)), &{&1.key, &1})
-    assert tiles["tries"].value == "2"
-    assert tiles["tries"].note == "2 tries"
-    assert tiles["cost"].value == "$0.010"
-    assert tiles["model"].value == "0"
   end
 
   test "a draft with an AI step lists a budget and its eval cases first, and never only its own items" do
@@ -63,16 +47,8 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert unmarked(Sample.version_evals(workflow, [%{kind: :auto}], 0)) == "no AI part"
   end
 
-  test "a workflow's cost a run is priced from its live version's steps, n/a before a run" do
-    steps = [
-      %{"id" => "ai_write", "type" => "http"},
-      %{"id" => "check_it", "type" => "condition"},
-      %{"id" => "wait", "type" => "delay"}
-    ]
-
-    workflow = %{well_share: 1.0, live_version: %{definition: %{"steps" => steps}}}
-
-    assert MishkaAutomationWeb.Templates.WorkflowParts.cost(workflow) == "$0.05"
-    assert MishkaAutomationWeb.Templates.WorkflowParts.cost(%{well_share: nil}) == "n/a"
+  test "a template's usual cost is priced from the kinds of its steps" do
+    assert unmarked(Sample.usual_cost([%{kind: :ai}, %{kind: :check}])) == "about $0.05 a run"
+    assert unmarked(Sample.usual_cost([%{kind: :auto}])) == "nothing, it calls no model"
   end
 end
