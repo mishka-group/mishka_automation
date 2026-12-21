@@ -27,8 +27,8 @@ a judge grading its own writer), read in one query, or reached by the MCP hub as
 4. **A job names a model** (`MishkaAutomation.ModelJob`, one row per job and site): the model, the
    effort and a fallback model or "stop". The rows' rules refuse a model of another site, one off
    or untested, a fallback that is the model itself, and a job that must differ from another
-   (Judge from Writing) using its model; jobs saved together are checked against each other, so a
-   swap is one save. `MishkaAutomation.AI.Models.for_job/3` answers the model, effort, key and
+   (Judge from Writing) sharing a model with it, as its model or its fallback; jobs saved
+   together are checked against each other, so a swap is one save. `MishkaAutomation.AI.Models.for_job/3` answers the model, effort, key and
    fallback in four queries, and says why it fell back (telemetry
    `[:mishka_cms, :automation_ai, :fell_back]`).
 

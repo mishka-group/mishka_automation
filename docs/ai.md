@@ -16,8 +16,12 @@ and a master on any site (`master_*` actions with `site_id`):
 | `MishkaAutomation.Model` | a model of the provider, listed by its plugin or added by hand; off; its conformance mark | the provider's Models tab |
 | `MishkaAutomation.ModelJob` | which model does one job, with its effort and fallback | Settings, Which model does which job |
 
-A kind with no row is listed as "not connected"; adding its first key, or setting its address,
-makes the row. A local model (Ollama, LM Studio, vLLM) is the kind "A model on your server" with
+A kind with no row is listed as "not connected" (a card on Settings with "Add a key" or "Add an
+address", `Settings.Providers.cards/1`); adding its first key, or setting its address, makes the
+row. The OpenAI-compatible kind ("Another provider") needs both and is named by the site, so with
+no row it waits in "Add a provider" instead. A first key lists none of the plugin's models yet:
+they come with the test's "listing its models" step (#263, #264); until then Add a model adds one
+by its id. A local model (Ollama, LM Studio, vLLM) is the kind "A model on your server" with
 the address the site gives it, for example `http://localhost:11434/v1`.
 
 ## What a step asks
@@ -40,8 +44,10 @@ job, `{:error, :no_job}`.
 - the job is installed, and the models are of the site;
 - the model is on and passed its conformance test;
 - the fallback is not the model itself;
-- a job that must differ from another (Judge from Writing) does not use its model; jobs saved
-  together are checked against each other, so a swap is one save.
+- a job that must differ from another (Judge from Writing, `ModelJob.apart/1`) shares no model
+  with it by any path: not its model, not as a fallback of either, and the two never fall back to
+  one model; jobs saved together are checked against each other, so a swap is one save. Should
+  a saved row break this anyway, `for_job/3` treats that fallback as "stop".
 
 ## Adding a provider or a job
 

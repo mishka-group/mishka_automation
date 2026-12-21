@@ -54,3 +54,24 @@ On a database seeded before, Settings shows every kind as "not connected" until 
   after (FRICTION.md 2026-12-21).
 - GitHub Actions do not start (billing), so CI has not run this commit; the full suite ran
   locally in the lane worktree.
+
+## Fixes after the check (2026-12-21)
+
+- The judge never uses the writer's model by any path: `ModelJobRules` refuses the judge's model
+  as the writer's fallback (and the other way round) and the two falling back to one model;
+  `planned_jobs` now carries `{model_id, fallback_id}`. `for_job/3` reads the job's row with the
+  rows of `ModelJob.apart/1` in its first query and drops a fallback one of them uses ("stop").
+  The seed's Writing falls back to Haiku now (FRICTION.md 2026-12-21).
+- Settings draws a card for every installed kind with no row ("Add a key", "Add an address"),
+  except the OpenAI-compatible kind (`Providers.cards/1`). The head says "Levels and budgets" and
+  opens the Trust page, as the board does.
+- Sample chips on Settings: the jobs' Calls today head and the three sample facts (conformance,
+  cache hits, refusals); `TODO.md` points them at #263, #265 and #268.
+- A new key's name is the first "<provider> key", "<provider> key 2", … no connection of the site
+  holds (`Providers.key_name/2`, read when the form opens).
+- Turning a model or a provider off names the jobs that fall back to it too.
+- Left: a first key lists none of the plugin's models; #255 left the pages' controls to their
+  stages, and the test's "listing its models" step is #263/#264 (`TODO.md`).
+- The jobs table's save bar ("Changes not saved", Discard, Save the jobs) stays, deliberately: it
+  is how the gervaz form saves every job in one transaction, and the board draws the same bar
+  while its jobs hold changes (`jobsDirty` in `Settings.page`).
