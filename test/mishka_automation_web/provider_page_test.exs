@@ -254,12 +254,18 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       view |> element("[data-testid=provider-add]") |> render_click()
       key = "gk-test-not-a-real-key-0042"
 
-      view
-      |> form("#provider-key-form-1-form")
-      |> render_submit(%{"form" => %{"key" => key}})
+      {html, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          view
+          |> form("#provider-key-form-1-form")
+          |> render_submit(%{"form" => %{"key" => key}})
 
-      html = settled(view)
+          settled(view)
+        end)
+
       refute html =~ key
+      refute log =~ key
+      refute view.pid |> :sys.get_state() |> inspect(limit: :infinity) =~ key
       assert text(view, "[data-testid=provider-key-save]") == "Testing…"
       assert text(view, "[data-testid=provider-state]") =~ "Testing"
 

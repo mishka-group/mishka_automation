@@ -773,9 +773,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
+  # A new form in the window while the test runs: the typed key is in no assign of the page.
   def handle_info({:form_saved, :create, %ProviderKeyForm{tested: true} = saved}, socket) do
     new_socket =
       socket
+      |> update(:round, &(&1 + 1))
       |> assign(awaiting: %{face: saved.face}, key_refused: nil)
       |> moved(saved.slug)
 
