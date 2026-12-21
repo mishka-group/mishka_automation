@@ -31,11 +31,12 @@ defmodule MishkaAutomation.Usage do
   Only `MishkaAutomation.Spend.record/1` writes one (`:record`, in AshOban's private context, as
   the engine's other writes); no person writes, changes or deletes a usage row: it is append
   only, with no update or destroy action. A row is written once by its `key`
-  (`run:step:visit:turn:call`, `MishkaAutomation.Spend.key/5`): the write is an upsert on the
-  key that changes nothing on a second write, and only a first write emits `:spent`
+  (`run:step:visit:attempt:turn:call`, `MishkaAutomation.Spend.key/6`): the write is an upsert
+  on the key that changes nothing on a second write, and only a first write emits `:spent`
   (`MishkaAutomation.Spend.Signals`), which adds it to its day's line
-  (`MishkaAutomation.UsageDay`) in the same transaction. So a repeated step, a retried job or a
-  replayed turn adds nothing. Its queries: the insert of the row and the upsert of its day line,
+  (`MishkaAutomation.UsageDay`) in the same transaction. So a crashed try run again, a retried job or a
+  replayed turn adds nothing, while a step's next try (its retry policy) bills and keeps its own
+  calls. Its queries: the insert of the row and the upsert of its day line,
   in one transaction, and no read.
 
   ## Reading
@@ -191,7 +192,7 @@ defmodule MishkaAutomation.Usage do
       public? true
       constraints max_length: 300
 
-      description "What makes the call one: `run:step:visit:turn:call` for a step's call (`MishkaAutomation.Spend.key/5`)."
+      description "What makes the call one: `run:step:visit:attempt:turn:call` for a step's call (`MishkaAutomation.Spend.key/6`)."
     end
 
     attribute :run_id, :uuid, public?: true

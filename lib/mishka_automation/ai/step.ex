@@ -11,7 +11,7 @@ defmodule MishkaAutomation.AI.Step do
     * `request/5` names the step's run, step, step run, workflow, project, visit, person and
       `max_tokens`, so the budget gate matches the call's budgets and worst case and its usage
       row ties to them (`MishkaAutomation.Spend.record/1`, key
-      `run:step:visit:turn:call`) and its session id is `run_id:step_id`. The project is read
+      `run:step:visit:attempt:turn:call`) and its session id is `run_id:step_id`. The project is read
       from the workflow (one query): the context carries the workflow, not its project.
     * `finish/2` turns a call's answer into the step's:
       * an answer: the step's outcome and output, with `model`, `fell_back` (nil, or
@@ -94,7 +94,9 @@ defmodule MishkaAutomation.AI.Step do
       step_run_id: context[:step_run_id],
       workflow_id: workflow_id,
       project_id: project_id(context[:site_id], workflow_id),
+      scope: context[:scope],
       visit: context[:visit] || 1,
+      attempt: context[:attempt] || 1,
       actor_id: actor_id(context[:actor]),
       started_by_kind: started_by,
       attended?: started_by == :person

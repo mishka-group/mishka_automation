@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
        candidate uses, the step goes on as `refused` with the sentence, and nothing is called;
        with no model for the judge it goes on as `unknown`. Then the candidates are asked at the
        same time (`Task.async_stream/3`), each through `MishkaAutomation.AI.Call` (so each is
-       gated by the budget gate and keeps its own usage row, key `run:step:visit:<n>:call`, the
+       gated by the budget gate and keeps its own usage row, key `run:step:visit:attempt:<n>:call`, the
        candidate's place as its turn, spaced by the turns a skill's reads may take,
        `MishkaAutomation.AI.Skills.turns/1`). Their answers are handed back as the step's checkpoint,
        which its step run keeps: a crash after this call reads them, and no candidate is asked
@@ -27,8 +27,10 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   A candidate whose provider asked to slow down is not a failed one: the answers so far are the
   step's checkpoint, the step waits on a timer (the longest the providers asked), and the wake
-  asks only the candidates that waited, at their own places, so none is asked or billed twice;
-  one that asks to slow down again is left out. A candidate that is refused, fails or does not
+  asks only the candidates that waited, at their own places, so no answer is asked or billed
+  twice; one that asks to slow down again is left out. The woken piece asks in turns of its own,
+  after every turn the first piece may take, so a skill file a candidate read before the
+  slow-down, which it reads again (#277), keeps a usage row for each read. A candidate that is refused, fails or does not
   answer in time is left out and named (`left_out`); with one answer left there is nothing to
   compare and it wins without a judge (`judged: false`); with none the step is `refused` when
   every candidate refused, held when the budget gate held one (at once, with no wait), and fails
@@ -65,6 +67,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   require Ash.Query
 
   @judge_turn 3
+  @woken_turn @judge_turn + 2
   @call_ms 300_000
 
   defmodule Settings do
@@ -361,7 +364,14 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     |> Map.put(:job, Judge.job())
     |> Step.request(data, context, Prompt.system(settings, nil))
     |> Map.drop([:job, :model_id])
+    |> then(&Map.put(&1, :turn, woken(context) * Skills.turns(&1)))
   end
+
+  # A woken piece asks again what it asks (a candidate's skill reads, the judge's first verdict)
+  # in turns of its own, after every turn the first piece may take, so each billed call keeps a
+  # usage row.
+  defp woken(%{resume: resume}) when is_map(resume), do: @woken_turn
+  defp woken(_context), do: 0
 
   defp ask(settings, data, context, names) do
     entries =
@@ -413,7 +423,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   defp call({candidate, place}, base) do
     base
     |> Map.merge(model(candidate))
-    |> Map.put(:turn, place * Skills.turns(base))
+    |> Map.put(:turn, base.turn + place * Skills.turns(base))
     |> Step.text()
   end
 
@@ -547,7 +557,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
           ),
         schema: Judge.schema(letters),
         max_tokens: settings.judge_max_tokens,
-        turn: @judge_turn * Skills.turns(base)
+        turn: base.turn + @judge_turn * Skills.turns(base)
       })
 
     request

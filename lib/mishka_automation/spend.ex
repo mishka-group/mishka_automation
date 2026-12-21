@@ -87,14 +87,23 @@ defmodule MishkaAutomation.Spend do
   def recorded_event, do: @recorded
 
   @doc """
-  The key of one call of a step: `run:step:visit:turn:call`, what `record/1` writes a call once
-  by. `turn` is the turn inside the step (0 for a step of one call), `call` the call inside the
-  turn.
+  The key of one call of a step: `run:step:visit:attempt:turn:call`, what `record/1` writes a
+  call once by. `scope` is the run's id, or a branch's scope (`<run>:g<gate visit>:<branch key>`,
+  `MishkaAutomation.Engine.Piece.scope/1`), so two items of a group never share a key; `attempt`
+  the step's try (a retry is a new try, whose calls the provider bills again); `turn` the turn
+  inside the step (0 for a step of one call), `call` the call inside the turn. A crashed try
+  that runs again is the same attempt, so its calls keep the keys they had and count once.
   """
-  @spec key(String.t(), String.t(), pos_integer(), non_neg_integer(), non_neg_integer()) ::
-          String.t()
-  def key(run_id, step_id, visit, turn, call),
-    do: Enum.join([run_id, step_id, visit, turn, call], ":")
+  @spec key(
+          String.t(),
+          String.t(),
+          pos_integer(),
+          pos_integer(),
+          non_neg_integer(),
+          non_neg_integer()
+        ) :: String.t()
+  def key(scope, step_id, visit, attempt, turn, call),
+    do: Enum.join([scope, step_id, visit, attempt, turn, call], ":")
 
   @doc """
   Keeps one call that spent (`MishkaAutomation.Usage`), once by its `:key`; see the moduledoc.

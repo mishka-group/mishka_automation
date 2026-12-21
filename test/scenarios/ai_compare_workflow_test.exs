@@ -159,7 +159,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     run = run!(ctx, workflow!(ctx, [compare()]))
 
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
-    assert keys == Enum.map(0..3, &"#{run.id}:pick:1:#{&1}:0")
+    assert keys == Enum.map(0..3, &"#{run.id}:pick:1:1:#{&1}:0")
 
     lines =
       RunEvent
@@ -347,7 +347,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
 
     turns = 1 + MishkaAutomation.AI.Skills.most_reads()
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
-    assert keys == Enum.sort(Enum.map(0..3, &"#{run.id}:pick:1:#{&1 * turns}:0"))
+    assert keys == Enum.sort(Enum.map(0..3, &"#{run.id}:pick:1:1:#{&1 * turns}:0"))
 
     assert [%{skill_slug: "title-rules", state: :loaded}] =
              MishkaAutomation.SkillUse
@@ -372,7 +372,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     two = compare(%{"candidates" => [%{"job" => "writing"}, %{"job" => "fast_cheap"}]})
     run = run!(ctx, workflow!(ctx, [two]))
     assert run.state == :waiting
-    assert usages(ctx, run) |> Enum.map(& &1.key) == ["#{run.id}:pick:1:0:0"]
+    assert usages(ctx, run) |> Enum.map(& &1.key) == ["#{run.id}:pick:1:1:0:0"]
 
     writing = port(ctx, "writing")
     fast = port(ctx, "fast_cheap")
@@ -407,6 +407,68 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     refute_received {:ai_stand_in, ^fast, _third}
 
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
-    assert keys == Enum.map([0, 1, 3], &"#{run.id}:pick:1:#{&1}:0")
+    assert keys == Enum.map([0, 6, 8], &"#{run.id}:pick:1:1:#{&1}:0")
+  end
+
+  test "a candidate that read a skill file before its slow-down reads it again after the wake, and each billed turn keeps its row",
+       ctx do
+    skill_md =
+      "---\nname: title-rules\ndescription: A step writes a title.\n---\nKeep it under six words. See examples/good.md."
+
+    %{
+      files: [
+        %{path: "SKILL.md", text: skill_md},
+        %{path: "examples/good.md", text: "Elixir 2 is out"}
+      ]
+    }
+    |> MishkaAutomation.create_skill!(opts(ctx))
+    |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+
+    read =
+      {:tool_call, "read_skill_file", %{"skill" => "title-rules", "path" => "examples/good.md"}}
+
+    expect(ctx, "writing", {:text, "Elixir 2 is out", usage: %{in: 20, out: 5}})
+    expect(ctx, "fast_cheap", read)
+    expect(ctx, "fast_cheap", {:status, 429, [{"retry-after", "7"}]})
+    expect(ctx, "fast_cheap", read)
+    expect(ctx, "fast_cheap", {:text, "New Elixir", usage: %{in: 20, out: 3}})
+    expect(ctx, "judge", verdict("B", ["B", "A"]))
+
+    two =
+      compare(%{
+        "candidates" => [%{"job" => "writing"}, %{"job" => "fast_cheap"}],
+        "skills" => ["title-rules"]
+      })
+
+    run = run!(ctx, workflow!(ctx, [two]))
+    assert run.state == :waiting
+
+    wait =
+      Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_waits SET until = now() WHERE id = $1",
+      [Ecto.UUID.dump!(wait.id)]
+    )
+
+    drain(scheduled: true)
+    run = reload(ctx, run)
+    assert run.state == :succeeded, inspect(run.error)
+    assert run.data["steps"]["pick"]["output"]["winner"]["letter"] == "B"
+
+    fast = port(ctx, "fast_cheap")
+    for _turn <- 1..4, do: assert_received({:ai_stand_in, ^fast, _asked})
+    refute_received {:ai_stand_in, ^fast, _fifth}
+
+    turns = 1 + MishkaAutomation.AI.Skills.most_reads()
+    keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
+
+    assert keys ==
+             Enum.sort(
+               Enum.map(
+                 [0, turns, 6 * turns, 6 * turns + 1, 8 * turns],
+                 &"#{run.id}:pick:1:1:#{&1}:0"
+               )
+             )
   end
 end

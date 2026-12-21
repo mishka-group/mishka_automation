@@ -200,7 +200,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
                     %{path: "notes/private.md"}}
 
     keys = ctx |> usages(run) |> Enum.map(& &1.key)
-    assert keys == for(turn <- 0..2, do: "#{run.id}:draft:1:#{turn}:0")
+    assert keys == for(turn <- 0..2, do: "#{run.id}:draft:1:1:#{turn}:0")
   end
 
   test "a typed step asked once more after a read keeps a usage row for each call", ctx do
@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
     assert run.data["steps"]["sort"]["outcome"] == "post"
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
     assert length(Enum.uniq(keys)) == 3
-    assert "#{run.id}:sort:1:#{1 + AISkills.most_reads()}:0" in keys
+    assert "#{run.id}:sort:1:1:#{1 + AISkills.most_reads()}:0" in keys
     assert [%{files_read: ["examples/good-post.md"]}] = uses(ctx, run)
   end
 

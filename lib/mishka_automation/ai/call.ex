@@ -89,7 +89,7 @@ defmodule MishkaAutomation.AI.Call do
   (cache reads and writes always: a row keeps no cache price) at the price `llm_db` lists for it;
   a kind used that neither prices counts 0 and the row says `cost_from: :partial` (a model added
   by hand that `llm_db` does not know, say a gateway's, with cache tokens). A row with no price of
-  its own leaves the whole cost to `Spend.record/1`, which reads `llm_db` the same way. Its key is `run:step:visit:turn:call` (`call` 1 for a
+  its own leaves the whole cost to `Spend.record/1`, which reads `llm_db` the same way. Its key is `run:step:visit:attempt:turn:call` (`call` 1 for a
   fallback), or a fresh one for a call with no run.
 
   ## The budget's hold
@@ -844,7 +844,15 @@ defmodule MishkaAutomation.AI.Call do
 
   defp usage_key(%{run_id: run_id, step_id: step_id} = request, call)
        when is_binary(run_id) and is_binary(step_id),
-       do: Spend.key(run_id, step_id, request.visit, request.turn, call)
+       do:
+         Spend.key(
+           request.scope || run_id,
+           step_id,
+           request.visit,
+           request.attempt,
+           request.turn,
+           call
+         )
 
   defp usage_key(_request, _call), do: "call:" <> Ecto.UUID.generate()
 

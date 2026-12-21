@@ -152,7 +152,9 @@ defmodule MishkaAutomation.StepType do
   (`MishkaAutomation.Engine.Step.given/2`) that carries:
 
     * `:run_id`, `:step_id`, `:visit`, and `:key`, the stable `run:step:visit` key a step with an
-      outside effect sends so a repeat does nothing;
+      outside effect sends so a repeat does nothing; `:scope`, what the key starts with (the
+      run's id, or a branch's scope), and `:attempt`, the step's try (1, then one more for each
+      retry; the same when a crashed try runs again);
     * `:step_run_id`, the step's run row of this attempt, and `:started_by_kind`, how the run
       started (`:person`, `:schedule`, `:event`, …): what a step that spends names on its usage
       row;

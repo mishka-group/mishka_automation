@@ -25,7 +25,9 @@ defmodule MishkaAutomation.AI.Call.Request do
     * `max_tokens`: the most tokens the answer may hold;
     * `run_id`, `step_id`, `step_run_id`, `workflow_id`, `project_id`, `visit` and `turn`: the
       run, step and turn it belongs to, named on its usage row and, for a provider with a
-      session header, in its stable session id (`run_id:step_id`);
+      session header, in its stable session id (`run_id:step_id`); `scope` (the run's id, or a
+      branch's scope) and `attempt` (the step's try) make its usage key
+      (`MishkaAutomation.Spend.key/6`) with them;
     * `conversation`: for a call with no run, the caller's own stable name of its conversation
       (a test, a conformance check): its session id is a hash of it and the site;
     * `actor_id` and `started_by_kind`: who the call counts against, and how its run started
@@ -73,7 +75,9 @@ defmodule MishkaAutomation.AI.Call.Request do
     field :step_run_id, String.t(), derives: "validate(optional=[uuid])"
     field :workflow_id, String.t(), derives: "validate(optional=[uuid])"
     field :project_id, String.t(), derives: "validate(optional=[uuid])"
+    field :scope, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
     field :visit, integer(), default: 1, derives: "validate(integer, min_len=1)"
+    field :attempt, integer(), default: 1, derives: "validate(integer, min_len=1)"
     field :turn, integer(), default: 0, derives: "validate(integer, min_len=0)"
 
     field :conversation, String.t(),

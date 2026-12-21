@@ -417,7 +417,10 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     test "a call whose usage row was already kept holds nothing once it answered", ctx do
       budget = budget!(ctx.site, cap: 100)
       run_id = Ecto.UUID.generate()
-      assert %Usage{} = usage!(ctx.site, key: Spend.key(run_id, "write", 1, 0, 0), cost: "0.10")
+
+      assert %Usage{} =
+               usage!(ctx.site, key: Spend.key(run_id, "write", 1, 1, 0, 0), cost: "0.10")
+
       AI.expect_call(ctx.stand_in, answer("Hi"))
 
       {caller, result} =

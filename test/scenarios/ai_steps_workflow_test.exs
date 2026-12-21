@@ -156,7 +156,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert {draft.step_run_id, sort.step_run_id} == {step_runs["draft"], step_runs["sort"]}
     assert draft.workflow_id == run.workflow_id
     assert draft.project_id == ctx.project.id
-    assert draft.key == "#{run.id}:draft:1:0:0"
+    assert draft.key == "#{run.id}:draft:1:1:0:0"
     assert draft.started_by_id == ctx.admin.id
     assert {draft.tokens_in, draft.tokens_out} == {30, 9}
     assert Decimal.equal?(draft.cost, Decimal.div(Decimal.new(30 + 45), Decimal.new(1_000_000)))
@@ -305,19 +305,25 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert [_one] = usages(ctx, run)
   end
 
-  # The run's timer wait ends now, as if its time had come, and the woken run is drained.
+  # The run's open timer wait ends, as if its time had come, and the woken run is drained.
   defp wake!(ctx, run) do
     wait =
-      Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
+      Enum.find(
+        Ash.read!(Wait, tenant: ctx.site.id, authorize?: false),
+        &(&1.run_id == run.id and &1.state == :open)
+      )
 
     assert wait.kind == :timer
 
-    MishkaAutomation.Repo.query!(
-      "UPDATE mishka_automation_waits SET until = now() WHERE id = $1",
-      [Ecto.UUID.dump!(wait.id)]
+    wait
+    |> Ash.Changeset.for_update(:expire, %{},
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
     )
+    |> Ash.update!()
 
-    drain(scheduled: true)
+    drain()
     reload(ctx, run)
   end
 
@@ -375,7 +381,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
 
     assert inspect(answered) =~ "angry"
 
-    assert ["#{run.id}:sort:1:0:0", "#{run.id}:sort:1:1:0"] ==
+    assert ["#{run.id}:sort:1:1:0:0", "#{run.id}:sort:1:1:1:0"] ==
              Enum.map(usages(ctx, run), & &1.key)
 
     [one, two] = usages(ctx, run)
@@ -399,8 +405,132 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert %{"total" => 42.5} = run.data["steps"]["read"]["output"]
     assert [_user, %{"role" => "assistant"}, %{"role" => "user"}] = after_wait.body["messages"]
 
-    assert ["#{run.id}:read:1:0:0", "#{run.id}:read:1:1:0"] ==
+    assert ["#{run.id}:read:1:1:0:0", "#{run.id}:read:1:1:1:0"] ==
              Enum.map(usages(ctx, run), & &1.key)
+  end
+
+  defp keys(ctx, run), do: Enum.map(usages(ctx, run), & &1.key)
+
+  defp miss, do: {:object, %{"label" => "angry", "why" => "?", "confidence" => 5}}
+  defp refund, do: {:object, %{"label" => "refund", "why" => "Money back.", "confidence" => 90}}
+
+  defp tried_twice!(ctx, settings) do
+    sort =
+      "sort"
+      |> step(
+        "ai.classify",
+        Map.merge(%{"prompt" => "{{input.message}}", "labels" => @labels}, settings)
+      )
+      |> Map.put("retry", %{"max_attempts" => 2, "backoff_seconds" => 1})
+
+    workflow!(ctx, [sort], [])
+  end
+
+  defp refute_asked_more(ctx) do
+    port = ctx.stand_in.port
+    refute_received {:ai_stand_in, ^port, _more}
+  end
+
+  @tag :capture_log
+  test "a classify try whose two answers do not fit is tried again: four billed calls keep four rows, and a crash replay adds none",
+       ctx do
+    for turn <- [miss(), miss(), miss(), refund()], do: AI.expect_call(ctx.stand_in, turn)
+
+    run =
+      start_run!(
+        %{
+          workflow_id: tried_twice!(ctx, %{"unsure" => false}).id,
+          input: %{"message" => "Money"}
+        },
+        opts(ctx)
+      )
+
+    :ok = crash_after_step(run, ctx.admin)
+    drain()
+
+    run = reload(ctx, run)
+    assert run.state == :waiting
+    assert keys(ctx, run) == ["#{run.id}:sort:1:1:0:0", "#{run.id}:sort:1:1:1:0"]
+
+    run = wake!(ctx, run)
+    assert run.state == :succeeded, inspect(run.error)
+    assert run.data["steps"]["sort"]["outcome"] == "refund"
+
+    for _call <- 1..4, do: AI.assert_asked(ctx.stand_in)
+    refute_asked_more(ctx)
+
+    assert keys(ctx, run) == [
+             "#{run.id}:sort:1:1:0:0",
+             "#{run.id}:sort:1:1:1:0",
+             "#{run.id}:sort:1:2:0:0",
+             "#{run.id}:sort:1:2:1:0"
+           ]
+  end
+
+  @tag :capture_log
+  test "a second slow-down after a wake fails the try, and the next try's billed call keeps its own row",
+       ctx do
+    AI.expect_call(ctx.stand_in, miss())
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    AI.expect_call(ctx.stand_in, refund())
+
+    run = run!(ctx, tried_twice!(ctx, %{}), %{"message" => "I want my money back."})
+    assert run.state == :waiting
+
+    run = wake!(ctx, run)
+    assert run.state == :waiting
+    assert Enum.any?(step_runs(run, opts(ctx)), &(&1.attempt == 1 and &1.state == :failed))
+
+    run = wake!(ctx, run)
+    assert run.state == :succeeded, inspect(run.error)
+    assert run.data["steps"]["sort"]["outcome"] == "refund"
+
+    for _call <- 1..4, do: AI.assert_asked(ctx.stand_in)
+    refute_asked_more(ctx)
+
+    assert keys(ctx, run) == ["#{run.id}:sort:1:1:0:0", "#{run.id}:sort:1:2:0:0"]
+  end
+
+  test "the items of a for-each group each keep their call's usage row", ctx do
+    AI.expect_call(ctx.stand_in, refund())
+    AI.expect_call(ctx.stand_in, refund())
+
+    sort =
+      "sort"
+      |> step("ai.classify", %{"prompt" => "{{item.message}}", "labels" => @labels})
+      |> Map.put("group", "each")
+
+    draft = %{
+      "meta" => %{"name" => "Every message"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{
+          "key" => "each",
+          "name" => "Each",
+          "mode" => "for_each",
+          "rules" => %{"items" => "input.messages", "lane" => "item"}
+        }
+      ],
+      "steps" => [sort],
+      "pipes" => []
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+      |> at_level!(4)
+
+    run =
+      run!(ctx, workflow, %{
+        "messages" => [%{"message" => "Money back"}, %{"message" => "Refund me"}]
+      })
+
+    assert run.state == :succeeded, inspect(run.error)
+    keys = ctx |> keys(run) |> Enum.sort()
+    assert length(keys) == 2
+    assert Enum.all?(keys, &String.starts_with?(&1, "#{run.id}:g1:"))
+    assert keys |> Enum.uniq() |> length() == 2
   end
 
   test "extract reads the order's fields, which a Log step and a Lua script read after it", ctx do

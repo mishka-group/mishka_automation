@@ -108,7 +108,9 @@ defmodule MishkaAutomation.Engine.Step do
        when key in [
               :run_id,
               :step_id,
+              :scope,
               :visit,
+              :attempt,
               :key,
               :resume,
               :checkpoint,
@@ -141,7 +143,9 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("checkpoint"), do: :checkpoint
   defp context_key("run_id"), do: :run_id
   defp context_key("step_id"), do: :step_id
+  defp context_key("scope"), do: :scope
   defp context_key("visit"), do: :visit
+  defp context_key("attempt"), do: :attempt
   defp context_key("key"), do: :key
   defp context_key("resume"), do: :resume
   defp context_key(key), do: key

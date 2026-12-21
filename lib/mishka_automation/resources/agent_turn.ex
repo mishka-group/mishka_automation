@@ -19,7 +19,7 @@ defmodule MishkaAutomation.AgentTurn do
   (`%{"piece" => id}`): a job of that piece run again keeps the id and opens the card again,
   while the answer wakes a piece with a new id. `text` is what the model wrote, and the tokens and the cost
   are the turn's model call, as its usage row (`MishkaAutomation.Usage`, key
-  `run:step:visit:turn:0`) keeps them. `ran_ms` is the time the turn took, which the step's
+  `run:step:visit:attempt:turn:0`) keeps them. `ran_ms` is the time the turn took, which the step's
   time cap counts (a wait for a person is not counted).
 
   ## States
