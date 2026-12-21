@@ -77,6 +77,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   # does not pass on.
   @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
 
+  on_mount(MishkaAutomationWeb.SecretPage)
+
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.templates")}}

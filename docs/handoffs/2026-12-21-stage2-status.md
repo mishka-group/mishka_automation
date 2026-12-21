@@ -35,7 +35,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
    - #270: Anthropic server-side fallback on a stream (text and typed output send it), per-node minute limits.
    - #271: a Knowledge space names a provider.
    - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
-   - #280: a key typed on a page can still reach a crash report; core's `ExtensionLiveView` drops `log:`.
+   - #280: a crash of a key page logs no typed key now. Left: use `log: false` on the core's `use` once mishka_cms_core#234 is merged and released.
 6. **Open owner questions:**
    - How a site picks its default provider: the `default?` tag is data only today.
    - Budgets beside the ledger as on the board, or the #168 tabs (asked on #267).

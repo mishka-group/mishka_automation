@@ -40,6 +40,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   # does not pass on.
   @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
 
+  on_mount(MishkaAutomationWeb.SecretPage)
+
   require Ash.Query
 
   on_mount(

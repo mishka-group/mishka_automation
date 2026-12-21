@@ -98,6 +98,11 @@ sent.
   supervision tree, keeps the table with every key still cut when the owner is killed and gives
   it to the next owner; a stopped heir leaves it with the owner, and the heir started again is
   named its heir.
+- **No typed key in a crash report.** A key that is only being typed is in no table yet, so it cannot
+  be cut by its value. The six pages a key or a secret is typed on run
+  `on_mount(MishkaAutomationWeb.SecretPage)`: it marks the page's process, and a primary `:logger`
+  filter writes each of its error events again with the page, the exception's name and the
+  stacktrace's arities only. A new page with a key field takes that line, and `log: false`.
   Sentences are cut the same way (`AI.Said.cut/2`). No Mishka code attaches to Finch's
   telemetry (`[:finch, …]`), whose events carry the request with its headers and so the key; a
   host never lists one in `MishkaAutomation.Triggers.Bridges`.

@@ -39,5 +39,6 @@ master fix them.
 Tests: `secret_params_log_test.exs` (3), `ai/key_check_test.exs` (9), `provider_page_test.exs`
 (23). 179 tests pass across the touched files and #265's.
 
-Open: crash reports can still hold a typed key in the event params or in a component's state
-(FRICTION). The core could pass `log:` on in `ExtensionLiveView`.
+Since #280 a crash of a key page leaves no typed key in the log (`MishkaAutomationWeb.SecretPage`).
+Open: the pages keep their `@phoenix_live_opts` override until the core with mishka_cms_core#234,
+which passes `log:` on in `ExtensionLiveView`, is released.

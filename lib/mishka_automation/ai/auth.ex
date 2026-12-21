@@ -58,6 +58,7 @@ defmodule MishkaAutomation.AI.Auth do
   use GenServer
 
   alias MishkaAutomation.AI.Said
+  alias MishkaAutomation.Helpers.LogFilter
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
 
@@ -344,17 +345,7 @@ defmodule MishkaAutomation.AI.Auth do
     :ok
   end
 
-  defp filtered do
-    with %{filters: filters} <- :logger.get_primary_config(),
-         false <- List.keymember?(filters, __MODULE__, 0) do
-      added(:logger.add_primary_filter(__MODULE__, {&__MODULE__.log_filter/2, @held}))
-    else
-      _in_place -> :ok
-    end
-  end
-
-  defp added(:ok), do: :ok
-  defp added({:error, {:already_exist, __MODULE__}}), do: :ok
+  defp filtered, do: LogFilter.ensure(__MODULE__, {&__MODULE__.log_filter/2, @held})
 end
 
 defmodule MishkaAutomation.AI.Auth.Heir do
