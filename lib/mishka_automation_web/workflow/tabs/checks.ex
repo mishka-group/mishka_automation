@@ -61,6 +61,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           <div>
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
               {gettext("Checks on its steps")}
+              <Components.sample_chip
+                :if={@checks != []}
+                title={Sample.why()}
+                testid="checks-sample"
+              />
             </h2>
             <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
               {gettext("A check runs right after its step, on every run.")}
@@ -128,6 +133,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           <div>
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
               {gettext("Its eval suite")}
+              <Components.sample_chip :if={@suite} title={Sample.why()} testid="suite-sample" />
             </h2>
             <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="checks-suite-sub">
               {suite_sub(@suite, @workflow)}

@@ -314,14 +314,9 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @spec suite_path(map()) :: String.t()
   def suite_path(workflow), do: Routes.builder_path(workflow.id)
 
-  @doc ~s(The count of the "Checks and evals" tab: "9/12" of its eval cases, nil without a suite.)
-  @spec suite_count(map(), [map()]) :: String.t() | nil
-  def suite_count(workflow, lane) do
-    case suite(workflow, lane) do
-      %{passed: passed, total: total} -> "#{passed}/#{total}"
-      nil -> nil
-    end
-  end
+  @doc "What the \"Sample\" chip over the checks and the eval suite says makes them real."
+  @spec why() :: String.t()
+  def why, do: gettext("A sample until checks and eval suites keep their results.")
 
   @doc """
   The Workflows list's "Evals" button: how many eval cases pass of all, from the number of its

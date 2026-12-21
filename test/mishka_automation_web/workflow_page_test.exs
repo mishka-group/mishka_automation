@@ -1567,7 +1567,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         |> create_workflow!(ctx.opts)
         |> MishkaAutomation.publish_workflow!(ctx.opts)
 
+      view = open(ctx.conn, workflow)
+      refute has_element?(view, "[data-testid=record-tabs-checks-count]")
+      assert has_element?(view, "[data-testid=workflow-proof] [data-role=sample]")
+
       view = open(ctx.conn, workflow, "?tab=checks")
+      assert has_element?(view, "[data-testid=checks-sample][data-role=sample]")
+      assert has_element?(view, "[data-testid=suite-sample][data-role=sample]")
 
       assert has_element?(
                view,

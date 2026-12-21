@@ -562,6 +562,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           <div class="flex items-center justify-between gap-2.5">
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
               {gettext("Proof")}
+              <Components.sample_chip title={Sample.why()} testid="proof-sample" />
             </h2>
             <.link
               patch={Routes.workflow_path(@workflow.id, "checks")}
