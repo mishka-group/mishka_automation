@@ -157,6 +157,25 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert %{on?: false, needs: :both} = Providers.find(ctx.site.id, "our-gateway")
   end
 
+  test "a model id takes letters, digits, dots, dashes, slashes and colons, 3 to 80 of them",
+       ctx do
+    for id <- ["gemini fake model", "ab", String.duplicate("a", 81), "-leading-dash", "a$b"] do
+      assert {:error, sentence} =
+               Providers.add_model(ctx.admin, ctx.site.id, "anthropic", %{"model_id" => id})
+
+      assert unmarked(sentence) =~
+               "A model id has letters, digits, dots, dashes, slashes or colons, 3 to 80 characters."
+    end
+
+    for id <- ~w(anthropic/claude-opus-5-5 gpt-oss:20b qwen2.5_coder-32b) do
+      assert {:ok, %{model_id: ^id}} =
+               Providers.add_model(ctx.admin, ctx.site.id, "anthropic", %{"model_id" => id})
+    end
+
+    ids = ctx.site.id |> Providers.find("anthropic") |> Map.fetch!(:models) |> Enum.map(& &1.id)
+    refute "gemini fake model" in ids
+  end
+
   test "a key over 4096 characters is refused and nothing is saved", ctx do
     long = String.duplicate("k", 4097)
 

@@ -590,6 +590,24 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=provider-model-open-claude-haiku-5-5]")
     end
 
+    test "a model id with spaces is refused in one sentence and nothing is added", ctx do
+      path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      html =
+        view
+        |> form("#provider-model-1-form")
+        |> render_submit(%{"form" => %{"values" => %{"model_id" => "gemini fake model"}}})
+        |> unmarked()
+
+      assert html =~
+               "A model id has letters, digits, dots, dashes, slashes or colons, 3 to 80 characters."
+
+      refute html =~ "Choose A model id"
+      refute has_element?(view, "[data-testid=provider-model]", "gemini fake model")
+    end
+
     test "a key over 4096 characters is refused under its field and nothing is saved", ctx do
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("google"))
       view |> element("[data-testid=provider-add]") |> render_click()

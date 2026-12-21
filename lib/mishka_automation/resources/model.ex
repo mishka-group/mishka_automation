@@ -6,7 +6,9 @@ defmodule MishkaAutomation.Model do
   @moduledoc """
   One model a site's provider offers to its jobs (`MishkaAutomation.ModelProvider`,
   `MishkaAutomation.ModelJob`, ADR 0042): `model_id` is the provider's own id
-  (`claude-opus-5-5`), unique in its provider.
+  (`claude-opus-5-5`), unique in its provider: 3 to 80 letters, digits, `.`, `_`, `-`, `/` and
+  `:`, starting with a letter or a digit, so a gateway's ids (`anthropic/claude-opus-5-5`,
+  `gpt-oss:20b`) fit.
 
     * A model the provider plugin lists (`models/1`, read from `llm_db`) is added with
       `added_by_hand?` false and must be one it lists; its `name` is the plugin's unless given. A
@@ -50,6 +52,10 @@ defmodule MishkaAutomation.Model do
     resource: MishkaAutomation.ModelProvider,
     message: gettext_noop("Pick a provider of this site.")
   ]
+  @id_shape ~r/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{2,79}$/
+  @id_said gettext_noop(
+             "A model id has letters, digits, dots, dashes, slashes or colons, 3 to 80 characters."
+           )
 
   postgres do
     table "mishka_automation_models"
@@ -98,6 +104,7 @@ defmodule MishkaAutomation.Model do
       primary? true
       accept [:provider_id, :model_id, :added_by_hand? | @setup]
       validate {TenantContext, require_master: false}
+      validate match(:model_id, @id_shape), message: @id_said
       validate {OnSite, @provider}
       change Changes.ModelSetup
     end
@@ -108,6 +115,7 @@ defmodule MishkaAutomation.Model do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate match(:model_id, @id_shape), message: @id_said
       validate {OnSite, @provider}
       change Changes.ModelSetup
     end
