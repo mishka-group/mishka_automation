@@ -50,7 +50,8 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
   defp category(category), do: to_string(category)
 
   defp written(%{action_type: :create} = changeset, folder, actor) do
-    site_id = Changeset.get_attribute(changeset, :site_id)
+    # A person's own create names its site by the tenant alone, a master's by `site_id`.
+    site_id = Changeset.get_attribute(changeset, :site_id) || changeset.to_tenant
 
     changeset
     |> Changeset.force_change_attributes(%{

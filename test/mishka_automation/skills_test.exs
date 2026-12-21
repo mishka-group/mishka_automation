@@ -443,6 +443,37 @@ defmodule MishkaAutomation.SkillsTest do
       assert Enum.any?(messages(error), &(&1 =~ "folder name exists"))
     end
 
+    test "a name another site's skill holds is free, for a site admin and a master", ctx do
+      skill!(ctx)
+
+      for actor <- [:site_admin, :master] do
+        other = create_site!()
+
+        made =
+          case actor do
+            :site_admin ->
+              admin =
+                create_user_with_permissions!(["admin:dashboard:automation:*"],
+                  site_id: other.id
+                )
+
+              MishkaAutomation.create_skill(%{files: files()}, actor: admin, tenant: other.id)
+
+            :master ->
+              Skill
+              |> Ash.Changeset.for_create(
+                :master_create,
+                %{site_id: other.id, files: files()},
+                actor: master()
+              )
+              |> Ash.create()
+          end
+
+        assert {:ok, %{slug: "house-style", site_id: site_id}} = made
+        assert site_id == other.id
+      end
+    end
+
     test "a plugin's skill holds its name too, and every site reads it", ctx do
       plug_in("automation:skills", MishkaAutomation.Test.SkillsPlugin)
       refunds = String.replace(@skill_md, "house-style", "refund-rules")

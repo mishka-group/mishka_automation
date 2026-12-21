@@ -20,6 +20,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 | #267 | Trust and budgets: This month, Today, By model, New budget | `2026-12-21-budgets-page.md` |
 | #268 | Spend on People, One person, Overview, Control room | `2026-12-21-spend-pages.md` |
 | #274 #275 | `ai.agent`: a fallback on another wire keeps its own message; skill files read in the loop, one use a step | `2026-12-21-ai-agent.md` |
+| #282 | `ai.agent`: a turn keeps why its fallback model answered, said on One run | `2026-12-21-ai-agent.md` |
 | #283 | The one-call AI steps go on from their finished skill reads after a slow-down | `2026-12-21-ai-steps.md` |
 | #273 | `ai.agent`: a tool never runs twice after a node stop (ADR 0044, `HubClaim`) | `2026-12-21-ai-agent.md` |
 | #277 | `ai.compare`: a slow-down keeps a candidate's skill reads and a judge's first verdict | `2026-12-21-ai-compare.md` |

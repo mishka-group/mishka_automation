@@ -375,6 +375,53 @@ defmodule MishkaAutomation.CrossSiteTest do
       )
       |> Ash.create!()
 
+    # A live skill with a file beside its SKILL.md, its use by the run's step, and one turn of an
+    # agent step.
+    skill =
+      %{
+        files: [
+          %{
+            path: "SKILL.md",
+            text:
+              "---\nname: house-style\ndescription: How we write.\n---\nBe short. See notes.md."
+          },
+          %{path: "notes.md", text: "Our notes."}
+        ]
+      }
+      |> MishkaAutomation.create_skill!(opts)
+      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts)
+
+    Ash.create!(
+      MishkaAutomation.SkillUse,
+      %{
+        skill_id: skill.id,
+        skill_slug: skill.slug,
+        version: 1,
+        run_id: run.id,
+        step_id: "one",
+        workflow_id: workflow.id,
+        step_key: "one"
+      },
+      action: :record,
+      tenant: site.id,
+      context: @engine
+    )
+
+    Ash.create!(
+      MishkaAutomation.AgentTurn,
+      %{
+        key: MishkaAutomation.AgentTurn.key(run.id, "one", 1, 1),
+        run_id: run.id,
+        step_id: "one",
+        turn: 1,
+        state: :answered,
+        text: "Done."
+      },
+      action: :save,
+      tenant: site.id,
+      context: @engine
+    )
+
     # A keyed call's claim (`MishkaAutomation.Hub.Claims`).
     MishkaAutomation.HubClaim
     |> Ash.Changeset.for_create(
@@ -650,6 +697,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     workflow_level: 1,
     workflow_state: :paused,
     hash: "no such state",
+    slugs: ["house-style"],
     part: :knowledge
   }
 
@@ -1608,6 +1656,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     # written only by the usage row's own write.
     {MishkaAutomation.Usage, :record},
     {MishkaAutomation.UsageDay, :add},
+    # A step's use of a skill and an agent's turns are the step's own; a skill's versions are
+    # written only by the skill's create and new version.
+    {MishkaAutomation.SkillUse, :record},
+    {MishkaAutomation.AgentTurn, :save},
+    {MishkaAutomation.SkillVersion, :write},
     # What a call in flight may still cost is held by the budget gate alone.
     {MishkaAutomation.SpendHold, :hold},
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
