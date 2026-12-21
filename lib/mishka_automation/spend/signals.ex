@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Spend.Signals do
       argument :person_id, :uuid
       argument :team_id, :uuid
       argument :provider, :string
+      argument :provider_id, :uuid
       argument :model, :string
       argument :tokens_in, :integer, allow_nil?: false, default: 0
       argument :tokens_out, :integer, allow_nil?: false, default: 0

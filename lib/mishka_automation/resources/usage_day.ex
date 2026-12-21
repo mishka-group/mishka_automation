@@ -64,6 +64,7 @@ defmodule MishkaAutomation.UsageDay do
         :person_id,
         :team_id,
         :provider,
+        :provider_id,
         :model | @counted
       ]
 
@@ -121,6 +122,7 @@ defmodule MishkaAutomation.UsageDay do
     attribute :person_id, :uuid, public?: true
     attribute :team_id, :uuid, public?: true
     attribute :provider, :string, public?: true, constraints: [max_length: 120]
+    attribute :provider_id, :uuid, public?: true
     attribute :model, :string, public?: true, constraints: [max_length: 200]
     attribute :calls, :integer, allow_nil?: false, default: 0, public?: true
     attribute :tokens_in, :integer, allow_nil?: false, default: 0, public?: true
@@ -149,7 +151,17 @@ defmodule MishkaAutomation.UsageDay do
 
   identities do
     identity :one_line,
-             [:day, :kind, :workflow_id, :project_id, :person_id, :team_id, :provider, :model],
+             [
+               :day,
+               :kind,
+               :workflow_id,
+               :project_id,
+               :person_id,
+               :team_id,
+               :provider,
+               :provider_id,
+               :model
+             ],
              nils_distinct?: false
   end
 end

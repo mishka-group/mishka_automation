@@ -408,6 +408,7 @@ defmodule MishkaAutomation.AI.Call do
       effort: chosen.effort,
       fallback: fallback,
       server_fallback: server_fallback(kind, request, chosen),
+      fallback_server_fallback: fallback && server_fallback(kind, request, on_fallback(fallback)),
       fall_back: nil,
       stop: nil
     }
@@ -452,6 +453,8 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   defp server_fallback(_kind, _request, _chosen), do: []
+
+  defp on_fallback(fallback), do: %{model: fallback, provider: fallback.provider}
 
   defp placed({:ok, request, chosen}, data), do: {:ok, request, moved(chosen, request, data)}
   defp placed(error, _data), do: error
@@ -1062,6 +1065,7 @@ defmodule MishkaAutomation.AI.Call do
       started_by_id: request.actor_id,
       started_by_kind: request.started_by_kind,
       provider: chosen.provider.kind,
+      provider_id: chosen.provider.id,
       model: chosen.model.model_id,
       job: request.job,
       tokens_in: usage.tokens_in,

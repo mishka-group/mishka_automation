@@ -23,24 +23,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   before it and none passes a cap together with another. The lock is never held while the model
   is asked.
 
-  What a call holds is its worst case (`MishkaAutomation.Spend.Gate.worst/3`), worked out before
-  the transaction:
-
-    * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
-      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
-      higher (a call with the prompt cache writes its prompt at it);
-    * its `max_tokens` at the model's output price, with the room a model that thinks gets
-      (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the
-      model's own output limit in
-      `llm_db`, which ReqLLM sends by default, else 1024 on the Messages wire (ReqLLM's own
-      default there) and 4096 on the others (ReqLLM's fallback for a model it does not know);
-    * the same again at the prices of the dearest model the provider may ask itself when this one
-      refuses (`server_fallback`, `c:MishkaAutomation.AI.Provider.server_fallback/1`): both
-      attempts of such a call are billed.
-
-  The prices are the model row's, else `llm_db`'s for the model the call sends
-  (`MishkaAutomation.Spend.listing/1`, as the call's own cost reads them). A model with no price
-  anywhere counts as zero, as its usage row does: a budget holds back nothing for it.
+  What a call holds is its worst case (`MishkaAutomation.AI.WorstCase`), worked out before the
+  transaction. A model with no price anywhere counts as zero: a budget holds back nothing for it.
   `MishkaAutomation.Spend.Gate` decides on the tightest budget:
 
     * on track: the call goes;
@@ -52,6 +36,14 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       fails at once and nothing reaches the provider;
     * past what a budget lets one run spend (`per_run`) or a loop go around (`per_loop`): `stop`
       says which, whatever the budget itself has left.
+
+  After the budgets it reads the provider's own monthly cap, when it has one
+  (`MishkaAutomation.Spend.ProviderCap`, two queries more). A call that would pass it does what the
+  provider's Limits say (`at_cap`):
+
+    * `fallback`: it moves to the job's fallback when that is usable and fits under the budgets and
+      under its own provider's cap, and says so in `fell_back.said`; else it stops;
+    * `stop` and `ask`: `stop` is "Held: Anthropic's cap of the month is reached.".
 
   A call that goes holds its worst case until its usage row is kept
   (`MishkaAutomation.AI.Hooks.BudgetGate.Release`) or, in any case, until the call ends
@@ -72,11 +64,15 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
     * `[:mishka_cms, :automation_budget, :checked]` for each call: measurements `:budgets` (how
       many applied) and `:worst` (dollars, a float); metadata `:site_id`, `:run_id`,
-      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`, `:per_run`, `:per_loop`), and the tightest
+      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`, `:per_run`, `:per_loop`,
+      `:capped` and `:moved` at the provider's cap), and the tightest
       budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied).
     * `[:mishka_cms, :automation_budget, :held]` and `[:mishka_cms, :automation_budget, :near]`
       with the events above, measurement `:share`, metadata `:site_id`, `:budget_id`, `:scope`,
       `:period`.
+    * `[:mishka_cms, :automation_provider, :capped]` (`capped_event/0`) the first time in a month a
+      provider's cap stops a call, once for all nodes, metadata `:site_id`, `:provider_id` and
+      `:at_cap`. The site's people hear it in the bell (`MishkaAutomation.Spend.Alert.capped/2`).
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:ai:before_call", initial: %{priority: 10}
@@ -84,10 +80,10 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.AI.{Job, Provider}
+  alias MishkaAutomation.AI.{Job, Models, WorstCase}
   alias MishkaAutomation.{Budget, Events, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
-  alias MishkaAutomation.Spend.{Alert, Gate, InFlight}
+  alias MishkaAutomation.Spend.{Alert, Gate, InFlight, ProviderCap}
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaInstaller.Event.Hook, as: Installer
 
@@ -97,6 +93,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     near: [:mishka_cms, :automation_budget, :near]
   }
 
+  @capped [:mishka_cms, :automation_provider, :capped]
+  @stops [:stop, :per_run, :per_loop, :capped]
   @moments %{stop: :held, near: :near, cheaper: :near}
   @told_for %{held: :held_told_for, near: :near_told_for}
 
@@ -108,19 +106,25 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   @spec told_event(:held | :near) :: [atom()]
   def told_event(moment), do: @told[moment]
 
+  @doc "The telemetry event of a provider's cap reached, once a month."
+  @spec capped_event() :: [atom()]
+  def capped_event, do: @capped
+
   @impl true
   def call(%{stop: stop} = data) when is_binary(stop) and stop != "", do: {:reply, data}
 
   def call(%{request: request} = data) do
     InFlight.release()
-    worst = worst(data)
+    worst = %{own: WorstCase.of(data), fallback: fallback_worst(data)}
 
-    {:ok, %{decision: decision, tightest: tightest} = decided} =
-      Ash.transact([Budget, SpendHold], fn -> data |> subject() |> decided(worst, data) end)
+    {:ok, %{decision: decision} = decided} =
+      Ash.transact([Budget, ModelProvider, SpendHold], fn ->
+        data |> subject() |> decided(worst, data)
+      end)
 
-    checked(decided, request, worst)
-    tell(decided, request.site_id)
-    answered({decision, tightest}, data)
+    checked(decided, request, worst.own)
+    tell(decided, request)
+    answered(decision, decided, data)
   end
 
   defp subject(%{request: request, site_id: site_id, provider: provider}),
@@ -136,16 +140,42 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp person(%{started_by_kind: :person, actor_id: id}), do: id
   defp person(_request), do: nil
 
-  defp decided(subject, worst, data) do
-    case Spend.applies(subject, lock: true) do
-      [] -> %{decision: :go, tightest: nil, budgets: 0, told: nil}
-      budgets -> decided(budgets, subject, worst, data)
+  # The worst case on the job's fallback; nil when the call cannot move to it: it has none that
+  # this run may use, or neither the job at a budget's line nor the provider at its cap moves it.
+  defp fallback_worst(%{fallback: nil}), do: nil
+
+  defp fallback_worst(%{fallback: fallback, request: request, provider: provider} = data) do
+    moves? =
+      cheaper?(data) or (ProviderCap.cap(provider) && ProviderCap.at_cap(provider) == :fallback)
+
+    if moves? && Models.usable?(fallback, attended: request.attended?),
+      do:
+        data
+        |> Map.merge(%{
+          model: fallback,
+          provider: fallback.provider,
+          server_fallback: data[:fallback_server_fallback] || []
+        })
+        |> WorstCase.of()
+  end
+
+  defp decided(%{site_id: site_id} = subject, worst, data) do
+    budgets = Spend.applies(subject, lock: true)
+    capped = ProviderCap.lock(site_id, providers(data, worst))
+
+    case {budgets, capped} do
+      {[], []} -> %{decision: :go, tightest: nil, provider: nil, budgets: 0, told: nil}
+      _to_check -> decided(budgets, capped, subject, worst, data)
     end
   end
 
-  defp decided(budgets, %{site_id: site_id} = subject, worst, data) do
+  defp providers(%{provider: provider}, %{fallback: nil}), do: [provider]
+  defp providers(%{provider: own, fallback: %{provider: other}}, _worst), do: [own, other]
+
+  defp decided(budgets, capped, %{site_id: site_id} = subject, worst, data) do
     holds = InFlight.held(site_id)
     spent = Spend.spent(site_id, budgets)
+    caps = ProviderCap.standing(site_id, capped, holds)
 
     lines =
       Enum.map(
@@ -154,19 +184,45 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       )
 
     {decision, tightest} =
-      case Gate.run_limit(budgets, of_run(budgets, subject, holds, worst, data)) do
-        nil -> Gate.decide(lines, worst, cheaper?: cheaper?(data))
+      case Gate.run_limit(budgets, of_run(budgets, subject, holds, worst.own, data)) do
+        nil -> way(lines, caps, worst, data)
         {limit, budget} -> {limit, %{budget: budget, spent: spent[budget.id], share: nil}}
       end
 
     taken(decision, subject, worst, data)
 
-    %{
+    told(%{
       decision: decision,
       tightest: tightest,
+      provider: get_in(caps, [data.provider.id, :provider]),
       budgets: length(budgets),
-      told: first(@moments[decision], tightest, site_id)
-    }
+      told: nil
+    })
+  end
+
+  # The budgets first, then the provider's cap. A call moves to the job's fallback only when the
+  # fallback fits under both.
+  defp way(lines, caps, worst, %{provider: %{id: id}} = data) do
+    fits? = fallback_fits?(lines, caps, worst.fallback, data)
+
+    case Gate.decide(lines, worst.own, cheaper?: fits? and cheaper?(data)) do
+      {decision, tightest} when decision in [:stop, :cheaper] ->
+        {decision, tightest}
+
+      {goes, tightest} ->
+        cond do
+          ProviderCap.fits?(caps, id, worst.own) -> {goes, tightest}
+          fits? and ProviderCap.at_cap(caps[id].provider) == :fallback -> {:moved, tightest}
+          true -> {:capped, tightest}
+        end
+    end
+  end
+
+  defp fallback_fits?(_lines, _caps, nil, _data), do: false
+
+  defp fallback_fits?(lines, caps, worst, %{fallback: %{provider: %{id: id}}}) do
+    {decision, _tightest} = Gate.decide(lines, worst, [])
+    decision != :stop and ProviderCap.fits?(caps, id, worst)
   end
 
   # What the call's run is at with this call: how many times its step was reached, and what the run
@@ -183,13 +239,29 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     %{visit: request.visit, after: spent}
   end
 
-  defp taken(stop, _subject, _worst, _data) when stop in [:stop, :per_run, :per_loop], do: :ok
-  defp taken(_goes, subject, worst, data), do: InFlight.hold(subject, worst, until(data))
+  defp taken(stop, _subject, _worst, _data) when stop in @stops, do: :ok
+
+  defp taken(moved, subject, worst, %{fallback: %{provider: provider}} = data)
+       when moved in [:cheaper, :moved],
+       do:
+         subject
+         |> Map.put(:provider_id, provider.id)
+         |> InFlight.hold(worst.fallback, until(%{data | provider: provider}))
+
+  defp taken(_goes, subject, worst, data), do: InFlight.hold(subject, worst.own, until(data))
+
+  # Whether this call is the first of its period to stop at the budget or the cap, or to reach the
+  # budget's line.
+  defp told(%{decision: :capped, provider: provider} = decided),
+    do: %{decided | told: if(ProviderCap.first_this_month?(provider), do: :capped)}
+
+  defp told(%{decision: decision, tightest: tightest} = decided),
+    do: %{decided | told: first(@moments[decision], tightest)}
 
   # The budget's row is locked, so of all the calls of its period, on any node, one is the first.
-  defp first(nil, _tightest, _site_id), do: nil
+  defp first(nil, _tightest), do: nil
 
-  defp first(moment, %{budget: budget}, site_id) do
+  defp first(moment, %{budget: %{site_id: site_id} = budget}) do
     period = Spend.days(site_id, {budget.period, Spend.today(site_id)}).first
     field = @told_for[moment]
 
@@ -209,111 +281,24 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     end
   end
 
-  defp answered({:stop, tightest}, data) do
-    stopped = Map.put(data, :stop, Gate.said(tightest.budget))
-    {:reply, :halt, stopped}
-  end
+  defp answered(:stop, %{tightest: %{budget: budget}}, data), do: stopped(data, Gate.said(budget))
 
-  defp answered({limit, %{budget: budget}}, data) when limit in [:per_run, :per_loop] do
-    stopped = Map.put(data, :stop, over(limit, budget))
-    {:reply, :halt, stopped}
-  end
+  defp answered(:capped, %{provider: provider}, data),
+    do: stopped(data, ProviderCap.said(provider))
 
-  defp answered({:cheaper, tightest}, data) do
-    moved = Map.put(data, :fall_back, %{why: :budget, said: cheaper(tightest)})
-    {:reply, moved}
-  end
+  defp answered(limit, %{tightest: %{budget: budget}}, data) when limit in [:per_run, :per_loop],
+    do: stopped(data, over(limit, budget))
 
-  defp answered(_go_or_near, data), do: {:reply, data}
+  defp answered(:cheaper, %{tightest: tightest}, data),
+    do: moved(data, :budget, cheaper(tightest))
 
-  ## The worst case
+  defp answered(:moved, %{provider: provider}, data),
+    do: moved(data, :provider_cap, ProviderCap.moved(provider))
 
-  defp worst(%{request: request, provider: provider, model: model} = data) do
-    %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()
+  defp answered(_go_or_near, _decided, data), do: {:reply, data}
 
-    most =
-      Provider.most_tokens(
-        request.max_tokens,
-        abilities(provider, model),
-        data[:effort],
-        provider.wire
-      )
-
-    prices = %{
-      input: model.price_in || cost[:input],
-      output: model.price_out || cost[:output],
-      cache_write: cost[:cache_write]
-    }
-
-    out = out(most, limits, provider.wire)
-
-    tokens =
-      [request.system | Enum.map(request.messages || [], & &1.content)]
-      |> Kernel.++(Enum.flat_map(request.context || [], &said/1))
-      |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
-      |> Kernel.+(tools_bytes(request.tools, provider.wire))
-      |> Gate.tokens()
-
-    data
-    |> Map.get(:server_fallback, [])
-    |> Enum.map(fn id -> Gate.worst(tokens, out, listed(id)) end)
-    |> Enum.reduce(Decimal.new(0), &Decimal.max/2)
-    |> Decimal.add(Gate.worst(tokens, out, prices))
-  end
-
-  defp listed(id) do
-    %{cost: cost} = id |> Provider.messages_spec() |> Spend.listing()
-    Map.merge(%{input: nil, output: nil, cache_write: nil}, cost)
-  end
-
-  defp abilities(provider, model) do
-    case Provider.fetch(provider.kind) do
-      {:ok, plugin} ->
-        Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id)
-
-      :error ->
-        %{}
-    end
-  end
-
-  # The model the call sends, as its provider plugin names it (no query); none when no plugin
-  # answers for the provider, and the call then fails before it is sent.
-  defp spec(provider, model) do
-    case Provider.fetch(provider.kind) do
-      {:ok, plugin} -> plugin.spec(ModelProvider.as_map(provider), model.model_id)
-      :error -> nil
-    end
-  end
-
-  # The words of one message of a conversation (an agent's turn): its text parts, and the
-  # arguments of its tool calls.
-  defp said(%{content: content} = message) do
-    texts = for %{text: text} when is_binary(text) <- List.wrap(content), do: text
-    calls = for call <- List.wrap(Map.get(message, :tool_calls)), do: arguments(call)
-    texts ++ calls
-  end
-
-  defp said(_message), do: []
-
-  defp arguments(%{function: %{arguments: arguments}}) when is_binary(arguments), do: arguments
-  defp arguments(%{arguments: arguments}) when is_binary(arguments), do: arguments
-  defp arguments(_call), do: ""
-
-  defp tools_bytes(tools, wire),
-    do: Enum.reduce(tools || [], 0, &(byte_size(tool_json(&1, wire)) + &2))
-
-  defp tool_json(%ReqLLM.Tool{} = tool, :anthropic),
-    do: tool |> ReqLLM.Tool.to_schema(:anthropic) |> JSON.encode!()
-
-  defp tool_json(%ReqLLM.Tool{} = tool, _wire),
-    do: tool |> ReqLLM.Tool.to_schema(:openai) |> JSON.encode!()
-
-  defp tool_json(tool, _wire), do: inspect(tool, limit: :infinity, printable_limit: :infinity)
-
-  defp out(max_tokens, _limits, _wire) when is_integer(max_tokens), do: max_tokens
-  defp out(nil, %{output: limit}, _wire) when is_integer(limit) and limit > 0, do: limit
-  defp out(nil, _limits, :anthropic), do: 1024
-  defp out(nil, _limits, _wire), do: 4096
+  defp stopped(data, said), do: {:reply, :halt, Map.put(data, :stop, said)}
+  defp moved(data, why, said), do: {:reply, Map.put(data, :fall_back, %{why: why, said: said})}
 
   # The longest the call may still be in flight, in milliseconds: a stream may go on for as long as
   # its pieces come, so only the step's own time ends it; any other call waits its provider's
@@ -392,9 +377,19 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp tightest_meta(%{budget: budget, share: share}),
     do: %{budget_id: budget.id, scope: budget.scope, period: budget.period, share: share}
 
-  defp tell(%{told: nil}, _site_id), do: :ok
+  defp tell(%{told: nil}, _request), do: :ok
 
-  defp tell(%{told: moment, tightest: %{budget: budget} = tightest}, site_id) do
+  defp tell(%{told: :capped, provider: provider}, request) do
+    :telemetry.execute(@capped, %{count: 1}, %{
+      site_id: request.site_id,
+      provider_id: provider.id,
+      at_cap: ProviderCap.at_cap(provider)
+    })
+
+    Alert.capped(provider, request.workflow_id)
+  end
+
+  defp tell(%{told: moment, tightest: %{budget: budget} = tightest}, %{site_id: site_id}) do
     :telemetry.execute(@told[moment], %{share: tightest.share}, %{
       site_id: site_id,
       budget_id: budget.id,

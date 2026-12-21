@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitSpent do
     :person_id,
     :team_id,
     :provider,
+    :provider_id,
     :model,
     :tokens_in,
     :tokens_out,

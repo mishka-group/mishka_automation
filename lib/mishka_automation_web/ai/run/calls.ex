@@ -303,6 +303,12 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
         model: from
       )
 
+  defp reason(%{"why" => "provider_cap", "from" => from}),
+    do:
+      gettext("The fallback model was used instead of {$model}: its provider reached its cap.",
+        model: from
+      )
+
   defp reason(%{"why" => "refusal", "from" => from}),
     do: gettext("The fallback model was used: {$model} refused the request.", model: from)
 

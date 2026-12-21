@@ -128,6 +128,7 @@ defmodule MishkaAutomation.Usage do
         :own_agent,
         :kind,
         :provider,
+        :provider_id,
         :model,
         :job,
         :tool,
@@ -231,6 +232,12 @@ defmodule MishkaAutomation.Usage do
     end
 
     attribute :kind, :atom, allow_nil?: false, public?: true, constraints: [one_of: @kinds]
+
+    attribute :provider_id, :uuid do
+      public? true
+
+      description "The provider's row the call went through, for its own monthly cap; a plain id, so the row outlives a removed provider."
+    end
 
     attribute :provider, :string do
       public? true

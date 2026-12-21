@@ -113,8 +113,8 @@ sent.
   the next and tells `[:mishka_cms, :automation_ai, :key_refused]`.
 - **Limits.** A 429, 503 or 529 snoozes for the provider's `retry-after` (else 30 seconds); the
   row's requests and tokens a minute snooze until the next minute (`MishkaAutomation.AI.Limits`,
-  each node counting alone and taking its share of them, #270). The job waits; nothing sleeps. The monthly cap (#272) is saved,
-  not yet read.
+  each node counting alone and taking its share of them, #270). The job waits; nothing sleeps. The
+  monthly cap is read by the budget gate ("The provider's own cap" below).
 - **Tries after a failure.** No answer in time, a server error (a 5xx but 503 and 529) or a broken
   connection is tried again in place, up to the provider's `tries` (0 asks once), before it counts
   as failed; then the job's fallback is asked, with its own provider's tries, and the answer says
@@ -224,6 +224,24 @@ budget: `"automation:budget:held"`, `"automation:budget:near"`, their telemetry,
 the bell (`MishkaAutomation.Spend.Alert`) to whoever set the budget and, for a workflow's, its
 owner; with neither, to those who hold all of Automation. A budget that stopped a call shows Held
 on Trust and budgets at once, though a little of its cap may be left.
+
+### The provider's own cap
+
+The most a provider's models may cost its site in a calendar month (`cap` of its Limits, US
+dollars, 0: none; `MishkaAutomation.Spend.ProviderCap`). The gate reads it after the budgets, in
+the same transaction, with the provider's row locked: what the month's day lines with its
+`provider_id` cost, what its calls in flight hold, and this call's worst case. The id, not the
+kind: a site may have two providers of one kind. At the cap, `at_cap` says what happens:
+
+- `fallback` (the default): the call moves to the job's fallback, when that fits its own
+  provider's cap and the budgets; the answer's `fell_back` is `why: :provider_cap` with the
+  sentence for the step's log. With no such fallback it stops;
+- `stop`: "Held: Anthropic's cap of the month is reached.", and the step fails;
+- `ask`: the same stop.
+
+The first call it stops in a month tells those who set up the providers and the owner of the
+stopped workflow (`automation:provider:capped`, `Spend.Alert.capped/2`); changed limits tell
+again. Two queries more for a provider with a cap, none for one without.
 
 ### A run whose budget is spent
 

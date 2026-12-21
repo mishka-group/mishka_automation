@@ -135,6 +135,11 @@ defmodule MishkaAutomation.AI.Models do
 
   def to_fallback(_chosen, _why, _opts), do: :error
 
+  @doc "Whether a run may use `model`, read as `for_job/3` reads one: `attended?` says a person started it. No query."
+  @spec usable?(Model.t(), attended: boolean()) :: boolean()
+  def usable?(%Model{} = model, attended: attended?),
+    do: match?({:ok, _keys}, usable(model, if(attended?, do: :person, else: :itself)))
+
   defp row(site_id, job) do
     ModelJob
     |> Ash.Query.filter(job in ^[job | ModelJob.apart(job)])

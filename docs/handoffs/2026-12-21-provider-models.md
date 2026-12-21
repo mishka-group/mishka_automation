@@ -44,7 +44,8 @@ and write real rows. No Sample chip is left on these parts.
 ## Open
 
 - "· the default" (`default?`) is data only; no form sets it, and #73 / #265 do not ask for one.
-- Minute limits are per node (#270); the monthly cap is not read (#272).
+- Minute limits are per node, each its share (#270); the budget gate reads the monthly cap
+  (`Spend.ProviderCap`, #272).
 
 ## After the browser check
 

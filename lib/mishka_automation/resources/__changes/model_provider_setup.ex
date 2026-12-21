@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
       most 500 characters, and never one that carries a secret (`authorization`, `x-api-key`,
       `api-key`, `cookie`, `proxy-authorization`): a key is a connection. `session_header` is not
       one of those either. Names are kept in lower case;
+    * changed `limits` clear `cap_told_for`, so people hear of the new monthly cap too;
     * the `turned_off` argument turns it off now with its `reason`, or on again (the reason goes).
 
   Each refusal is one sentence under its field.
@@ -39,6 +40,15 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
     |> headers()
     |> session_header()
     |> turned_off()
+    |> told_again()
+  end
+
+  # Limits that changed: the next call its monthly cap stops is told of again.
+  defp told_again(changeset) do
+    case Changeset.changing_attribute?(changeset, :limits) do
+      true -> Changeset.force_change_attribute(changeset, :cap_told_for, nil)
+      false -> changeset
+    end
   end
 
   defp kind(changeset) do

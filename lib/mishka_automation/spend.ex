@@ -320,6 +320,29 @@ defmodule MishkaAutomation.Spend do
     |> then(fn sums -> Map.new(named, fn {name, budget} -> {budget.id, sums[name]} end) end)
   end
 
+  @doc """
+  What the model providers `ids` of `site_id` (at most ten) spent this month, by id: one read of the
+  month's day lines, one sum each.
+  """
+  @spec spent_by_providers(String.t(), [String.t()]) :: %{String.t() => Decimal.t()}
+  def spent_by_providers(site_id, ids) when length(ids) <= length(@sums) do
+    %Date.Range{first: first, last: last} = days(site_id, :month)
+    named = Enum.zip(@sums, ids)
+
+    sums =
+      Enum.map(named, fn {name, id} ->
+        {name, :sum,
+         expr: Ash.Expr.expr(if(provider_id == ^id, do: cost, else: 0)),
+         expr_type: :decimal,
+         default: Decimal.new(0)}
+      end)
+
+    UsageDay
+    |> Ash.Query.filter(day >= ^first and day <= ^last and provider_id in ^ids)
+    |> Ash.aggregate!(sums, tenant: site_id, authorize?: false)
+    |> then(fn sums -> Map.new(named, fn {name, id} -> {id, sums[name]} end) end)
+  end
+
   @doc "What the run `run_id` of `site_id` spent so far, in US dollars: one sum of its usage rows."
   @spec spent_by_run(String.t(), String.t()) :: Decimal.t()
   def spent_by_run(site_id, run_id) do

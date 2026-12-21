@@ -66,7 +66,7 @@ defmodule MishkaAutomation.ModelProvider do
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
   @setup [:name, :base_url, :wire, :unattended, :default?, :limits, :headers, :session_header]
-  @system [:conformed, :conform, :conform_failed, :tested, :engine_read]
+  @system [:cap_told, :conformed, :conform, :conform_failed, :tested, :engine_read]
   @stale_seconds 900
   @limits %{
     "rpm" => 600,
@@ -257,6 +257,11 @@ defmodule MishkaAutomation.ModelProvider do
       change Changes.ModelProviderSetup
     end
 
+    update :cap_told do
+      description "Marks the month people were told in that its cap is reached: the budget gate, once a month."
+      accept [:cap_told_for]
+    end
+
     update :conformed do
       description "Keeps when its conformance test last passed: the test's own (#263)."
       change set_attribute(:conformance_at, &DateTime.utc_now/0)
@@ -345,7 +350,7 @@ defmodule MishkaAutomation.ModelProvider do
 
   policies do
     bypass [
-      action([:conform, :conform_failed, :engine_read]),
+      action([:cap_told, :conform, :conform_failed, :engine_read]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -491,6 +496,10 @@ defmodule MishkaAutomation.ModelProvider do
       description "Who asked the running or the last conformance test; its calls count against them."
     end
 
+    attribute :cap_told_for, :date do
+      description "The first day of the month people were last told in that its monthly cap is reached."
+    end
+
     attribute :last_test, :map do
       public? true
 
@@ -548,6 +557,10 @@ defmodule MishkaAutomation.ModelProvider do
       message "Another provider of this site is the default. Unmark it first."
     end
   end
+
+  @doc "The permission names whose holders set up a site's model providers."
+  @spec writers() :: [String.t()]
+  def writers, do: @writers
 
   @doc """
   The limits of `provider` with string keys, each left out filled with its default: `rpm`, `tpm`,

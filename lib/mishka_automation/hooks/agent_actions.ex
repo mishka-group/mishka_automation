@@ -599,7 +599,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeSource, [:read], @primary},
           {KnowledgeSource, [:engine_read, :run, :ran, :fail, :purge], @engine},
           {MishkaAutomation.ModelProvider,
-           [:conformed, :conform, :conform_failed, :tested, :engine_read], @conformed},
+           [:cap_told, :conformed, :conform, :conform_failed, :tested, :engine_read], @conformed},
           {MishkaAutomation.ModelProvider, [:test, :master_test],
            "\"Test it\" makes real model calls that cost the site money: a person presses it on the Provider page"},
           {MishkaAutomation.Model, [:conformed, :checked], @conformed},

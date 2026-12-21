@@ -14,6 +14,10 @@ defmodule MishkaAutomation.Spend.Alert do
   (`MishkaAutomation.Hooks.NoticeSettings`): `automation:budget:held` and
   `automation:budget:near`.
 
+  `capped/2` tells of a model provider's own cap (`MishkaAutomation.Spend.ProviderCap`), once a month,
+  as `automation:provider:capped`: those who may change the provider (the settings area), and the
+  owner of the workflow whose step stopped.
+
   Two reads, the budget's name and its workflow, then the notices' insert or job.
   """
 
@@ -21,7 +25,11 @@ defmodule MishkaAutomation.Spend.Alert do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
+
+  alias MishkaAutomation.{ModelProvider, Workflow}
   alias MishkaAutomation.Spend.Page, as: Money
+  alias MishkaAutomation.Spend.ProviderCap
   alias MishkaAutomationWeb.{Routes, Trust.Budgets.Cells}
 
   @all "admin:dashboard:automation:*"
@@ -52,6 +60,46 @@ defmodule MishkaAutomation.Spend.Alert do
     )
 
     :ok
+  end
+
+  @doc "Tells that the cap of `provider` is reached: a step of the workflow `workflow_id` (nil: none) stopped."
+  @spec capped(map(), String.t() | nil) :: :ok
+  def capped(%{site_id: site_id} = provider, workflow_id) do
+    MishkaCmsCore.Notify.deliver(
+      %{
+        type: "automation:provider:capped",
+        title: gettext_noop("A model provider reached its cap"),
+        body:
+          plain(
+            "default",
+            gettext_noop(
+              "{$name}: its cap of {$cap} a month is reached. Calls to it stop until the cap is raised or the month ends."
+            ),
+            name: provider.name,
+            cap: provider |> ProviderCap.cap() |> Cells.cap()
+          ),
+        icon: "hero-banknotes",
+        severity: :error,
+        link: Routes.provider_path(provider.slug, "limits"),
+        source: "mishka_automation",
+        metadata: %{"provider_id" => provider.id}
+      },
+      site_id: site_id,
+      users: owners(workflow_id, site_id),
+      tenant_permissions: ModelProvider.writers()
+    )
+
+    :ok
+  end
+
+  defp owners(nil, _site_id), do: nil
+
+  defp owners(workflow_id, site_id) do
+    Workflow
+    |> Ash.Query.filter(id == ^workflow_id and not is_nil(owner_id))
+    |> Ash.Query.select([:id, :owner_id])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Enum.map(& &1.owner_id)
   end
 
   defp people(budget) do
