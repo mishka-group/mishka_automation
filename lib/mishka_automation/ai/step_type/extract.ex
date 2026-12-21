@@ -300,11 +300,6 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @doc "Run it for real calls the model and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 
-  @doc "The most one run of it may spend: two calls, the second after an answer that did not fit."
-  @spec worst_cost(struct(), map()) :: Decimal.t() | nil
-  def worst_cost(settings, context),
-    do: Step.worst_cost(settings, context, Prompt.system(settings, task()), 2)
-
   defp task,
     do:
       gettext(

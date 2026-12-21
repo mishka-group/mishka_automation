@@ -101,7 +101,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
     end
 
     test "settings: a prompt is needed; effort, the output cap and the labels are checked" do
-      assert {:ok, %{job: "default", max_tokens: 1024, cheaper: true, effort: "low"}} =
+      assert {:ok, %{job: "default", max_tokens: 1024, effort: "low"}} =
                Generate.Settings.builder(%{"prompt" => " Write. ", "effort" => "LOW"})
 
       assert {:error, _} = Generate.Settings.builder(%{"prompt" => ""})
@@ -403,17 +403,5 @@ defmodule MishkaAutomation.AI.StepTypesTest do
 
       assert [_warning] = Generate.sandbox_warnings(nil, %{sandbox: "run"})
     end
-  end
-
-  test "the worst cost of a run: the prompt at the input price and the whole cap at the output price" do
-    settings = built!(Generate, %{"prompt" => String.duplicate("a", 400), "max_tokens" => 100})
-    model = %{price_in: Decimal.new(1), price_out: Decimal.new(5)}
-
-    assert Decimal.equal?(
-             Generate.worst_cost(settings, %{model: model, data: %{}}),
-             Decimal.div(Decimal.new(100 + 500), Decimal.new(1_000_000))
-           )
-
-    assert Generate.worst_cost(settings, %{}) == nil
   end
 end

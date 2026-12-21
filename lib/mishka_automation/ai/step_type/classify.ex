@@ -197,10 +197,6 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   @doc "Run it for real calls the model and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 
-  @doc "The most one run of it may spend: two calls, the second after an answer that did not fit."
-  @spec worst_cost(struct(), map()) :: Decimal.t() | nil
-  def worst_cost(settings, context), do: Step.worst_cost(settings, context, system(settings), 2)
-
   @doc """
   The system prompt of a step with `settings`: the task, each label with what it means, then the
   step's instructions. It names no value of the run, so every run of the step sends it the same.

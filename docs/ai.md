@@ -188,9 +188,9 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | `ai.classify` (Sort with a model) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 
 The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
-`instructions`, `prompt` (`{{path}}` placeholders), `max_tokens` (1024), `skills` and `cheaper`
-(the budget gate may use the job's cheaper model, #258). Every output also holds `model`,
-`fell_back` (nil or `%{"from", "why"}`), `usage` (tokens and the cost in dollars, every call of
+`instructions`, `prompt` (`{{path}}` placeholders), `max_tokens` (1024, also the budget gate's
+worst case for the call) and `skills`. Every output also holds `model`,
+`fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
 the step added up) and `card`.
 
 ```elixir
@@ -231,9 +231,11 @@ the step added up) and `card`.
   author picked "Run it for real"; `sandbox_warnings/2` says a run for real spends.
 - **A card** after an AI step shows the step's chips, evidence and "Look at it"
   (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it).
-- `worst_cost/2` on each type is the most one run of it may spend (the prompt at the input price,
-  the whole cap at the output price, twice for extract and classify); the budget gate (#258) reads
-  it once `StepType` has `spends`.
+- **The budget gate** (#258) checks each call: the step hands `AI.Call` its `max_tokens` and the
+  run, workflow, project and person, so the budgets can match. A held call
+  (`{:error, "Held: …"}`) fails the step at once, with no retry; when the gate moved the call to
+  the cheaper model at a warning line, its sentence (`fell_back.said`) is in the step's
+  `model_call` line and its output's `fell_back`.
 
 ### Not through `Jido.Joi`
 

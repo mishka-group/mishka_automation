@@ -24,6 +24,8 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
   # The step types and the stand-in's provider are plugins on global events.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaAutomation.Test.Spend
+
   require Ash.Query
 
   alias MishkaAutomation.{Run, Usage, Wait}
@@ -36,14 +38,22 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
 
   setup :automation_site
 
+  # A test tagged `budget: true` gets the job's fallback and the prices of the budget gate's
+  # tests: a step asking 100 tokens at most spends $1 at worst on the small model.
   setup ctx do
     stand_in = AI.stand_in!()
+
+    prices =
+      case ctx[:budget] do
+        true -> %{"stand-in-small" => {"0", "10000"}, "stand-in-large" => {"0", "1000"}}
+        _none -> %{"stand-in-small" => {Decimal.new(1), Decimal.new(5)}}
+      end
 
     AI.provider!(stand_in,
       actor: ctx.admin,
       tenant: ctx.site.id,
-      fallback: false,
-      prices: %{"stand-in-small" => {Decimal.new(1), Decimal.new(5)}}
+      fallback: ctx[:budget] == true,
+      prices: prices
     )
 
     %{stand_in: stand_in, follow: AI.follow_calls()}
@@ -164,6 +174,57 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert line.message =~ "stand-in-small" and line.message =~ "$0.000075"
     assert %{"model" => "stand-in-small", "tokens_in" => 30, "tokens_out" => 9} = line.meta
     assert MishkaAutomation.Run.Log.source_of(line.kind) == :model
+  end
+
+  defp model_lines(ctx, run) do
+    MishkaAutomation.RunEvent
+    |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Enum.map(& &1.message)
+  end
+
+  defp budgeted_draft!(ctx) do
+    workflow!(
+      ctx,
+      [
+        "draft"
+        |> step("ai.generate", %{"prompt" => "x", "max_tokens" => 100})
+        |> Map.put("retry", %{"max_attempts" => 3})
+      ],
+      []
+    )
+  end
+
+  @tag budget: true
+  @tag :capture_log
+  test "a call the budget gate holds fails the step at once, with no retry and no call", ctx do
+    budget!(ctx.site, cap: 10)
+    usage!(ctx.site, cost: "9.50")
+
+    run = run!(ctx, budgeted_draft!(ctx), %{})
+
+    assert run.state == :failed
+    assert [%{attempt: 1, state: :failed}] = step_runs(run, opts(ctx))
+    refute_received {:ai_stand_in, _port, _seen}
+    assert usages(ctx, run) == []
+  end
+
+  @tag budget: true
+  test "at a budget's warning line the step runs on the cheaper model and its model line says so",
+       ctx do
+    budget!(ctx.site, cap: 10)
+    usage!(ctx.site, cost: "7.50")
+    AI.expect_call(ctx.stand_in, {:text, "Hi", usage: %{in: 10, out: 50}})
+
+    run = run!(ctx, budgeted_draft!(ctx), %{})
+
+    assert run.state == :succeeded
+    output = run.data["steps"]["draft"]["output"]
+    assert output["model"] == "stand-in-large"
+    assert output["fell_back"]["why"] == "budget"
+    assert output["fell_back"]["said"] =~ "The cheaper model was used"
+    assert [line] = model_lines(ctx, run)
+    assert line =~ "The cheaper model was used"
   end
 
   test "a label of the step that is not one of its pipes' outcomes is refused when published",

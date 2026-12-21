@@ -38,8 +38,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
   defmodule Settings do
     @moduledoc """
     What a Write with a model step asks (`MishkaAutomation.AI.StepType.CallFields`): its job or
-    model, effort, instructions, prompt, output cap, skills and whether the cheaper model may
-    answer it.
+    model, effort, instructions, prompt, output cap and skills.
     """
     use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
 
@@ -99,11 +98,6 @@ defmodule MishkaAutomation.AI.StepType.Generate do
   @impl MishkaAutomation.StepType
   @doc "Run it for real calls the model and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
-
-  @doc "The most one run of it may spend, `MishkaAutomation.AI.Step.worst_cost/4`."
-  @spec worst_cost(struct(), map()) :: Decimal.t() | nil
-  def worst_cost(settings, context),
-    do: Step.worst_cost(settings, context, Prompt.system(settings, nil), 1)
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

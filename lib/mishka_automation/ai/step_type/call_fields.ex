@@ -15,9 +15,10 @@ defmodule MishkaAutomation.AI.StepType.CallFields do
     * `prompt`: what the step asks, its `{{path}}` placeholders filled from the run
       (`MishkaAutomation.StepType.Helpers.written/2`), sent last;
     * `max_tokens`: the most tokens the answer may hold;
-    * `skills`: the keys of the skills the step uses (#262);
-    * `cheaper`: whether the budget gate may answer it with the job's cheaper fallback model at
-      a budget's warning line (#258).
+    * `skills`: the keys of the skills the step uses (#262).
+
+  Whether the cheaper model may answer at a budget's warning line is the job's
+  (`cheaper_at_warning`, read by the budget gate), not the step's.
   """
 
   use Spark.Dsl.Fragment, of: GuardedStruct
@@ -57,10 +58,5 @@ defmodule MishkaAutomation.AI.StepType.CallFields do
       default: [],
       derives: "sanitize(uniq) validate(list, max_len=20, each=[string, max_len=120])",
       doc: "The keys of the skills the step uses."
-
-    field :cheaper, boolean(),
-      default: true,
-      derives: "validate(boolean)",
-      doc: "Whether the cheaper model may answer it at a budget's warning line."
   end
 end

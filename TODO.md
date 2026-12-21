@@ -203,8 +203,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Skills of an AI step:** `skills` is kept in the settings of `ai.generate`, `ai.extract` and `ai.classify`, but no skill text is sent until skills are rows. Issue: [#262](https://github.com/mishka-group/mishka_automation/issues/262). `ai/prompt.ex`
 - [ ] **Sort with a model's recorded answer:** its first recording was refused (Anthropic's output format takes no `minimum` or `maximum` on an integer, now left out), so its recorded test skips until the next recording run. Issue: [#263](https://github.com/mishka-group/mishka_automation/issues/263). `test/mishka_automation/ai/steps_recorded_test.exs`
-- [ ] **`spends` and `c:worst_cost/2` on the step type:** the three steps answer `worst_cost/2` and write themselves down in a sandbox run, but `MishkaAutomation.StepType` has no `spends` option yet, so the sandbox and the budget gate cannot tell a step that spends. Issue: [#258](https://github.com/mishka-group/mishka_automation/issues/258). `ai/step.ex`
-- [ ] **The AI steps in the Builder:** the Setup of the labels and fields lists, "Run it for real" in the Sandbox chip of a step type with no effect that spends, and a sandbox answer per label are not drawn (`builder/step_rail.ex` reads the type's own outcomes). Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `builder/step_rail.ex`
+- [ ] **The AI steps in the Builder:** the Setup of the labels and fields lists, "Run it for real" in the Sandbox chip of an AI step (it has no effect, but it spends; `AI.Step.sandbox/5` writes it down until its author picks it), and a sandbox answer per label are not drawn (`builder/step_rail.ex` reads the type's own outcomes). Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `builder/step_rail.ex`
 
 ## Knowledge
 

@@ -8,21 +8,25 @@ defmodule MishkaAutomation.AI.Step do
   request a step sends through `MishkaAutomation.AI.Call`, what its answer becomes for the engine,
   and the sandbox's written-down answer.
 
-    * `request/5` names the step's run, step, step run, workflow, project, visit and person, so
-      the call's usage row ties to them (`MishkaAutomation.Spend.record/1`, key
+    * `request/5` names the step's run, step, step run, workflow, project, visit, person and
+      `max_tokens`, so the budget gate matches the call's budgets and worst case and its usage
+      row ties to them (`MishkaAutomation.Spend.record/1`, key
       `run:step:visit:turn:call`) and its session id is `run_id:step_id`. The project is read
       from the workflow (one query): the context carries the workflow, not its project.
     * `finish/2` turns a call's answer into the step's:
       * an answer: the step's outcome and output, with `model`, `fell_back` (nil, or
-        `%{"from" =>, "why" =>}`), `usage` (the tokens and the cost of every call the step made)
-        and `card` (the chips, evidence and "Look at it" a decision card after it shows,
-        `MishkaAutomation.Decisions.Card`); a log line per call: the model, the tokens, the
-        cost, the cache read and whether it fell back;
+        `%{"from" =>, "why" =>, "said" =>}`), `usage` (the tokens and the cost of every call the
+        step made) and `card` (the chips, evidence and "Look at it" a decision card after it
+        shows, `MishkaAutomation.Decisions.Card`); a `model_call` line per call: the model, the
+        tokens, the cost, the cache read and whether it fell back (the budget gate's
+        cheaper-model sentence when it moved the call);
       * a refusal: the outcome `refused`, its sentence in the output and a `warn` line;
       * a snooze (`{:snooze, seconds}`, the provider asked to slow down): the engine's timer
         wait until then, a Wait row the run keeps (`{:ok, %{wait: %{until: at}}}`), never a
         sleep; a step that snoozes again when it wakes fails that try, so its retry policy
         decides what follows;
+      * a call the budget gate held (`{:error, "Held: …"}`): the step's failure at once, with
+        no retry (`retryable: false`);
       * anything else: the step's failure, tried again by its policy.
     * `sandbox/5`: in a sandbox run the step answers its sample with what it would have sent,
       unless its author picked "Run it for real" (`MishkaAutomation.Engine.Sandbox`): an AI step
@@ -43,7 +47,6 @@ defmodule MishkaAutomation.AI.Step do
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @recorded [:mishka_cms, :automation_sandbox, :recorded]
-  @million Decimal.new(1_000_000)
   @usage %{
     "tokens_in" => 0,
     "tokens_out" => 0,
@@ -160,8 +163,7 @@ defmodule MishkaAutomation.AI.Step do
       instructions: gettext("Instructions"),
       prompt: gettext("What it asks"),
       max_tokens: gettext("Longest answer (tokens)"),
-      skills: gettext("Skills"),
-      cheaper: gettext("May use the cheaper model")
+      skills: gettext("Skills")
     }
 
   @doc "What its author reads before a sandbox try: a run for real calls the model and spends."
@@ -185,33 +187,6 @@ defmodule MishkaAutomation.AI.Step do
       "max_tokens" => settings.max_tokens
     }
   end
-
-  @doc """
-  The most a step with `settings` may spend in `calls` calls, in US dollars: the prompt it will
-  send (about four bytes a token) at the input price of `context`'s `:model` (its `price_in` and
-  `price_out`, dollars a million tokens) and its whole output cap at the output price; nil when
-  the model has no price. The budget gate (#258) adds it to what a budget already spent.
-  """
-  @spec worst_cost(struct(), map(), String.t(), pos_integer()) :: Decimal.t() | nil
-  def worst_cost(
-        settings,
-        %{model: %{price_in: %Decimal{} = price_in, price_out: %Decimal{} = price_out}} = context,
-        system,
-        calls
-      ) do
-    sent = byte_size(system) + byte_size(Helpers.written(settings.prompt, context[:data] || %{}))
-
-    sent
-    |> Kernel.+(3)
-    |> div(4)
-    |> Decimal.new()
-    |> Decimal.mult(price_in)
-    |> Decimal.add(Decimal.mult(Decimal.new(settings.max_tokens), price_out))
-    |> Decimal.mult(calls)
-    |> Decimal.div(@million)
-  end
-
-  def worst_cost(_settings, _context, _system, _calls), do: nil
 
   @doc "Asks for text: `MishkaAutomation.AI.Call.text/2`."
   @spec text(map()) :: Call.result()
@@ -277,6 +252,9 @@ defmodule MishkaAutomation.AI.Step do
     {:ok, %{wait: %{until: until}}}
   end
 
+  def finish({:error, "Held: " <> _rest = sentence}, _context),
+    do: {:error, %{message: sentence, retryable: false}}
+
   def finish({:error, sentence}, _context), do: {:error, sentence}
 
   defp meta(answers, card) do
@@ -288,7 +266,9 @@ defmodule MishkaAutomation.AI.Step do
     }
   end
 
-  defp fell_back(%{from: from, why: why}), do: %{"from" => from, "why" => to_string(why)}
+  defp fell_back(%{from: from, why: why} = fell_back),
+    do: %{"from" => from, "why" => to_string(why), "said" => fell_back[:said]}
+
   defp fell_back(_none), do: nil
 
   defp summed(%{usage: usage}, sum) do
@@ -331,6 +311,8 @@ defmodule MishkaAutomation.AI.Step do
       }
     }
   end
+
+  defp fell_back_said(%{said: said}) when is_binary(said) and said != "", do: " " <> said
 
   defp fell_back_said(%{from: from}),
     do: " " <> gettext("It fell back from {$from}.", from: from)
