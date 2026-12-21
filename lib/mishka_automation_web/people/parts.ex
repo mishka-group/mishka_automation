@@ -277,7 +277,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         ]}>
           <span>{gettext("Person")}</span>
           <span>{gettext("Made")}</span>
-          <span>{gettext("Runs this month")}</span>
+          <span>{gettext("Runs started")}</span>
           <span class="truncate">{gettext("Spend this month")}</span>
           <span>{gettext("Cards")}</span>
         </div>
@@ -354,7 +354,7 @@ defmodule MishkaAutomationWeb.People.Parts do
               </span>
             </span>
             <span class={["block", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Runs this month")}</Components.card_label>
+              <Components.card_label>{gettext("Runs started")}</Components.card_label>
               <span
                 class={[
                   "block text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",

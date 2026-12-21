@@ -119,6 +119,9 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       end
 
       view = open(ctx.admin, @people)
+      html = render(view)
+      assert html =~ "Runs started" and html =~ "Spend this month"
+      refute html =~ "Runs this month"
       assert row_of(view, spender) == "$12.40 of $40"
       assert row_of(view, quiet) == "$0.00 · no limit set"
 
