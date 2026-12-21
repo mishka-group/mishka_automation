@@ -23,7 +23,12 @@ defmodule MishkaAutomation.Test.AIStandIn do
       cache_read:, cache_write:, reasoning:}`, `cost:` (the provider's own cost, in dollars, as a
       gateway sends it), `thinking:` (a thinking block before the text);
     * `{:object, map}`: typed output, the JSON of `map` as the answer's text;
-    * `{:tool_call, name, arguments}`: the model asks for one tool;
+    * `{:tool_call, name, arguments}`: the model asks for one tool, and
+      `{:tool_calls, [{name, arguments}, …]}` for several at once (`{:text, text}` first in the
+      list writes a text before them); each call's id is `toolu_stand_in_<n>_<i>` (Anthropic) or
+      `call_stand_in_<n>_<i>` (OpenAI), `n` the number of messages the request sent and `i` the
+      call's place, so a tool loop's calls never share an id and a replayed request gets the
+      same ones;
     * `:refusal`: the model refuses (Anthropic's `refusal` stop reason, OpenAI's content filter);
     * `{:status, status}`, `{:status, status, headers}` or `{:status, status, headers, message}`:
       an error answer in the wire's shape, such as `{:status, 429, [{"retry-after", "7"}]}`;
@@ -134,11 +139,30 @@ defmodule MishkaAutomation.Test.AIStandIn do
   defp reply({:recorded, path}, _wire, _body),
     do: path |> File.read!() |> JSON.decode!() |> replayed()
 
+  defp reply({:tool_call, name, arguments}, wire, body),
+    do: reply({:tool_calls, [{name, arguments}]}, wire, body)
+
+  defp reply({:tool_calls, calls}, wire, body) when is_list(calls),
+    do: body |> numbered(calls) |> reply(wire, body)
+
   defp reply(turn, wire, %{"stream" => true} = body),
     do:
       {:chunked, 200, [{"content-type", "text/event-stream"}], events(wire, turn, body["model"])}
 
   defp reply(turn, wire, body), do: {200, @json, JSON.encode!(message(wire, turn, body["model"]))}
+
+  # Each call gets an id of its own, from the request's number of messages and its place.
+  defp numbered(body, calls) do
+    n = length(body["messages"] || [])
+
+    calls
+    |> Enum.with_index()
+    |> Enum.map(fn
+      {{:text, text}, _index} -> {:text, text}
+      {{name, arguments}, index} -> {:call, "stand_in_#{n}_#{index}", name, arguments}
+    end)
+    |> then(&{:called, &1})
+  end
 
   ## Errors
 
@@ -202,10 +226,17 @@ defmodule MishkaAutomation.Test.AIStandIn do
   defp blocks({:object, map}),
     do: {[%{"type" => "text", "text" => JSON.encode!(map)}], "end_turn"}
 
-  defp blocks({:tool_call, name, arguments}),
-    do:
-      {[%{"type" => "tool_use", "id" => "toolu_stand_in", "name" => name, "input" => arguments}],
-       "tool_use"}
+  defp blocks({:called, calls}) do
+    calls
+    |> Enum.map(fn
+      {:text, text} ->
+        %{"type" => "text", "text" => text}
+
+      {:call, id, name, arguments} ->
+        %{"type" => "tool_use", "id" => "toolu_" <> id, "name" => name, "input" => arguments}
+    end)
+    |> then(&{&1, "tool_use"})
+  end
 
   defp blocks(:refusal), do: {[], "refusal"}
 
@@ -226,14 +257,22 @@ defmodule MishkaAutomation.Test.AIStandIn do
   defp openai_message({:object, map}),
     do: {%{"role" => "assistant", "content" => JSON.encode!(map)}, "stop"}
 
-  defp openai_message({:tool_call, name, arguments}) do
-    call = %{
-      "id" => "call_stand_in",
-      "type" => "function",
-      "function" => %{"name" => name, "arguments" => JSON.encode!(arguments)}
-    }
+  defp openai_message({:called, calls}) do
+    text =
+      Enum.find_value(calls, fn
+        {kind, text} when kind == :text -> text
+        _call -> nil
+      end)
 
-    {%{"role" => "assistant", "content" => nil, "tool_calls" => [call]}, "tool_calls"}
+    tool_calls =
+      for {:call, id, name, arguments} <- calls,
+          do: %{
+            "id" => "call_" <> id,
+            "type" => "function",
+            "function" => %{"name" => name, "arguments" => JSON.encode!(arguments)}
+          }
+
+    {%{"role" => "assistant", "content" => text, "tool_calls" => tool_calls}, "tool_calls"}
   end
 
   defp openai_message(:refusal),

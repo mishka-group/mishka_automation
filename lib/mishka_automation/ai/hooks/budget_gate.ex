@@ -152,6 +152,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     }
 
     [request.system | Enum.map(request.messages || [], & &1.content)]
+    |> Kernel.++(Enum.flat_map(request.context || [], &said/1))
     |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
     |> Kernel.+(tools_bytes(request.tools, provider.wire))
     |> Gate.tokens()
@@ -166,6 +167,20 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       :error -> nil
     end
   end
+
+  # The words of one message of a conversation (an agent's turn): its text parts, and the
+  # arguments of its tool calls.
+  defp said(%{content: content} = message) do
+    texts = for %{text: text} when is_binary(text) <- List.wrap(content), do: text
+    calls = for call <- List.wrap(Map.get(message, :tool_calls)), do: arguments(call)
+    texts ++ calls
+  end
+
+  defp said(_message), do: []
+
+  defp arguments(%{function: %{arguments: arguments}}) when is_binary(arguments), do: arguments
+  defp arguments(%{arguments: arguments}) when is_binary(arguments), do: arguments
+  defp arguments(_call), do: ""
 
   defp tools_bytes(tools, wire),
     do: Enum.reduce(tools || [], 0, &(byte_size(tool_json(&1, wire)) + &2))

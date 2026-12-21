@@ -14,6 +14,7 @@ defmodule MishkaAutomation.AI.Call do
 
       {:ok, %Answer{object: %Verdict{}}} = Call.object(%{... , schema: Verdict})
       {:ok, %Answer{text: text}} = Call.stream(request, on_chunk: &send(pid, {:chunk, &1}))
+      {:ok, %Answer{replay: replay}} = Call.turn(%{request | context: messages, tools: tools})
 
   Each takes one `MishkaAutomation.AI.Call.Request` (a map is built through its `builder/1`) and
   answers:
@@ -129,6 +130,9 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.Spend.InFlight
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
+  alias ReqLLM.StreamResponse.MetadataHandle
+
+  @chunks {__MODULE__, :turn_chunks}
 
   @call [:mishka_cms, :automation_ai, :call]
   @refused [:mishka_cms, :automation_ai, :refused]
@@ -179,6 +183,34 @@ defmodule MishkaAutomation.AI.Call do
   """
   @spec stream(Request.t() | map(), keyword()) :: result()
   def stream(request, opts), do: call(:stream, request, opts)
+
+  @doc """
+  One turn of a conversation that keeps its own messages (an agent's tool loop,
+  `MishkaAutomation.AI.StepType.Agent`): the request's `context` (ReqLLM messages, with their tool
+  calls, tool results and reasoning, sent as they are after `system`) and its `tools`, streamed.
+  Everything a call does holds for it (the model, the plugins and the budget gate, the keys, the
+  usage row, the telemetry). `on_chunk` in `opts`, when given, is called with each piece of text
+  as it arrives. The answer also keeps what the provider streamed, in `replay`
+  (`%{chunks:, metadata:}`), so the caller's loop builds the assistant's message from the very
+  chunks, reasoning and tool calls included.
+  """
+  @spec turn(Request.t() | map(), keyword()) :: result()
+  def turn(request, opts \\ []), do: call(:turn, request, opts)
+
+  @doc """
+  The ReqLLM model `request` is sent to now: its job's model, or the one it names, on its
+  provider, as `turn/2` would pick it before the plugins run. For a loop that needs the model
+  before its first call (`AshAi.ToolLoop`'s `model`); no call is made. `{:error, sentence}` when
+  no model may answer.
+  """
+  @spec model_spec(Request.t() | map()) :: {:ok, term()} | {:error, String.t()}
+  def model_spec(request) do
+    with {:ok, asked} <- built(request, :turn),
+         {:ok, %{provider: provider, model: model}} <- chosen(asked),
+         {:ok, plugin} <- plugin(provider) do
+      {:ok, plugin.spec(ModelProvider.as_map(provider), model.model_id)}
+    end
+  end
 
   defp call(kind, attrs, opts) do
     kind
@@ -495,6 +527,45 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
+  # A turn reads the whole stream here, inside the key's unlogged span, and keeps its chunks and
+  # metadata for the loop that rebuilds the assistant's message from them. ReqLLM reads the stream
+  # into its response (a stream that fails midway answers its error); the provider's metadata
+  # stays readable through a handle of its own until the turn has it.
+  defp sent(%{kind: :turn} = sent, secret) do
+    with {:ok, streamed} <-
+           ReqLLM.stream_text(sent.spec, context(sent.request), options(sent, secret)) do
+      original = streamed.metadata_handle
+      {:ok, proxy} = MetadataHandle.start_link(fn -> MetadataHandle.await(original) end)
+      teed = Stream.each(streamed.stream, &kept_chunk(&1, sent.on_chunk))
+
+      %{streamed | stream: teed, metadata_handle: proxy}
+      |> StreamResponse.to_response()
+      |> turned(Process.delete(@chunks) || [], streamed)
+    end
+  end
+
+  defp kept_chunk(chunk, on_chunk) do
+    Process.put(@chunks, [chunk | Process.get(@chunks, [])])
+    told(chunk, on_chunk)
+  end
+
+  defp told(%ReqLLM.StreamChunk{type: :content, text: text}, on_chunk)
+       when is_binary(text) and is_function(on_chunk, 1),
+       do: on_chunk.(text)
+
+  defp told(_chunk, _on_chunk), do: :ok
+
+  defp turned({:ok, response}, chunks, streamed) do
+    metadata = MetadataHandle.await(streamed.metadata_handle)
+    StreamResponse.close(streamed)
+    {:turned, response, %{chunks: Enum.reverse(chunks), metadata: metadata}}
+  end
+
+  defp turned({:error, error}, _chunks, streamed) do
+    StreamResponse.close(streamed)
+    {:error, error}
+  end
+
   defp json_schema(schema) when is_map(schema) and not is_struct(schema), do: {:ok, schema}
 
   defp json_schema(module) do
@@ -509,6 +580,9 @@ defmodule MishkaAutomation.AI.Call do
          )}
     end
   end
+
+  defp context(%Request{system: system, context: [_first | _rest] = context}),
+    do: system |> prefixed(context) |> Context.new()
 
   defp context(%Request{system: system, messages: messages}) do
     messages
@@ -628,6 +702,13 @@ defmodule MishkaAutomation.AI.Call do
       {true, _kind} -> {:refused, refusal(sent)}
       {false, :object} -> object(response, sent, usage)
       {false, _kind} -> {:ok, answer(response, sent, usage, nil)}
+    end
+  end
+
+  defp answered({:turned, response, replay}, sent, secret) do
+    case answered({:ok, response}, sent, secret) do
+      {:ok, answer} -> {:ok, %{answer | replay: replay}}
+      other -> other
     end
   end
 

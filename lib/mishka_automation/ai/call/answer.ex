@@ -18,7 +18,10 @@ defmodule MishkaAutomation.AI.Call.Answer do
       did not, and why (`:refusal`, a reason of `MishkaAutomation.AI.Models.for_job/3`, or a
       plugin's such as the budget gate's `:budget`, with `said:`, the sentence the step's log
       shows);
-    * `cache`: `%{read:, write:}`, the prompt tokens read from and written to the provider's cache.
+    * `cache`: `%{read:, write:}`, the prompt tokens read from and written to the provider's cache;
+    * `replay`: for a turn (`MishkaAutomation.AI.Call.turn/2`), what the provider streamed,
+      `%{chunks:, metadata:}`, so a tool loop builds the assistant's message from it; nil
+      otherwise.
   """
 
   use GuardedStruct
@@ -33,5 +36,6 @@ defmodule MishkaAutomation.AI.Call.Answer do
     field :provider, String.t()
     field :fell_back, map()
     field :cache, map(), default: %{read: 0, write: 0}
+    field :replay, map()
   end
 end

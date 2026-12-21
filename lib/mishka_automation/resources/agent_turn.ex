@@ -1,0 +1,287 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AgentTurn do
+  @moduledoc """
+  One turn of an agent step (#260, ADR 0043): one model call and the tool calls it asked for, as
+  the step's loop kept it. A long AI task is one step, run one piece a turn, and its turns are
+  these rows, so a card that waits for days, a deploy or a restart changes nothing: the next
+  piece reads the turns and goes on from the last one.
+
+  It names its run, its step's run row, the step and the visit, and its `turn` (1, 2, …); its
+  `key` is `run:step:visit:turn`, written once. `parts` are the turn's messages as
+  `AshAi.Transcript.to_parts/2` keeps them (the assistant's text, reasoning and tool calls, and
+  each tool's result), replayed exactly with `from_parts/1`, so the prompt prefix of the next
+  turn is the same bytes and the provider's prompt cache reads it. `calls` says what became of
+  each tool call (`ran`, `refused`, `denied`, `asked`), `pending` the calls that wait for a
+  person while the turn is `asking`, and `asked_with` the Durable id of the piece that asked
+  (`%{"piece" => id}`): a job of that piece run again keeps the id and opens the card again,
+  while the answer wakes a piece with a new id. `text` is what the model wrote, and the tokens and the cost
+  are the turn's model call, as its usage row (`MishkaAutomation.Usage`, key
+  `run:step:visit:turn:0`) keeps them. `ran_ms` is the time the turn took, which the step's
+  time cap counts (a wait for a person is not counted).
+
+  ## States
+
+    * `:tools`: the model asked for tools, and each ran or was refused;
+    * `:asking`: a tool waits for a person (`pending`); the step waits on its card;
+    * `:answered`: the model answered with no tool: the loop's end.
+
+  ## Writing and reading
+
+  Only the agent step writes one (`:save`, in AshOban's private context, as the engine's other
+  writes): an upsert on the key, so a slice run again after a crash writes the same row. A turn
+  that waited for a person is saved again once the calls it held are answered. A person who
+  holds the workflow or the run area of Automation reads the turns of their own site (`:read`,
+  `:of_step`); a master reads any site by its tenant.
+
+  ## Real time
+
+  Each save is broadcast on `automation:agent:<run_id>` (`MishkaAutomation.Topics.agent/1`), and
+  the text of a turn while its model writes it too (`{:agent_text, …}`): One run's Turns tab
+  follows it, so the page draws a turn as it is written and kept.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @states [:tools, :asking, :answered]
+  @readers MishkaAutomation.Usage.readers()
+
+  @doc "The states of a turn."
+  @spec states() :: [atom()]
+  def states, do: @states
+
+  @doc "The key of one turn: `run:step:visit:turn`."
+  @spec key(String.t(), String.t(), pos_integer(), pos_integer()) :: String.t()
+  def key(run_id, step_id, visit, turn), do: Enum.join([run_id, step_id, visit, turn], ":")
+
+  postgres do
+    table "mishka_automation_agent_turns"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:run_id, :step_id, :visit, :turn]
+      index [:step_run_id], where: "step_run_id IS NOT NULL"
+    end
+  end
+
+  actions do
+    read :read do
+      description "The turns of the agent steps of the person's own site."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :of_step do
+      description "The turns of one agent step at one visit of a run, in order."
+      argument :run_id, :uuid, allow_nil?: false
+      argument :step_id, :string, allow_nil?: false
+      argument :visit, :integer, allow_nil?: false, default: 1
+
+      filter expr(run_id == ^arg(:run_id) and step_id == ^arg(:step_id) and visit == ^arg(:visit))
+      prepare build(sort: [turn: :asc])
+    end
+
+    create :save do
+      description "The agent step's own: keeps one turn, once by its key."
+
+      accept [
+        :key,
+        :run_id,
+        :step_run_id,
+        :step_id,
+        :visit,
+        :turn,
+        :state,
+        :parts,
+        :text,
+        :calls,
+        :pending,
+        :asked_with,
+        :model,
+        :tokens_in,
+        :tokens_out,
+        :cache_read,
+        :cost,
+        :ran_ms
+      ]
+
+      upsert? true
+      upsert_identity :one_key
+
+      upsert_fields [
+        :step_run_id,
+        :state,
+        :parts,
+        :text,
+        :calls,
+        :pending,
+        :asked_with,
+        :model,
+        :tokens_in,
+        :tokens_out,
+        :cache_read,
+        :cost,
+        :ran_ms,
+        :updated_at
+      ]
+    end
+  end
+
+  policies do
+    bypass [action_type(:read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [action(:save), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(:save) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:agent"
+    publish :save, [:run_id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :key, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 300
+      description "What makes the turn one: `run:step:visit:turn`."
+    end
+
+    attribute :run_id, :uuid, allow_nil?: false, public?: true
+    attribute :step_run_id, :uuid, public?: true
+    attribute :step_id, :string, allow_nil?: false, public?: true, constraints: [max_length: 120]
+
+    attribute :visit, :integer,
+      allow_nil?: false,
+      default: 1,
+      public?: true,
+      constraints: [min: 1]
+
+    attribute :turn, :integer, allow_nil?: false, public?: true, constraints: [min: 1]
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: @states
+      description "`tools`, `asking` (a tool waits for a person) or `answered` (the loop's end)."
+    end
+
+    attribute :parts, {:array, :map} do
+      allow_nil? false
+      default []
+      public? true
+      description "The turn's messages as `AshAi.Transcript.to_parts/2` keeps them."
+    end
+
+    attribute :text, :string, public?: true, constraints: [max_length: 200_000]
+
+    attribute :calls, {:array, :map} do
+      allow_nil? false
+      default []
+      public? true
+      description "Each tool call: its id, tool, arguments, state and a short result."
+    end
+
+    attribute :pending, {:array, :map} do
+      allow_nil? false
+      default []
+      public? true
+      description "The tool calls that wait for a person while the turn is asking."
+    end
+
+    attribute :asked_with, :map do
+      public? true
+
+      description "The Durable id of the piece that asked (piece), so a job of it run again opens the card again instead of reading an older answer as this card's."
+    end
+
+    attribute :model, :string, public?: true, constraints: [max_length: 200]
+
+    attribute :tokens_in, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :tokens_out, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :cache_read, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :cost, :decimal do
+      allow_nil? false
+      default Decimal.new(0)
+      public? true
+      constraints min: 0
+      description "What the turn's model call cost, in US dollars."
+    end
+
+    attribute :ran_ms, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      attribute_public? false
+      public? true
+    end
+  end
+
+  identities do
+    identity :one_key, [:key]
+  end
+end

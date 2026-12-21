@@ -10,7 +10,10 @@ defmodule MishkaAutomation.Engine.Step do
   `:visit`, `:key`, the step's run row (`:step_run_id`, nil outside a run), the run's site
   (`:site_id`), the person who started the run (`:actor`, nil for a run nobody started) and how
   the run started (`:started_by_kind`: `:person`, `:schedule`, …), where a write of the step comes from (`:origin`,
-  `MishkaAutomation.Engine.Origin`), and `:resume` after a wait. Any other key with no value is left
+  `MishkaAutomation.Engine.Origin`), the level the step runs at (`:level`, 1 to 4, the run's or the
+  step's own lower one; nil in a sandbox run), which a step that gates its own calls reads (an
+  agent's tools), the piece's own Durable id (`:piece_id`: a job that runs again keeps it, a piece
+  woken by a wait has a new one), and `:resume` after a wait. Any other key with no value is left
   out, so a step that never waited sees no `:resume`.
 
   The Durable record keeps only the person's id (`:actor_id`); the user itself is the one the job
@@ -116,7 +119,9 @@ defmodule MishkaAutomation.Engine.Step do
               :site_id,
               :actor_id,
               :step_run_id,
-              :started_by_kind
+              :started_by_kind,
+              :level,
+              :piece_id
             ],
        do: key
 
@@ -130,6 +135,8 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("actor_id"), do: :actor_id
   defp context_key("step_run_id"), do: :step_run_id
   defp context_key("started_by_kind"), do: :started_by_kind
+  defp context_key("level"), do: :level
+  defp context_key("piece_id"), do: :piece_id
 
   defp context_key("checkpoint"), do: :checkpoint
   defp context_key("run_id"), do: :run_id

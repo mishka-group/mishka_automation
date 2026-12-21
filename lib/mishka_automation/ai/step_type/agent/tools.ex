@@ -1,0 +1,417 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.StepType.Agent.Tools do
+  @moduledoc """
+  The tools an agent step offers its model, and the fence around each call (#260).
+
+  ## What it offers
+
+  The MCP hub's tools the step names (`tools`) that the run's person finds on the run's site
+  (`MishkaAutomation.Hub.Catalog.for/2` with a `MishkaAutomation.Hub.Caller` of that person, the
+  run's origin with it): a tool a rule hides, one of another site, one beyond the person's
+  permissions or one turned off is never offered, so the model never sees it. A project adds a
+  tool for agents the way it adds one to the hub (`"hub:tools"`). Each is offered by a name a
+  provider takes (`blog-blog_post-read` for `blog:blog_post:read`) with its hub schema
+  (`MishkaAutomation.Hub.Tool.schema/1`). With `fields` set, one more tool, `give_answer`,
+  takes the step's answer in that shape.
+
+  ## The fence, call by call
+
+  Before each call runs (`decide/2`, `AshAi.ToolLoop`'s `approve_tool_call`):
+
+    1. the step's cap on tool calls: past it the call is refused and the step ends `capped`;
+    2. the hub's own door (`MishkaAutomation.Hub.Call.verdict/3`): its rules, the Library's
+       choice, the input rules and the checks, as for an agent through the hub; a refusal is told
+       to the model;
+    3. the run's level (`MishkaAutomation.Trust.Gate.cell/2`, with the tool's effect as the
+       step's): a read or an undoable change waits at level 1, a call that reaches outside or
+       cannot be undone waits at levels 1 and 2 and when unsure at 3;
+    4. the step's own `ask_before`;
+    5. the plugins of `"automation:ai:tool:before_call"` (`MishkaAutomation.Events.ai_tool_before_call/0`),
+       which refuse a call or have a person asked, never loosen one.
+
+  A call that asks waits for a person on the step's card (`MishkaAutomation.AI.StepType.Agent.Review`);
+  approved, it runs through the hub's door with `asked: true`, as the person who started the
+  run, on the run's site. In a sandbox try only reads run. A call whose result a turn kept is
+  never run again: the loop reads it from the turn's messages.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Trust.Gate
+  alias MishkaInstaller.Event.Hook
+
+  @call {__MODULE__, :call}
+  @states {__MODULE__, :states}
+  @made {__MODULE__, :made}
+  @capped {__MODULE__, :capped}
+  @given {__MODULE__, :given}
+  @answer "give_answer"
+  @result_most 20_000
+  @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
+
+  @typedoc "What one piece of an agent step knows of its tools."
+  @type plan :: %{
+          caller: Caller.t(),
+          tools: %{String.t() => map()},
+          level: 1..4 | nil,
+          sandbox: boolean(),
+          ask_before: [String.t()],
+          approvals: %{String.t() => :approve | {:deny, String.t()}},
+          counted: MapSet.t(String.t()),
+          most: pos_integer(),
+          fields: term() | nil,
+          about: map()
+        }
+
+  @doc "The name of the tool a step with `fields` ends with."
+  @spec answer_tool() :: String.t()
+  def answer_tool, do: @answer
+
+  @doc """
+  The plan of one piece of a step with `settings`, for the engine's `context`, after the turns
+  kept so far (`calls` of each, their ids counted against the cap), and the
+  shape of its answer (`fields`, nil for none). `{:error, sentence}` when the run has no person
+  to act as.
+  """
+  @spec plan(struct(), map(), [map()], term() | nil) :: {:ok, plan()} | {:error, String.t()}
+  def plan(settings, context, turns, fields) do
+    case caller(context) do
+      {:ok, caller} ->
+        calls = Enum.flat_map(turns, & &1.calls)
+
+        {:ok,
+         %{
+           caller: caller,
+           tools: offered(caller, settings.tools),
+           level: context[:level],
+           sandbox: context[:sandbox] == true,
+           ask_before: settings.ask_before,
+           approvals: %{},
+           counted: MapSet.new(calls, & &1["id"]),
+           most: settings.max_tool_calls,
+           fields: fields,
+           about: %{
+             site_id: context[:site_id],
+             run_id: context[:run_id],
+             step_id: context[:step_id],
+             actor: context[:actor],
+             turn: length(turns) + 1
+           }
+         }}
+
+      :error ->
+        {:error, gettext("An agent step runs only as a person of this site.")}
+    end
+  end
+
+  defp caller(%{actor: %{id: _id} = user, site_id: site_id} = context) do
+    case Caller.builder(%{
+           user: user,
+           site_id: site_id,
+           group: "all",
+           read_only: false,
+           origin: context[:origin]
+         }) do
+      {:ok, caller} -> {:ok, caller}
+      {:error, _errors} -> :error
+    end
+  end
+
+  defp caller(_context), do: :error
+
+  defp offered(_caller, []), do: %{}
+
+  defp offered(caller, names) do
+    caller
+    |> Catalog.for("all")
+    |> Enum.filter(&(&1.name in names))
+    |> Enum.reduce(%{}, fn tool, offered ->
+      Map.put(offered, wire_name(tool.name, offered), %{
+        tool: tool,
+        name: tool.name,
+        effect: Map.get(@effects, tool.risk, :permanent)
+      })
+    end)
+  end
+
+  @doc """
+  The name a provider takes for the hub tool `name`: letters, digits, `_` and `-` only, at most 64
+  letters, unique among `taken`.
+
+      iex> MishkaAutomation.AI.StepType.Agent.Tools.wire_name("blog:blog_post:read", %{})
+      "blog-blog_post-read"
+  """
+  @spec wire_name(String.t(), map()) :: String.t()
+  def wire_name(name, taken) do
+    base =
+      name
+      |> String.replace(~r/[^A-Za-z0-9_]+/, "-")
+      |> String.trim("-")
+      |> String.slice(0, 60)
+
+    Enum.find(
+      [base | Enum.map(2..9, &"#{base}-#{&1}")],
+      &(not Map.has_key?(taken, &1))
+    )
+  end
+
+  @doc """
+  The `{%ReqLLM.Tool{}, callback}` pairs of `plan` (`AshAi.ToolLoop`'s `extra_tools`), each
+  callback running its call as `run/3` says.
+  """
+  @spec loop_tools(plan()) :: [{ReqLLM.Tool.t(), function()}]
+  def loop_tools(plan) do
+    offered =
+      plan.tools
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map(fn {wire, entry} ->
+        {ReqLLM.Tool.new!(
+           name: wire,
+           description: described(entry.tool),
+           parameter_schema: Tool.schema(entry.tool),
+           callback: &unused/1
+         ), fn args, _ctx -> run(plan, entry, args) end}
+      end)
+
+    offered ++ answer_tool(plan)
+  end
+
+  defp answer_tool(%{fields: nil}), do: []
+
+  defp answer_tool(%{fields: {_kind, _shape, json} = fields}) do
+    [
+      {ReqLLM.Tool.new!(
+         name: @answer,
+         description: "Give the step's answer, in this shape, once the work is done.",
+         parameter_schema: json,
+         callback: &unused/1
+       ), fn args, _ctx -> given(fields, args) end}
+    ]
+  end
+
+  defp described(%{summary: summary}) when is_binary(summary) and summary != "", do: summary
+  defp described(%{name: name}), do: name
+
+  defp unused(_args), do: {:error, "unused"}
+
+  ## Before each call
+
+  @doc """
+  Whether the call `call` (`%{id:, name:, arguments:}`, `name` the wire name) of `plan` may run:
+  `:approve`, `{:deny, sentence}` or `:ask` (see the moduledoc). What it decided is kept for the
+  call's callback, which runs right after it, in the same process.
+  """
+  @spec decide(map(), plan()) :: :approve | :ask | {:deny, String.t()}
+  def decide(%{id: id} = call, plan) do
+    counted = count(id, plan)
+
+    cond do
+      Map.has_key?(plan.approvals, id) -> answered(call, plan, plan.approvals[id])
+      call.name == @answer -> keep(%{})
+      not Map.has_key?(plan.tools, call.name) -> keep(%{})
+      counted > plan.most -> capped(id)
+      true -> door(call, plan, plan.tools[call.name])
+    end
+  end
+
+  # A call counts once against the cap, the first time it is decided.
+  defp count(id, %{counted: counted}) do
+    made = Process.get(@made, MapSet.size(counted))
+
+    case MapSet.member?(counted, id) or MapSet.member?(Process.get(@given, MapSet.new()), id) do
+      true ->
+        made
+
+      false ->
+        Process.put(@given, MapSet.put(Process.get(@given, MapSet.new()), id))
+        Process.put(@made, made + 1)
+        made + 1
+    end
+  end
+
+  defp capped(id) do
+    Process.put(@capped, :tool_calls)
+    state(id, "capped")
+    {:deny, gettext("The step's cap on tool calls is reached.")}
+  end
+
+  defp answered(call, plan, :approve) do
+    state(call.id, "approved")
+    keep(%{entry: plan.tools[call.name], asked: true})
+  end
+
+  defp answered(call, _plan, {:deny, reason}) do
+    state(call.id, "denied")
+    {:deny, reason}
+  end
+
+  defp door(call, plan, entry) do
+    args = arguments(call.arguments)
+
+    case Call.verdict(plan.caller, entry.name, args) do
+      {:refused, reason} ->
+        state(call.id, "refused")
+        keep(%{refused: refusal(reason)})
+
+      {:alone, _tool} ->
+        call |> gated(plan, entry) |> asked(call, plan, entry, args)
+
+      {:ask, _tool} ->
+        asked(:ask, call, plan, entry, args)
+    end
+  end
+
+  # The level the run runs at, then the step's own list, say whether a person approves first.
+  defp gated(_call, %{sandbox: true}, _entry), do: :go
+
+  defp gated(_call, plan, entry) do
+    facts = %{type: nil, kind: :ai, effect: entry.effect, publishes: false, risk_class: nil}
+
+    cond do
+      entry.name in plan.ask_before -> :ask
+      is_nil(plan.level) -> :go
+      Gate.cell(plan.level, facts) in [:wait, :unsure] -> :ask
+      true -> :go
+    end
+  end
+
+  defp asked(decision, call, plan, entry, args) do
+    data = %{
+      tool: entry.name,
+      arguments: args,
+      site_id: plan.about.site_id,
+      run_id: plan.about.run_id,
+      step_id: plan.about.step_id,
+      turn: plan.about.turn,
+      actor: plan.about.actor,
+      decision: decision
+    }
+
+    case plugged(Hook.call(Events.ai_tool_before_call(), data), decision) do
+      {:refuse, sentence} ->
+        state(call.id, "refused")
+        keep(%{refused: sentence})
+
+      :ask when plan.sandbox ->
+        state(call.id, "refused")
+        keep(%{refused: gettext("In a sandbox try nobody is asked, so this tool does not run.")})
+
+      :ask ->
+        state(call.id, "asked")
+        :ask
+
+      :go ->
+        keep(%{entry: entry, asked: false})
+    end
+  end
+
+  # A plugin may make a call stricter, never looser.
+  defp plugged(%{decision: {:refuse, sentence}}, _decision) when is_binary(sentence),
+    do: {:refuse, sentence}
+
+  defp plugged(%{decision: :ask}, _decision), do: :ask
+  defp plugged(_data, decision), do: decision
+
+  defp keep(kept) do
+    Process.put(@call, kept)
+    :approve
+  end
+
+  defp state(id, state), do: Process.put(@states, Map.put(Process.get(@states, %{}), id, state))
+
+  @doc """
+  What the fence decided of each call of this piece so far, by id (`approved`, `denied`,
+  `refused`, `asked`, `capped`), and whether the cap on tool calls was reached; both forgotten.
+  """
+  @spec taken() :: {%{String.t() => String.t()}, :tool_calls | nil}
+  def taken, do: {Process.delete(@states) || %{}, Process.delete(@capped)}
+
+  @doc "Forgets what the fence counted in this process, before a piece starts."
+  @spec forget() :: :ok
+  def forget do
+    Enum.each([@call, @states, @made, @capped, @given], &Process.delete/1)
+    :ok
+  end
+
+  ## Each call
+
+  @doc """
+  Runs the call of `entry` with `args` as `plan` decided it (`decide/2`): the refusal told to the
+  model, or the hub's door as the run's person on the run's site (`asked:`
+  when a person approved it). A write in a sandbox try is not run.
+  """
+  @spec run(plan(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
+  def run(plan, entry, args) do
+    case Process.delete(@call) do
+      %{refused: sentence} -> {:error, error(sentence)}
+      %{asked: asked?} -> ran(plan, entry, args, asked?)
+      _undecided -> {:error, error(gettext("This tool call was not decided."))}
+    end
+  end
+
+  defp ran(%{sandbox: true}, %{effect: effect}, _args, _asked?) when effect != :none,
+    do: {:error, error(gettext("In a sandbox try only reads run; this tool changes something."))}
+
+  defp ran(plan, entry, args, asked?) do
+    case Call.run(plan.caller, entry.name, arguments(args), asked: asked?) do
+      {:ok, answer} ->
+        {:ok, answer |> JSON.encode!() |> String.slice(0, @result_most)}
+
+      {:asked, _card} ->
+        {:error, error(gettext("This tool asks a person first."))}
+
+      {:refused, reason} ->
+        {:error, error(refusal(reason))}
+
+      {:failed, sentence} ->
+        {:error, error(sentence)}
+    end
+  end
+
+  defp given({_kind, _shape, _json} = fields, args) do
+    case Extract.checked(arguments(args), fields) do
+      {:ok, answer} ->
+        Process.put({__MODULE__, :answer}, answer)
+        {:ok, "Kept."}
+
+      {:error, sentences} ->
+        {:error, error(Enum.join(sentences, " "))}
+    end
+  end
+
+  @doc "The answer `give_answer` kept in this piece, once, or nil."
+  @spec answer() :: map() | nil
+  def answer, do: Process.delete({__MODULE__, :answer})
+
+  defp arguments(args) when is_map(args),
+    do: Map.new(args, fn {key, value} -> {to_string(key), value} end)
+
+  defp arguments(args) when is_binary(args) do
+    case JSON.decode(args) do
+      {:ok, %{} = decoded} -> decoded
+      _not_an_object -> %{}
+    end
+  end
+
+  defp arguments(_args), do: %{}
+
+  defp error(sentence), do: JSON.encode!(%{"error" => sentence})
+
+  @doc "The sentence the model is told for a refusal of the hub's door."
+  @spec refusal(term()) :: String.t()
+  def refusal(:not_found), do: gettext("This tool is not offered to the person this run acts as.")
+  def refusal({:person, line}) when is_binary(line), do: line
+  def refusal({:never, sentence}) when is_binary(sentence), do: sentence
+  def refusal({:check, sentence}) when is_binary(sentence), do: sentence
+  def refusal({:invalid, sentence, _table}) when is_binary(sentence), do: sentence
+
+  def refusal({:slow_down, _ms}), do: gettext("Too many calls at once: try again in a minute.")
+
+  def refusal(_reason), do: gettext("This tool is not offered to the person this run acts as.")
+end

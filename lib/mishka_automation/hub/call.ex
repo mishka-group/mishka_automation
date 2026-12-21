@@ -303,6 +303,38 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   @doc """
+  What the door would do with a call of the tool `name` with `args` as `caller`, without running
+  it and without asking anyone: `{:alone, tool}` when it would run now, `{:ask, tool}` when a
+  person must approve it first (a rule, the Library or a check asks), or `{:refused, reason}` as
+  `run/4` would refuse it. Steps 2 to 6 of the moduledoc run (the calls a minute are counted by
+  `run/4` alone), so a caller that asks a person itself (an agent step's own card,
+  `MishkaAutomation.AI.StepType.Agent`) then calls `run/4` with `asked: true` once approved, or
+  `run/4` plainly when alone.
+  """
+  @spec verdict(Caller.t(), String.t(), map()) ::
+          {:alone, Tool.t()} | {:ask, Tool.t()} | {:refused, refusal()}
+  def verdict(%Caller{} = caller, name, args) when is_binary(name) and is_map(args) do
+    with {:ok, tool, verdict} <- found(caller, name),
+         {:ok, args} <- arranged(caller, tool, args),
+         {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
+         {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
+         {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
+      Process.delete(@source_key)
+      if ask?, do: {:ask, tool}, else: {:alone, tool}
+    else
+      refused ->
+        Process.delete(@source_key)
+        verdict_refused(refused)
+    end
+  end
+
+  defp verdict_refused({:refused, {:invalid, _kind, table}}),
+    do: {:refused, {:invalid, Error.sentence_of(table), table}}
+
+  defp verdict_refused({:refused, reason, _verdict}), do: {:refused, reason}
+  defp verdict_refused({:refused, _reason} = refused), do: refused
+
+  @doc """
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
   approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
   or `{:refused, :expired}` when the person said no or the card ended;

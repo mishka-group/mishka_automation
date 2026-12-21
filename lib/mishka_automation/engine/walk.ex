@@ -296,7 +296,8 @@ defmodule MishkaAutomation.Engine.Walk do
         slice: step_run.slices,
         checkpoint: step_run.checkpoint,
         step_run_id: step_run.id,
-        started_by_kind: state.run.started_by_kind
+        started_by_kind: state.run.started_by_kind,
+        level: if(not state.run.sandbox, do: level(state, step))
       })
 
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
@@ -673,6 +674,23 @@ defmodule MishkaAutomation.Engine.Walk do
     )
 
     walk(state)
+  end
+
+  # A piece that woke from a wait and waits again (an agent's second card) moves its step run to
+  # the next slice first: the answer it wakes with comes back to the same step run, and the
+  # piece it runs then must be a Durable execution of its own, not the one that waited.
+  defp answered({:wait, asked}, %{slices: slices} = step_run, %{resume: resume} = piece, state)
+       when is_map(resume) and not is_map_key(piece, :moved) do
+    moved =
+      step_run
+      |> Ash.Changeset.for_update(
+        :slice,
+        %{checkpoint: step_run.checkpoint, ran_ms: 0},
+        state.opts
+      )
+      |> Ash.update!()
+
+    answered({:wait, asked}, moved, Map.merge(piece, %{moved: slices + 1}), state)
   end
 
   defp answered({:wait, %{until: until}}, step_run, piece, state) do

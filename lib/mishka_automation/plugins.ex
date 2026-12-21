@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Plugins do
   """
 
   alias MishkaAutomation.AI.{Conformance, Job, Provider}
-  alias MishkaAutomation.AI.Hooks.{BudgetGate, ProviderTest, StepTypes}
+  alias MishkaAutomation.AI.Hooks.{BudgetGate, CardClasses, ProviderTest, RunPage, StepTypes}
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
   alias MishkaAutomation.{
@@ -361,11 +361,13 @@ defmodule MishkaAutomation.Plugins do
   The hooks of the AI folder (`MishkaAutomation.AI`), started with Automation's own
   (`MishkaAutomation.Application.plugins/0`) and named only here, so the rest of Automation never
   names an AI module: the budget gate on `"automation:ai:before_call"` and its release on
-  `"automation:spend:recorded"` (#258), the AI steps on `"automation:step_types"` (#259), and
-  the conformance test on `"automation:models:test"` (#263).
+  `"automation:spend:recorded"` (#258), the AI steps on `"automation:step_types"` (#259, the
+  agent #260), the conformance test on `"automation:models:test"` (#263), the agent's Tool review
+  card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`).
   """
   @spec ai_hooks() :: [module()]
-  def ai_hooks, do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest]
+  def ai_hooks,
+    do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest, CardClasses, RunPage]
 
   @doc "Every kind of plugin (the table above), by name."
   @spec kinds() :: [kind()]

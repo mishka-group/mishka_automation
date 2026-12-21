@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       `new_version` and `go_live`, and by the AI step that loads it (`SkillUse :record`); an agent
       reads `Skill :for_site`.
     * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
-      for the engine; its policy refuses every person.
+      for the engine; its policy refuses every person. An agent step's turns (`AgentTurn :save`,
+      #260) are written only by the step, and read on One run's Turns tab (`:read`, `:of_step`).
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
@@ -177,6 +178,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   """
 
   alias MishkaAutomation.{
+    AgentTurn,
     Alert,
     BlockRule,
     Branch,
@@ -490,6 +492,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Receipt, [:read], @primary},
           {Receipt, [:save, :purge, :purged], @engine},
           {Usage, [:record], @engine},
+          {AgentTurn, [:save], @engine},
+          {AgentTurn, [:read, :of_step],
+           "an agent step's turns, drawn on One run's Turns tab; an agent reads the run through runs.read"},
           {UsageDay, [:add], "a usage row's day line, written only by the usage row's own write"},
           {Usage, [:every_site], @every_site},
           {UsageDay, [:every_site], @every_site},

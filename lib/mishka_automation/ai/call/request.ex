@@ -12,7 +12,10 @@ defmodule MishkaAutomation.AI.Call.Request do
       and its fallback; a model named by itself has neither unless `effort` is given;
     * `system`: the stable part of the prompt, sent first and marked for the provider's prompt
       cache, so a second call with the same `system` reads it from the cache; `messages`: the
-      changing part, last, each a `role` (`user` or `assistant`) and its `content`;
+      changing part, last, each a `role` (`user` or `assistant`) and its `content`; or
+      `context`: a conversation that keeps its own ReqLLM messages (an agent's turns, with their
+      tool calls, tool results and reasoning), sent as they are after `system`
+      (`MishkaAutomation.AI.Call.turn/2`);
     * `schema`: a guarded_struct module for typed output (`MishkaAutomation.AI.Call.object/2`),
       sent as the provider's output format, never as a forced tool choice; or a JSON schema map,
       whose answer is handed back as the model wrote it, for the caller to check;
@@ -53,6 +56,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       field :content, String.t(), enforce: true, derives: "validate(string, max_len=1000000)"
     end
 
+    field :context, list(), default: [], derives: "validate(list, max_len=5000)"
+
     field :schema, module()
     field :tools, list(), default: [], derives: "validate(list, max_len=500)"
 
@@ -87,7 +92,9 @@ defmodule MishkaAutomation.AI.Call.Request do
   @doc false
   @spec check(map()) :: {:ok, map()} | {:error, map()}
   def check(attrs) do
-    case {present(attrs, :job), present(attrs, :model_id), present(attrs, :messages)} do
+    said? = present(attrs, :messages) or present(attrs, :context)
+
+    case {present(attrs, :job), present(attrs, :model_id), said?} do
       {false, false, _messages} ->
         {:error, %{field: :job, action: :job, message: "Name a job or a model."}}
 

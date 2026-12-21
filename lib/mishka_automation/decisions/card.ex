@@ -24,12 +24,14 @@ defmodule MishkaAutomation.Decisions.Card do
       named `reject_to`), `group` (the card is a branch of a together or for-each group: only
       the branch ends, and the group's join rule, its key in `reject_rule`, decides), or `fail`
       (a look's card when its step failed: the failure goes on, to its error path `reject_to`,
-      or the run fails);
+      or the run fails), or `told` (an agent's tool card, `MishkaAutomation.AI.StepType.Agent`:
+      the agent is told no, with the reason, and goes on without the tool);
     * `on_expire`: what follows when nobody answers in time, read the same way with the step
       type's `timeout_outcome/1` (its `on_timeout`): `stop`, `path` (to the step named
       `expire_to`), `group` (only the branch ends, counted as refused), `approve` (the step goes
       on as approved) or `fail` (the step fails: once its tries are used up, each asking again, it
-      takes its failure path to `expire_to`, or fails the run or its branch). `expire_rule` is the key
+      takes its failure path to `expire_to`, or fails the run or its branch), or `told` (an
+      agent's tool card: the agent is told nobody answered, and goes on). `expire_rule` is the key
       of the group's join rule when the card is inside one. A card the level gate opened is
       refused when it ends, as when rejected;
     * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
@@ -139,14 +141,14 @@ defmodule MishkaAutomation.Decisions.Card do
 
     field :on_reject, String.t(),
       default: "stop",
-      derives: "validate(enum=String[stop::path::group::fail])"
+      derives: "validate(enum=String[stop::path::group::fail::told])"
 
     field :reject_to, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :reject_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
 
     field :on_expire, String.t(),
       default: "stop",
-      derives: "validate(enum=String[stop::path::group::approve::fail])"
+      derives: "validate(enum=String[stop::path::group::approve::fail::told])"
 
     field :expire_to, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :expire_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
@@ -512,6 +514,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def reject_text(decision) do
     case on_reject(decision) do
+      {"told", _to, _rule} ->
+        gettext("The agent is told no, with your reason, and goes on without this tool.")
+
       {"fail", to, _rule} when is_binary(to) ->
         plain(
           "default",
@@ -554,6 +559,9 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec rejected_text(map() | nil) :: String.t()
   def rejected_text(decision) do
     case on_reject(decision) do
+      {"told", _to, _rule} ->
+        gettext("The agent was told no, with the reason, and went on without this tool.")
+
       {"fail", to, _rule} when is_binary(to) ->
         plain(
           "default",
@@ -629,6 +637,9 @@ defmodule MishkaAutomation.Decisions.Card do
   defp answered({"fail", nil, _rule}, :rejected),
     do: gettext("Rejected. The failure goes on: the run fails.")
 
+  defp answered({"told", _to, _rule}, :rejected),
+    do: gettext("Rejected. The agent is told no and goes on without this tool.")
+
   defp answered({"stop", _to, _rule}, :rejected),
     do: gettext("Rejected. The run was stopped and the reason was kept.")
 
@@ -670,6 +681,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp rejected_then("group"), do: gettext("Counted by the group.")
   defp rejected_then("fail"), do: gettext("The failure went on.")
   defp rejected_then("path"), do: gettext("The run took its path for a rejection.")
+  defp rejected_then("told"), do: gettext("The agent was told no.")
   defp rejected_then(_stop), do: gettext("Stopped.")
 
   defp kept(true), do: gettext("The reason became a lesson to review")
@@ -732,17 +744,21 @@ defmodule MishkaAutomation.Decisions.Card do
         "Failed, as the step is set for no answer. Once its tries are used up, its branch fails and the group's rule for a failed step decides"
       )
 
+  defp expired_line({"told", _to, _rule}),
+    do: gettext("Nobody answered in time, so the agent was told no and went on without this tool")
+
   defp expired_line(_stop), do: gettext("Stopped. An expired card is never approved")
 
   @doc """
   What follows when nobody answers the card `decision` in time: `{kind, step, rule}` with `kind`
-  one of `stop`, `path`, `group`, `approve` and `fail`, the name of the step its path leads to,
+  one of `stop`, `path`, `group`, `approve`, `fail` and `told` (an agent's tool card: the agent is
+  told no and goes on), the name of the step its path leads to,
   and the label of its group's join rule when it is inside one. A card that does not say is
   `stop`.
   """
   @spec on_expire(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_expire(%{"on_expire" => kind} = d)
-      when kind in ["stop", "path", "group", "approve", "fail"],
+      when kind in ["stop", "path", "group", "approve", "fail", "told"],
       do: {kind, d["expire_to"], d["expire_rule"] && rule_label(d["expire_rule"])}
 
   def on_expire(_decision), do: {"stop", nil, nil}
@@ -751,13 +767,14 @@ defmodule MishkaAutomation.Decisions.Card do
   What a rejection of the card `decision` leads to: `{"stop", nil, nil}`, `{"path", step, nil}`
   with the name of the step its path for a rejection leads to, `{"group", nil, rule}` with the
   label of its group's join rule, or, on a look's card when its step failed, `{"fail", step, nil}`
-  with the step its error path leads to (nil when the run fails). A card that does not say is
-  `stop`.
+  with the step its error path leads to (nil when the run fails), or `{"told", nil, nil}` on an
+  agent's tool card, whose agent is told no and goes on. A card that does not say is `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
   def on_reject(%{"on_reject" => "group"} = d), do: {"group", nil, rule_label(d["reject_rule"])}
   def on_reject(%{"on_reject" => "fail"} = d), do: {"fail", d["reject_to"], nil}
+  def on_reject(%{"on_reject" => "told"}), do: {"told", nil, nil}
   def on_reject(_decision), do: {"stop", nil, nil}
 
   @doc """

@@ -1,0 +1,45 @@
+# 43. A long AI task is one step, one piece a turn, its turns are rows
+
+2026-12-21. #260, the plan on #18, the loop chosen on #7.
+
+## Why
+
+An agent step (`ai.agent`) lets a model call tools for several rounds. A round can wait hours on a
+person (a tool that asks first), a node can stop between rounds, and every round is a model call
+that costs money. Kept in one long Action, a wait would hold a job and a crash would start the
+conversation again and bill its rounds twice. Kept in the engine's checkpoint, the conversation
+would be lost on the first resume (a resumed step starts a fresh step run with no checkpoint).
+
+## The decision
+
+1. **One step, one piece a turn.** `AshAi.ToolLoop` runs one model call and its tools, then the
+   piece answers `{:ok, %{continue: %{"turn" => n}}}` (a new job for the next turn) or waits on a
+   decision card. The loop is told `max_iterations: :infinity` and halted at its first
+   `{:iteration, _}` event, so a piece never holds two model calls.
+2. **Each turn is a row** (`MishkaAutomation.AgentTurn`, key `run:step:visit:turn`): the turn's
+   messages as `AshAi.Transcript` parts, its text, the calls with their state (ran, approved,
+   denied, refused, capped, failed, asked), the calls still pending, the Durable id of the
+   piece that asked, and what the call cost. A piece reads the step's turns in one query and rebuilds the
+   conversation from them, so the next round's prompt starts with the round before it.
+3. **Resume by the turn's state.** A turn `:asking` with a new card answer goes on with that
+   answer as the loop's `approvals`; a job of the piece that asked, run again, has
+   the same Durable id (`context.piece_id`) and opens the card again. Two cards answered with the
+   same words are still two answers.
+   A turn `:answered` ends the step. A turn with pending calls runs them before a new model call.
+4. **Never bill a turn twice.** The usage row's key is the turn's (`Spend.key(run, step, visit,
+   turn, 0)`) and is an upsert, and a turn already saved is never called again.
+5. **Tools go through the hub's door** as the person who started the run
+   (`Hub.Call.verdict/3` before the call, `Hub.Call.run/4` with `asked:` after a card), with the
+   level's gate (`Trust.Gate.cell/2`) and the plugin event `"automation:ai:tool:before_call"`.
+6. **Caps** (rounds, tool calls, minutes, cost) end the step with outcome `capped` and a log
+   line that says which.
+
+## What it costs
+
+- A tool that was running when the node stopped may run again on resume (its result was not yet
+  saved). The hub's write tools are keyed by the person's input, not by the turn.
+- The engine writes a step's log lines only with its done answer, so the `model_call` lines of
+  every turn are written at the end, not as each turn ends (the usage rows and the Turns tab are
+  live).
+- A wait answered in a resumed piece needs a new Durable id: `Walk` now slices once before such a
+  wait (`StepRun :slice`).

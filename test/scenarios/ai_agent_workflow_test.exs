@@ -1,0 +1,533 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
+  @moduledoc """
+  Let a model use tools (`ai.agent`, #260) in workflows the real engine runs, against the
+  stand-in provider (`MishkaAutomation.Test.AI`) and the MCP hub's test tools:
+
+    * a read runs alone and a write the Library asks first waits on a Tool review card; the
+      job ends, the person approves, the same conversation goes on, the write runs once as the
+      person, and each round's prompt starts with the round before it;
+    * the same with the engine stopped and started again between the card and its answer;
+    * a rejection is told to the model, which ends: `stopped`;
+    * a model that never stops is `capped` after its rounds, with a usage row for each round;
+      a cap on tool calls stops it the same way;
+    * a person of another site cannot answer the card;
+    * at level 2 a tool that reaches outside asks, and a read runs alone;
+    * a plugin of `"automation:ai:tool:before_call"` refuses a call, and the model is told;
+    * a tool the model makes up is told unknown, and the loop goes on.
+
+  The engine's jobs are drained in the test (`MishkaAutomation.Test.Engine.drain/1`).
+  """
+  # The step types, the hub's test tools and the stand-in's provider are plugins on global events.
+  use MishkaAutomation.Test.Case, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.{AgentTurn, Events, HubCall, Project, Run, Usage}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.Hooks.HubOperations
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+
+  @read "hub_test:project:read"
+  @create "hub_test:project:create"
+  @mail "agent_test.send_mail"
+
+  defmodule OutsideTools do
+    @moduledoc "A test `\"hub:tools\"` plugin: a tool that reaches outside the site."
+    use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 50}
+
+    @impl true
+    def call(%{tools: tools} = data),
+      do:
+        {:reply,
+         %{
+           data
+           | tools:
+               tools ++
+                 [
+                   %{
+                     name: "agent_test.send_mail",
+                     resource: MishkaAutomation.Project,
+                     action: :create,
+                     risk: :outside,
+                     default: :alone,
+                     open_to: :staff,
+                     needs: ["admin:dashboard:automation:project"],
+                     group: "content",
+                     summary: "Send a mail"
+                   }
+                 ]
+         }}
+  end
+
+  defmodule NoMail do
+    @moduledoc "A test plugin that refuses every agent call of the mail tool."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(%{tool: "agent_test.send_mail"} = data),
+      do: {:reply, %{data | decision: {:refuse, "Mail is off for agents here."}}}
+
+    def call(data), do: {:reply, data}
+  end
+
+  setup :automation_site
+
+  setup ctx do
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+    policy!(ctx, @read, :alone)
+    policy!(ctx, @create, :ask)
+
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
+    %{stand_in: stand_in}
+  end
+
+  defp policy!(ctx, name, policy),
+    do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+
+  defp agent(settings),
+    do: %{
+      "id" => "agent",
+      "type" => "ai.agent",
+      "name" => "Agent",
+      "settings" =>
+        Map.merge(
+          %{
+            "prompt" => "Make a project named {{input.name}} if there is none.",
+            "tools" => [@read, @create],
+            "max_tokens" => 128
+          },
+          settings
+        )
+    }
+
+  defp workflow!(ctx, settings \\ %{}, level \\ 4) do
+    draft = %{
+      "meta" => %{"name" => "Agent desk"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "agent", "name" => "agent"}, %{"key" => "done", "name" => "done"}],
+      "steps" => [
+        Map.put(agent(settings), "group", "agent"),
+        %{
+          "id" => "done",
+          "group" => "done",
+          "type" => "flow.log",
+          "name" => "done",
+          "settings" => %{"message" => "Agent: {{steps.agent.output.text}}"}
+        }
+      ],
+      "pipes" => [
+        %{"from" => "agent", "to" => "done"},
+        %{"from" => "agent", "to" => "done", "on" => "stopped"},
+        %{"from" => "agent", "to" => "done", "on" => "capped"}
+      ]
+    }
+
+    %{project_id: ctx.project.id, draft: draft}
+    |> published_workflow!(opts(ctx))
+    |> at_level!(level)
+  end
+
+  defp run!(ctx, workflow) do
+    run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}}, opts(ctx))
+    drain()
+    reload(ctx, run)
+  end
+
+  defp reload(ctx, run), do: Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+
+  defp cards(ctx, run) do
+    ctx
+    |> opts()
+    |> MishkaAutomation.list_waits!()
+    |> Enum.filter(&(&1.run_id == run.id and &1.kind == :decision and &1.state == :open))
+  end
+
+  defp answer!(ctx, card, answer, note \\ "Checked.") do
+    MishkaAutomation.answer_wait!(card, %{"answer" => answer, "note" => note}, opts(ctx))
+    drain()
+  end
+
+  defp turns(ctx, run) do
+    AgentTurn
+    |> Ash.Query.filter(run_id == ^run.id)
+    |> Ash.Query.sort(turn: :asc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp usages(ctx, run) do
+    Usage
+    |> Ash.Query.filter(run_id == ^run.id)
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp projects(ctx, name) do
+    Project
+    |> Ash.Query.filter(name == ^name)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp read_and_create(ctx) do
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_calls,
+       [
+         {:text, "Let me look first."},
+         {"hub_test-project-read", %{}},
+         {"hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
+       ]}
+    )
+  end
+
+  defp tool_results(body) do
+    for %{"role" => "user", "content" => content} when is_list(content) <- body["messages"],
+        %{"type" => "tool_result"} = result <- content,
+        do: result
+  end
+
+  describe "a write the Library asks first" do
+    test "waits on a card, the job ends, and once approved the same conversation goes on",
+         ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+
+      _first = AI.assert_asked(ctx.stand_in)
+      assert run.state == :waiting
+      assert [card] = cards(ctx, run)
+      assert card.card_class == "tool_review"
+      assert card.decision["on_reject"] == "told"
+      assert card.decision["chips"] == [@create]
+      assert projects(ctx, "Launch") == []
+
+      assert [%{state: :asking, turn: 1, calls: calls}] = turns(ctx, run)
+      assert %{@read => "ran", @create => "asked"} == Map.new(calls, &{&1["tool"], &1["state"]})
+
+      AI.expect_call(ctx.stand_in, {:text, "Made the project Launch."})
+      answer!(ctx, card, "approved")
+
+      _second = AI.assert_asked(ctx.stand_in)
+      run = reload(ctx, run)
+      assert run.state == :succeeded
+      assert run.data["steps"]["agent"]["outcome"] == "ok"
+      assert run.data["steps"]["agent"]["output"]["text"] == "Made the project Launch."
+      assert run.data["steps"]["agent"]["output"]["turns"] == 2
+
+      # The write ran once, as the person who started the run, through the hub's door.
+      assert [_one] = projects(ctx, "Launch")
+
+      assert [%HubCall{tool: @create, outcome: :ok} = call] =
+               HubCall
+               |> Ash.Query.filter(tool == @create)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert call.user_id == ctx.admin.id
+    end
+
+    test "each round's prompt starts with the round before, with a usage row and a model line each",
+         ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      %{body: first} = AI.assert_asked(ctx.stand_in)
+      assert [card] = cards(ctx, run)
+
+      AI.expect_call(ctx.stand_in, {:text, "Made the project Launch."})
+      answer!(ctx, card, "approved")
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+
+      assert List.starts_with?(second["messages"], first["messages"])
+      assert second["system"] == first["system"]
+      assert [read, created] = tool_results(second)
+      refute read["is_error"]
+      assert created["content"] =~ "Launch"
+
+      assert ["#{run.id}:agent:1:1:0", "#{run.id}:agent:1:2:0"] ==
+               ctx |> usages(run) |> Enum.map(& &1.key)
+
+      assert [%{state: :tools}, %{state: :answered}] = turns(ctx, run)
+
+      assert 2 ==
+               MishkaAutomation.RunEvent
+               |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
+               |> Ash.count!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "survives the engine stopping and starting between the card and its answer", ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      _first = AI.assert_asked(ctx.stand_in)
+      assert [card] = cards(ctx, run)
+
+      stop_engine!()
+
+      AI.expect_call(ctx.stand_in, {:text, "Done."})
+      answer!(ctx, card, "approved")
+
+      _second = AI.assert_asked(ctx.stand_in)
+      run = reload(ctx, run)
+      assert run.state == :succeeded
+      assert [_one] = projects(ctx, "Launch")
+      assert length(usages(ctx, run)) == 2
+    end
+
+    test "a rejection is told to the model, which ends: the step is stopped", ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      _first = AI.assert_asked(ctx.stand_in)
+      assert [card] = cards(ctx, run)
+
+      AI.expect_call(ctx.stand_in, {:text, "I did not make it."})
+      answer!(ctx, card, "rejected", "Not this week.")
+
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [_read, denied] = tool_results(second)
+      assert inspect(denied["content"]) =~ "Not this week."
+
+      run = reload(ctx, run)
+      assert run.state == :succeeded
+      assert run.data["steps"]["agent"]["outcome"] == "stopped"
+      assert projects(ctx, "Launch") == []
+
+      assert Enum.any?(
+               List.last(turns(ctx, run)).calls ++ hd(turns(ctx, run)).calls,
+               &(&1["state"] == "denied")
+             )
+    end
+
+    test "a second card in the same step waits again and goes on once answered", ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      _first = AI.assert_asked(ctx.stand_in)
+      assert [card] = cards(ctx, run)
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "hub_test-project-create", %{"input" => %{"name" => "Launch two"}}}
+      )
+
+      answer!(ctx, card, "approved")
+      _second = AI.assert_asked(ctx.stand_in)
+      run = reload(ctx, run)
+      assert run.state == :waiting
+      assert [again] = cards(ctx, run)
+      assert again.id != card.id
+
+      AI.expect_call(ctx.stand_in, {:text, "Made both."})
+      answer!(ctx, again, "approved")
+      _third = AI.assert_asked(ctx.stand_in)
+
+      run = reload(ctx, run)
+      assert run.state == :succeeded
+      assert [_one] = projects(ctx, "Launch")
+      assert [_two] = projects(ctx, "Launch two")
+      assert length(usages(ctx, run)) == 3
+    end
+
+    test "a person of another site cannot answer the card", ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      _first = AI.assert_asked(ctx.stand_in)
+      assert [card] = cards(ctx, run)
+
+      other_site = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other_site.id)
+
+      assert {:error, _refused} =
+               MishkaAutomation.answer_wait(card, %{"answer" => "approved"},
+                 actor: stranger,
+                 tenant: ctx.site.id
+               )
+
+      assert [_still_open] = cards(ctx, run)
+      assert projects(ctx, "Launch") == []
+    end
+  end
+
+  describe "caps" do
+    test "a model that never stops is capped after its rounds, with a usage row each", ctx do
+      for _round <- 1..3,
+          do: AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+
+      run = run!(ctx, workflow!(ctx, %{"rounds" => 3}))
+
+      assert run.state == :succeeded
+      assert run.data["steps"]["agent"]["outcome"] == "capped"
+      assert run.data["steps"]["agent"]["output"]["capped"] == "rounds"
+      assert run.data["steps"]["agent"]["output"]["turns"] == 3
+      assert length(usages(ctx, run)) == 3
+      assert length(turns(ctx, run)) == 3
+      for _round <- 1..3, do: AI.assert_asked(ctx.stand_in)
+      refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "a call past the cap on tool calls is refused, and the step is capped", ctx do
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_calls,
+         [{"hub_test-project-read", %{}}, {"hub_test-project-read", %{"limit" => 1}}]}
+      )
+
+      run = run!(ctx, workflow!(ctx, %{"max_tool_calls" => 1}))
+
+      assert run.data["steps"]["agent"]["outcome"] == "capped"
+      assert run.data["steps"]["agent"]["output"]["capped"] == "tool_calls"
+      assert [%{calls: [%{"state" => "ran"}, %{"state" => "capped"}]}] = turns(ctx, run)
+    end
+  end
+
+  describe "the level and the plugins" do
+    setup do
+      :ok = plug_in("hub:tools", OutsideTools)
+      MishkaAutomation.Hub.Catalog.forget()
+      on_exit(&MishkaAutomation.Hub.Catalog.forget/0)
+      :ok
+    end
+
+    test "at level 2 a tool that reaches outside asks, and a read runs alone", ctx do
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_calls,
+         [
+           {"hub_test-project-read", %{}},
+           {"agent_test-send_mail", %{"input" => %{"name" => "Mail"}}}
+         ]}
+      )
+
+      run = run!(ctx, workflow!(ctx, %{"tools" => [@read, @mail]}, 2))
+      _first = AI.assert_asked(ctx.stand_in)
+
+      assert run.state == :waiting
+      assert [card] = cards(ctx, run)
+      assert card.decision["chips"] == [@mail]
+      assert [%{calls: calls}] = turns(ctx, run)
+      assert %{@read => "ran", @mail => "asked"} == Map.new(calls, &{&1["tool"], &1["state"]})
+    end
+
+    test "a plugin refuses a call, and the model is told", ctx do
+      :ok = plug_in(Events.ai_tool_before_call(), NoMail)
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "agent_test-send_mail", %{"input" => %{"name" => "Mail"}}}
+      )
+
+      AI.expect_call(ctx.stand_in, {:text, "Mail is off, so I stopped."})
+      run = run!(ctx, workflow!(ctx, %{"tools" => [@mail]}))
+
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [refused] = tool_results(second)
+      assert inspect(refused["content"]) =~ "Mail is off for agents here."
+      assert run.data["steps"]["agent"]["outcome"] == "ok"
+      assert projects(ctx, "Mail") == []
+    end
+  end
+
+  test "a slow-down between rounds parks the run, and the wake bills no round again", ctx do
+    AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    AI.expect_call(ctx.stand_in, {:text, "Read them after the wait."})
+
+    run = run!(ctx, workflow!(ctx))
+    %{body: first} = AI.assert_asked(ctx.stand_in)
+    _slowed = AI.assert_asked(ctx.stand_in)
+    assert run.state == :waiting
+    assert [%{turn: 1, state: :tools}] = turns(ctx, run)
+    assert [_round_one] = usages(ctx, run)
+
+    wait =
+      Enum.find(
+        Ash.read!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false),
+        &(&1.run_id == run.id and &1.state == :open)
+      )
+
+    assert wait.kind == :timer
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_waits SET until = now() WHERE id = $1",
+      [Ecto.UUID.dump!(wait.id)]
+    )
+
+    drain(scheduled: true)
+
+    %{body: after_wait} = AI.assert_asked(ctx.stand_in)
+    assert List.starts_with?(after_wait["messages"], first["messages"])
+    refute_received {:ai_stand_in, _port, _seen}
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert run.data["steps"]["agent"]["output"]["text"] == "Read them after the wait."
+
+    assert ["#{run.id}:agent:1:1:0", "#{run.id}:agent:1:2:0"] ==
+             ctx |> usages(run) |> Enum.map(& &1.key)
+  end
+
+  test "a live skill's SKILL.md ends the agent's system prompt, and a skill not live fails it",
+       ctx do
+    {:ok, skill} =
+      MishkaAutomation.create_skill(
+        %{
+          title: "House style",
+          category: :writing,
+          files: [
+            %{
+              "path" => "SKILL.md",
+              "text" =>
+                "---\nname: house-style\ndescription: Names a project.\n---\nName projects in one word.\n"
+            }
+          ]
+        },
+        opts(ctx)
+      )
+
+    AI.expect_call(ctx.stand_in, {:text, "Done."})
+    run = run!(ctx, workflow!(ctx, %{"skills" => ["house-style"]}))
+    assert run.state == :failed
+    assert [%{attempt: 1, state: :failed}] = step_runs(run, opts(ctx))
+    refute_received {:ai_stand_in, _port, _seen}
+
+    MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, opts(ctx))
+    run = run!(ctx, workflow!(ctx, %{"skills" => ["house-style"]}))
+
+    %{body: body} = AI.assert_asked(ctx.stand_in)
+    assert inspect(body["system"]) =~ "Name projects in one word."
+    refute Enum.any?(body["tools"] || [], &(&1["name"] == "read_skill_file"))
+    assert run.data["steps"]["agent"]["outcome"] == "ok"
+  end
+
+  test "a tool the model makes up is told unknown, and the loop goes on", ctx do
+    AI.expect_call(ctx.stand_in, {:tool_call, "delete_everything", %{}})
+    AI.expect_call(ctx.stand_in, {:text, "I cannot do that."})
+
+    run = run!(ctx, workflow!(ctx))
+
+    _first = AI.assert_asked(ctx.stand_in)
+    %{body: second} = AI.assert_asked(ctx.stand_in)
+    assert [unknown] = tool_results(second)
+    assert inspect(unknown["content"]) =~ "Unknown tool"
+    assert run.state == :succeeded
+    assert run.data["steps"]["agent"]["outcome"] == "ok"
+  end
+
+  defp stop_engine! do
+    for {_id, pid, _type, _modules} <-
+          DynamicSupervisor.which_children(MishkaAutomation.Engine.Instances),
+        is_pid(pid) do
+      ref = Process.monitor(pid)
+      :ok = DynamicSupervisor.terminate_child(MishkaAutomation.Engine.Instances, pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+    end
+  end
+end

@@ -108,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @spend_recorded Events.spend_recorded()
   @ai_before_call Events.ai_before_call()
   @ai_after_call Events.ai_after_call()
+  @ai_tool_before_call Events.ai_tool_before_call()
   @budget_held Events.budget_held()
   @budget_near Events.budget_near()
   @model_test Events.model_test()
@@ -1293,6 +1294,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("stops or changes a model call before it is sent")
 
   defp other_event_text(@ai_after_call), do: gettext("reads a model call's answer")
+
+  defp other_event_text(@ai_tool_before_call),
+    do: gettext("refuses an agent's tool call or asks a person first")
+
   defp other_event_text(@budget_held), do: gettext("hears a budget that stopped a model call")
 
   defp other_event_text(@budget_near),

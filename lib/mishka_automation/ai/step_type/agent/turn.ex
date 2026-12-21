@@ -1,0 +1,544 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.StepType.Agent.Turn do
+  @moduledoc """
+  One piece of an agent step (#260, ADR 0043): at most one model call and the tools it asked
+  for, then the turn kept as a row (`MishkaAutomation.AgentTurn`) and the engine told what comes
+  next.
+
+  ## A piece
+
+  It reads the step's turns (one query), rebuilds the conversation from them
+  (`AshAi.Transcript.from_parts/1`, the goal first), and runs `AshAi.ToolLoop.stream/2` on it
+  with the step's tools (`MishkaAutomation.AI.StepType.Agent.Tools`) and its model calls through
+  `MishkaAutomation.AI.StepType.Agent.Wire`. It stops the loop at its next round, so one piece
+  holds one model call:
+
+    * the conversation ends with tool calls that have no result (a card was answered, or a
+      piece stopped between them): only those run, and the piece goes on in the same turn;
+    * else, under its caps, the model is called for a new turn, and the tools it asks for run.
+
+  Then it saves the turn (an upsert on `run:step:visit:turn`) and answers the engine:
+  `continue` for the next turn, a decision wait when a tool asks a person
+  (`MishkaAutomation.AI.StepType.Agent.Review`), or done. A piece run again after a crash
+  rebuilds from the same rows: its model call is the same turn's (the usage row's key holds it
+  to one row), and a call whose result the turn kept never runs again.
+
+  ## Caps
+
+  Before each new turn: its rounds (model calls), the minutes its turns took together and what
+  they cost. A tool call past the step's cap is refused. Each ends the step `capped`, with the
+  turns and their usage kept and the text it had.
+
+  ## The end
+
+  `ok` when the model answered (with `fields`, once it called `give_answer`), `stopped` when a
+  person said no to a call and the model then ended, `refused` when the model refused, `capped`
+  at a cap. Its output: `text`, `turns`, `tool_calls`, `capped` (the cap's kind, or nil),
+  `answer` (the fields, also each by its name), and as every AI step `model`, `fell_back`,
+  `usage` (every turn summed) and `card`. Its log has one `model_call` line for each turn.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias AshAi.{ToolLoop, Transcript}
+  alias MishkaAutomation.AgentTurn
+  alias MishkaAutomation.AI.Call
+  alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.AI.{Prompt, Step}
+  alias MishkaAutomation.AI.StepType.Agent.{Review, Tools, Wire}
+  alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.StepType.Helpers
+  alias MishkaAutomation.Topics
+  alias ReqLLM.Context
+
+  @engine %{private: %{ash_oban?: true}}
+  @result_said 2_000
+
+  @task """
+  You work for the site through the tools you are given, as the person who started this run.
+  Use the tools to reach the goal. A tool may refuse, or a person may say no: then go on without it.
+  When the goal is reached, answer in plain words.
+  """
+
+  @answer_task "When the goal is reached, call give_answer with the answer."
+
+  @doc "Runs one piece of an agent step with `settings`, the run's `data` and the engine's `context`."
+  @spec run(struct(), map(), map()) :: {:ok, map()} | {:error, term()}
+  def run(_settings, _data, %{run_id: nil}), do: outside()
+
+  def run(settings, data, %{run_id: _run_id} = context) do
+    Tools.forget()
+    turns = read(context)
+    fields = fields(settings)
+
+    case Tools.plan(settings, context, turns, fields) do
+      {:ok, plan} -> piece(settings, data, context, turns, plan)
+      {:error, sentence} -> {:error, %{message: sentence, retryable: false}}
+    end
+  end
+
+  def run(_settings, _data, _context), do: outside()
+
+  defp outside,
+    do: {:error, %{message: gettext("An agent step runs only in a run."), retryable: false}}
+
+  defp fields(%{fields: [_one | _more]} = settings) do
+    {:ok, shape} = Extract.schema(settings)
+    shape
+  end
+
+  defp fields(_settings), do: nil
+
+  ## Which piece
+
+  defp piece(settings, data, context, turns, plan) do
+    case {List.last(turns), context[:resume]} do
+      {%{state: :asking} = turn, %{} = resume}
+      when is_map_key(resume, "answer") or is_map_key(resume, "timeout") ->
+        answered_or_asking(turn, resume, {settings, data, context, turns, plan})
+
+      {%{state: :asking} = turn, _none} ->
+        asking(turn, settings, context)
+
+      {%{state: :answered}, _resume} ->
+        ended(settings, turns, context, %{capped: nil, answer: nil})
+
+      _next ->
+        next(settings, data, context, turns, plan)
+    end
+  end
+
+  # A card's answer wakes a new piece (a Durable id of its own); a job of the piece that asked,
+  # run again, keeps the id the turn was saved with and opens the card again instead.
+  defp answered_or_asking(turn, resume, {settings, data, context, turns, plan}) do
+    case turn.asked_with do
+      %{"piece" => piece} when piece == :erlang.map_get(:piece_id, context) ->
+        asking(turn, settings, context)
+
+      _woken ->
+        approvals = Review.approvals(turn.pending, resume)
+        loop(settings, data, context, turns, %{plan | approvals: approvals}, turn)
+    end
+  end
+
+  defp next(settings, data, context, turns, plan) do
+    case {ToolLoop.pending_tool_calls(messages(settings, data, turns)), cap(settings, turns)} do
+      {[_one | _more], _cap} -> loop(settings, data, context, turns, plan, List.last(turns))
+      {[], nil} -> loop(settings, data, context, turns, plan, nil)
+      {[], cap} -> ended(settings, turns, context, %{capped: cap, answer: nil})
+    end
+  end
+
+  @doc """
+  The cap a new turn after `turns` would pass for a step with `settings`: `"rounds"`, `"time"`,
+  `"cost"`, or nil.
+  """
+  @spec cap(struct(), [map()]) :: String.t() | nil
+  def cap(settings, turns) do
+    cost = Enum.reduce(turns, Decimal.new(0), &Decimal.add(&1.cost, &2))
+
+    cond do
+      length(turns) >= settings.rounds -> "rounds"
+      Enum.sum_by(turns, & &1.ran_ms) >= settings.max_minutes * 60_000 -> "time"
+      settings.max_cost && Decimal.compare(cost, dollars(settings.max_cost)) != :lt -> "cost"
+      true -> nil
+    end
+  end
+
+  defp dollars(number) when is_integer(number), do: Decimal.new(number)
+  defp dollars(number), do: Decimal.from_float(number * 1.0)
+
+  ## The loop
+
+  defp loop(settings, data, context, turns, plan, current) do
+    number = if current, do: current.turn, else: length(turns) + 1
+    system = Prompt.system(settings, task(plan.fields))
+
+    request =
+      Step.request(settings, data, context, system, turn: number, tool_search_after: 20)
+
+    case {Map.get(request, :skills), request |> skilled() |> Call.model_spec()} do
+      {{:error, sentence}, _model} ->
+        Step.finish({:error, %{message: sentence, retryable: false}}, context)
+
+      {_skills, {:ok, model}} ->
+        walk(settings, data, context, {turns, plan, current, number}, {skilled(request), model})
+
+      {_skills, {:error, sentence}} ->
+        Step.finish({:error, sentence}, context)
+    end
+  end
+
+  # The skills' SKILL.md stay in the system prompt (`MishkaAutomation.AI.Skills.put/2`); the loop
+  # offers its own tools, so the skills' file tool and their rows leave the request.
+  # TODO: an agent step offers no skill file to read and keeps no skill use (#275).
+  defp skilled(request), do: request |> Map.delete(:skills) |> Map.delete(:tools)
+
+  defp walk(settings, data, context, {turns, plan, current, number}, {request, model}) do
+    started = System.monotonic_time(:millisecond)
+
+    walked =
+      settings
+      |> messages(data, turns)
+      |> ToolLoop.stream(
+        model: model,
+        req_llm: Wire,
+        tools: false,
+        extra_tools: Tools.loop_tools(plan),
+        max_iterations: :infinity,
+        tool_result_images: false,
+        approve_tool_call: fn call, _ctx -> Tools.decide(call, plan) end,
+        actor: context[:actor],
+        tenant: context[:site_id],
+        req_llm_opts: [
+          mishka_request: %{request | messages: []},
+          mishka_on_chunk: live(context, number)
+        ]
+      )
+      |> Enum.reduce_while(
+        %{messages: [], calls: [], results: %{}, pending: [], error: nil, done: nil},
+        &heard/2
+      )
+
+    ran = System.monotonic_time(:millisecond) - started
+    taken = Tools.taken()
+    answer = Tools.answer()
+    answered = Wire.answered()
+    kept = %{walked: walked, taken: taken, answered: answered, ran: ran, names: names(plan)}
+
+    case after_loop(walked, answered, context) do
+      :saved ->
+        turn = save(current, number, kept, context)
+        went_on(settings, turns, turn, Map.put(kept, :answer, answer), context)
+
+      other ->
+        other
+    end
+  end
+
+  defp task(nil), do: String.trim(@task)
+  defp task(_fields), do: String.trim(@task) <> "\n" <> @answer_task
+
+  # The goal first, then every kept turn's messages, as they were sent and answered.
+  defp messages(settings, data, turns) do
+    goal = Context.user(Helpers.written(settings.prompt, data))
+    [goal | Enum.flat_map(turns, &Transcript.from_parts(&1.parts))]
+  end
+
+  # The loop stops before its next round: one model call a piece.
+  defp heard({:message, message}, acc), do: {:cont, %{acc | messages: acc.messages ++ [message]}}
+  defp heard({:tool_call, call}, acc), do: {:cont, %{acc | calls: acc.calls ++ [call]}}
+
+  defp heard({:tool_result, %{id: id, result: result}}, acc),
+    do: {:cont, %{acc | results: Map.put(acc.results, id, result)}}
+
+  defp heard({:approval_required, calls}, acc), do: {:cont, %{acc | pending: calls}}
+  defp heard({:error, reason}, acc), do: {:cont, %{acc | error: reason}}
+  defp heard({:done, result}, acc), do: {:halt, %{acc | done: result}}
+  defp heard({:iteration, _iteration}, acc), do: {:halt, acc}
+  defp heard(_text, acc), do: {:cont, acc}
+
+  defp after_loop(%{error: nil}, _answered, _context), do: :saved
+
+  defp after_loop(_walked, {:refused, sentence}, context),
+    do: Step.finish({:refused, sentence}, context)
+
+  defp after_loop(_walked, {:snooze, seconds}, context),
+    do: Step.finish({:snooze, seconds}, context)
+
+  defp after_loop(_walked, {:error, sentence}, context),
+    do: Step.finish({:error, sentence}, context)
+
+  defp after_loop(%{error: error}, _answered, context),
+    do:
+      Step.finish(
+        {:error, gettext("The agent's loop failed: {$why}", why: inspect(error))},
+        context
+      )
+
+  # The text of a turn, told to One run as the model writes it.
+  defp live(%{run_id: run_id, step_id: step_id} = context, turn) do
+    topic = Topics.agent(run_id)
+    about = %{step_id: step_id, visit: context[:visit] || 1, turn: turn}
+
+    fn text ->
+      Phoenix.PubSub.broadcast(
+        MishkaCmsCore.PubSub,
+        topic,
+        {:agent_text, Map.put(about, :text, text)}
+      )
+    end
+  end
+
+  ## The turn kept
+
+  defp names(plan), do: Map.new(plan.tools, fn {wire, entry} -> {wire, entry.name} end)
+
+  # TODO: a tool running when the node stops runs again; hub writes need an idempotency key (#273).
+  defp save(current, number, %{walked: walked, taken: {states, _capped}} = kept, context) do
+    pending = Enum.map(walked.pending, &call_of(&1, states, kept))
+
+    attrs =
+      %{
+        key: AgentTurn.key(context.run_id, context.step_id, context[:visit] || 1, number),
+        run_id: context.run_id,
+        step_run_id: context[:step_run_id],
+        step_id: context.step_id,
+        visit: context[:visit] || 1,
+        turn: number,
+        state: state(walked),
+        parts: parts(current) ++ Transcript.to_parts(walked.messages),
+        calls: calls(current, kept, states),
+        pending: Enum.map(pending, &Map.take(&1, ["id", "tool", "wire", "arguments"])),
+        asked_with: if(walked.pending != [], do: %{"piece" => context[:piece_id]}),
+        ran_ms: ran_of(current) + kept.ran
+      }
+      |> Map.merge(spent(current, kept))
+
+    AgentTurn
+    |> Ash.Changeset.for_create(:save, attrs, tenant: context[:site_id], context: @engine)
+    |> Ash.create!()
+  end
+
+  defp state(%{pending: [_one | _more]}), do: :asking
+  defp state(%{done: %{status: :complete}}), do: :answered
+  defp state(_walked), do: :tools
+
+  defp parts(nil), do: []
+  defp parts(turn), do: turn.parts
+
+  defp ran_of(nil), do: 0
+  defp ran_of(turn), do: turn.ran_ms
+
+  # What the turn's model call said and spent: a new turn's own; a turn the piece went on with
+  # keeps what it had.
+  defp spent(nil, %{walked: walked, answered: answered}) do
+    text =
+      walked.messages
+      |> Enum.filter(&(&1.role == :assistant))
+      |> Enum.map_join("\n", &text_of/1)
+
+    case answered do
+      {:ok, %Answer{} = answer} ->
+        %{
+          text: text,
+          model: answer.model,
+          tokens_in: answer.usage.tokens_in,
+          tokens_out: answer.usage.tokens_out,
+          cache_read: answer.usage.cache_read,
+          cost: dollars(answer.usage.cost || 0)
+        }
+
+      _none ->
+        %{text: text}
+    end
+  end
+
+  defp spent(turn, _kept) do
+    Map.take(turn, [:text, :model, :tokens_in, :tokens_out, :cache_read, :cost])
+  end
+
+  defp text_of(%{content: content}) when is_list(content),
+    do:
+      Enum.map_join(content, "", fn
+        %{type: :text, text: text} -> text
+        _part -> ""
+      end)
+
+  defp text_of(_message), do: ""
+
+  defp calls(current, %{walked: walked} = kept, states) do
+    had = if current, do: current.calls, else: []
+    ids = MapSet.new(had, & &1["id"])
+
+    had
+    |> Enum.map(&again(&1, states, walked.results))
+    |> Kernel.++(
+      walked.calls
+      |> Enum.reject(&MapSet.member?(ids, &1.id))
+      |> Enum.map(&call_of(&1, states, kept))
+    )
+  end
+
+  defp again(%{"id" => id} = call, states, results) do
+    case Map.fetch(results, id) do
+      {:ok, result} -> Map.merge(call, said(id, result, states))
+      :error -> call
+    end
+  end
+
+  defp call_of(%{id: id, name: name, arguments: arguments}, states, kept) do
+    %{
+      "id" => id,
+      "wire" => name,
+      "tool" => Map.get(kept.names, name, name),
+      "arguments" => arguments(arguments)
+    }
+    |> Map.merge(said(id, Map.get(kept.walked.results, id), states))
+  end
+
+  defp said(id, nil, states), do: %{"state" => Map.get(states, id, "asked")}
+
+  defp said(id, {:ok, content, _raw}, states),
+    do: %{"state" => ran_state(states[id]), "result" => short(content)}
+
+  defp said(id, {:error, content}, states),
+    do: %{"state" => Map.get(states, id, "failed"), "result" => short(content)}
+
+  defp ran_state("approved"), do: "approved"
+  defp ran_state(_alone), do: "ran"
+
+  defp short(content) when is_binary(content), do: String.slice(content, 0, @result_said)
+  defp short(content), do: content |> inspect() |> String.slice(0, @result_said)
+
+  defp arguments(arguments) when is_map(arguments), do: arguments
+
+  defp arguments(arguments) when is_binary(arguments) do
+    case JSON.decode(arguments) do
+      {:ok, %{} = decoded} -> decoded
+      _other -> %{"raw" => arguments}
+    end
+  end
+
+  defp arguments(_arguments), do: %{}
+
+  ## What comes next
+
+  defp went_on(
+         settings,
+         turns,
+         turn,
+         %{walked: walked, taken: {_states, capped}} = heard,
+         context
+       ) do
+    turns = Enum.reject(turns, &(&1.turn == turn.turn)) ++ [turn]
+
+    cond do
+      is_map(heard.answer) ->
+        ended(settings, turns, context, %{capped: nil, answer: heard.answer})
+
+      capped ->
+        ended(settings, turns, context, %{capped: Atom.to_string(capped), answer: nil})
+
+      walked.pending != [] ->
+        asking(turn, settings, context)
+
+      turn.state == :answered ->
+        ended(settings, turns, context, %{capped: nil, answer: nil})
+
+      true ->
+        {:ok, %{continue: %{"turn" => turn.turn}}}
+    end
+  end
+
+  defp asking(turn, settings, context),
+    do: {:ok, %{wait: %{decision: Review.decision(turn.pending, turn.turn, settings, context)}}}
+
+  defp ended(%{fields: [_one | _more]}, _turns, _context, %{capped: nil, answer: nil}),
+    do:
+      {:error,
+       %{message: gettext("The model ended without giving its answer."), retryable: false}}
+
+  defp ended(_settings, turns, context, %{capped: capped, answer: answer}) do
+    calls = Enum.flat_map(turns, & &1.calls)
+
+    outcome =
+      cond do
+        capped -> "capped"
+        Enum.any?(calls, &(&1["state"] == "denied")) -> "stopped"
+        true -> "ok"
+      end
+
+    output =
+      %{
+        "text" => turns |> Enum.map(& &1.text) |> Enum.reject(&(&1 in [nil, ""])) |> List.last(),
+        "turns" => length(turns),
+        "tool_calls" => length(calls),
+        "capped" => capped,
+        "answer" => answer
+      }
+      |> Map.merge(answer || %{})
+
+    answers = Enum.map(turns, &answer_of/1)
+    card = card(answers, turns, calls)
+
+    case answers do
+      [] -> {:ok, %{outcome: outcome, output: output, log: capped_log(capped)}}
+      _some -> {:done, outcome, output, answers, card} |> Step.finish(context) |> with_log(capped)
+    end
+  end
+
+  defp answer_of(turn) do
+    %Answer{
+      text: turn.text || "",
+      model: turn.model || "",
+      usage: %{
+        tokens_in: turn.tokens_in,
+        tokens_out: turn.tokens_out,
+        cache_read: turn.cache_read,
+        cache_write: 0,
+        reasoning: 0,
+        cost: Decimal.to_float(turn.cost)
+      },
+      fell_back: nil
+    }
+  end
+
+  defp card([], _turns, _calls), do: nil
+
+  defp card(answers, turns, calls) do
+    Step.card(
+      answers,
+      calls |> Enum.map(& &1["tool"]) |> Enum.uniq() |> Enum.take(6),
+      [
+        %{
+          "text" => gettext("Turns"),
+          "value" => Integer.to_string(length(turns)),
+          "tone" => "ok"
+        },
+        %{
+          "text" => gettext("Tool calls"),
+          "value" => Integer.to_string(length(calls)),
+          "tone" => "ok"
+        }
+      ],
+      %{
+        "label" => gettext("What it wrote"),
+        "text" => (List.last(answers).text || "") |> String.slice(0, 20_000)
+      }
+    )
+  end
+
+  defp with_log({:ok, done}, capped),
+    do: {:ok, Map.update(done, :log, capped_log(capped), &(&1 ++ capped_log(capped)))}
+
+  defp capped_log(nil), do: []
+
+  defp capped_log(cap),
+    do: [%{level: "warn", message: capped_text(cap)}]
+
+  @doc "The sentence a step's log says when its agent stopped at the cap `cap`."
+  @spec capped_text(String.t()) :: String.t()
+  def capped_text("rounds"), do: gettext("The agent stopped at its cap on rounds.")
+  def capped_text("time"), do: gettext("The agent stopped at its cap on time.")
+  def capped_text("cost"), do: gettext("The agent stopped at its cap on cost.")
+  def capped_text(_tool_calls), do: gettext("The agent stopped at its cap on tool calls.")
+
+  ## The rows
+
+  @doc "The turns of the step of `context` at its visit, in order (one query)."
+  @spec read(map()) :: [AgentTurn.t()]
+  def read(context) do
+    AgentTurn
+    |> Ash.Query.for_read(
+      :of_step,
+      %{run_id: context.run_id, step_id: context.step_id, visit: context[:visit] || 1},
+      tenant: context[:site_id],
+      context: @engine
+    )
+    |> Ash.read!()
+  end
+end

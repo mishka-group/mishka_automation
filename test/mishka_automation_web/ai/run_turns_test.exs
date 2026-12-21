@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.RunTurnsTest do
+  @moduledoc """
+  One run's Turns tab (#260, `MishkaAutomationWeb.AI.Run.Turns`): an agent step's turns, each
+  with its calls and what it cost, a turn that waits on a card, and the next turn drawn live once
+  the card is answered; a step that is not an agent says so.
+  """
+  # serve_localhost!/1 caches the master site for the node; the step types, the hub's test tools
+  # and the stand-in's provider are plugins on global events.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.Hooks.HubOperations
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+
+  @root "/admin/dashboard/automation/runs/"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup ctx do
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+    for {name, policy} <- [{"hub_test:project:read", :alone}, {"hub_test:project:create", :ask}],
+        do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
+    %{stand_in: stand_in}
+  end
+
+  defp run!(ctx) do
+    draft = %{
+      "meta" => %{"name" => "Agent desk"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "agent", "name" => "agent"}, %{"key" => "done", "name" => "done"}],
+      "steps" => [
+        %{
+          "id" => "agent",
+          "group" => "agent",
+          "type" => "ai.agent",
+          "name" => "Agent",
+          "settings" => %{
+            "prompt" => "Make a project named Launch.",
+            "tools" => ["hub_test:project:read", "hub_test:project:create"],
+            "max_tokens" => 128
+          }
+        },
+        %{
+          "id" => "done",
+          "group" => "done",
+          "type" => "flow.log",
+          "name" => "Done",
+          "settings" => %{"message" => "Done"}
+        }
+      ],
+      "pipes" => [%{"from" => "agent", "to" => "done"}]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+      |> at_level!(4)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+    run
+  end
+
+  test "a turn waiting on a card, then the next turn drawn live once it is answered", ctx do
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_calls,
+       [
+         {:text, "Let me look first."},
+         {"hub_test-project-read", %{}},
+         {"hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
+       ]}
+    )
+
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=agent")
+
+    assert has_element?(view, "[data-testid=run-turn]", "Let me look first.")
+    assert has_element?(view, "[data-testid=run-turn-call]", "hub_test:project:read")
+    assert has_element?(view, "[data-testid=run-turn-call]", "hub_test:project:create")
+    assert has_element?(view, "[data-testid=run-turn-spent]")
+
+    [card] =
+      ctx
+      |> opts()
+      |> MishkaAutomation.list_waits!()
+      |> Enum.filter(&(&1.run_id == run.id and &1.state == :open))
+
+    AI.expect_call(ctx.stand_in, {:text, "Made the project Launch."})
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+
+    assert render(view) =~ "Made the project Launch."
+    assert view |> element("[data-testid=run-turns]") |> render() |> count_turns() == 2
+  end
+
+  test "a step that is not an agent says its turns show on an agent step", ctx do
+    AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+    run = run!(ctx)
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=done")
+    assert has_element?(view, "[data-testid=run-turns-not-agent]")
+  end
+
+  defp count_turns(html),
+    do: html |> String.split(~s(data-testid="run-turn")) |> length() |> Kernel.-(1)
+end

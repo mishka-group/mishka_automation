@@ -70,6 +70,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   @page MishkaAutomation.Events.run_page()
   @run_window "run-window"
   @journal 9
+  # The topics the page follows itself (`site_topics/1`, `MishkaAutomation.Topics.run/1`); a
+  # broadcast of any other is a tab's own.
+  @own_topics ~w(automation:run: automation:step_run: automation:branch: automation:run_event:
+                 automation:workflow: automation:version: automation:wait:)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -249,10 +253,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   ## Live
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
-    case ours?(message, socket.assigns.run) do
-      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
-      false -> {:noreply, socket}
+  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
+    case {String.starts_with?(topic, @own_topics), ours?(message, socket.assigns.run)} do
+      {false, _ours} -> to_tab(message, socket)
+      {true, true} -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+      {true, false} -> {:noreply, socket}
     end
   end
 
@@ -280,7 +285,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def handle_info({:form_cancelled, Run}, socket),
     do: {:noreply, socket |> Windows.close(@run_window) |> assign(:run_open, false)}
 
-  def handle_info(_message, socket), do: {:noreply, socket}
+  def handle_info(message, socket), do: to_tab(message, socket)
+
+  # A message of a topic a tab follows itself (an agent's turns, `MishkaAutomation.Topics.agent/1`),
+  # handed to the open tab when it is a LiveComponent; any other is dropped.
+  defp to_tab(message, %{assigns: %{tab: %{component: tab, key: key}}} = socket)
+       when tab != nil do
+    send_update(tab, id: "run-tab-" <> key, heard: message)
+    {:noreply, socket}
+  end
+
+  defp to_tab(_message, socket), do: {:noreply, socket}
 
   # A run of another workflow of the site is not this page's.
   defp ours?(_message, nil), do: false

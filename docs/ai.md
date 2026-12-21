@@ -417,11 +417,39 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
   so the keys are `run:step:visit:<turn>:<call>`. The log has a `model_call` line per call; the
   output's `usage` adds every call up.
 
+## The agent step (#260)
+
+`ai.agent` ("Let a model use tools") gives a model a goal (`prompt`) and a list of the MCP hub's
+tools (`tools`, by their hub names) and lets it call them for up to `rounds` turns. ADR 0043 holds
+the design; the parts:
+
+- `AI.StepType.Agent` (the step type), `Agent.Settings` (the shared call fields plus `tools`,
+  `ask_before`, `rounds` 1–20, `max_tool_calls`, `max_minutes`, `max_cost`, `answered_by`,
+  `timeout_hours` and an optional `fields` answer shape, as extract's), `Agent.Turn` (one piece a
+  turn), `Agent.Tools` (the loop's tools and its decisions), `Agent.Review` (the Tool review card),
+  `Agent.Wire` (hands the loop's call to `AI.Call.turn/2`, so the budget gate, the key, the usage
+  row and the `model_call` line are the same as every call's).
+- Each turn is a `MishkaAutomation.AgentTurn` row; One run's **Turns** tab
+  (`MishkaAutomationWeb.AI.Run.Turns`, on `"dashboard:page_parts"` through `AI.Hooks.RunPage`)
+  draws them live, with the text as it streams (`Topics.agent/1`).
+- A tool runs as the person who started the run, through `Hub.Call`: a tool the person may not
+  use is refused and the model is told. A tool waits on a **Tool review** card when it is in
+  `ask_before`, when the Library's policy asks first, or when the workflow's level says so
+  (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
+  level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure). Approved, the calls run; rejected or expired, the model is told the person's reason
+  (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
+- A plugin on `"automation:ai:tool:before_call"` (`Events.ai_tool_before_call/0`) sees each call
+  and answers `{:refuse, reason}` or `:ask`.
+- Skills: each live skill's `SKILL.md` ends the system prompt, as on every AI step; a skill not
+  live fails the step; its files are not offered yet (#275).
+- Outcomes: `ok`, `capped` (rounds, tool calls, minutes or cost), `stopped`, `refused` (the
+  budget gate). In a sandbox run only read tools run, and nothing asks.
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
 - the Provider page's Models tab reading each model's checks and calls (#265);
-- `ai.agent` (#260), the steps in the Builder (#266): a compare step's Setup (the candidates'
+- the steps in the Builder (#266): a compare step's Setup (the candidates'
   picker), its Cost tab with each candidate's row, and a skills picker;
 - a skill's page and forms (#65), a skill's eval suites before it goes live (#43).

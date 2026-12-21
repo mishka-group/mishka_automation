@@ -1383,6 +1383,25 @@ _Avoid_: stale (that is an item's mark), expired, deprecated
 
 ## AI
 
+**Agent step**:
+An `ai.agent` step: a model given a goal and some of the hub's tools, calling them for a few
+rounds as the person who started the run (ADR 0043).
+_Avoid_: bot, autonomous agent, assistant
+
+**Turn** (of an agent step):
+One model call and the tools it asked for, kept as a `MishkaAutomation.AgentTurn` row; drawn on
+One run's Turns tab.
+_Avoid_: round trip, iteration, message
+
+**Tool review**:
+The decision card an agent step opens when a tool asks first; rejected or expired, the agent is
+told no and goes on (`on_reject: "told"`).
+_Avoid_: tool approval, permission prompt
+
+**Cap** (of an agent step):
+The limit that ends the step `capped`: its rounds, tool calls, minutes or cost.
+_Avoid_: quota, budget (that is the person's)
+
 **Model provider** (a **provider** on the pages):
 A row of the site that answers AI steps (`MishkaAutomation.ModelProvider`): its kind (a plugin on
 `"automation:models"`), address, wire, keys and models. "Connected" once it has what its kind

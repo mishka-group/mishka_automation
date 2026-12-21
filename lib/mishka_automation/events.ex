@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Events do
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
+  | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period on each node |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period on each node |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
@@ -232,6 +233,16 @@ defmodule MishkaAutomation.Events do
   @doc ~s(Where a plugin reads a model call's answer and its usage: `"automation:ai:after_call"`.)
   @spec ai_after_call() :: String.t()
   def ai_after_call, do: "automation:ai:after_call"
+
+  @doc """
+  Where a plugin looks at each tool call an agent step's model asks for, before it runs:
+  `"automation:ai:tool:before_call"`, given `%{tool:, arguments:, site_id:, run_id:, step_id:,
+  turn:, actor:, decision: :go}` (`MishkaAutomation.AI.StepType.Agent`). A plugin answers
+  `decision: {:refuse, sentence}` (the model is told the sentence) or `decision: :ask` (a person
+  approves the call first); a plugin never loosens what the hub's rules decided.
+  """
+  @spec ai_tool_before_call() :: String.t()
+  def ai_tool_before_call, do: "automation:ai:tool:before_call"
 
   @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_held() :: String.t()

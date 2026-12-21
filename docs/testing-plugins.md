@@ -367,6 +367,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:budget:held"` | `%{budget:, site_id:, spent:, share:}` | nothing: it hears the first call a budget stopped in its period, on each node (`MishkaAutomation.AI.Hooks.BudgetGate`), for an alert; it runs in the caller's process | `ai/budget_gate_test.exs` |
 | `"automation:budget:near"` | `%{budget:, site_id:, spent:, share:}` | nothing: it hears the first call that reached a budget's warning line in its period, on each node | `ai/budget_gate_test.exs` |
 | `"automation:models:test"` | `%{provider:, actor_id:, tested?: false}` | `tested?: true` once it ran the conformance test of the provider row (the AI folder's own runs it, `MishkaAutomation.AI.Hooks.ProviderTest`); nothing answering, "Test it" ends with "No plugin tests model providers now." It runs in the job of the `:conform` trigger | `ai/conformance_test.exs` |
+| `"automation:ai:tool:before_call"` | `%{tool:, arguments:, site_id:, run_id:, step_id:, turn:, actor:, decision: :go}` | the data with `decision: {:refuse, sentence}` to refuse an agent step's tool call (the model is told the sentence) or `decision: :ask` to open a Tool review card first (`MishkaAutomation.AI.StepType.Agent.Tools`); it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 
 The module doc of the code that fires each event says more (`MishkaAutomation.Events` names
 it). Four probes, each as `plugin_points_test.exs` runs it:

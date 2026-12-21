@@ -110,6 +110,14 @@ defmodule MishkaAutomation.Topics do
     ]
   end
 
+  @doc """
+  An agent step's turns in a run (`MishkaAutomation.AgentTurn`, #260): each turn as it is kept,
+  and the text of a turn while its model writes it (`{:agent_text, %{step_id:, visit:, turn:,
+  text:}}`).
+  """
+  @spec agent(String.t()) :: String.t()
+  def agent(run_id), do: "automation:agent:#{run_id}"
+
   @doc "The lines of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`)."
   @spec run_events(String.t()) :: String.t()
   def run_events(run_id), do: "automation:run_event:#{run_id}"

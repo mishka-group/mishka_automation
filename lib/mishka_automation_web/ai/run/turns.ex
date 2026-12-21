@@ -1,0 +1,218 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.Run.Turns do
+  @moduledoc """
+  One run's Turns tab (#260): the turns of the agent step the record shows
+  (`MishkaAutomation.AgentTurn`), each with what the model wrote, the tools it called (each with
+  its arguments, what became of it and a short result), its tokens and its cost.
+
+  It is live: it follows `automation:agent:<run_id>` (`MishkaAutomation.Topics.agent/1`), whose
+  messages One run hands to the open tab (`heard:`), so a kept turn appears as it is saved and
+  the text of the turn the model is writing grows as it arrives. It reads the turns once when
+  the tab opens or its step changes, as the person who looks (their site's turns only), and
+  never again for a message it heard.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{AgentTurn, Topics}
+  alias MishkaAutomationWeb.Components
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, turns: [], live: nil, read_for: nil, followed: nil)}
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> follow()
+      |> read()
+
+    {:ok, new_socket}
+  end
+
+  @doc "Whether One run of `context` shows the tab: its run has an agent step."
+  @spec shown?(map()) :: boolean()
+  def shown?(%{record: run}) do
+    run
+    |> MishkaAutomationWeb.Run.Page.steps()
+    |> Enum.any?(&(&1["type"] == "ai.agent"))
+  end
+
+  def shown?(_context), do: false
+
+  defp follow(%{assigns: %{record: %{run: %{id: id}}, followed: id}} = socket), do: socket
+
+  defp follow(%{assigns: %{record: %{run: %{id: id}}}} = socket) do
+    case connected?(socket) do
+      true ->
+        Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Topics.agent(id))
+        assign(socket, :followed, id)
+
+      false ->
+        socket
+    end
+  end
+
+  defp read(%{assigns: %{record: %{run: run, step: step}, context: context}} = socket) do
+    key = {run.id, step.id, visit(step)}
+
+    case {socket.assigns.read_for, step.type} do
+      {^key, _type} ->
+        socket
+
+      {_other, "ai.agent"} ->
+        assign(socket, turns: turns(run, step, context), live: nil, read_for: key)
+
+      {_other, _not_an_agent} ->
+        assign(socket, turns: [], live: nil, read_for: key)
+    end
+  end
+
+  defp turns(run, step, context) do
+    AgentTurn
+    |> Ash.Query.for_read(:of_step, %{run_id: run.id, step_id: step.id, visit: visit(step)},
+      actor: context.actor,
+      tenant: run.site_id
+    )
+    |> Ash.read()
+    |> case do
+      {:ok, turns} -> turns
+      {:error, _refused} -> []
+    end
+  end
+
+  defp visit(%{step_run: %{visit: visit}}), do: visit
+  defp visit(_step), do: 1
+
+  defp heard(socket, %Phoenix.Socket.Broadcast{payload: %{data: %AgentTurn{} = turn}}) do
+    case mine?(socket, turn.step_id, turn.visit) do
+      true ->
+        turns =
+          socket.assigns.turns
+          |> Enum.reject(&(&1.turn == turn.turn))
+          |> Kernel.++([turn])
+          |> Enum.sort_by(& &1.turn)
+
+        assign(socket, turns: turns, live: nil)
+
+      false ->
+        socket
+    end
+  end
+
+  defp heard(socket, {:agent_text, %{step_id: step_id, visit: visit, turn: turn, text: text}}) do
+    case {mine?(socket, step_id, visit), socket.assigns.live} do
+      {true, %{turn: ^turn} = live} -> assign(socket, :live, %{live | text: live.text <> text})
+      {true, _none} -> assign(socket, :live, %{turn: turn, text: text})
+      {false, _live} -> socket
+    end
+  end
+
+  defp heard(socket, _message), do: socket
+
+  defp mine?(%{assigns: %{record: %{step: step}}}, step_id, visit),
+    do: step.id == step_id and visit(step) == visit
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div data-testid="run-turns">
+      <p
+        :if={@record.step.type != "ai.agent"}
+        class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+        data-testid="run-turns-not-agent"
+      >
+        {gettext("This step is not an agent. Its turns show on an agent step.")}
+      </p>
+      <p
+        :if={@record.step.type == "ai.agent" and @turns == [] and is_nil(@live)}
+        class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+        data-testid="run-turns-none"
+      >
+        {gettext("No turn yet. Each turn shows here as the agent takes it.")}
+      </p>
+      <ol class="m-0 flex list-none flex-col gap-2.5 p-0">
+        <li
+          :for={turn <- @turns}
+          id={"run-turn-#{turn.turn}"}
+          class="rounded-xl border border-[#f0efea] bg-[#faf9f6] p-3"
+          data-testid="run-turn"
+        >
+          <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-[#6f6d68]">
+            <span>{gettext("Turn {$number}", number: turn.turn)}</span>
+            <span class={Components.mono_font()} data-testid="run-turn-spent">
+              {gettext("{$in} in, {$out} out, {$cost}",
+                in: turn.tokens_in,
+                out: turn.tokens_out,
+                cost: dollars(turn.cost)
+              )}
+            </span>
+          </div>
+          <p
+            :if={turn.text not in [nil, ""]}
+            class="m-0 mt-1.5 whitespace-pre-wrap text-[12.5px] font-medium text-[#17161a]"
+            data-testid="run-turn-text"
+          >
+            {turn.text}
+          </p>
+          <ul :if={turn.calls != []} class="m-0 mt-2 flex list-none flex-col gap-1 p-0">
+            <li
+              :for={call <- turn.calls}
+              class="rounded-[9px] bg-white px-2 py-1.5 text-[12px]"
+              data-testid="run-turn-call"
+            >
+              <span class="font-semibold text-[#17161a]">{call["tool"]}</span>
+              <span class={["ml-1.5 text-[11px] font-bold", tone(call["state"])]}>
+                {state_text(call["state"])}
+              </span>
+              <code class={["mt-1 block truncate text-[11px] text-[#6f6d68]", Components.mono_font()]}>
+                {JSON.encode!(call["arguments"] || %{})}
+              </code>
+              <code
+                :if={call["result"]}
+                class={["mt-0.5 block truncate text-[11px] text-[#9a978e]", Components.mono_font()]}
+              >
+                {call["result"]}
+              </code>
+            </li>
+          </ul>
+        </li>
+        <li
+          :if={@live}
+          class="rounded-xl border border-[#e4e2ff] bg-[#f6f5ff] p-3"
+          data-testid="run-turn-live"
+        >
+          <div class="text-[11px] font-bold text-[#4f4bcc]">
+            {gettext("Turn {$number}, writing…", number: @live.turn)}
+          </div>
+          <p class="m-0 mt-1.5 whitespace-pre-wrap text-[12.5px] font-medium text-[#17161a]">
+            {@live.text}
+          </p>
+        </li>
+      </ol>
+    </div>
+    """
+  end
+
+  defp dollars(%Decimal{} = cost), do: "$" <> (cost |> Decimal.round(4) |> Decimal.to_string())
+  defp dollars(_none), do: "$0"
+
+  defp state_text("ran"), do: gettext("ran")
+  defp state_text("approved"), do: gettext("ran, approved")
+  defp state_text("asked"), do: gettext("waits for a person")
+  defp state_text("denied"), do: gettext("a person said no")
+  defp state_text("refused"), do: gettext("refused")
+  defp state_text("capped"), do: gettext("past the cap")
+  defp state_text(_failed), do: gettext("failed")
+
+  defp tone(state) when state in ["ran", "approved"], do: "text-[#2f7d4f]"
+  defp tone("asked"), do: "text-[#4f4bcc]"
+  defp tone(_refused), do: "text-[#b4232c]"
+end
