@@ -19,7 +19,8 @@ defmodule MishkaAutomation.AI.Conformance do
 
     1. **Checking the key**: its plugin is installed, its address is allowed and each of its keys
        opens (`MishkaAutomation.AI.Auth`);
-    2. **Listing its models**: the provider's models that are on;
+    2. **Listing its models**: the provider's models that are on, or only those the asked test
+       names (`testing_models`, a model just added);
     3. **Running the conformance test**: every check of `checks/0`, in order, on each model. A
        check its model's abilities do not offer (`applies?/1`) is "not offered", never failed.
 
@@ -199,12 +200,17 @@ defmodule MishkaAutomation.AI.Conformance do
     end
   end
 
+  # Its models that are on, or the ones the asked test is limited to (a model just added).
   defp on_models(provider) do
     Model
     |> Ash.Query.filter(provider_id == ^provider.id and is_nil(off_at))
+    |> limited(Map.get(provider, :testing_models))
     |> Ash.Query.sort(inserted_at: :asc)
     |> Ash.read!(authorize?: false, tenant: provider.site_id, page: false)
   end
+
+  defp limited(query, [_ | _] = ids), do: Ash.Query.filter(query, id in ^ids)
+  defp limited(query, _every), do: query
 
   ## Running the checks
 

@@ -129,13 +129,21 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     }
 
     assert {:ok, _kept} = Providers.save_limits(ctx.admin, ctx.site.id, "anthropic", values)
-    assert Providers.limits(Providers.find(ctx.site.id, "anthropic")).values["rpm"] == 300
+    assert Providers.limits(Providers.find(ctx.site.id, "anthropic"))["rpm"] == 300
 
-    assert {:error, message} =
-             Providers.save_limits(ctx.admin, ctx.site.id, "anthropic", %{"rpm" => "-5"})
+    assert {:error, refusals} =
+             Providers.save_limits(ctx.admin, ctx.site.id, "anthropic", %{values | "rpm" => "-5"})
 
-    assert unmarked(message) =~ "a whole number between"
-    assert Providers.limits(Providers.find(ctx.site.id, "anthropic")).values["rpm"] == 300
+    assert [{:rpm, sentence}] = refusals
+    assert unmarked(sentence) =~ "Between 1 and 100,000 requests."
+
+    assert {:error, [{:tries, "A whole number is needed."}]} =
+             Providers.save_limits(ctx.admin, ctx.site.id, "anthropic", %{
+               values
+               | "tries" => "1.5"
+             })
+
+    assert Providers.limits(Providers.find(ctx.site.id, "anthropic"))["rpm"] == 300
     assert {:error, :refused} = Providers.save_limits(ctx.admin, ctx.site.id, "nope", %{})
     assert {:error, _sentence} = Providers.save_limits(ctx.admin, ctx.site.id, "openai", values)
   end

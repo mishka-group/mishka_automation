@@ -38,7 +38,10 @@ defmodule MishkaAutomation.AI.Provider do
       others a row of it may pick instead (the OpenAI-compatible kind takes `:anthropic` too);
     * `needs`: `:key`, `:address` or `:both`, what a row needs before it is connected;
     * `base_url`: its own address, or nil when the row must give one;
-    * `tone`: the tone of its tile on the Settings page (`:l`, `:g`, `:b`, `:a`, `:r` or `:n`).
+    * `tone`: the tone of its tile on the Settings page (`:l`, `:g`, `:b`, `:a`, `:r` or `:n`);
+    * `limits`: its own defaults of a provider's limits (`rpm: 50, tpm: 30_000`, say: what the
+      provider allows a new account), each left out Automation's. A site changes them on the
+      Provider page's Limits tab.
 
   And its four callbacks, each handed the provider row as a plain map (`kind`, `base_url`, `wire`,
   `headers`, `session_header`):
@@ -68,7 +71,9 @@ defmodule MishkaAutomation.AI.Provider do
 
   @typedoc """
   A model a provider offers: its id, its name, its prices in dollars for a million tokens in and
-  out (nil when not known), its context window in tokens (nil when not known) and its abilities.
+  out (nil when not known), its context window in tokens (nil when not known), its abilities and
+  whether it is one of the provider's current models (`current?`, true when left out): a
+  provider's first key adds only its current models, and the rest wait in "Add a model".
   """
   @type model :: %{
           required(:id) => String.t(),
@@ -76,7 +81,8 @@ defmodule MishkaAutomation.AI.Provider do
           optional(:price_in) => number() | nil,
           optional(:price_out) => number() | nil,
           optional(:context) => pos_integer() | nil,
-          optional(:abilities) => abilities()
+          optional(:abilities) => abilities(),
+          optional(:current?) => boolean()
         }
 
   @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search]
@@ -105,6 +111,12 @@ defmodule MishkaAutomation.AI.Provider do
       default: :n,
       derives: "validate(enum=Atom[l::g::b::a::r::n])",
       doc: "The design tone of its tile on the Settings page."
+
+    field :limits, map(),
+      default: %{},
+      derives: "validate(map)",
+      doc:
+        "Its own defaults of a provider's limits (`rpm`, `tpm`, `cap`, `at_cap`, `timeout`, `tries`), each left out Automation's (`MishkaAutomation.ModelProvider.defaults/1`)."
 
     callback :models, [provider :: map()], [model()],
       doc: "The models it offers for the provider row `provider`."
@@ -231,16 +243,39 @@ defmodule MishkaAutomation.AI.Provider do
   The chat models `llm_db` lists for the ReqLLM provider `provider` (`LLMDB.models/1`), the way
   Knowledge's embedder reads its models (`MishkaAutomation.Knowledge.Embedder.ReqLlm.models/1`):
   no retired or deprecated one, none that only embeds or reranks, sorted by id, each with its
-  name, its prices and its context window.
+  name, its prices and its context window. The newest of each family (`family/1`, by its release
+  date) is `current?`.
   """
   @spec catalog(atom()) :: [model()]
   def catalog(provider) when is_atom(provider) do
-    provider
-    |> LLMDB.models()
-    |> Enum.filter(&chat?/1)
-    |> Enum.map(&model/1)
+    found = provider |> LLMDB.models() |> Enum.filter(&chat?/1)
+
+    newest =
+      found
+      |> Enum.group_by(&family(&1.id))
+      |> MapSet.new(fn {_family, models} ->
+        Enum.max_by(models, &{&1.release_date || "", &1.id}).id
+      end)
+
+    found
+    |> Enum.map(&Map.put(model(&1), :current?, MapSet.member?(newest, &1.id)))
     |> Enum.sort_by(& &1.id)
   end
+
+  @doc """
+  The family of the model id `id`: the id without its version numbers and its date, so the models
+  of one line share it whatever their version.
+
+      iex> MishkaAutomation.AI.Provider.family("claude-opus-5-5")
+      "claude-opus"
+      iex> MishkaAutomation.AI.Provider.family("claude-haiku-4-5-20251001")
+      "claude-haiku"
+      iex> MishkaAutomation.AI.Provider.family("gpt-6.2-sol")
+      "gpt-sol"
+  """
+  @spec family(String.t()) :: String.t()
+  def family(id) when is_binary(id),
+    do: id |> String.split("-") |> Enum.reject(&(&1 =~ ~r/^[\d.]+$/)) |> Enum.join("-")
 
   @doc """
   What the model `id` of the ReqLLM provider `provider` can do, from `llm_db`'s capabilities:

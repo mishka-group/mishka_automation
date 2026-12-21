@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   which job": a head row (Job, Model, Effort, If it refuses or fails, Calls today), then one row
   per job with its tile, its name and what it is for, a select of the models, four bars for the
   effort (low, medium, high, max), a select of the fallbacks (another model, or stop as
-  "unknown") and its calls today, a sample until the AI steps record their calls (the "Sample"
-  chip on the column's head).
+  "unknown") and its calls today, the usage rows' (`calls` in the form's `defaults`,
+  `%{job_id => count}`; nil draws a dash, for a person who may not read usage). With no model a
+  job may take, a hint under the table says why and links to Test it on a connected provider's
+  page (`test_it`, nil when none is connected).
 
   The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.Providers.jobs/2`),
   the models a job may take from `models` (`{label, id}`, `MishkaAutomation.Settings.Providers.job_models/1`),
@@ -61,7 +63,14 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
         }
       end
 
-    assigns = assign(assigns, rows: rows, models: models, grid: @grid)
+    assigns =
+      assign(assigns,
+        rows: rows,
+        models: models,
+        grid: @grid,
+        calls: assigns.state.defaults[:calls],
+        test_it: assigns.state.defaults[:test_it]
+      )
 
     ~H"""
     <div class="@container" data-role="automation-job-rows">
@@ -73,15 +82,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
         <span>{gettext("Model")}</span>
         <span>{gettext("Effort")}</span>
         <span>{gettext("If it refuses or fails")}</span>
-        <span class="flex flex-wrap items-center justify-end gap-1 text-right">
-          {gettext("Calls today")}
-          <Components.sample_chip
-            title={
-              gettext("A job's calls come with the AI steps. The counts are samples until then.")
-            }
-            testid="settings-jobs-calls-sample"
-          />
-        </span>
+        <span class="text-right">{gettext("Calls today")}</span>
       </div>
       <div class="flex flex-col gap-1.5">
         <div
@@ -164,14 +165,38 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
               {gettext(~s(stop as "unknown"))}
             </option>
           </select>
-          <span class={[
-            "text-right text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
-            Components.space_font()
-          ]}>
-            {Frame.number(row.job.calls)}
+          <span
+            class={[
+              "text-right text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
+              Components.space_font()
+            ]}
+            data-testid={"settings-job-" <> row.job.id <> "-calls"}
+          >
+            {(@calls && Frame.number(Map.get(@calls, row.job.id, 0))) || "—"}
           </span>
         </div>
       </div>
+      <p
+        :if={@models == []}
+        class="m-0 mt-2.5 rounded-xl border border-dashed border-[#e2e0da] px-3 py-2.5 text-xs font-medium text-[#6f6d68]"
+        data-testid="settings-jobs-no-model"
+      >
+        <span :if={@test_it}>
+          {gettext("No model has passed its conformance test yet, so a job has no model to pick.")}
+          <.link
+            navigate={@test_it}
+            class="font-bold text-[#4f4bcc] no-underline"
+            data-testid="settings-jobs-test-it"
+          >
+            {gettext("Test it")}
+          </.link>
+        </span>
+        <span :if={!@test_it}>
+          {gettext(
+            "No provider is connected yet, so a job has no model to pick. Add a provider first."
+          )}
+        </span>
+      </p>
     </div>
     """
   end

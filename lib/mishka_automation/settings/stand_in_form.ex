@@ -6,8 +6,7 @@ defmodule MishkaAutomation.Settings.StandInForm do
   @moduledoc """
   The small windows of the Settings page (#31) and the Plugin page: what a role may do (the
   table the project policies read, `MishkaAutomation.Settings.Roles`), and what a plugin still to
-  come will read (`MishkaAutomation.Settings.StandIns`): one plugin's own settings, a provider's
-  limits and a model added by its id. One gervaz form over a resource with
+  come will read (`MishkaAutomation.Settings.StandIns`): one plugin's own settings. One gervaz form over a resource with
   no table: its field draws the keys the window hands it in `defaults` (`keys`) as the design
   draws a settings form (`MishkaAutomationWeb.FieldTypes.SettingFields`, with `label`, `required`
   and `columns` from `defaults` too), and its hidden `setting` names what is saved:
@@ -16,8 +15,6 @@ defmodule MishkaAutomation.Settings.StandInForm do
   |---|---|
   | `role:<role>` | `MishkaAutomation.Settings.Roles.save/4`, a checkbox per ability |
   | `plugin:<id>` | `MishkaAutomation.Settings.StandIns.save_plugin_settings/4`, the plugin's keys |
-  | `provider:<id>` | `MishkaAutomation.Settings.Providers.save_limits/4`, the provider's limits |
-  | `provider_model:<id>` | `MishkaAutomation.Settings.Providers.add_model/4`, a model by its id |
 
   It saves for the actor's site, or every site's for a master on All sites; a refused value says
   why in one sentence under the field, and nothing is saved.
@@ -63,7 +60,7 @@ defmodule MishkaAutomation.Settings.StandInForm do
     defaults [:read]
 
     create :save do
-      description "Saves one setting window of the site by its `setting`: what a role may do, a plugin's own settings or a provider's limits."
+      description "Saves one setting window of the site by its `setting`: what a role may do or a plugin's own settings."
       accept [:setting, :values]
       manual MishkaAutomation.Settings.StandInForm.Save
     end
@@ -91,7 +88,7 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.FormSite
-  alias MishkaAutomation.Settings.{Providers, Roles, StandIns}
+  alias MishkaAutomation.Settings.{Roles, StandIns}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
@@ -122,12 +119,6 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
 
   defp save(actor, site_id, "plugin:" <> id, values),
     do: StandIns.save_plugin_settings(actor, site_id, id, values)
-
-  defp save(actor, site_id, "provider:" <> id, values),
-    do: Providers.save_limits(actor, site_id, id, values)
-
-  defp save(actor, site_id, "provider_model:" <> id, values),
-    do: Providers.add_model(actor, site_id, id, values)
 
   defp save(_actor, _site_id, _setting, _values), do: {:error, :refused}
 

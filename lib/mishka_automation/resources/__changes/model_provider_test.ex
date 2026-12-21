@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderTest do
   @moduledoc """
   What `MishkaAutomation.ModelProvider :test` and `:master_test` do ("Test it"): a provider that is
   turned off, not connected, or already being tested is refused with a sentence; otherwise it
-  keeps when the test was asked (`testing_at`) and by whom (`tested_by_id`), and queues its
+  keeps when the test was asked (`testing_at`), by whom (`tested_by_id`) and, with the argument
+  `models`, the model rows it is limited to (`testing_models`, a model just added), and queues its
   `:conform` job (`AshOban.run_trigger/3`) once the row is written, so the test runs in the
   background and never in the page. One read: its key count.
   """
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderTest do
         changeset
         |> Changeset.force_change_attribute(:testing_at, DateTime.utc_now())
         |> Changeset.force_change_attribute(:tested_by_id, actor_id(context))
+        |> Changeset.force_change_attribute(:testing_models, models(changeset))
         |> Changeset.after_action(fn _changeset, provider ->
           AshOban.run_trigger(provider, :conform, tenant: provider.site_id)
           {:ok, provider}
@@ -45,6 +47,13 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderTest do
 
   defp refused(changeset, message),
     do: Changeset.add_error(changeset, field: :testing_at, message: message)
+
+  defp models(changeset) do
+    case Changeset.get_argument(changeset, :models) do
+      [_ | _] = ids -> ids
+      _every -> nil
+    end
+  end
 
   defp actor_id(%{actor: %{id: id}}), do: id
   defp actor_id(_context), do: nil

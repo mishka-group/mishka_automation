@@ -110,8 +110,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   `Settings.LimitsForm`, `Settings.JobsForm`, `Settings.StandInForm`, `Decisions.RulesForm` and
   `Triggers.DefaultsForm`, and the page's switches, `Settings.Switches`, whose `:state` reads
   what they hold. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
-  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, and the rules tables
-  `HubSiteRule` and `HubRowRule`) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
+  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, the rules tables
+  `HubSiteRule` and `HubRowRule`, and `ProviderCatalogModel`, the models a provider's plugin lists
+  that it has not added) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
   `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
   that admin, and a master's on the site the call names; a form saves for the site
   `MishkaAutomation.Helpers.FormSite` picks. `MemoryNode`, the servers' own numbers, has none
@@ -328,6 +329,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
     {MishkaAutomation.Settings.ProviderKeyForm,
      "ModelProvider :create and :update, Connection :create and ModelProviderKey :add"},
+    {MishkaAutomation.Settings.ProviderLimitsForm, "ModelProvider :update"},
+    {MishkaAutomation.Settings.ProviderModelForm,
+     "Model :add and :update, and ModelProvider :test"},
+    {MishkaAutomation.Settings.UseForJobForm, "ModelJob :set"},
     {MishkaAutomation.Hub.RuleForm, "ToolChange :rule"},
     {MishkaAutomation.Hub.Page.ScopeForm, "HubClient :change_scope"},
     {MishkaAutomation.Hub.Page.ServerKeyForm, "HubServer :rotate_key"},

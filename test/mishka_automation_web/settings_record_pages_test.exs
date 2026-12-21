@@ -520,14 +520,15 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       html =
         view
         |> form("#provider-limits-0-form")
-        |> render_submit(%{"form" => %{"values" => %{"tries" => "9"}}})
+        |> render_submit(%{"form" => %{"tries" => "9", "timeout" => "4.5"}})
 
-      assert unmarked(html) =~ "a whole number between 0 and 5."
+      assert unmarked(html) =~ "Between 0 and 5 tries."
+      assert unmarked(html) =~ "A whole number is needed."
       assert limits(ctx.anthropic.provider)["tries"] == 2
 
       view
       |> form("#provider-limits-0-form")
-      |> render_submit(%{"form" => %{"values" => %{"tries" => "4", "rpm" => "300"}}})
+      |> render_submit(%{"form" => %{"tries" => "4", "rpm" => "300", "timeout" => "60"}})
 
       assert unmarked(settled(view)) =~ "The limits of Anthropic are saved."
       saved = limits(ctx.anthropic.provider)
@@ -586,9 +587,10 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       view
       |> form("#provider-model-1-form")
-      |> render_submit(%{"form" => %{"values" => %{"model_id" => "claude-haiku-5-5"}}})
+      |> render_submit(%{"form" => %{"model_id" => "claude-haiku-5-5"}})
 
-      assert unmarked(settled(view)) =~ "The model is added."
+      settled(view)
+      assert has_element?(view, "[data-testid=provider-model-testing]", "Running the test…")
       assert has_element?(view, "[data-testid=provider-model-open-claude-haiku-5-5]")
     end
 
@@ -600,7 +602,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       html =
         view
         |> form("#provider-model-1-form")
-        |> render_submit(%{"form" => %{"values" => %{"model_id" => "gemini fake model"}}})
+        |> render_submit(%{"form" => %{"model_id" => "gemini fake model"}})
         |> unmarked()
 
       assert html =~
@@ -610,7 +612,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=provider-model]", "gemini fake model")
     end
 
-    test "a refused model says a whole sentence with its limit filled in", ctx do
+    test "a refused price says a whole sentence with its limit filled in", ctx do
       path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
       {:ok, view, _html} = live(ctx.site_conn, path)
       view |> element("[data-testid=provider-add-model]") |> render_click()
@@ -619,15 +621,13 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
         view
         |> form("#provider-model-1-form")
         |> render_submit(%{
-          "form" => %{
-            "values" => %{"model_id" => "claude-new-5-5", "good_at" => String.duplicate("a", 121)}
-          }
+          "form" => %{"model_id" => "claude-new-5-5", "price_in" => "1001"}
         })
         |> unmarked()
 
       refute html =~ "%{max}"
       refute html =~ "Choose length"
-      assert html =~ "Good at: at most 120 characters."
+      assert html =~ "A price from 0 to 1,000 dollars is needed."
       refute has_element?(view, "[data-testid=provider-model-open-claude-new-5-5]")
     end
 

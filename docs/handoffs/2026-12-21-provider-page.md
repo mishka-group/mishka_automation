@@ -39,9 +39,8 @@ Limits tab and Settings' Models part are #265.
 
 ## Open
 
-- The first key lists 13 (Anthropic) to 24 (OpenAI) catalog models, and the test then runs every
-  check on each. Which to test first is #265 (FRICTION).
-- A model's calls on the Models tab and Settings' facts are still samples (#265).
+- Both done in #265 (`2026-12-21-provider-models.md`): a first key adds only the current models,
+  and the calls and Settings' facts read the usage rows.
 
 ## Gotchas
 

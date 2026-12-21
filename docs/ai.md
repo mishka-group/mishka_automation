@@ -19,8 +19,16 @@ and a master on any site (`master_*` actions with `site_id`):
 A kind with no row is listed as "not connected" (a card on Settings with "Add a key" or "Add an
 address", `Settings.Providers.cards/1`); adding its first key, or setting its address, makes the
 row. The OpenAI-compatible kind ("Another provider") needs both and is named by the site, so with
-no row it waits in "Add a provider" instead. A first key adds every model the plugin lists (#264),
-then its test starts; Add a model adds one more by its id. A local model (Ollama, LM Studio, vLLM) is the kind "A model on your server" with
+no row it waits in "Add a provider" instead. A first key adds only the plugin's current models
+(#265): the newest of each family (`AI.Provider.catalog/1` marks `current?`; the family is the id
+without its version tokens), then Test it tests the models that are on. The rest of the plugin's
+list waits in "Add a model" on the provider's page, searchable and 20 a page
+(`MishkaAutomation.ProviderCatalogModel`), beside a model added by its id; "Add and test it" tests
+that model alone (`ModelProvider.testing_models`) and no job may take it until it passes.
+
+A provider's limits (its Limits tab) are developer options: a provider plugin gives its own
+defaults with `limits:` (`rpm`, `tpm`, `cap`, `at_cap`, `timeout`, `tries`), each one left out is
+Automation's (`ModelProvider.defaults/1`), and a site's saved ones win. A local model (Ollama, LM Studio, vLLM) is the kind "A model on your server" with
 the address the site gives it, for example `http://localhost:11434/v1`.
 
 ## What a step asks
@@ -99,8 +107,9 @@ sent.
 - **Keys.** In order, then the spare: a refused key (401, 403) or one over its limit (429) tries
   the next and tells `[:mishka_cms, :automation_ai, :key_refused]`.
 - **Limits.** A 429, 503 or 529 snoozes for the provider's `retry-after` (else 30 seconds); the
-  row's requests and tokens a minute snooze until the next minute (`MishkaAutomation.AI.Limits`).
-  The job waits; nothing sleeps.
+  row's requests and tokens a minute snooze until the next minute (`MishkaAutomation.AI.Limits`,
+  counted on each node, #270). The job waits; nothing sleeps. The monthly cap (#272) and Tries
+  after a failure (#279) are saved, not yet read.
 - **The Claude API rules.** Effort as `output_config.effort` with adaptive thinking on a model
   that thinks adaptively (the newest Claude models, as `llm_db` marks them), never a thinking
   budget there; an older model that thinks with a budget (`claude-sonnet-4-5`) gets ReqLLM's

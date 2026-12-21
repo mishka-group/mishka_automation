@@ -123,13 +123,13 @@ defmodule MishkaAutomation.ModelProvider do
     sub_field :limits, :map, authorized_fields: true do
       field :rpm, :integer,
         default: 600,
-        derives: "validate(integer, min_len=1, max_len=10000000)"
+        derives: "validate(integer, min_len=1, max_len=100000)"
 
       field :tpm, :integer,
         default: 400_000,
-        derives: "validate(integer, min_len=1, max_len=10000000)"
+        derives: "validate(integer, min_len=1000, max_len=100000000)"
 
-      field :cap, :integer, default: 0, derives: "validate(integer, min_len=0, max_len=1000000)"
+      field :cap, :integer, default: 0, derives: "validate(integer, min_len=0, max_len=100000)"
 
       field :at_cap, :string,
         default: "fallback",
@@ -137,7 +137,7 @@ defmodule MishkaAutomation.ModelProvider do
 
       field :timeout, :integer,
         default: 120,
-        derives: "validate(integer, min_len=1, max_len=3600)"
+        derives: "validate(integer, min_len=5, max_len=900)"
 
       field :tries, :integer, default: 2, derives: "validate(integer, min_len=0, max_len=5)"
     end
@@ -266,6 +266,11 @@ defmodule MishkaAutomation.ModelProvider do
       description "Asks its conformance test (\"Test it\"): one small call per feature for each of its models that is on, run in the background."
       require_atomic? false
       accept []
+
+      argument :models, {:array, :uuid},
+        description:
+          "The model rows to test, such as a model just added; none: every model that is on."
+
       validate {TenantContext, require_master: false}
       change Changes.ModelProviderTest
     end
@@ -274,6 +279,11 @@ defmodule MishkaAutomation.ModelProvider do
       description "Asks the conformance test of a provider of any site (\"Test it\"): a master."
       require_atomic? false
       accept []
+
+      argument :models, {:array, :uuid},
+        description:
+          "The model rows to test, such as a model just added; none: every model that is on."
+
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -305,6 +315,7 @@ defmodule MishkaAutomation.ModelProvider do
         description: "Every model it tested passed."
 
       change set_attribute(:testing_at, nil)
+      change set_attribute(:testing_models, nil)
 
       change fn changeset, _context ->
         case Ash.Changeset.get_argument(changeset, :passed) do
@@ -468,6 +479,12 @@ defmodule MishkaAutomation.ModelProvider do
       description "When a conformance test was asked that has not ended; nil: none is running."
     end
 
+    attribute :testing_models, {:array, :uuid} do
+      public? true
+
+      description "The model rows the running conformance test is limited to (a model just added); nil: every model that is on."
+    end
+
     attribute :tested_by_id, :uuid do
       public? true
 
@@ -534,13 +551,36 @@ defmodule MishkaAutomation.ModelProvider do
 
   @doc """
   The limits of `provider` with string keys, each left out filled with its default: `rpm`, `tpm`,
-  `cap`, `at_cap`, `timeout` and `tries` (see the moduledoc).
+  `cap`, `at_cap`, `timeout` and `tries` (see the moduledoc). A default is its kind's own when its
+  provider plugin declares one (`limits:` of `use MishkaAutomation.AI.Provider`), else Automation's.
   """
   @spec limits(map()) :: map()
-  def limits(%{limits: limits}) when is_map(limits),
-    do: Map.merge(@limits, Map.new(limits, fn {key, value} -> {to_string(key), value} end))
+  def limits(%{limits: limits} = provider) when is_map(limits),
+    do:
+      provider
+      |> defaults()
+      |> Map.merge(Map.new(limits, fn {key, value} -> {to_string(key), value} end))
 
-  def limits(_provider), do: @limits
+  def limits(provider), do: defaults(provider)
+
+  @doc """
+  Fills a limit a provider of `kind` (a row, or a map with `kind`) has not set: its provider plugin's
+  own (`limits:`), each left out Automation's (`rpm` 600, `tpm` 400,000, `cap` 0, `at_cap`
+  `"fallback"`, `timeout` 120, `tries` 2).
+  """
+  @spec defaults(map()) :: map()
+  def defaults(%{kind: kind}) when is_binary(kind) do
+    case MishkaAutomation.Plugins.fetch(:model_providers, kind) do
+      {:ok, module} ->
+        own = module |> MishkaAutomation.Plugins.values() |> Map.get(:limits) || %{}
+        Map.merge(@limits, Map.new(own, fn {key, value} -> {to_string(key), value} end))
+
+      :error ->
+        @limits
+    end
+  end
+
+  def defaults(_provider), do: @limits
 
   @doc """
   Whether a conformance test of `provider` is running: one was asked (`testing_at`) less than

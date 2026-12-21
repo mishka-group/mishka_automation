@@ -36,10 +36,10 @@ defmodule MishkaAutomation.Settings.Providers do
   }
 
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
-  alias MishkaAutomation.Settings.{Sample, StandIns}
   alias MishkaGervaz.Errors
 
   @efforts [low: 1, medium: 2, high: 3, max: 4]
+  @long_input 200_000
 
   @typedoc """
   A provider as the pages draw it: `id` (its slug, or the kind's key with no row), `row`, `kind`,
@@ -52,8 +52,11 @@ defmodule MishkaAutomation.Settings.Providers do
 
   @typedoc """
   A model as the pages draw it: `id` (the provider's id of it), `key` (its row's id), `row`,
-  `name`, `good`, `price_in` and `price_out` (its own, else the price its plugin lists), `off?`,
-  `conformed?`, `abilities` and the sample `calls` today.
+  `name`, `good`, `price_in` and `price_out` (its own, else the price its plugin lists),
+  `listed_in` and `listed_out` (the plugin's), `off?`, `conformed?`, `abilities` (the plugin's,
+  `long_input` when its context window holds 200,000 tokens), `checks` (what each check of its
+  last conformance test answered) and `added_by_hand?`. Its calls today are the usage rows'
+  (`MishkaAutomation.Spend.Page.model_calls/5`), read by the Models tab.
   """
   @type model :: map()
 
@@ -216,12 +219,18 @@ defmodule MishkaAutomation.Settings.Providers do
       good: row.good_at || "",
       price_in: row.price_in || plugin[:price_in],
       price_out: row.price_out || plugin[:price_out],
+      listed_in: plugin[:price_in],
+      listed_out: plugin[:price_out],
       off?: not is_nil(row.off_at),
       conformed?: not is_nil(row.conformance_at),
-      abilities: plugin[:abilities] || %{},
-      calls: Sample.model_calls(row.model_id)
+      abilities: Map.put(plugin[:abilities] || %{}, :long_input, long?(plugin[:context])),
+      checks: row.checks || [],
+      added_by_hand?: row.added_by_hand?,
+      inserted_at: row.inserted_at
     }
   end
+
+  defp long?(context), do: is_integer(context) and context >= @long_input
 
   defp first_key([%{connection_name: name} | _rest]) when not is_nil(name), do: to_string(name)
   defp first_key(_keys), do: nil
@@ -340,8 +349,8 @@ defmodule MishkaAutomation.Settings.Providers do
   @doc """
   Every job installed (`:model_jobs`), with what `site_id` set for it: `id` (its key), `name`,
   `sub`, `icon`, `tone`, `model` (its model's row id, nil while none is set), `model_name` (the
-  provider's id of it), `effort` (1 low to 4 max), `fallback` (a model's row id, or `"stop"`), and
-  the sample `calls` today. `labels` names its model and its fallback as their selects draw them
+  provider's id of it), `effort` (1 low to 4 max) and `fallback` (a model's row id, or `"stop"`);
+  its calls today are the usage rows' (`MishkaAutomation.Spend.Page.models/4`). `labels` names its model and its fallback as their selects draw them
   (`%{row_id => label}`), marked "(off)" or "(not tested)" when one may no longer take a job, so
   a select still shows what the job uses. `providers` are `list/1`'s, so no model is read twice:
   one query.
@@ -367,8 +376,7 @@ defmodule MishkaAutomation.Settings.Providers do
         sub: info.summary,
         icon: values.icon,
         tone: values.tone,
-        effort: effort_level(values.effort),
-        calls: Sample.job_calls(key)
+        effort: effort_level(values.effort)
       }
       |> Map.merge(row_values(Map.get(rows, key), names))
     end
@@ -529,13 +537,18 @@ defmodule MishkaAutomation.Settings.Providers do
 
   @doc """
   Asks the conformance test of `provider` as `actor` ("Test it", #263): the row's `:test` (a site
-  admin's) or `:master_test` (a master's), which queues it in the background. `{:error, sentence}`
+  admin's) or `:master_test` (a master's), which queues it in the background, on every model that
+  is on, or on the model rows `models` alone (a model just added). `{:error, sentence}`
   when it is turned off, not connected or being tested; `{:error, %Ash.Error.Forbidden{}}` for a
   provider of another site.
   """
-  @spec test(map(), provider()) :: {:ok, ModelProvider.t()} | {:error, term()}
-  def test(_actor, %{row: nil}), do: {:error, :refused}
-  def test(actor, %{row: row}), do: row |> Scope.update(:test, %{}, actor) |> refusal()
+  @spec test(map(), provider(), [String.t()] | nil) ::
+          {:ok, ModelProvider.t()} | {:error, term()}
+  def test(actor, provider, models \\ nil)
+  def test(_actor, %{row: nil}, _models), do: {:error, :refused}
+
+  def test(actor, %{row: row}, models),
+    do: row |> Scope.update(:test, %{models: models}, actor) |> refusal()
 
   @doc "Turns the model `model_id` of `provider` off or on again, as `actor`; `{:error, :refused}` when it has none of that id."
   @spec switch_model(map(), provider(), String.t(), boolean()) ::
@@ -547,89 +560,102 @@ defmodule MishkaAutomation.Settings.Providers do
     end
   end
 
+  @limit_rules [
+    {"rpm", 1, 100_000, :requests},
+    {"tpm", 1_000, 100_000_000, :tokens},
+    {"cap", 0, 100_000, :usd},
+    {"timeout", 5, 900, :seconds},
+    {"tries", 0, 5, :tries}
+  ]
+  @at_cap ~w(fallback stop ask)
+
   @doc """
-  The limits of `provider` as keys of a gervaz `:key_map` (`MishkaAutomation.Settings.StandInForm`)
-  with its saved values: requests and tokens a minute, a monthly cap, what happens at the cap, how
-  long a call may take and how many times a failed one is tried again.
+  The limits of `provider` as its Limits tab shows them, with string keys: its saved ones, each
+  left out its kind's default (`MishkaAutomation.ModelProvider.limits/1`): requests and tokens a
+  minute, a monthly cap, what happens at the cap, how long a call may take and how many times a
+  failed one is tried again.
   """
-  @spec limits(provider()) :: %{keys: [map()], values: map()}
-  def limits(provider) do
-    keys = limit_keys()
-    saved = ModelProvider.limits(provider.row || %{})
-    %{keys: keys, values: Map.new(keys, &{&1.name, Map.get(saved, &1.name, &1.default)})}
-  end
-
-  defp limit_keys do
-    [
-      %{
-        name: "rpm",
-        type: :number,
-        label: gettext("Requests a minute"),
-        note: gettext("More than this wait in a queue."),
-        default: 600,
-        min: 1,
-        max: 10_000_000
-      },
-      %{
-        name: "tpm",
-        type: :number,
-        label: gettext("Tokens a minute"),
-        note: gettext("In and out together."),
-        default: 400_000,
-        min: 1,
-        max: 10_000_000
-      },
-      %{
-        name: "cap",
-        type: :number,
-        label: gettext("At most, a month (USD)"),
-        note: gettext("0 means no cap of its own."),
-        default: 0,
-        min: 0,
-        max: 1_000_000
-      },
-      %{
-        name: "at_cap",
-        type: :select,
-        label: gettext("When the cap is reached"),
-        note: gettext("The budgets of workflows still apply first."),
-        default: "fallback",
-        options: [
-          {gettext("Use the fallback of the job"), "fallback"},
-          {gettext("Stop the step and tell its owner"), "stop"},
-          {gettext("Ask the site owner with a card"), "ask"}
-        ]
-      },
-      %{
-        name: "timeout",
-        type: :number,
-        label: gettext("A call may take (seconds)"),
-        note: gettext("Then it counts as failed."),
-        default: 120,
-        min: 1,
-        max: 3600
-      },
-      %{
-        name: "tries",
-        type: :number,
-        label: gettext("Tries after a failure"),
-        note: gettext("Waiting longer each time. 0 to 5."),
-        default: 2,
-        min: 0,
-        max: 5
-      }
-    ]
-  end
+  @spec limits(provider()) :: map()
+  def limits(%{row: nil, kind: kind}), do: ModelProvider.limits(%{kind: kind})
+  def limits(%{row: row}), do: ModelProvider.limits(row)
 
   @doc """
-  Saves the limits `values` of the provider `id` of `site_id` as `actor`: each a whole number in
-  its range, or `{:error, sentence}` with nothing saved. A kind with no row has no limits yet.
+  What "When the cap is reached" offers, as `{label, value}` for a select.
+  """
+  @spec at_cap_options() :: [{String.t(), String.t()}]
+  def at_cap_options,
+    do: [
+      {gettext("Use the fallback of the job"), "fallback"},
+      {gettext("Stop the step and tell its owner"), "stop"},
+      {gettext("Ask the site owner with a card"), "ask"}
+    ]
+
+  @doc """
+  The limits `values` (string keys, as typed) checked against the Limits tab's rules: each number a
+  whole number in its range (requests a minute 1 to 100,000; tokens a minute 1,000 to
+  100,000,000; the cap 0 to 100,000 USD; a call's time 5 to 900 seconds; tries 0 to 5) and what
+  happens at the cap one of its options. `{:ok, limits}` with whole numbers, or `{:error,
+  [{field, sentence}]}` naming every field that is not right.
+  """
+  @spec checked_limits(map()) :: {:ok, map()} | {:error, [{atom(), String.t()}]}
+  def checked_limits(values) do
+    checked =
+      Enum.map(@limit_rules, fn {name, low, high, unit} ->
+        {name, whole_in(values[name], low, high, unit)}
+      end) ++ [{"at_cap", at_cap(values["at_cap"])}]
+
+    case for({name, {:error, sentence}} <- checked, do: {String.to_existing_atom(name), sentence}) do
+      [] -> {:ok, Map.new(checked, fn {name, {:ok, value}} -> {name, value} end)}
+      refusals -> {:error, refusals}
+    end
+  end
+
+  defp whole_in(value, low, high, unit) do
+    case value |> to_string() |> String.trim() |> String.replace(",", "") |> Integer.parse() do
+      {number, ""} when number >= low and number <= high ->
+        {:ok, number}
+
+      {_number, ""} ->
+        {:error,
+         gettext("Between {$low} and {$high} {$unit}.",
+           low: grouped(low),
+           high: grouped(high),
+           unit: unit_word(unit)
+         )}
+
+      _other ->
+        {:error, gettext("A whole number is needed.")}
+    end
+  end
+
+  defp at_cap(value) when value in @at_cap, do: {:ok, value}
+  defp at_cap(_value), do: {:error, gettext("Choose what happens at the cap.")}
+
+  defp unit_word(:requests), do: gettext("requests")
+  defp unit_word(:tokens), do: gettext("tokens")
+  defp unit_word(:usd), do: gettext("USD")
+  defp unit_word(:seconds), do: gettext("seconds")
+  defp unit_word(:tries), do: gettext("tries")
+
+  defp grouped(number),
+    do:
+      number
+      |> Integer.to_string()
+      |> String.reverse()
+      |> String.graphemes()
+      |> Enum.chunk_every(3)
+      |> Enum.map_join(",", &Enum.join/1)
+      |> String.reverse()
+
+  @doc """
+  Saves the limits `values` of the provider `id` of `site_id` as `actor` (`checked_limits/1`), or
+  `{:error, [{field, sentence}]}` with nothing saved. A kind with no row has no limits yet.
   """
   @spec save_limits(map(), String.t() | nil, String.t(), map()) ::
           {:ok, ModelProvider.t()} | {:error, term()}
   def save_limits(actor, site_id, id, values) do
     with %{row: %ModelProvider{} = row} <- find(site_id, id) || {:error, :refused},
-         {:ok, kept} <- StandIns.checked_values(limit_keys(), values) do
+         {:ok, kept} <- checked_limits(values) do
       row |> Scope.update(:update, %{limits: kept}, actor) |> refusal()
     else
       %{row: nil} -> {:error, gettext("Connect it first, then set its limits.")}
@@ -722,9 +748,10 @@ defmodule MishkaAutomation.Settings.Providers do
   defp row_of(actor, site_id, %{row: nil, kind: kind}), do: create(actor, site_id, %{kind: kind})
 
   @doc """
-  Adds a model to the provider `id` of `site_id` by its id, as `actor`: one its plugin lists takes
-  the plugin's name; one it does not list is added by hand. `values` holds `model_id` and
-  `good_at`. It cannot take a job until its conformance test passes (#263).
+  Adds the model `values["model_id"]` to the provider `id` of `site_id` as `actor`, and starts its
+  conformance test on that model alone (`test/3`): one its plugin lists takes the plugin's name
+  and prices unless `values` gives them (`name`, `price_in`, `price_out`); one it does not list is
+  added by hand. Answers the model's row; it cannot take a job until its test passes (#263).
   """
   @spec add_model(map(), String.t() | nil, String.t(), map()) ::
           {:ok, Model.t()} | {:error, term()}
@@ -732,47 +759,322 @@ defmodule MishkaAutomation.Settings.Providers do
     model_id = blank(values["model_id"])
 
     with %{row: %ModelProvider{} = row} = provider <- find(site_id, id) || {:error, :refused},
-         true <- is_binary(model_id) || {:error, gettext("Type the model's id.")} do
-      params = %{
-        provider_id: row.id,
-        model_id: model_id,
-        good_at: blank(values["good_at"]),
-        added_by_hand?: not Enum.any?(listed_ids(provider), &(&1 == model_id))
-      }
-
-      Model |> Scope.create(:add, params, actor, site_id) |> refusal()
+         true <- is_binary(model_id) || {:error, gettext("Type the model's id.")},
+         {:ok, model} <- added(actor, site_id, provider, row, model_id, values) do
+      test(actor, %{provider | row: row}, [model.id])
+      {:ok, model}
     else
       %{row: nil} -> {:error, gettext("Connect it first, then add its models.")}
       error -> error
     end
   end
 
-  defp listed_ids(%{row: row}), do: row |> listed() |> Map.keys()
+  defp added(actor, site_id, provider, row, model_id, values) do
+    listed = row |> listed() |> Map.get(model_id)
 
-  @doc "The answers of \"Add a model\": its id and what it is good at."
-  @spec model_keys() :: %{keys: [map()], values: map()}
-  def model_keys do
-    keys = [
+    params =
       %{
-        name: "model_id",
-        type: :text,
-        label: gettext("Its id"),
-        note: gettext("As the provider names it, such as claude-opus-5-5."),
-        default: "",
-        span: 2
+        provider_id: row.id,
+        model_id: model_id,
+        name: blank(values["name"]),
+        good_at: blank(values["good_at"]),
+        price_in: blank(values["price_in"]),
+        price_out: blank(values["price_out"]),
+        added_by_hand?: is_nil(listed)
+      }
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+
+    case Enum.any?(provider.models, &(&1.id == model_id)) do
+      true -> {:error, gettext("This model is already listed.")}
+      false -> Model |> Scope.create(:add, params, actor, site_id) |> refusal()
+    end
+  end
+
+  @doc """
+  Corrects the prices of the model `model_id` of `provider` as `actor` (`values`: `price_in` and
+  `price_out`, dollars for 1M tokens; empty: the price its plugin lists).
+  """
+  @spec price_model(map(), provider(), String.t(), map()) :: {:ok, Model.t()} | {:error, term()}
+  def price_model(actor, provider, model_id, values) do
+    case Enum.find(provider.models, &(&1.id == model_id)) do
+      nil ->
+        {:error, :refused}
+
+      model ->
+        model.row
+        |> Scope.update(
+          :update,
+          %{price_in: blank(values["price_in"]), price_out: blank(values["price_out"])},
+          actor
+        )
+        |> refusal()
+    end
+  end
+
+  @doc "Whether the plugin of `provider` lists models of its own (a hosted provider's catalog)."
+  @spec listed?(provider()) :: boolean()
+  def listed?(%{row: %ModelProvider{} = row}), do: row |> listed() |> map_size() > 0
+  def listed?(_provider), do: false
+
+  @doc """
+  Lists what "Add a model" offers: the models the plugin of `provider` lists that it has no row
+  of yet, its current ones first, then by name, each `%{id, name, price_in, price_out, current?}`; with `q`, only those whose id or name
+  holds it (any case). No query: the plugin's list is in memory.
+  """
+  @spec catalog(provider(), String.t() | nil) :: [map()]
+  def catalog(%{row: nil}, _q), do: []
+
+  def catalog(%{row: row, models: models}, q) do
+    have = MapSet.new(models, & &1.id)
+    words = q |> blank() |> then(&(&1 && String.downcase(&1)))
+
+    row
+    |> listed()
+    |> Map.values()
+    |> Enum.reject(&MapSet.member?(have, &1.id))
+    |> Enum.filter(&holds?(&1, words))
+    |> Enum.sort_by(&{not Map.get(&1, :current?, true), String.downcase(&1.name)})
+    |> Enum.map(
+      &%{
+        id: &1.id,
+        name: &1.name,
+        price_in: &1[:price_in],
+        price_out: &1[:price_out],
+        current?: Map.get(&1, :current?, true)
+      }
+    )
+  end
+
+  @doc """
+  `catalog/2` of the provider `slug` of `site_id`, for "Add a model"'s list
+  (`MishkaAutomation.ProviderCatalogModel`): one query of the provider and its models' ids. None
+  on All sites or for a provider the site does not have.
+  """
+  @spec catalog_of(String.t() | nil, String.t() | nil, String.t() | nil) :: [map()]
+  def catalog_of(site_id, slug, q) when is_binary(site_id) and is_binary(slug) do
+    ModelProvider
+    |> Ash.Query.filter(slug == ^slug)
+    |> Ash.Query.load(models: Ash.Query.select(Model, [:id, :model_id]))
+    |> Ash.read_one(authorize?: false, tenant: site_id)
+    |> case do
+      {:ok, %ModelProvider{} = row} ->
+        catalog(%{row: row, models: Enum.map(row.models, &%{id: &1.model_id})}, q)
+
+      _none ->
+        []
+    end
+  end
+
+  def catalog_of(_site_id, _slug, _q), do: []
+
+  defp holds?(_model, nil), do: true
+
+  defp holds?(model, words),
+    do:
+      String.contains?(String.downcase(model.id), words) or
+        String.contains?(String.downcase(model.name), words)
+
+  @doc """
+  Has the job `job` use the model `model_key` (a model's row id) of `site_id` with `effort` (1 to
+  4), as `actor` ("Use it for a job"): its fallback stays as it is. The judge and the writer never
+  share a model: "Judge" on the writer's model, or "Writing" on the judge's, is refused with the
+  reason, and nothing is saved.
+  """
+  @spec use_for_job(map(), String.t() | nil, String.t(), String.t(), term()) ::
+          {:ok, non_neg_integer()} | {:error, term()}
+  def use_for_job(actor, site_id, job, model_key, effort) do
+    jobs = site_id |> list() |> then(&jobs(site_id, &1)) |> Map.new(&{&1.id, &1})
+
+    case {job, jobs} do
+      {"judge", %{"writing" => %{model: ^model_key}}} ->
+        {:error, gettext("The job Writing uses this model. The judge must use another one.")}
+
+      {"writing", %{"judge" => %{model: ^model_key}}} ->
+        {:error, gettext("The judge uses this model. The writer must use another one.")}
+
+      {job, %{} = jobs} when is_map_key(jobs, job) ->
+        save_jobs(actor, site_id, %{
+          job => %{
+            "model" => model_key,
+            "effort" => to_string(effort),
+            "fallback" => kept_fallback(jobs[job].fallback, model_key)
+          }
+        })
+
+      _unknown ->
+        {:error, gettext("Choose a job that is installed.")}
+    end
+  end
+
+  # A job never falls back to its own model: one that fell back to the model it now uses stops.
+  defp kept_fallback(model_key, model_key), do: "stop"
+  defp kept_fallback(fallback, _model_key), do: fallback
+
+  @doc """
+  The notes under the jobs of Settings' Models and providers part, from the site's providers
+  (`list/1`'s) and the numbers of its calls (`MishkaAutomation.Spend.Page.models/4`, nil while
+  they are not read or not shown to this person): `title`, `ok?` (green), what it means and its
+  rows, opened in a drawer. `jobs` are `jobs/2`'s, for their names.
+  """
+  @spec facts([provider()], map() | nil, [map()]) :: [map()]
+  def facts(providers, numbers, jobs) do
+    [
+      conformance_fact(providers),
+      cache_fact(numbers),
+      %{
+        title: gettext("Thinking: adaptive, set by effort"),
+        ok?: false,
+        text:
+          gettext(
+            "The effort of a job says how long the model may think. Low is fast and cheap, max is for the hardest work."
+          ),
+        rows: [{gettext("Set"), gettext("For each job, in the table above")}]
       },
       %{
-        name: "good_at",
-        type: :text,
-        label: gettext("Good at"),
-        note: gettext("A few words a page shows under its name."),
-        default: "",
-        span: 2
-      }
+        title: gettext("Typed output through the output format"),
+        ok?: false,
+        text:
+          gettext(
+            "A step that needs fields gets them as typed data from the provider, not as text that must be parsed."
+          ),
+        rows: [{gettext("Used by"), gettext("Every Extract, Classify and Judge step")}]
+      },
+      %{
+        title: gettext("Tool search above 20 tools"),
+        ok?: false,
+        text:
+          gettext(
+            "An agent step with many tools does not get the whole list. It searches for a tool by what it needs."
+          ),
+        rows: [
+          {gettext("Starts at"), gettext(~s(20 tools, set in the plugin "MCP hub and CMS tools"))}
+        ]
+      },
+      refusals_fact(numbers, jobs)
+    ]
+  end
+
+  defp conformance_fact(providers) do
+    tested =
+      for %{row: %ModelProvider{last_test: %{"ended_at" => at} = last}} <- providers,
+          do: {at, last}
+
+    case Enum.max_by(tested, &elem(&1, 0), fn -> nil end) do
+      nil ->
+        %{
+          title: gettext("Conformance test not run yet"),
+          ok?: false,
+          text: conformance_words(),
+          rows: [{gettext("Last run"), gettext("Never: no provider was tested yet")}] ++ again()
+        }
+
+      {at, last} ->
+        date = at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%d %b")
+        passed? = last["outcome"] == "passed"
+
+        %{
+          title:
+            (passed? && gettext("Conformance test passed {$date}", date: date)) ||
+              gettext("Conformance test did not pass {$date}", date: date),
+          ok?: passed?,
+          text: conformance_words(),
+          rows:
+            [
+              {gettext("Last run"),
+               gettext(
+                 ".input {$count :number}\n.match $count\none {{{$date}, {$passed} of 1 model passed}}\n* {{{$date}, {$passed} of {$count} models passed}}",
+                 date: date,
+                 passed: last["passed"] || 0,
+                 count: last["tested"] || 0
+               )}
+            ] ++ again()
+        }
+    end
+  end
+
+  defp conformance_words,
+    do:
+      gettext(
+        "Before a model may do a job, the plugin runs a fixed set of calls against it: typed output, tool calls, a long input, a refusal."
+      )
+
+  defp again,
+    do: [
+      {gettext("Runs again"),
+       gettext("When Test it is pressed on a provider, or a model is added")}
     ]
 
-    %{keys: keys, values: Map.new(keys, &{&1.name, &1.default})}
+  defp cache_fact(%{input: input, cache_read: read}) when input > 0 do
+    share = round(read * 100 / input)
+
+    %{
+      title: gettext("Prompt cache hits {$share}%", share: share),
+      ok?: share > 0,
+      text: cache_words(),
+      rows: [
+        {gettext("This week"),
+         gettext("{$share}% of the input tokens came from the cache", share: share)},
+        {gettext("Read from the cache"),
+         gettext(".input {$count :number}\n.match $count\none {{1 token}}\n* {{{$count} tokens}}",
+           count: read
+         )}
+      ]
+    }
   end
+
+  defp cache_fact(_numbers),
+    do: %{
+      title: gettext("Prompt cache hits: none yet"),
+      ok?: false,
+      text: cache_words(),
+      rows: [{gettext("This week"), gettext("No model call read from the cache yet")}]
+    }
+
+  defp cache_words,
+    do:
+      gettext(
+        "The start of a prompt that repeats is read from the cache of the provider. It lowers the cost and the wait."
+      )
+
+  defp refusals_fact(%{refused: refused} = numbers, jobs) when refused > 0 do
+    {job, count} = Enum.max_by(numbers.refused_jobs, &elem(&1, 1), fn -> {nil, 0} end)
+    name = Enum.find_value(jobs, job, &(&1.id == job && &1.name))
+
+    %{
+      title:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 refusal this week, {$fell} fell back}}\n* {{{$count} refusals this week, {$fell} fell back}}",
+          count: refused,
+          fell: numbers.fell_back
+        ),
+      ok?: false,
+      text: refusals_words(),
+      rows: [
+        {gettext("Refusals this week"),
+         (count > 0 && gettext("{$count}, most on the job {$job}", count: refused, job: name)) ||
+           to_string(refused)},
+        {gettext("Fell back"),
+         gettext(
+           ".input {$count :number}\n.match $count\none {{1 call used its job's fallback}}\n* {{{$count} calls used their job's fallback}}",
+           count: numbers.fell_back
+         )}
+      ]
+    }
+  end
+
+  defp refusals_fact(_numbers, _jobs),
+    do: %{
+      title: gettext("No refusal this week"),
+      ok?: true,
+      text: refusals_words(),
+      rows: [{gettext("Refusals this week"), gettext("none")}]
+    }
+
+  defp refusals_words,
+    do:
+      gettext(
+        ~s(When a model refuses or fails, the step tries the fallback of its job once. A judge has no fallback: it stops as "unknown".)
+      )
 
   defp refusal({:ok, _row} = ok), do: ok
   defp refusal({:error, error}), do: {:error, sentence(error)}

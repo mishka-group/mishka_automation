@@ -346,13 +346,15 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   defp address_model(_actor, _site_id, _row, _typed), do: :ok
 
-  # "Listing its models": a provider with no model yet gets every model its plugin lists.
+  # "Listing its models": a provider with no model yet gets its plugin's current models (the
+  # newest of each family); the rest wait in "Add a model", so its first test stays small.
   defp listed_models(actor, site_id, row) do
     with {:ok, module} <- Plugins.fetch(:model_providers, row.kind),
          false <- row |> models_of() |> exists?(site_id) do
       row
       |> ModelProvider.as_map()
       |> module.models()
+      |> Enum.filter(&(Map.get(&1, :current?, true) == true))
       |> Enum.each(fn listed ->
         Model
         |> Scope.create(:add, %{provider_id: row.id, model_id: listed.id}, actor, site_id)

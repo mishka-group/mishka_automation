@@ -10,9 +10,13 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   The providers, their models and the jobs are the site's rows (`MishkaAutomation.Settings.Providers`,
   #255): a card for each of them, and one for each kind the site has no row of yet, not connected,
-  with "Add a key" or "Add an address" (`MishkaAutomation.Settings.Providers.cards/1`). The notes and
-  the numbers are still `MishkaAutomation.Settings.Sample`'s, and the ones that are samples carry
-  the "Sample" chip (the jobs' Calls today, the conformance test, the cache hits, the refusals). The jobs are a
+  with "Add a key" or "Add an address" (`MishkaAutomation.Settings.Providers.cards/1`). The jobs'
+  calls today and the notes under them (the last conformance test, the cache hits and the
+  refusals of the week with how many fell back) are read from the site's rows
+  (`MishkaAutomation.Settings.Providers.facts/3` over `MishkaAutomation.Spend.Page.models/4`, one
+  query); a person who may not read usage sees a dash. A new usage row (`automation:<site>:spend`,
+  handed on by the page) reads them again, while the jobs hold no changes. With no model a job may
+  take, a hint under the table says why and links to Test it. The jobs are a
   gervaz form (`MishkaAutomation.Settings.JobsForm`) that sets each job's row: while it holds
   changes the head says "Changes not saved" with Discard and Save the jobs; a job that falls back
   to its own model, or a judge on the writer's model, is refused with one sentence. "Add a
@@ -26,6 +30,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Settings.{JobsForm, Providers, Sample}
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -35,7 +40,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
   @fact "settings-model-fact-drawer"
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, round: 0, dirty?: false, jobs: nil, fact: nil)}
+  def mount(socket),
+    do: {:ok, assign(socket, round: 0, dirty?: false, jobs: nil, fact: nil, numbers: nil)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -45,14 +51,37 @@ defmodule MishkaAutomationWeb.Settings.Models do
   defp fresh(socket) do
     site_id = socket.assigns.context[:site_id]
     providers = Providers.list(site_id)
+    jobs = Providers.jobs(site_id, providers)
 
-    assign(socket,
+    socket
+    |> assign(
       site_id: site_id,
+      providers: providers,
       cards: Providers.cards(providers),
       missing: Providers.addable(providers),
-      jobs: Providers.jobs(site_id, providers),
-      models: Providers.job_models(providers)
+      jobs: jobs,
+      models: Providers.job_models(providers),
+      reads?: SpendPage.reads?(socket.assigns.context.actor)
     )
+    |> numbers(&read_numbers/1)
+  end
+
+  # The jobs' calls today, the cache hits and the refusals: one query, for a reader of usage on a
+  # site; `start` reads now (`read_numbers/1`) or in the background (`MishkaGervaz.Messages.start_read/3`).
+  defp numbers(%{assigns: %{site_id: site_id, reads?: true}} = socket, start)
+       when is_binary(site_id),
+       do: start.(socket)
+
+  defp numbers(socket, _start), do: assign(socket, :numbers, nil)
+
+  defp read_numbers(socket), do: assign(socket, :numbers, numbers_now(socket.assigns))
+
+  defp numbers_now(%{site_id: site_id, jobs: jobs, context: %{actor: actor}}),
+    do: SpendPage.models(site_id, Enum.map(jobs, & &1.id), actor)
+
+  defp read_later(socket) do
+    assigns = Map.take(socket.assigns, [:site_id, :jobs, :context])
+    MishkaGervaz.Messages.start_read(socket, :numbers, fn -> numbers_now(assigns) end)
   end
 
   defp again(socket) do
@@ -69,6 +98,10 @@ defmodule MishkaAutomationWeb.Settings.Models do
     again(socket)
   end
 
+  defp heard(%{assigns: %{dirty?: false}} = socket, %Phoenix.Socket.Broadcast{topic: topic})
+       when binary_part(topic, byte_size(topic) - 6, 6) == ":spend",
+       do: numbers(socket, &read_later/1)
+
   defp heard(socket, {:settings_moved, kinds}) do
     case {MapSet.member?(kinds, :models), socket.assigns.dirty?} do
       {true, false} -> again(socket)
@@ -77,6 +110,21 @@ defmodule MishkaAutomationWeb.Settings.Models do
   end
 
   defp heard(socket, _message), do: socket
+
+  @impl true
+  def handle_async(:numbers, result, socket) do
+    case MishkaGervaz.Messages.read_answered(socket, :numbers) do
+      {:stale, stale_socket} -> {:noreply, stale_socket}
+      {:fresh, fresh_socket} -> {:noreply, answered(fresh_socket, result)}
+    end
+  end
+
+  # New numbers redraw the notes, and the jobs' table while it holds no changes.
+  defp answered(%{assigns: %{dirty?: false}} = socket, {:ok, numbers}),
+    do: assign(socket, numbers: numbers, round: socket.assigns.round + 1)
+
+  defp answered(socket, {:ok, numbers}), do: assign(socket, :numbers, numbers)
+  defp answered(socket, {:exit, _reason}), do: socket
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty?: true}} = socket) do
@@ -95,7 +143,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
     case Integer.parse(index) do
       {number, ""} ->
         send(self(), {:settings_window, :open, @fact, :drawer})
-        {:noreply, assign(socket, :fact, Enum.at(Sample.model_facts(), number))}
+        {:noreply, assign(socket, :fact, Enum.at(facts(socket.assigns), number))}
 
       _bad ->
         {:noreply, socket}
@@ -107,7 +155,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
     assigns =
       assign(assigns,
         form_id: "site-jobs-#{assigns.round}",
-        facts: Enum.with_index(Sample.model_facts()),
+        facts: Enum.with_index(facts(assigns)),
         machines: Sample.machines(),
         add: @add,
         fact_id: @fact
@@ -249,7 +297,15 @@ defmodule MishkaAutomationWeb.Settings.Models do
               current_user={@context.actor}
               submit={:external}
               notify_dirty
-              defaults={%{rows: @jobs, models: @models, jobs: stored(@jobs)}}
+              defaults={
+                %{
+                  rows: @jobs,
+                  models: @models,
+                  jobs: stored(@jobs),
+                  calls: @numbers && @numbers.job_calls,
+                  test_it: test_it(@providers)
+                }
+              }
             />
           </div>
         </div>
@@ -269,11 +325,6 @@ defmodule MishkaAutomationWeb.Settings.Models do
             data-testid="settings-model-fact"
           >
             {fact.title}
-            <Components.sample_chip
-              :if={fact[:sample]}
-              title={fact.sample}
-              testid="settings-model-fact-sample"
-            />
           </button>
         </div>
       </Frame.part>
@@ -341,6 +392,20 @@ defmodule MishkaAutomationWeb.Settings.Models do
       </Windows.drawer>
     </div>
     """
+  end
+
+  defp facts(%{providers: providers, numbers: numbers, jobs: jobs}),
+    do: Providers.facts(providers, numbers, jobs)
+
+  defp facts(_assigns), do: []
+
+  # Where the hint of an empty model select sends a person: the first connected provider's page
+  # (where Test it is), nil when none is connected.
+  defp test_it(providers) do
+    case Enum.find(providers, &(&1.on? and not &1.off?)) do
+      nil -> nil
+      provider -> Routes.provider_path(provider.id)
+    end
   end
 
   defp state_word(%{off?: true}), do: gettext("Turned off")

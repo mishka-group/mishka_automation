@@ -31,6 +31,8 @@ defmodule MishkaAutomation.Spend.Page do
   | `run/3` | 1: the run's calls |
   | `provider/5` | 2: a model provider's month of day lines, and its refusals of 7 days |
   | `job_calls/6` | 1: the calls of today of each job, to one provider's models |
+  | `model_calls/5` | 1: the calls of today of each model of one provider |
+  | `models/4` | 1: Settings' Models and providers: each job's calls today, the cache hits and the refusals of 7 days |
   """
 
   require Ash.Query
@@ -337,6 +339,100 @@ defmodule MishkaAutomation.Spend.Page do
     jobs
     |> Enum.with_index()
     |> Map.new(fn {job, index} -> {job, sums[Reads.key(:job, index)] || 0} end)
+  end
+
+  @doc """
+  The calls of today on `site_id` of each model of `model_ids` of a provider of the kind `kind`,
+  by model id (the Provider page's Models tab): one query of today's day lines.
+  """
+  @spec model_calls(String.t() | nil, String.t(), [String.t()], map() | nil, DateTime.t()) ::
+          %{String.t() => non_neg_integer()}
+  def model_calls(site_id, kind, model_ids, actor, now \\ DateTime.utc_now())
+  def model_calls(_site_id, _kind, [], _actor, _now), do: %{}
+
+  def model_calls(site_id, of_kind, model_ids, actor, now) do
+    today = Spend.today(site_id, now)
+    ids = Enum.with_index(model_ids)
+
+    sums =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(kind == :model and day == ^today and provider == ^of_kind)
+      |> Ash.aggregate(
+        Enum.map(ids, fn {id, index} ->
+          {Reads.key(:model, index), :sum,
+           field: :calls, query: Ash.Query.filter(UsageDay, model == ^id)}
+        end),
+        opts(site_id, actor)
+      )
+      |> Reads.counted()
+
+    Map.new(ids, fn {id, index} -> {id, sums[Reads.key(:model, index)] || 0} end)
+  end
+
+  @typedoc """
+  The numbers of Settings' Models and providers part: each job's calls today (by job key), the
+  model calls of the last 7 days, the input tokens read from the cache and every input token of
+  them, the refused calls, how many calls used their job's fallback, and the refused calls of
+  each job (by job key).
+  """
+  @type models :: %{
+          job_calls: %{String.t() => non_neg_integer()},
+          calls: non_neg_integer(),
+          cache_read: non_neg_integer(),
+          input: non_neg_integer(),
+          refused: non_neg_integer(),
+          fell_back: non_neg_integer(),
+          refused_jobs: %{String.t() => non_neg_integer()}
+        }
+
+  @doc """
+  The numbers of Settings' Models and providers part of `site_id` for the jobs `jobs` (their
+  keys), `t:models/0`: one query of the model calls of the last 7 days, on the usage rows'
+  `(site_id, inserted_at)` index, today's counted on the site's day.
+  """
+  @spec models(String.t() | nil, [String.t()], map() | nil, DateTime.t()) :: models()
+  def models(site_id, jobs, actor, now \\ DateTime.utc_now()) do
+    today = Spend.today(site_id, now)
+    keys = Enum.with_index(jobs)
+    refused = Ash.Query.filter(Usage, refused)
+
+    sums =
+      Usage
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(inserted_at >= ^DateTime.add(now, -7, :day) and kind == :model)
+      |> Ash.aggregate(
+        [
+          {:calls, :count},
+          {:cache_read, :sum, field: :cache_read},
+          {:tokens_in, :sum, field: :tokens_in},
+          {:cache_write, :sum, field: :cache_write},
+          {:refused, :count, query: refused},
+          {:fell_back, :count, query: Ash.Query.filter(Usage, fell_back)}
+        ] ++
+          Enum.flat_map(keys, fn {key, index} ->
+            [
+              {Reads.key(:today, index), :count,
+               query: Ash.Query.filter(Usage, job == ^key and day == ^today)},
+              {Reads.key(:refused, index), :count, query: Ash.Query.filter(refused, job == ^key)}
+            ]
+          end),
+        opts(site_id, actor)
+      )
+      |> Reads.counted()
+
+    counted = &(Map.get(sums, &1) || 0)
+
+    %{
+      job_calls: Map.new(keys, fn {key, index} -> {key, counted.(Reads.key(:today, index))} end),
+      calls: counted.(:calls),
+      cache_read: counted.(:cache_read),
+      input: counted.(:tokens_in) + counted.(:cache_read) + counted.(:cache_write),
+      refused: counted.(:refused),
+      fell_back: counted.(:fell_back),
+      refused_jobs:
+        Map.new(keys, fn {key, index} -> {key, counted.(Reads.key(:refused, index))} end)
+    }
   end
 
   @doc """

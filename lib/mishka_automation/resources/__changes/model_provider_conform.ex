@@ -42,7 +42,9 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderConform do
 
     case Hook.call(Events.model_test(), data) do
       %{tested?: true} ->
-        Changeset.force_change_attribute(changeset, :testing_at, nil)
+        changeset
+        |> Changeset.force_change_attribute(:testing_at, nil)
+        |> Changeset.force_change_attribute(:testing_models, nil)
 
       _none ->
         ended(
@@ -55,6 +57,7 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderConform do
   defp ended(changeset, sentence) do
     changeset
     |> Changeset.force_change_attribute(:testing_at, nil)
+    |> Changeset.force_change_attribute(:testing_models, nil)
     |> Changeset.force_change_attribute(:last_test, %{
       "outcome" => "failed",
       "sentence" => sentence,

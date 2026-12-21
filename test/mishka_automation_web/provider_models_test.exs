@@ -1,0 +1,458 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ProviderModelsTest do
+  @moduledoc """
+  One model provider's Models and Limits tabs (#265): each model's calls today from the usage rows
+  (one query, live on the site's spend), "Add a model" (the plugin's list with a search and pages,
+  a model by its id, tested alone and the window told how its test ended), "Use it for a job"
+  (the judge and the writer never on one model), a model's prices corrected in its drawer, and
+  the limits as developer options with the provider's defaults. A provider's first key adds only
+  its plugin's current models. As a site admin, as a master on the site they picked, and refused
+  for another site's provider.
+  """
+  # The stand-in kind is plugged in on a global event, and serve_localhost!/1 caches the site.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.Spend
+
+  require Ash.Query
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.{Model, ModelProvider}
+  alias MishkaAutomation.Settings.{ProviderKeys, Providers}
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    AI.plug_stand_in()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+
+    %{
+      admin: admin,
+      opts: opts,
+      site_conn: log_in(build_conn_for_host(), admin),
+      anthropic: model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+    }
+  end
+
+  defp open(conn, slug, tab \\ "models") do
+    {:ok, view, _html} = live(conn, Routes.provider_path(slug, tab))
+    render_async(view)
+    view
+  end
+
+  # Each render waits for the messages sent to the page before it.
+  defp settled(view) do
+    render(view)
+    render(view)
+  end
+
+  defp text(view, selector),
+    do:
+      view
+      |> element(selector)
+      |> render()
+      |> String.replace(~r/<[^>]*>/, "")
+      |> unmarked()
+      |> String.split()
+      |> Enum.join(" ")
+
+  defp calls(view, model_id),
+    do: text(view, ~s([data-model="#{model_id}"] [data-testid=provider-model-calls])) |> last()
+
+  defp last(words), do: words |> String.split() |> List.last()
+
+  defp reread(record, site),
+    do: Ash.get!(record.__struct__, record.id, authorize?: false, tenant: site.id)
+
+  defp run_jobs, do: Oban.drain_queue(queue: :automation)
+
+  defp stand_in!(ctx, models \\ ["stand-in-small"]) do
+    stand_in = AI.stand_in!([])
+
+    stand_in
+    |> AI.provider!(
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      kind: :stand_in,
+      models: models,
+      prices: %{"stand-in-small" => {Decimal.new("1"), Decimal.new("5")}}
+    )
+    |> Map.put(:stand_in, stand_in)
+  end
+
+  describe "the Models tab" do
+    test "each model's calls today come from the usage rows, in one query, and follow a new call",
+         ctx do
+      today = MishkaAutomation.Spend.today(ctx.site.id)
+
+      for _call <- 1..3,
+          do: usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", day: today)
+
+      # Yesterday, another kind and another site are not today's calls of this provider.
+      usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", day: Date.add(today, -1))
+      usage!(ctx.site, provider: "openai", model: "claude-opus-5-5", day: today)
+      usage!(create_site!(), provider: "anthropic", model: "claude-opus-5-5", day: today)
+
+      ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
+
+      {counted, sources} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          SpendPage.model_calls(ctx.site.id, "anthropic", ids, ctx.admin)
+        end)
+
+      assert sources == ["mishka_automation_usage_days"]
+      assert counted == %{"claude-opus-5-5" => 3, "claude-sonnet-5-5" => 0}
+
+      view = open(ctx.site_conn, "anthropic")
+      refute has_element?(view, "[data-testid=provider-models] [data-sample]")
+      assert calls(view, "claude-opus-5-5") == "3"
+      assert calls(view, "claude-sonnet-5-5") == "0"
+
+      usage!(ctx.site, provider: "anthropic", model: "claude-sonnet-5-5", day: today)
+      settled(view)
+      render_async(view)
+      assert calls(view, "claude-sonnet-5-5") == "1"
+    end
+
+    test "shows 20 models and then one page more on Show more models", ctx do
+      %{provider: gateway} = model_provider!("openai_compatible", [], ctx.opts)
+
+      for n <- 1..23 do
+        ctx.opts
+        |> Keyword.merge(
+          provider_id: gateway.id,
+          model_id: "gateway-model-#{n}",
+          added_by_hand?: true
+        )
+        |> MishkaAutomation.Dev.Generator.model()
+        |> MishkaAutomation.Dev.Generator.generate()
+      end
+
+      view = open(ctx.site_conn, gateway.slug)
+      assert view |> render() |> String.split(~s(data-testid="provider-model")) |> length() == 21
+      view |> element("[data-testid=provider-models-more]") |> render_click()
+      assert view |> render() |> String.split(~s(data-testid="provider-model")) |> length() == 24
+      refute has_element?(view, "[data-testid=provider-models-more]")
+    end
+
+    test "with no model: the empty state in the board's words, Add a key when not connected",
+         ctx do
+      view = open(ctx.site_conn, "google")
+
+      assert text(view, "[data-testid=provider-models-empty]") =~
+               "Its models are listed here after it is connected and tested."
+
+      assert has_element?(view, "[data-testid=provider-models-empty] button", "Add a key")
+
+      model_provider!("openai", [], ctx.opts)
+      view = open(ctx.site_conn, "openai")
+
+      assert text(view, "[data-testid=provider-models-empty]") =~
+               "The first check lists its models here."
+
+      refute has_element?(view, "[data-testid=provider-models-empty] button")
+    end
+  end
+
+  describe "Add a model" do
+    test "lists the plugin's models it has not added, current ones first, with a search", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+      settled(view)
+
+      catalog = text(view, "[data-testid=provider-catalog]")
+      assert catalog =~ "claude-haiku-5-5"
+      refute catalog =~ "claude-opus-5-5 "
+
+      assert has_element?(
+               view,
+               "[data-testid=provider-catalog] [data-testid=provider-catalog-model]",
+               "current"
+             )
+
+      {rows, sources} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          Providers.catalog_of(ctx.site.id, "anthropic", "haiku")
+        end)
+
+      assert length(sources) <= 2
+      assert rows != [] and Enum.all?(rows, &(&1.id =~ "haiku"))
+      assert [%{current?: true} | _rest] = Providers.catalog_of(ctx.site.id, "anthropic", nil)
+      assert Providers.catalog_of(ctx.site.id, "anthropic", "no-such-model") == []
+    end
+
+    test "Add and test it on a listed model adds it and tests that model alone", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      send(view.pid, {:row_action, "provider_catalog_add", %{"id" => "claude-haiku-5-5"}})
+      settled(view)
+
+      assert has_element?(view, "[data-testid=provider-model-open-claude-haiku-5-5]")
+      assert has_element?(view, "[data-testid=provider-model-testing]", "Running the test…")
+
+      provider = reread(ctx.anthropic.provider, ctx.site)
+
+      haiku =
+        Enum.find(Providers.find(ctx.site.id, "anthropic").models, &(&1.id == "claude-haiku-5-5"))
+
+      assert provider.testing_models == [haiku.key]
+      assert %ModelProvider{testing_at: %DateTime{}} = provider
+
+      # The same model twice is one sentence, and nothing more is added.
+      send(view.pid, {:row_action, "provider_catalog_add", %{"id" => "claude-haiku-5-5"}})
+      assert unmarked(settled(view)) =~ "This model is already listed."
+    end
+
+    test "a model by its id is tested alone; a pass closes the window with the board's toast",
+         ctx do
+      %{provider: provider, stand_in: stand_in} = stand_in!(ctx)
+      view = open(ctx.site_conn, provider.slug)
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      view
+      |> form("#provider-model-1-form")
+      |> render_submit(%{"form" => %{"model_id" => "stand-in-new", "name" => "Stand-in new"}})
+
+      settled(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=provider-model-save][disabled]",
+               "Running the test…"
+             )
+
+      AIStandIn.add!(stand_in, AI.conformance_turns(reread(provider, ctx.site), "stand-in-new"))
+      assert %{success: 1} = run_jobs()
+
+      html = unmarked(settled(view))
+      assert html =~ "&quot;Stand-in new&quot; passed the conformance test. A job can use it now."
+      refute has_element?(view, "[data-testid=provider-model-testing]")
+
+      [added] =
+        Model
+        |> Ash.Query.filter(model_id == "stand-in-new")
+        |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert added.conformance_at
+      assert added.added_by_hand?
+      # The model that was there before was not tested again.
+      assert reread(provider, ctx.site).testing_models == nil
+    end
+
+    test "edge input: blank, spaces, a duplicate and a price out of range are refused in words",
+         ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      submit = fn values ->
+        view |> form("#provider-model-1-form") |> render_submit(%{"form" => values}) |> unmarked()
+      end
+
+      assert submit.(%{"model_id" => "  "}) =~ "Type the model&#39;s id."
+
+      assert submit.(%{"model_id" => "a b"}) =~
+               "A model id has letters, digits, dots, dashes, slashes or colons, 3 to 80 characters."
+
+      assert submit.(%{"model_id" => "claude-opus-5-5"}) =~ "This model is already listed."
+
+      assert submit.(%{"model_id" => "claude-new", "price_out" => "-1"}) =~
+               "A price from 0 to 1,000 dollars is needed."
+
+      assert length(Providers.find(ctx.site.id, "anthropic").models) == 2
+    end
+  end
+
+  describe "Use it for a job" do
+    test "opens on the model, saves the job with its effort and says so", ctx do
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-use-claude-opus-5-5]") |> render_click()
+
+      assert unmarked(render(view)) =~ "Use &quot;#{opus.name}&quot; for a job"
+      assert unmarked(render(view)) =~ "Every step with that job follows from its next run."
+
+      view
+      |> form("#provider-job-1-form")
+      |> render_submit(%{"form" => %{"job" => "writing", "effort" => "3"}})
+
+      assert unmarked(settled(view)) =~ "The job &quot;Writing&quot; uses #{opus.name} now."
+
+      writing =
+        Enum.find(Providers.jobs(ctx.site.id, Providers.list(ctx.site.id)), &(&1.id == "writing"))
+
+      assert {writing.model, writing.effort} == {opus.id, 3}
+    end
+
+    test "the judge and the writer never share a model; the reason is said and nothing saved",
+         ctx do
+      %{"claude-opus-5-5" => opus} = ctx.anthropic.models
+
+      {:ok, _saved} =
+        Providers.save_jobs(ctx.admin, ctx.site.id, %{
+          "writing" => %{"model" => opus.id, "effort" => "2", "fallback" => "stop"}
+        })
+
+      assert {:error, "The job Writing uses this model. The judge must use another one."} =
+               Providers.use_for_job(ctx.admin, ctx.site.id, "judge", opus.id, 2)
+
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-use-claude-opus-5-5]") |> render_click()
+
+      html =
+        view
+        |> form("#provider-job-1-form")
+        |> render_submit(%{"form" => %{"job" => "judge", "effort" => "2"}})
+        |> unmarked()
+
+      assert html =~ "The job Writing uses this model. The judge must use another one."
+
+      judge =
+        Enum.find(Providers.jobs(ctx.site.id, Providers.list(ctx.site.id)), &(&1.id == "judge"))
+
+      refute judge.model == opus.id
+    end
+
+    test "a model turned off is told to be turned on first", ctx do
+      provider = Providers.find(ctx.site.id, "anthropic")
+      {:ok, _off} = Providers.switch_model(ctx.admin, provider, "claude-opus-5-5", false)
+
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-use-claude-opus-5-5]") |> render_click()
+      assert unmarked(settled(view)) =~ "Turn the model on first."
+    end
+  end
+
+  describe "a model's drawer" do
+    test "draws what it can do, its calls and checks, and corrects its prices", ctx do
+      usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5")
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+
+      drawer = text(view, "[data-testid=provider-model-drawer]")
+      assert drawer =~ "Tool calls"
+      assert drawer =~ "Calls today 1"
+      refute drawer =~ "sample"
+
+      view
+      |> form("[data-testid=provider-model-drawer] form[id^=provider-price-]")
+      |> render_submit(%{"form" => %{"price_in" => "4", "price_out" => "20"}})
+
+      settled(view)
+      opus = reread(ctx.anthropic.models["claude-opus-5-5"], ctx.site)
+      assert {Decimal.to_string(opus.price_in), Decimal.to_string(opus.price_out)} == {"4", "20"}
+    end
+  end
+
+  describe "the Limits tab" do
+    test "opens with the provider's defaults and saves whole numbers in range", ctx do
+      view = open(ctx.site_conn, "anthropic", "limits")
+      html = render(view)
+      assert html =~ ~s(name="form[rpm]")
+      assert html =~ "0 means no cap of its own."
+
+      view
+      |> form("#provider-limits-0-form")
+      |> render_submit(%{
+        "form" => %{
+          "rpm" => "1,200",
+          "tpm" => "500000",
+          "cap" => "0",
+          "timeout" => "900",
+          "tries" => "0"
+        }
+      })
+
+      assert unmarked(settled(view)) =~ "The limits of Anthropic are saved."
+      limits = ModelProvider.limits(reread(ctx.anthropic.provider, ctx.site))
+
+      assert {limits["rpm"], limits["tpm"], limits["timeout"], limits["tries"]} ==
+               {1200, 500_000, 900, 0}
+    end
+
+    test "a provider plugin's own limits are the defaults of a provider not set yet", _ctx do
+      assert %{"rpm" => rpm, "timeout" => timeout} = ModelProvider.limits(%{kind: "anthropic"})
+      assert is_integer(rpm) and is_integer(timeout)
+    end
+  end
+
+  describe "a provider's first key" do
+    test "adds only the plugin's current models: the newest of each family", ctx do
+      {:ok, _saved} =
+        ProviderKeys.save(ctx.admin, ctx.site.id, %{
+          provider: "openai",
+          face: "first",
+          key: "sk-test-not-real-0265"
+        })
+
+      ids = Enum.map(Providers.find(ctx.site.id, "openai").models, & &1.id)
+      catalog = Providers.catalog_of(ctx.site.id, "openai", nil)
+
+      assert ids != []
+      assert catalog != []
+      assert Enum.all?(catalog, &(&1.id not in ids))
+      assert Enum.all?(catalog, &(&1.current? == false))
+    end
+  end
+
+  describe "as a master" do
+    test "on the site they picked, a model is added and priced on that site", ctx do
+      master = create_admin("master265@example.com")
+      :ok = AdminSite.keep(master, ctx.site.id)
+      conn = log_in(build_conn_for_host(), master)
+
+      view = open(conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      view
+      |> form("#provider-model-1-form")
+      |> render_submit(%{"form" => %{"model_id" => "claude-haiku-5-5"}})
+
+      settled(view)
+
+      assert [%{site_id: site_id}] =
+               Model
+               |> Ash.Query.filter(model_id == "claude-haiku-5-5")
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert site_id == ctx.site.id
+    end
+  end
+
+  describe "another site's provider" do
+    test "its models, jobs and limits cannot be changed from this site", ctx do
+      other = create_site!()
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      %{provider: theirs, models: %{"gpt-5.5" => gpt}} =
+        model_provider!("openai", ~w(gpt-5.5), actor: other_admin, tenant: other.id)
+
+      assert {:error, _refused} =
+               Providers.add_model(ctx.admin, other.id, theirs.slug, %{"model_id" => "gpt-6"})
+
+      assert {:error, _refused} =
+               Providers.save_limits(ctx.admin, other.id, theirs.slug, %{
+                 "rpm" => "5",
+                 "tpm" => "5000",
+                 "cap" => "0",
+                 "at_cap" => "stop",
+                 "timeout" => "60",
+                 "tries" => "1"
+               })
+
+      assert {:error, _refused} = Providers.use_for_job(ctx.admin, other.id, "default", gpt.id, 2)
+      assert Providers.catalog_of(ctx.site.id, theirs.slug, nil) == []
+      assert reread(theirs, other).limits == theirs.limits
+    end
+  end
+end

@@ -266,6 +266,10 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Hub.RuleForm
     resource MishkaAutomation.Settings.SecretForm
     resource MishkaAutomation.Settings.ProviderKeyForm
+    resource MishkaAutomation.Settings.ProviderLimitsForm
+    resource MishkaAutomation.Settings.ProviderModelForm
+    resource MishkaAutomation.Settings.UseForJobForm
+    resource MishkaAutomation.ProviderCatalogModel
     resource MishkaAutomation.Settings.SiteForm
     resource MishkaAutomation.Settings.SitesForm
 

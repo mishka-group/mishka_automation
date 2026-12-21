@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   # global event; the settings cache is every test's.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Spend
   import MishkaCmsCore.Test.Admin
 
   import ExUnit.CaptureLog
@@ -169,20 +170,71 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     refute has_element?(view, "[data-testid=settings-provider-openai_compatible]")
     refute has_element?(view, "[data-testid=settings-models-none]")
 
-    assert has_element?(view, "[data-testid=settings-jobs-calls-sample]")
+    refute has_element?(view, "[data-testid=settings-jobs-calls-sample]")
+    refute has_element?(view, "[data-testid=settings-model-fact-sample]")
+    assert has_element?(view, "[data-testid=settings-job-default-calls]", "0")
 
-    for title <- ["Conformance test passed", "Prompt cache hits", "refusals this week"] do
-      assert has_element?(
-               view,
-               "[data-testid=settings-model-fact]:has([data-testid=settings-model-fact-sample])",
-               title
-             )
+    for title <- ["Conformance test", "Prompt cache hits: none yet", "No refusal this week"] do
+      assert has_element?(view, "[data-testid=settings-model-fact]", title)
     end
+  end
 
-    refute has_element?(
+  test "Models and providers: the jobs' calls today, the cache and the refusals are the usage rows, in one query, live",
+       ctx do
+    today = MishkaAutomation.Spend.today(ctx.site.id)
+    common = [provider: "anthropic", model: "claude-opus-5-5", day: today]
+    usage!(ctx.site, common ++ [job: "default", tokens_in: 300, cache_read: 100])
+    usage!(ctx.site, common ++ [job: "default", refused: true, fell_back: true])
+    usage!(ctx.site, common ++ [job: "writing", day: Date.add(today, -1)])
+    usage!(create_site!(), common ++ [job: "default", refused: true])
+
+    {numbers, sources} =
+      MishkaAutomation.Test.Case.queries(fn ->
+        MishkaAutomation.Spend.Page.models(ctx.site.id, ~w(default writing), ctx.admin)
+      end)
+
+    assert Enum.count(sources, &(&1 == "mishka_automation_usages")) == 1
+    assert numbers.job_calls == %{"default" => 2, "writing" => 0}
+
+    assert {numbers.refused, numbers.fell_back, numbers.cache_read, numbers.input} ==
+             {1, 1, 100, 400}
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    render_async(view)
+    assert has_element?(view, "[data-testid=settings-job-default-calls]", "2")
+    assert has_element?(view, "[data-testid=settings-model-fact]", words("Prompt cache hits 25%"))
+
+    assert has_element?(
              view,
-             "[data-testid=settings-model-fact]:has([data-testid=settings-model-fact-sample])",
-             "Thinking"
+             "[data-testid=settings-model-fact]",
+             words("1 refusal this week, 1 fell back")
+           )
+
+    usage!(ctx.site, common ++ [job: "default"])
+    render(view)
+    render_async(view)
+    assert has_element?(view, "[data-testid=settings-job-default-calls]", "3")
+  end
+
+  test "Models and providers: with no model a job may take, the hint says why and links to Test it",
+       ctx do
+    view = open(ctx.site_conn, @path <> "?section=models")
+
+    assert has_element?(
+             view,
+             "[data-testid=settings-jobs-no-model]",
+             "No provider is connected yet"
+           )
+
+    %{provider: provider} = model_provider!("openai", [], actor: ctx.admin, tenant: ctx.site.id)
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+
+    assert has_element?(
+             view,
+             "[data-testid=settings-jobs-test-it]" <>
+               ~s([href="#{MishkaAutomationWeb.Routes.provider_path(provider.slug)}"]),
+             "Test it"
            )
   end
 
