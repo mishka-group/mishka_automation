@@ -681,6 +681,7 @@ defmodule MishkaAutomation.AI.CallTest do
           false ->
             assert %{"type" => "enabled", "budget_tokens" => budget} = body["thinking"]
             assert is_integer(budget) and budget > 0
+            assert body["max_tokens"] == budget + 201
             refute Map.has_key?(body["output_config"] || %{}, "effort")
         end
       end

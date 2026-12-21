@@ -67,9 +67,9 @@ defmodule MishkaAutomation.AI.Call do
       effort instead. A model's abilities are `MishkaAutomation.AI.Provider.model_abilities/3`'s:
       a model added by hand thinks when `llm_db` says so at the provider of the row's address
       (OpenCode Go's `deepseek-v4.1-flash`, on both wires).
-    * `max_tokens` is the answer's budget: on the OpenAI chat wire, where a model's thinking
-      counts in it, a model that thinks is sent room for its thinking on top
-      (`MishkaAutomation.AI.Provider.most_tokens/4`). An answer cut at `max_tokens` with no text,
+    * `max_tokens` is the answer's budget: a model that thinks is sent the room its thinking
+      needs, on top of it on the OpenAI chat wire and above its thinking budget on the Messages
+      wire (`MishkaAutomation.AI.Provider.most_tokens/4`). An answer cut at `max_tokens` with no text,
       no tool call and no object (the model thought until the cap) is
       `{:error, "The model used all its tokens thinking and gave no answer; …"}`, never an empty
       answer; its usage row is kept, since the provider billed it.

@@ -119,7 +119,9 @@ sent.
   `deepseek-v4.1-flash` on both wires); the call, the budget gate and "Test it" read it there.
   `max_tokens` is the answer's budget: on the OpenAI chat wire, where thinking counts in it, a
   model that thinks gets room on top (`AI.Provider.most_tokens/4`: 1024 at `low`, 4096 at
-  `medium`, 8192 at `high` or no effort, 16384 at `max`). An answer cut at `max_tokens` with
+  `medium`, 8192 at `high` or no effort, 16384 at `max`); on the Messages wire a model that thinks
+  with a budget gets the budget and 201 more when its `max_tokens` is not above the budget (1225
+  at `low`), the number ReqLLM sends. An answer cut at `max_tokens` with
   nothing in it fails with "The model used all its tokens thinking and gave no answer; raise
   Longest answer (tokens) or lower the effort.", never an empty answer; its usage row is kept.
   Typed output through `output_config.format`
@@ -157,8 +159,8 @@ model call is checked before it is sent and no other step pays for it. For one c
    - its prompt, a token for every four bytes of its system prompt, its messages and its tools'
      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
      higher (a call with the prompt cache writes its prompt at it);
-   - its `max_tokens` at its output price, with the room a model that thinks gets on the OpenAI
-     chat wire (on the Messages wire the thinking budget ReqLLM adds is not priced yet, #278); with no `max_tokens`, the model's own output limit in
+   - its `max_tokens` at its output price, with the room a model that thinks gets
+     (`AI.Provider.most_tokens/4`, the number the call sends); with no `max_tokens`, the model's own output limit in
      `llm_db` (what ReqLLM sends by default), else 1024 on the Messages wire (ReqLLM's default
      there) and 4096 on the others.
 

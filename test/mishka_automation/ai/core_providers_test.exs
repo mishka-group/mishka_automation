@@ -87,7 +87,25 @@ defmodule MishkaAutomation.AI.CoreProvidersTest do
     assert Provider.most_tokens(64, %{thinking: true}, :low, :openai_chat) == 64 + 1024
     assert Provider.most_tokens(64, %{thinking: true}, nil, :openai_chat) == 64 + 8192
     assert Provider.most_tokens(64, %{thinking: false}, :low, :openai_chat) == 64
-    assert Provider.most_tokens(64, %{thinking: true}, :high, :anthropic) == 64
     assert Provider.most_tokens(nil, %{thinking: true}, :low, :openai_chat) == nil
+  end
+
+  test "a model that thinks with a budget on the Messages wire gets max_tokens above it" do
+    go = %{wire: :anthropic, base_url: "https://opencode.ai/inference/go/anthropic"}
+    own = %{wire: :anthropic, base_url: nil}
+    budgeted = Provider.model_abilities(Provider.OpenAiCompatible, go, "deepseek-v4.1-flash")
+    adaptive = Provider.model_abilities(Provider.Anthropic, own, "claude-opus-5-5")
+
+    assert %{thinking: true, thinking_budget: true} = budgeted
+    assert %{thinking: true, thinking_budget: false} = adaptive
+
+    for {effort, most} <- [low: 1225, medium: 2249, high: 4297] do
+      assert Provider.most_tokens(64, budgeted, effort, :anthropic) == most
+      assert Provider.most_tokens(most, budgeted, effort, :anthropic) == most
+    end
+
+    assert Provider.most_tokens(64, adaptive, :high, :anthropic) == 64
+    assert Provider.most_tokens(64, budgeted, nil, :anthropic) == 64
+    assert Provider.most_tokens(nil, budgeted, :low, :anthropic) == nil
   end
 end

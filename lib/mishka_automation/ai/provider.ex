@@ -60,6 +60,8 @@ defmodule MishkaAutomation.AI.Provider do
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
+  alias ReqLLM.ModelHelpers
+
   @typedoc "What a model can do. A missing ability is false."
   @type abilities :: %{
           optional(:tools) => boolean(),
@@ -164,15 +166,31 @@ defmodule MishkaAutomation.AI.Provider do
   is set by effort at the provider of the row's address: the one at the same host whose address
   shares the most of the row's path (OpenCode Go's `https://opencode.ai/inference/go/openai/v1`,
   for both of its wires), as OpenCode Go's `deepseek-v4.1-flash` is. Its calls then send the
-  effort, with room for the thinking above the answer (`most_tokens/4` on the OpenAI chat wire;
-  ReqLLM's thinking budget on the Messages wire). `MishkaAutomation.AI.Call`, its budget gate and "Test it"
-  (`MishkaAutomation.AI.Conformance`) all read a model's abilities here.
+  effort, with room for the thinking above the answer (`most_tokens/4`). On the Messages wire a
+  model that thinks also gets `thinking_budget`: true when ReqLLM sends it a budget of tokens for
+  the effort, false when it thinks adaptively. `MishkaAutomation.AI.Call`, its budget gate and
+  "Test it" (`MishkaAutomation.AI.Conformance`) all read a model's abilities here.
   """
   @spec model_abilities(module(), map(), String.t()) :: %{atom() => boolean()}
   def model_abilities(module, provider, id) do
     own = id |> module.abilities() |> catalog_thinking(provider, id)
-    Map.merge(own, abilities(own))
+
+    own
+    |> Map.merge(abilities(own))
+    |> thinking_budget(module, provider, id)
   end
+
+  defp thinking_budget(%{thinking: true} = own, module, %{wire: :anthropic} = provider, id) do
+    case provider |> module.spec(id) |> ReqLLM.model() do
+      {:ok, model} ->
+        Map.put(own, :thinking_budget, not ModelHelpers.adaptive_thinking_required?(model))
+
+      {:error, _unknown} ->
+        own
+    end
+  end
+
+  defp thinking_budget(own, _module, _provider, _id), do: own
 
   defp catalog_thinking(%{thinking: _said} = own, _provider, _id), do: own
 
@@ -222,6 +240,7 @@ defmodule MishkaAutomation.AI.Provider do
   defp thinks?(_found), do: false
 
   @thinking_room %{low: 1024, medium: 4096, high: 8192, max: 16_384}
+  @above_budget 201
 
   @doc """
   The `max_tokens` a call of a model with `abilities` at `effort` sends on `wire`, for an answer
@@ -229,13 +248,32 @@ defmodule MishkaAutomation.AI.Provider do
   `max_tokens`, so a model that thinks gets room for it on top: 1024 tokens at effort `low`, 4096
   at `medium`, 8192 at `high` (and with no effort, the provider's own) and 16384 at `max`;
   `max_tokens` stays the answer's own budget, and a short step is not cut while it thinks
-  (DeepSeek V4.1 Flash thinks about 60 tokens at `low` before a one-line answer). Every other
-  call sends `max_tokens` as it is. The budget gate prices the worst case from the same number.
+  (DeepSeek V4.1 Flash thinks about 60 tokens at `low` before a one-line answer).
+
+  On the Messages wire a model that thinks with a budget (`thinking_budget`,
+  `model_abilities/3`) is sent ReqLLM's budget for the effort, and its `max_tokens` must be above
+  it: one that is not is raised to the budget and #{@above_budget} more, the number ReqLLM itself
+  raises it to. With no effort no budget is sent. Every other call sends `max_tokens` as it is.
+  The call sends this number and the budget gate prices its worst case from it.
+
+      iex> abilities = %{thinking: true, thinking_budget: true}
+      iex> MishkaAutomation.AI.Provider.most_tokens(64, abilities, :low, :anthropic)
+      1225
+      iex> MishkaAutomation.AI.Provider.most_tokens(4000, abilities, :low, :anthropic)
+      4000
   """
   @spec most_tokens(pos_integer() | nil, map(), atom() | nil, atom()) :: pos_integer() | nil
   def most_tokens(max_tokens, %{thinking: true}, effort, :openai_chat)
       when is_integer(max_tokens),
       do: max_tokens + Map.get(@thinking_room, effort, @thinking_room.high)
+
+  def most_tokens(max_tokens, %{thinking: true, thinking_budget: true}, effort, :anthropic)
+      when is_integer(max_tokens) and not is_nil(effort) do
+    case ReqLLM.Providers.Anthropic.map_reasoning_effort_to_budget(effort) do
+      budget when max_tokens <= budget -> budget + @above_budget
+      _below -> max_tokens
+    end
+  end
 
   def most_tokens(max_tokens, _abilities, _effort, _wire), do: max_tokens
 

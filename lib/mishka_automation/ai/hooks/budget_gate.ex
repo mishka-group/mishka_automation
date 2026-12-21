@@ -17,8 +17,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
       definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
       higher (a call with the prompt cache writes its prompt at it);
-    * its `max_tokens` at the model's output price, with the room a model that thinks gets on the
-      OpenAI chat wire (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the model's own output limit in
+    * its `max_tokens` at the model's output price, with the room a model that thinks gets
+      (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the
+      model's own output limit in
       `llm_db`, which ReqLLM sends by default, else 1024 on the Messages wire (ReqLLM's own
       default there) and 4096 on the others (ReqLLM's fallback for a model it does not know).
 

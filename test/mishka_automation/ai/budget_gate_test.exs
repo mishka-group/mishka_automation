@@ -362,6 +362,30 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert_in_delta worst, (100 + 1024) * 10_000 / 1_000_000, 1.0e-9
     end
 
+    test "a model that thinks with a budget on the Messages wire counts what it is sent", ctx do
+      :ok = AI.plug_stand_in()
+
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        kind: :stand_in,
+        job: "writing",
+        models: ["claude-sonnet-4-5"],
+        prices: %{"claude-sonnet-4-5" => {"0", "10000"}},
+        fallback: false,
+        effort: :low
+      )
+
+      budget!(ctx.site, cap: 100)
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(ask(ctx, %{job: "writing"}))
+
+      most = AI.assert_asked(ctx.stand_in).body["max_tokens"]
+      assert most == 1024 + 201
+      {%{worst: worst}, _meta} = checked(ctx)
+      assert_in_delta worst, most * 10_000 / 1_000_000, 0.001
+    end
+
     test "a step that calls no model is never gated", ctx do
       budget!(ctx.site, cap: 1)
       usage!(ctx.site, cost: "5.00")

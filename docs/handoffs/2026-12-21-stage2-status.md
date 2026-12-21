@@ -35,7 +35,6 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
    - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
    - #273: a tool running when the node stops may run again; hub writes need an idempotency key.
    - #283: a one-call AI step reads its skill files again after a slow-down.
-   - #278: the gate prices ReqLLM's raised thinking cap.
    - #279: "Tries after a failure" is not read.
    - #280: a key typed on a page can still reach a crash report; core's `ExtensionLiveView` drops `log:`.
 6. **Open owner questions:**
