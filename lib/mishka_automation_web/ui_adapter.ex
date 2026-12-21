@@ -177,8 +177,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
   The stock drawer (`MishkaGervaz.UIAdapters.Tailwind.drawer/1`) in the design's chrome, through its
   class options: 540px wide with square corners, a head padded 20px 22px 16px (24px at the bottom
   without chips, where the design keeps their row's margin) with a Space Grotesk title, round
-  chips and a 32px close button with a border and the design's `x`, a body padded 18px 22px, and
-  a footer bar on the warm grey that keeps its children's own layout on a phone.
+  chips and a 32px close button with a border and the design's `x`, a body padded 18px 22px
+  in which a gervaz form's hidden field takes no place (as in `window/1`), and a footer bar on the warm grey that keeps its children's own layout on a phone.
   A page asks for it with `ui={MishkaAutomationWeb.UIAdapter}` on `Windows.drawer`; a `:class`
   still sets the width.
   """
@@ -210,7 +210,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
     end)
     |> assign_new(:close_icon, fn -> "x" end)
     |> assign_new(:close_icon_class, fn -> "size-[14px] [stroke-width:2]" end)
-    |> assign_new(:body_class, fn -> "px-[22px] py-[18px] text-[13px] leading-[1.45]" end)
+    |> assign_new(:body_class, fn ->
+      "px-[22px] py-[18px] text-[13px] leading-[1.45] [&_.grid>div:has(>[data-role=gervaz-hidden-field]:only-child)]:hidden"
+    end)
     |> assign_new(:footer_class, fn ->
       "flex flex-wrap items-center justify-end gap-2 border-t border-[#f0efea] bg-[#faf9f6] px-[22px] py-3.5"
     end)

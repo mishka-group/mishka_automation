@@ -602,10 +602,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp model_chips(nil, _off), do: []
 
   defp model_chips(model, off) do
-    case model.id in off do
-      true -> [{:mute, gettext("Off")}, {:mute, model.good}]
-      false -> [{:ok, gettext("On")}, {:mute, model.good}]
-    end
+    state =
+      case model.id in off do
+        true -> {:mute, gettext("Off")}
+        false -> {:ok, gettext("On")}
+      end
+
+    [state | for(good when good != "" <- [model.good], do: {:mute, good})]
   end
 
   # What the provider plugin says the model can do (its `abilities/1`, from llm_db); nothing

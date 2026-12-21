@@ -72,6 +72,15 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   defp reread(record, site),
     do: Ash.get!(record.__struct__, record.id, authorize?: false, tenant: site.id)
 
+  defp chips(view),
+    do:
+      view
+      |> element("#provider-model-drawer")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-role=gervaz-panel-chip]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+
   # The browser is told to focus the line `id`, which is on the page.
   defp assert_focus(view, id) do
     assert has_element?(view, "##{id}[tabindex='-1']")
@@ -400,6 +409,30 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       settled(view)
       opus = reread(ctx.anthropic.models["claude-opus-5-5"], ctx.site)
       assert {Decimal.to_string(opus.price_in), Decimal.to_string(opus.price_out)} == {"4", "20"}
+    end
+
+    test "its two prices share one row, and a model with nothing it is good at has one chip",
+         ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+
+      # Three hidden fields come first in the form's two columns; the drawer gives them no place.
+      assert has_element?(
+               view,
+               "#provider-model-drawer-body[class*='gervaz-hidden-field']" <>
+                 " .grid > div > [data-role=gervaz-hidden-field]:only-child"
+             )
+
+      assert ["On"] = chips(view)
+
+      {:ok, _named} =
+        ctx.anthropic.models["claude-opus-5-5"]
+        |> Ash.Changeset.for_update(:update, %{good_at: "Strong and careful"}, ctx.opts)
+        |> Ash.update()
+
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+      assert ["On", "Strong and careful"] = chips(view)
     end
 
     test "two saves in a row keep the corrected prices, and the toast names the model", ctx do
