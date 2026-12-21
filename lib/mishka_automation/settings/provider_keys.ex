@@ -312,12 +312,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
         reason = blank(typed[:why]) || gettext("A new key, given in its place.")
 
         connection
-        |> Ash.Changeset.for_update(
-          Scope.action(actor, :update),
-          %{secret: key, reason: reason},
-          Scope.opts(actor, site_id) ++ [context: @context]
-        )
-        |> Ash.update()
+        |> Scope.update(:update, %{secret: key, reason: reason}, actor, context: @context)
         |> key_refused(:key)
         |> case do
           {:ok, connection} -> {:ok, to_string(connection.name)}
@@ -382,7 +377,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
         Model
         |> Scope.create(
           :add,
-          %{provider_id: row.id, model_id: model_id, added_by_hand?: true},
+          %{provider_id: row.id, model_id: model_id, name: model_id, added_by_hand?: true},
           actor,
           site_id
         )

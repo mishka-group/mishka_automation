@@ -176,6 +176,57 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert "our-model-1" in Enum.map(row.models, & &1.id)
   end
 
+  # A master who saves for a site they name runs the master actions, with no tenant, on records
+  # read under that site's: a write tested as a site admin alone never meets that.
+  for person <- [:site_admin, :master] do
+    test "as a #{person}: a first key, one in its place, a second one and an address are saved",
+         ctx do
+      MishkaAutomation.Test.AI.key_check()
+      actor = person(unquote(person), ctx)
+      [first, replaced, second] = for n <- 1..3, do: "gk-test-not-a-real-key-028#{n}"
+      typed = %{provider: "google", unattended: true}
+      save = &ProviderKeys.save(actor, ctx.site.id, Map.merge(typed, &1))
+
+      assert {:ok, %{slug: "google"}} = save.(%{face: "key", key: first})
+      assert [%{connection: connection}] = Providers.find(ctx.site.id, "google").keys
+      assert sealed(ctx.site, connection) == first
+
+      assert {:ok, _saved} = save.(%{face: "replace", key: replaced, why: "Rotated"})
+      assert [%{connection: %{id: same}}] = Providers.find(ctx.site.id, "google").keys
+      assert same == connection.id
+      assert sealed(ctx.site, connection) == replaced
+
+      assert {:ok, %{connection_name: "Spare key"}} =
+               save.(%{face: "second", key: second, name: "Spare key", use: "spare"})
+
+      assert [%{connection: %{id: ^same}}, %{connection: spare}] =
+               Providers.find(ctx.site.id, "google").keys
+
+      assert {sealed(ctx.site, connection), sealed(ctx.site, spare)} == {replaced, second}
+
+      assert {:ok, %{slug: slug}} =
+               save.(%{
+                 provider: "local",
+                 face: "address",
+                 address: "http://localhost:4998/v1",
+                 model: "our-model-1"
+               })
+
+      assert [%{row: %{name: "our-model-1", added_by_hand?: true}}] =
+               Providers.find(ctx.site.id, slug).models
+    end
+  end
+
+  defp person(:site_admin, ctx), do: ctx.admin
+  defp person(:master, _ctx), do: MishkaCmsCore.Test.Admin.create_admin("master281@example.com")
+
+  defp sealed(site, connection) do
+    {:ok, secret, _connection} =
+      MishkaAutomation.AI.Auth.key(site.id, to_string(connection.name))
+
+    secret
+  end
+
   test "a model id takes letters, digits, dots, dashes, slashes and colons, 3 to 80 of them",
        ctx do
     for id <- ["gemini fake model", "ab", String.duplicate("a", 81), "-leading-dash", "a$b"] do

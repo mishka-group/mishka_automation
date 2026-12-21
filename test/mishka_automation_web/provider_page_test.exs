@@ -20,6 +20,8 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  require Ash.Query
+
   alias MishkaAutomation.{Connection, Model, ModelProvider}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
@@ -511,27 +513,82 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     end
   end
 
-  describe "as a master" do
-    test "on the site they picked, the page is that site's and a key is sealed there", ctx do
-      master = create_admin("master264@example.com")
-      :ok = AdminSite.keep(master, ctx.site.id)
-      conn = log_in(build_conn_for_host(), master)
+  # The page hands a master on a picked site on as that site's admin (`AdminSite.acting/2`), so
+  # both run the site actions here; the master's own, which an agent of a master runs, are in
+  # `MishkaAutomation.Settings.ProvidersTest`.
+  for person <- [:site_admin, :master] do
+    describe "as a #{person}, through the key window" do
+      @describetag person: person
 
-      view = open(conn, "google")
-      view |> element("[data-testid=provider-add]") |> render_click()
+      setup :signed_in_as
 
-      view
-      |> form("#provider-key-form-1-form")
-      |> render_submit(%{"form" => %{"key" => "gk-test-not-a-real-key-0777"}})
+      test "a first key, then a new one in its place, then a second one are sealed on the site",
+           ctx do
+        first = "gk-test-not-a-real-key-0777"
+        replaced = "gk-test-not-a-real-key-0778"
+        second = "gk-test-not-a-real-key-0779"
 
-      settled(view)
+        seal(ctx.conn, "google", nil, "provider-add", %{"key" => first})
 
-      assert %{on?: true, keys: [%{connection: connection}]} =
-               Providers.find(ctx.site.id, "google")
+        assert %{on?: true, keys: [%{connection: connection}]} =
+                 Providers.find(ctx.site.id, "google")
 
-      assert %Connection{site_id: site_id} = reread(connection, ctx.site)
-      assert site_id == ctx.site.id
+        assert %Connection{site_id: site_id} = reread(connection, ctx.site)
+        assert site_id == ctx.site.id
+        assert sealed(ctx.site, connection) == first
+
+        seal(ctx.conn, "google", nil, "provider-key", %{"key" => replaced, "why" => "Rotated"})
+
+        assert %{keys: [%{connection: %{id: same}}]} = Providers.find(ctx.site.id, "google")
+        assert same == connection.id
+        assert sealed(ctx.site, connection) == replaced
+
+        seal(ctx.conn, "google", "keys", "provider-add-key", %{
+          "name" => "Spare key",
+          "use" => "spare",
+          "key" => second
+        })
+
+        assert %{keys: [%{connection: %{id: ^same}}, %{connection: spare}]} =
+                 Providers.find(ctx.site.id, "google")
+
+        assert {sealed(ctx.site, connection), sealed(ctx.site, spare)} == {replaced, second}
+      end
+
+      test "a model at an address is named by the id typed for it", ctx do
+        seal(ctx.conn, "local", nil, "provider-add", %{
+          "address" => "http://localhost:4998/v1",
+          "model" => "our-model-1"
+        })
+
+        assert [%{added_by_hand?: true, name: "our-model-1"}] =
+                 Model
+                 |> Ash.Query.filter(model_id == "our-model-1")
+                 |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+      end
     end
+  end
+
+  defp signed_in_as(%{person: :site_admin, site_conn: conn}), do: %{conn: conn}
+
+  defp signed_in_as(%{person: :master, site: site}) do
+    master = create_admin("master264@example.com")
+    :ok = AdminSite.keep(master, site.id)
+    %{conn: log_in(build_conn_for_host(), master)}
+  end
+
+  defp seal(conn, slug, tab, button, typed) do
+    view = open(conn, slug, tab)
+    view |> element("[data-testid=#{button}]") |> render_click()
+    view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+    refute unmarked(settled(view)) =~ "This was not saved."
+  end
+
+  defp sealed(site, connection) do
+    {:ok, secret, _connection} =
+      MishkaAutomation.AI.Auth.key(site.id, to_string(connection.name))
+
+    secret
   end
 
   describe "another site's provider" do

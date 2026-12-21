@@ -41,13 +41,20 @@ defmodule MishkaAutomation.Scope do
     if master?(actor), do: [actor: actor], else: [actor: actor, tenant: site_id]
   end
 
-  @doc "Runs the twin of the update `action` on `record` as `actor`."
-  @spec update(Ash.Resource.Record.t(), atom(), map(), map() | nil) ::
+  @doc """
+  Runs the twin of the update `action` on `record` as `actor`; `opts` are more options of the
+  changeset, such as its `context`.
+  """
+  @spec update(Ash.Resource.Record.t(), atom(), map(), map() | nil, keyword()) ::
           {:ok, Ash.Resource.Record.t()} | {:error, term()}
-  def update(record, action, params \\ %{}, actor) do
+  def update(record, action, params \\ %{}, actor, opts \\ []) do
     record
     |> data(actor)
-    |> Ash.Changeset.for_update(action(actor, action), params, opts(actor, record.site_id))
+    |> Ash.Changeset.for_update(
+      action(actor, action),
+      params,
+      opts(actor, record.site_id) ++ opts
+    )
     |> Ash.update()
   end
 

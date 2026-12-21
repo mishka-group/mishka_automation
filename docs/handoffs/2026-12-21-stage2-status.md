@@ -23,7 +23,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 
 ## Next, in this order
 
-1. **Fix #281 first** (found in the real Test it run, where Claude Haiku 5.5 and OpenCode Go `deepseek-v4.1-flash` both passed on local-store with the owner's real keys, sealed from the env file by server code). A master cannot replace a key, the address face's model gets no name, and a refused jobs save is silent.
+1. **#281 is fixed** (found in the real Test it run, where Claude Haiku 5.5 and OpenCode Go `deepseek-v4.1-flash` both passed on local-store): a master replaces a key, an address's model is named by its id, and a refused jobs save says the job and the model in a toast and moves to its row.
 2. **Chrome checks still due:** #265 (Models tab, Limits, Settings' Models part) has had no browser check yet. Check it as a master with the picker, as a site admin, and on a phone against the Mobile board. Use fake keys only.
 3. **#266:** the Builder's AI step Setup: job/model, effort, fallback, the skills picker, the agent's tool picker with `ask_before` and caps, the compare step's candidates picker, "Run it for real" through the gate, and the run's Cost tab. Not started; nothing was written.
 4. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
@@ -37,7 +37,6 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
    - #277: compare skill reads after a wake.
    - #278: the gate prices ReqLLM's raised thinking cap.
    - #279: "Tries after a failure" is not read.
-   - #281: see step 1.
    - #280: a key typed on a page can still reach a crash report; core's `ExtensionLiveView` drops `log:`.
 6. **Open owner questions:**
    - How a site picks its default provider: the `default?` tag is data only today.
