@@ -17,7 +17,8 @@ defmodule MishkaAutomation.ModelJob do
   `:set` writes a job's row whether it has one or not (an upsert on `:job_in_site`), checked by
   `MishkaAutomation.Resources.Validations.ModelJobRules`: the job is installed, both models are
   of the site, on and passed their conformance test, a job never falls back to its own model, and
-  a job that differs from another (the judge from the writer) never uses its model. A person
+  a job that differs from another (the judge from the writer, `apart/1`) never shares a model
+  with it, as its model or its fallback. A person
   holding the Automation settings area sets their site's jobs; a master any site's
   (`:master_set` with its `site_id`). A person who may build workflows reads them.
   `MishkaAutomation.AI.Models.for_job/2` reads one in one read.
@@ -32,6 +33,7 @@ defmodule MishkaAutomation.ModelJob do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ModelJobRules
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -166,5 +168,29 @@ defmodule MishkaAutomation.ModelJob do
 
   identities do
     identity :job_in_site, [:job]
+  end
+
+  @doc """
+  The jobs `job` must never share a model with (`MishkaAutomation.Plugins`, `:model_jobs`): its
+  kind's `differs_from`, and every job whose kind differs from it. The judge's is `["writing"]`,
+  the writer's `["judge"]`. Neither job uses a model the other uses, as its model or as its
+  fallback.
+  """
+  @spec apart(String.t()) :: [String.t()]
+  def apart(job) do
+    :model_jobs
+    |> Plugins.all()
+    |> Enum.filter(&(Plugins.values(&1).differs_from == job))
+    |> Enum.map(&Plugins.key/1)
+    |> Kernel.++(differs_from(job))
+    |> Enum.filter(&is_binary/1)
+    |> Enum.uniq()
+  end
+
+  defp differs_from(job) do
+    case Plugins.fetch(:model_jobs, job) do
+      {:ok, module} -> [Plugins.values(module).differs_from]
+      :error -> []
+    end
   end
 end

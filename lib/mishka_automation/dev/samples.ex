@@ -740,7 +740,7 @@ defmodule MishkaAutomation.Dev.Samples do
   @jobs [
     {"default", "claude-opus-5-5", "claude-sonnet-5-5", :medium},
     {"fast_cheap", "claude-haiku-5-5", "claude-sonnet-5-5", :low},
-    {"writing", "claude-sonnet-5-5", "claude-opus-5-5", :medium},
+    {"writing", "claude-sonnet-5-5", "claude-haiku-5-5", :medium},
     {"hardest", "claude-fable-5-2", "claude-opus-5-5", :high},
     {"judge", "claude-opus-5-5", nil, :medium}
   ]

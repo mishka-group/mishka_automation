@@ -7,8 +7,9 @@ defmodule MishkaAutomation.AI.Models do
   Which model answers an AI step (`docs/ai.md`): a step names a job, and the site's job row
   (`MishkaAutomation.ModelJob`) names its model, its effort and its fallback.
 
-  `for_job/3` reads it in four queries (the job's row; its model and its fallback; their providers
-  with their key counts; their keys with their connections' names), as the system, since a site's
+  `for_job/3` reads it in four queries (the job's row with the rows of the jobs it must differ
+  from; its model and its fallback; their providers with their key counts; their keys with their
+  connections' names), as the system, since a site's
   choice of model is not one person's row:
 
       {:ok, %{provider: provider, model: model, effort: :medium, fallback: fallback,
@@ -26,6 +27,8 @@ defmodule MishkaAutomation.AI.Models do
     * `:no_key`: no key of the provider is for this kind of run (`use`);
     * `:unattended`: the run started by itself and the provider is not for such runs.
 
+  A fallback that a job this one must differ from uses (`MishkaAutomation.ModelJob.apart/1`: the
+  judge's fallback is never the writer's model or fallback) counts as "stop", whatever was saved.
   When neither can be used it answers `{:error, why}` with the job model's reason, and
   `{:error, :no_job}` when the site set no model for the job. `opts`: `started_by: :person`
   (the default) or `:itself`, the kind of run, which picks the key (`everything` or `attended`
@@ -65,10 +68,11 @@ defmodule MishkaAutomation.AI.Models do
   def for_job(site_id, job, opts \\ []) when is_binary(site_id) and is_binary(job) do
     started_by = Keyword.get(opts, :started_by, :person)
 
-    with {:ok, %ModelJob{} = row} <- row(site_id, job),
+    with {:ok, rows} <- row(site_id, job),
+         {[%ModelJob{} = row], others} <- Enum.split_with(rows, &(&1.job == job)),
          {:ok, models} <- models(site_id, row) do
       answer(
-        %{row | model: models[row.model_id], fallback: models[row.fallback_id]},
+        %{row | model: models[row.model_id], fallback: apart(models[row.fallback_id], others)},
         started_by,
         site_id
       )
@@ -79,8 +83,19 @@ defmodule MishkaAutomation.AI.Models do
 
   defp row(site_id, job) do
     ModelJob
-    |> Ash.Query.filter(job == ^job)
-    |> Ash.read_one(authorize?: false, tenant: site_id)
+    |> Ash.Query.filter(job in ^[job | ModelJob.apart(job)])
+    |> Ash.read(authorize?: false, tenant: site_id, page: false)
+  end
+
+  # A fallback that a job it must differ from uses, as its model or its fallback, is no fallback:
+  # the judge never grades with the writer's model, whatever was saved.
+  defp apart(nil, _others), do: nil
+
+  defp apart(fallback, others) do
+    case Enum.any?(others, &(fallback.id in [&1.model_id, &1.fallback_id])) do
+      true -> nil
+      false -> fallback
+    end
   end
 
   # The job's model and its fallback, each with its provider, the provider's key count and its keys

@@ -309,7 +309,7 @@ defmodule MishkaAutomation.AI.ModelsTest do
       for {job, model, fallback} <- [
             {"default", ctx.opus, ctx.sonnet},
             {"fast_cheap", ctx.haiku, nil},
-            {"writing", ctx.sonnet, ctx.opus},
+            {"writing", ctx.sonnet, ctx.haiku},
             {"hardest", ctx.opus, ctx.sonnet},
             {"judge", ctx.opus, nil}
           ] do
@@ -409,6 +409,87 @@ defmodule MishkaAutomation.AI.ModelsTest do
       {:ok, _judge} = set(ctx, %{job: "judge", model_id: ctx.opus.id})
       assert {:error, error} = set(ctx, %{job: "writing", model_id: ctx.opus.id})
       assert message(error, :model_id) =~ ~s(another model than "Judge")
+    end
+
+    test "the judge's model is never the writer's fallback, nor the other way round", ctx do
+      {:ok, _writer} =
+        set(ctx, %{job: "writing", model_id: ctx.sonnet.id, fallback_id: ctx.opus.id})
+
+      assert {:error, error} = set(ctx, %{job: "judge", model_id: ctx.opus.id})
+
+      assert message(error, :model_id) ==
+               ~s("Writing" falls back to this model, so this job must use another one. A model that grades its own work passes too much.)
+
+      {:ok, _judge} = set(ctx, %{job: "judge", model_id: ctx.haiku.id})
+
+      assert {:error, error} =
+               set(ctx, %{job: "writing", model_id: ctx.sonnet.id, fallback_id: ctx.haiku.id})
+
+      assert message(error, :fallback_id) ==
+               ~s(This job must fall back to another model than the one "Judge" uses. A model that grades its own work passes too much.)
+    end
+
+    test "the judge never falls back to the writer's model", ctx do
+      {:ok, _writer} = set(ctx, %{job: "writing", model_id: ctx.sonnet.id})
+
+      assert {:error, error} =
+               set(ctx, %{job: "judge", model_id: ctx.opus.id, fallback_id: ctx.sonnet.id})
+
+      assert message(error, :fallback_id) ==
+               ~s(This job must fall back to another model than the one "Writing" uses. A model that grades its own work passes too much.)
+    end
+
+    test "the judge and the writer never fall back to one model", ctx do
+      {:ok, _writer} =
+        set(ctx, %{job: "writing", model_id: ctx.sonnet.id, fallback_id: ctx.opus.id})
+
+      assert {:error, error} =
+               set(ctx, %{job: "judge", model_id: ctx.haiku.id, fallback_id: ctx.opus.id})
+
+      assert message(error, :fallback_id) ==
+               ~s("Writing" falls back to this model too, so this job must fall back to another one, or "stop". A model that grades its own work passes too much.)
+
+      assert {:ok, %{fallback_id: nil}} = set(ctx, %{job: "judge", model_id: ctx.haiku.id})
+    end
+
+    test "jobs saved together are checked by their fallbacks too", ctx do
+      typed = %{
+        "writing" => %{"model" => ctx.sonnet.id, "effort" => "2", "fallback" => "stop"},
+        "judge" => %{"model" => ctx.opus.id, "effort" => "2", "fallback" => ctx.sonnet.id}
+      }
+
+      assert {:error, sentence} =
+               MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+
+      assert unmarked(sentence) =~ ~s(fall back to another model than the one "Writing" uses)
+      assert MishkaAutomation.list_model_jobs!(ctx.opts) == []
+
+      typed = put_in(typed, ["judge", "fallback"], ctx.haiku.id)
+
+      assert {:ok, 2} =
+               MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+    end
+
+    test "a judge saved on the writer's model as its fallback stops instead", ctx do
+      {:ok, _writer} = set(ctx, %{job: "writing", model_id: ctx.sonnet.id})
+
+      Ash.Seed.seed!(
+        ModelJob,
+        %{job: "judge", model_id: ctx.opus.id, fallback_id: ctx.sonnet.id, effort: :medium},
+        tenant: ctx.site.id
+      )
+
+      assert {:ok, %{model: %{model_id: "claude-opus-5-5"}, fallback: nil}} =
+               Models.for_job(ctx.site.id, "judge")
+
+      {:ok, _off} = MishkaAutomation.update_model(ctx.opus, %{off: true}, ctx.opts)
+      ref = watch_telemetry([Models.fell_back_event()])
+
+      assert {:error, :model_off} = Models.for_job(ctx.site.id, "judge")
+      refute_received {[:mishka_cms, :automation_ai, :fell_back], ^ref, _measures, _meta}
+
+      assert {:ok, %{model: %{model_id: "claude-sonnet-5-5"}}} =
+               Models.for_job(ctx.site.id, "writing")
     end
 
     test "a job never falls back to its own model", ctx do

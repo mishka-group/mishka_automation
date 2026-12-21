@@ -368,7 +368,8 @@ defmodule MishkaAutomation.Settings.Providers do
          }}
       end
 
-    models = Map.new(planned, fn {job, params} -> {job, params.model_id} end)
+    models =
+      Map.new(planned, fn {job, params} -> {job, {params.model_id, params.fallback_id}} end)
 
     ModelJob
     |> Ash.DataLayer.transaction(

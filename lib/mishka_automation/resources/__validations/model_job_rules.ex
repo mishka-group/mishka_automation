@@ -10,14 +10,16 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
     * its model and its fallback are models of the row's site, on, and passed their conformance
       test: a model that is off or untested cannot take a job;
     * a job never falls back to its own model;
-    * a job that differs from another (`differs_from` of its kind: the judge from the writer) never
-      uses that job's model, and the other job never takes this one's: a model that grades its own
-      work passes too much.
+    * a job that differs from another (`MishkaAutomation.ModelJob.apart/1`: the judge from the
+      writer) shares no model with it by any path: not its model, not its fallback, and the two
+      never fall back to one model, since then one model would grade its own work, which passes
+      too much.
 
-  Two reads at most: the two models by id, and the rows of the jobs it must differ from. A save
-  of many jobs at once (`MishkaAutomation.Settings.Providers.save_jobs/3`) puts the models it is
-  setting in the changeset's context (`planned_jobs: %{job => model_id}`), which are read instead
-  of the rows of those jobs, so swapping two jobs' models is one save.
+  Two reads at most: the two models by id, and the rows of the jobs it must differ from that use
+  one of them. A save of many jobs at once (`MishkaAutomation.Settings.Providers.save_jobs/3`)
+  puts the jobs it is setting in the changeset's context
+  (`planned_jobs: %{job => {model_id, fallback_id}}`), which are read instead of the rows of those
+  jobs, so swapping two jobs' models is one save.
   """
 
   use Ash.Resource.Validation
@@ -34,12 +36,12 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
     model_id = Ash.Changeset.get_attribute(changeset, :model_id)
     fallback_id = Ash.Changeset.get_attribute(changeset, :fallback_id)
 
-    with {:ok, kind} <- kind(job),
+    with {:ok, _kind} <- kind(job),
          {:ok, models} <- models(site_id, [model_id, fallback_id]),
          :ok <- usable(models, model_id, :model_id),
          :ok <- usable(models, fallback_id, :fallback_id),
          :ok <- not_itself(model_id, fallback_id) do
-      differs(site_id, job, kind, model_id, changeset.context[:planned_jobs] || %{})
+      apart(site_id, job, {model_id, fallback_id}, changeset.context[:planned_jobs] || %{})
     end
   end
 
@@ -101,54 +103,76 @@ defmodule MishkaAutomation.Resources.Validations.ModelJobRules do
 
   defp not_itself(_model_id, _fallback_id), do: :ok
 
-  defp differs(site_id, job, kind, model_id, planned) do
-    others =
-      [Plugins.values(kind).differs_from | differing_from(job)]
-      |> Enum.filter(&is_binary/1)
-      |> Enum.uniq()
+  defp apart(site_id, job, mine, planned) do
+    {typed, saved} = job |> ModelJob.apart() |> Enum.split_with(&Map.has_key?(planned, &1))
 
-    {typed, saved} = Enum.split_with(others, &Map.has_key?(planned, &1))
-
-    case Enum.find(typed, &(planned[&1] == model_id)) do
-      nil when saved == [] -> :ok
-      nil -> same_model(site_id, saved, model_id)
-      other -> same_refused(other)
+    with {:ok, rows} <- saved_rows(site_id, saved, mine) do
+      typed
+      |> Enum.map(&{&1, planned[&1]})
+      |> Kernel.++(rows)
+      |> Enum.find_value(:ok, &clash(mine, &1))
     end
   end
 
-  # The jobs whose kind says they must differ from `job`.
-  defp differing_from(job) do
-    for module <- Plugins.all(:model_jobs),
-        Plugins.values(module).differs_from == job,
-        do: Plugins.key(module)
-  end
+  # The saved rows of `jobs` that use one of `mine`'s models, as their model or their fallback.
+  defp saved_rows(_site_id, [], _mine), do: {:ok, []}
 
-  defp same_model(site_id, others, model_id) do
+  defp saved_rows(site_id, jobs, {model_id, fallback_id}) do
+    ids = Enum.filter([model_id, fallback_id], &is_binary/1)
+
     ModelJob
-    |> Ash.Query.filter(job in ^others and model_id == ^model_id)
-    |> Ash.Query.select([:id, :job])
+    |> Ash.Query.filter(job in ^jobs and (model_id in ^ids or fallback_id in ^ids))
+    |> Ash.Query.select([:id, :job, :model_id, :fallback_id])
     |> Ash.read(authorize?: false, tenant: site_id, page: false)
     |> case do
-      {:ok, []} ->
-        :ok
-
-      {:ok, [%{job: other} | _rest]} ->
-        same_refused(other)
-
-      {:error, _error} ->
-        {:error, field: :model_id, message: pick_one()}
+      {:ok, rows} -> {:ok, Enum.map(rows, &{&1.job, {&1.model_id, &1.fallback_id}})}
+      {:error, _error} -> {:error, field: :model_id, message: pick_one()}
     end
   end
 
-  defp same_refused(other),
+  defp clash({model, _fallback}, {other, {model, _its_fallback}}),
     do:
-      {:error,
-       field: :model_id,
-       message:
-         gettext(
-           ~s(This job must use another model than "{$other}". A model that grades its own work passes too much.),
-           other: label(other)
-         )}
+      refused(
+        :model_id,
+        gettext(
+          ~s(This job must use another model than "{$other}". A model that grades its own work passes too much.),
+          other: label(other)
+        )
+      )
+
+  defp clash({model, _fallback}, {other, {_its_model, model}}),
+    do:
+      refused(
+        :model_id,
+        gettext(
+          ~s("{$other}" falls back to this model, so this job must use another one. A model that grades its own work passes too much.),
+          other: label(other)
+        )
+      )
+
+  defp clash({_model, fallback}, {other, {fallback, _its_fallback}}) when is_binary(fallback),
+    do:
+      refused(
+        :fallback_id,
+        gettext(
+          ~s(This job must fall back to another model than the one "{$other}" uses. A model that grades its own work passes too much.),
+          other: label(other)
+        )
+      )
+
+  defp clash({_model, fallback}, {other, {_its_model, fallback}}) when is_binary(fallback),
+    do:
+      refused(
+        :fallback_id,
+        gettext(
+          ~s("{$other}" falls back to this model too, so this job must fall back to another one, or "stop". A model that grades its own work passes too much.),
+          other: label(other)
+        )
+      )
+
+  defp clash(_mine, _other), do: nil
+
+  defp refused(field, message), do: {:error, field: field, message: message}
 
   defp label(job) do
     case Plugins.fetch(:model_jobs, job) do
