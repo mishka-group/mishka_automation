@@ -36,7 +36,7 @@ master fix them.
   - A turned-off provider's Jobs card says "It is turned off" and has "Turn it on".
   - "More" stays: the board does not draw it, but #264 asks for it.
 
-Tests: `secret_params_log_test.exs` (3), `ai/key_check_test.exs` (10), `provider_page_test.exs`
+Tests: `secret_params_log_test.exs` (3), `ai/key_check_test.exs` (9), `provider_page_test.exs`
 (23). 179 tests pass across the touched files and #265's.
 
 Open: crash reports can still hold a typed key in the event params or in a component's state
