@@ -183,9 +183,15 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       assert Events.step_types() in events
       kind_events = Enum.map(Plugins.kinds(), &Plugins.event/1)
 
-      for event <- Enum.uniq(events ++ kind_events) do
-        refute Plugin.event_text(event) == Plugin.event_text("no:such:event"), event
-      end
+      # The words of an event nobody described, and of a kind nobody described.
+      shared = [Plugin.event_text("no:such:event"), "adds parts of a kind"]
+
+      assert [] ==
+               for(
+                 event <- Enum.uniq(events ++ kind_events),
+                 Plugin.event_text(event) in shared,
+                 do: event
+               )
     end
 
     test "a plugin on the step types event says it adds step types", ctx do

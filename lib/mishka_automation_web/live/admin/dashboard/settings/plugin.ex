@@ -112,6 +112,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @budget_held Events.budget_held()
   @budget_near Events.budget_near()
   @model_test Events.model_test()
+  @model_key_check Events.model_key_check()
+  @skills Events.skills()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1201,6 +1203,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:knowledge_rerankers), do: gettext("adds models that order Knowledge's hits")
   defp kind_text_of(:memory_systems), do: gettext("adds a store that keeps a memory's notes")
   defp kind_text_of(:ai_conformance), do: gettext("adds checks of the models' conformance test")
+  defp kind_text_of(:model_providers), do: gettext("adds model providers")
+
+  defp kind_text_of(:model_jobs),
+    do: gettext("adds jobs a model does for the steps that name them")
+
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
   defp other_event_text(@run_before_start), do: gettext("runs before a run starts")
@@ -1304,6 +1311,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("hears a budget that reached its warning line")
 
   defp other_event_text(@model_test), do: gettext("runs the conformance test of a model provider")
+
+  defp other_event_text(@model_key_check),
+    do: gettext("checks a model provider's key before it is sealed")
+
+  defp other_event_text(@skills), do: gettext("adds skills an agent can use")
 
   defp other_event_text(_event), do: gettext("an installer event")
 
