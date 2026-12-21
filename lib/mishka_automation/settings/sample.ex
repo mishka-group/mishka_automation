@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Settings.Sample do
 
   @doc """
   The notes under the jobs: `title`, `ok?` (green), what it means and its rows, opened in a
-  drawer.
+  drawer. A note whose numbers are samples has `sample`, what the "Sample" chip says on hover.
   """
   # TODO: read the conformance test, the cache hits and the refusals from the AI plugin's usage rows
   @spec model_facts() :: [map()]
@@ -69,6 +69,7 @@ defmodule MishkaAutomation.Settings.Sample do
     [
       %{
         title: gettext("Conformance test passed 11 Nov"),
+        sample: gettext("A sample until the conformance test runs on the models of this site."),
         ok?: true,
         text:
           gettext(
@@ -81,6 +82,7 @@ defmodule MishkaAutomation.Settings.Sample do
       },
       %{
         title: gettext("Prompt cache hits 71%"),
+        sample: gettext("A sample until the AI steps record their calls."),
         ok?: true,
         text:
           gettext(
@@ -122,6 +124,7 @@ defmodule MishkaAutomation.Settings.Sample do
       },
       %{
         title: gettext("3 refusals this week, all fell back"),
+        sample: gettext("A sample until the AI steps record their calls."),
         ok?: false,
         text:
           gettext(

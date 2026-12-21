@@ -9,7 +9,10 @@ defmodule MishkaAutomationWeb.Settings.Models do
   line about coding agents (no page until their plugin exists), the table "Which model does which job" and the notes under it.
 
   The providers, their models and the jobs are the site's rows (`MishkaAutomation.Settings.Providers`,
-  #255); the notes and the numbers are still `MishkaAutomation.Settings.Sample`'s. The jobs are a
+  #255): a card for each of them, and one for each kind the site has no row of yet, not connected,
+  with "Add a key" or "Add an address" (`MishkaAutomation.Settings.Providers.cards/1`). The notes and
+  the numbers are still `MishkaAutomation.Settings.Sample`'s, and the ones that are samples carry
+  the "Sample" chip (the jobs' Calls today, the conformance test, the cache hits, the refusals). The jobs are a
   gervaz form (`MishkaAutomation.Settings.JobsForm`) that sets each job's row: while it holds
   changes the head says "Changes not saved" with Discard and Save the jobs; a job that falls back
   to its own model, or a judge on the writer's model, is refused with one sentence. "Add a
@@ -45,7 +48,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
     assign(socket,
       site_id: site_id,
-      providers: providers,
+      cards: Providers.cards(providers),
       missing: Providers.addable(providers),
       jobs: Providers.jobs(site_id, providers),
       models: Providers.job_models(providers)
@@ -139,7 +142,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
           )}
         </Frame.note>
 
-        <div :if={@site_id && @providers == []} class="mt-3.5" data-testid="settings-models-none">
+        <div :if={@site_id && @cards == []} class="mt-3.5" data-testid="settings-models-none">
           <button
             type="button"
             phx-click="add"
@@ -158,9 +161,9 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </button>
         </div>
 
-        <div :if={@providers != []} class="mt-3.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div :if={@cards != []} class="mt-3.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <.link
-            :for={provider <- @providers}
+            :for={provider <- @cards}
             navigate={Routes.provider_path(provider.id)}
             class={[
               "mk-card block rounded-[13px] border p-3 text-inherit no-underline",
@@ -266,6 +269,11 @@ defmodule MishkaAutomationWeb.Settings.Models do
             data-testid="settings-model-fact"
           >
             {fact.title}
+            <Components.sample_chip
+              :if={fact[:sample]}
+              title={fact.sample}
+              testid="settings-model-fact-sample"
+            />
           </button>
         </div>
       </Frame.part>

@@ -23,7 +23,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       the toast has Undo. On All sites there is no switch: it is one site's.
 
   The head's buttons open People and roles (`MishkaAutomationWeb.Routes.people_path/0`) and Levels
-  and budgets. The menu's numbers are read once after the page connects, each a skeleton until
+  and budgets (the Trust page, `MishkaAutomationWeb.Routes.trust_path/0`), as the design's board
+  draws them. The menu's numbers are read once after the page connects, each a skeleton until
   then, and again when a setting of the site changes, never on each draw; when they cannot be read
   the menu says so with **Try again** (`MishkaAutomationWeb.PageRead`), and the sections still
   open.
@@ -421,11 +422,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </Components.action_button>
           <Components.action_button
             icon="shield"
-            navigate={Routes.plugin_path("mishka_automation_trust", "settings")}
+            navigate={Routes.trust_path()}
             class="h-10"
             data-testid="settings-levels"
           >
-            {gettext("Level settings")}
+            {gettext("Levels and budgets")}
           </Components.action_button>
         </:actions>
       </Components.page_head>

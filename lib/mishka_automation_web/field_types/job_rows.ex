@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   which job": a head row (Job, Model, Effort, If it refuses or fails, Calls today), then one row
   per job with its tile, its name and what it is for, a select of the models, four bars for the
   effort (low, medium, high, max), a select of the fallbacks (another model, or stop as
-  "unknown") and its calls today.
+  "unknown") and its calls today, a sample until the AI steps record their calls (the "Sample"
+  chip on the column's head).
 
   The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.Providers.jobs/2`),
   the models a job may take from `models` (`{label, id}`, `MishkaAutomation.Settings.Providers.job_models/1`),
@@ -70,7 +71,15 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
         <span>{gettext("Model")}</span>
         <span>{gettext("Effort")}</span>
         <span>{gettext("If it refuses or fails")}</span>
-        <span class="text-right">{gettext("Calls today")}</span>
+        <span class="flex flex-wrap items-center justify-end gap-1 text-right">
+          {gettext("Calls today")}
+          <Components.sample_chip
+            title={
+              gettext("A job's calls come with the AI steps. The counts are samples until then.")
+            }
+            testid="settings-jobs-calls-sample"
+          />
+        </span>
       </div>
       <div class="flex flex-col gap-1.5">
         <div

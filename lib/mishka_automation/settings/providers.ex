@@ -91,6 +91,33 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
+  The cards of the Models and providers part, from `providers` (`list/1`'s), in the order the
+  kinds are installed: each kind's rows, or the kind itself, not connected (`row: nil`), when the
+  site has no row of it. A kind that needs both an address and a key (the OpenAI-compatible
+  "Another provider") is a provider added under its own name, so with no row it waits in "Add a
+  provider" instead. Rows of a kind no longer installed come last.
+  """
+  @spec cards([provider()]) :: [provider()]
+  def cards(providers) do
+    by_kind = Enum.group_by(providers, & &1.kind)
+
+    kinds =
+      for module <- Plugins.all(:model_providers),
+          card <- Map.get_lazy(by_kind, Plugins.key(module), fn -> listed_kind(module) end),
+          do: card
+
+    shown = MapSet.new(kinds, & &1.id)
+    kinds ++ Enum.reject(providers, &MapSet.member?(shown, &1.id))
+  end
+
+  defp listed_kind(module) do
+    case Plugins.values(module).needs do
+      :both -> []
+      _needs -> [kind(Plugins.key(module))]
+    end
+  end
+
+  @doc """
   What "Add a provider" offers on `site_id` beside `providers` (`list/1`'s): its providers that are
   not connected yet, then each installed kind it has no row of.
   """

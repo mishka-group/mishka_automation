@@ -83,7 +83,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
     assert has_element?(
              view,
-             ~s{[data-testid=settings-levels][href="/admin/dashboard/automation/settings/plugins/mishka_automation_trust?tab=settings"]}
+             ~s{[data-testid=settings-levels][href="/admin/dashboard/automation/trust"]},
+             words("Levels and budgets")
            )
 
     ref = watch_telemetry([MishkaAutomationWeb.PageRead.failed_event()])
@@ -141,6 +142,56 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view |> element("[data-testid=settings-menu-limits]") |> render_click()
     assert_patch(view, @path <> "?section=limits")
     assert has_element?(view, "[data-testid=settings-limits]")
+  end
+
+  test "Models and providers draws every kind as a card, connected or not, and marks its samples",
+       ctx do
+    model_provider!("openai", ~w(gpt-5.5), actor: ctx.admin, tenant: ctx.site.id)
+    view = open(ctx.site_conn, @path <> "?section=models")
+
+    assert has_element?(view, "[data-testid=settings-provider-openai]", "Connected")
+
+    for {kind, name, state} <- [
+          {"anthropic", "Anthropic", "Add a key"},
+          {"google", "Google", "Add a key"},
+          {"local", "A model on your server", "Add an address"}
+        ] do
+      card = "[data-testid=settings-provider-#{kind}]"
+      assert has_element?(view, card, name)
+      assert has_element?(view, card, state)
+
+      assert has_element?(
+               view,
+               card <> ~s([href="/admin/dashboard/automation/settings/providers/#{kind}"])
+             )
+    end
+
+    refute has_element?(view, "[data-testid=settings-provider-openai_compatible]")
+    refute has_element?(view, "[data-testid=settings-models-none]")
+
+    assert has_element?(view, "[data-testid=settings-jobs-calls-sample]")
+
+    for title <- ["Conformance test passed", "Prompt cache hits", "refusals this week"] do
+      assert has_element?(
+               view,
+               "[data-testid=settings-model-fact]:has([data-testid=settings-model-fact-sample])",
+               title
+             )
+    end
+
+    refute has_element?(
+             view,
+             "[data-testid=settings-model-fact]:has([data-testid=settings-model-fact-sample])",
+             "Thinking"
+           )
+  end
+
+  test "a site with no provider row still lists the kinds it can connect", ctx do
+    view = open(ctx.site_conn, @path <> "?section=models")
+
+    assert has_element?(view, "[data-testid=settings-provider-anthropic]", "Add a key")
+    assert has_element?(view, "[data-testid=settings-provider-openai]", "Add a key")
+    refute has_element?(view, "[data-testid=settings-models-none]")
   end
 
   test "the address above a connection's page opens the Connections part", ctx do
