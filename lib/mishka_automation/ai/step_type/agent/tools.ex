@@ -15,7 +15,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   tool for agents the way it adds one to the hub (`"hub:tools"`). Each is offered by a name a
   provider takes (`blog-blog_post-read` for `blog:blog_post:read`) with its hub schema
   (`MishkaAutomation.Hub.Tool.schema/1`). With `fields` set, one more tool, `give_answer`,
-  takes the step's answer in that shape.
+  takes the step's answer in that shape. With `skills` whose `SKILL.md` names another file, one
+  more, `read_skill_file` (`MishkaAutomation.AI.Skills.tools/1`).
 
   ## The fence, call by call
 
@@ -40,12 +41,18 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   approved, it runs through the hub's door with `asked: true`, as the person who started the
   run, on the run's site. In a sandbox try only reads run. A call whose result a turn kept is
   never run again: the loop reads it from the turn's messages.
+
+  A skill's file is no hub tool: `read_skill_file` counts under the step's cap on tool calls
+  (1), then reads with the rules of every AI step (`MishkaAutomation.AI.Skills.read/5`): only a
+  file its `SKILL.md` names, each once, at most three in the whole step, whatever the turn. It
+  asks nobody and passes no plugin, as the `SKILL.md` that names it did not.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.AI.Skills
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
@@ -57,6 +64,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @made {__MODULE__, :made}
   @capped {__MODULE__, :capped}
   @given {__MODULE__, :given}
+  @reads {__MODULE__, :reads}
   @answer "give_answer"
   @result_most 20_000
   @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
@@ -72,6 +80,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           counted: MapSet.t(String.t()),
           most: pos_integer(),
           fields: term() | nil,
+          skills: [MishkaAutomation.Skills.live()],
+          reads: [Skills.sent()],
           about: map()
         }
 
@@ -81,9 +91,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   @doc """
   The plan of one piece of a step with `settings`, for the engine's `context`, after the turns
-  kept so far (`calls` of each, their ids counted against the cap), and the
-  shape of its answer (`fields`, nil for none). `{:error, sentence}` when the run has no person
-  to act as.
+  kept so far (`calls` of each, their ids counted against the cap, the skill files they read
+  against the skills' limit), and the shape of its answer (`fields`, nil for none). Its `skills`
+  are put in once the piece has them. `{:error, sentence}` when the run has no person to act as.
   """
   @spec plan(struct(), map(), [map()], term() | nil) :: {:ok, plan()} | {:error, String.t()}
   def plan(settings, context, turns, fields) do
@@ -102,6 +112,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            counted: MapSet.new(calls, & &1["id"]),
            most: settings.max_tool_calls,
            fields: fields,
+           skills: [],
+           reads: for(%{"state" => "ran"} = call <- calls, read = read_of(call), do: read),
            about: %{
              site_id: context[:site_id],
              run_id: context[:run_id],
@@ -115,6 +127,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         {:error, gettext("An agent step runs only as a person of this site.")}
     end
   end
+
+  defp read_of(%{"tool" => name, "arguments" => %{"skill" => skill, "path" => path}}) do
+    if name == Skills.tool_name(), do: %{skill: skill, path: path}
+  end
+
+  defp read_of(_call), do: nil
 
   defp caller(%{actor: %{id: _id} = user, site_id: site_id} = context) do
     case Caller.builder(%{
@@ -185,8 +203,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
          ), fn args, _ctx -> run(plan, entry, args) end}
       end)
 
-    offered ++ answer_tool(plan)
+    offered ++ skill_tool(plan) ++ answer_tool(plan)
   end
+
+  defp skill_tool(%{skills: skills}),
+    do: for(tool <- Skills.tools(skills), do: {tool, fn _args, _ctx -> skill_file() end})
 
   defp answer_tool(%{fields: nil}), do: []
 
@@ -216,12 +237,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @spec decide(map(), plan()) :: :approve | :ask | {:deny, String.t()}
   def decide(%{id: id} = call, plan) do
     counted = count(id, plan)
+    skill_file? = plan.skills != [] and call.name == Skills.tool_name()
 
     cond do
       Map.has_key?(plan.approvals, id) -> answered(call, plan, plan.approvals[id])
       call.name == @answer -> keep(%{})
-      not Map.has_key?(plan.tools, call.name) -> keep(%{})
+      not skill_file? and not Map.has_key?(plan.tools, call.name) -> keep(%{})
       counted > plan.most -> capped(id)
+      skill_file? -> read(call, plan)
       true -> door(call, plan, plan.tools[call.name])
     end
   end
@@ -246,6 +269,36 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     state(id, "capped")
     {:deny, gettext("The step's cap on tool calls is reached.")}
   end
+
+  # A read is decided and made here, where the call's id is known: a file not sent is `refused`.
+  defp read(call, plan) do
+    args = arguments(call.arguments)
+    sent = plan.reads ++ Process.get(@reads, [])
+
+    read = Skills.read(plan.skills, text(args["skill"]), text(args["path"]), sent, plan.about)
+
+    case read.state do
+      :sent -> Process.put(@reads, Process.get(@reads, []) ++ [Map.take(read, [:skill, :path])])
+      _not_sent -> state(call.id, "refused")
+    end
+
+    keep(%{read: read})
+  end
+
+  defp text(value) when is_binary(value), do: value
+  defp text(_other), do: ""
+
+  defp skill_file do
+    case Process.delete(@call) do
+      %{read: %{state: :sent} = read} -> {:ok, Skills.told(read)}
+      %{read: read} -> {:error, error(Skills.told(read))}
+      _undecided -> {:error, error(gettext("This tool call was not decided."))}
+    end
+  end
+
+  @doc "The skill files this piece read, once (`MishkaAutomation.AI.Skills.record/3`)."
+  @spec reads() :: [Skills.sent()]
+  def reads, do: Process.delete(@reads) || []
 
   defp answered(call, plan, :approve) do
     state(call.id, "approved")
@@ -357,7 +410,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @doc "Forgets what the fence counted in this process, before a piece starts."
   @spec forget() :: :ok
   def forget do
-    Enum.each([@call, @states, @made, @capped, @given], &Process.delete/1)
+    Enum.each([@call, @states, @made, @capped, @given, @reads], &Process.delete/1)
     :ok
   end
 

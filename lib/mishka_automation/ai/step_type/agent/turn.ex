@@ -47,7 +47,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AgentTurn
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
-  alias MishkaAutomation.AI.{Prompt, Step}
+  alias MishkaAutomation.AI.{Prompt, Skills, Step}
   alias MishkaAutomation.AI.StepType.Agent.{Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.StepType.Helpers
@@ -160,12 +160,18 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     request =
       Step.request(settings, data, context, system, turn: number, tool_search_after: 20)
 
-    case {Map.get(request, :skills), request |> skilled() |> Call.model_spec()} do
+    case {Map.get(request, :skills, []), request |> skilled() |> Call.model_spec()} do
       {{:error, sentence}, _model} ->
         Step.finish({:error, %{message: sentence, retryable: false}}, context)
 
-      {_skills, {:ok, model}} ->
-        walk(settings, data, context, {turns, plan, current, number}, {skilled(request), model})
+      {skills, {:ok, model}} ->
+        walk(
+          settings,
+          data,
+          context,
+          {turns, %{plan | skills: skills}, current, number},
+          {skilled(request), model}
+        )
 
       {_skills, {:error, sentence}} ->
         Step.finish({:error, sentence}, context)
@@ -173,8 +179,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   # The skills' SKILL.md stay in the system prompt (`MishkaAutomation.AI.Skills.put/2`); the loop
-  # offers its own tools, so the skills' file tool and their rows leave the request.
-  # TODO: an agent step offers no skill file to read and keeps no skill use (#275).
+  # offers their file tool with its own (`Agent.Tools`), so it and their rows leave the request.
   defp skilled(request), do: request |> Map.delete(:skills) |> Map.delete(:tools)
 
   defp walk(settings, data, context, {turns, plan, current, number}, {request, model}) do
@@ -209,6 +214,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     answered = Wire.answered()
     walked = Map.update!(walked, :messages, &Wire.rebuilt(&1, answered))
     kept = %{walked: walked, taken: taken, answered: answered, ran: ran, names: names(plan)}
+    :ok = used(plan, request, number, answered)
 
     case after_loop(walked, answered, context) do
       :saved ->
@@ -218,6 +224,20 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       other ->
         other
     end
+  end
+
+  # Each skill's use is kept once for the step's visit: with the turn that first sent its SKILL.md
+  # (refused or not), and again, on the same row, only by a turn that read a file of it. It is
+  # kept before the turn is, so a piece run again after a crash keeps it too.
+  defp used(%{skills: []}, _request, _number, _answered), do: :ok
+
+  defp used(%{skills: skills, reads: before}, request, number, answered) do
+    reads = Tools.reads()
+    first? = number == 1 and match?({status, _said} when status in [:ok, :refused], answered)
+
+    skills
+    |> Enum.filter(&(first? or Enum.any?(reads, fn read -> read.skill == &1.slug end)))
+    |> Skills.record(request, before ++ reads)
   end
 
   defp task(nil), do: String.trim(@task)

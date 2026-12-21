@@ -23,6 +23,13 @@ defmodule MishkaAutomation.AI.Skills do
       names is read, never `SKILL.md` itself again, and nothing is run. Each turn keeps its own
       usage row (turn `t`, `t + 1`…, where `t` is the request's turn); the answer handed back is
       the last one, with the tokens and cost of every turn added up.
+    * `ask/3` is the same call for a step that keeps what a slow-down stops (`ai.compare`, #277):
+      a provider that asks to slow down after some files were read answers `{:snooze, seconds,
+      so_far}`, the finished reads as plain data for the step's checkpoint, and `ask/3` with that
+      `so_far` goes on from the turn that was slowed down, its turns counted from there.
+    * `read/5` and `record/3` are for a step that runs a conversation of its own (`ai.agent`,
+      #275): it offers `tools/1`, reads each file with the same rules and the same fence, and
+      keeps the uses itself.
     * Once the call answered (refused or not), each skill keeps one `MishkaAutomation.SkillUse`
       row for the step's visit (`loaded`, the files read, the tokens it added), written again by
       the same key when the step asks once more.
@@ -52,6 +59,26 @@ defmodule MishkaAutomation.AI.Skills do
   @loaded [:mishka_cms, :automation_skill, :loaded]
   @read [:mishka_cms, :automation_skill, :read]
   @summed [:tokens_in, :tokens_out, :cache_read, :cache_write, :reasoning]
+
+  @typedoc "A file a step read: the skill's name and the file's path."
+  @type sent :: %{skill: String.t(), path: String.t()}
+
+  @typedoc """
+  What asking for a file answers: `:sent` with its text, `:again` when the step has it already,
+  `:limit` past `most_reads/0` files, `:missing` when no `SKILL.md` of the step names it.
+  """
+  @type read :: %{
+          required(:state) => :sent | :again | :limit | :missing,
+          required(:skill) => String.t(),
+          required(:path) => String.t(),
+          optional(:text) => String.t()
+        }
+
+  @typedoc """
+  The finished reads of an ask a slow-down stopped, as plain data with string keys: the
+  `messages` they added, the `reads` (each `skill` and `path`) and the `usages` of their turns.
+  """
+  @type so_far :: %{String.t() => [map()]}
 
   @doc """
   How many turns one ask of `request` may take: 1, or 1 and `most_reads/0` when its skills have
@@ -117,7 +144,12 @@ defmodule MishkaAutomation.AI.Skills do
     end
   end
 
-  defp tools(skills) do
+  @doc """
+  The tools a call with `skills` has: `read_skill_file` when a `SKILL.md` names another file of
+  its skill, else none.
+  """
+  @spec tools([Skills.live()]) :: [ReqLLM.Tool.t()]
+  def tools(skills) do
     case Enum.any?(skills, &(named(&1) != [])) do
       true -> [tool()]
       false -> []
@@ -151,64 +183,95 @@ defmodule MishkaAutomation.AI.Skills do
   moduledoc. A request with no skills is sent as it is.
   """
   @spec ask(map(), (map() -> term())) :: term()
-  def ask(%{skills: {:error, sentence}}, _call),
-    do: {:error, %{message: sentence, retryable: false}}
-
-  def ask(%{skills: skills} = request, call) when is_list(skills) do
-    {result, reads} =
-      request
-      |> Map.delete(:skills)
-      |> asked(call, skills, [], [])
-
-    kept(result, request, skills, reads)
-  end
-
-  def ask(request, call), do: call.(request)
-
-  defp asked(request, call, skills, reads, before) do
-    n = length(before)
-    open? = n < @most_reads and length(reads) < @most_reads
-
-    case {call.(sent(request, n, open?)), open?} do
-      {{:ok, %Answer{tool_calls: [_ | _] = calls} = answer}, true} ->
-        case read(calls, skills, request, reads) do
-          {[], _reads} ->
-            {{:ok, summed(answer, before)}, reads}
-
-          {files, all_reads} ->
-            request
-            |> with_files(answer, files)
-            |> asked(call, skills, all_reads, before ++ [answer])
-        end
-
-      {{:ok, answer}, _open?} ->
-        {{:ok, summed(answer, before)}, reads}
-
-      {other, _open?} ->
-        {other, reads}
+  def ask(request, call) do
+    case ask(request, call, nil) do
+      {:snooze, seconds, _so_far} -> {:snooze, seconds}
+      other -> other
     end
   end
 
-  defp sent(request, n, true), do: Map.update(request, :turn, n, &(&1 + n))
+  @doc """
+  `ask/2` for a step that keeps the finished reads of a slowed-down call: it goes on from
+  `so_far` (nil for a first ask), and answers `{:snooze, seconds, so_far}` when the provider asks
+  to slow down after at least one read. A slow-down before any read is `{:snooze, seconds}`.
+  """
+  @spec ask(map(), (map() -> term()), so_far() | nil) :: term()
+  def ask(%{skills: {:error, sentence}}, _call, _so_far),
+    do: {:error, %{message: sentence, retryable: false}}
 
-  defp sent(request, n, false),
-    do:
+  def ask(%{skills: skills} = request, call, so_far) when is_list(skills) do
+    {result, done} =
       request
-      |> Map.update(:turn, n, &(&1 + n))
-      |> Map.update(:tools, [], &Enum.reject(&1, fn tool -> tool.name == @tool end))
+      |> Map.delete(:skills)
+      |> asked(call, skills, begun(so_far))
 
-  defp read(calls, skills, request, reads) do
+    kept(result, request, skills, done)
+  end
+
+  def ask(request, call, _so_far), do: call.(request)
+
+  defp begun(nil), do: %{messages: [], reads: [], usages: []}
+
+  defp begun(%{"messages" => messages, "reads" => reads, "usages" => usages}),
+    do: %{
+      messages: Enum.map(messages, &%{role: &1["role"], content: &1["content"]}),
+      reads: Enum.map(reads, &%{skill: &1["skill"], path: &1["path"]}),
+      usages: Enum.map(usages, &Map.new([:cost | @summed], fn key -> {key, &1["#{key}"]} end))
+    }
+
+  defp plain(done),
+    do: %{
+      "messages" => Enum.map(done.messages, &%{"role" => &1.role, "content" => &1.content}),
+      "reads" => Enum.map(done.reads, &%{"skill" => &1.skill, "path" => &1.path}),
+      "usages" =>
+        Enum.map(done.usages, &Map.new([:cost | @summed], fn key -> {"#{key}", &1[key]} end))
+    }
+
+  # `done` is what the finished turns left: the messages they added, the files sent, their usages.
+  defp asked(request, call, skills, done) do
+    open? = length(done.usages) < @most_reads and length(done.reads) < @most_reads
+
+    case {call.(sent(request, done, open?)), open?} do
+      {{:ok, %Answer{tool_calls: [_ | _] = calls} = answer}, true} ->
+        case read_all(calls, skills, request, done.reads) do
+          {[], _reads} -> {{:ok, summed(answer, done.usages)}, done}
+          {files, reads} -> asked(request, call, skills, read_on(done, answer, files, reads))
+        end
+
+      {{:ok, answer}, _open?} ->
+        {{:ok, summed(answer, done.usages)}, done}
+
+      {other, _open?} ->
+        {other, done}
+    end
+  end
+
+  defp sent(request, done, open?) do
+    request
+    |> Map.update(:turn, length(done.usages), &(&1 + length(done.usages)))
+    |> Map.update!(:messages, &(&1 ++ done.messages))
+    |> offered(open?)
+  end
+
+  defp offered(request, true), do: request
+
+  defp offered(request, false),
+    do: Map.update(request, :tools, [], &Enum.reject(&1, fn tool -> tool.name == @tool end))
+
+  defp read_all(calls, skills, request, reads) do
     calls
     |> Enum.filter(&match?(%{name: @tool}, &1))
     |> Enum.map_reduce(reads, fn call, sent ->
-      skill_name = argument(call, "skill", :skill)
-      path = argument(call, "path", :path)
+      read =
+        read(
+          skills,
+          argument(call, "skill", :skill),
+          argument(call, "path", :path),
+          sent,
+          request
+        )
 
-      skills
-      |> Enum.find(&(&1.slug == skill_name))
-      |> file(path)
-      |> told(skill_name, path, sent, request)
-      |> then(&{&1, if(&1.state == :sent, do: sent ++ [&1], else: sent)})
+      {read, if(read.state == :sent, do: sent ++ [read], else: sent)}
     end)
   end
 
@@ -217,72 +280,82 @@ defmodule MishkaAutomation.AI.Skills do
 
   defp argument(_call, _key, _atom), do: ""
 
-  defp file(nil, _path), do: nil
-
-  defp file(skill, path),
-    do: skill |> named() |> Enum.find(&(&1.path == path))
-
-  defp told(nil, skill, path, _sent, _request), do: %{state: :missing, skill: skill, path: path}
-
-  defp told(file, skill, path, sent, request) do
-    cond do
-      Enum.any?(sent, &(&1.skill == skill and &1.path == path)) ->
-        %{state: :again, skill: skill, path: path}
-
-      length(sent) >= @most_reads ->
-        %{state: :limit, skill: skill, path: path}
-
-      true ->
-        sent_now(file, skill, path, request)
+  @doc """
+  Reads the file `path` of the skill named `skill` for a step whose `skills` are live
+  (`MishkaAutomation.Skills.live/2`), after the files it was `sent`: only a file the skill's
+  `SKILL.md` names (`named/1`), each once, at most `most_reads/0` in all. `about` holds the
+  `:site_id`, `:run_id` and `:step_id` the telemetry of a file sent names. `told/1` says it to the
+  model.
+  """
+  @spec read([Skills.live()], String.t(), String.t(), [sent()], map()) :: read()
+  def read(skills, skill, path, sent, about) do
+    case {file(skills, skill, path), again?(sent, skill, path), length(sent) >= @most_reads} do
+      {nil, _again?, _full?} -> %{state: :missing, skill: skill, path: path}
+      {_file, true, _full?} -> %{state: :again, skill: skill, path: path}
+      {_file, false, true} -> %{state: :limit, skill: skill, path: path}
+      {file, false, false} -> sent_now(file, skill, path, about)
     end
   end
 
-  defp sent_now(file, skill, path, request) do
+  defp file(skills, name, path) do
+    with %{} = skill <- Enum.find(skills, &(&1.slug == name)),
+         do: skill |> named() |> Enum.find(&(&1.path == path))
+  end
+
+  defp again?(sent, skill, path), do: Enum.any?(sent, &(&1.skill == skill and &1.path == path))
+
+  defp sent_now(file, skill, path, about) do
     :telemetry.execute(@read, %{}, %{
-      site_id: request.site_id,
-      run_id: request[:run_id],
-      step_id: request[:step_id],
+      site_id: about.site_id,
+      run_id: about[:run_id],
+      step_id: about[:step_id],
       skill: skill,
       path: path
     })
 
-    %{state: :sent, skill: skill, path: path, text: file.text, tokens: file.tokens}
+    %{state: :sent, skill: skill, path: path, text: file.text}
   end
 
-  defp with_files(request, answer, files) do
+  defp read_on(done, answer, files, reads) do
     asked =
       case String.trim(answer.text || "") do
         "" -> "I read the skill's files I asked for."
         text -> text
       end
 
-    told = Enum.map_join(files, "\n\n", &file_text/1)
+    told = Enum.map_join(files, "\n\n", &told/1)
 
-    Map.update!(
-      request,
-      :messages,
-      &(&1 ++ [%{role: "assistant", content: asked}, %{role: "user", content: told}])
-    )
+    %{
+      messages:
+        done.messages ++ [%{role: "assistant", content: asked}, %{role: "user", content: told}],
+      reads: reads,
+      usages: done.usages ++ [answer.usage]
+    }
   end
 
-  defp file_text(%{state: :sent} = file),
+  @doc """
+  What the model is told for a `read` (`read/5`): the file, fenced
+  (`MishkaAutomation.Skills.fenced/1`), or why it is not sent.
+  """
+  @spec told(read()) :: String.t()
+  def told(%{state: :sent} = file),
     do: "The file #{file.path} of the skill #{file.skill}:\n\n#{Skills.fenced(file.text)}"
 
-  defp file_text(%{state: :again} = file),
+  def told(%{state: :again} = file),
     do: "The file #{file.path} of the skill #{file.skill} was sent above: it is not sent again."
 
-  defp file_text(%{state: :limit} = file),
+  def told(%{state: :limit} = file),
     do:
-      "The limit of #{@most_reads} skill files for this answer is reached: the file #{file.path} of the skill #{file.skill} is not sent. Answer with what you have."
+      "The limit of #{@most_reads} skill files for this answer is reached: the file #{file.path} of the skill #{file.skill} is not sent. Go on with what you have."
 
-  defp file_text(file),
+  def told(file),
     do:
       "The skill #{file.skill} has no file #{file.path} that its instructions name: it cannot be read."
 
   defp summed(answer, []), do: answer
 
   defp summed(%Answer{usage: usage} = answer, before) do
-    all = [usage | Enum.map(before, & &1.usage)]
+    all = [usage | before]
 
     total =
       Enum.reduce(@summed, usage, fn key, sum ->
@@ -299,26 +372,39 @@ defmodule MishkaAutomation.AI.Skills do
     end
   end
 
-  defp kept(result, request, skills, reads) do
-    case {result, request} do
-      {{status, _answer}, %{run_id: run_id}}
-      when status in [:ok, :refused] and is_binary(run_id) ->
-        Enum.each(
-          skills,
-          &use!(&1, request, Enum.filter(reads, fn read -> read.skill == &1.slug end))
-        )
+  defp kept({:snooze, seconds}, _request, _skills, %{usages: [_one | _more]} = done),
+    do: {:snooze, seconds, plain(done)}
 
-      _not_answered ->
-        :ok
-    end
-
+  defp kept({status, _answer} = result, request, skills, done) when status in [:ok, :refused] do
+    record(skills, request, done.reads)
     result
   end
 
+  defp kept(result, _request, _skills, _done), do: result
+
+  @doc """
+  Keeps the use of each of `skills` by the step's visit `request` names (its `:site_id`,
+  `:run_id`, `:step_id`, `:visit`, `:step_run_id` and `:workflow_id`), with the files it was sent
+  (`reads`): one `MishkaAutomation.SkillUse` row a skill, written again by the same key when the
+  step read more. Nothing is kept for a call outside a run.
+  """
+  @spec record([Skills.live()], map(), [sent()]) :: :ok
+  def record(skills, %{run_id: run_id} = request, reads) when is_binary(run_id),
+    do:
+      Enum.each(
+        skills,
+        &use!(&1, request, for(read <- reads, read.skill == &1.slug, do: read.path))
+      )
+
+  def record(_skills, _request, _reads), do: :ok
+
   defp use!(skill, request, reads) do
-    skill_md = Enum.find(skill.files, &(&1.path == "SKILL.md"))
-    tokens = ((skill_md && skill_md.tokens) || 0) + (reads |> Enum.map(& &1.tokens) |> Enum.sum())
-    paths = reads |> Enum.map(& &1.path) |> Enum.uniq()
+    paths = Enum.uniq(reads)
+
+    tokens =
+      skill.files
+      |> Enum.filter(&(&1.path in ["SKILL.md" | paths]))
+      |> Enum.sum_by(&(&1.tokens || 0))
 
     SkillUse
     |> Ash.Changeset.for_create(

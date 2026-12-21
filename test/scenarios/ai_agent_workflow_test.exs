@@ -19,7 +19,9 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     * a plugin of `"automation:ai:tool:before_call"` refuses a call, and the model is told;
     * a tool the model makes up is told unknown, and the loop goes on;
     * a turn the job's fallback answers on another wire keeps the message that wire builds, both
-      ways round.
+      ways round;
+    * a skill's file is read as a loop tool: counted under the cap, three in the whole step, each
+      once and only by its exact path, with one use row for the step.
 
   The engine's jobs are drained in the test (`MishkaAutomation.Test.Engine.drain/1`).
   """
@@ -30,9 +32,9 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, Events, HubCall, ModelJob, Project, Run, Usage}
+  alias MishkaAutomation.{AgentTurn, Events, HubCall, ModelJob, Project, Run, SkillUse, Usage}
   alias MishkaAutomation.Settings.{Installed, Pipeline, StandIns}
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Memory}
   alias MishkaAutomation.Test.Hooks.HubOperations
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Operation
@@ -622,6 +624,127 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     assert inspect(body["system"]) =~ "Name projects in one word."
     refute Enum.any?(body["tools"] || [], &(&1["name"] == "read_skill_file"))
     assert run.data["steps"]["agent"]["outcome"] == "ok"
+  end
+
+  describe "a skill's files" do
+    @file_tool "read_skill_file"
+
+    defp skill!(ctx) do
+      names = Enum.map(1..4, &"notes/#{&1}.md")
+
+      files =
+        [
+          %{
+            "path" => "SKILL.md",
+            "text" =>
+              "---\nname: house-style\ndescription: Names a project.\n---\nRead #{Enum.join(names, ", ")}.\n"
+          },
+          %{"path" => "notes/secret.md", "text" => "Not named by SKILL.md."}
+        ] ++ Enum.map(names, &%{"path" => &1, "text" => "The text of #{&1}"})
+
+      %{title: "House style", category: :writing, files: files}
+      |> MishkaAutomation.create_skill!(opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+    end
+
+    defp read(path), do: {@file_tool, %{"skill" => "house-style", "path" => path}}
+
+    defp uses(ctx, run) do
+      SkillUse
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp with_skill(ctx, extra \\ %{}),
+      do: workflow!(ctx, Map.merge(%{"skills" => ["house-style"]}, extra))
+
+    test "are read as a loop tool, fenced, with one use row that names what was read", ctx do
+      skill!(ctx)
+      loaded = watch_telemetry([MishkaAutomation.AI.Skills.loaded_event()])
+      AI.expect_call(ctx.stand_in, {:tool_calls, [read("notes/1.md")]})
+      AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+      AI.expect_call(ctx.stand_in, {:text, "Named it."})
+
+      workflow = with_skill(ctx)
+      {run, queries} = Memory.queries_anywhere(fn -> run!(ctx, workflow) end)
+
+      # One read of the live skills a model call, and one write for the whole step.
+      assert %{"mishka_automation_skill_files" => 3, "mishka_automation_skill_uses" => 1} =
+               Enum.frequencies(queries)
+
+      %{body: first} = AI.assert_asked(ctx.stand_in)
+      assert Enum.any?(first["tools"], &(&1["name"] == @file_tool))
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [%{"content" => told}] = tool_results(second)
+      assert inspect(told) =~ "<<<skill\\nThe text of notes/1.md\\nskill>>>"
+      %{body: third} = AI.assert_asked(ctx.stand_in)
+      assert third["tools"] == first["tools"]
+      assert List.starts_with?(third["messages"], second["messages"])
+
+      step = run.data["steps"]["agent"]
+      assert step["outcome"] == "ok"
+      assert step["output"]["tool_calls"] == 2
+
+      assert [%{calls: [%{"tool" => @file_tool, "state" => "ran"}]} | _rest] = turns(ctx, run)
+
+      assert [%{skill_slug: "house-style", state: :loaded, files_read: ["notes/1.md"]}] =
+               uses(ctx, run)
+
+      # Only the turn that first sent it kept the use: a turn that read nothing writes no row.
+      event = MishkaAutomation.AI.Skills.loaded_event()
+      assert_receive {^event, ^loaded, _tokens, %{files_read: 1}}
+      refute_received {^event, ^loaded, _tokens, _again}
+    end
+
+    test "are three in the whole step, each once, by the exact path SKILL.md names", ctx do
+      skill!(ctx)
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_calls, [read("notes/1.md"), read("notes/secret.md"), read("notes/../notes/2.md")]}
+      )
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_calls,
+         [read("notes/1.md"), read("notes/2.md"), read("notes/3.md"), read("notes/4.md")]}
+      )
+
+      AI.expect_call(ctx.stand_in, {:text, "Named it."})
+      run = run!(ctx, with_skill(ctx))
+
+      _first = AI.assert_asked(ctx.stand_in)
+      _second = AI.assert_asked(ctx.stand_in)
+      %{body: third} = AI.assert_asked(ctx.stand_in)
+
+      assert [sent, unnamed, walked, again, two, three, limit] =
+               third |> tool_results() |> Enum.map(&inspect(&1["content"]))
+
+      assert sent =~ "The text of notes/1.md"
+      assert unnamed =~ "cannot be read"
+      refute unnamed =~ "Not named by SKILL.md."
+      assert walked =~ "cannot be read"
+      assert again =~ "was sent above"
+      assert two =~ "The text of notes/2.md"
+      assert three =~ "The text of notes/3.md"
+      assert limit =~ "limit of 3 skill files"
+
+      assert [~w(ran refused refused), ~w(refused ran ran refused), []] ==
+               ctx |> turns(run) |> Enum.map(fn turn -> Enum.map(turn.calls, & &1["state"]) end)
+
+      assert [%{files_read: ["notes/1.md", "notes/2.md", "notes/3.md"]}] = uses(ctx, run)
+    end
+
+    test "count toward the step's cap on tool calls", ctx do
+      skill!(ctx)
+      AI.expect_call(ctx.stand_in, {:tool_calls, [read("notes/1.md"), read("notes/2.md")]})
+
+      run = run!(ctx, with_skill(ctx, %{"max_tool_calls" => 1}))
+
+      assert run.data["steps"]["agent"]["output"]["capped"] == "tool_calls"
+      assert [%{calls: [%{"state" => "ran"}, %{"state" => "capped"}]}] = turns(ctx, run)
+      assert [%{files_read: ["notes/1.md"]}] = uses(ctx, run)
+    end
   end
 
   describe "a fallback on another wire" do
