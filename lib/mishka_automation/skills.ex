@@ -25,9 +25,12 @@ defmodule MishkaAutomation.Skills do
     * `name` is the folder's name: small letters, digits and `-`, starting with a letter, at most
       40 characters; one name a site, its global skills and the plugins' included;
     * `description` says when it loads, at most 1024 characters;
-    * the body is its instructions, at most 500 lines;
-    * at most 20 files and 200 KB in all; a path is relative and stays inside the
-      folder (`Path.safe_relative/1`), with no hidden part.
+    * the front matter holds at most 4 KB, its lists and maps nested at most 16 deep, checked
+      before it is parsed, so no front matter keeps the YAML parser busy;
+    * the body is its instructions, and the whole `SKILL.md` at most 500 lines;
+    * at most 20 files and 200 KB in all, each file UTF-8 text; a path is relative and stays
+      inside the folder (`Path.safe_relative/1`), with no hidden part;
+    * no file holds `<<<skill` or `skill>>>`, the fence a skill's text is sent in (`fenced/1`).
 
   Each file has a kind from its path (`kind_of/1`: Instructions, Example, Reference or Script) and
   a size in tokens (one for every four bytes, `MishkaAutomation.Spend.Gate.tokens/1`). Only
@@ -73,6 +76,10 @@ defmodule MishkaAutomation.Skills do
   @most_files 20
   @most_bytes 200_000
   @most_lines 500
+  @most_front 4_096
+  @most_depth 16
+  @fence_open "<<<skill"
+  @fence_close "skill>>>"
   @scripts ~w(.sh .bash .py .rb .js .mjs .ts .exs .ex .lua .pl .ps1)
 
   @typedoc "A skill as an AI step reads it: its live version's text and files."
@@ -108,6 +115,7 @@ defmodule MishkaAutomation.Skills do
   def parse(text) when is_binary(text) do
     with true <- String.valid?(text) || {:error, gettext("SKILL.md is not UTF-8 text.")},
          {:ok, front, body} <- split(text),
+         :ok <- small_front(front),
          {:ok, yaml} <- yaml(front),
          {:ok, front} <- front(yaml) do
       {:ok, %{name: front.name, description: front.description, instructions: body}}
@@ -133,6 +141,35 @@ defmodule MishkaAutomation.Skills do
     end
   end
 
+  defp small_front(front) when byte_size(front) > @most_front,
+    do:
+      {:error,
+       gettext("The front matter of SKILL.md holds at most {$most} KB.",
+         most: div(@most_front, 1024)
+       )}
+
+  defp small_front(front) do
+    case depth(front, 0, 0) <= @most_depth do
+      true ->
+        :ok
+
+      false ->
+        {:error,
+         gettext("The front matter of SKILL.md nests its lists and maps at most {$most} deep.",
+           most: @most_depth
+         )}
+    end
+  end
+
+  defp depth(<<bracket, rest::binary>>, now, most) when bracket in [?[, ?{],
+    do: depth(rest, now + 1, max(now + 1, most))
+
+  defp depth(<<bracket, rest::binary>>, now, most) when bracket in [?], ?}],
+    do: depth(rest, max(now - 1, 0), most)
+
+  defp depth(<<_byte, rest::binary>>, now, most), do: depth(rest, now, most)
+  defp depth(<<>>, _now, most), do: most
+
   defp yaml(front) do
     case YamlElixir.read_from_string(front) do
       {:ok, %{} = yaml} -> {:ok, yaml}
@@ -143,22 +180,25 @@ defmodule MishkaAutomation.Skills do
   defp front(yaml) do
     yaml
     |> Map.take(["name", "description"])
-    |> Map.new(fn {key, value} -> {key, if(is_binary(value), do: value, else: nil)} end)
+    |> Map.filter(fn {_key, value} -> is_binary(value) end)
     |> MishkaAutomation.Skills.Front.builder()
     |> case do
       {:ok, front} -> {:ok, front}
-      {:error, errors} -> {:error, front_said(List.wrap(errors))}
+      {:error, errors} -> {:error, errors |> List.wrap() |> front_said()}
     end
   end
 
-  defp front_said([%{field: :name} | _rest]),
-    do:
-      gettext(
-        "The name in SKILL.md is the folder's name: small letters, digits and \"-\", starting with a letter, at most 40 characters."
-      )
+  defp front_said(errors) do
+    case Enum.any?(errors, &match?(%{field: :name}, &1)) do
+      true ->
+        gettext(
+          "The name in SKILL.md is the folder's name: small letters, digits and \"-\", starting with a letter, at most 40 characters."
+        )
 
-  defp front_said(_errors),
-    do: gettext("SKILL.md needs a line \"description:\" at the top, at most 1024 characters.")
+      false ->
+        gettext("SKILL.md needs a line \"description:\" at the top, at most 1024 characters.")
+    end
+  end
 
   @doc """
   A whole folder checked (`MishkaAutomation.Skills.Folder`): `{:ok, folder}` with its `slug`,
@@ -186,8 +226,11 @@ defmodule MishkaAutomation.Skills do
          :ok <- most_files(files),
          :ok <- most_bytes(files),
          :ok <- unique_paths(files),
-         {:ok, parsed} <- files |> skill_md() |> Map.get(:text) |> parse() |> refused(),
-         :ok <- most_lines(parsed.instructions) do
+         :ok <- text_files(files),
+         :ok <- unfenced(files),
+         %{text: skill_md} = skill_md(files),
+         :ok <- most_lines(skill_md),
+         {:ok, parsed} <- skill_md |> parse() |> refused() do
       {:ok,
        attrs
        |> Map.merge(%{
@@ -210,20 +253,48 @@ defmodule MishkaAutomation.Skills do
   end
 
   defp most_files(files) when length(files) <= @most_files, do: :ok
-
-  defp most_files(_files),
-    do: {:error, error(gettext("A skill holds at most {$most} files.", most: @most_files))}
+  defp most_files(_files), do: {:error, error(too_many())}
 
   defp most_bytes(files) do
     case files |> Enum.map(&byte_size(&1.text)) |> Enum.sum() do
-      bytes when bytes <= @most_bytes ->
+      bytes when bytes <= @most_bytes -> :ok
+      _too_big -> {:error, error(too_big())}
+    end
+  end
+
+  defp too_many, do: gettext("A skill holds at most {$most} files.", most: @most_files)
+
+  defp too_big,
+    do: gettext("A skill's files hold at most {$most} KB in all.", most: div(@most_bytes, 1000))
+
+  defp text_files(files) do
+    case Enum.find(files, &(&1.path != "SKILL.md" and not String.valid?(&1.text))) do
+      nil ->
         :ok
 
-      _too_big ->
+      file ->
         {:error,
          error(
-           gettext("A skill's files hold at most {$most} KB in all.",
-             most: div(@most_bytes, 1000)
+           gettext("The file {$path} is not UTF-8 text: a skill's files are text.",
+             path: file.path
+           )
+         )}
+    end
+  end
+
+  defp unfenced(files) do
+    case Enum.find(files, &String.contains?(&1.text, [@fence_open, @fence_close])) do
+      nil ->
+        :ok
+
+      file ->
+        {:error,
+         error(
+           gettext(
+             "The file {$path} holds {$open} or {$close}, the marks a skill's text is sent between.",
+             path: file.path,
+             open: @fence_open,
+             close: @fence_close
            )
          )}
     end
@@ -237,7 +308,7 @@ defmodule MishkaAutomation.Skills do
   end
 
   defp most_lines(text) do
-    case text |> String.split("\n") |> length() do
+    case text |> String.trim_trailing("\n") |> String.split("\n") |> length() do
       lines when lines <= @most_lines ->
         :ok
 
@@ -301,25 +372,115 @@ defmodule MishkaAutomation.Skills do
   def tokens(text), do: Gate.tokens(byte_size(text))
 
   @doc """
-  Whether a skill's `instructions` name `path`, so the model may read that file. A file
-  `SKILL.md` does not name never loads.
+  Whether a skill's `instructions` name `path`, so the model may read that file and the prompt
+  lists it. A path is named only whole, as a path token: a markdown link's target, or the path
+  with no letter, digit, `.`, `_`, `-` or `/` right before it (`./` may lead it) and none after
+  it (a sentence's last `.` may follow). A file `SKILL.md` does not name never loads.
+
+      iex> MishkaAutomation.Skills.named?("Read `data.md` first.", "data.md")
+      true
+      iex> MishkaAutomation.Skills.named?("Read data.md first.", "a.md")
+      false
   """
   @spec named?(String.t(), String.t()) :: boolean()
-  def named?(instructions, path), do: path != "SKILL.md" and String.contains?(instructions, path)
+  def named?(_instructions, "SKILL.md"), do: false
+
+  def named?(instructions, path),
+    do:
+      Regex.match?(
+        ~r/(?<![\p{L}\p{N}._\/-])(?:\.\/)?#{Regex.escape(path)}(?![\p{L}\p{N}_\/-]|\.[\p{L}\p{N}])/u,
+        instructions
+      )
+
+  @doc """
+  `text` between a line `<<<skill` and a line `skill>>>`, the fence a skill's text is sent in
+  (`MishkaAutomation.AI.Prompt.with_skills/2`, a file the model reads). The marks are fixed, so
+  the same skill sends the same bytes every run, and `folder/1` refuses a file that holds either,
+  so a skill cannot close its own fence and write a heading the model reads as another skill's.
+
+      iex> MishkaAutomation.Skills.fenced("Be kind.")
+      "<<<skill\\nBe kind.\\nskill>>>"
+  """
+  @spec fenced(String.t()) :: String.t()
+  def fenced(text), do: @fence_open <> "\n" <> text <> "\n" <> @fence_close
 
   @doc """
   The files of a folder on disk at `dir`, as a folder's attributes (`folder/1`): every file under
   it but the hidden ones, its path relative to `dir`. The folder's own name must be its
   `SKILL.md`'s name, as Jido 3 asks.
+
+  A link under `dir`, to a file or a folder, is refused by name (`File.lstat/1`), so nothing
+  outside the folder is read; so is anything that is not a plain file or folder. The files are
+  counted and their sizes read from the disk before any is read, so a folder past 20 files or
+  200 KB reads none.
   """
   @spec read_folder(Path.t()) :: {:ok, map()} | {:error, [String.t()]}
   def read_folder(dir) do
-    dir
-    |> Path.join("**")
-    |> Path.wildcard()
-    |> Enum.filter(&File.regular?/1)
-    |> Enum.map(&{Path.relative_to(&1, dir), File.read!(&1)})
-    |> files_of(Path.basename(dir))
+    with {:ok, found} <- walked(dir, "", []),
+         :ok <- on_disk(found) do
+      found
+      |> Enum.sort()
+      |> Enum.map(fn {path, _size} -> {path, File.read!(Path.join(dir, path))} end)
+      |> files_of(Path.basename(dir))
+    end
+  end
+
+  defp walked(dir, at, found) do
+    case dir |> Path.join(at) |> File.ls() do
+      {:ok, names} ->
+        names
+        |> Enum.reject(&String.starts_with?(&1, "."))
+        |> Enum.sort()
+        |> Enum.reduce_while({:ok, found}, &entry(dir, Path.join(at, &1), &2))
+
+      {:error, reason} ->
+        {:error, [unread(at, reason)]}
+    end
+  end
+
+  defp entry(dir, path, {:ok, found}) do
+    case File.lstat(Path.join(dir, path)) do
+      {:ok, %File.Stat{type: :directory}} ->
+        dir |> walked(path, found) |> went_on()
+
+      {:ok, %File.Stat{type: :regular, size: size}} when length(found) < @most_files ->
+        {:cont, {:ok, [{path, size} | found]}}
+
+      {:ok, %File.Stat{type: :regular}} ->
+        {:halt, {:error, [too_many()]}}
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        {:halt,
+         {:error,
+          [
+            gettext("{$path} is a link: a skill's folder holds its own files, not links.",
+              path: path
+            )
+          ]}}
+
+      {:ok, _other} ->
+        {:halt, {:error, [gettext("{$path} is not a plain file or folder.", path: path)]}}
+
+      {:error, reason} ->
+        {:halt, {:error, [unread(path, reason)]}}
+    end
+  end
+
+  defp went_on({:ok, _found} = walked), do: {:cont, walked}
+  defp went_on(error), do: {:halt, error}
+
+  defp unread(path, reason),
+    do:
+      gettext("{$path} of the skill's folder cannot be read: {$reason}.",
+        path: if(path == "", do: ".", else: path),
+        reason: :file.format_error(reason)
+      )
+
+  defp on_disk(found) do
+    case found |> Enum.map(&elem(&1, 1)) |> Enum.sum() do
+      bytes when bytes <= @most_bytes -> :ok
+      _too_big -> {:error, [too_big()]}
+    end
   end
 
   @doc """
@@ -537,8 +698,15 @@ defmodule MishkaAutomation.Skills do
       authorize?: false
     )
     |> case do
-      {:ok, counts} -> counts
-      {:error, _error} -> %{steps: 0, runs: 0, loaded: 0}
+      {:ok, counts} ->
+        counts
+
+      {:error, error} ->
+        Logger.warning(
+          "The use counts of the plugin skill #{slug} were not read: #{Exception.message(error)}"
+        )
+
+        %{steps: 0, runs: 0, loaded: 0}
     end
   end
 
@@ -576,7 +744,7 @@ defmodule MishkaAutomation.Skills.Folder do
   its `text` and, if given, its `kind`. Checking it fills `slug`, `summary` and `instructions`
   from `SKILL.md` and each file's `kind` and `tokens`, and refuses a folder without one
   `SKILL.md`, with more than 20 files or 200 KB, two files on one path, a path that leaves the
-  folder, or front matter that does not fit (`MishkaAutomation.Skills.checked/1`). `source` is
+  folder, a file that is not UTF-8 text or holds a fence mark, or front matter that does not fit (`MishkaAutomation.Skills.checked/1`). `source` is
   `:plugin` for a plugin's skill.
   """
   use GuardedStruct

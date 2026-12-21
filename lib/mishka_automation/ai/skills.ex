@@ -15,11 +15,14 @@ defmodule MishkaAutomation.AI.Skills do
       also gives the call the tool `read_skill_file`. A step that names no skill sends what it
       sent before; one that names a skill its site does not have fails at once, with no retry.
     * `ask/2` makes the call. When the model asks for a file with `read_skill_file`, the file is
-      sent as one more turn of the same call, at most `most_reads/0` times (the last turn has no
-      tool, so the model answers): only a file the skill's `SKILL.md` names is read, never
-      `SKILL.md` itself again, and nothing is run. Each turn keeps its own usage row (turn `t`,
-      `t + 1`…, where `t` is the request's turn); the answer handed back is the last one, with
-      the tokens and cost of every turn added up.
+      sent, fenced (`MishkaAutomation.Skills.fenced/1`), as one more turn of the same call. One
+      call sends at most `most_reads/0` files in all, however many it asks for in one turn or
+      across turns, and each file once: a read past the limit, or of a file already sent, is
+      answered with a sentence that says so. Once the limit is reached, or after `most_reads/0`
+      turns, the next turn has no tool, so the model answers. Only a file the skill's `SKILL.md`
+      names is read, never `SKILL.md` itself again, and nothing is run. Each turn keeps its own
+      usage row (turn `t`, `t + 1`…, where `t` is the request's turn); the answer handed back is
+      the last one, with the tokens and cost of every turn added up.
     * Once the call answered (refused or not), each skill keeps one `MishkaAutomation.SkillUse`
       row for the step's visit (`loaded`, the files read, the tokens it added), written again by
       the same key when the step asks once more.
@@ -77,7 +80,7 @@ defmodule MishkaAutomation.AI.Skills do
     |> Map.update(:tools, [], &Enum.reject(&1, fn tool -> tool.name == @tool end))
   end
 
-  @doc "The most files one call may read: a step's next turn starts after them."
+  @doc "The most files one call may read, in all its turns: a step's next turn starts after them."
   @spec most_reads() :: pos_integer()
   def most_reads, do: @most_reads
 
@@ -164,45 +167,49 @@ defmodule MishkaAutomation.AI.Skills do
 
   defp asked(request, call, skills, reads, before) do
     n = length(before)
+    open? = n < @most_reads and length(reads) < @most_reads
 
-    case call.(sent(request, n)) do
-      {:ok, %Answer{tool_calls: [_ | _] = calls} = answer} when n < @most_reads ->
-        case read(calls, skills, request) do
-          [] ->
+    case {call.(sent(request, n, open?)), open?} do
+      {{:ok, %Answer{tool_calls: [_ | _] = calls} = answer}, true} ->
+        case read(calls, skills, request, reads) do
+          {[], _reads} ->
             {{:ok, summed(answer, before)}, reads}
 
-          files ->
+          {files, all_reads} ->
             request
             |> with_files(answer, files)
-            |> asked(call, skills, reads ++ Enum.filter(files, & &1.found?), before ++ [answer])
+            |> asked(call, skills, all_reads, before ++ [answer])
         end
 
-      {:ok, answer} ->
+      {{:ok, answer}, _open?} ->
         {{:ok, summed(answer, before)}, reads}
 
-      other ->
+      {other, _open?} ->
         {other, reads}
     end
   end
 
-  defp sent(request, @most_reads),
+  defp sent(request, n, true), do: Map.update(request, :turn, n, &(&1 + n))
+
+  defp sent(request, n, false),
     do:
       request
-      |> Map.update(:turn, @most_reads, &(&1 + @most_reads))
+      |> Map.update(:turn, n, &(&1 + n))
       |> Map.update(:tools, [], &Enum.reject(&1, fn tool -> tool.name == @tool end))
 
-  defp sent(request, n), do: Map.update(request, :turn, n, &(&1 + n))
-
-  defp read(calls, skills, request) do
-    for %{name: @tool} = call <- calls do
+  defp read(calls, skills, request, reads) do
+    calls
+    |> Enum.filter(&match?(%{name: @tool}, &1))
+    |> Enum.map_reduce(reads, fn call, sent ->
       skill_name = argument(call, "skill", :skill)
       path = argument(call, "path", :path)
 
       skills
       |> Enum.find(&(&1.slug == skill_name))
       |> file(path)
-      |> told(skill_name, path, request)
-    end
+      |> told(skill_name, path, sent, request)
+      |> then(&{&1, if(&1.state == :sent, do: sent ++ [&1], else: sent)})
+    end)
   end
 
   defp argument(%{arguments: arguments}, key, atom) when is_map(arguments),
@@ -215,9 +222,22 @@ defmodule MishkaAutomation.AI.Skills do
   defp file(skill, path),
     do: skill |> named() |> Enum.find(&(&1.path == path))
 
-  defp told(nil, skill, path, _request), do: %{found?: false, skill: skill, path: path}
+  defp told(nil, skill, path, _sent, _request), do: %{state: :missing, skill: skill, path: path}
 
-  defp told(file, skill, path, request) do
+  defp told(file, skill, path, sent, request) do
+    cond do
+      Enum.any?(sent, &(&1.skill == skill and &1.path == path)) ->
+        %{state: :again, skill: skill, path: path}
+
+      length(sent) >= @most_reads ->
+        %{state: :limit, skill: skill, path: path}
+
+      true ->
+        sent_now(file, skill, path, request)
+    end
+  end
+
+  defp sent_now(file, skill, path, request) do
     :telemetry.execute(@read, %{}, %{
       site_id: request.site_id,
       run_id: request[:run_id],
@@ -226,7 +246,7 @@ defmodule MishkaAutomation.AI.Skills do
       path: path
     })
 
-    %{found?: true, skill: skill, path: path, text: file.text, tokens: file.tokens}
+    %{state: :sent, skill: skill, path: path, text: file.text, tokens: file.tokens}
   end
 
   defp with_files(request, answer, files) do
@@ -245,8 +265,15 @@ defmodule MishkaAutomation.AI.Skills do
     )
   end
 
-  defp file_text(%{found?: true} = file),
-    do: "The file #{file.path} of the skill #{file.skill}:\n\n#{file.text}"
+  defp file_text(%{state: :sent} = file),
+    do: "The file #{file.path} of the skill #{file.skill}:\n\n#{Skills.fenced(file.text)}"
+
+  defp file_text(%{state: :again} = file),
+    do: "The file #{file.path} of the skill #{file.skill} was sent above: it is not sent again."
+
+  defp file_text(%{state: :limit} = file),
+    do:
+      "The limit of #{@most_reads} skill files for this answer is reached: the file #{file.path} of the skill #{file.skill} is not sent. Answer with what you have."
 
   defp file_text(file),
     do:

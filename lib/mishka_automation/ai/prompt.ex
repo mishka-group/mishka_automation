@@ -36,19 +36,25 @@ defmodule MishkaAutomation.AI.Prompt do
 
   @doc ~S"""
   The system prompt `system` with the `skills` after it (`MishkaAutomation.Skills.live/2`, sorted
-  by name): for each, its name, when it loads, its instructions and the other files its
-  instructions name, which the model may read with `read_skill_file`. Words to the model, so no
-  gettext bindings are in them.
+  by name): for each, its name, then when it loads and its instructions fenced
+  (`MishkaAutomation.Skills.fenced/1`, so a skill's text cannot end its section and write
+  another skill's heading), then the other files its instructions name
+  (`MishkaAutomation.Skills.named?/2`), which the model may read with `read_skill_file`. Words to
+  the model, so no gettext bindings are in them.
 
       iex> skill = %{slug: "tone", description: "Any reply.", instructions: "Be kind.", files: []}
       iex> MishkaAutomation.AI.Prompt.with_skills("Label it.", [skill])
-      "Label it.\n\nSkills: standing instructions for this work.\n\n## Skill tone\nWhen it applies: Any reply.\n\nBe kind."
+      "Label it.\n\nSkills: standing instructions for this work. Each skill's own text sits between a line <<<skill and a line skill>>>.\n\n## Skill tone\n<<<skill\nWhen it applies: Any reply.\n\nBe kind.\nskill>>>"
   """
   @spec with_skills(String.t(), [map()]) :: String.t()
   def with_skills(system, []), do: system
 
   def with_skills(system, skills) do
-    [system, "Skills: standing instructions for this work." | Enum.map(skills, &skill/1)]
+    [
+      system,
+      "Skills: standing instructions for this work. Each skill's own text sits between a line <<<skill and a line skill>>>."
+      | Enum.map(skills, &skill/1)
+    ]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join("\n\n")
   end
@@ -59,12 +65,13 @@ defmodule MishkaAutomation.AI.Prompt do
       |> Enum.filter(&MishkaAutomation.Skills.named?(skill.instructions, &1.path))
       |> Enum.map_join(", ", &"#{&1.path} (#{&1.kind})")
 
-    [
-      "## Skill #{skill.slug}\nWhen it applies: #{skill.description}",
-      skill.instructions,
-      files(named)
-    ]
-    |> Enum.reject(&(&1 in [nil, ""]))
+    text =
+      ["When it applies: #{skill.description}", skill.instructions]
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.join("\n\n")
+
+    ["## Skill #{skill.slug}\n" <> MishkaAutomation.Skills.fenced(text), files(named)]
+    |> Enum.reject(&is_nil/1)
     |> Enum.join("\n\n")
   end
 

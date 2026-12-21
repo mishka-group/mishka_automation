@@ -270,7 +270,11 @@ the step added up) and `card`.
 A skill is a folder with a `SKILL.md` (`MishkaAutomation.Skills`): front matter with `name` (the
 folder's name) and `description` (when it loads), read as Jido 3's `Jido.AI.Skill` reads it, and
 a body of instructions; other files (examples, references, scripts as text) are optional. At most
-20 files, 200 KB and 500 lines of `SKILL.md`; a path stays inside the folder.
+20 files, 200 KB and 500 lines of `SKILL.md` (its front matter counted), each file UTF-8 text; a
+path stays inside the folder, and a folder on disk with a link in it is refused. The front matter
+holds at most 4 KB, nested at most 16 deep, checked before the YAML parser reads it. No file holds
+`<<<skill` or `skill>>>`, the fence each skill's text is sent in, so a skill cannot close its own
+section and write another skill's heading.
 
 - **Rows**: `Skill` (a site's, or global with no `site_id`: every site reads it, a master
   writes it), `SkillVersion` (draft, live, replaced; `:go_live` makes one live and asks
@@ -280,11 +284,14 @@ a body of instructions; other files (examples, references, scripts as text) are 
   skills that have no rows.
 - **Sent**: an AI step's `skills` setting names skills; `AI.Skills.put/2` reads their live
   versions in one query and `AI.Prompt.with_skills/2` adds each `SKILL.md` to the system prompt,
-  sorted by name, after the task and instructions (the same bytes every run, so the prompt cache
-  reads them). A skill whose `SKILL.md` names another file's path lists that file, and the step
-  offers the model one tool, `read_skill_file`: a read is one more call (turns 1 to 3 at most,
-  each with its own usage row and a `[:mishka_cms, :automation_skill, :read]` event), and only a
-  file `SKILL.md` names is ever sent. A name the site does not have fails the step at once,
+  sorted by name, after the task and instructions, each fenced (`Skills.fenced/1`: the same bytes
+  every run, so the prompt cache reads them). A skill whose `SKILL.md` names another file's whole
+  path (`Skills.named?/2`: a link's target or a path token, so `a.md` is not named by `data.md`)
+  lists that file, and the step offers the model one tool, `read_skill_file`: a read is one more
+  call (turns 1 to 3 at most, each with its own usage row), and one step call sends at most 3
+  files in all, each once (a `[:mishka_cms, :automation_skill, :read]` event each); a read past
+  that is told the limit is reached, and the next turn has no tool. Only a file `SKILL.md` names
+  is ever sent. A name the site does not have fails the step at once,
   asking no model.
 - **Kept**: each call that answered writes the step's `SkillUse` (an upsert, so a typed step's
   retry keeps the files read before) and `[:mishka_cms, :automation_skill, :loaded]`.

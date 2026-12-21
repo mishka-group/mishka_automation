@@ -102,6 +102,21 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.ImportTest do
 
     assert unmarked(said) =~ "a folder takes its skill's name"
 
+    linked = folder!(ctx, @skill_md, "house-style")
+
+    File.ln_s!(
+      Path.join(ctx.tmp_dir, "another-name/SKILL.md"),
+      Path.join(linked, "examples/l.md")
+    )
+
+    assert {:error, [said]} = Import.write_folder(linked, ctx.site.id)
+    assert unmarked(said) =~ "examples/l.md is a link"
+    File.rm!(Path.join(linked, "examples/l.md"))
+
+    deep = "---\nname: house-style\ndescription: x\nx: " <> String.duplicate("[", 50_000)
+    assert {:error, [said]} = Import.write_folder(folder!(ctx, deep <> "\n---\n"), ctx.site.id)
+    assert unmarked(said) =~ "at most 4 KB"
+
     assert_raise Mix.Error, ~r/no-such-site.test/, fn ->
       Import.run([folder!(ctx), "--site", "no-such-site.test"])
     end
