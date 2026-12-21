@@ -65,9 +65,14 @@ defmodule MishkaAutomation.Skill do
     end
 
     read :for_site do
-      description "The skills of the site with the global ones every site shares, by name. site_id names another site only for a master."
+      description "The skills of the site with the global ones every site shares, by name."
       multitenancy :bypass
-      argument :site_id, :uuid, allow_nil?: true
+
+      argument :site_id, :uuid,
+        allow_nil?: true,
+        description:
+          "Another site, read only by a person who runs every site; nil is the person's own."
+
       prepare SiteWithGlobals
       prepare build(sort: [slug: :asc])
       pagination keyset?: true, required?: false
