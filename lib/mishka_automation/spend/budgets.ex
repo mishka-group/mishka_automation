@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   | `today/3` | 3: today's usage rows by hour (with the runs), the site's two caps, and the workflows that spent most today |
   | `models/3` | 2: the month's models (one row each), then their sums with the tools' and the coding agents' |
   | `model/4` | 3: the projects one model or kind spent on this month, their sums, and their names |
+  | `site_month/3` | 1: the site's month budget with what it spent (New budget's hints); none on All sites |
   """
 
   require Ash.Expr
@@ -121,6 +122,34 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   defp cap(count, %Decimal{} = cap) when is_integer(count) and count > 0, do: cap
   defp cap(_count, _cap), do: nil
+
+  @doc """
+  The month budget of one site at `now`, for what New budget says of it: `:cap` (nil when none
+  is set) and `:left` (what it leaves this month, nil with no cap). A budget is set for one site,
+  so nil `site_id` (All sites) reads nothing and has neither. One query.
+  """
+  @spec site_month(String.t() | nil, map() | nil, DateTime.t()) :: %{
+          cap: Decimal.t() | nil,
+          left: Decimal.t() | nil
+        }
+  def site_month(site_id, actor, now \\ DateTime.utc_now())
+
+  def site_month(nil, _actor, _now), do: %{cap: nil, left: nil}
+
+  def site_month(site_id, actor, now) do
+    today = Spend.today(site_id, now)
+
+    Budget
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(scope == :site and period == :month)
+    |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(opts(site_id, actor))
+    |> case do
+      {:ok, %Budget{cap: cap, spent: spent}} -> %{cap: cap, left: left(cap, decimal(spent))}
+      _none_or_refused -> %{cap: nil, left: nil}
+    end
+  end
 
   @doc """
   Today of `site_id` (nil: every site) at `now`: `:spent` (so far), `:day_cap` (the daily

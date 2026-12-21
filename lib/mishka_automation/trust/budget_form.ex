@@ -33,11 +33,16 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   ## Queries
 
   A new budget: one read of the budgets the save would replace, one write each, one read of their
-  names. A change: one read of the budget with what it spent, one write.
+  names. A change: one read of the budget with what it spent, one write. Opening New budget reads
+  the site's month budget once for its hints (`MishkaAutomationWeb.Trust.Budgets.Form.site_hints/2`,
+  again when a master picks a site), and Workflow marks the workflows that have a budget already
+  ("has a budget") in the picker's own query.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  require Ash.Expr
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.FormState
@@ -112,9 +117,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           type :error
           bind_to :validation
 
-          content fn ->
-            dgettext("mishka_gervaz", "One field needs a look. Nothing was saved.")
-          end
+          content &__MODULE__.needs_a_look/1
         end
       end
 
@@ -170,16 +173,19 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
         field :workflow_ids, :relation do
           resource MishkaAutomation.Workflow
-          display_field &MishkaAutomationWeb.Pickers.workflow_label/2
+          display_field &__MODULE__.workflow_label/2
           search_field :name
           mode :search_multi
           load_action :pick
           depends_on :site_id
-          load &MishkaAutomationWeb.Pickers.workflows/2
+          load &__MODULE__.workflows/2
           visible &__MODULE__.for?(&1, "workflow")
 
           ui do
             span 2
+
+            wrapper_class "flex flex-col gap-[5px] [&>label]:order-[-2] [&>[data-invalid]+div]:order-[-1] [&>[data-invalid]+div]:mt-0"
+
             label fn -> dgettext("mishka_gervaz", "Workflow") end
             placeholder fn -> dgettext("mishka_gervaz", "Search the workflows by name") end
             empty_text fn -> dgettext("mishka_gervaz", "No workflow of this site matches") end
@@ -270,6 +276,10 @@ defmodule MishkaAutomation.Trust.BudgetForm do
         end
       end
 
+      hooks do
+        on_validate &MishkaAutomationWeb.Pickers.site_picked/2
+      end
+
       presentation do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
@@ -346,6 +356,70 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   @doc ~s|Whether the new budget's scope is `scope` (`"project"`, `"workflow"`, `"person"`).|
   @spec for?(map(), String.t()) :: boolean()
   def for?(state, scope), do: new?(state) and FormState.value(state, :scope, "workflow") == scope
+
+  @doc """
+  The banner over Save after a refused save: how many fields have an error under them, so it
+  never says one while two are flagged; only that nothing was saved when the refusal is the
+  form's own (a policy's sentence under the form).
+  """
+  @spec needs_a_look(map()) :: String.t()
+  def needs_a_look(state) do
+    case flagged(state) do
+      0 ->
+        dgettext("mishka_gervaz", "Nothing was saved.")
+
+      count ->
+        dgettext(
+          "mishka_gervaz",
+          ".input {$count :number}\n.match $count\none {{One field needs a look. Nothing was saved.}}\n* {{{$count} fields need a look. Nothing was saved.}}",
+          count: count
+        )
+    end
+  end
+
+  defp flagged(%{errors: errors}) when is_map(errors),
+    do:
+      Enum.count(errors, fn {field, messages} -> field != :base and messages not in [nil, []] end)
+
+  defp flagged(_state), do: 0
+
+  @doc """
+  The workflows Workflow offers: `MishkaAutomationWeb.Pickers.workflows/2`, each read with
+  whether it has a budget already (`budgeted`), in the picker's own query.
+  """
+  @spec workflows(Ash.Query.t(), map()) :: Ash.Query.t()
+  def workflows(query, state) do
+    query
+    |> MishkaAutomationWeb.Pickers.workflows(state)
+    |> Ash.Query.calculate(
+      :budgeted,
+      :boolean,
+      Ash.Expr.expr(
+        fragment(
+          "EXISTS (SELECT 1 FROM mishka_automation_budgets AS b WHERE b.site_id = ? AND b.scope = 'workflow' AND b.scope_id = ?)",
+          site_id,
+          id
+        )
+      )
+    )
+  end
+
+  @doc """
+  What a workflow reads as in Workflow: `MishkaAutomationWeb.Pickers.workflow_label/2`, with
+  "has a budget" when it has one already, so a save there changes that budget.
+  """
+  @spec workflow_label(map(), map()) :: String.t()
+  def workflow_label(workflow, state) do
+    label = MishkaAutomationWeb.Pickers.workflow_label(workflow, state)
+
+    case workflow do
+      %{calculations: %{budgeted: true}} ->
+        dgettext("mishka_gervaz", "{$name} · has a budget", name: label)
+
+      _no_budget ->
+        label
+    end
+  end
 
   @doc "The choice cards of What is it for?"
   @spec scope_options() :: [map()]

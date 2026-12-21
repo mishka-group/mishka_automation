@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, Spend}
+  alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Trust.Budgets.Form
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -277,7 +278,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       html = submit(view, %{"scope" => "workflow", "amount" => "0", "period" => "month"})
       assert unmarked(html) =~ "At least 1 USD."
       assert unmarked(html) =~ "Pick a workflow."
-      assert unmarked(html) =~ "One field needs a look. Nothing was saved."
+      assert unmarked(html) =~ "2 fields need a look. Nothing was saved."
 
       html =
         submit(view, %{
@@ -434,6 +435,227 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
                |> Ash.read!(tenant: ctx.other.id, authorize?: false)
 
       assert Decimal.equal?(cap, 90)
+    end
+  end
+
+  # The Chrome check of #267: each finding, for a site admin and for a master with the site picked.
+  describe "the Chrome check" do
+    setup ctx do
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+      :ok
+    end
+
+    defp readers(ctx), do: [ctx.admin, ctx.master]
+
+    test "Where it went today lists a workflow that spent cents", ctx do
+      usage!(ctx.site, workflow_id: ctx.workflow.id, run_id: Ecto.UUID.generate(), cost: "0.30")
+
+      for user <- readers(ctx) do
+        view = open(user, @path <> "?view=today")
+        assert text(view, "[data-testid=trust-today-spender]") =~ ctx.workflow.name
+        assert text(view, "[data-testid=trust-today-spender]") =~ "$0.30"
+      end
+    end
+
+    test "New budget from By model still says the site's own budget and what it leaves", ctx do
+      usage!(ctx.site, cost: "10")
+      budget!(ctx.site, cap: 600)
+
+      for user <- readers(ctx) do
+        view = open(user, @path <> "?view=model")
+        view |> element("[data-testid=trust-budget-new]") |> render_click()
+        assert window?(view, "The site has $590.00 left this month.")
+
+        view
+        |> form("[id^=trust-budget-form] form")
+        |> render_change(%{"form" => %{"scope" => "site"}})
+
+        assert window?(view, "It is $600.00 a month now. Saving here replaces it.")
+        refute window?(view, "It has none yet")
+      end
+    end
+
+    test "a master on All sites is told no site's numbers until a site is picked", ctx do
+      usage!(ctx.site, cost: "10")
+      usage!(ctx.other, cost: "50")
+      budget!(ctx.site, cap: 600)
+      budget!(ctx.other, cap: 200)
+      :ok = AdminSite.keep(ctx.master, "all")
+
+      view = open(ctx.master)
+      view |> element("[data-testid=trust-budget-new]") |> render_click()
+      refute window?(view, "left this month")
+
+      view
+      |> form("[id^=trust-budget-form] form")
+      |> render_change(%{"form" => %{"scope" => "site"}})
+
+      refute window?(view, "a month now")
+      refute window?(view, "It has none yet")
+
+      view
+      |> element("[id^=search-select-trust-budget-form][id$=-site_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => ctx.other.id,
+        "label" => ctx.other.name
+      })
+
+      assert window?(view, "The site has $150.00 left this month.")
+      assert window?(view, "everything on #{ctx.other.name}. It is $200.00 a month now.")
+    end
+
+    test "the banner counts the flagged fields; a huge amount is over the most", ctx do
+      for user <- readers(ctx) do
+        view = open(user)
+        view |> element("[data-testid=trust-budget-new]") |> render_click()
+
+        html = submit(view, %{"scope" => "workflow", "amount" => "", "period" => "month"})
+        assert unmarked(html) =~ "2 fields need a look. Nothing was saved."
+
+        pick(view, ctx.workflow)
+
+        html =
+          submit(view, %{
+            "scope" => "workflow",
+            "workflow_ids" => [ctx.workflow.id],
+            "amount" => "99999999999999999999999",
+            "period" => "month"
+          })
+
+        assert unmarked(html) =~ "At most 5000 USD."
+        refute unmarked(html) =~ "must be a number"
+        assert unmarked(html) =~ "One field needs a look. Nothing was saved."
+      end
+    end
+
+    test "the workflows' error is drawn under their label, over the chips", ctx do
+      ids = for _index <- 0..BudgetForm.most(), do: Ecto.UUID.generate()
+
+      assert {:error, %{errors: [%{field: :workflow_ids} = error]}} =
+               BudgetForm
+               |> Ash.Changeset.for_create(
+                 :save,
+                 %{scope: :workflow, workflow_ids: ids, amount: 10, period: :month},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+
+      assert unmarked(error.message) == "At most 50 workflows at once."
+
+      view = open(ctx.admin)
+      view |> element("[data-testid=trust-budget-new]") |> render_click()
+      submit(view, %{"scope" => "workflow", "amount" => "10", "period" => "month"})
+
+      [wrapper] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(
+          "[id^=trust-budget-form] div:has(> [data-invalid] [id^=multi-select-][id$=-workflow_ids])"
+        )
+        |> Enum.to_list()
+
+      assert wrapper |> LazyHTML.text() |> unmarked() =~ "Pick a workflow."
+      [class] = LazyHTML.attribute(wrapper, "class")
+      assert class =~ "[&>label]:order-[-2]" and class =~ "[&>[data-invalid]+div]:order-[-1]"
+    end
+
+    test "Change the budget opens the budget a workflow or a person has", ctx do
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 30)
+      budget!(ctx.site, scope: :person, scope_id: person.id, period: :day, cap: 4)
+      budget!(ctx.site, scope: :person, scope_id: person.id, cap: 40)
+
+      for user <- readers(ctx) do
+        view = open(user, Form.path(workflows: [ctx.workflow.id]))
+        assert window?(view, "Budget of #{ctx.workflow.name}")
+        refute window?(view, "New budget")
+
+        view = open(user, Form.path(person: person.id))
+        assert window?(view, "Budget of")
+        refute window?(view, "New budget")
+        assert window?(view, "so far this month")
+      end
+
+      %{workflow: fresh} = live_workflow(%{"type" => "manual"}, site: ctx.site)
+      assert window?(open(ctx.admin, Form.path(workflows: [fresh.id])), "New budget")
+    end
+
+    test "the workflow picker says which workflows have a budget already", ctx do
+      %{workflow: fresh} = live_workflow(%{"type" => "manual"}, site: ctx.site)
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 30)
+
+      for user <- readers(ctx) do
+        view = open(user)
+        view |> element("[data-testid=trust-budget-new]") |> render_click()
+
+        view
+        |> element("[id^=multi-select-trust-budget-form][id$=-workflow_ids]")
+        |> render_hook("relation_focus", %{"filter" => "workflow_ids"})
+
+        options =
+          texts(view, "[id^=multi-select-trust-budget-form][id$=-workflow_ids] [role=option]")
+
+        assert Enum.any?(options, &(&1 =~ ctx.workflow.name and &1 =~ "has a budget"))
+        assert Enum.any?(options, &(&1 =~ fresh.name and not (&1 =~ "has a budget")))
+      end
+    end
+
+    test "a budget row names its site only on All sites", ctx do
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 30)
+
+      for user <- readers(ctx) do
+        refute has_element?(
+                 open(user),
+                 "[data-testid=trust-budget-row] [data-testid=trust-budget-site]"
+               )
+      end
+
+      :ok = AdminSite.keep(ctx.master, "all")
+
+      assert has_element?(
+               open(ctx.master),
+               "[data-testid=trust-budget-row] [data-testid=trust-budget-site]",
+               ctx.site.name
+             )
+    end
+
+    test "today and the hours past the daily limit are rose, purple only while under", ctx do
+      budget!(ctx.site, period: :day, cap: 20)
+      usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "12")
+
+      for user <- readers(ctx) do
+        view = open(user)
+
+        assert attrs(view, "[data-testid=trust-budget-day][data-tone~=today]", "data-tone") == [
+                 "today"
+               ]
+
+        assert attrs(view, "[data-testid=trust-budget-day][data-tone=today]", "class") |> hd() =~
+                 "bg-[#5b57d6]"
+      end
+
+      usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "15")
+
+      for user <- readers(ctx) do
+        view = open(user)
+        [class] = attrs(view, "[data-testid=trust-budget-day][data-tone~=today]", "class")
+        assert class =~ "bg-[#c8546d]" and not (class =~ "bg-[#5b57d6]")
+
+        view = open(user, @path <> "?view=today")
+        [class] = attrs(view, "[data-testid=trust-today-hour][data-tone~=now]", "class")
+        assert class =~ "bg-[#c8546d]"
+
+        assert attrs(view, "[data-testid=trust-today-hour][data-tone~=now]", "data-tone") == [
+                 "now over"
+               ]
+      end
     end
   end
 

@@ -36,7 +36,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       **Change the site budget** open the form `MishkaAutomation.Trust.BudgetForm`
       (`MishkaAutomationWeb.Trust.Budgets.Form`); other pages open it through the address
       (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`), which the page
-      clears once the form is open. A By model row opens its drawer, where it went by project.
+      clears once the form is open; one workflow, person or project that has a budget already
+      opens that budget instead. The form reads the site's month budget itself (its hints), and
+      a master on All sites gets that site's once they pick it (`{:site_picked, ...}`). A By model row opens its drawer, where it went by project.
       Another extension adds a block under Budgets: a `:panel` part of the page
       `"automation.trust"` (`MishkaAutomation.Events.trust_page/0`) on `"dashboard:page_parts"`,
       drawn with the context `:actor` and `:site_id`.
@@ -440,8 +442,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   defp budget_asked(socket, _params), do: socket
 
-  defp asked(socket, "new", params), do: budget_new(socket, picked(params))
+  defp asked(socket, "new", params), do: params |> picked() |> budget_for(socket)
   defp asked(socket, id, _params), do: budget_change(socket, id)
+
+  # A link that names one workflow, person or project ("Change the budget", a person's "Change")
+  # opens its budget when it has one, its month's before its day's: one read. Several workflows,
+  # or one with no budget yet, open New budget with them picked.
+  defp budget_for(picked, socket) do
+    case one_thing(picked) do
+      {scope, id} ->
+        socket.assigns.current_user
+        |> budget_row(
+          Budget
+          |> Ash.Query.filter(scope == ^scope and scope_id == ^id)
+          |> Ash.Query.sort(period: :desc)
+        )
+        |> case do
+          %Budget{} = budget -> open_budget_form(socket, change_form(budget))
+          nil -> budget_new(socket, picked)
+        end
+
+      nil ->
+        budget_new(socket, picked)
+    end
+  end
+
+  defp one_thing(%{scope: "workflow", workflow_ids: [id]}), do: {:workflow, id}
+  defp one_thing(%{scope: "person", person_id: id}), do: {:person, id}
+  defp one_thing(%{scope: "project", project_id: id}), do: {:project, id}
+  defp one_thing(_picked), do: nil
 
   defp picked(%{"workflows" => ids}) when is_binary(ids) do
     workflow_ids =
@@ -467,19 +496,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp budget_new(socket, picked) do
     user = socket.assigns.current_user
 
-    month =
-      case socket.assigns.budget_block do
-        %AsyncResult{ok?: true, result: %{cap: _cap, left: _left} = month} -> month
-        _other_view -> nil
-      end
-
     form = %{
       title: gettext("New budget"),
       sub:
         gettext(
           "Checked before every model call. A run that would pass it stops before it spends."
         ),
-      defaults: Budgets.Form.new_defaults(user, month, picked)
+      defaults: Budgets.Form.new_defaults(user, picked)
     }
 
     open_budget_form(socket, form)
@@ -878,6 +901,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:site_picked, BudgetForm, site_id}, %{assigns: %{budget_form: %{}}} = socket) do
+    hints =
+      socket.assigns.current_user
+      |> Budgets.Form.site_hints(site_id)
+      |> Map.put(:site_id, site_id)
+
+    new_socket = update(socket, :budget_form, &%{&1 | defaults: Map.merge(&1.defaults, hints)})
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:site_picked, BudgetForm, _site_id}, socket), do: {:noreply, socket}
 
   def handle_info({:form_cancelled, BudgetForm}, socket) do
     new_socket =

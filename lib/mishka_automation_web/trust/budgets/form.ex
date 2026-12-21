@@ -49,22 +49,39 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   def path(budget: id), do: Routes.trust_path(budget: id)
 
   @doc """
-  What the form of a new budget starts with: the site a master looking at one site works on, what
-  the site's month leaves, the site budget's note, and what the address names it for (`for`: a
-  map of `:scope` and the picked ids).
+  What the form of a new budget starts with: the site the person works on (a master's picked
+  one), what the address names it for (`picked`: a map of `:scope` and the picked ids), and what
+  it says of that site (`site_hints/2`). A master on All sites has no site yet, so no hint.
   """
-  @spec new_defaults(map(), map() | nil, map()) :: map()
-  def new_defaults(user, month, picked \\ %{}) do
+  @spec new_defaults(map(), map()) :: map()
+  def new_defaults(user, picked \\ %{}) do
     %{
       site_id: user.site_id,
       scope: picked[:scope] || "workflow",
       workflow_ids: picked[:workflow_ids] || [],
       project_id: picked[:project_id],
-      person_id: picked[:person_id],
-      left: left(month),
-      site_note: site_note(user, month)
+      person_id: picked[:person_id]
     }
+    |> Map.merge(site_hints(user, user.site_id))
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  @doc """
+  What New budget says of the site `site_id` as `user` reads it, read by the form itself whichever
+  view of the page it opens from: `left`, what the site's month budget leaves (Amount's help), and
+  `site_note`, the note of the scope The site. Both nil with no site (a master on All sites until
+  they pick one), and `left` nil while the site has no month budget. One query
+  (`MishkaAutomation.Spend.Budgets.site_month/3`), none with no site.
+  """
+  @spec site_hints(map(), String.t() | nil) :: %{
+          left: String.t() | nil,
+          site_note: String.t() | nil
+        }
+  def site_hints(_user, nil), do: %{left: nil, site_note: nil}
+
+  def site_hints(user, site_id) do
+    month = MishkaAutomation.Spend.Budgets.site_month(site_id, user)
+    %{left: left(month), site_note: site_note(site_id, month)}
   end
 
   @doc """
@@ -106,31 +123,32 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   defp left(%{cap: %Decimal{}, left: %Decimal{} = left}), do: Money.money(left)
   defp left(_month), do: nil
 
-  defp site_note(user, %{cap: %Decimal{} = cap}),
+  defp site_note(site_id, %{cap: %Decimal{} = cap}),
     do:
       gettext(
         "The site budget is the ceiling for everything on {$site}. It is {$cap} a month now. Saving here replaces it.",
-        site: site_name(user),
+        site: name_of(site_id),
         cap: Money.money(cap)
       )
 
-  defp site_note(user, _month),
+  defp site_note(site_id, _month),
     do:
       gettext(
         "The site budget is the ceiling for everything on {$site}. It has none yet: until it has one, only the other budgets hold.",
-        site: site_name(user)
+        site: name_of(site_id)
       )
 
   @doc "The name of the site a person works on, from memory (no query); nil on All sites."
   @spec site_name(map()) :: String.t() | nil
-  def site_name(%{site_id: site_id}) when is_binary(site_id) do
+  def site_name(%{site_id: site_id}) when is_binary(site_id), do: name_of(site_id)
+  def site_name(_master), do: gettext("the site")
+
+  defp name_of(site_id) do
     case MishkaCmsCore.Runtime.States.SiteState.get(site_id) do
       {:ok, %{name: name}} -> name
       _gone -> gettext("this site")
     end
   end
-
-  def site_name(_master), do: gettext("the site")
 
   @doc "The toast of a save, `{tone, text}`, as the board words each outcome."
   @spec toast(BudgetForm.t() | map()) :: {:ok | :info, String.t()}

@@ -79,6 +79,26 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
         assert Budgets.models(site_id, ctx.admin).parts |> Enum.all?(&Decimal.equal?(&1.cost, 0))
       end
     end
+
+    test "site_month is one site's month budget and what it leaves, in one query; none on All sites",
+         ctx do
+      usage!(ctx.site, cost: "12.50")
+      usage!(ctx.other, cost: "40")
+      budget!(ctx.site, cap: 600)
+      budget!(ctx.site, period: :day, cap: 20)
+      budget!(ctx.other, cap: 100)
+
+      {month, sources} = queries(fn -> Budgets.site_month(ctx.site.id, ctx.admin) end)
+      assert length(tables(sources)) == 1
+      assert Decimal.equal?(month.cap, 600) and Decimal.equal?(month.left, "587.50")
+      assert Decimal.equal?(month.left, Budgets.month(ctx.site.id, ctx.admin).left)
+
+      master = %MishkaCmsCore.Accounts.User{id: Ecto.UUID.generate(), site_id: nil}
+      assert {%{cap: nil, left: nil}, none} = queries(fn -> Budgets.site_month(nil, master) end)
+      assert tables(none) == []
+      assert Decimal.equal?(Budgets.site_month(ctx.other.id, master).left, 60)
+      assert Budgets.site_month(ctx.other.id, ctx.admin) == %{cap: nil, left: nil}
+    end
   end
 
   describe "Today" do

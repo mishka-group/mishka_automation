@@ -10,12 +10,13 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
 
     * **This month**: the site's spend so far (it moves), of its month budget, where the month
       is heading by its last day, "Change the site budget", and one bar a day against the daily
-      limit (a day over it rose, today purple and blinking, the days to come grey); then the
-      chips All, Workflows, Teams, Projects and People and the budget rows (a gervaz table,
+      limit (a day over it rose, today blinking, purple while under it and rose past it, the days
+      to come grey); then the chips All, Workflows, Teams, Projects and People and the budget rows (a gervaz table,
       `MishkaAutomationWeb.Templates.TrustBudgetRows`), and the foot note on overlapping budgets;
     * **Today**: today so far, of the daily limit, its share with the hours to go, one bar an
-      hour (the current one purple and blinking), and "Where it went today": the workflows that
-      spent most, each with its runs, and everything else;
+      hour (rose from the hour the day passed its limit, the current one blinking and purple while
+      under it), and "Where it went today": the workflows that spent most, each with its runs,
+      and everything else;
     * **By model**: one wide bar split by share, then a row for each model, for the tools that
       cost money and for the coding agents; a row opens its drawer (where it went by project).
 
@@ -323,9 +324,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp chip_name(:projects), do: gettext("Projects")
   defp chip_name(:people), do: gettext("People")
 
-  # The day bars: a past day light purple, rose when it passed the daily limit, today purple and
-  # blinking, a day to come grey. The tallest day (or the limit, whichever is higher) is 70 of the
-  # 84 pixels, so the limit's line sits 14 pixels from the top when no day passed it.
+  # The day bars: a past day light purple, rose when it passed the daily limit, today blinking,
+  # purple while under the limit and rose past it, a day to come grey. The tallest day (or the
+  # limit, whichever is higher) is 70 of the 84 pixels, so the limit's line sits 14 pixels from
+  # the top when no day passed it.
   defp day_bars(%{days: days, day_cap: day_cap, first: first, today: today}) do
     scale = scale(Enum.reject(days, &is_nil/1), day_cap)
 
@@ -340,16 +342,16 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp bar(date, nil, _cap, _scale, _ahead),
     do: %{h: 6, class: "bg-[#ecebe6]", tone: "ahead", tip: day(date)}
 
-  defp bar(_date, cost, _cap, scale, :eq),
+  defp bar(_date, cost, cap, scale, :eq),
     do: %{
       h: height(cost, scale),
-      class: "bg-[#5b57d6] mk-blink",
-      tone: "today",
+      class: [(over?(cost, cap) && "bg-[#c8546d]") || "bg-[#5b57d6]", "mk-blink"],
+      tone: (over?(cost, cap) && "today over") || "today",
       tip: gettext("Today, so far: {$spent}", spent: Money.money(cost))
     }
 
   defp bar(date, cost, cap, scale, _past) do
-    over? = cap != nil and Decimal.compare(cost, cap) == :gt
+    over? = over?(cost, cap)
 
     %{
       h: height(cost, scale),
@@ -545,32 +547,43 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp today_tone(%{pct: pct}) when pct >= 80, do: "text-[#8a5a00]"
   defp today_tone(_today), do: "text-[#177a53]"
 
-  defp hour_bars(%{hours: hours, hour: now}) do
+  # The hour bars: light purple, rose from the hour the day's total passed the daily limit, the
+  # current hour blinking (purple while under the limit), an hour to come grey.
+  defp hour_bars(%{hours: hours, hour: now, day_cap: cap}) do
     scale = hours |> Enum.reject(&is_nil/1) |> scale(nil)
 
     hours
     |> Enum.with_index()
-    |> Enum.map(fn
-      {nil, index} ->
-        %{h: 5, class: "bg-[#ecebe6]", tone: "ahead", tip: hour_name(index)}
+    |> Enum.map_reduce(Decimal.new(0), fn
+      {nil, index}, total ->
+        {%{h: 5, class: "bg-[#ecebe6]", tone: "ahead", tip: hour_name(index)}, total}
 
-      {cost, ^now} ->
-        %{
-          h: height(cost, scale),
-          class: "bg-[#5b57d6] mk-blink",
-          tone: "now",
-          tip: hour_name(now) <> ": " <> Money.money(cost)
-        }
-
-      {cost, index} ->
-        %{
-          h: height(cost, scale),
-          class: "bg-[#b9b6f2]",
-          tone: "past",
-          tip: hour_name(index) <> ": " <> Money.money(cost)
-        }
+      {cost, index}, total ->
+        total = Decimal.add(total, cost)
+        {hour_bar(cost, index, index == now, over?(total, cap), scale), total}
     end)
+    |> elem(0)
   end
+
+  defp hour_bar(cost, index, now?, over?, scale) do
+    %{
+      h: height(cost, scale),
+      class: [
+        (over? && "bg-[#c8546d]") || (now? && "bg-[#5b57d6]") || "bg-[#b9b6f2]",
+        now? && "mk-blink"
+      ],
+      tone: hour_tone(now?, over?),
+      tip: hour_name(index) <> ": " <> Money.money(cost)
+    }
+  end
+
+  defp hour_tone(true, true), do: "now over"
+  defp hour_tone(true, false), do: "now"
+  defp hour_tone(false, true), do: "over"
+  defp hour_tone(false, false), do: "past"
+
+  defp over?(_cost, nil), do: false
+  defp over?(cost, cap), do: Decimal.compare(cost, cap) == :gt
 
   defp hour_name(index), do: String.pad_leading(Integer.to_string(index), 2, "0") <> ":00"
 
