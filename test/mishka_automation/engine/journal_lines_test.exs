@@ -182,6 +182,31 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
              %{"headers" => %{"Authorization" => "[hidden]", "X-Plain" => "shown"}}
   end
 
+  test "a number of tokens is shown, a token never is" do
+    counts = %{
+      "settings" => %{"max_tokens" => 300, "judge_max_tokens" => 200},
+      "usage" => %{"tokens_in" => 12, tokens_out: 5}
+    }
+
+    assert Lines.received(counts) == counts
+
+    # a text under a count's name may be anything, and a number under another name a PIN or a key
+    for secret <- [
+          %{"max_tokens" => "sk-live-1"},
+          %{"tokens_in" => ["sk-live-1"]},
+          %{"tokens" => %{"a" => "sk-live-1"}},
+          %{"token" => 123_456},
+          %{"access_token" => 123_456},
+          %{"tokens_in_key" => 123_456},
+          %{"api_key" => "sk-live-1"},
+          %{"password" => 1234}
+        ] do
+      [{name, _value}] = Map.to_list(secret)
+      assert Lines.received(secret) == %{name => "[hidden]"}
+      assert Lines.received([%{"deep" => secret}]) == [%{"deep" => %{name => "[hidden]"}}]
+    end
+  end
+
   test "a run a person stops says so in its journal, with the reason", ctx do
     stub_net(&Req.Test.json(&1, %{"ok" => true}))
     run = start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))

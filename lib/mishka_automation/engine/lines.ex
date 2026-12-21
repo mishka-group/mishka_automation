@@ -52,6 +52,11 @@ defmodule MishkaAutomation.Engine.Lines do
   @max 1_900
   @secret ~r/pass(word)?|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential/i
 
+  # A count of tokens a model read or wrote is no token: a whole number under one of these names.
+  @counts ~w(max_tokens judge_max_tokens most_tokens budget_tokens tokens tokens_in tokens_out
+             input_tokens output_tokens reasoning_tokens cached_tokens cache_read_tokens
+             cache_write_tokens cache_creation_tokens)
+
   @doc "The run's first job: who started it, and whether in the sandbox."
   @spec run_started(MishkaAutomation.Run.t()) :: :ok
   def run_started(run) do
@@ -463,12 +468,13 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc """
   `data` as a step run keeps it in `input`: every value under a name that reads like a secret
   (a password, a token, a key, an authorization or cookie header, a signature) becomes
-  `"[hidden]"`, at any depth.
+  `"[hidden]"`, at any depth. A whole number under a name that counts a model's tokens
+  (`max_tokens`, `tokens_in`) is kept: it is a number of tokens, never one.
   """
   @spec received(term()) :: term()
   def received(data) when is_map(data) and not is_struct(data) do
     Map.new(data, fn
-      {name, _value} = pair when is_binary(name) or is_atom(name) -> hide(pair, secret?(name))
+      {name, _value} = pair when is_binary(name) or is_atom(name) -> hide(pair, secret?(pair))
       {name, value} -> {name, received(value)}
     end)
   end
@@ -479,7 +485,10 @@ defmodule MishkaAutomation.Engine.Lines do
   defp hide({name, _value}, true), do: {name, "[hidden]"}
   defp hide({name, value}, false), do: {name, received(value)}
 
-  defp secret?(name), do: Regex.match?(@secret, to_string(name))
+  defp secret?({name, value}) do
+    name = to_string(name)
+    Regex.match?(@secret, name) and not (is_integer(value) and name in @counts)
+  end
 
   # A line of one moment (a step run's start, the run's end) carries a key, so a job that runs
   # again writes it once.
