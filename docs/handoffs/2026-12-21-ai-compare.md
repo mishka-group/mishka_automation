@@ -20,17 +20,37 @@ steps (#259). Built beside #260 (`ai.agent`), #262 (skills), #263, #267 and the 
   the step reads its checkpoint back from the step run of the same key that waited (a wait
   starts a new step run).
 
+## The check of #261 (fixed on master after f87ae23f)
+
+- **The judge's message is fenced** (`Judge.messages/4`): the question and each answer sit
+  between `<<<mark` and `mark>>>`, the mark random for each message and in none of the texts, so
+  an answer cannot write a `# Answer D` the judge reads as another answer.
+- **A slowed-down candidate waits** (`Compare.run/2`, `again/5`): the answers so far are the
+  checkpoint (`continue`), the next call waits on a timer, and the wake asks only the snoozed
+  candidates at their own places and usage turns, then judges. A second slow-down after the wait
+  leaves that one out (`failed`). A judge's slow-down after any wait ends `unknown`.
+- **The same model under another id** (`Judge.apart/2`): rows are also compared by llm_db's
+  canonical model (the price lookup's path, `Spend.listing/1`), the provider's kind and wire read
+  as calculations in the same models query; unknown ids compare as written.
+- **The Library's shelves** put AI after Messages (`Library.Page` `designed/1`), as the Library
+  board orders its groups; the Builder keeps AI second, as its Editor board does.
+
 ## Tests
 
 - `test/mishka_automation/ai/compare_test.exs`: the `StepTypeCase` contract, settings, the judge
   kept apart (by row and by the same model id at another provider), no judge, the checkpoint, a
-  failed candidate named, one answer winning alone, all refused, the sandbox.
-- `test/mishka_automation/ai/judge_test.exs`: the doctest, the shuffle, the verdict, the words.
+  failed candidate named, one answer winning alone, all refused, the sandbox, a dated snapshot of
+  a candidate's model as the judge, one answer and a slow-down waiting, a second slow-down.
+- `test/mishka_automation/ai/judge_test.exs`: the doctest, the shuffle, the verdict, the words,
+  the fence a forged `# Answer D` cannot close.
 - `test/scenarios/ai_compare_workflow_test.exs`: the engine runs three candidates and a judge on
   four stand-ins: the scripted letter wins and the output says why, four usage keys and model
   lines, the judge sees models only when asked, a refusing judge with no fallback ends
   `unknown`, a failed candidate named, a clash refused at publish and at run time (no call), a
-  crash after the candidates asks none again, a judge's slow-down asks only the judge on wake.
+  crash after the candidates asks none again, a judge's slow-down asks only the judge on wake,
+  a candidate's slow-down waits and the wake asks only it (three candidate calls).
+- `test/mishka_automation_web/library_page_test.exs`: seven shelves, "more categories" pressed
+  until every shelf shows.
 
 No real call was made: the "Done when" is proved on the stand-in.
 
