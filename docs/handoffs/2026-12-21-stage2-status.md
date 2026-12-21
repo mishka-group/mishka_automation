@@ -23,10 +23,11 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 
 ## Next, in this order
 
-1. **Chrome checks still due:** #265 (Models tab, Limits, Settings' Models part) has had no browser check yet. Check it as a master with the picker, as a site admin, and on a phone against the Mobile board. Use fake keys only.
-2. **#266:** the Builder's AI step Setup: job/model, effort, fallback, the skills picker, the agent's tool picker with `ask_before` and caps, the compare step's candidates picker, "Run it for real" through the gate, and the run's Cost tab. Not started; nothing was written.
-3. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
-4. **Follow-ups:**
+1. **Fix #281 first** (found in the real Test it run, where Claude Haiku 5.5 and OpenCode Go `deepseek-v4.1-flash` both passed on local-store with the owner's real keys, sealed from the env file by server code). A master cannot replace a key, the address face's model gets no name, and a refused jobs save is silent.
+2. **Chrome checks still due:** #265 (Models tab, Limits, Settings' Models part) has had no browser check yet. Check it as a master with the picker, as a site admin, and on a phone against the Mobile board. Use fake keys only.
+3. **#266:** the Builder's AI step Setup: job/model, effort, fallback, the skills picker, the agent's tool picker with `ask_before` and caps, the compare step's candidates picker, "Run it for real" through the gate, and the run's Cost tab. Not started; nothing was written.
+4. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
+5. **Follow-ups:**
    - #270: Anthropic server-side fallback through ReqLLM, retry-after on the Messages wire, per-node minute limits.
    - #271: a Knowledge space names a provider.
    - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
@@ -36,8 +37,9 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
    - #277: compare skill reads after a wake.
    - #278: the gate prices ReqLLM's raised thinking cap.
    - #279: "Tries after a failure" is not read.
+   - #281: see step 1.
    - #280: a key typed on a page can still reach a crash report; core's `ExtensionLiveView` drops `log:`.
-5. **Open owner questions:**
+6. **Open owner questions:**
    - How a site picks its default provider: the `default?` tag is data only today.
    - Budgets beside the ledger as on the board, or the #168 tabs (asked on #267).
    - Should `knowledge:search:before` and `:after` fail closed too? Today a search a plugin could not judge still runs, as their docs say; the reader's read policy filters every hit first (FRICTION row, open).
@@ -57,3 +59,5 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 - Plugin gate events fail closed (`MishkaAutomation.Helpers.Chain`, f563b5d9). A plugin that raises on `ai:before_call`, `ai:tool:before_call`, `hub:checks`, `hub:rules` or `hub:open_gate` refuses or holds the call, naming the plugin. The full table is in `docs/hub-security-review.md`, under "Plugin gates fail closed".
 - A key typed in a LiveView form must never reach the event log, whatever the host's `filter_parameters` is.
 - Postgres reaches its connection limit when many lanes run at once. Run tests with `--max-cases 2–4`.
+
+- Real keys are never typed into a page. To use them on the local CMS, a throwaway `mix run` script reads `_local/ai-test.env` and calls `Settings.ProviderKeys.save/3` as the master. local-store now has its real Anthropic key with only Claude Haiku 5.5 on, plus an OpenCode Go provider with `deepseek-v4.1-flash`. The jobs are Default Haiku (fallback deepseek), Writing deepseek and Judge Haiku.
