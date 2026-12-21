@@ -1,0 +1,43 @@
+# Provider page: fixes from the Chrome check (2026-12-21)
+
+The Chrome check of #264 (the Provider page) found five bugs. Commits a83040cd and 9f182ab8 on
+master fix them.
+
+- **Typed key in the log.** The key window sent `key`. Phoenix only cuts the names the host lists
+  (by default `["password"]`), so every keystroke and the save were logged with the key, and the
+  dev live-reload frame showed it in the console. The `Auth` log filter (`key-log-filter.md`) cuts
+  only keys that are already sealed. The six pages where a key or a secret is typed now set
+  `@phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)` after
+  `use MishkaCmsCore.ExtensionLiveView`, because the core's `use` drops LiveView options. The six
+  pages: Provider, Settings, One connection, Templates, MCP hub and One MCP server. Their
+  components log nothing either. `secret_params_log_test.exs` runs with the host filter
+  `["password"]` at debug level.
+- **A refused key saved anyway.** `"automation:models:key_check"` (`AI.Hooks.KeyCheck`) makes one
+  listing call before `ProviderKeys.save` seals anything:
+  - Anthropic: `/v1/models` with `x-api-key`. Google: `/v1beta/models` with `x-goog-api-key`.
+    Other wires: `/models` with a Bearer key.
+  - 401 or 403 is refused. 404, 405 and 429 pass. Any other status, a timeout or a failed call
+    is an error with a sentence.
+  - A refusal or an error saves nothing. The page keeps every field except the key, and keeps the
+    why when a key is replaced.
+  - A typed address goes through `Auth.address` (SSRF) first.
+  - With no plugin answering, the key is sealed unchecked.
+- **Test it with no models** says "There is nothing to test yet…" and changes nothing.
+- **Tile against By model.** `SpendPage.counted_models/3` (one count) returns `:every` when the
+  provider is the only one of its kind. Its tiles then count every usage row of the kind, the same
+  rows By model shows. With two providers of one kind, each counts its own model ids.
+- **Board text.**
+  - The address help is now drawn: gervaz draws `ui note` only for toggles, so a text field uses
+    `ui description`.
+  - A second key asks Name, Use it for, API key, in that order.
+  - Turn it off uses the board's sentence. It keeps the backups sentence, which the board does
+    not show.
+  - An unused key says "never".
+  - A turned-off provider's Jobs card says "It is turned off" and has "Turn it on".
+  - "More" stays: the board does not draw it, but #264 asks for it.
+
+Tests: `secret_params_log_test.exs` (3), `ai/key_check_test.exs` (10), `provider_page_test.exs`
+(23). 179 tests pass across the touched files and #265's.
+
+Open: crash reports can still hold a typed key in the event params or in a component's state
+(FRICTION). The core could pass `log:` on in `ExtensionLiveView`.

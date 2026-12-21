@@ -31,7 +31,8 @@ Limits tab and Settings' Models part are #265.
 - Keys tab: a stream of its keys (used for, sealed, last used, health), cards on a phone.
 - Key window: "Seal it and test" seals the key, makes the row and its models (every model the
   plugin lists, on the first key) and starts the test; the window says "Testing…" until the test's
-  first call answers. A key the provider refuses keeps the window open with that sentence. The
+  first call answers. A key the provider refuses is checked before anything is saved and keeps
+  the window open with that sentence (`2026-12-21-provider-page-check.md`). The
   second key is "Seal the key" and is not tested.
 - Turn it off asks why (needed) and has Undo.
 - "Test it": a refused key (401, 403) stops the run at its first call; a failed line shows
