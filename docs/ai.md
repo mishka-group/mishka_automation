@@ -315,10 +315,61 @@ The task runs every `*_recorded_test.exs` with `MISHKA_AI_RECORD=1`, refuses an 
 the project and never prints a value of it. A test reads every fixture for the shapes of keys
 (`MishkaCmsCore.Agent.SecretShapes`).
 
+## Compare models (#261)
+
+`ai.compare` (Compare models, `AI.StepType.Compare`) asks two or three models the same prompt at
+once, then a judge on another model picks the best and ranks them. It is on the AI shelf with
+the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memory: false`).
+
+| Settings | Outcomes | Output |
+|---|---|---|
+| `candidates` (two or three, each a `job` or a `model_id`, none twice, never the `judge` job), `effort`, `instructions`, `prompt`, `max_tokens` (each candidate's answer), `skills`, `rubric` (how the judge judges; empty for its own sentence), `judge_sees_models` (off), `judge_max_tokens` (1024) | `ok`, `unknown`, `refused` | `winner` (`letter`, `name`, `model`, `text`), `ranking` (best first), `why`, `candidates` (each `name`, `letter`, `model`, `state`, `text`, `why`, tokens and cost), `left_out`, `judged`, `judge` (`model`, `sees_models`), and `model`, `fell_back`, `usage`, `card` |
+
+```elixir
+%{"id" => "pick", "type" => "ai.compare",
+  "settings" => %{"candidates" => [%{"job" => "writing"}, %{"job" => "hardest"}],
+                  "prompt" => "Write a title for: {{input.post}}",
+                  "rubric" => "The shortest clear title wins."}}
+# a later step: {{steps.pick.output.winner.text}}; pipes on "unknown" and "refused"
+```
+
+- **The judge** is the site's `judge` job (`AI.Judge`). Its model and its fallback may not be a
+  model a candidate uses, as its model or its fallback, by row or by the same model id at another
+  provider: refused when the workflow is published (`c:MishkaAutomation.StepType.check_site/2`,
+  asked by `Workflow.Draft.definition/3` once the definition builds) and again at run time before
+  any call, which then takes `refused` with the sentence ("The judge must use another model than
+  the one "Writing" uses. A model that grades its own work passes too much."). A judge whose
+  answer came from a candidate's model is refused at the end too. A site with no judge takes
+  `unknown`, before any call. Two queries (`Judge.apart/2`: the job rows, then their models).
+- **Two calls of the step** (a checkpoint, ADR 0006), each its own Durable execution: the
+  candidates, asked at once (`Task.async_stream/3`), their answers handed back as the step's
+  checkpoint; then the judge. A crash after the candidates answered reads them, and a judge's
+  slow-down (a timer wait, which starts a new step run) reads them back from the step run that
+  waited (one query, on a wake only): no candidate is asked or billed twice.
+- **The letters**: the answers are shown as A, B, C in a shuffled order that is the same for one
+  step run (`Judge.order/2`, seeded by the step run's id and kept in the checkpoint), named by
+  model only with `judge_sees_models`. The judge's system prompt is its task and the rubric only;
+  the question and the answers are its message.
+- **The verdict** is typed (`Judge.Verdict`, a guarded_struct: `winner`, `ranking`, `why`), asked
+  as a JSON schema whose letters are an `enum` (a list, which `Jido.Joi` cannot read); a verdict
+  whose ranking is not each letter once, the winner first, is asked once more, then `unknown`.
+- **A candidate left out**: one that is refused, fails or does not answer in five minutes is
+  named in `left_out`, and the rest are judged; one answer left wins without a judge
+  (`judged: false`). With none: `refused` when all refused, the gate's hold when one was held
+  (no retry), a timer wait when a provider asked to slow down, else the step fails.
+- **A judge that cannot judge** (it refused after its own fallback, it failed, or it asked to slow
+  down twice) takes `unknown` with why, never a guess and never a retry that would bill the
+  candidates again. A held judge fails the step at once, as every held call does.
+- **Usage**: each call is gated (the candidates' worst cases add up in flight) and keeps its own
+  usage row: turn `0`, `1`, `2` for the candidates in their order, `3` (then `4`) for the judge,
+  so the keys are `run:step:visit:<turn>:<call>`. The log has a `model_call` line per call; the
+  output's `usage` adds every call up.
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
 - the Provider page's Models tab reading each model's checks, and listing a provider's models on
   its first key (#264, #265);
-- `ai.agent` (#260), `ai.compare` (#261), skills (#262), the steps in the Builder (#266).
+- `ai.agent` (#260), skills (#262), the steps in the Builder (#266): a compare step's Setup
+  (the candidates' picker) and its Cost tab with each candidate's row.

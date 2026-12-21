@@ -198,9 +198,9 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
-- [ ] **Skills of an AI step:** `skills` is kept in the settings of `ai.generate`, `ai.extract` and `ai.classify`, but no skill text is sent until skills are rows. Issue: [#262](https://github.com/mishka-group/mishka_automation/issues/262). `ai/prompt.ex`
+- [ ] **Skills of an AI step:** `skills` is kept in the settings of `ai.generate`, `ai.extract`, `ai.classify` and `ai.compare`, but no skill text is sent until skills are rows. Issue: [#262](https://github.com/mishka-group/mishka_automation/issues/262). `ai/prompt.ex`
 - [ ] **Sort with a model's recorded answer:** its first recording was refused (Anthropic's output format takes no `minimum` or `maximum` on an integer, now left out), so its recorded test skips until the next recording run. Issue: [#263](https://github.com/mishka-group/mishka_automation/issues/263). `test/mishka_automation/ai/steps_recorded_test.exs`
-- [ ] **The AI steps in the Builder:** the Setup of the labels and fields lists, "Run it for real" in the Sandbox chip of an AI step (it has no effect, but it spends; `AI.Step.sandbox/5` writes it down until its author picks it), and a sandbox answer per label are not drawn (`builder/step_rail.ex` reads the type's own outcomes). Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `builder/step_rail.ex`
+- [ ] **The AI steps in the Builder:** the Setup of the labels and fields lists, a Compare models step's candidates (a picker of the site's jobs and models, with the judge's clash said as it is picked), "Run it for real" in the Sandbox chip of an AI step (it has no effect, but it spends; `AI.Step.sandbox/5` writes it down until its author picks it), and a sandbox answer per label are not drawn (`builder/step_rail.ex` reads the type's own outcomes). Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `builder/step_rail.ex`
 
 ## Knowledge
 

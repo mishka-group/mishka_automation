@@ -1442,8 +1442,32 @@ _Avoid_: backup key, fallback key
 A step whose model answers in one call (#259): Write with a model (`ai.generate`, text), Read
 fields with a model (`ai.extract`, a typed object) and Sort with a model (`ai.classify`, one of
 its labels). Each names a job or a model, its instructions and its prompt; it changes nothing but
-spends. `ai.agent` (#260) is the step of many turns.
+spends. `ai.agent` (#260) is the step of many turns; Compare models (`ai.compare`, #261) makes
+several calls and a judge's.
 _Avoid_: LLM step, prompt step, AI action
+
+**Compare models** (`ai.compare`, #261):
+The step that asks two or three candidates the same prompt at once, then has the judge pick the
+best and rank them. Its outcomes are `ok`, `unknown` (the judge could not judge, or the site has
+no judge) and `refused` (the judge would grade a model it compares, or every candidate refused).
+_Avoid_: A/B step, vote, ensemble
+
+**Candidate** (of a Compare models step):
+One of the models it compares: a job of the site or one of its models. A candidate that is
+refused, fails or does not answer is left out and named, and the rest are judged.
+_Avoid_: contestant, variant, writer (the Writing job is another thing)
+
+**Judge**:
+The site's `judge` job, the model that reads the candidates' answers by letter (A, B, C, in an
+order kept for one step run) and answers a typed verdict: the winner, the ranking, why
+(`MishkaAutomation.AI.Judge`). It never uses a model a candidate uses, as its model or its
+fallback: a model that grades its own work passes too much.
+_Avoid_: grader (an Evals grader is #43's), referee, reviewer
+
+**Verdict**:
+What the judge answers (`MishkaAutomation.AI.Judge.Verdict`): `winner`, `ranking` (each letter
+once, the winner first) and `why`.
+_Avoid_: score, grade, result
 
 **Label** (of a Sort with a model step):
 One answer the step may give: a key and what it means. Each label is an outcome of the step, with
