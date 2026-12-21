@@ -26,8 +26,9 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   alias MishkaAutomation.AI.Builder.{Offers, Shelf}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomationWeb.Builder.{Document, Live}
   alias MishkaAutomationWeb.Routes
-  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
@@ -133,6 +134,19 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   defp chip(view, key) do
     view |> element("#step-chip-#{key}") |> render_click()
     render_async(view)
+  # What the Audit says stops a publish of the saved draft.
+  defp wrong(ctx, workflow) do
+    {:ok, saved} =
+      Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+    {:ok, graph} = saved.draft |> Document.to_graph() |> Graph.builder()
+
+    graph
+    |> Graph.dump()
+    |> Document.problems(%{id: workflow.id, actor: ctx.admin, site_id: ctx.site.id})
+    |> Enum.filter(&(&1.level == :error))
+  end
+
     view
   end
 
@@ -293,6 +307,26 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert [%{"name" => "total", "kind" => "whole_number", "help" => "In cents"}] =
                settings(view, workflow)["fields"]
     end
+    test "a cap that caps nothing is kept as typed, said by the Audit, and stops a publish",
+         ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.agent")
+        view = open(conn, workflow)
+        type(view, %{"max_cost" => "-5"})
+        assert settings(view, workflow)["max_cost"] == -5
+
+        assert [%{level: :error, field: "max_cost", node: "ask", message: said}] =
+                 wrong(ctx, workflow)
+
+        assert unmarked(said) == "Most cost must be more than 0. Leave it empty for no cap."
+        assert Live.stage_state(%{id: workflow.id, actor: ctx.admin}) == :blocked
+
+        type(view, %{"max_cost" => "0.5"})
+        assert settings(view, workflow)["max_cost"] == 0.5
+        assert wrong(ctx, workflow) == []
+      end)
+    end
+
 
     test "+ Skill opens the Skills with their list, and back the prompt is what was typed", ctx do
       workflow = workflow!(ctx, "ai.generate")

@@ -17,7 +17,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
     * `max_tool_calls`: the most tool calls in all, 1 to 100 (20);
     * `max_minutes`: the most minutes its turns may take together, a wait for a person not
       counted, 1 to 120 (10);
-    * `max_cost`: the most US dollars its model calls may cost together (none unless set);
+    * `max_cost`: the most US dollars its model calls may cost together (more than 0; none unless set);
     * `answered_by`: who answers its tool cards, as a human step names them (`user:<id>`,
       `role:<name>`, `permission:<name>`); the run's person when empty;
     * `timeout_hours`: how long a tool card waits, the site's own unless set;
@@ -26,6 +26,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
       them, and the step hands them on.
   """
   use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   guardedstruct authorized_fields: true do
     field :tools, list(String.t()),
@@ -56,6 +57,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
       doc: "The most minutes its turns take together, a wait for a person not counted."
 
     field :max_cost, number(),
+      validator: {__MODULE__, :over_nothing},
       derives: "validate(optional=[number])",
       doc: "The most US dollars its model calls cost together."
 
@@ -86,4 +88,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
         derives: "sanitize(trim) validate(string, max_len=300)"
     end
   end
+
+  @doc false
+  # `min_len` takes whole numbers only, and a cap of nothing would stop the step before it asks.
+  def over_nothing(field, value) when is_number(value) and value <= 0,
+    do: {:error, field, gettext("Most cost must be more than 0. Leave it empty for no cap.")}
+
+  def over_nothing(field, value), do: {:ok, field, value}
 end
