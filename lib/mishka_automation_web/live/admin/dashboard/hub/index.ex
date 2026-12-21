@@ -91,6 +91,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   use MishkaCmsCore.ExtensionLiveView
 
+  # A key or a secret is typed on this page, so no event of it is logged, whatever the host's
+  # `:filter_parameters`: Phoenix's `use Phoenix.LiveView, log: false`, which the core's `use`
+  # does not pass on.
+  @phoenix_live_opts Keyword.put(@phoenix_live_opts, :log, false)
+
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
      {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.hub")}}
