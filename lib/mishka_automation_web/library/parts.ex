@@ -1062,6 +1062,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
     assigns =
       assign(assigns,
         hits: hits,
+        none: no_skills(every, assigns.q),
         shown: Enum.take(hits, cap),
         more?: Enum.count_until(hits, 8) > 7 and assigns.cat == "all" and is_nil(assigns.q),
         options: [
@@ -1190,11 +1191,14 @@ defmodule MishkaAutomationWeb.Library.Parts do
         class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
         data-testid="library-skills-empty"
       >
-        <div class="text-sm font-bold text-[#17161a]">{gettext("No skill matches")}</div>
-        <div class={muted()}>
-          {gettext("Nothing fits \"{$q}\" in this category.", q: @q || "")}
-        </div>
-        <button type="button" phx-click="clear_skills" class={[b2(), "mt-1.5"]}>
+        <div class="text-sm font-bold text-[#17161a]">{@none.title}</div>
+        <div class={muted()}>{@none.text}</div>
+        <button
+          :if={@none.back?}
+          type="button"
+          phx-click="clear_skills"
+          class={[b2(), "mt-1.5"]}
+        >
           {gettext("Show all skills")}
         </button>
       </div>
@@ -1208,6 +1212,29 @@ defmodule MishkaAutomationWeb.Library.Parts do
     </section>
     """
   end
+
+  # What stands where the skills would: a site with none yet, a category with none, a search that
+  # finds none. Only the last two have something to go back to.
+  defp no_skills([], nil),
+    do: %{
+      title: gettext("No skills yet"),
+      text: gettext("Write the first one, and any AI step of the site can load it."),
+      back?: false
+    }
+
+  defp no_skills(_every, nil),
+    do: %{
+      title: gettext("No skill in this category"),
+      text: gettext("A skill's category is picked on its own page."),
+      back?: true
+    }
+
+  defp no_skills(_every, q),
+    do: %{
+      title: gettext("No skill matches"),
+      text: gettext("Nothing fits \"{$q}\" in this category.", q: q),
+      back?: true
+    }
 
   defp cat_label("writing"), do: gettext("Writing")
   defp cat_label("engineering"), do: gettext("Engineering")

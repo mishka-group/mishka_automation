@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Library.Parts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
@@ -346,7 +347,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=nothing-is-called-this")
 
       assert has_element?(view, "[data-testid=library-tools-empty]")
-      assert has_element?(view, "[data-testid=library-skills-empty]")
+      assert has_element?(view, "[data-testid=library-skills-empty] button", "Show all skills")
+      assert has_element?(view, "[data-testid=library-skills-empty]", "Nothing fits")
 
       view |> element("[data-testid=library-tools-empty] button") |> render_click()
       assert_patch(view, @path)
@@ -945,11 +947,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
         else: skill
     end
 
-    defp ids(view),
-      do: view |> skills() |> Enum.map(&LazyHTML.attribute(&1, "data-skill")) |> List.flatten()
     # The skills packages bring are on every site's shelf.
     defp packaged, do: Enum.map(MishkaAutomation.Skills.plugins(), & &1.slug)
 
+    defp ids(view),
+      do: view |> skills() |> Enum.map(&LazyHTML.attribute(&1, "data-skill")) |> List.flatten()
 
     test "lists the site's skills and the global ones, never another site's, and marks a draft",
          ctx do
@@ -991,6 +993,19 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       view |> element("[data-testid=library-new-skill]") |> render_click()
       assert render(view) =~ "mix mishka_automation.skill.import"
+    end
+
+    test "a shelf with none says so, and never that a search found nothing" do
+      shelf = fn assigns ->
+        (&Parts.skills/1) |> render_component(assigns) |> unmarked()
+      end
+
+      none = shelf.(skills: [])
+      assert none =~ "No skills yet" and none =~ "library-new-skill-card"
+      refute none =~ "Show all skills"
+      refute none =~ "Nothing fits"
+
+      assert shelf.(skills: [], q: "tea") =~ ~s(Nothing fits &quot;tea&quot;)
     end
 
     test "shows seven at first and every one on Show all", ctx do
