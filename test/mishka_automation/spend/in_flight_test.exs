@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Spend.InFlightTest do
   @moduledoc """
   The holds of calls in flight (#258): each call sees the calls held before it, a process holds
-  one call at a time, and a hold ends with its release, its process or its longest wait.
+  one call at a time, and a hold ends with its release, its process or its longest wait: the
+  next hold and every read let go of the ones that ended.
   """
   use ExUnit.Case, async: true
 
@@ -53,21 +54,26 @@ defmodule MishkaAutomation.Spend.InFlightTest do
     assert Decimal.equal?(InFlight.others([id])[id], 0)
   end
 
-  test "a hold of a process that exited, or past its longest wait, is swept" do
+  test "a hold of a process that exited, or past its longest wait, counts for nothing" do
     id = Ecto.UUID.generate()
     {gone, _seen} = hold_in_task([id], 2)
     send(gone.pid, :exit)
     Task.await(gone)
 
-    {late, _seen} = hold_in_task([id], 3, 0)
+    {late, seen} = hold_in_task([id], 3, 0)
+    assert Decimal.equal?(seen[id], 0)
     ref = Process.monitor(late.pid)
-    assert Decimal.equal?(InFlight.others([id])[id], 5)
-
-    assert InFlight.sweep() >= 2
     assert Decimal.equal?(InFlight.others([id])[id], 0)
 
     send(late.pid, :exit)
     assert_receive {:DOWN, ^ref, :process, _pid, _reason}
+
+    {killed, _seen} = hold_in_task([id], 4)
+    ref = Process.monitor(killed.pid)
+    Process.unlink(killed.pid)
+    Process.exit(killed.pid, :kill)
+    assert_receive {:DOWN, ^ref, :process, _pid, :killed}
+    assert Decimal.equal?(InFlight.others([id])[id], 0)
   end
 
   test "a worst case of zero holds nothing" do

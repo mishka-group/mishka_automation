@@ -89,6 +89,12 @@ defmodule MishkaAutomation.AI.Call do
   its own leaves the whole cost to `Spend.record/1`, which reads `llm_db` the same way. Its key is `run:step:visit:turn:call` (`call` 1 for a
   fallback), or a fresh one for a call with no run.
 
+  ## The budget's hold
+
+  When the call ends, however it ended (an answer, a refusal, an error, a snooze, a timeout or a
+  plugin's stop), the calling process's hold on its budgets is let go
+  (`MishkaAutomation.Spend.InFlight.release/0`): a hold never outlives its call.
+
   ## Events
 
     * `"automation:ai:before_call"` (above) and `"automation:ai:after_call"`, which reads
@@ -118,6 +124,7 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request}
   alias MishkaAutomation.{Events, ModelProvider, Plugins, Spend}
+  alias MishkaAutomation.Spend.InFlight
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
 
@@ -172,6 +179,12 @@ defmodule MishkaAutomation.AI.Call do
   def stream(request, opts), do: call(:stream, request, opts)
 
   defp call(kind, attrs, opts) do
+    kind
+    |> made(attrs, opts)
+    |> tap(fn _result -> InFlight.release() end)
+  end
+
+  defp made(kind, attrs, opts) do
     with {:ok, asked} <- built(attrs, kind),
          :ok <- chunked(kind, opts),
          {:ok, chosen} <- chosen(asked),

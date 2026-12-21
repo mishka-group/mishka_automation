@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
 
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Hooks.BudgetGate
-  alias MishkaAutomation.{Events, Usage}
+  alias MishkaAutomation.{Events, Spend, Usage}
+  alias MishkaAutomation.Spend.InFlight
   alias MishkaAutomation.Test.{AI, AIStandIn}
 
   defmodule Heard do
@@ -81,6 +82,32 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       0 -> false
     end
   end
+
+  # A call made in a process of its own that stays alive once the call answered, so what it
+  # still holds is seen before the process exits.
+  defp called(fun) do
+    test = self()
+
+    caller =
+      Task.async(fn ->
+        send(test, {:called, self(), fun.()})
+
+        receive do
+          :done -> :ok
+        end
+      end)
+
+    assert_receive {:called, pid, result} when pid == caller.pid
+    {caller, result}
+  end
+
+  defp done(caller) do
+    send(caller.pid, :done)
+    Task.await(caller)
+  end
+
+  defp assert_held(budget, dollars),
+    do: assert(Decimal.equal?(InFlight.others([budget.id])[budget.id], dollars))
 
   defp checked(ctx) do
     site_id = ctx.site.id
@@ -291,6 +318,65 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       id = day.id
       assert_received {:budget_told, ^id, _share}
       refute_received {:budget_told, _, _}
+    end
+  end
+
+  describe "a hold ends with its call" do
+    test "an errored call holds nothing once it answered", ctx do
+      budget = budget!(ctx.site, cap: 100)
+      AI.expect_call(ctx.stand_in, {:status, 500})
+
+      {caller, result} = called(fn -> Call.text(ask(ctx)) end)
+      assert {:error, _sentence} = result
+      {%{worst: 1.0}, %{decision: :go}} = checked(ctx)
+      assert_held(budget, 0)
+      done(caller)
+    end
+
+    test "a snoozed call holds nothing once it answered", ctx do
+      budget = budget!(ctx.site, cap: 100)
+      AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+
+      {caller, result} = called(fn -> Call.text(ask(ctx)) end)
+      assert {:snooze, _seconds} = result
+      {%{worst: 1.0}, %{decision: :go}} = checked(ctx)
+      assert_held(budget, 0)
+      done(caller)
+    end
+
+    test "a call whose usage row was already kept holds nothing once it answered", ctx do
+      budget = budget!(ctx.site, cap: 100)
+      run_id = Ecto.UUID.generate()
+      assert %Usage{} = usage!(ctx.site, key: Spend.key(run_id, "write", 1, 0, 0), cost: "0.10")
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+
+      {caller, result} =
+        called(fn -> Call.text(ask(ctx, %{run_id: run_id, step_id: "write"})) end)
+
+      assert {:ok, %{text: "Hi"}} = result
+      assert_held(budget, 0)
+      done(caller)
+      assert_spent(ctx.site, :site, :month, "0.10")
+    end
+
+    test "a killed caller's hold counts for nothing in the next call", ctx do
+      budget = budget!(ctx.site, cap: 10, cheaper_at_warning: false)
+      usage!(ctx.site, cost: "6.00")
+      AIStandIn.add!(ctx.stand_in, [{:hold, answer("Hi")}, answer("Hi")])
+      port = ctx.stand_in.port
+      callers = start_supervised!(Task.Supervisor)
+
+      killed = Task.Supervisor.async_nolink(callers, fn -> Call.text(ask(ctx)) end)
+      assert_receive {:ai_stand_in_held, ^port, request}
+      {_measured, %{decision: :go, share: 70}} = checked(ctx)
+
+      Process.exit(killed.pid, :kill)
+      assert_receive {:DOWN, ref, :process, _pid, :killed} when ref == killed.ref
+      AIStandIn.release(request)
+
+      assert_held(budget, 0)
+      assert {:ok, %{text: "Hi"}} = Call.text(ask(ctx))
+      {_measured, %{decision: :go, share: 70}} = checked(ctx)
     end
   end
 

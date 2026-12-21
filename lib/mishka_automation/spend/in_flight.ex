@@ -13,20 +13,25 @@ defmodule MishkaAutomation.Spend.InFlight do
       calls held before it hold against each: the gate adds it to what the budget spent. Each
       budget's sum is one atomic `:ets.update_counter/4`, so of many calls at once each sees
       every call that held before it, and exactly as many go as fit. A process makes one call at
-      a time: its second `reserve/3` lets its first go.
-    * `release/0` lets the calling process's hold go: once its call's usage row is kept
-      (`"automation:spend:recorded"`), or when the gate stopped it.
-    * `sweep/0` lets go the holds of processes that exited and of calls past their longest wait
-      (`until`), so a call that failed without a usage row holds nothing for long; the gate
-      sweeps only before it would stop a call that others' holds count against.
-    * `others/1` is what the other calls hold now, without holding anything.
+      a time: its second `reserve/3` lets its first go. It sweeps first (`sweep/0`), so a hold
+      whose call ended without a release never counts.
+    * `release/0` lets the calling process's hold go: `MishkaAutomation.AI.Call` calls it when
+      its call ends, whatever it answered (an answer, a refusal, an error, a snooze, a timeout,
+      a stop), and the gate's `Release` once the call's usage row is kept
+      (`"automation:spend:recorded"`).
+    * `sweep/0` lets go the holds of processes that exited (a killed caller) and of calls past
+      their longest wait (`until`, a call that never came back).
+    * `others/1` is what the other calls hold now, without holding anything; it sweeps first
+      too.
     * `once?/2` is true the first time a moment (a budget held or near in one period) is asked
       about on this node, for telling people once.
 
   The sums are kept in billionths of a dollar. They live in this node's memory: no query and no
-  process a call waits on; the table belongs to a small process started on the first hold under
-  `MishkaAutomation.Engine.Instances` (`MishkaAutomation.Helpers.NodeTable`). Each node holds its
-  own calls, so a cluster of `n` nodes may pass a cap by what its other nodes hold in flight.
+  process a call waits on. A sweep reads the holds alone (one `:ets.select/2` over their keys) and
+  asks each holder `Process.alive?/1`, so it costs one look a call in flight. The table belongs to
+  a small process started on the first hold under `MishkaAutomation.Engine.Instances`
+  (`MishkaAutomation.Helpers.NodeTable`). Each node holds its own calls, so a cluster of `n` nodes
+  may pass a cap by what its other nodes hold in flight.
   """
 
   use GenServer
@@ -58,6 +63,7 @@ defmodule MishkaAutomation.Spend.InFlight do
   def reserve(budget_ids, %Decimal{} = worst, until_ms) do
     ensure()
     release()
+    sweep()
     held(budget_ids, nano(worst), System.monotonic_time(:millisecond) + until_ms)
   end
 
@@ -75,6 +81,7 @@ defmodule MishkaAutomation.Spend.InFlight do
   @spec others([String.t()]) :: %{String.t() => Decimal.t()}
   def others(budget_ids) do
     ensure()
+    sweep()
     mine = mine()
 
     Map.new(budget_ids, fn id ->

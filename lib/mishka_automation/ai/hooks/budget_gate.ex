@@ -104,7 +104,6 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     ids
     |> InFlight.reserve(worst, until(data.provider))
     |> then(&decided(budgets, spent, &1, worst, opts))
-    |> swept(budgets, spent, ids, worst, opts)
     |> tap(fn {decision, tightest} ->
       told(decision, tightest, request, length(budgets), worst)
     end)
@@ -115,24 +114,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     budgets
     |> Enum.map(&%{budget: &1, spent: Decimal.add(spent[&1.id], held[&1.id])})
     |> Gate.decide(worst, opts)
-    |> then(&{&1, held})
   end
-
-  # A stop that others' holds count toward is decided again once the holds of calls that ended
-  # without a usage row are let go.
-  defp swept({{:stop, _tightest} = stopped, held}, budgets, spent, ids, worst, opts) do
-    case Enum.any?(held, fn {_id, dollars} -> Decimal.gt?(dollars, 0) end) and
-           InFlight.sweep() > 0 do
-      true ->
-        {decision, _held} = decided(budgets, spent, InFlight.others(ids), worst, opts)
-        decision
-
-      false ->
-        stopped
-    end
-  end
-
-  defp swept({decision, _held}, _budgets, _spent, _ids, _worst, _opts), do: decision
 
   defp answered({:stop, tightest}, data) do
     InFlight.release()
