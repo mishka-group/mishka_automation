@@ -178,7 +178,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). (#270)
 - [ ] **Minute limits per node:** `AI.Limits` counts in one node's ETS table. `ai/limits.ex` (#270)
-- [ ] **A held budget before the run starts:** the gate stops a run's first model call, not the run (`"automation:run:before_start"`), and Settings shows no switch for it. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `ai/hooks/budget_gate.ex`
+- [ ] **The budget's switch on Settings:** a site cannot switch the budget gate off for itself; Settings shows no switch for it. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `ai/hooks/budget_gate.ex`
 - [ ] **The provider's own cap:** after the budgets the gate does not read a provider's monthly cap (#73). Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `ai/hooks/budget_gate.ex`
 - [ ] **A team's budget is not held to its site:** teams of bots have no rows, so `BudgetScope` takes any team id. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `resources/__validations/budget_scope.ex`
 

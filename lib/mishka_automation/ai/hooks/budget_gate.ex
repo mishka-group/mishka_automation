@@ -210,7 +210,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   end
 
   defp answered({:stop, tightest}, data) do
-    stopped = Map.put(data, :stop, held(tightest.budget))
+    stopped = Map.put(data, :stop, Gate.said(tightest.budget))
     {:reply, :halt, stopped}
   end
 
@@ -340,9 +340,6 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   ## What it says
 
-  defp held(budget),
-    do: plain("default", gettext_noop("Held: {$budget} is spent."), budget: named(budget))
-
   defp over(:per_run, budget),
     do:
       plain(
@@ -351,7 +348,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
           "Stopped: one run may spend {$cap} at most under {$budget}, and this call could pass it."
         ),
         cap: Money.money(budget.per_run),
-        budget: named(budget)
+        budget: Gate.named(budget)
       )
 
   defp over(:per_loop, budget),
@@ -362,28 +359,15 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
           ".input {$count :number}\n.match $count\none {{Stopped: a loop may go around once at most under {$budget}.}}\n* {{Stopped: a loop may go around {$count} times at most under {$budget}.}}"
         ),
         count: budget.per_loop,
-        budget: named(budget)
+        budget: Gate.named(budget)
       )
 
   defp cheaper(%{budget: budget, share: share}),
     do:
       plain("default", gettext_noop("The cheaper model was used: {$budget} is at {$share}%."),
-        budget: named(budget),
+        budget: Gate.named(budget),
         share: share
       )
-
-  defp named(%{scope: scope, period: period}), do: plain("default", phrase(scope, period), [])
-
-  defp phrase(:site, :month), do: gettext_noop("the site's budget of the month")
-  defp phrase(:site, :day), do: gettext_noop("the site's budget of the day")
-  defp phrase(:project, :month), do: gettext_noop("this project's budget of the month")
-  defp phrase(:project, :day), do: gettext_noop("this project's budget of the day")
-  defp phrase(:workflow, :month), do: gettext_noop("this workflow's budget of the month")
-  defp phrase(:workflow, :day), do: gettext_noop("this workflow's budget of the day")
-  defp phrase(:team, :month), do: gettext_noop("this team's budget of the month")
-  defp phrase(:team, :day), do: gettext_noop("this team's budget of the day")
-  defp phrase(:person, :month), do: gettext_noop("this person's budget of the month")
-  defp phrase(:person, :day), do: gettext_noop("this person's budget of the day")
 
   ## What it tells
 

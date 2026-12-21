@@ -225,6 +225,15 @@ the bell (`MishkaAutomation.Spend.Alert`) to whoever set the budget and, for a w
 owner; with neither, to those who hold all of Automation. A budget that stopped a call shows Held
 on Trust and budgets at once, though a little of its cap may be left.
 
+### A run whose budget is spent
+
+`MishkaAutomation.AI.Hooks.BudgetStart`, on `"automation:run:before_start"`, refuses to start a run
+whose workflow's, project's, site's or starter's budget is at its cap, with the gate's own sentence:
+a manual start answers it and a trigger's signal keeps it as its note. One query (the budgets with
+what each spent, `Spend.standing/1`); none, and no refusal, for a sandbox run and for a workflow
+with no step of the kind `:ai`, which spends nothing on models. A run that is going and meets a
+held budget fails its step (#287 would make it wait).
+
 ### Testing a call
 
 `MishkaAutomation.Test.AI` starts a stand-in provider on a local port that speaks both wires,

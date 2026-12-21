@@ -401,6 +401,27 @@ defmodule MishkaAutomation.Spend do
   """
   @spec applies(map(), keyword()) :: [Budget.t()]
   def applies(%{site_id: site_id} = subject, opts \\ []) do
+    subject
+    |> counted()
+    |> locked(Keyword.get(opts, :lock, false))
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+  end
+
+  @doc """
+  The budgets `subject` counts against (`applies/2`), each with what it `spent` in its own period,
+  in one query: whether a run may start. Calls in flight are not read.
+  """
+  @spec standing(map()) :: [Budget.t()]
+  def standing(%{site_id: site_id} = subject) do
+    today = today(site_id)
+
+    subject
+    |> counted()
+    |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+  end
+
+  defp counted(subject) do
     filter =
       for {kind, field} <- @scoped,
           id = Map.get(subject, field),
@@ -409,10 +430,7 @@ defmodule MishkaAutomation.Spend do
         any -> Ash.Expr.expr(^any or (scope == ^kind and scope_id == ^id))
       end
 
-    Budget
-    |> Ash.Query.filter(^filter)
-    |> locked(Keyword.get(opts, :lock, false))
-    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    Ash.Query.filter(Budget, ^filter)
   end
 
   defp locked(query, false), do: query

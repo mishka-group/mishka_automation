@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.AI.Hooks.{
     Audit,
     BudgetGate,
+    BudgetStart,
     CardClasses,
     KeyCheck,
     ProviderTest,
@@ -372,8 +373,9 @@ defmodule MishkaAutomation.Plugins do
   @doc """
   The hooks of the AI folder (`MishkaAutomation.AI`), started with Automation's own
   (`MishkaAutomation.Application.plugins/0`) and named only here, so the rest of Automation never
-  names an AI module: the budget gate on `"automation:ai:before_call"` and its release on
-  `"automation:spend:recorded"` (#258), the AI steps on `"automation:step_types"` (#259, the
+  names an AI module: the budget gate on `"automation:ai:before_call"`, its release on
+  `"automation:spend:recorded"` (#258) and its check of a start on
+  `"automation:run:before_start"` (#272), the AI steps on `"automation:step_types"` (#259, the
   agent #260), the conformance test on `"automation:models:test"` (#263), the check of a typed key
   on `"automation:models:key_check"` (#264), the agent's Tool review
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
@@ -385,6 +387,7 @@ defmodule MishkaAutomation.Plugins do
     do: [
       BudgetGate,
       BudgetGate.Release,
+      BudgetStart,
       StepTypes,
       ProviderTest,
       KeyCheck,

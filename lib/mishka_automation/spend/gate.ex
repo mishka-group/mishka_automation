@@ -32,6 +32,10 @@ defmodule MishkaAutomation.Spend.Gate do
       :cheaper
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   @million Decimal.new(1_000_000)
   @states %{held: 3, near: 2, on_track: 1}
   @periods %{day: 2, month: 1}
@@ -172,6 +176,26 @@ defmodule MishkaAutomation.Spend.Gate do
 
   defp priced(_tokens, nil), do: Decimal.new(0)
   defp priced(tokens, %Decimal{} = price), do: Decimal.mult(Decimal.new(tokens), price)
+
+  @doc ~s(What a stopped call, and a run not started, say of `budget`: "Held: the site's budget of the month is spent.")
+  @spec said(map()) :: String.t()
+  def said(budget),
+    do: plain("default", gettext_noop("Held: {$budget} is spent."), budget: named(budget))
+
+  @doc ~s(A budget as a sentence names it: "this workflow's budget of the month".)
+  @spec named(map()) :: String.t()
+  def named(%{scope: scope, period: period}), do: plain("default", phrase(scope, period), [])
+
+  defp phrase(:site, :month), do: gettext_noop("the site's budget of the month")
+  defp phrase(:site, :day), do: gettext_noop("the site's budget of the day")
+  defp phrase(:project, :month), do: gettext_noop("this project's budget of the month")
+  defp phrase(:project, :day), do: gettext_noop("this project's budget of the day")
+  defp phrase(:workflow, :month), do: gettext_noop("this workflow's budget of the month")
+  defp phrase(:workflow, :day), do: gettext_noop("this workflow's budget of the day")
+  defp phrase(:team, :month), do: gettext_noop("this team's budget of the month")
+  defp phrase(:team, :day), do: gettext_noop("this team's budget of the day")
+  defp phrase(:person, :month), do: gettext_noop("this person's budget of the month")
+  defp phrase(:person, :day), do: gettext_noop("this person's budget of the day")
 
   @doc """
   The tokens a prompt of `bytes` bytes is taken to hold for its worst case: one for every four
