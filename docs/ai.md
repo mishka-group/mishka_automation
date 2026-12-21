@@ -157,8 +157,7 @@ AI.assert_called(AI.follow_calls(), site_id: site.id, outcome: :answered)
 
 `test/mishka_automation/ai/call_recorded_test.exs` replays answers recorded from real providers
 (`test/fixtures/ai/`): Claude Haiku 5.5 (a cache write and read, a typed answer with adaptive
-thinking), and OpenCode Go on both wires once its answers are recorded (its allowance was spent
-on 2026-12-21; those tests skip until then, `TODO.md`). To record, with the keys in an env file
+thinking), and OpenCode Go on both wires, text and stream. To record, with the keys in an env file
 outside every repository:
 
 ```bash
@@ -290,7 +289,7 @@ passed) and `[:mishka_cms, :automation_ai, :conformance, :checked]` for each che
 | Provider | Model | Recorded | Fixtures |
 |---|---|---|---|
 | Anthropic | Claude Haiku 5.5 | 2026-12-21, eight calls, under $0.01 | `test/fixtures/ai/anthropic/conformance/` |
-| OpenCode Go (both wires) | `deepseek-v4.1-flash` | not yet: its allowance was spent (`TODO.md`) | `test/fixtures/ai/opencode_go/<wire>/conformance/` |
+| OpenCode Go (both wires) | `deepseek-v4.1-flash` | every check it offers, recorded 2026-12-21 | `test/fixtures/ai/opencode_go/<wire>/conformance/` |
 
 `test/mishka_automation/ai/conformance_recorded_test.exs` replays them on CI with no key. The
 other core providers (OpenAI, Gemini) run their checks on the stand-in only until a key exists.

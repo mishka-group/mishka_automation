@@ -6,8 +6,7 @@ defmodule MishkaAutomation.AI.ConformanceRecordedTest do
   @moduledoc """
   The whole conformance test (#263) against answers recorded from real providers: Claude Haiku
   5.5 on Anthropic's API, every check its model offers, and an OpenAI-compatible gateway
-  (OpenCode Go) on both wires once its answers are recorded (its allowance was spent on
-  2026-12-21, `TODO.md`). Every run replays `test/fixtures/ai/<provider>/conformance/` through
+  (OpenCode Go) on both wires. Every run replays `test/fixtures/ai/<provider>/conformance/` through
   the stand-in, so CI needs no key and no network.
 
   A recording run (`MISHKA_AI_RECORD=1`, `MISHKA_AI_TEST_ENV` naming the env file outside every
@@ -123,13 +122,6 @@ defmodule MishkaAutomation.AI.ConformanceRecordedTest do
   end
 
   describe "an OpenAI-compatible gateway" do
-    # Recorded once the gateway's 5-hour allowance is free (TODO.md, #256); the stand-in
-    # scenarios of `conformance_test.exs` cover both wires until then.
-    if !(File.exists?("test/fixtures/ai/opencode_go/anthropic/conformance/text.json") or
-           AI.recording?()) do
-      @describetag skip: "OpenCode Go answers not recorded yet"
-    end
-
     for {wire, address} <- [
           anthropic: "OPENCODE_BASE_URL",
           openai_chat: "OPENCODE_OPENAI_BASE_URL"

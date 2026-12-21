@@ -95,12 +95,6 @@ defmodule MishkaAutomation.AI.CallRecordedTest do
   end
 
   describe "an OpenAI-compatible gateway" do
-    # Recorded once the gateway's 5-hour allowance is free (TODO.md, #256); until then the
-    # stand-in scenarios of `call_test.exs` cover both wires with headers and a session id.
-    if !(File.exists?("test/fixtures/ai/opencode_go/messages_text.json") or AI.recording?()) do
-      @describetag skip: "OpenCode Go answers not recorded yet"
-    end
-
     test "answers text on the Messages wire, with its headers and the step's session id", ctx do
       stand_in = gateway!(ctx, :anthropic, gateway_turn(:anthropic, "messages_text.json"))
 

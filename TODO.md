@@ -190,7 +190,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Anthropic's server-side fallback** (`fallbacks: "default"`): ReqLLM 1.33 cannot add the field; the call falls back once on the job's fallback model itself. `ai/call.ex` (#270)
 - [ ] **retry-after on the Messages wire:** ReqLLM drops the error's headers, so a slow down waits the 30-second default. `ai/said.ex` (#270)
-- [ ] **OpenCode Go fixtures:** the gateway's 5-hour allowance answered 429 on 2026-12-21, so its four recorded answers of the call (both wires, text and stream) and its conformance answers on both wires (#263) wait; the tests skip until then. Record with `mix mishka_automation.ai.record` (`docs/ai.md` "Conformance"). `test/mishka_automation/ai/call_recorded_test.exs`, `conformance_recorded_test.exs` (#256, #263)
 - [ ] **Minute limits per node:** `AI.Limits` counts in one node's ETS table. `ai/limits.ex` (#270)
 - [ ] **A held budget before the run starts:** the gate stops a run's first model call, not the run (`"automation:run:before_start"`), and Settings shows no switch for it. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `ai/hooks/budget_gate.ex`
 - [ ] **The provider's own cap and the owner's alert:** after the budgets the gate does not read a provider's monthly cap (#73), and a held budget fires `"automation:budget:held"` once a node, with no notification-centre alert and no Held broadcast on the spend topic. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `ai/hooks/budget_gate.ex`

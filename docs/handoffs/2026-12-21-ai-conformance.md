@@ -32,7 +32,7 @@ board) and #265 (the Models tab reads each model's checks).
 - Claude Haiku 5.5 on Anthropic's API: eight calls on 2026-12-21, `max_tokens` 64 each, under one
   cent; fixtures `test/fixtures/ai/anthropic/conformance/` (scrubbed; a test reads every fixture
   for key shapes).
-- OpenCode Go: not recorded (allowance spent); its tests skip, `TODO.md` "OpenCode Go fixtures".
+- OpenCode Go: recorded on both wires later on 2026-12-21 (`test/fixtures/ai/opencode_go/`); no test skips.
 - Record with `mix mishka_automation.ai.record` (refuses an env file inside the project).
 
 ## Test kit
