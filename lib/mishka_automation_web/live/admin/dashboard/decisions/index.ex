@@ -899,12 +899,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp without_card(socket, _id), do: socket
 
   # Where the answer's toast leads: the run, the workflow's level for a level card, the log an
-  # alert's card came from, or the note a share request's card is about.
+  # alert's card came from, the note a share request's card is about, or the budget or provider
+  # whose cap a card asked to raise.
   defp follow(%{purpose: :alert, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open the log")]
 
   defp follow(%{purpose: :share, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open the note")]
+
+  defp follow(%{purpose: :cap, decision: %{"link" => link}}) when is_binary(link),
+    do: [navigate: link, link_label: gettext("Open its cap")]
 
   defp follow(%{run_id: nil, workflow_id: id}) when is_binary(id),
     do: [navigate: Routes.workflow_path(id, "trust"), link_label: gettext("Open its level")]
@@ -1008,6 +1012,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       _fields_or_none -> nil
     end
   end
+
+  defp answered_words(%{purpose: :cap}, _form),
+    do: gettext("The cap is raised. Its model calls go on.")
 
   defp answered_words(card, form) do
     label =
@@ -1784,6 +1791,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-note"
         >
           {gettext("Open the note")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@card.purpose == :cap and is_binary((@card.decision || %{})["link"])}
+          class="h-8!"
+          navigate={@card.decision["link"]}
+          data-testid="chosen-cap"
+        >
+          {gettext("Open its cap")}
         </Components.action_button>
         <Components.action_button
           :if={@card.purpose == :level}

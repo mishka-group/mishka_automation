@@ -31,10 +31,12 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   # share the sandbox; two tests register plugins on global events.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Spend, only: [budget!: 2]
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
 
+  alias MishkaAutomation.Spend.CapCard
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
@@ -565,6 +567,29 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     view |> element("[data-testid=lately-row]") |> render_click()
     assert has_element?(view, "[data-testid=drawer-expired-then]", "The run went on")
     refute has_element?(view, "[data-testid=drawer-expired]", "stopped")
+  end
+
+  test "a cap's card takes the new cap on it, and links the budget", ctx do
+    budget = budget!(ctx.site, cap: 10, at_limit: :ask)
+    named = Ash.load!(budget, [:name], authorize?: false, tenant: ctx.site.id)
+    {:ok, card} = CapCard.open_budget(named, ["user:" <> ctx.admin.id])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    assert has_element?(view, "[data-testid=chosen-title]", "Raise the budget of")
+    assert has_element?(view, "[data-testid=chosen-cap]", "Open its cap")
+    form = "#question-#{card.id}-form"
+
+    view |> form(form) |> render_submit(%{"form" => %{"answer" => %{"cap" => "10"}}})
+    assert unmarked(render(view)) =~ "The new cap, in US dollars is at least 10.01."
+
+    view |> form(form) |> render_submit(%{"form" => %{"answer" => %{"cap" => "25.50"}}})
+    assert unmarked(render(view)) =~ "The cap is raised. Its model calls go on."
+
+    raised =
+      Ash.get!(MishkaAutomation.Budget, budget.id, tenant: ctx.site.id, authorize?: false)
+
+    assert Decimal.equal?(raised.cap, "25.5")
   end
 
   test "a question with its own fields is answered through its gervaz form", ctx do

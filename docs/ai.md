@@ -237,11 +237,23 @@ kind: a site may have two providers of one kind. At the cap, `at_cap` says what 
   provider's cap and the budgets; the answer's `fell_back` is `why: :provider_cap` with the
   sentence for the step's log. With no such fallback it stops;
 - `stop`: "Held: Anthropic's cap of the month is reached.", and the step fails;
-- `ask`: the same stop.
+- `ask`: the same stop, and a card asks for a higher cap (below).
 
 The first call it stops in a month tells those who set up the providers and the owner of the
 stopped workflow (`automation:provider:capped`, `Spend.Alert.capped/2`); changed limits tell
 again. Two queries more for a provider with a cap, none for one without.
+
+### The card that asks for a higher cap
+
+A budget with `at_limit: :ask` ("Ask the owner with a card") and a provider with `at_cap: "ask"`
+open one card a period in Decisions when they stop a call (`MishkaAutomation.Spend.CapCard`, a
+`Wait` of purpose `:cap`, opened by `Spend.Alert`). It asks whoever set the budget when they may
+raise it, else those who hold all of Automation; for a provider, those who set up the providers;
+and Decisions tells them. The answer is an amount in US dollars above the cap:
+`Changes.CapAnswered` raises the cap to it as the person who answers, so `Budget :change`'s and
+`ModelProvider :update`'s own policies decide, and the next call goes. It never takes a cap away.
+A reject leaves the cap, and no second card opens in the period. The card ends with the period, and
+closes when the cap is changed elsewhere (`Changes.CloseCapCard`).
 
 ### A run whose budget is spent
 

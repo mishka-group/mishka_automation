@@ -180,7 +180,8 @@ defmodule MishkaAutomation.Plugins do
         CardClass.Level,
         CardClass.Alert,
         CardClass.Hub,
-        CardClass.Share
+        CardClass.Share,
+        CardClass.Cap
       ]
     },
     connection_kinds: %{

@@ -465,6 +465,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :open_alert,
              :open_hub,
              :open_share,
+             :open_cap,
              :close,
              :child_ended,
              :expire,

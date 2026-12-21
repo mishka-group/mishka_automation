@@ -247,6 +247,15 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:card_class, "share")
     end
 
+    create :open_cap do
+      description "Opens the card that asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run: answering it raises the cap."
+      accept [:decision, :title, :asked, :until, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :cap)
+      change set_attribute(:step_id, "cap")
+      change set_attribute(:card_class, "cap")
+    end
+
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -271,6 +280,7 @@ defmodule MishkaAutomation.Wait do
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
       change MishkaAutomation.Resources.Changes.LevelAnswered
       change MishkaAutomation.Resources.Changes.ShareAnswered
+      change MishkaAutomation.Resources.Changes.CapAnswered
     end
 
     update :master_answer do
@@ -299,6 +309,7 @@ defmodule MishkaAutomation.Wait do
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
       change MishkaAutomation.Resources.Changes.LevelAnswered
       change MishkaAutomation.Resources.Changes.ShareAnswered
+      change MishkaAutomation.Resources.Changes.CapAnswered
     end
 
     update :reopen_share do
@@ -425,6 +436,7 @@ defmodule MishkaAutomation.Wait do
              :open_alert,
              :open_hub,
              :open_share,
+             :open_cap,
              :reopen_share,
              :expire,
              :close,
@@ -478,9 +490,20 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry, :level, :level_gate, :alert, :review, :hub, :share]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run."
+      constraints one_of: [
+                    :step,
+                    :retry,
+                    :level,
+                    :level_gate,
+                    :alert,
+                    :review,
+                    :hub,
+                    :share,
+                    :cap
+                  ]
+
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run."
     end
 
     attribute :key, :string do

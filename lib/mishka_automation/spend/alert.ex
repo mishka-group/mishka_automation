@@ -14,6 +14,12 @@ defmodule MishkaAutomation.Spend.Alert do
   (`MishkaAutomation.Hooks.NoticeSettings`): `automation:budget:held` and
   `automation:budget:near`.
 
+  A budget whose "When it is reached" is "Ask the owner with a card", and a provider whose Limits
+  ask, open a card in Decisions instead (`MishkaAutomation.Spend.CapCard`), which tells whom it
+  asks: whoever set the budget when they may raise it, else those who hold all of Automation; for a
+  provider, those who set up the providers. The workflow's owner, when the card does not ask them,
+  still hears the notice.
+
   `capped/2` tells of a model provider's own cap (`MishkaAutomation.Spend.ProviderCap`), once a month,
   as `automation:provider:capped`: those who may change the provider (the settings area), and the
   owner of the workflow whose step stopped.
@@ -27,12 +33,14 @@ defmodule MishkaAutomation.Spend.Alert do
 
   require Ash.Query
 
-  alias MishkaAutomation.{ModelProvider, Workflow}
+  alias MishkaAutomation.{ModelProvider, Scope, Workflow}
+  alias MishkaAutomation.Spend.{CapCard, ProviderCap}
   alias MishkaAutomation.Spend.Page, as: Money
-  alias MishkaAutomation.Spend.ProviderCap
   alias MishkaAutomationWeb.{Routes, Trust.Budgets.Cells}
 
   @all "admin:dashboard:automation:*"
+  @settings "admin:dashboard:automation:settings"
+  @permission "permission:"
 
   @notices %{
     held: {"automation:budget:held", gettext_noop("A budget is spent"), :error},
@@ -43,7 +51,7 @@ defmodule MishkaAutomation.Spend.Alert do
   @spec tell(:held | :near, map()) :: :ok
   def tell(moment, %{budget: budget, spent: spent, site_id: site_id}) do
     {type, title, severity} = Map.fetch!(@notices, moment)
-    budget = Ash.load!(budget, [:name, :workflow], tenant: site_id, authorize?: false)
+    budget = Ash.load!(budget, [:name, :workflow, :set_by], tenant: site_id, authorize?: false)
 
     MishkaCmsCore.Notify.deliver(
       %{
@@ -56,7 +64,7 @@ defmodule MishkaAutomation.Spend.Alert do
         source: "mishka_automation",
         metadata: %{"budget_id" => budget.id}
       },
-      [site_id: site_id] ++ people(budget)
+      [site_id: site_id] ++ people(moment, budget)
     )
 
     :ok
@@ -84,15 +92,25 @@ defmodule MishkaAutomation.Spend.Alert do
         source: "mishka_automation",
         metadata: %{"provider_id" => provider.id}
       },
-      site_id: site_id,
-      users: owners(workflow_id, site_id),
-      tenant_permissions: ModelProvider.writers()
+      [site_id: site_id, users: owners(workflow_id, site_id)] ++ setters(provider)
     )
 
     :ok
   end
 
-  defp owners(nil, _site_id), do: nil
+  # Those who set up the providers: told by the card when the provider asks with one.
+  defp setters(provider) do
+    case ProviderCap.at_cap(provider) do
+      :ask ->
+        {:ok, _card} = CapCard.open_provider(provider, [@permission <> @settings])
+        []
+
+      _stops ->
+        [tenant_permissions: ModelProvider.writers()]
+    end
+  end
+
+  defp owners(nil, _site_id), do: []
 
   defp owners(workflow_id, site_id) do
     Workflow
@@ -102,12 +120,36 @@ defmodule MishkaAutomation.Spend.Alert do
     |> Enum.map(& &1.owner_id)
   end
 
-  defp people(budget) do
+  defp people(:held, %{at_limit: :ask} = budget) do
+    asked = asked(budget)
+    {:ok, _card} = CapCard.open_budget(budget, asked)
+    [users: for(id <- [owner(budget)], is_binary(id), ("user:" <> id) not in asked, do: id)]
+  end
+
+  defp people(_moment, budget) do
     case Enum.uniq(for id <- [budget.set_by_id, owner(budget)], is_binary(id), do: id) do
       [] -> [tenant_permissions: @all]
       ids -> [users: ids]
     end
   end
+
+  defp asked(%{set_by: %{id: id} = setter} = budget) do
+    case Ash.can?(raising(budget, setter), setter) do
+      true -> ["user:" <> id]
+      false -> [@permission <> @all]
+    end
+  end
+
+  defp asked(_nobody_set_it), do: [@permission <> @all]
+
+  defp raising(%{site_id: site_id, cap: cap} = budget, setter),
+    do:
+      Ash.Changeset.for_update(
+        budget,
+        Scope.action(setter, :change),
+        %{cap: Decimal.add(cap, 1)},
+        Scope.opts(setter, site_id)
+      )
 
   defp owner(%{workflow: %{owner_id: id}}), do: id
   defp owner(_not_a_workflow), do: nil

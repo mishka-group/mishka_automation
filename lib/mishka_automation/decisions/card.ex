@@ -514,6 +514,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def reject_text(decision) do
     case on_reject(decision) do
+      {"cap", _to, _rule} ->
+        gettext("The cap stays as it is, with your reason.")
+
       {"told", _to, _rule} ->
         gettext("The agent is told no, with your reason, and goes on without this tool.")
 
@@ -636,6 +639,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"fail", nil, _rule}, :rejected),
     do: gettext("Rejected. The failure goes on: the run fails.")
+
+  defp answered({"cap", _to, _rule}, :rejected),
+    do: gettext("Rejected. The cap stays as it is.")
 
   defp answered({"told", _to, _rule}, :rejected),
     do: gettext("Rejected. The agent is told no and goes on without this tool.")
@@ -768,13 +774,14 @@ defmodule MishkaAutomation.Decisions.Card do
   with the name of the step its path for a rejection leads to, `{"group", nil, rule}` with the
   label of its group's join rule, or, on a look's card when its step failed, `{"fail", step, nil}`
   with the step its error path leads to (nil when the run fails), or `{"told", nil, nil}` on an
-  agent's tool card, whose agent is told no and goes on. A card that does not say is `stop`.
+  agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays. A card that does not say is `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
   def on_reject(%{"on_reject" => "group"} = d), do: {"group", nil, rule_label(d["reject_rule"])}
   def on_reject(%{"on_reject" => "fail"} = d), do: {"fail", d["reject_to"], nil}
   def on_reject(%{"on_reject" => "told"}), do: {"told", nil, nil}
+  def on_reject(%{"on_reject" => "cap"}), do: {"cap", nil, nil}
   def on_reject(_decision), do: {"stop", nil, nil}
 
   @doc """

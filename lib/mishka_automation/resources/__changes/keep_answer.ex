@@ -69,6 +69,11 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp then_text(%{purpose: :share}, _kind, _answer),
     do: gettext("Kept narrow. The note stays where it is")
 
+  defp then_text(%{purpose: :cap}, :answered, _answer),
+    do: gettext("The cap was raised and model calls go on")
+
+  defp then_text(%{purpose: :cap}, _kind, _answer), do: gettext("The cap stays as it is")
+
   defp then_text(%{purpose: :level}, :rejected, _answer),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 
