@@ -67,7 +67,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         params: %{},
         round: 0,
         limits_dirty?: false,
-        model: nil
+        model: nil,
+        key_name: nil
       )
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
@@ -148,11 +149,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: {:noreply, Toast.push(socket, :warn, gettext("Pick a site in the top bar first."))}
 
   def handle_event("add_key", _params, socket) do
-    window = if needs_address?(socket.assigns.provider), do: @setup_window, else: @key_window
+    %{provider: provider, current_user: user} = socket.assigns
+    window = if needs_address?(provider), do: @setup_window, else: @key_window
 
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
+      |> assign(:key_name, Providers.key_name(user.site_id, provider))
       |> Windows.open(window)
 
     {:noreply, new_socket}
@@ -169,12 +172,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_event("off", _params, socket) do
     %{provider: provider, jobs: jobs} = socket.assigns
-    mine = Enum.filter(jobs, &(&1.model in model_ids(provider)))
+    ids = model_ids(provider)
+    {mine, others} = Enum.split_with(jobs, &(&1.model in ids))
+    backups = Enum.filter(others, &(&1.fallback in ids))
 
     confirm = [
       title: gettext("Turn {$provider} off?", provider: provider.name),
-      body: off_text(mine),
-      tone: (mine == [] && :warn) || :danger,
+      body: off_text(mine, backups),
+      tone: ((mine == [] and backups == []) && :warn) || :danger,
       confirm_label: gettext("Turn it off"),
       cancel_label: gettext("Cancel")
     ]
@@ -212,12 +217,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         {:noreply, socket}
 
       model ->
-        users = Enum.filter(socket.assigns.jobs, &(&1.model == model.key))
+        {users, others} = Enum.split_with(socket.assigns.jobs, &(&1.model == model.key))
+        backups = Enum.filter(others, &(&1.fallback == model.key))
 
         confirm = [
           title: gettext("Turn {$model} off?", model: model.name),
-          body: model_off_text(users),
-          tone: (users == [] && :warn) || :danger,
+          body: model_off_text(users, backups),
+          tone: ((users == [] and backups == []) && :warn) || :danger,
           confirm_label: gettext("Turn it off"),
           cancel_label: gettext("Cancel")
         ]
@@ -320,30 +326,53 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp off_text([]),
+  defp off_text([], []),
     do:
       gettext(
         "No job uses its models. Its key stays sealed and nothing is deleted. You can turn it on again at any time."
       )
 
-  defp off_text(jobs),
+  defp off_text(mine, backups),
     do:
-      gettext(
-        "These jobs use its models: {$jobs}. Each one uses its fallback until you change it. Its key stays sealed and nothing is deleted.",
-        jobs: Enum.map_join(jobs, ", ", & &1.name)
-      )
+      [
+        mine != [] &&
+          gettext(
+            "These jobs use its models: {$jobs}. Each one uses its fallback until you change it.",
+            jobs: Enum.map_join(mine, ", ", & &1.name)
+          ),
+        backups != [] &&
+          gettext(
+            "These jobs fall back to its models: {$jobs}. Each one stops when its own model fails.",
+            jobs: Enum.map_join(backups, ", ", & &1.name)
+          ),
+        gettext("Its key stays sealed and nothing is deleted.")
+      ]
+      |> Enum.filter(&is_binary/1)
+      |> Enum.join(" ")
 
   defp find_model(provider, id), do: Enum.find(provider.models, &(&1.id == id))
 
-  defp model_off_text([]),
+  defp model_off_text([], []),
     do: gettext("No job uses it. No step can pick it until you turn it on again.")
 
-  defp model_off_text(jobs),
+  defp model_off_text(users, backups),
     do:
-      gettext(
-        "The job {$jobs} uses it. From the next call it uses its fallback. No step can pick it until you turn it on again.",
-        jobs: Enum.map_join(jobs, " and ", &~s("#{&1.name}"))
-      )
+      [
+        users != [] &&
+          gettext("The job {$jobs} uses it. From the next call it uses its fallback.",
+            jobs: quoted(users)
+          ),
+        backups != [] &&
+          gettext(
+            "The job {$jobs} falls back to it. From the next call it stops when its own model fails.",
+            jobs: quoted(backups)
+          ),
+        gettext("No step can pick it until you turn it on again.")
+      ]
+      |> Enum.filter(&is_binary/1)
+      |> Enum.join(" ")
+
+  defp quoted(jobs), do: Enum.map_join(jobs, " and ", &~s("#{&1.name}"))
 
   defp flip_model(socket, model, on?) do
     %{provider: provider, current_user: user} = socket.assigns
@@ -1042,7 +1071,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           current_user={@current_user}
           submit={:external}
           notify_dirty
-          defaults={key_defaults(@provider, @keys)}
+          defaults={%{name: @key_name, kind: "api_key", base_url: @provider.base_url}}
         />
         <:footer>
           <span class="flex-auto"></span>
@@ -1322,14 +1351,4 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp calls_note(%{on?: false}), do: gettext("it is not connected")
   defp calls_note(%{calls: calls}) when calls > 1000, do: gettext("most of the AI steps")
   defp calls_note(_provider), do: gettext("chosen on a few steps")
-
-  defp key_defaults(provider, []),
-    do: %{name: provider.name <> " key", kind: "api_key", base_url: provider.base_url}
-
-  defp key_defaults(provider, keys),
-    do: %{
-      name: provider.name <> " key #{length(keys) + 1}",
-      kind: "api_key",
-      base_url: provider.base_url
-    }
 end

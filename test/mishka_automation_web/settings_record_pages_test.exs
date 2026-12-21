@@ -590,11 +590,72 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=provider-model-open-claude-haiku-5-5]")
     end
 
+    test "a new key's name is one no connection of the site holds", ctx do
+      MishkaAutomation.create_connection!(
+        %{name: "Google key", kind: "webhook_secret", secret: @secret},
+        ctx.opts
+      )
+
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("google"))
+      view |> element("[data-testid=provider-add]") |> render_click()
+      settled(view)
+
+      assert has_element?(
+               view,
+               ~s(#provider-key-form-1-form input[name="form[name]"][value="Google key 2"])
+             )
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"secret" => "gk-test-not-a-real-key-0001"}})
+
+      assert unmarked(settled(view)) =~ "&quot;Google key 2&quot; was saved."
+      assert has_element?(view, "[data-testid=provider-state]", "Connected")
+    end
+
+    test "turning a model off names the jobs that use it and the ones that fall back to it",
+         ctx do
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+      sonnet = ctx.anthropic.models["claude-sonnet-5-5"]
+
+      {:ok, 2} =
+        MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+          "default" => %{"model" => opus.id, "fallback" => sonnet.id},
+          "writing" => %{"model" => sonnet.id, "fallback" => "stop"}
+        })
+
+      path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+
+      view |> element("[data-testid=provider-model-switch-claude-sonnet-5-5]") |> render_click()
+      text = unmarked(settled(view))
+
+      assert text =~
+               "The job &quot;Writing&quot; uses it. From the next call it uses its fallback."
+
+      assert text =~
+               "The job &quot;Default&quot; falls back to it. From the next call it stops when its own model fails."
+
+      view |> element("[data-testid=provider-model-switch-claude-opus-5-5]") |> render_click()
+      text = unmarked(settled(view))
+      assert text =~ "The job &quot;Default&quot; uses it."
+      refute text =~ "falls back to it"
+    end
+
     test "Turn it off asks first, then only this site has it off", ctx do
+      gpt = ctx.openai.models["gpt-5.5"]
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+
+      {:ok, 1} =
+        MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+          "default" => %{"model" => opus.id, "fallback" => gpt.id}
+        })
+
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("openai"))
 
       view |> element("[data-testid=provider-off]") |> render_click()
       assert unmarked(settled(view)) =~ "Turn OpenAI off?"
+      assert unmarked(render(view)) =~ "These jobs fall back to its models: Default."
       render_submit(view, "question_confirm", %{})
       settled(view)
 

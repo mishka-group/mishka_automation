@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Settings.Providers do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -666,6 +667,38 @@ defmodule MishkaAutomation.Settings.Providers do
            |> refusal() do
       {:ok, row}
     end
+  end
+
+  @doc """
+  The name a new key of `provider` starts with in its form on `site_id`: "<provider> key", or the
+  first of "<provider> key 2", "<provider> key 3", … that no connection of the site holds yet (a
+  connection's name is the site's own, whatever its case), so the name typed for you is never
+  refused. One query; on All sites (`nil`) the first.
+  """
+  @spec key_name(String.t() | nil, provider()) :: String.t()
+  def key_name(site_id, %{name: provider}) do
+    names =
+      [plain("default", gettext_noop("{$provider} key"), provider: provider)]
+      |> Kernel.++(
+        Enum.map(
+          2..99,
+          &plain("default", gettext_noop("{$provider} key {$n}"), provider: provider, n: &1)
+        )
+      )
+      |> Enum.map(&String.slice(&1, 0, 40))
+
+    taken = taken_names(site_id, names)
+    Enum.find(names, hd(names), &(not MapSet.member?(taken, String.downcase(&1))))
+  end
+
+  defp taken_names(nil, _names), do: MapSet.new()
+
+  defp taken_names(site_id, names) do
+    Connection
+    |> Ash.Query.filter(name in ^names)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.read!(authorize?: false, tenant: site_id, page: false)
+    |> MapSet.new(&(&1.name |> to_string() |> String.downcase()))
   end
 
   defp row_of(_actor, _site_id, %{row: %ModelProvider{} = row}), do: {:ok, row}
