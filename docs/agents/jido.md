@@ -67,6 +67,22 @@ Checked on main `14424fe4` with a PoC (2026-11-30). Read `lib/jido/durable.ex`,
   (ready, waiting, uncertain); `Engine.DurableCleanup` counts the first two as done and leaves
   the rest for the next `:forget_pieces` sweep.
 
+## The agent loop: Ash AI's ToolLoop, not Jido's ReAct (spike #7, 2026-12-21)
+
+Run on Jido `main` `1173f0cc`, Ash AI 1.5.6 and ReqLLM 1.33.0; the table is on #7 and the plan on
+#18. `ai.agent` runs on `AshAi.ToolLoop`: it keeps no state, so a tool review is a decision card
+and the turns are our rows. What Jido 3's `Jido.AI.Reasoning.ReAct` did on the same task:
+
+- A tool review (`tool_policy review`) waited, survived an OS restart with a persistent instance
+  (`Jido.activate_agent/3`), and resumed after the tool's Action and the agent's settings were
+  changed. A change of Jido's own ReAct modules was not tested.
+- The review window is fixed at 5 minutes (`@window_ms` in `react/actions/request_tool_review.ex`).
+- The default inference client reads ReqLLM's global config; a key per site needs our own
+  `Jido.AI.InferenceClient` with an inference binding.
+- On a node that had not loaded Jido's modules, activation answered
+  `{:error, :invalid_persistence_record}` (safe term decoding) until they were loaded.
+- `Jido.Joi.from!(Jido.Joi.GuardedStruct, Module)` gave a tool its schema from a guarded_struct.
+
 ## Ecosystem packages (checked 2026-11-30)
 
 Hard rule 21: use a Jido ecosystem package before writing our own. Refresh this table with
