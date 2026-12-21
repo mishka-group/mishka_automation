@@ -182,7 +182,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The AI steps
 
 - [ ] **A page drafted twice:** the template "A URL to a draft blog post, with approval" sends the page's title as the slug, so a second draft of one page is refused by the blog after the approval; a step cannot read the run's number yet. Issue: [#286](https://github.com/mishka-group/mishka_automation/issues/286). `ai/template/url_to_draft.ex`
-- [ ] **The HTTP step resolves a name twice and reads an answer of any size:** the address is checked before the request and the name resolved again by it. Issue: [#285](https://github.com/mishka-group/mishka_automation/issues/285). `step_type/net.ex`
+- [ ] **The HTTP step resolves a name twice and reads an answer of any size, and fails on a page that moved:** the address is checked before the request and the name resolved again by it. Issue: [#285](https://github.com/mishka-group/mishka_automation/issues/285). `step_type/net.ex`
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
 - [ ] **"Test it" on a provider accepts the id of another provider's model:** it is ignored by the job, not refused, and `cross_site_test` is red for the two actions until they are tried there. Issue: [#288](https://github.com/mishka-group/mishka_automation/issues/288). `resources/__changes/model_provider_test.ex`
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`

@@ -20,7 +20,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     * The address is checked when the page is read (`MishkaAutomation.StepType.Net`): one inside
       this network is refused.
     * A page with no words (one drawn by its scripts, a picture) ends at a line that says so,
-      before any model is asked.
+      before any model is asked. So does a run whose model refused or gave no facts that fit.
     * It asks how much it may spend a month and a day: the two budgets of the new workflow
       (`c:MishkaAutomation.Template.budgets/1`), checked before each call. Both AI steps use jobs
       that move to their cheaper model at a budget's warning line: `fast_cheap` for the facts and
@@ -174,22 +174,28 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
       },
       "groups" => [
         %{"key" => "read", "name" => gettext("Read the page"), "x" => 0, "y" => 0},
-        %{"key" => "compose", "name" => gettext("Write the draft"), "x" => 360, "y" => 0},
-        %{"key" => "ask", "name" => gettext("Ask a person"), "x" => 720, "y" => 0},
-        %{"key" => "make", "name" => gettext("Make the draft post"), "x" => 1080, "y" => 0},
-        %{"key" => "empty", "name" => gettext("Nothing to read"), "x" => 360, "y" => 300}
+        %{"key" => "facts", "name" => gettext("Take its points"), "x" => 360, "y" => 0},
+        %{"key" => "compose", "name" => gettext("Write the draft"), "x" => 720, "y" => 0},
+        %{"key" => "ask", "name" => gettext("Ask a person"), "x" => 1080, "y" => 0},
+        %{"key" => "make", "name" => gettext("Make the draft post"), "x" => 1440, "y" => 0},
+        %{"key" => "empty", "name" => gettext("Nothing to read"), "x" => 360, "y" => 300},
+        %{"key" => "no_draft", "name" => gettext("No draft"), "x" => 1080, "y" => 300}
       ],
       "steps" => read_steps() ++ compose_steps(answers) ++ last_steps(answers),
       "pipes" => [
         %{
           "from" => "read",
-          "to" => "compose",
+          "to" => "facts",
           "kind" => "condition",
           "label" => gettext("It has words"),
           "condition" => %{"value" => "steps.page.output.words", "is" => "not_empty"}
         },
         %{"from" => "read", "to" => "empty", "label" => gettext("It has none")},
+        %{"from" => "facts", "to" => "compose"},
+        no_draft("facts", "refused", gettext("The model refused")),
+        no_draft("facts", "invalid", gettext("Its answer did not fit")),
         %{"from" => "compose", "to" => "ask"},
+        no_draft("compose", "refused", gettext("The model refused")),
         %{
           "from" => "ask",
           "to" => "make",
@@ -199,6 +205,11 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
       ]
     }
   end
+
+  # A model that gives nothing to approve ends the run on a line that says why. A pipe follows its
+  # group's last step only, so each AI step is the last of its own group.
+  defp no_draft(from, outcome, label),
+    do: %{"from" => from, "to" => "no_draft", "on" => outcome, "label" => label}
 
   defp read_steps do
     [
@@ -224,6 +235,18 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
         "type" => "flow.log",
         "name" => gettext("Say there is nothing to read"),
         "settings" => %{"message" => gettext("The page has no text to read:") <> " {{input.url}}"}
+      },
+      %{
+        "id" => "no_draft",
+        "group" => "no_draft",
+        "type" => "flow.log",
+        "name" => gettext("Say why there is no draft"),
+        "settings" => %{
+          "level" => "warn",
+          "message" =>
+            gettext("No draft was written:") <>
+              " {{steps.facts.output.why}}{{steps.facts.output.errors}}{{steps.write.output.why}}"
+        }
       }
     ]
   end
@@ -232,7 +255,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     [
       %{
         "id" => "facts",
-        "group" => "compose",
+        "group" => "facts",
         "type" => "ai.extract",
         "name" => gettext("Take its main points"),
         "settings" => %{

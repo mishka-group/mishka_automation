@@ -25,27 +25,17 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.Spend
+  import MishkaAutomation.Test.UrlToDraft
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, Run, Template, Usage, Wait}
+  alias MishkaAutomation.{Budget, Template, Usage, Wait}
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Test.{AI, BlogDesk}
+  alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
 
   @key "url_to_draft"
-  @url "http://93.184.215.14/news/mugs"
-  @page """
-  <html lang="en"><head><title>Blue mugs are back</title></head>
-  <body><nav><a href="/">Home</a></nav>
-  <h1>Blue mugs are back</h1><p>The blue mug is in stock again from Monday.</p>
-  <p>It holds 350 ml and costs 12 euros.</p></body></html>
-  """
-  @facts %{
-    "title" => "Blue mugs are back",
-    "points" => ["In stock from Monday", "350 ml, 12 euros"],
-    "language" => "en"
-  }
+  @url UrlToDraft.url()
   @draft "<p>The blue mug is back on Monday.</p>"
 
   setup :set_req_test_to_shared
@@ -64,101 +54,6 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     %{site: site, admin: admin, project: create_project!(actor: admin, tenant: site.id)}
     |> Map.merge(models!(site, admin, ctx[:prices] || %{}))
   end
-
-  # The site's `default` and `fast_cheap` jobs on one stand-in, the fallback the cheaper model.
-  defp models!(site, admin, prices) do
-    stand_in = AI.stand_in!()
-    base = [actor: admin, tenant: site.id]
-    %{models: models} = AI.provider!(stand_in, [fallback: true, prices: prices] ++ base)
-
-    [
-      job: "fast_cheap",
-      model_id: models["stand-in-small"].id,
-      fallback_id: models["stand-in-large"].id
-    ]
-    |> Kernel.++(base)
-    |> Generator.model_job()
-    |> Generator.generate()
-
-    %{stand_in: stand_in}
-  end
-
-  defp made!(ctx, answers \\ %{}) do
-    answers = Map.merge(%{"approver" => "user:" <> ctx.admin.id}, answers)
-    workflow = MishkaAutomation.create_from_template!(@key, %{answers: answers}, opts(ctx))
-    assert workflow.draft_problems == []
-    {:ok, published} = MishkaAutomation.publish_workflow(workflow, %{}, opts(ctx))
-    # At level 1, where every template starts, each step waits for a person first.
-    at_level!(published, 2)
-  end
-
-  defp run!(ctx, workflow, url \\ @url) do
-    run = start_run!(%{workflow_id: workflow.id, input: %{"url" => url}}, opts(ctx))
-    drain()
-    reload(ctx, run)
-  end
-
-  # The run once its failed step had its last try: each wait before the next one ends at once, as
-  # if its time had come.
-  defp tried!(ctx, workflow, url \\ @url), do: ctx |> run!(workflow, url) |> last_try!(ctx)
-
-  defp last_try!(%{state: :waiting} = run, ctx) do
-    run.id
-    |> timer!(ctx)
-    |> Ash.Changeset.for_update(:expire, %{},
-      tenant: ctx.site.id,
-      context: %{private: %{ash_oban?: true}},
-      authorize?: false
-    )
-    |> Ash.update!()
-
-    drain()
-    ctx |> reload(run) |> last_try!(ctx)
-  end
-
-  defp last_try!(run, _ctx), do: run
-
-  defp timer!(run_id, ctx) do
-    Wait
-    |> Ash.Query.filter(run_id == ^run_id and state == :open and kind == :timer)
-    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false, not_found_error?: true)
-  end
-
-  defp reload(ctx, run), do: Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
-
-  defp page!(body \\ @page), do: stub_net(&Plug.Conn.send_resp(&1, 200, body))
-
-  defp facts!(ctx, facts \\ @facts),
-    do: AI.expect_call(ctx.stand_in, {:text, JSON.encode!(facts), usage: %{in: 100, out: 50}})
-
-  defp writes!(ctx, text \\ @draft),
-    do: AI.expect_call(ctx.stand_in, {:text, text, usage: %{in: 100, out: 50}})
-
-  defp card!(ctx, run) do
-    Wait
-    |> Ash.Query.filter(run_id == ^run.id and state == :open)
-    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
-  end
-
-  defp answer!(ctx, run, answer) do
-    ctx
-    |> card!(run)
-    |> MishkaAutomation.answer_wait!(answer, opts(ctx))
-
-    drain()
-    reload(ctx, run)
-  end
-
-  defp changes(note), do: %{"answer" => "changes", "back_to" => "write", "note" => note}
-
-  # What the model was sent as the step's one message.
-  defp asked(ctx) do
-    %{body: body} = AI.assert_asked(ctx.stand_in)
-    {said(body["messages"]), inspect(body["system"])}
-  end
-
-  defp said([%{"content" => content}]) when is_binary(content), do: content
-  defp said([%{"content" => [%{"text" => text}]}]), do: text
 
   defp budgets(ctx, workflow) do
     Budget
@@ -406,6 +301,38 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     assert Map.has_key?(run.data["steps"], "no_words")
     refute Map.has_key?(run.data["steps"], "facts")
     refute_received {:ai_stand_in, _port, _seen}
+  end
+
+  describe "a model that gives nothing to approve ends the run on a line that says why:" do
+    # The model refuses, and so does its fallback.
+    defp refuses!(ctx), do: for(_model <- 1..2, do: AI.expect_call(ctx.stand_in, :refusal))
+
+    defp no_draft!(ctx) do
+      run = run!(ctx, made!(ctx))
+      assert run.state == :succeeded
+      assert card!(ctx, run) == nil
+      assert BlogDesk.posts(ctx.site.id) == []
+      unmarked(run.data["steps"]["no_draft"]["output"]["message"])
+    end
+
+    test "no facts", ctx do
+      page!()
+      refuses!(ctx)
+      assert no_draft!(ctx) == "No draft was written: The model stand-in-small refused to answer."
+    end
+
+    test "facts that do not fit, twice", ctx do
+      page!()
+      for _try <- 1..2, do: facts!(ctx, %{"title" => 5})
+      assert no_draft!(ctx) =~ "title must be a text."
+    end
+
+    test "no draft", ctx do
+      page!()
+      facts!(ctx)
+      refuses!(ctx)
+      assert no_draft!(ctx) == "No draft was written: The model stand-in-small refused to answer."
+    end
   end
 
   describe "without the blog" do
