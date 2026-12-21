@@ -848,6 +848,20 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert [%{"tool_use_id" => ^id}] = tool_results(second)
       assert run.data["steps"]["agent"]["output"]["text"] == "There is none."
       assert ["other-model", "other-model"] == ctx |> turns(run) |> Enum.map(& &1.model)
+
+      # Each turn keeps why its fallback answered, and the step says it as every AI step does.
+      assert [%{"from" => from, "why" => "refusal"} = kept, kept] =
+               ctx |> turns(run) |> Enum.map(& &1.fell_back)
+
+      assert %{"from" => ^from, "why" => "refusal"} =
+               run.data["steps"]["agent"]["output"]["fell_back"]
+
+      lines =
+        MishkaAutomation.RunEvent
+        |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert [from, from] == Enum.map(lines, & &1.meta["fell_back"])
     end
 
     test "keeps the calls of an OpenAI fallback of an Anthropic job, a card between them", ctx do

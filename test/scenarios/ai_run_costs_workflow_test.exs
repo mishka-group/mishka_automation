@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Scenarios.AIRunCostsWorkflowTest do
   writes (`ai.generate`), compares three models with a judge (`ai.compare`) and lets a model use a
   tool (`ai.agent`), against stand-in providers with prices of their own, and One run, Runs and
   Workflows then show the numbers of its usage rows: each step's calls and cost in its Cost tab,
-  a row for each candidate and the judge, a row for each turn, and the run's sum.
+  a row for each candidate and the judge, a row for each turn, and the run's sum. Near a budget's
+  warning line an agent's turns run on the cheaper model, and One run's Facts say why (#282).
   """
   # The step types, the hub's test tools and the stand-ins' providers are plugins on global
   # events; serve_localhost!/1 caches the master site for the node.
@@ -20,7 +21,7 @@ defmodule MishkaAutomation.Scenarios.AIRunCostsWorkflowTest do
 
   alias MishkaAutomation.{Run, StepRun, Usage}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, Spend}
   alias MishkaAutomation.Test.Hooks.HubOperations
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Run.Costs
@@ -154,6 +155,70 @@ defmodule MishkaAutomation.Scenarios.AIRunCostsWorkflowTest do
         |> String.replace(~r/\s+/, " ")
         |> String.trim())
     )
+  end
+
+  test "an agent near a budget's warning line runs on the cheaper model, and One run says why",
+       ctx do
+    stand_in = AI.stand_in!()
+
+    # 100 tokens at most cost $1 at worst on the small model: past the warning line at $7.50.
+    AI.provider!(stand_in,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      job: "default",
+      fallback: true,
+      prices: %{"stand-in-small" => {"0", "10000"}, "stand-in-large" => {"0", "1000"}}
+    )
+
+    Spend.budget!(ctx.site, cap: 10)
+    Spend.usage!(ctx.site, cost: "7.50")
+    AI.expect_call(stand_in, {:tool_calls, [{"hub_test-project-read", %{}}]})
+    AI.expect_call(stand_in, {:text, "Done.", usage: %{in: 10, out: 50}})
+
+    agent =
+      step("agent", "ai.agent", %{
+        "prompt" => "Look at the projects.",
+        "tools" => [@read],
+        "max_tokens" => 100
+      })
+
+    workflow =
+      %{
+        project_id: ctx.project.id,
+        draft: %{
+          "meta" => %{"name" => "Near the cap"},
+          "triggers" => [%{"type" => "manual"}],
+          "groups" => [%{"key" => "agent", "name" => "agent"}],
+          "steps" => [agent],
+          "pipes" => []
+        }
+      }
+      |> published_workflow!(opts(ctx))
+      |> at_level!(4)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+    run = Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+    assert run.state == :succeeded, inspect(run.error)
+
+    assert %{"why" => "budget", "said" => said} =
+             run.data["steps"]["agent"]["output"]["fell_back"]
+
+    assert said =~ "The cheaper model was used"
+
+    lines =
+      MishkaAutomation.RunEvent
+      |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert length(lines) == 2
+    assert Enum.all?(lines, &(&1.message =~ said))
+
+    for user <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+      view = open(user, "#{@runs}/#{run.id}")
+      assert [line] = texts(view, "[data-testid=run-cheaper-line]")
+      assert line == said |> unmarked() |> String.replace(~r/\s+/, " ")
+    end
   end
 
   test "the pages say what the usage rows of generate, compare and agent add up to", ctx do

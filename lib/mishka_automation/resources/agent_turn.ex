@@ -113,6 +113,7 @@ defmodule MishkaAutomation.AgentTurn do
         :pending,
         :asked_with,
         :model,
+        :fell_back,
         :tokens_in,
         :tokens_out,
         :cache_read,
@@ -132,6 +133,7 @@ defmodule MishkaAutomation.AgentTurn do
         :pending,
         :asked_with,
         :model,
+        :fell_back,
         :tokens_in,
         :tokens_out,
         :cache_read,
@@ -236,6 +238,12 @@ defmodule MishkaAutomation.AgentTurn do
     end
 
     attribute :model, :string, public?: true, constraints: [max_length: 200]
+
+    attribute :fell_back, :map do
+      public? true
+
+      description "Why the job's own model did not answer (`from`, `why`, `said`); nil when it did."
+    end
 
     attribute :tokens_in, :integer,
       allow_nil?: false,

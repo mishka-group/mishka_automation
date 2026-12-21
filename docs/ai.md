@@ -530,7 +530,8 @@ the design; the parts:
 - **A fallback on another wire**: a turn the job's fallback answered (the model refused, or the
   budget gate moved the call) keeps the assistant's message as the answering model's wire builds
   it (`Agent.Wire.rebuilt/2`), so an Anthropic fallback's signed blocks go back in
-  their order in the next round's request.
+  their order in the next round's request. The turn also keeps why the job's own model did not
+  answer (`fell_back`), which the step's output, its log and One run's Facts say.
 - Outcomes: `ok`, `capped` (rounds, tool calls, minutes or cost), `stopped`, `refused` (the
   budget gate). In a sandbox run only read tools run, and nothing asks.
 

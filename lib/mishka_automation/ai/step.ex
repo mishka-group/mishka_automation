@@ -347,10 +347,12 @@ defmodule MishkaAutomation.AI.Step do
     }
   end
 
-  defp fell_back(%{from: from, why: why} = fell_back),
+  @doc "Why another model answered (`fell_back` of an answer) as a row or an output keeps it; nil for none."
+  @spec fell_back(map() | nil) :: map() | nil
+  def fell_back(%{from: from, why: why} = fell_back),
     do: %{"from" => from, "why" => to_string(why), "said" => fell_back[:said]}
 
-  defp fell_back(_none), do: nil
+  def fell_back(_none), do: nil
 
   defp summed(%{usage: usage}, sum) do
     %{

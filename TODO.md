@@ -60,7 +60,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
-- [ ] **Why an agent's turn used the fallback model** is not kept, so One run's Facts count such calls instead of saying the reason, as they do for the other AI steps. Issue: [#282](https://github.com/mishka-group/mishka_automation/issues/282). `ai/step_type/agent/turn.ex`
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 

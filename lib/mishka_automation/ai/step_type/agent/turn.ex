@@ -395,6 +395,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         %{
           text: text,
           model: answer.model,
+          fell_back: Step.fell_back(answer.fell_back),
           tokens_in: answer.usage.tokens_in,
           tokens_out: answer.usage.tokens_out,
           cache_read: answer.usage.cache_read,
@@ -407,7 +408,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp spent(turn, _kept) do
-    Map.take(turn, [:text, :model, :tokens_in, :tokens_out, :cache_read, :cost])
+    Map.take(turn, [:text, :model, :fell_back, :tokens_in, :tokens_out, :cache_read, :cost])
   end
 
   defp text_of(%{content: content}) when is_list(content),
@@ -553,9 +554,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         reasoning: 0,
         cost: Decimal.to_float(turn.cost)
       },
-      fell_back: nil
+      fell_back: fell_back(turn.fell_back)
     }
   end
+
+  # As the call's answer said it (`MishkaAutomation.AI.Call.Answer`), read back from the row.
+  defp fell_back(%{"from" => from, "why" => why, "said" => said}),
+    do: %{from: from, why: why, said: said}
+
+  defp fell_back(_none), do: nil
 
   defp card([], _turns, _calls), do: nil
 
