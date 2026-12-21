@@ -8,7 +8,9 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   its budget, or its day's, is stopped before it is sent; at the warning line it goes on the job's
   cheaper model and says so; a judge, a workflow that forbids it and a budget without it stay on
   their model; two queries a call at most, one with no budget; another site's budget never counts;
-  a held budget and one at its line are told once; calls sent at once near a cap cannot pass it.
+  a held budget and one at its line are told once; calls sent at once near a cap cannot pass it,
+  with or without their `max_tokens`; a hold ends with its call, however it ended, and a refusal's
+  fallback is gated like any call.
   """
   # The gate's events are plugged into per test, and a budget's hold is the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -235,6 +237,29 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
 
       assert {:error, "Held: this workflow's budget of the month is spent."} =
                Call.text(ask(ctx, flow))
+    end
+  end
+
+  describe "a refusal's fallback" do
+    test "passes the gate: it is held when its worst case would pass the cap", ctx do
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        job: "writing",
+        models: ["write-a", "write-b"],
+        prices: %{"write-a" => {"0", "10000"}, "write-b" => {"0", "100000"}}
+      )
+
+      budget!(ctx.site, cap: 5, cheaper_at_warning: false)
+      AIStandIn.add!(ctx.stand_in, [:refusal, answer("Hi")])
+
+      assert {:error, "Held: the site's budget of the month is spent."} =
+               Call.text(ask(ctx, %{job: "writing"}))
+
+      assert %{body: %{"model" => "write-a"}} = AI.assert_asked(ctx.stand_in)
+      refute asked?(ctx.stand_in)
+      {%{worst: 1.0}, %{decision: :go}} = checked(ctx)
+      {%{worst: 10.0}, %{decision: :stop}} = checked(ctx)
     end
   end
 

@@ -69,7 +69,9 @@ defmodule MishkaAutomation.AI.Call do
       or a JSON schema map (an extract step's fields a person added), whose answer comes back
       as the map the model wrote, for the caller to check.
     * A refusal answers `{:refused, sentence}` and the call is made once more on the job's
-      fallback model; the answer then says `fell_back: %{from:, why: :refusal}`.
+      fallback model; the answer then says `fell_back: %{from:, why: :refusal}`. The fallback
+      call passes the plugins of `"automation:ai:before_call"` too (the budget gate holds its
+      worst case, or stops it with `{:error, "Held: …"}`); it stays on the fallback model.
     * The prompt's stable part (`system`, then the tools) comes first and the changing messages
       last; a model with the prompt cache (`abilities.prompt_cache`) on the Messages wire gets
       `anthropic_prompt_cache: true`, which marks the system prompt and the tools.
@@ -296,20 +298,33 @@ defmodule MishkaAutomation.AI.Call do
   ## The plugins
 
   defp before_call(request, chosen) do
+    case hooked(request, chosen, chosen.fallback) do
+      {:ok, changed, data} -> changed |> again(request, chosen) |> placed(data)
+      error -> error
+    end
+  end
+
+  # A refusal's fallback passes the plugins as a call of its own, with no fallback to move to, and
+  # stays on the fallback model.
+  defp before_fallback(request, chosen) do
+    with {:ok, changed, _data} <- hooked(request, chosen, nil), do: {:ok, changed, chosen}
+  end
+
+  defp hooked(request, chosen, fallback) do
     data = %{
       request: request,
       site_id: request.site_id,
       job: request.job,
       provider: chosen.provider,
       model: chosen.model,
-      fallback: chosen.fallback,
+      fallback: fallback,
       fall_back: nil,
       stop: nil
     }
 
     case Hook.call(@before_call, data) do
       %{stop: stop} when is_binary(stop) and stop != "" -> {:error, stop}
-      %{request: %Request{} = changed} = data -> changed |> again(request, chosen) |> placed(data)
+      %{request: %Request{} = changed} = data -> {:ok, changed, data}
       _other -> {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
     end
   end
@@ -363,7 +378,8 @@ defmodule MishkaAutomation.AI.Call do
 
     with {:ok, again} <-
            Models.for_model(request.site_id, fallback.id, started_by: started_by(request)),
-         {:ok, answer} <- once(kind, request, Map.put(again, :effort, chosen.effort), 1, opts) do
+         {:ok, request, again} <- before_fallback(request, Map.put(again, :effort, chosen.effort)),
+         {:ok, answer} <- once(kind, request, again, 1, opts) do
       {:ok, %{answer | fell_back: %{from: chosen.model.model_id, why: :refusal}}}
     else
       {:refused, _again} -> {:refused, sentence}

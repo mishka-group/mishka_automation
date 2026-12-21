@@ -35,8 +35,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       fails at once and nothing reaches the provider.
 
   A call that goes holds its worst case until its usage row is kept
-  (`MishkaAutomation.AI.Hooks.BudgetGate.Release`), so calls sent at once near a cap cannot pass
-  it together on one node.
+  (`MishkaAutomation.AI.Hooks.BudgetGate.Release`) or, in any case, until the call ends
+  (`MishkaAutomation.AI.Call`), so calls sent at once near a cap cannot pass it together on one
+  node. A refusal's fallback passes the gate as a call of its own.
 
   ## Events
 
