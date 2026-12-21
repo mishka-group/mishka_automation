@@ -594,6 +594,19 @@ A tool that changes something no declared operation takes back (`MishkaAutomatio
 with the permanent steps. A change one operation undoes stays "Change it can undo".
 _Avoid_: irreversible tool, one-way change
 
+**Usage row**:
+One model, tool or agent call that spent, kept once by its key (`MishkaAutomation.Usage`,
+`Spend.record/1`): its tokens, its cost in US dollars and where the cost came from. Its **day
+line** (`MishkaAutomation.UsageDay`) adds it up for the site's day, kind, workflow, project,
+person, team, provider and model.
+_Avoid_: cost log, billing row, ledger (the ledger is the receipts')
+
+**Budget**:
+A cap on what a site, a project, a workflow, a team or a person spends in a month or a day
+(`MishkaAutomation.Budget`): On track under its warning line, Near limit from it, Held at the cap
+(`Spend.state/2`). Raised only by the owner of the level above; its own owner may lower it.
+_Avoid_: quota, limit (a limit is a run's or the site's, in Settings)
+
 ## The MCP hub
 
 **Rules** (of a tool):
