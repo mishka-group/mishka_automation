@@ -64,8 +64,11 @@ defmodule MishkaAutomation.Hub.Call do
        `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
        never removes: the door keeps the verdict's Ask first whatever `ask` comes back. (The plugins
        are one chain, so a later plugin could still clear what an earlier one set: both are
-       installed code, as with `"hub:rules"`.) A site user's change or removal by `id` that asks
-       first is refused now, `{:refused, {:check, sentence}}`, when its record is certainly not on
+       installed code, as with `"hub:rules"`.) A check that raises, or checks that cannot run,
+       refuse the call with a sentence that names the plugin, even one that would have asked: a
+       failing check never lets a call through (`MishkaAutomation.Helpers.Chain.run/2`). A site
+       user's change or removal by `id` that asks first is refused now,
+       `{:refused, {:check, sentence}}`, when its record is certainly not on
        the caller's site: no record of that id there (one read, `Ash.exists?/2`, only on this path),
        or an id that is no id. A call that asks first is then put to its action's
        own prechecks (`MishkaCmsCore.Agent.Prechecks`, `"agent:prechecks"`): one the action
@@ -181,6 +184,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias Ash.Resource.Info
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Helpers.Chain
   require Ash.Query
   require Logger
 
@@ -542,8 +546,10 @@ defmodule MishkaAutomation.Hub.Call do
 
     data = %{caller: caller, tool: tool, args: args, rule: verdict, ask: ask?, refused: nil}
 
-    case Hook.call(Events.hub_checks(), data) do
+    case Chain.run(Events.hub_checks(), data) do
       %{refused: sentence} when is_binary(sentence) -> {:refused, {:check, sentence}}
+      {:raised, plugin} -> {:refused, {:check, check_failed(plugin)}}
+      :cannot_run -> {:refused, {:check, checks_cannot_run()}}
       %{ask: true} when caller.open -> {:refused, {:check, nobody_asks()}}
       %{ask: true} -> prechecked(caller, tool, args, site_id)
       _passed when ask? -> prechecked(caller, tool, args, site_id)
@@ -576,6 +582,15 @@ defmodule MishkaAutomation.Hub.Call do
       end
     end
   end
+
+  defp check_failed(plugin),
+    do:
+      plain("default", gettext_noop("Refused: a plugin failed: {$plugin}."),
+        plugin: inspect(plugin)
+      )
+
+  defp checks_cannot_run,
+    do: plain("default", gettext_noop("Refused: the hub's checks cannot run now."), [])
 
   defp nobody_asks,
     do:

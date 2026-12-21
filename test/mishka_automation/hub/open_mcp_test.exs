@@ -41,6 +41,14 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Install.Extensions
 
+  defmodule RaisingGate do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "hub:open_gate", initial: %{priority: 1}
+
+    @impl true
+    def call(_data), do: raise(ArgumentError, "an open gate's own bug")
+  end
+
   @manage "admin:dashboard:automation:hub:manage"
   @keys "admin:dashboard:automation:hub:keys"
   @open ["board.notices", "board.notice"]
@@ -580,6 +588,37 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
       assert open_made(ctx.master, mine) == []
       assert [_told] = open_made(other_master, mine)
+    end
+
+    test "a plugin on hub:open_gate that raises before a refusing one refuses the save, naming it",
+         ctx do
+      :persistent_term.put({HubOpenGateShut, :test}, self())
+      on_exit(fn -> :persistent_term.erase({HubOpenGateShut, :test}) end)
+      :ok = plug_in("hub:open_gate", RaisingGate, %{priority: 1})
+      :ok = plug_in("hub:open_gate", HubOpenGateShut, %{priority: 50})
+
+      {result, log} =
+        with_log(fn ->
+          MishkaAutomation.HubMcp
+          |> Ash.Changeset.for_create(
+            :add,
+            %{key: "gated", name: "Gated", access: :open, why: "Public", tools: @open},
+            actor: ctx.admin,
+            tenant: ctx.site.id
+          )
+          |> Ash.create()
+        end)
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ inspect(RaisingGate)
+      refute Exception.message(error) =~ HubOpenGateShut.sentence()
+      assert log =~ "an open gate's own bug"
+      refute_received {:open_gate, _seen}
+
+      assert [] ==
+               MishkaAutomation.HubMcp
+               |> Ash.Query.filter(key == "gated")
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
     end
 
     test "a plugin on hub:open_gate refuses a save with its own sentence", ctx do

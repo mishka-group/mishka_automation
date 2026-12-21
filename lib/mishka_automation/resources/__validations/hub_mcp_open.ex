@@ -24,14 +24,16 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
       gets `%{site_id:, actor:, key:, tools:, allowed: true, reason: nil}` and may answer
       `allowed: false` with a `reason`, the sentence the admin reads. It is asked last, only of an
       MCP every check above passed, whenever the MCP is checked (the form's checks and the save);
-      the door never asks it, so a call stays free of plugins and queries.
+      the door never asks it, so a call stays free of plugins and queries. A plugin that
+      raises, or plugins that cannot run, refuse it too, with a sentence that names the plugin
+      (`MishkaAutomation.Helpers.Chain.run/2`).
 
   An MCP that is not open passes untouched.
 
   ## Telemetry
 
     * `[:mishka_cms, :automation_hub, :open, :gate_refused]` (`gate_refused_event/0`) when a plugin
-      refused one, with the metadata `:site_id` and `:key`.
+      refused one, failed or could not run, with the metadata `:site_id` and `:key`.
 
   """
 
@@ -42,8 +44,8 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
 
   alias Ash.Changeset
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Hub.{Group, Open, OpenLimits}
-  alias MishkaInstaller.Event.Hook
 
   @gate_refused [:mishka_cms, :automation_hub, :open, :gate_refused]
 
@@ -84,17 +86,27 @@ defmodule MishkaAutomation.Resources.Validations.HubMcpOpen do
     key = Changeset.get_attribute(changeset, :key)
     data = %{site_id: site_id, actor: actor, key: key, tools: tools, allowed: true, reason: nil}
 
-    case Hook.call(Events.hub_open_gate(), data) do
-      %{allowed: false} = answer ->
-        :telemetry.execute(@gate_refused, %{count: 1}, %{site_id: site_id, key: key})
-        {:error, field: :access, message: refusal(answer[:reason])}
-
-      _allowed ->
-        :ok
+    case Chain.run(Events.hub_open_gate(), data) do
+      %{allowed: false} = answer -> gate_refused(site_id, key, refusal(answer[:reason]))
+      {:raised, plugin} -> gate_refused(site_id, key, refusal({:raised, plugin}))
+      :cannot_run -> gate_refused(site_id, key, refusal(:cannot_run))
+      _allowed -> :ok
     end
   end
 
+  defp gate_refused(site_id, key, sentence) do
+    :telemetry.execute(@gate_refused, %{count: 1}, %{site_id: site_id, key: key})
+    {:error, field: :access, message: sentence}
+  end
+
   defp refusal(reason) when is_binary(reason) and reason != "", do: reason
+
+  defp refusal({:raised, plugin}),
+    do: gettext("Refused: a plugin failed: {$plugin}.", plugin: inspect(plugin))
+
+  defp refusal(:cannot_run),
+    do: gettext("Refused: the checks of MCPs open to anyone cannot run now.")
+
   defp refusal(_none), do: gettext("This site may not have an MCP without sign-in.")
 
   # An open MCP's tools are each checked against what the site offers to anyone, so it is picked

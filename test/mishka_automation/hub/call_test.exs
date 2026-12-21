@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Hub.CallTest do
   # The test's tools and checks are plugins on global events, and the settings cache is the node's.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Numbers}
   alias MishkaAutomation.{HubCall, HubClient, Project, Scope}
   alias MishkaAutomation.Settings.StandIns
@@ -21,6 +23,14 @@ defmodule MishkaAutomation.Hub.CallTest do
   alias MishkaCmsCore.Install.Extensions
 
   @area "admin:dashboard:automation:project"
+
+  defmodule RaisingCheck do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 10}
+
+    @impl true
+    def call(_data), do: raise(ArgumentError, "a check's own bug")
+  end
 
   setup do
     :ok = plug_in(Operation.event(), HubOperations)
@@ -201,6 +211,23 @@ defmodule MishkaAutomation.Hub.CallTest do
     assert {:refused, {:check, "This name is blocked on this site."}} =
              Call.run(caller(ctx), "hub_test:project:create", %{"name" => "blocked"})
 
+    assert projects(ctx) == []
+  end
+
+  test "a check that raises before a refusing one refuses the call, naming it, and runs nothing",
+       ctx do
+    :ok = plug_in("hub:checks", RaisingCheck, %{priority: 10})
+    :ok = plug_in("hub:checks", HubRefusingCheck, %{priority: 50})
+
+    {result, log} =
+      with_log(fn ->
+        Call.run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => "blocked"}})
+      end)
+
+    assert {:refused, {:check, sentence}} = result
+    assert sentence =~ inspect(RaisingCheck)
+    refute sentence =~ "blocked on this site"
+    assert log =~ "a check's own bug"
     assert projects(ctx) == []
   end
 

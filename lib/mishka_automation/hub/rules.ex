@@ -35,7 +35,9 @@ defmodule MishkaAutomation.Hub.Rules do
       site_id}`, adding plain maps; a map that does not build, or that says `:alone`, is dropped
       with one warning; source `:plugin`), and the rules kept for All sites and for the site
       (`MishkaAutomation.Hub.Rules.Kept`, sources `:master` and `:site`). The settings' rules are
-      added after the event returns, so no plugin can take them away.
+      added after the event returns, so no plugin can take them away. A plugin that raises, or
+      plugins that cannot run, put one rule in their place: every tool Never on the site, its
+      line naming the plugin, until the plugin is fixed (`MishkaAutomation.Helpers.Chain.run/2`).
     * `verdict/4`, from what the request already holds: the caller's key (`read_only`, its
       `rules`, source `:key`), its MCP (`reads_only`, its `rules`, source `:mcp`), the hub's own
       rule that a caller who is not staff only reads (source `:hub`), and the Ash rule of the
@@ -76,15 +78,18 @@ defmodule MishkaAutomation.Hub.Rules do
   """
 
   use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Logger
 
   alias MishkaAutomation.{Events, ToolChange, Topics}
+  alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaInstaller.Event.Hook
 
   @read [:mishka_cms, :automation_hub, :rules, :read]
   @dropped [:mishka_cms, :automation_hub, :rule, :dropped]
@@ -126,7 +131,7 @@ defmodule MishkaAutomation.Hub.Rules do
 
   defp plugins(site_id) do
     Events.hub_rules()
-    |> Hook.call(%{rules: [], site_id: site_id})
+    |> Chain.run(%{rules: [], site_id: site_id})
     |> listed()
     |> Enum.reduce({[], 0}, fn map, {rules, dropped} ->
       case built(map, :plugin) do
@@ -138,6 +143,26 @@ defmodule MishkaAutomation.Hub.Rules do
   end
 
   defp listed(%{rules: rules}) when is_list(rules), do: rules
+
+  defp listed({:raised, plugin}),
+    do: [
+      %{
+        tool: "*",
+        cap: :never,
+        line:
+          plain(
+            "default",
+            gettext_noop("Refused: a plugin of the hub's rules failed: {$plugin}."),
+            plugin: inspect(plugin)
+          )
+      }
+    ]
+
+  defp listed(:cannot_run),
+    do: [
+      %{tool: "*", cap: :never, line: gettext_noop("Refused: the hub's rules cannot run now.")}
+    ]
+
   defp listed(_data), do: []
 
   defp drop(entry, reason) do

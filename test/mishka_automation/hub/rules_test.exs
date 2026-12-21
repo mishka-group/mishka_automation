@@ -23,6 +23,14 @@ defmodule MishkaAutomation.Hub.RulesTest do
 
   @rank %{alone: 0, ask: 1, person: 2, never: 3}
 
+  defmodule RaisingRules do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "hub:rules", initial: %{priority: 1}
+
+    @impl true
+    def call(_data), do: raise(ArgumentError, "a rules plugin's own bug")
+  end
+
   defp tool(name, risk, default \\ :alone) do
     {:ok, tool} =
       Tool.builder(%{
@@ -278,6 +286,20 @@ defmodule MishkaAutomation.Hub.RulesTest do
             )
 
       refute_received {[:mishka_cms, :automation_hub, :rule, :dropped], ^ref, _, _}
+    end
+
+    test "a plugin that raises before the others makes every tool Never, naming it", ctx do
+      :ok = plug_in("hub:rules", RaisingRules, %{priority: 1})
+      :ok = plug_in("hub:rules", HubRules)
+
+      {set, log} = with_log(fn -> Rules.of(ctx.site.id) end)
+
+      assert [%Rule{tool: "*", cap: :never, source: :plugin, line: line}] = set.rules
+      assert line =~ inspect(RaisingRules)
+      assert log =~ "a rules plugin's own bug"
+
+      for name <- ["hub_test:project:read", "hub_test:project:create"],
+          do: assert(%Rule{cap: :never} = Rules.verdict(set, library(name), nil))
     end
 
     test "a map that says a tool may run alone is dropped: no rule allows", ctx do
