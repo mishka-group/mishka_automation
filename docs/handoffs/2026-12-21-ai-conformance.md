@@ -32,7 +32,8 @@ board) and #265 (the Models tab reads each model's checks).
 - Claude Haiku 5.5 on Anthropic's API: eight calls on 2026-12-21, `max_tokens` 64 each, under one
   cent; fixtures `test/fixtures/ai/anthropic/conformance/` (scrubbed; a test reads every fixture
   for key shapes).
-- OpenCode Go: recorded on both wires later on 2026-12-21 (`test/fixtures/ai/opencode_go/`); no test skips.
+- OpenCode Go: recorded on both wires later on 2026-12-21 (`test/fixtures/ai/opencode_go/`,
+  f0dc9172); the gateway tests run on those recordings and none skips.
 - Record with `mix mishka_automation.ai.record` (refuses an env file inside the project).
 
 ## Test kit
@@ -40,9 +41,18 @@ board) and #265 (the Models tab reads each model's checks).
 - `Test.AI.provider!(…, conformed: false)` leaves the models untested; `Test.AI.conformance_turns/2`
   gives each check's stand-in turns in order; `Test.AI.env_path!/2`.
 - `Test.AIProviderCase.conformance!/2`: the conformance contract for a provider plugin's author.
-- Tests: `ai/conformance_test.exs` (14), `ai/conformance_recorded_test.exs` (1 + 2 skipped + the
-  fixture scan), `mishka_automation_web/provider_test_it_test.exs` (5: site admin, second tab,
-  failure, master on a picked site, another site's provider refused, turned off).
+- Tests: `ai/conformance_test.exs` (15), `ai/conformance_recorded_test.exs` (3, recorded, none
+  skipped), `mishka_automation_web/provider_test_it_test.exs` (7: site admin, second tab,
+  failure named with its check, a refused key stopping at its first call, master on a picked site,
+  another site's provider refused, turned off).
+
+## Fixes after the check (#264)
+
+- A refused key (401, 403) stops the whole run at its first call, as a slow down does
+  (`Conformance.judged/2`): the band says "The provider refused the key. Replace the key, then
+  test it again." and the models keep their marks. Before, every check of every model was called.
+- A model that did not pass is named with its first check that did not ("did not pass "Typed
+  output": …"), and each line that did not pass shows "<Check>: <sentence>" under it.
 
 ## Host
 

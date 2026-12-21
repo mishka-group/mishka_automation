@@ -25,7 +25,10 @@ defmodule MishkaAutomation.AI.Conformance do
 
   Each model's results are kept on its row with `conformance_at` when it passed (`:checked`), and
   the provider's outcome on its row (`:tested`), with `conformance_at` when every model passed.
-  A provider that asks to slow down stops the test: the models not finished keep what they had.
+  A provider that asks to slow down, or refuses the key (401, 403), stops the test at that call:
+  no other check or model is asked, and the models not finished keep what they had. A model that
+  did not pass is named in the outcome with its first check that did not, and that check's
+  sentence.
 
   The checks are a plugin kind (`MishkaAutomation.AI.Conformance.Check` on
   `"automation:ai:conformance"`): a provider plugin adds its own, and `ask/4`, `stream/3` and
@@ -58,7 +61,7 @@ defmodule MishkaAutomation.AI.Conformance do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.{Auth, Call, Provider}
+  alias MishkaAutomation.AI.{Auth, Call, Provider, Said}
   alias MishkaAutomation.AI.Conformance.{Outcome, Result}
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Topics}
 
@@ -362,18 +365,39 @@ defmodule MishkaAutomation.AI.Conformance do
 
   defp summary(:failed, passed, tested, done) do
     {model, results} = Enum.find(done, fn {_model, results} -> not passed?(results) end)
-    first = Enum.find(results, &(&1.state in [:failed, :not_run]))
 
-    plain(
-      "default",
-      gettext_noop(
-        "{$passed} of {$tested} models passed. {$model} did not: {$why} A model that did not pass cannot take a job."
-      ),
-      passed: passed,
-      tested: tested,
-      model: model.name,
-      why: (first && first.sentence) || ""
-    )
+    case Enum.find(results, &(&1.state in [:failed, :not_run])) do
+      nil ->
+        plain(
+          "default",
+          gettext_noop(
+            "{$passed} of {$tested} models passed. {$model} did not. A model that did not pass cannot take a job."
+          ),
+          passed: passed,
+          tested: tested,
+          model: model.name
+        )
+
+      first ->
+        plain(
+          "default",
+          gettext_noop(
+            "{$passed} of {$tested} models passed. {$model} did not pass \"{$check}\": {$why} A model that did not pass cannot take a job."
+          ),
+          passed: passed,
+          tested: tested,
+          model: model.name,
+          check: check_label(first.key),
+          why: first.sentence
+        )
+    end
+  end
+
+  defp check_label(key) do
+    case Enum.find(checks(), &(Plugins.key(&1) == key)) do
+      nil -> key
+      check -> check.info().label
+    end
   end
 
   defp kept(outcome, provider) do
@@ -448,8 +472,8 @@ defmodule MishkaAutomation.AI.Conformance do
 
   @doc """
   What a check answers for a call's `result`: the answer goes to `judge` (which answers the
-  check's own result); a provider that asks to slow down stops the test; a refusal or an error
-  fails the check with the call's own sentence.
+  check's own result); a provider that asks to slow down, or refuses the key, stops the test; a
+  refusal or another error fails the check with the call's own sentence.
   """
   @spec judged(Call.result(), (struct() -> MishkaAutomation.AI.Conformance.Check.result())) ::
           MishkaAutomation.AI.Conformance.Check.result()
@@ -465,5 +489,19 @@ defmodule MishkaAutomation.AI.Conformance do
        )}
 
   def judged({:refused, sentence}, _judge), do: {:failed, sentence}
-  def judged({:error, sentence}, _judge), do: {:failed, sentence}
+
+  def judged({:error, sentence}, _judge) do
+    case sentence == Said.refused_key() do
+      true ->
+        {:stopped,
+         plain(
+           "default",
+           gettext_noop("The provider refused the key. Replace the key, then test it again."),
+           []
+         )}
+
+      false ->
+        {:failed, sentence}
+    end
+  end
 end

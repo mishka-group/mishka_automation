@@ -206,7 +206,7 @@ defmodule MishkaAutomation.AI.ConformanceTest do
       assert states(outcome)["typed_output"] == :failed
 
       assert unmarked(outcome.sentence) ==
-               "0 of 1 models passed. stand-in-small did not: Its answer left the shape empty. A model that did not pass cannot take a job."
+               ~s(0 of 1 models passed. stand-in-small did not pass "Typed output": Its answer left the shape empty. A model that did not pass cannot take a job.)
 
       model = reread(model, ctx)
       assert model.conformance_at == nil
@@ -256,6 +256,26 @@ defmodule MishkaAutomation.AI.ConformanceTest do
       assert model.conformance_at == nil and model.checks == []
       assert %{"outcome" => "stopped"} = reread(provider, ctx).last_test
       refute_received {:told, {:checked, _result}}
+    end
+
+    test "a refused key stops the test at its first call; the other checks and models wait",
+         ctx do
+      %{provider: provider, models: models, stand_in: stand_in} =
+        provider!(ctx, wire: :openai_chat, models: ["stand-in-small", "stand-in-large"])
+
+      AIStandIn.add!(stand_in, [{:status, 401}])
+
+      assert %Outcome{outcome: :stopped, tested: 0} = outcome = run(ctx, provider)
+
+      assert unmarked(outcome.sentence) ==
+               "The provider refused the key. Replace the key, then test it again."
+
+      assert_received {:ai_stand_in, _port, _first}
+      refute_received {:ai_stand_in, _port, _second}
+      refute_received {:told, {:checked, _result}}
+
+      for {_id, model} <- models, do: assert(reread(model, ctx).checks == [])
+      assert %{"outcome" => "stopped"} = reread(provider, ctx).last_test
     end
 
     test "a provider with no key fails before any call", ctx do
