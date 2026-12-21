@@ -20,8 +20,8 @@ defmodule MishkaAutomation.AI.Call.Answer do
       shows);
     * `cache`: `%{read:, write:}`, the prompt tokens read from and written to the provider's cache;
     * `replay`: for a turn (`MishkaAutomation.AI.Call.turn/2`), what the provider streamed,
-      `%{chunks:, metadata:}`, so a tool loop builds the assistant's message from it; nil
-      otherwise.
+      `%{chunks:, metadata:, message:}`, so a tool loop reads the chunks and keeps the
+      assistant's `message` as the answering model's wire builds it; nil otherwise.
   """
 
   use GuardedStruct

@@ -202,8 +202,8 @@ defmodule MishkaAutomation.AI.Call do
   Everything a call does holds for it (the model, the plugins and the budget gate, the keys, the
   usage row, the telemetry). `on_chunk` in `opts`, when given, is called with each piece of text
   as it arrives. The answer also keeps what the provider streamed, in `replay`
-  (`%{chunks:, metadata:}`), so the caller's loop builds the assistant's message from the very
-  chunks, reasoning and tool calls included.
+  (`%{chunks:, metadata:, message:}`), so the caller's loop reads the very chunks, and the
+  assistant's message as the model that answered builds it, reasoning and tool calls included.
   """
   @spec turn(Request.t() | map(), keyword()) :: result()
   def turn(request, opts \\ []), do: call(:turn, request, opts)
@@ -590,7 +590,9 @@ defmodule MishkaAutomation.AI.Call do
   defp turned({:ok, response}, chunks, streamed) do
     metadata = MetadataHandle.await(streamed.metadata_handle)
     StreamResponse.close(streamed)
-    {:turned, response, %{chunks: Enum.reverse(chunks), metadata: metadata}}
+
+    {:turned, response,
+     %{chunks: Enum.reverse(chunks), metadata: metadata, message: response.message}}
   end
 
   defp turned({:error, error}, _chunks, streamed) do

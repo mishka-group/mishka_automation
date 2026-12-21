@@ -207,6 +207,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     taken = Tools.taken()
     answer = Tools.answer()
     answered = Wire.answered()
+    walked = Map.update!(walked, :messages, &Wire.rebuilt(&1, answered))
     kept = %{walked: walked, taken: taken, answered: answered, ran: ran, names: names(plan)}
 
     case after_loop(walked, answered, context) do

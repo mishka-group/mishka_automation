@@ -7,8 +7,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
   The ReqLLM module an agent's tool loop sends its model calls through (`AshAi.ToolLoop`'s
   `req_llm`): each call is a `MishkaAutomation.AI.Call.turn/2`, so it gets everything a call of
   Automation gets (the job's model and its fallback, the budget gate and the other plugins, the
-  site's keys, one usage row by its turn's key, the telemetry), and the loop builds the
-  assistant's message from the very chunks the provider streamed.
+  site's keys, one usage row by its turn's key, the telemetry), and the loop reads the very
+  chunks the provider streamed.
+
+  The loop builds the assistant's message with the builder of the model it was given, the job's.
+  When the job's fallback answered on another wire (OpenAI's after Anthropic's), that builder is
+  the wrong one: an Anthropic answer loses the order of its signed blocks, which the next round's
+  request must send back unchanged, and an OpenAI one gains an empty text. `rebuilt/2` puts the message of the model
+  that answered in its place before the turn is kept.
 
   The loop's options carry the request (`mishka_request`, the step's `MishkaAutomation.AI.Step.request/5`
   with its `turn`) and what hears the text as it arrives (`mishka_on_chunk`); the loop's
@@ -27,7 +33,6 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
   @doc "Sends one model call of the loop (`ReqLLM.stream_text/3`'s shape)."
   @spec stream_text(term(), [ReqLLM.Message.t()], keyword()) ::
           {:ok, StreamResponse.t()} | {:error, term()}
-  # TODO: a fallback on another wire is rebuilt by the loop model's builder (#274).
   def stream_text(model, messages, opts) do
     {request, opts} = Keyword.pop!(opts, :mishka_request)
     {on_chunk, opts} = Keyword.pop(opts, :mishka_on_chunk)
@@ -48,6 +53,30 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
   """
   @spec answered() :: Call.result() | nil
   def answered, do: Process.delete(@answered)
+
+  @doc """
+  `messages`, the ones the loop added in a piece, with the assistant's as the model that answered
+  (`answered/0`) builds it. Its tool calls stay the ones the loop kept, by their ids; a provider
+  that gives its calls no id leaves the loop's own. A piece that made no model call (it ran the
+  tools of a turn kept before) keeps them as they are.
+  """
+  @spec rebuilt([ReqLLM.Message.t()], Call.result() | nil) :: [ReqLLM.Message.t()]
+  def rebuilt(messages, {:ok, %{replay: %{message: %ReqLLM.Message{} = own}}}) do
+    Enum.map(messages, fn
+      %{role: :assistant, tool_calls: calls} -> %{own | tool_calls: calls(own.tool_calls, calls)}
+      other -> other
+    end)
+  end
+
+  def rebuilt(messages, _answered), do: messages
+
+  defp calls([_one | _more] = own, [_first | _rest] = looped) do
+    ids = MapSet.new(looped, & &1.id)
+    kept = Enum.filter(own, &MapSet.member?(ids, &1.id))
+    if length(kept) == length(looped), do: kept, else: looped
+  end
+
+  defp calls(_own, looped), do: looped
 
   defp kept(result) do
     Process.put(@answered, result)

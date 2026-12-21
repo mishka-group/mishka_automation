@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     * a person of another site cannot answer the card;
     * at level 2 a tool that reaches outside asks, and a read runs alone;
     * a plugin of `"automation:ai:tool:before_call"` refuses a call, and the model is told;
-    * a tool the model makes up is told unknown, and the loop goes on.
+    * a tool the model makes up is told unknown, and the loop goes on;
+    * a turn the job's fallback answers on another wire keeps the message that wire builds, both
+      ways round.
 
   The engine's jobs are drained in the test (`MishkaAutomation.Test.Engine.drain/1`).
   """
@@ -28,7 +30,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, Events, HubCall, Project, Run, Usage}
+  alias MishkaAutomation.{AgentTurn, Events, HubCall, ModelJob, Project, Run, Usage}
   alias MishkaAutomation.Settings.{Installed, Pipeline, StandIns}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.HubOperations
@@ -620,6 +622,96 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     assert inspect(body["system"]) =~ "Name projects in one word."
     refute Enum.any?(body["tools"] || [], &(&1["name"] == "read_skill_file"))
     assert run.data["steps"]["agent"]["outcome"] == "ok"
+  end
+
+  describe "a fallback on another wire" do
+    # The job's model refuses each round, and its fallback, a model of a second provider on `wire`,
+    # answers.
+    defp fallback!(ctx, wire, job) do
+      other = AI.stand_in!()
+
+      %{models: %{"other-model" => model}} =
+        AI.provider!(other,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          wire: wire,
+          models: ["other-model"],
+          job: "writing",
+          fallback: false
+        )
+
+      ModelJob
+      |> Ash.Query.filter(job == ^job)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+      |> Ash.Seed.update!(%{fallback_id: model.id})
+
+      for _round <- 1..2, do: AI.expect_call(ctx.stand_in, :refusal)
+      other
+    end
+
+    defp assistant(body), do: Enum.find(body["messages"], &(&1["role"] == "assistant"))
+
+    test "keeps the blocks of an Anthropic fallback of an OpenAI job in their order, the thinking signed",
+         ctx do
+      openai = AI.stand_in!()
+
+      AI.provider!(openai,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        wire: :openai_chat,
+        job: "hardest"
+      )
+
+      ctx = %{ctx | stand_in: openai}
+      other = fallback!(ctx, :anthropic, "hardest")
+
+      AI.expect_call(
+        other,
+        {:tool_calls,
+         [{:text, "Looking."}, {:thinking, "Look first."}, {"hub_test-project-read", %{}}]}
+      )
+
+      AI.expect_call(other, {:text, "There is none."})
+      run = run!(ctx, workflow!(ctx, %{"job" => "hardest"}))
+
+      _first = AI.assert_asked(other)
+      %{body: second} = AI.assert_asked(other)
+
+      assert [
+               %{"type" => "text", "text" => "Looking."},
+               %{"type" => "thinking", "thinking" => "Look first.", "signature" => "stand-in"},
+               %{"type" => "tool_use", "id" => id}
+             ] = assistant(second)["content"]
+
+      assert [%{"tool_use_id" => ^id}] = tool_results(second)
+      assert run.data["steps"]["agent"]["output"]["text"] == "There is none."
+      assert ["other-model", "other-model"] == ctx |> turns(run) |> Enum.map(& &1.model)
+    end
+
+    test "keeps the calls of an OpenAI fallback of an Anthropic job, a card between them", ctx do
+      other = fallback!(ctx, :openai_chat, "default")
+
+      AI.expect_call(
+        other,
+        {:tool_call, "hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
+      )
+
+      run = run!(ctx, workflow!(ctx))
+      assert [card] = cards(ctx, run)
+      assert [%{parts: parts, model: "other-model"}] = turns(ctx, run)
+      # The Anthropic builder would add an empty text here.
+      assert ["step", "tool_call"] == Enum.map(parts, & &1["type"])
+
+      AI.expect_call(other, {:text, "Made it."})
+      answer!(ctx, card, "approved")
+
+      _first = AI.assert_asked(other)
+      %{body: second} = AI.assert_asked(other)
+      assert %{"tool_calls" => [%{"id" => id}]} = assistant(second)
+      assert %{"tool_call_id" => ^id} = List.last(second["messages"])
+      assert reload(ctx, run).data["steps"]["agent"]["output"]["text"] == "Made it."
+      assert [_one] = projects(ctx, "Launch")
+    end
   end
 
   test "a tool the model makes up is told unknown, and the loop goes on", ctx do

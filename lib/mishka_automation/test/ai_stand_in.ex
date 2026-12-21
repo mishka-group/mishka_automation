@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `{:object, map}`: typed output, the JSON of `map` as the answer's text;
     * `{:tool_call, name, arguments}`: the model asks for one tool, and
       `{:tool_calls, [{name, arguments}, …]}` for several at once (`{:text, text}` first in the
-      list writes a text before them); each call's id is `toolu_stand_in_<n>_<i>` (Anthropic) or
+      list writes a text before them, and `{:thinking, thought}` a signed thinking block on the
+      Anthropic wire); each call's id is `toolu_stand_in_<n>_<i>` (Anthropic) or
       `call_stand_in_<n>_<i>` (OpenAI), `n` the number of messages the request sent and `i` the
       call's place, so a tool loop's calls never share an id and a replayed request gets the
       same ones;
@@ -158,7 +159,7 @@ defmodule MishkaAutomation.Test.AIStandIn do
     calls
     |> Enum.with_index()
     |> Enum.map(fn
-      {{:text, text}, _index} -> {:text, text}
+      {{kind, text}, _index} when kind in [:text, :thinking] -> {kind, text}
       {{name, arguments}, index} -> {:call, "stand_in_#{n}_#{index}", name, arguments}
     end)
     |> then(&{:called, &1})
@@ -231,6 +232,9 @@ defmodule MishkaAutomation.Test.AIStandIn do
     |> Enum.map(fn
       {:text, text} ->
         %{"type" => "text", "text" => text}
+
+      {:thinking, thought} ->
+        %{"type" => "thinking", "thinking" => thought, "signature" => "stand-in"}
 
       {:call, id, name, arguments} ->
         %{"type" => "tool_use", "id" => "toolu_" <> id, "name" => name, "input" => arguments}
