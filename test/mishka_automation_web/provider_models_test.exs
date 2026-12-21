@@ -234,6 +234,27 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       assert Providers.catalog_of(ctx.site.id, "anthropic", "no-such-model") == []
     end
 
+    test "with every listed model added, it says so and offers no Clear filters", ctx do
+      for model <- Providers.catalog_of(ctx.site.id, "anthropic", nil) do
+        ctx.opts
+        |> Keyword.merge(provider_id: ctx.anthropic.provider.id, model_id: model.id)
+        |> MishkaAutomation.Dev.Generator.model()
+        |> MishkaAutomation.Dev.Generator.generate()
+      end
+
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+      settled(view)
+      catalog = "[data-testid=provider-catalog]"
+      assert text(view, catalog) =~ "Every model its plugin lists is added."
+      refute text(view, catalog) =~ "No model matches"
+      refute has_element?(view, catalog <> " button", "Clear filters")
+
+      view |> form(catalog <> " form") |> render_change(%{"q" => "no-such-model"})
+      settled(view)
+      assert text(view, catalog) =~ "No model matches"
+    end
+
     test "Add and test it on a listed model adds it and tests that model alone", ctx do
       view = open(ctx.site_conn, "anthropic")
       view |> element("[data-testid=provider-add-model]") |> render_click()

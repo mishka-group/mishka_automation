@@ -1936,7 +1936,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             id={@catalog}
             resource={ProviderCatalogModel}
             current_user={@current_user}
-            filters={%{provider: @provider.id}}
+            fixed_filters={%{provider: @provider.id}}
           />
           <div class="mt-3 mb-1 text-xs font-bold text-[#3a382f]">
             {gettext("Or add one by its id")}
