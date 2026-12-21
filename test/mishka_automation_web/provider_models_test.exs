@@ -350,6 +350,27 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       opus = reread(ctx.anthropic.models["claude-opus-5-5"], ctx.site)
       assert {Decimal.to_string(opus.price_in), Decimal.to_string(opus.price_out)} == {"4", "20"}
     end
+
+    test "two saves in a row keep the corrected prices, and the toast names the model", ctx do
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+      price_form = "[data-testid=provider-model-drawer] form[id^=provider-price-]"
+
+      view
+      |> form(price_form)
+      |> render_submit(%{"form" => %{"price_in" => "2", "price_out" => "3"}})
+
+      assert unmarked(settled(view)) =~ "The prices of #{opus.name} are saved."
+      assert has_element?(view, price_form <> ~s( input[name="form[price_in]"][value="2"]))
+      assert has_element?(view, price_form <> ~s( input[name="form[price_out]"][value="3"]))
+
+      # The second Save sends what the drawer shows, untouched.
+      view |> form(price_form) |> render_submit()
+      settled(view)
+      saved = reread(opus, ctx.site)
+      assert {Decimal.to_string(saved.price_in), Decimal.to_string(saved.price_out)} == {"2", "3"}
+    end
   end
 
   describe "the Limits tab" do

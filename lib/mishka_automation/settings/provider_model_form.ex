@@ -199,6 +199,7 @@ defmodule MishkaAutomation.Settings.ProviderModelForm.Save do
          id: Ash.UUID.generate(),
          provider: provider,
          face: face,
+         model: model.model_id,
          model_id: model.model_id,
          model_key: model.id
        })}

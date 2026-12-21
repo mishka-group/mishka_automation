@@ -986,11 +986,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   def handle_info({:form_saved, :create, %ProviderModelForm{face: "price"} = saved}, socket) do
+    name = model_name(socket.assigns.provider, saved.model)
+
     new_socket =
       socket
       |> fresh()
       |> drawn_model(saved.model)
-      |> Toast.push(:ok, gettext("The prices of {$model} are saved.", model: saved.model))
+      |> Toast.push(:ok, gettext("The prices of {$model} are saved.", model: name))
 
     {:noreply, new_socket}
   end
