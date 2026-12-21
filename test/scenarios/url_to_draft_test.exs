@@ -248,8 +248,8 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
 
       assert Decimal.equal?(day.cap, 2) and Decimal.equal?(month.cap, 30)
 
-      assert {month.warn_at, month.cheaper_at_warning, month.set_by_id} ==
-               {80, true, ctx.admin.id}
+      assert {month.warn_at, month.at_limit, month.set_by_id} ==
+               {80, :cheaper, ctx.admin.id}
     end
 
     test "a try has none until the person creates the workflow", ctx do
