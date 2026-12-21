@@ -30,7 +30,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 3. **#266:** the Builder's AI step Setup: job/model, effort, fallback, the skills picker, the agent's tool picker with `ask_before` and caps, the compare step's candidates picker, "Run it for real" through the gate, and the run's Cost tab. Not started; nothing was written.
 4. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
 5. **Follow-ups:**
-   - #270: Anthropic server-side fallback through ReqLLM, retry-after on the Messages wire, per-node minute limits.
+   - #270: Anthropic server-side fallback on a stream (text and typed output send it), per-node minute limits.
    - #271: a Knowledge space names a provider.
    - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
    - #273: a tool running when the node stops may run again; hub writes need an idempotency key.

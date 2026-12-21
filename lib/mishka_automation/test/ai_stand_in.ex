@@ -33,6 +33,9 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `:refusal`: the model refuses (Anthropic's `refusal` stop reason, OpenAI's content filter);
     * `{:status, status}`, `{:status, status, headers}` or `{:status, status, headers, message}`:
       an error answer in the wire's shape, such as `{:status, 429, [{"retry-after", "7"}]}`;
+    * `{:served_by, model, turn}`: on the Messages wire, as JSON, what Anthropic's server-side
+      fallback answers: the asked model refused, and `model` answered `turn`, with the `fallback`
+      block and one entry for each in `usage.iterations`;
     * `{:hold, turn}`: the request waits, told to the test as `{:ai_stand_in_held, port, pid}`,
       until the test lets it go (`release/1`), then answers `turn`: calls a test holds in flight
       at once;
@@ -182,6 +185,32 @@ defmodule MishkaAutomation.Test.AIStandIn do
   defp said(_status), do: "The stand-in failed."
 
   ## A JSON answer
+
+  defp message(:anthropic, {:served_by, served, turn}, model) do
+    answer = message(:anthropic, turn, served)
+
+    asked = %{
+      "type" => "message",
+      "model" => model,
+      "input_tokens" => answer["usage"]["input_tokens"],
+      "output_tokens" => 0,
+      "cache_read_input_tokens" => 0,
+      "cache_creation_input_tokens" => 0
+    }
+
+    block = %{
+      "type" => "fallback",
+      "from" => %{"model" => model},
+      "to" => %{"model" => served},
+      "trigger" => %{"type" => "refusal", "category" => "cyber"}
+    }
+
+    answered = Map.merge(answer["usage"], %{"type" => "fallback_message", "model" => served})
+
+    answer
+    |> Map.update!("content", &[block | &1])
+    |> put_in(["usage", "iterations"], [asked, answered])
+  end
 
   defp message(:anthropic, turn, model) do
     {blocks, stop} = blocks(turn)

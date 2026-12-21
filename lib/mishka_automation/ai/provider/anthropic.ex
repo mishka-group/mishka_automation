@@ -7,6 +7,10 @@ defmodule MishkaAutomation.AI.Provider.Anthropic do
   The core provider `anthropic`: Anthropic's API on the Messages wire, with a key. Its models,
   their prices and what each can do come from `llm_db` (`MishkaAutomation.AI.Provider.catalog/1`);
   a model the catalog does not know yet is sent as it is (`MishkaAutomation.AI.Provider.messages_spec/1`).
+
+  `server_fallback/1` holds Anthropic's list of the models that may take over a refused request of
+  each model (<https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models>);
+  a model that is not in it (Claude Haiku 5.5) has no server-side fallback.
   """
 
   use MishkaAutomation.AI.Provider,
@@ -19,6 +23,17 @@ defmodule MishkaAutomation.AI.Provider.Anthropic do
     base_url: "https://api.anthropic.com"
 
   alias MishkaAutomation.AI.Provider
+
+  @server_fallback %{
+    "claude-fable-5-2" => ["claude-fable-5-1", "claude-opus-5", "claude-opus-4-8"],
+    "claude-fable-5-1" => ["claude-opus-5", "claude-opus-4-8"],
+    "claude-fable-5" => ["claude-opus-5", "claude-opus-4-8"],
+    "claude-opus-5-6" => ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"],
+    "claude-opus-5-5" => ["claude-opus-5", "claude-opus-4-8"],
+    "claude-opus-5" => ["claude-opus-4-8"],
+    "claude-sonnet-5-6" => ["claude-sonnet-5-5", "claude-sonnet-5"],
+    "claude-sonnet-5-5" => ["claude-sonnet-5"]
+  }
 
   @impl true
   def models(_provider), do: Provider.catalog(:anthropic)
@@ -33,4 +48,7 @@ defmodule MishkaAutomation.AI.Provider.Anthropic do
 
   @impl true
   def abilities(id), do: Provider.catalog_abilities(:anthropic, id)
+
+  @impl true
+  def server_fallback(id), do: Map.get(@server_fallback, id, [])
 end

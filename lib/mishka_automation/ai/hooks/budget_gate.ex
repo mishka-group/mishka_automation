@@ -21,7 +21,10 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the
       model's own output limit in
       `llm_db`, which ReqLLM sends by default, else 1024 on the Messages wire (ReqLLM's own
-      default there) and 4096 on the others (ReqLLM's fallback for a model it does not know).
+      default there) and 4096 on the others (ReqLLM's fallback for a model it does not know);
+    * the same again at the prices of the dearest model the provider may ask itself when this one
+      refuses (`server_fallback`, `c:MishkaAutomation.AI.Provider.server_fallback/1`): both
+      attempts of such a call are billed.
 
   The prices are the model row's, else `llm_db`'s for the model the call sends
   (`MishkaAutomation.Spend.listing/1`, as the call's own cost reads them). A model with no price
@@ -161,12 +164,25 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       cache_write: cost[:cache_write]
     }
 
-    [request.system | Enum.map(request.messages || [], & &1.content)]
-    |> Kernel.++(Enum.flat_map(request.context || [], &said/1))
-    |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
-    |> Kernel.+(tools_bytes(request.tools, provider.wire))
-    |> Gate.tokens()
-    |> Gate.worst(out(most, limits, provider.wire), prices)
+    out = out(most, limits, provider.wire)
+
+    tokens =
+      [request.system | Enum.map(request.messages || [], & &1.content)]
+      |> Kernel.++(Enum.flat_map(request.context || [], &said/1))
+      |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
+      |> Kernel.+(tools_bytes(request.tools, provider.wire))
+      |> Gate.tokens()
+
+    data
+    |> Map.get(:server_fallback, [])
+    |> Enum.map(fn id -> Gate.worst(tokens, out, listed(id)) end)
+    |> Enum.reduce(Decimal.new(0), &Decimal.max/2)
+    |> Decimal.add(Gate.worst(tokens, out, prices))
+  end
+
+  defp listed(id) do
+    %{cost: cost} = id |> Provider.messages_spec() |> Spend.listing()
+    Map.merge(%{input: nil, output: nil, cache_write: nil}, cost)
   end
 
   defp abilities(provider, model) do

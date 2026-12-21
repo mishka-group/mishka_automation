@@ -386,6 +386,39 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert_in_delta worst, most * 10_000 / 1_000_000, 0.001
     end
 
+    test "a model with a server-side fallback counts the dearest model that may answer too",
+         ctx do
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        kind: "anthropic",
+        models: ["claude-opus-5-5"],
+        fallback: false
+      )
+
+      budget!(ctx.site, cap: 100)
+      message = "Two words for hello."
+      tokens = Spend.Gate.tokens(byte_size(message))
+
+      [own | others] =
+        for id <- ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"] do
+          {:ok, %{cost: cost}} = LLMDB.model(:anthropic, id)
+          (tokens * max(cost.cache_write, cost.input) + 100 * cost.output) / 1_000_000
+        end
+
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(ask(ctx))
+      {%{worst: worst}, _meta} = checked(ctx)
+      assert_in_delta worst, own + Enum.max(others), 1.0e-9
+
+      assert {:ok, _answer} =
+               Call.stream(ask(ctx), on_chunk: fn _piece -> :ok end)
+
+      {%{worst: streamed}, _meta} = checked(ctx)
+      assert_in_delta streamed, own, 1.0e-9
+    end
+
     test "a step that calls no model is never gated", ctx do
       budget!(ctx.site, cap: 1)
       usage!(ctx.site, cost: "5.00")

@@ -14,7 +14,8 @@ defmodule MishkaAutomation.AI.Call.Answer do
     * `usage`: `%{tokens_in:, tokens_out:, cache_read:, cache_write:, reasoning:, cost:,
       cost_from:}`, the numbers its usage row keeps, the cost in US dollars;
     * `model`: the model id that answered, `provider`: its provider row's slug;
-    * `fell_back`: nil, or `%{from:, why:}` when the job's fallback answered: the model id that
+    * `fell_back`: nil, or `%{from:, why:}` when another model answered (the job's fallback, or
+      for a refusal one the provider asked itself): the model id that
       did not, and why (`:refusal`, a reason of `MishkaAutomation.AI.Models.for_job/3`, or a
       plugin's such as the budget gate's `:budget`, with `said:`, the sentence the step's log
       shows);

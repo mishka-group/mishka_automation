@@ -43,7 +43,7 @@ defmodule MishkaAutomation.AI.Provider do
       provider allows a new account), each left out Automation's. A site changes them on the
       Provider page's Limits tab.
 
-  And its four callbacks, each handed the provider row as a plain map (`kind`, `base_url`, `wire`,
+  And its callbacks, each handed the provider row as a plain map (`kind`, `base_url`, `wire`,
   `headers`, `session_header`):
 
     * `models/1` the models it offers, read from `llm_db` (`catalog/1`) for a hosted provider, none
@@ -53,6 +53,9 @@ defmodule MishkaAutomation.AI.Provider do
     * `headers/2` (optional) the extra headers of one call. The row's own headers, its session
       header and a user agent are added for every provider by `headers/3` here.
     * `abilities/1` what a model can do, a `t:abilities/0`; an ability it leaves out is false.
+    * `server_fallback/1` (optional) the models the provider itself may ask, inside the same call,
+      when the model refuses. A model with any is sent Anthropic's `fallbacks: "default"`
+      (`MishkaAutomation.AI.Call.Wire`), and the budget gate counts the dearest of them too.
 
   No model is called here: the call is `MishkaAutomation.AI.Call`'s (#256). The test kit is
   `MishkaAutomation.Test.AIProviderCase`.
@@ -131,6 +134,10 @@ defmodule MishkaAutomation.AI.Provider do
       doc: "The extra headers of one call, besides the row's own (`headers/3`)."
 
     callback :abilities, [id :: String.t()], abilities(), doc: "What the model `id` can do."
+
+    callback :server_fallback, [id :: String.t()], [String.t()],
+      optional: true,
+      doc: "The models the provider itself may ask when the model `id` refuses (Messages wire)."
   end
 
   @doc "Every ability a model may have, in the order a page shows them."
@@ -238,6 +245,18 @@ defmodule MishkaAutomation.AI.Provider do
     do: Enum.any?(extra["reasoning_options"] || [], &(&1["type"] == "effort"))
 
   defp thinks?(_found), do: false
+
+  @doc """
+  Which models may answer in place of the model `id` when it refuses, asked by the provider
+  itself (`c:server_fallback/1` of `module`); none when `module` does not say.
+  """
+  @spec server_fallback(module(), String.t()) :: [String.t()]
+  def server_fallback(module, id) do
+    case Code.ensure_loaded?(module) and function_exported?(module, :server_fallback, 1) do
+      true -> module.server_fallback(id)
+      false -> []
+    end
+  end
 
   @thinking_room %{low: 1024, medium: 4096, high: 8192, max: 16_384}
   @above_budget 201

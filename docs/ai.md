@@ -127,6 +127,15 @@ sent.
   Typed output through `output_config.format`
   (or `response_format`), never a forced tool; the stable prompt first with the prompt cache on; tool search past `tool_search_after`
   tools; a refusal falls back once to the job's fallback and says so (`fell_back`).
+- **Anthropic's own fallback.** The newest Claude models (`AI.Provider.server_fallback/2`) are sent
+  `fallbacks: "default"` with its beta header for text and typed output, through a Req plugin
+  (`AI.Call.Wire`): when the model refuses, Anthropic asks another of its models in the same call.
+  The answer names that model, `fell_back` says `:refusal`, and each attempt keeps a row at its own
+  model's price (the refused one at the key with `:declined`; Anthropic does not bill some of
+  them, so that row may count a little high). The budget gate counts both attempts. When both
+  refuse, the job's fallback is asked. A stream and an agent's turn are not sent it (below), nor is
+  a call that names its model (a compared model, "Test it") or a job that must not share a model
+  with another (writing and the judge).
 - **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
   provider's own when it sends one, else the model's prices: a model row's own price in and out,
   and every kind of token the row has no price for (cache reads and writes always, since a row
@@ -162,7 +171,9 @@ model call is checked before it is sent and no other step pays for it. For one c
    - its `max_tokens` at its output price, with the room a model that thinks gets
      (`AI.Provider.most_tokens/4`, the number the call sends); with no `max_tokens`, the model's own output limit in
      `llm_db` (what ReqLLM sends by default), else 1024 on the Messages wire (ReqLLM's default
-     there) and 4096 on the others.
+     there) and 4096 on the others;
+   - the same again at the prices of the dearest model Anthropic may ask itself when this one
+     refuses (text and typed output only).
 
    The prices are the model row's, else what `llm_db` lists for the model the call sends
    (`Spend.listing/1`, the same lookup the call's own cost reads). **A model with no price
@@ -212,9 +223,14 @@ fixtures keep the answers only, the key, the session id and account ids cut out.
 
 ### What ReqLLM lacks (#270)
 
-- Anthropic's server-side `fallbacks` field cannot be added to the body; the call falls back
-  itself.
-- On the Messages wire an error keeps no headers, so `retry-after` is lost there.
+ReqLLM 1.33 has no option for Anthropic's `fallbacks` and drops an error's headers on the Messages
+wire; `AI.Call.Wire` adds both for text and typed output. For a stream it needs three things of
+ReqLLM, so a stream falls back on the job's fallback only:
+
+- an option that puts `fallbacks` in the Messages body;
+- `usage.iterations` kept in the stream's metadata;
+- the `fallback` content block kept in the stream and in `ReqLLM.Context`, since Anthropic needs it
+  back in place in the next turn of a conversation.
 
 ## The steps (#259)
 

@@ -84,6 +84,15 @@ defmodule MishkaAutomation.AI.Call do
       fallback model; the answer then says `fell_back: %{from:, why: :refusal}`. The fallback
       call passes the plugins of `"automation:ai:before_call"` too (the budget gate holds its
       worst case, or stops it with `{:error, "Held: …"}`); it stays on the fallback model.
+    * A model whose provider may ask another of its own models when it refuses
+      (`c:MishkaAutomation.AI.Provider.server_fallback/1`: the newest Claude models) is sent
+      `fallbacks: "default"` with its beta header for text and typed output, on the Messages wire
+      (`MishkaAutomation.AI.Call.Wire`). The answer names the model that wrote it and says
+      `fell_back: %{from:, why: :refusal}`; the refused attempt keeps a usage row of its own. When
+      that model refuses too, the job's fallback is asked as above. It is not sent for a stream, for
+      a call that names its model (a compared model, "Test it": that model answers or refuses),
+      and for a job that must not share a model with another
+      (`MishkaAutomation.ModelJob.apart/1`: writing and the judge).
     * The prompt's stable part (`system`, then the tools) comes first and the changing messages
       last; a model with the prompt cache (`abilities.prompt_cache`) on the Messages wire gets
       `anthropic_prompt_cache: true`, which marks the system prompt and the tools.
@@ -101,7 +110,8 @@ defmodule MishkaAutomation.AI.Call do
   a kind used that neither prices counts 0 and the row says `cost_from: :partial` (a model added
   by hand that `llm_db` does not know, say a gateway's, with cache tokens). A row with no price of
   its own leaves the whole cost to `Spend.record/1`, which reads `llm_db` the same way. Its key is `run:step:visit:attempt:turn:call` (`call` 1 for a
-  fallback), or a fresh one for a call with no run.
+  fallback), or a fresh one for a call with no run. An attempt the provider's own fallback took
+  over keeps a row at the same key with `:declined` after it.
 
   ## The budget's hold
 
@@ -136,8 +146,8 @@ defmodule MishkaAutomation.AI.Call do
   require Logger
 
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
-  alias MishkaAutomation.AI.Call.{Answer, Request}
-  alias MishkaAutomation.{Events, ModelProvider, Plugins, Spend}
+  alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
+  alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
   alias MishkaAutomation.Spend.InFlight
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
@@ -233,7 +243,7 @@ defmodule MishkaAutomation.AI.Call do
     with {:ok, asked} <- built(attrs, kind),
          :ok <- chunked(kind, opts),
          {:ok, chosen} <- chosen(asked),
-         {:ok, request, chosen} <- before_call(asked, chosen) do
+         {:ok, request, chosen} <- before_call(kind, asked, chosen) do
       start = %{
         site_id: request.site_id,
         provider: chosen.provider.slug,
@@ -340,8 +350,8 @@ defmodule MishkaAutomation.AI.Call do
 
   ## The plugins
 
-  defp before_call(request, chosen) do
-    case hooked(request, chosen, chosen.fallback) do
+  defp before_call(kind, request, chosen) do
+    case hooked(kind, request, chosen, chosen.fallback) do
       {:ok, changed, data} -> changed |> again(request, chosen) |> placed(data)
       error -> error
     end
@@ -349,11 +359,11 @@ defmodule MishkaAutomation.AI.Call do
 
   # A refusal's fallback passes the plugins as a call of its own, with no fallback to move to, and
   # stays on the fallback model.
-  defp before_fallback(request, chosen) do
-    with {:ok, changed, _data} <- hooked(request, chosen, nil), do: {:ok, changed, chosen}
+  defp before_fallback(kind, request, chosen) do
+    with {:ok, changed, _data} <- hooked(kind, request, chosen, nil), do: {:ok, changed, chosen}
   end
 
-  defp hooked(request, chosen, fallback) do
+  defp hooked(kind, request, chosen, fallback) do
     data = %{
       request: request,
       site_id: request.site_id,
@@ -362,6 +372,7 @@ defmodule MishkaAutomation.AI.Call do
       model: chosen.model,
       effort: chosen.effort,
       fallback: fallback,
+      server_fallback: server_fallback(kind, request, chosen),
       fall_back: nil,
       stop: nil
     }
@@ -392,6 +403,21 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
+  # The models the provider may ask itself when this call's model refuses: none for a stream
+  # (`MishkaAutomation.AI.Call.Wire`), for a call that names its model, and for a job that must
+  # not share a model with another.
+  defp server_fallback(kind, %{job: job}, %{provider: %{wire: :anthropic} = provider} = chosen)
+       when kind in [:text, :object] and is_binary(job) do
+    with [] <- ModelJob.apart(job),
+         {:ok, plugin} <- Provider.fetch(provider.kind) do
+      Provider.server_fallback(plugin, chosen.model.model_id)
+    else
+      _apart -> []
+    end
+  end
+
+  defp server_fallback(_kind, _request, _chosen), do: []
+
   defp placed({:ok, request, chosen}, data), do: {:ok, request, moved(chosen, request, data)}
   defp placed(error, _data), do: error
 
@@ -418,7 +444,6 @@ defmodule MishkaAutomation.AI.Call do
   defp asked(kind, request, chosen, opts) do
     case once(kind, request, chosen, 0, opts) do
       {:refused, sentence} -> fall_back(kind, request, chosen, sentence, opts)
-      {:ok, answer} -> {:ok, %{answer | fell_back: fell_back(chosen)}}
       other -> other
     end
   end
@@ -431,25 +456,35 @@ defmodule MishkaAutomation.AI.Call do
   defp fall_back(_kind, _request, %{fallback: nil}, sentence, _opts), do: {:refused, sentence}
 
   defp fall_back(kind, request, %{fallback: fallback} = chosen, sentence, opts) do
-    :telemetry.execute(Models.fell_back_event(), %{count: 1}, %{
-      site_id: request.site_id,
-      job: request.job,
-      model: chosen.model.model_id,
-      fallback: fallback.model_id,
-      why: :refusal
-    })
+    told_fallback(request, chosen, fallback.model_id, :refusal)
 
     with {:ok, again} <-
            Models.for_model(request.site_id, fallback.id, started_by: started_by(request)),
-         {:ok, request, again} <- before_fallback(request, Map.put(again, :effort, chosen.effort)),
+         again =
+           Map.merge(again, %{
+             effort: chosen.effort,
+             fell_back: :refusal,
+             from: chosen.model.model_id
+           }),
+         {:ok, request, again} <- before_fallback(kind, request, again),
          {:ok, answer} <- once(kind, request, again, 1, opts) do
-      {:ok, %{answer | fell_back: %{from: chosen.model.model_id, why: :refusal}}}
+      {:ok, answer}
     else
       {:refused, _again} -> {:refused, sentence}
       {:error, why} when is_atom(why) -> {:refused, sentence}
       other -> other
     end
   end
+
+  defp told_fallback(request, chosen, fallback, why),
+    do:
+      :telemetry.execute(Models.fell_back_event(), %{count: 1}, %{
+        site_id: request.site_id,
+        job: request.job,
+        model: chosen.model.model_id,
+        fallback: fallback,
+        why: why
+      })
 
   defp started_by(%{attended?: true}), do: :person
   defp started_by(_request), do: :itself
@@ -465,6 +500,7 @@ defmodule MishkaAutomation.AI.Call do
         plugin: plugin,
         base: base,
         call: call,
+        server_fallback: server_fallback(kind, request, chosen),
         spec: plugin.spec(ModelProvider.as_map(provider), model.model_id),
         abilities:
           Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id),
@@ -638,7 +674,8 @@ defmodule MishkaAutomation.AI.Call do
       api_key: secret,
       max_retries: 0,
       receive_timeout: timeout,
-      req_http_options: [headers: headers(sent), receive_timeout: timeout] ++ http_options()
+      req_http_options:
+        [headers: headers(sent), receive_timeout: timeout] ++ plugins(sent) ++ http_options()
     ]
     |> Kernel.++(sent.base)
     |> Kernel.++(max_tokens(sent))
@@ -647,11 +684,15 @@ defmodule MishkaAutomation.AI.Call do
     |> Kernel.++(provider_options(sent))
   end
 
-  defp http_options,
-    do:
-      :mishka_automation
-      |> Application.get_env(__MODULE__, [])
-      |> Keyword.get(:req_http_options, [])
+  defp http_options, do: Keyword.get(env(), :req_http_options, [])
+
+  defp env, do: Application.get_env(:mishka_automation, __MODULE__, [])
+
+  defp plugins(%{kind: kind, chosen: %{provider: %{wire: :anthropic}}} = sent)
+       when kind in [:text, :object],
+       do: [plugins: [Wire.plugin(fallbacks: sent.server_fallback != [])]]
+
+  defp plugins(_sent), do: []
 
   defp headers(%{plugin: plugin, chosen: %{provider: provider}, request: request}),
     do: Provider.headers(plugin, ModelProvider.as_map(provider), %{session: session(request)})
@@ -709,6 +750,7 @@ defmodule MishkaAutomation.AI.Call do
     [
       {sent.chosen.provider.wire == :anthropic and sent.abilities.prompt_cache,
        {:anthropic_prompt_cache, true}},
+      {sent.server_fallback != [], {:anthropic_beta, [Wire.beta()]}},
       {searching?(sent), {:tool_search, %{variant: :bm25}}},
       {sent.kind == :object and sent.chosen.provider.wire == :anthropic,
        {:anthropic_structured_output_mode, :json_schema}},
@@ -735,8 +777,9 @@ defmodule MishkaAutomation.AI.Call do
 
   ## What came back
 
-  defp answered({:ok, %ReqLLM.Response{} = response}, sent, _secret) do
+  defp answered({:ok, %ReqLLM.Response{} = response}, asked, _secret) do
     refused? = refused?(response)
+    sent = served(asked, response.provider_meta["iterations"])
     usage = response.usage |> usage() |> recorded(sent, refused?)
 
     case {refused?, thought_only?(response), sent.kind} do
@@ -773,6 +816,50 @@ defmodule MishkaAutomation.AI.Call do
       {heard, _error} -> heard
     end
   end
+
+  # The attempts of the provider's own fallback (`MishkaAutomation.AI.Call.Wire`): the last one
+  # wrote the answer, so the answer, its price and its usage row are that model's; the ones before
+  # it refused, and keep one row together.
+  defp served(sent, [_first | _more] = attempts) do
+    case List.last(attempts) do
+      %{"type" => "fallback_message", "model" => served} ->
+        attempts
+        |> Enum.reject(&(&1["model"] == served))
+        |> declined(sent)
+
+        told_fallback(sent.request, sent.chosen, served, :refusal)
+        update_in(sent.chosen, &taken_over(&1, served))
+
+      _the_model_itself ->
+        sent
+    end
+  end
+
+  defp served(sent, _none), do: sent
+
+  # Sticky routing: the provider went straight to its fallback, and nothing was refused.
+  defp declined([], _sent), do: :ok
+
+  defp declined(attempts, sent) do
+    attempts
+    |> Enum.map(&read_usage/1)
+    |> Enum.reduce(fn one, sum -> Map.merge(one, sum, &added/3) end)
+    |> recorded(sent, true, ":declined")
+
+    refusal(sent)
+  end
+
+  defp added(_kind, one, sum) when is_integer(one), do: one + sum
+  defp added(_kind, one, _sum), do: one
+
+  # The row's own prices are the asked model's, so the one that answered is priced from `llm_db`.
+  defp taken_over(%{model: model} = chosen, served),
+    do:
+      Map.merge(chosen, %{
+        model: %{model | model_id: served, price_in: nil, price_out: nil},
+        fell_back: :refusal,
+        from: model.model_id
+      })
 
   # An answer cut at `max_tokens` with nothing in it: the model spent every token on its thinking.
   defp thought_only?(%ReqLLM.Response{finish_reason: :length} = response),
@@ -829,6 +916,7 @@ defmodule MishkaAutomation.AI.Call do
         usage: usage,
         model: sent.chosen.model.model_id,
         provider: sent.chosen.provider.slug,
+        fell_back: fell_back(sent.chosen),
         cache: %{read: usage.cache_read, write: usage.cache_write}
       })
 
@@ -836,6 +924,8 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   ## Usage
+
+  defp read_usage(used), do: used |> ReqLLM.Usage.normalize() |> usage()
 
   defp usage(nil), do: usage(%{})
 
@@ -859,12 +949,17 @@ defmodule MishkaAutomation.AI.Call do
   defp provider_cost(%{cost: cost}) when is_number(cost), do: cost
   defp provider_cost(_none), do: nil
 
-  defp recorded(usage, %{request: request, chosen: chosen, call: call} = sent, refused?) do
+  defp recorded(
+         usage,
+         %{request: request, chosen: chosen, call: call} = sent,
+         refused?,
+         suffix \\ ""
+       ) do
     Limits.spent(request.site_id, chosen.provider, usage.tokens_in + usage.tokens_out)
 
     %{
       site_id: request.site_id,
-      key: usage_key(request, call),
+      key: usage_key(request, call) <> suffix,
       kind: :model,
       run_id: request.run_id,
       step_run_id: request.step_run_id,
@@ -881,7 +976,7 @@ defmodule MishkaAutomation.AI.Call do
       cache_read: usage.cache_read,
       cache_write: usage.cache_write,
       reasoning: usage.reasoning,
-      fell_back: call > 0 or chosen.fell_back != nil,
+      fell_back: chosen.fell_back != nil,
       refused: refused?
     }
     |> Map.merge(cost(usage, sent))

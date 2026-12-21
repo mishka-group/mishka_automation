@@ -108,4 +108,15 @@ defmodule MishkaAutomation.AI.CoreProvidersTest do
     assert Provider.most_tokens(64, budgeted, nil, :anthropic) == 64
     assert Provider.most_tokens(nil, budgeted, :low, :anthropic) == nil
   end
+
+  test "the models Anthropic may ask itself when one refuses" do
+    assert Provider.server_fallback(Provider.Anthropic, "claude-opus-5-5") ==
+             ["claude-opus-5", "claude-opus-4-8"]
+
+    assert Provider.server_fallback(Provider.Anthropic, "claude-haiku-5-5") == []
+    assert Provider.server_fallback(Provider.OpenAiCompatible, "claude-opus-5-5") == []
+
+    for id <- Provider.server_fallback(Provider.Anthropic, "claude-fable-5-2"),
+        do: assert({:ok, %{cost: %{output: _price}}} = LLMDB.model(:anthropic, id))
+  end
 end

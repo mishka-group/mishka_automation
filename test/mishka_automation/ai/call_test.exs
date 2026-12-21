@@ -310,8 +310,6 @@ defmodule MishkaAutomation.AI.CallTest do
       end
     end
 
-    # A stream keeps the answer's headers on both wires, so its retry-after is heard on the
-    # Messages wire too (a text call's is lost there, #270).
     test "a stream's slow down snoozes for the time it names", ctx do
       for wire <- [:anthropic, :openai_chat] do
         stand_in = AI.stand_in!([{:status, 429, [{"retry-after", "7"}]}])
@@ -397,23 +395,19 @@ defmodule MishkaAutomation.AI.CallTest do
       assert {:refused, _sentence} = Call.text(ask(ctx, %{job: nil, model_id: small.id}))
     end
 
-    test "a provider's slow down snoozes the call for the time it names", ctx do
-      stand_in = AI.stand_in!([{:status, 429, [{"retry-after", "7"}]}, {:status, 529}])
-      AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, wire: :openai_chat)
+    test "a provider's slow down snoozes the call for the time it names, on both wires", ctx do
+      for wire <- [:anthropic, :openai_chat] do
+        slow = {:status, 429, [{"retry-after", "7"}]}
+        stand_in = AI.stand_in!([slow, slow, {:status, 529}])
+        AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, wire: wire)
 
-      assert {:snooze, 7} = Call.text(ask(ctx))
-      assert {:snooze, 30} = Call.text(ask(ctx))
-      AI.assert_called(ctx.follow, site_id: ctx.site.id, outcome: :snoozed)
+        assert {:snooze, 7} = Call.text(ask(ctx))
+        assert {:snooze, 7} = Call.object(ask(ctx, %{schema: Verdict}))
+        assert {:snooze, 30} = Call.text(ask(ctx))
+        AI.assert_called(ctx.follow, site_id: ctx.site.id, outcome: :snoozed)
+      end
+
       assert usages(ctx.site.id) == []
-    end
-
-    # ReqLLM's Anthropic provider keeps no headers on an error (docs/ai.md, "What ReqLLM lacks", #270).
-    test "on the Messages wire a slow down waits the default, since ReqLLM keeps no retry-after",
-         ctx do
-      stand_in = AI.stand_in!([{:status, 429, [{"retry-after", "7"}]}])
-      AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
-
-      assert {:snooze, 30} = Call.text(ask(ctx))
     end
 
     test "a refused key tries the spare, and says which was refused", ctx do
@@ -685,6 +679,116 @@ defmodule MishkaAutomation.AI.CallTest do
             refute Map.has_key?(body["output_config"] || %{}, "effort")
         end
       end
+    end
+  end
+
+  describe "Anthropic's own fallback" do
+    defp opus!(ctx, turns, opts \\ []) do
+      stand_in = AI.stand_in!(turns)
+
+      AI.provider!(
+        stand_in,
+        opts ++
+          [
+            actor: ctx.admin,
+            tenant: ctx.site.id,
+            kind: "anthropic",
+            models: ["claude-opus-5-5", "claude-sonnet-5-5"]
+          ]
+      )
+
+      stand_in
+    end
+
+    test "text and typed output ask for it, a stream and a model without it do not", ctx do
+      stand_in =
+        opus!(ctx, [{:text, "Hi"}, {:object, %{"label" => "a", "score" => 1}}, {:text, "Hi"}])
+
+      beta = Call.Wire.beta()
+
+      assert {:ok, _answer} = Call.text(ask(ctx))
+      assert {:ok, _answer} = Call.object(ask(ctx, %{schema: Verdict}))
+
+      for _call <- 1..2 do
+        asked = AI.assert_asked(stand_in)
+        assert asked.body["fallbacks"] == "default"
+        assert asked.headers["anthropic-beta"] =~ beta
+      end
+
+      assert {:ok, _answer} = Call.stream(ask(ctx), on_chunk: fn _piece -> :ok end)
+      asked = AI.assert_asked(stand_in)
+      refute Map.has_key?(asked.body, "fallbacks")
+      refute (asked.headers["anthropic-beta"] || "") =~ beta
+
+      small = opus!(ctx, [{:text, "Hi"}], models: ["claude-haiku-5-5"])
+      assert {:ok, _answer} = Call.text(ask(ctx))
+      refute Map.has_key?(AI.assert_asked(small).body, "fallbacks")
+    end
+
+    test "a call that names its model, and a job kept apart from another, do not ask for it",
+         ctx do
+      stand_in = AI.stand_in!([{:text, "Hi"}, {:text, "Hi"}])
+
+      %{models: %{"claude-opus-5-5" => opus}} =
+        AI.provider!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          kind: "anthropic",
+          job: "writing",
+          models: ["claude-opus-5-5"]
+        )
+
+      for attrs <- [%{job: "writing"}, %{job: nil, model_id: opus.id}] do
+        assert {:ok, _answer} = Call.text(ask(ctx, attrs))
+        refute Map.has_key?(AI.assert_asked(stand_in).body, "fallbacks")
+      end
+    end
+
+    test "the answer names the model that wrote it, and each attempt keeps a row at its own price",
+         ctx do
+      stand_in =
+        opus!(
+          ctx,
+          [{:served_by, "claude-opus-4-8", {:text, "Fine", usage: %{in: 1000, out: 500}}}],
+          prices: %{"claude-opus-5-5" => {Decimal.new(1), Decimal.new(1)}}
+        )
+
+      ref =
+        watch_telemetry([
+          [:mishka_cms, :automation_ai, :refused],
+          [:mishka_cms, :automation_ai, :fell_back]
+        ])
+
+      assert {:ok, %Answer{text: "Fine", model: "claude-opus-4-8"} = answer} = Call.text(ask(ctx))
+      assert answer.fell_back == %{from: "claude-opus-5-5", why: :refusal}
+      assert %{tokens_in: 1000, tokens_out: 500, cost_from: :price_list} = answer.usage
+
+      {:ok, %{cost: listed}} = LLMDB.model(:anthropic, "claude-opus-4-8")
+      cost = (1000 * listed.input + 500 * listed.output) / 1_000_000
+      assert_in_delta answer.usage.cost, cost, 1.0e-9
+
+      assert_received {[:mishka_cms, :automation_ai, :refused], ^ref, _m,
+                       %{model: "claude-opus-5-5"}}
+
+      assert_received {[:mishka_cms, :automation_ai, :fell_back], ^ref, _m,
+                       %{why: :refusal, fallback: "claude-opus-4-8"}}
+
+      assert [
+               %{model: "claude-opus-5-5", refused: true, fell_back: false, tokens_in: 1000},
+               %{model: "claude-opus-4-8", refused: false, fell_back: true, tokens_in: 1000}
+             ] = usages(ctx.site.id)
+
+      AI.assert_asked(stand_in)
+      refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "when both refuse, the job's fallback is asked", ctx do
+      opus!(ctx, [{:served_by, "claude-opus-4-8", :refusal}, {:text, "Fine"}])
+
+      assert {:ok, %Answer{text: "Fine", model: "claude-sonnet-5-5"} = answer} =
+               Call.text(ask(ctx))
+
+      assert answer.fell_back == %{from: "claude-opus-5-5", why: :refusal}
     end
   end
 
