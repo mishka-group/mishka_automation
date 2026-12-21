@@ -87,13 +87,42 @@ tools, `max_tokens`, and the run, step and visit that keep its usage row). It an
   tools; a refusal falls back once to the job's fallback and says so (`fell_back`).
 - **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
   provider's own when it sends one, else the model's prices.
-- **Plugin points.** `"automation:ai:before_call"` may stop or change a call (the budget gate,
-  #258, goes here); `"automation:ai:after_call"` reads the answer.
+- **Plugin points.** `"automation:ai:before_call"` may stop or change a call, or send it to the
+  job's fallback (`fall_back: %{why:, said:}`; the budget gate below); `"automation:ai:after_call"`
+  reads the answer.
 - **Telemetry.** The span `[:mishka_cms, :automation_ai, :call]`, and `:refused`, `:fell_back`,
   `:key_refused`. Never a prompt, an answer or a key.
 
 Knowledge's `req_llm` embedder and reranker sign with the same `AI.Auth` and word a provider's
 failure with the same `MishkaAutomation.AI.Said`.
+
+### The budget gate (#258)
+
+`MishkaAutomation.AI.Hooks.BudgetGate` is a plugin on `"automation:ai:before_call"`, so every
+model call is checked before it is sent and no other step pays for it. For one call:
+
+1. The budgets the call counts against (`Spend.applies/1`: the site's, its project's, its
+   workflow's and its person's, day and month) and what each spent in its period
+   (`Spend.spent/2`, one sum each over the month's day lines): **two queries**, one when no
+   budget applies.
+2. What the calls still in flight hold against each (`MishkaAutomation.Spend.InFlight`, one
+   atomic ETS counter a budget, no query, no process to wait on), plus this call's worst case: a
+   token for every four bytes of its system prompt and messages at the model's input price, and
+   its `max_tokens` at its output price (the model row's prices, else `llm_db`'s; a missing price
+   or no `max_tokens` counts as zero).
+3. `MishkaAutomation.Spend.Gate` (pure) takes the tightest budget: under its warning line the
+   call goes; at the line it moves to the job's fallback when the budget, the job
+   (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest and the
+   judge) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
+   is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
+   it, `stop` is "Held: … is spent." and nothing reaches the provider.
+
+Calls sent at once near a cap never pass it together on one node: each sees what the calls held
+before it hold, so exactly as many go as fit (`ai/budget_gate_test.exs`, "calls at once"). A hold
+ends when its usage row is kept, its process exits, its next call starts, or twice the provider's
+timeout passes. Each node holds its own calls: a cluster may pass a cap by what its other nodes
+hold in flight. A held budget and one at its line are told once a period on each node:
+`"automation:budget:held"`, `"automation:budget:near"` and their telemetry.
 
 ### Testing a call
 
