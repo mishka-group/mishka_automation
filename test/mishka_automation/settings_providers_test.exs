@@ -149,6 +149,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
   end
 
   test "a kind with no row is made by its first address, with its wire and its model", ctx do
+    MishkaAutomation.Test.AI.key_check()
     assert %{row: nil, needs: :both} = Providers.find(ctx.site.id, "openai_compatible")
 
     assert {:ok, saved} =
@@ -156,7 +157,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
                provider: "openai_compatible",
                face: "address",
                name: "Our gateway",
-               address: "https://gateway.example/v1",
+               address: "https://localhost:4999",
                model: "our-model-1",
                key: "gw-test-not-a-real-key-01",
                wire: "anthropic",
@@ -165,7 +166,8 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
 
     assert saved.slug == "our-gateway"
     row = Providers.find(ctx.site.id, "our-gateway")
-    assert {row.row.wire, row.row.base_url} == {:anthropic, "https://gateway.example/v1"}
+    assert {row.row.wire, row.row.base_url} == {:anthropic, "https://localhost:4999"}
+    assert_received {:key_checked, "/v1/models", %{"x-api-key" => "gw-test-not-a-real-key-01"}}
     assert %{on?: true, needs: :both} = row
     assert "our-model-1" in Enum.map(row.models, & &1.id)
   end

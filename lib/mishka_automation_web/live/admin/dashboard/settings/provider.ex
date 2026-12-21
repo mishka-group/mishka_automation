@@ -95,6 +95,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
+  @kept [:name, :address, :model, :why, :use, :unattended, :wire, :headers, :session_header]
   @model_drawer "provider-model-drawer"
   @limits "provider-limits"
   @model_window "provider-model-window"
@@ -197,8 +198,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do: socket |> load(provider.id) |> keys_streamed() |> models_streamed()
 
   defp shown(socket, provider) do
+    site_id = socket.assigns.current_user.site_id
+
     assign(socket,
       provider: provider,
+      counted:
+        SpendPage.counted_models(site_id, provider.kind, Enum.map(provider.models, & &1.id)),
       off?: provider.off?,
       keys: Enum.map(provider.keys, & &1.connection),
       jobs: Providers.jobs(socket.assigns.current_user.site_id, [provider]),
@@ -211,8 +216,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   ## The numbers and the tabs, read once the page is connected
 
   defp numbers(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket) do
-    user = socket.assigns.current_user
-    ids = Enum.map(provider.models, & &1.id)
+    %{current_user: user, counted: ids} = socket.assigns
 
     PageRead.start(socket, :numbers_read, fn ->
       SpendPage.provider(user.site_id, provider.kind, ids, user)
@@ -224,8 +228,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   # A change of the spend reads the numbers again in place, and the Models tab's calls when it is
   # shown: no skeleton.
   defp numbers_again(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket) do
-    user = socket.assigns.current_user
-    ids = Enum.map(provider.models, & &1.id)
+    %{current_user: user, counted: ids} = socket.assigns
 
     socket
     |> MishkaGervaz.Messages.start_async(:numbers_read, fn ->
@@ -249,7 +252,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     case reads? and provider.on? and keys != [] do
       true ->
-        ids = Enum.map(provider.models, & &1.id)
+        ids = socket.assigns.counted
 
         PageRead.start(socket, :jobs_read, fn ->
           SpendPage.job_calls(user.site_id, provider.kind, ids, keys, user)
@@ -397,7 +400,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     %{provider: provider, current_user: user} = socket.assigns
 
     new_socket =
-      case Providers.test(user, provider) do
+      case Enum.any?(provider.models, &(not &1.off?)) and Providers.test(user, provider) do
+        false ->
+          Toast.push(
+            socket,
+            :info,
+            gettext("There is nothing to test yet. Add a model on the Models tab, then test it.")
+          )
+
         {:ok, _row} ->
           socket
           |> assign(:test, %{state: :running, step: :key})
@@ -677,34 +687,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp conformance_text(%{on?: true}), do: gettext("Not run yet")
   defp conformance_text(_provider), do: gettext("Runs when it is connected")
 
-  defp off_text([], [], []),
-    do:
-      gettext(
-        "No job uses its models. Its key stays sealed and nothing is deleted. You can turn it on again at any time."
-      )
-
   defp off_text(falls, stops, backups),
     do:
       [
-        falls != [] &&
-          gettext(
-            "These jobs use its models: {$jobs}. Each one uses its fallback until you change it.",
-            jobs: Enum.map_join(falls, ", ", & &1.name)
-          ),
-        stops != [] &&
-          gettext(
-            "These jobs use its models and fall back to no other model: {$jobs}. Each one stops until you change it.",
-            jobs: Enum.map_join(stops, ", ", & &1.name)
-          ),
+        uses_text(falls ++ stops),
         backups != [] &&
           gettext(
             "These jobs fall back to its models: {$jobs}. Each one stops when its own model fails.",
             jobs: Enum.map_join(backups, ", ", & &1.name)
           ),
-        gettext("Its key stays sealed and nothing is deleted.")
+        gettext("The key stays sealed and nothing is deleted.")
       ]
       |> Enum.filter(&is_binary/1)
       |> Enum.join(" ")
+
+  defp uses_text([]), do: gettext("No job uses its models.")
+
+  defp uses_text(jobs),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 job uses its models: {$jobs}. Each one uses its fallback from the next call, and a job with no other model stops.}}\n* {{{$count} jobs use its models: {$jobs}. Each one uses its fallback from the next call, and a job with no other model stops.}}",
+        count: length(jobs),
+        jobs: Enum.map_join(jobs, ", ", & &1.name)
+      )
 
   defp find_model(provider, id), do: Enum.find(provider.models, &(&1.id == id))
 
@@ -900,8 +905,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp key_heard(%{assigns: %{awaiting: nil}} = socket, _state, _sentence), do: socket
   defp key_heard(socket, :passed, _sentence), do: key_works(socket)
 
-  defp key_heard(socket, state, sentence) when state in [:failed, :stopped],
-    do: key_refused(socket, sentence)
+  defp key_heard(%{assigns: %{awaiting: awaiting}} = socket, state, sentence)
+       when state in [:failed, :stopped],
+       do: key_refused(socket, sentence, awaiting.kept)
 
   defp key_heard(socket, _state, _sentence), do: socket
 
@@ -921,18 +927,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     |> Toast.push(:ok, text)
   end
 
+  # A new form with what was typed but the key, and the provider's sentence above it.
   defp key_refused(
          %{assigns: %{face: face, provider: provider, current_user: user}} = socket,
-         sentence
+         sentence,
+         kept
        ) do
     socket
     |> update(:round, &(&1 + 1))
     |> assign(
       awaiting: nil,
       key_refused: sentence,
-      key_defaults: key_defaults(provider, face, user.site_id)
+      key_defaults: provider |> key_defaults(face, user.site_id) |> Map.merge(kept)
     )
   end
+
+  defp kept(%ProviderKeyForm{} = saved),
+    do: saved |> Map.take(@kept) |> Map.reject(fn {_field, value} -> is_nil(value) end)
 
   defp saved_text("replace", _provider), do: gettext("The key was replaced.")
 
@@ -1020,6 +1031,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
+  # The provider refused the key at its listing call: nothing was saved.
+  def handle_info({:form_saved, :create, %ProviderKeyForm{refused: sentence} = saved}, socket)
+      when is_binary(sentence),
+      do: {:noreply, key_refused(socket, sentence, kept(saved))}
+
   def handle_info({:form_saved, :create, %ProviderKeyForm{face: "second"} = saved}, socket) do
     new_socket =
       socket
@@ -1035,7 +1051,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(awaiting: %{face: saved.face}, key_refused: nil)
+      |> assign(awaiting: %{face: saved.face, kept: kept(saved)}, key_refused: nil)
       |> moved(saved.slug)
 
     {:noreply, new_socket}
@@ -1442,14 +1458,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             data-testid="provider-jobs-empty"
           >
             <div class="text-sm font-bold text-[#17161a]">
-              {(@connected? && gettext("No job uses its models")) || gettext("Not connected")}
+              {jobs_empty_title(@connected?, @off?)}
             </div>
             <div class="max-w-[380px] text-xs font-medium text-[#6f6d68]">
-              {(@connected? &&
-                  gettext(
-                    "Its models are chosen on single steps, or not at all. Give one a job with \"Use it for a job\" on the Models tab."
-                  )) || gettext("Connect it first. Then its models can do a job.")}
+              {jobs_empty_text(@connected?, @off?)}
             </div>
+            <Components.action_button
+              :if={@provider.on? and @off?}
+              icon="play"
+              phx-click="on"
+              class="mt-1.5"
+              data-testid="provider-jobs-on"
+            >
+              {gettext("Turn it on")}
+            </Components.action_button>
           </div>
         </Frame.part>
       </div>
@@ -1707,7 +1729,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                   Components.card_mode(:cell)
                 ]}>
                   <Components.card_label>{gettext("Last used")}</Components.card_label>
-                  {ConnectionCells.last_used_text(key.connection.last_used_at)}
+                  {(key.connection.last_used_at &&
+                      ConnectionCells.last_used_text(key.connection.last_used_at)) ||
+                    gettext("never")}
                 </span>
                 <span class={Components.card_mode(:cell)}>
                   <Components.card_label>{gettext("Health")}</Components.card_label>
@@ -2425,6 +2449,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         note: gettext("n/a")
       }
     ]
+
+  defp jobs_empty_title(true, _off?), do: gettext("No job uses its models")
+  defp jobs_empty_title(false, true), do: gettext("It is turned off")
+  defp jobs_empty_title(false, false), do: gettext("Not connected")
+
+  defp jobs_empty_text(true, _off?),
+    do:
+      gettext(
+        "Its models are chosen on single steps, or not at all. Give one a job with \"Use it for a job\" on the Models tab."
+      )
+
+  defp jobs_empty_text(false, true),
+    do: gettext("No step can call its models. Turn it on, then its models can do a job again.")
+
+  defp jobs_empty_text(false, false),
+    do: gettext("Connect it first. Then its models can do a job.")
 
   defp refused_note(0), do: gettext("none")
   defp refused_note(_refused), do: gettext("a refused call goes to its job's fallback")

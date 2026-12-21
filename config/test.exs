@@ -182,6 +182,11 @@ config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localh
 
 config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost"]
 
+# The one listing call that checks a typed key before it is sealed goes to a `Req.Test` stub of
+# that name (`MishkaAutomation.Test.AI.key_check/1`), never to a provider.
+config :mishka_automation, MishkaAutomation.AI.Hooks.KeyCheck,
+  req_options: [plug: {Req.Test, MishkaAutomation.AI.Hooks.KeyCheck}]
+
 # An answered Decisions card shows its answer, then the page opens the next one when the page's own
 # `{:settle, id}` comes. A test sends that message itself, so no clock decides when.
 config :mishka_automation, decision_settle_ms: 600_000

@@ -20,8 +20,11 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
   "Seal it and test" (and "Seal the key") saves through `MishkaAutomation.Settings.ProviderKeys.save/3`:
   the key is sealed as a connection of the site and linked to the provider, then the provider's
   conformance test starts. The row the form answers names the provider's slug, the connection's
-  name and whether the test started (`tested`), never the key. A refusal is one sentence under its
-  field, and nothing is saved.
+  name and whether the test started (`tested`), and keeps what was typed but the key, so the
+  window can open again with it. A refusal is one sentence under its field, and nothing is saved.
+  A key the provider refused at its one listing call (or that could not be checked) is answered
+  as a row with `refused`, its sentence: nothing is saved, and the window opens again with every
+  field but the key.
 
   `defaults` also carries `key_label` (`:api`, the API key is needed; `:optional`, a key only if
   the address needs one), `addressed?` (the provider has an address of its own), `named?` (a
@@ -53,10 +56,10 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
           :name,
           :address,
           :model,
+          :use,
           :key,
           :address_key,
           :why,
-          :use,
           :unattended
         ]
 
@@ -89,7 +92,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
             label fn -> dgettext("mishka_gervaz", "Address") end
             placeholder "https://models.internal.example/v1"
 
-            note fn ->
+            description fn ->
               dgettext(
                 "mishka_gervaz",
                 "It must start with https://. A plain http address is allowed only for localhost."
@@ -197,7 +200,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Extra headers") end
 
-            note fn ->
+            description fn ->
               dgettext(
                 "mishka_gervaz",
                 "Sent with every call. Never a secret: a key goes in the key above."
@@ -214,7 +217,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
             label fn -> dgettext("mishka_gervaz", "The session header's name") end
             placeholder "x-session-affinity"
 
-            note fn ->
+            description fn ->
               dgettext(
                 "mishka_gervaz",
                 "For a gateway that keeps a conversation on one server. Leave it empty when none is needed."
@@ -316,6 +319,12 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
       default false
       description "The provider's conformance test started after the save."
     end
+
+    attribute :refused, :string do
+      public? true
+
+      description "Why the key was not sealed: the provider refused it, or it could not be checked. Nothing was saved."
+    end
   end
 end
 
@@ -353,16 +362,11 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
 
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
          {:ok, saved} <- ProviderKeys.save(actor, site_id, typed) do
-      {:ok,
-       struct(changeset.resource, %{
-         id: Ash.UUID.generate(),
-         provider: typed.provider,
-         face: typed.face,
-         slug: saved.slug,
-         connection_name: saved.connection_name,
-         tested: saved.tested
-       })}
+      {:ok, answered(changeset, typed, saved)}
     else
+      {:error, {:key_refused, sentence}} ->
+        {:ok, answered(changeset, typed, %{refused: sentence})}
+
       {:error, [_ | _] = refusals} ->
         {:error,
          Ash.Error.Invalid.exception(
@@ -378,4 +382,15 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  # What was typed, but the keys, with what the save did.
+  defp answered(changeset, typed, saved) do
+    row =
+      typed
+      |> Map.drop([:key, :address_key])
+      |> Map.merge(%{id: Ash.UUID.generate(), slug: nil, connection_name: nil, tested: false})
+      |> Map.merge(saved)
+
+    struct(changeset.resource, row)
+  end
 end

@@ -77,7 +77,16 @@ defmodule MishkaAutomation.Plugins do
   """
 
   alias MishkaAutomation.AI.{Auth, Conformance, Job, Provider}
-  alias MishkaAutomation.AI.Hooks.{BudgetGate, CardClasses, ProviderTest, RunPage, StepTypes}
+
+  alias MishkaAutomation.AI.Hooks.{
+    BudgetGate,
+    CardClasses,
+    KeyCheck,
+    ProviderTest,
+    RunPage,
+    StepTypes
+  }
+
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
   alias MishkaAutomation.{
@@ -362,12 +371,13 @@ defmodule MishkaAutomation.Plugins do
   (`MishkaAutomation.Application.plugins/0`) and named only here, so the rest of Automation never
   names an AI module: the budget gate on `"automation:ai:before_call"` and its release on
   `"automation:spend:recorded"` (#258), the AI steps on `"automation:step_types"` (#259, the
-  agent #260), the conformance test on `"automation:models:test"` (#263), the agent's Tool review
+  agent #260), the conformance test on `"automation:models:test"` (#263), the check of a typed key
+  on `"automation:models:key_check"` (#264), the agent's Tool review
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`).
   """
   @spec ai_hooks() :: [module()]
   def ai_hooks,
-    do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest, CardClasses, RunPage]
+    do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest, KeyCheck, CardClasses, RunPage]
 
   @doc """
   The processes of the AI folder, started first in Automation's supervision tree

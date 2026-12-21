@@ -32,11 +32,14 @@ defmodule MishkaAutomation.Test.AI do
       never on time.
     * `conformance_turns/2` the stand-in's turns for every check of the conformance test that
       applies to a model (`MishkaAutomation.AI.Conformance`), in the order the test asks them.
+    * `key_check/1` answers the one listing call that checks a typed key before it is sealed
+      (`MishkaAutomation.AI.Hooks.KeyCheck`).
   """
 
   import ExUnit.Assertions
 
   alias MishkaAutomation.AI.Conformance
+  alias MishkaAutomation.AI.Hooks.KeyCheck
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.AIStandIn
 
@@ -93,6 +96,27 @@ defmodule MishkaAutomation.Test.AI do
   @doc "Adds `turn`, the answer of the next call the stand-in gets."
   @spec expect_call(AIStandIn.t(), term()) :: :ok
   def expect_call(stand_in, turn), do: AIStandIn.add!(stand_in, [turn])
+
+  @doc """
+  Answers the listing call that checks a typed key (`MishkaAutomation.AI.Hooks.KeyCheck`) with
+  `status`: 200 the provider took the key, 401 it refused it. Each call is told to the test as
+  `{:key_checked, path, headers}`. It is a `Req.Test` stub of the hook's name, for the calling
+  test and the processes it allows, or every process in `Req.Test`'s shared mode (a page's).
+  The suite's config sends the hook there:
+  `config :mishka_automation, MishkaAutomation.AI.Hooks.KeyCheck, req_options: [plug: {Req.Test, MishkaAutomation.AI.Hooks.KeyCheck}]`.
+  """
+  @spec key_check(pos_integer()) :: :ok
+  def key_check(status \\ 200) do
+    test = self()
+
+    Req.Test.stub(KeyCheck, fn conn ->
+      send(test, {:key_checked, conn.request_path, Map.new(conn.req_headers)})
+
+      conn
+      |> Plug.Conn.put_status(status)
+      |> Req.Test.json(%{"data" => []})
+    end)
+  end
 
   @doc """
   Registers the test kit's provider kind for the calling test (`kind: :stand_in` of

@@ -180,6 +180,8 @@ defmodule MishkaAutomation.PluginPointsTest do
       {"test/mishka_automation/ai/budget_gate_test.exs", "plug_in(Events.budget_near(), "},
     model_test:
       {"test/mishka_automation/ai/conformance_test.exs", "plug_in(Events.model_test(), "},
+    model_key_check:
+      {"test/mishka_automation/ai/key_check_test.exs", "plug_in(Events.model_key_check(), "},
     ai_conformance:
       {"test/mishka_automation/ai/conformance_test.exs", "plug_in(:ai_conformance, "},
     step_confidence:

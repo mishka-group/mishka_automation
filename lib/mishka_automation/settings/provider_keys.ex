@@ -22,16 +22,30 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   Every write runs as the person (`MishkaAutomation.Scope`), so the rows' policies and validations
   decide. What was typed is checked first and nothing is written while a field is refused:
-  `{:error, [{field, sentence}]}`, each sentence for the form's own field. The key itself is never
-  answered, logged or kept anywhere but sealed in its connection.
+  `{:error, [{field, sentence}]}`, each sentence for the form's own field. Then a typed key is
+  checked with the provider, one listing call on `"automation:models:key_check"`
+  (`MishkaAutomation.Events.model_key_check/0`), at the address and on the wire it is for: a key
+  the provider refused, or could not be checked, writes nothing and answers
+  `{:error, {:key_refused, sentence}}`. The key itself is never answered, logged or kept anywhere
+  but sealed in its connection.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.{Connection, Model, ModelProvider, ModelProviderKey, Plugins, Scope}
+  alias MishkaAutomation.{
+    Connection,
+    Events,
+    Model,
+    ModelProvider,
+    ModelProviderKey,
+    Plugins,
+    Scope
+  }
+
   alias MishkaAutomation.Settings.Providers
+  alias MishkaInstaller.Event.Hook
 
   @shortest 12
   @longest 4096
@@ -47,13 +61,15 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   `"second"`).
   """
   @spec save(map(), String.t() | nil, map()) ::
-          {:ok, saved()} | {:error, [{atom(), String.t()}] | term()}
+          {:ok, saved()}
+          | {:error, [{atom(), String.t()}] | {:key_refused, String.t()} | term()}
   def save(_actor, nil, _typed),
     do: {:error, [{:key, gettext("A provider is one site's. Pick a site first.")}]}
 
   def save(actor, site_id, %{provider: id} = typed) do
     with %{} = provider <- Providers.find(site_id, id) || {:error, :refused},
-         [] <- refusals(typed, provider, site_id) do
+         [] <- refusals(typed, provider, site_id),
+         :ok <- key_checked(provider, typed) do
       written(actor, site_id, provider, typed)
     else
       [_ | _] = refusals -> {:error, refusals}
@@ -153,6 +169,39 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     |> Ash.Query.limit(1)
     |> Ash.read!(authorize?: false, tenant: site_id, page: false)
     |> Kernel.!=([])
+  end
+
+  ## The key, checked with the provider
+
+  # One listing call with the typed key, where it will be used: the address and wire typed in the
+  # window, else the row's, else its kind's. No key typed (an address that needs none) is not
+  # checked; no plugin to check it leaves it to the conformance test.
+  defp key_checked(provider, typed) do
+    case typed_key(typed, provider) do
+      nil ->
+        :ok
+
+      key ->
+        own = setup(typed, provider)
+        row = provider.row || %{}
+
+        data = %{
+          kind: provider.kind,
+          wire: Map.get(own, :wire, Map.get(row, :wire)),
+          base_url: Map.get(own, :base_url, Map.get(row, :base_url)),
+          headers: Map.get(own, :headers, Map.get(row, :headers)) || %{},
+          key: key,
+          checked: nil
+        }
+
+        case Hook.call(Events.model_key_check(), data) do
+          %{checked: {refused, sentence}} when refused in [:refused, :error] ->
+            {:error, {:key_refused, sentence}}
+
+          _checked ->
+            :ok
+        end
+    end
   end
 
   ## The writes

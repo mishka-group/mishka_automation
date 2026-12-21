@@ -7,17 +7,20 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   One model provider's page (#264): its states (connected, the default, not connected for a key or
   an address, turned off, connected just now), its four numbers from the usage rows (two queries,
   live on the site's spend), the Overview's facts and each job's calls, the Keys tab, the key
-  window's four faces and their refusals (in the page's words, never the key), a key the test
-  refuses keeping the window open, and Turn it off asking why. As a site admin, as a master on
-  the site they picked, and another site's provider not here.
+  window's four faces and their refusals (in the page's words, never the key), a key checked
+  with one listing call before it is sealed (a refused one saves nothing and keeps every field
+  but the key), a key the test refuses keeping the window open, Test it with no model to test,
+  and Turn it off asking why. As a site admin, as a master on the site they picked, and another
+  site's provider not here.
   """
   # The stand-in kind is plugged in on a global event, and serve_localhost!/1 caches the site.
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaAutomation.Test.Spend
   import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.{Connection, ModelProvider}
+  alias MishkaAutomation.{Connection, Model, ModelProvider}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.{AI, AIStandIn}
@@ -25,9 +28,11 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   alias MishkaCmsCore.Accounts.AdminSite
 
   setup :serve_localhost!
+  setup :set_req_test_to_shared
 
   setup %{site: site} do
     AI.plug_stand_in()
+    AI.key_check()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
 
@@ -91,10 +96,13 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       # Another provider's call counts only in "for all models".
       usage!(ctx.site, provider: "openai", model: "gpt-5.5", cost: "6.00", day: today)
-      # A model of the same kind this provider does not list is not its call.
+      # With a second provider of its kind, a model this one does not list is not its call.
+      model_provider!("anthropic", [], ctx.opts ++ [name: "Anthropic EU"])
       usage!(ctx.site, provider: "anthropic", model: "claude-elsewhere", cost: "9.00", day: today)
 
       ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
+
+      assert SpendPage.counted_models(ctx.site.id, "anthropic", ids) == ids
 
       {numbers, sources} =
         MishkaAutomation.Test.Case.queries(fn ->
@@ -121,6 +129,30 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert stat(view, "refused") =~ "a refused call goes to its job&#39;s fallback"
       assert stat(view, "cache") =~ "30%"
       refute has_element?(view, "[data-testid=provider-stats] [data-sample]")
+    end
+
+    test "are every call of its kind when it is the site's only provider of it, as By model counts them",
+         ctx do
+      %{provider: openai} = model_provider!("openai", ~w(gpt-5.5), ctx.opts)
+      usage!(ctx.site, provider: "openai", model: "gpt-5.5", cost: "1.20")
+      # A model it does not list, from an older row or a sample: still a call of its kind.
+      usage!(ctx.site, provider: "openai", model: "gpt-5-mini", cost: "4.83")
+      usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "2.00")
+
+      assert SpendPage.counted_models(ctx.site.id, "openai", ["gpt-5.5"]) == :every
+
+      by_model =
+        ctx.site.id
+        |> MishkaAutomation.Spend.Budgets.models(ctx.admin)
+        |> Map.fetch!(:parts)
+        |> Enum.filter(&(&1[:provider] == "openai"))
+        |> Enum.reduce(Decimal.new(0), &Decimal.add(&1.cost, &2))
+
+      assert Decimal.equal?(by_model, "6.03")
+
+      view = open(ctx.site_conn, openai.slug)
+      assert stat(view, "spend") =~ "$6.03"
+      assert stat(view, "calls") =~ "2"
     end
 
     test "are zeros with their notes before the first call, and follow a new call live", ctx do
@@ -215,6 +247,11 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       assert text(view, "[data-testid=provider-band-text]") ==
                "No step can call its models. Jobs that used them run on their fallback. The key is still sealed here."
+
+      assert text(view, "[data-testid=provider-jobs-empty]") =~ "It is turned off"
+      refute text(view, "[data-testid=provider-jobs-empty]") =~ "Connect it first"
+      view |> element("[data-testid=provider-jobs-on]") |> render_click()
+      assert unmarked(settled(view)) =~ "Anthropic is on again."
     end
   end
 
@@ -225,7 +262,8 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert row =~ "Anthropic key"
       assert row =~ "Everything"
       assert row =~ "sealed ••••••••"
-      assert row =~ "never yet"
+      assert row =~ "never"
+      refute row =~ "never yet"
       assert has_element?(view, "[data-testid=provider-add-key]", "Add a second key")
     end
   end
@@ -278,6 +316,9 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       view |> element("[data-testid=provider-add]") |> render_click()
       assert render(view) |> unmarked() =~ "Add the address of your model"
 
+      assert render(view) |> unmarked() =~
+               "It must start with https://. A plain http address is allowed only for localhost."
+
       html =
         view
         |> form("#provider-key-form-1-form")
@@ -318,6 +359,14 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       view |> element("[data-testid=provider-add-key]") |> render_click()
       assert render(view) |> unmarked() =~ "Add a second key for Anthropic"
       assert text(view, "[data-testid=provider-key-save]") == "Seal the key"
+
+      form = view |> element("#provider-key-form-1-form") |> render()
+
+      assert ["form[name]", "form[use]", "form[key]"] ==
+               ~r/name="(form\[(?:name|use|key)\])"/
+               |> Regex.scan(form, capture: :all_but_first)
+               |> List.flatten()
+               |> Enum.uniq()
 
       html =
         view
@@ -367,6 +416,78 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                "The provider refused the key. Replace the key, then test it again."
 
       assert text(view, "[data-testid=provider-key-save]") == "Seal it and test"
+    end
+
+    test "a key is checked first with one listing call on its wire, signed with that key", ctx do
+      view = open(ctx.site_conn, "google")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      key = "gk-test-not-a-real-key-0901"
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"key" => key}})
+
+      assert_receive {:key_checked, "/v1beta/models", %{"x-goog-api-key" => ^key}}
+      refute_received {:key_checked, _path, _headers}
+      assert %{on?: true} = Providers.find(ctx.site.id, "google")
+    end
+
+    test "a key the provider refuses saves nothing, and the window keeps every field but the key",
+         ctx do
+      AI.key_check(401)
+      view = open(ctx.site_conn, "google")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      key = "gk-test-not-a-real-key-0902"
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"key" => key, "unattended" => "false"}})
+
+      html = settled(view)
+      assert text(view, "[data-testid=provider-key-refused]") == "The provider refused the key."
+      assert has_element?(view, "#provider-key-form-2-form")
+      refute html =~ key
+      refute view.pid |> :sys.get_state() |> inspect(limit: :infinity) =~ key
+      assert text(view, "[data-testid=provider-key-save]") == "Seal it and test"
+
+      assert %{row: nil, on?: false} = Providers.find(ctx.site.id, "google")
+      assert Ash.read!(Model, authorize?: false, tenant: ctx.site.id) |> length() == 2
+      assert Ash.read!(Connection, authorize?: false, tenant: ctx.site.id) |> length() == 1
+    end
+
+    test "Replace the key with one the provider refuses keeps the old key and the why", ctx do
+      [%{connection: connection}] = Providers.find(ctx.site.id, "anthropic").keys
+      AI.key_check(403)
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-key]") |> render_click()
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{
+        "form" => %{"key" => "sk-ant-test-not-real-0903", "why" => "Rotated each quarter"}
+      })
+
+      assert_receive {:key_checked, "/v1/models", %{"x-api-key" => "sk-ant-test-not-real-0903"}}
+      settled(view)
+      assert text(view, "[data-testid=provider-key-refused]") == "The provider refused the key."
+
+      assert view
+             |> element("#provider-key-form-2-form input[name='form[why]']")
+             |> render() =~ ~s(value="Rotated each quarter")
+
+      assert reread(connection, ctx.site).updated_at == connection.updated_at
+    end
+  end
+
+  describe "Test it" do
+    test "with no model that is on, says there is nothing to test and marks nothing", ctx do
+      %{provider: row} = model_provider!("openai", [], ctx.opts)
+      view = open(ctx.site_conn, row.slug)
+      view |> element("[data-testid=provider-test]") |> render_click()
+
+      assert unmarked(settled(view)) =~ "There is nothing to test yet."
+      refute text(view, "[data-testid=provider-facts]") =~ "Did not pass"
+      assert %ModelProvider{testing_at: nil, last_test: nil} = reread(row, ctx.site)
     end
   end
 

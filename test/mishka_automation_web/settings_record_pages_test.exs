@@ -465,6 +465,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
   describe "one provider" do
     setup ctx do
+      MishkaAutomation.Test.AI.key_check()
       opts = [actor: ctx.admin, tenant: ctx.site.id]
 
       anthropic =
@@ -731,10 +732,9 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert text =~ "These jobs fall back to its models: Default."
 
       assert text =~
-               "These jobs use its models: Hardest work. Each one uses its fallback until you change it."
+               "2 jobs use its models: Hardest work, Fast and cheap. Each one uses its fallback from the next call, and a job with no other model stops."
 
-      assert text =~
-               "These jobs use its models and fall back to no other model: Fast and cheap. Each one stops until you change it."
+      assert text =~ "The key stays sealed and nothing is deleted."
 
       assert text =~ "Why"
       render_submit(view, "question_confirm", %{"reason" => ""})
