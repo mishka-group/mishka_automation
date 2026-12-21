@@ -55,6 +55,8 @@ defmodule MishkaAutomation.Events do
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
+  | `ai_before_call/0` | `"automation:ai:before_call"` | the model call: a plugin stops or changes a call before it is sent |
+  | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
 
   ## The MCP hub's events
 
@@ -216,6 +218,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a plugin hears once a usage row is kept, for a bill or an alert: `"automation:spend:recorded"`.)
   @spec spend_recorded() :: String.t()
   def spend_recorded, do: "automation:spend:recorded"
+
+  @doc ~s(Where a plugin stops or changes a model call before it is sent: `"automation:ai:before_call"`.)
+  @spec ai_before_call() :: String.t()
+  def ai_before_call, do: "automation:ai:before_call"
+
+  @doc ~s(Where a plugin reads a model call's answer and its usage: `"automation:ai:after_call"`.)
+  @spec ai_after_call() :: String.t()
+  def ai_after_call, do: "automation:ai:after_call"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()

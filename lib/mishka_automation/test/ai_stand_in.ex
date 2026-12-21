@@ -1,0 +1,503 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.AIStandIn do
+  @moduledoc """
+  A model provider for a test, on a free port of `127.0.0.1`: it speaks the Anthropic Messages
+  wire (`POST …/v1/messages`) and the OpenAI chat-completions wire (`POST …/chat/completions`),
+  as JSON or as a stream of server-sent events when the request asks for one, so a model call
+  goes through ReqLLM itself, over TCP, with its real headers and its real stream (ReqLLM streams
+  through Finch, which `Req.Test` does not reach). `MishkaAutomation.Test.AI` builds on it.
+
+      stand_in = AIStandIn.start!([{:text, "Hello there"}, :refusal, {:status, 429}])
+
+  Each request takes the next turn of the script, and is told to the test that started it as
+  `{:ai_stand_in, port, %{wire:, path:, headers:, body:}}` (`body` decoded), so a test waits on
+  what the provider was sent. A request with no turn left answers 500. `add!/2` adds turns while
+  the test runs.
+
+  ## Turns
+
+    * `{:text, text}` or `{:text, text, opts}`: an answer; `opts` `usage: %{in:, out:,
+      cache_read:, cache_write:, reasoning:}`, `cost:` (the provider's own cost, in dollars, as a
+      gateway sends it), `thinking:` (a thinking block before the text);
+    * `{:object, map}`: typed output, the JSON of `map` as the answer's text;
+    * `{:tool_call, name, arguments}`: the model asks for one tool;
+    * `:refusal`: the model refuses (Anthropic's `refusal` stop reason, OpenAI's content filter);
+    * `{:status, status}`, `{:status, status, headers}` or `{:status, status, headers, message}`:
+      an error answer in the wire's shape, such as `{:status, 429, [{"retry-after", "7"}]}`;
+    * `{:recorded, path}`: an answer recorded from a real provider, a fixture file of
+      `test/fixtures/ai/` (`%{"status", "content_type", "retry_after", "body"}`, its keys,
+      session ids and account ids cut out by `scrubbed/2`);
+    * `{:forward, address, path}`: a recording run only (`MishkaAutomation.Test.AI.recording?/0`):
+      the request goes on to the real provider at `address` with its own headers (the key among
+      them, never written), and the answer is answered and written to the fixture `path`,
+      scrubbed. Real calls stop for the rest of the run after a slow down or a usage limit, or
+      once their cost passes the run's budget (`real_budget/1`): a stopped forward answers 599.
+
+  A stream sends its text a word at a time, then its usage.
+  """
+
+  alias MishkaAutomation.Test.Helpers.Http
+
+  @json [{"content-type", "application/json"}]
+
+  @typedoc "A running stand-in: its address and its port."
+  @type t :: %{url: String.t(), port: :inet.port_number(), state: pid()}
+
+  @doc "Starts a stand-in that answers `turns` in order, for the calling test."
+  @spec start!([term()]) :: t()
+  def start!(turns \\ []) when is_list(turns) do
+    owner = self()
+
+    state =
+      ExUnit.Callbacks.start_supervised!(%{
+        id: {__MODULE__, make_ref()},
+        start: {Agent, :start_link, [fn -> turns end]}
+      })
+
+    port = Http.listen!(&answer(&1, state, owner))
+    %{url: "http://localhost:#{port}", port: port, state: state}
+  end
+
+  @doc "Adds `turns` after the ones the stand-in still holds."
+  @spec add!(t(), [term()]) :: :ok
+  def add!(%{state: state}, turns) when is_list(turns), do: Agent.update(state, &(&1 ++ turns))
+
+  defp answer(request, state, owner) do
+    body = decoded(request.body)
+    wire = wire(request.path)
+    seen = %{wire: wire, path: request.path, headers: request.headers, body: body}
+    send(owner, {:ai_stand_in, request.port, seen})
+
+    state
+    |> Agent.get_and_update(fn
+      [turn | rest] -> {turn, rest}
+      [] -> {nil, []}
+    end)
+    |> case do
+      {:forward, address, path} -> forwarded(address, path, wire, request)
+      turn -> reply(turn, wire, body)
+    end
+  end
+
+  defp decoded(""), do: %{}
+
+  defp decoded(body) do
+    case JSON.decode(body) do
+      {:ok, decoded} -> decoded
+      {:error, _not_json} -> %{}
+    end
+  end
+
+  defp wire(path) do
+    case String.ends_with?(path, "/messages") do
+      true -> :anthropic
+      false -> :openai_chat
+    end
+  end
+
+  defp reply(nil, _wire, _body), do: {500, @json, ~s({"error":{"message":"No turn left."}})}
+  defp reply({:status, status}, wire, body), do: reply({:status, status, []}, wire, body)
+
+  defp reply({:status, status, headers}, wire, body),
+    do: reply({:status, status, headers, said(status)}, wire, body)
+
+  defp reply({:status, status, headers, message}, wire, _body),
+    do: {status, @json ++ headers, JSON.encode!(error(wire, status, message))}
+
+  defp reply({:recorded, path}, _wire, _body),
+    do: path |> File.read!() |> JSON.decode!() |> replayed()
+
+  defp reply(turn, wire, %{"stream" => true} = body),
+    do:
+      {:chunked, 200, [{"content-type", "text/event-stream"}], events(wire, turn, body["model"])}
+
+  defp reply(turn, wire, body), do: {200, @json, JSON.encode!(message(wire, turn, body["model"]))}
+
+  ## Errors
+
+  defp error(:anthropic, status, message),
+    do: %{"type" => "error", "error" => %{"type" => error_type(status), "message" => message}}
+
+  defp error(:openai_chat, status, message),
+    do: %{"error" => %{"type" => error_type(status), "message" => message}}
+
+  defp error_type(429), do: "rate_limit_error"
+  defp error_type(status) when status in [401, 403], do: "authentication_error"
+  defp error_type(_status), do: "api_error"
+
+  defp said(429), do: "Slow down."
+  defp said(status) when status in [401, 403], do: "Invalid API key."
+  defp said(_status), do: "The stand-in failed."
+
+  ## A JSON answer
+
+  defp message(:anthropic, turn, model) do
+    {blocks, stop} = blocks(turn)
+
+    %{
+      "id" => "msg_stand_in",
+      "type" => "message",
+      "role" => "assistant",
+      "model" => model,
+      "content" => blocks,
+      "stop_reason" => stop,
+      "stop_details" => stop_details(turn),
+      "stop_sequence" => nil,
+      "usage" => anthropic_usage(turn)
+    }
+  end
+
+  defp message(:openai_chat, turn, model) do
+    {message, finish} = openai_message(turn)
+
+    %{
+      "id" => "chatcmpl-stand-in",
+      "object" => "chat.completion",
+      "created" => 0,
+      "model" => model,
+      "choices" => [%{"index" => 0, "message" => message, "finish_reason" => finish}],
+      "usage" => openai_usage(turn)
+    }
+  end
+
+  defp blocks({:text, text}), do: blocks({:text, text, []})
+
+  defp blocks({:text, text, opts}) do
+    thinking =
+      case opts[:thinking] do
+        nil -> []
+        thought -> [%{"type" => "thinking", "thinking" => thought, "signature" => "stand-in"}]
+      end
+
+    {thinking ++ [%{"type" => "text", "text" => text}], "end_turn"}
+  end
+
+  defp blocks({:object, map}),
+    do: {[%{"type" => "text", "text" => JSON.encode!(map)}], "end_turn"}
+
+  defp blocks({:tool_call, name, arguments}),
+    do:
+      {[%{"type" => "tool_use", "id" => "toolu_stand_in", "name" => name, "input" => arguments}],
+       "tool_use"}
+
+  defp blocks(:refusal), do: {[], "refusal"}
+
+  defp stop_details(:refusal),
+    do: %{
+      "type" => "refusal",
+      "category" => "cyber",
+      "explanation" => "Declined by a classifier."
+    }
+
+  defp stop_details(_turn), do: nil
+
+  defp openai_message({:text, text}), do: openai_message({:text, text, []})
+
+  defp openai_message({:text, text, _opts}),
+    do: {%{"role" => "assistant", "content" => text}, "stop"}
+
+  defp openai_message({:object, map}),
+    do: {%{"role" => "assistant", "content" => JSON.encode!(map)}, "stop"}
+
+  defp openai_message({:tool_call, name, arguments}) do
+    call = %{
+      "id" => "call_stand_in",
+      "type" => "function",
+      "function" => %{"name" => name, "arguments" => JSON.encode!(arguments)}
+    }
+
+    {%{"role" => "assistant", "content" => nil, "tool_calls" => [call]}, "tool_calls"}
+  end
+
+  defp openai_message(:refusal),
+    do:
+      {%{"role" => "assistant", "content" => nil, "refusal" => "I can't help with that."},
+       "content_filter"}
+
+  defp usage({:text, _text, opts}), do: Map.merge(%{in: 12, out: 5}, Map.new(opts[:usage] || %{}))
+  defp usage(_turn), do: %{in: 12, out: 5}
+
+  defp cost({:text, _text, opts}), do: opts[:cost]
+  defp cost(_turn), do: nil
+
+  defp anthropic_usage(turn) do
+    usage = usage(turn)
+
+    with_cost(
+      %{
+        "input_tokens" => usage.in,
+        "output_tokens" => usage.out,
+        "cache_read_input_tokens" => usage[:cache_read] || 0,
+        "cache_creation_input_tokens" => usage[:cache_write] || 0
+      },
+      cost(turn)
+    )
+  end
+
+  defp openai_usage(turn) do
+    usage = usage(turn)
+    prompt = usage.in + (usage[:cache_read] || 0)
+
+    with_cost(
+      %{
+        "prompt_tokens" => prompt,
+        "completion_tokens" => usage.out,
+        "total_tokens" => prompt + usage.out,
+        "prompt_tokens_details" => %{"cached_tokens" => usage[:cache_read] || 0},
+        "completion_tokens_details" => %{"reasoning_tokens" => usage[:reasoning] || 0}
+      },
+      cost(turn)
+    )
+  end
+
+  defp with_cost(usage, nil), do: usage
+  defp with_cost(usage, cost), do: Map.put(usage, "cost", cost)
+
+  ## A stream
+
+  defp events(:anthropic, turn, model) do
+    {blocks, stop} = blocks(turn)
+    usage = anthropic_usage(turn)
+
+    start = %{
+      "type" => "message_start",
+      "message" => %{
+        "id" => "msg_stand_in",
+        "type" => "message",
+        "role" => "assistant",
+        "model" => model,
+        "content" => [],
+        "stop_reason" => nil,
+        "usage" => %{"input_tokens" => usage["input_tokens"], "output_tokens" => 0}
+      }
+    }
+
+    finish = [
+      %{
+        "type" => "message_delta",
+        "delta" => %{"stop_reason" => stop},
+        "usage" => Map.delete(usage, "input_tokens")
+      },
+      %{"type" => "message_stop"}
+    ]
+
+    blocks
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {block, index} -> block_events(block, index) end)
+    |> then(&([start | &1] ++ finish))
+    |> Enum.map(&"event: #{&1["type"]}\ndata: #{JSON.encode!(&1)}\n\n")
+  end
+
+  defp events(:openai_chat, turn, model) do
+    {message, finish} = openai_message(turn)
+
+    words =
+      (message["content"] || "")
+      |> pieces()
+      |> Enum.map(&chunk(model, [%{"index" => 0, "delta" => %{"content" => &1}}]))
+
+    calls =
+      message
+      |> Map.get("tool_calls", [])
+      |> Enum.with_index(&Map.put(&1, "index", &2))
+      |> Enum.map(&chunk(model, [%{"index" => 0, "delta" => %{"tool_calls" => [&1]}}]))
+
+    [chunk(model, [%{"index" => 0, "delta" => %{"role" => "assistant"}}])]
+    |> Kernel.++(words ++ calls)
+    |> Kernel.++([
+      chunk(model, [%{"index" => 0, "delta" => %{}, "finish_reason" => finish}]),
+      model |> chunk([]) |> Map.put("usage", openai_usage(turn))
+    ])
+    |> Enum.map(&"data: #{JSON.encode!(&1)}\n\n")
+    |> Kernel.++(["data: [DONE]\n\n"])
+  end
+
+  defp chunk(model, choices),
+    do: %{
+      "id" => "chatcmpl-stand-in",
+      "object" => "chat.completion.chunk",
+      "created" => 0,
+      "model" => model,
+      "choices" => choices
+    }
+
+  defp block_events(%{"type" => "text", "text" => text}, index) do
+    deltas =
+      text
+      |> pieces()
+      |> Enum.map(&delta(index, %{"type" => "text_delta", "text" => &1}))
+
+    [block_start(index, %{"type" => "text", "text" => ""})] ++
+      deltas ++ [%{"type" => "content_block_stop", "index" => index}]
+  end
+
+  defp block_events(%{"type" => "thinking"} = block, index),
+    do: [
+      block_start(index, %{"type" => "thinking", "thinking" => ""}),
+      delta(index, %{"type" => "thinking_delta", "thinking" => block["thinking"]}),
+      delta(index, %{"type" => "signature_delta", "signature" => block["signature"]}),
+      %{"type" => "content_block_stop", "index" => index}
+    ]
+
+  defp block_events(%{"type" => "tool_use"} = block, index),
+    do: [
+      block_start(index, Map.put(block, "input", %{})),
+      delta(index, %{"type" => "input_json_delta", "partial_json" => JSON.encode!(block["input"])}),
+      %{"type" => "content_block_stop", "index" => index}
+    ]
+
+  defp block_start(index, block),
+    do: %{"type" => "content_block_start", "index" => index, "content_block" => block}
+
+  defp delta(index, delta),
+    do: %{"type" => "content_block_delta", "index" => index, "delta" => delta}
+
+  defp pieces(text), do: Regex.split(~r/(?<=\s)/, text, trim: true)
+
+  ## Recorded answers
+
+  defp replayed(%{"status" => status, "content_type" => type, "body" => body} = recorded) do
+    headers =
+      [{"content-type", type}] ++
+        Enum.map(List.wrap(recorded["retry_after"]), &{"retry-after", &1})
+
+    case String.starts_with?(type, "text/event-stream") do
+      true ->
+        {:chunked, status, headers,
+         body |> String.split("\n\n", trim: true) |> Enum.map(&(&1 <> "\n\n"))}
+
+      false ->
+        {status, headers, body}
+    end
+  end
+
+  @real {__MODULE__, :real}
+
+  @doc """
+  Sets the dollars the real calls of a recording run may cost together (they stop past it), and
+  forgets what earlier runs spent.
+  """
+  @spec real_budget(number()) :: :ok
+  def real_budget(dollars),
+    do: :persistent_term.put(@real, %{budget: dollars, spent: 0.0, calls: 0, stopped: nil})
+
+  @doc "The real calls of this run: `%{calls:, spent:, stopped:}` (`stopped` the reason, or nil)."
+  @spec real_spent() :: map()
+  def real_spent,
+    do: :persistent_term.get(@real, %{budget: 0, spent: 0.0, calls: 0, stopped: nil})
+
+  defp forwarded(address, path, wire, request) do
+    case real_spent() do
+      %{stopped: nil} = real ->
+        forwarded(address, path, wire, request, real)
+
+      %{stopped: why} ->
+        {599, @json, JSON.encode!(%{"error" => %{"message" => "Real calls stopped: " <> why}})}
+    end
+  end
+
+  defp forwarded(address, path, wire, request, real) do
+    {:ok, response} =
+      Req.post(upstream(address, request.path),
+        headers: Map.drop(request.headers, ~w(host content-length connection accept-encoding)),
+        body: request.body,
+        decode_body: false,
+        compressed: false,
+        retry: false,
+        receive_timeout: 120_000
+      )
+
+    recorded = %{
+      "wire" => Atom.to_string(wire),
+      "status" => response.status,
+      "content_type" =>
+        response |> Req.Response.get_header("content-type") |> List.first("application/json"),
+      "retry_after" => response |> Req.Response.get_header("retry-after") |> List.first(),
+      "body" => scrubbed(response.body, request.headers)
+    }
+
+    spent(real, response.status, recorded["body"])
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, JSON.encode!(recorded) <> "\n")
+    replayed(recorded)
+  end
+
+  defp spent(real, status, body) do
+    spent = real.spent + cost_of(body)
+
+    stopped =
+      cond do
+        status == 429 -> "the provider asked to slow down or its usage limit was reached"
+        spent > real.budget -> "the run's budget is spent"
+        true -> nil
+      end
+
+    :persistent_term.put(@real, %{real | spent: spent, calls: real.calls + 1, stopped: stopped})
+  end
+
+  # What one real answer cost, as the provider reports it: OpenCode's `usage.cost` or its
+  # `usage.opencode` block, Anthropic's tokens at its list prices (cache reads at a tenth).
+  defp cost_of(body) do
+    body
+    |> String.split("\n")
+    |> Enum.flat_map(fn line ->
+      case line |> String.replace_prefix("data: ", "") |> JSON.decode() do
+        {:ok, %{"usage" => usage}} -> [usage]
+        {:ok, %{"message" => %{"usage" => usage}}} -> [usage]
+        _other -> []
+      end
+    end)
+    |> Enum.map(&dollars/1)
+    |> Enum.max(fn -> 0.0 end)
+  end
+
+  defp dollars(%{"cost" => cost}) when is_number(cost), do: cost / 1
+  defp dollars(%{"opencode" => %{"cost" => cost}}) when is_number(cost), do: cost / 1
+
+  defp dollars(%{"opencode" => opencode}) when is_map(opencode),
+    do: opencode |> Map.values() |> Enum.filter(&is_number/1) |> Enum.sum() |> Kernel./(1)
+
+  # Opus prices (the dearest a recording run uses), a safe upper bound for any Claude model.
+  defp dollars(%{"input_tokens" => input} = usage),
+    do:
+      (input * 4 + (usage["output_tokens"] || 0) * 20 +
+         (usage["cache_creation_input_tokens"] || 0) * 5 +
+         (usage["cache_read_input_tokens"] || 0) * 0.2) / 1_000_000
+
+  defp dollars(_usage), do: 0.0
+
+  # A Messages base names its root (`…/anthropic` + `/v1/messages`), a chat-completions base its
+  # `/v1` (`…/openai/v1` + `/chat/completions`).
+  defp upstream(address, path) do
+    case String.ends_with?(address, "/v1") do
+      true -> address <> String.replace_prefix(path, "/v1", "")
+      false -> address <> path
+    end
+  end
+
+  @doc """
+  `body` with every secret of `headers` (the key, from `x-api-key` or `authorization`) replaced
+  by `[key]`, every session id (a header whose name holds `session`) by `[session]`, and every
+  account id (`wrk_…`, `org-…`, `acct_…`) by `[account]`: what a recorded fixture may keep.
+  """
+  @spec scrubbed(String.t(), map()) :: String.t()
+  def scrubbed(body, headers) do
+    bearer = headers |> Map.get("authorization", "") |> String.replace_prefix("Bearer ", "")
+
+    secrets =
+      Enum.reject([headers["x-api-key"], bearer], &(&1 in [nil, ""]))
+
+    sessions =
+      for {name, value} <- headers, String.contains?(name, "session"), value != "", do: value
+
+    secrets
+    |> Enum.reduce(body, &String.replace(&2, &1, "[key]"))
+    |> then(
+      &Enum.reduce(sessions, &1, fn session, acc -> String.replace(acc, session, "[session]") end)
+    )
+    |> String.replace(~r/\b(wrk|org|acct)[_-][A-Za-z0-9]{8,}\b/, "[account]")
+  end
+end

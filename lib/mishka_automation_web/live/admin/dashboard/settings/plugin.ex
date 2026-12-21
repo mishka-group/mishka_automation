@@ -105,6 +105,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_eval_cases Events.knowledge_eval_cases()
   @knowledge_share_asked Events.knowledge_share_asked()
   @knowledge_share_decided Events.knowledge_share_decided()
+  @spend_recorded Events.spend_recorded()
+  @ai_before_call Events.ai_before_call()
+  @ai_after_call Events.ai_after_call()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1279,6 +1282,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@knowledge_eval_cases),
     do: gettext("adds cases to the Knowledge search suite")
+
+  defp other_event_text(@spend_recorded), do: gettext("hears each usage row once it is kept")
+
+  defp other_event_text(@ai_before_call),
+    do: gettext("stops or changes a model call before it is sent")
+
+  defp other_event_text(@ai_after_call), do: gettext("reads a model call's answer")
 
   defp other_event_text(_event), do: gettext("an installer event")
 

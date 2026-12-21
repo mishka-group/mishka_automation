@@ -1,0 +1,695 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Call do
+  @moduledoc """
+  The one place a model is called (`docs/ai.md`, #256). Every AI step, the conformance test,
+  "Test it" and Knowledge's later model work go through it, so the key, the limits, the usage row
+  and the telemetry are the same everywhere.
+
+      {:ok, %Answer{text: text}} =
+        Call.text(%{site_id: site.id, job: "writing", system: "You write short notes.",
+                    messages: [%{role: "user", content: "Two words for hello."}]})
+
+      {:ok, %Answer{object: %Verdict{}}} = Call.object(%{... , schema: Verdict})
+      {:ok, %Answer{text: text}} = Call.stream(request, on_chunk: &send(pid, {:chunk, &1}))
+
+  Each takes one `MishkaAutomation.AI.Call.Request` (a map is built through its `builder/1`) and
+  answers:
+
+    * `{:ok, %MishkaAutomation.AI.Call.Answer{}}`;
+    * `{:refused, sentence}`: the model refused (Anthropic's `refusal` stop reason, an OpenAI
+      refusal or content filter) and no fallback answered;
+    * `{:snooze, seconds}`: the provider asked to slow down (429, 503, 529) or the provider is over
+      its requests or tokens a minute (`MishkaAutomation.AI.Limits`); the caller's job waits and
+      tries again, nothing sleeps here;
+    * `{:error, sentence}`: anything else. No sentence holds a key.
+
+  ## What it resolves, in order
+
+    1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
+       fallback and every key it may try) or the named model's (`for_model/3`).
+    2. The plugins of `"automation:ai:before_call"`, handed `%{request:, site_id:, job:, provider:,
+       model:, fallback:, stop: nil}`: a plugin stops the call with a sentence in `stop`, or
+       changes the request (a redaction, a policy). The budget gate (#258) is the next step here.
+    3. The provider's address (`MishkaAutomation.AI.Auth.address/1`: the row's `base_url`, else its
+       kind's), and its requests and tokens a minute.
+    4. Its keys, in order: each opened for this one call (`MishkaAutomation.AI.Auth.key/2`); a key
+       the provider refuses (401, 403) or holds over its limit (429) tells
+       `[:mishka_cms, :automation_ai, :key_refused]` and the next key is tried.
+    5. The call, through ReqLLM with everything given per call: `api_key:`, `base_url:`,
+       `max_retries: 0`, `receive_timeout:` (the provider's `timeout`), and
+       `req_http_options: [headers: …]` (`MishkaAutomation.AI.Provider.headers/3`: the user agent,
+       the row's headers, the plugin's, and the row's session header with a stable id: `run_id:step_id`,
+       or a hash of the site and the request's `conversation`). Nothing is put in ReqLLM's global
+       config, and a key is never read from the host's environment.
+
+  ## The Claude API rules (#18)
+
+    * Thinking is set by the job's effort (`reasoning_effort:`), sent only to a model that can
+      think (`abilities.thinking`); ReqLLM sends a model that thinks adaptively (the newest Claude
+      models, from `llm_db`) `thinking: {type: "adaptive"}` with `output_config.effort`, never a
+      thinking budget.
+    * Typed output goes through the output format: `anthropic_structured_output_mode:
+      :json_schema` and `openai_structured_output_mode: :json_schema`, so the schema is sent as
+      `output_config.format` (Messages) or `response_format` (chat completions), never as a forced
+      tool choice. The schema is the request's guarded_struct module, read through
+      `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`), and the answer is built by its `builder/1`.
+    * A refusal answers `{:refused, sentence}` and the call is made once more on the job's
+      fallback model; the answer then says `fell_back: %{from:, why: :refusal}`.
+    * The prompt's stable part (`system`, then the tools) comes first and the changing messages
+      last; a model with the prompt cache (`abilities.prompt_cache`) on the Messages wire gets
+      `anthropic_prompt_cache: true`, which marks the system prompt and the tools.
+    * With more tools than `tool_search_after`, a model with tool search gets its tools deferred
+      behind the search tool (`tool_search: %{variant: :bm25}`).
+
+  ## Usage
+
+  Every call that answered, refused or not, keeps its usage row through
+  `MishkaAutomation.Spend.record/1`: tokens in (without the cached ones), out, cache read and
+  write, reasoning; the cost from the provider's own number when it sends one
+  (`cost_from: :provider`), else the tokens at the model row's prices (`:price_list`), else
+  `llm_db`'s. Its key is `run:step:visit:turn:call` (`call` 1 for a fallback), or a fresh one for
+  a call with no run.
+
+  ## Events
+
+    * `"automation:ai:before_call"` (above) and `"automation:ai:after_call"`, which reads
+      `%{request:, answer:, site_id:}` once the call answered.
+
+  ## Telemetry
+
+    * A span `[:mishka_cms, :automation_ai, :call]` around each call: `:start` with `:site_id`,
+      `:provider` (the row's slug), `:model` (its id) and `:job`; `:stop` adds the measurements
+      `:tokens_in`, `:tokens_out` and `:cost` (US dollars) and the metadata `:outcome`
+      (`:answered`, `:refused`, `:snoozed`, `:failed`) and `:model` (the one that answered).
+    * `[:mishka_cms, :automation_ai, :refused]` when a model refuses (`:site_id`, `:model`,
+      `:job`), `[:mishka_cms, :automation_ai, :fell_back]` when its fallback is asked (as
+      `MishkaAutomation.AI.Models` tells it, `why: :refusal`), and
+      `[:mishka_cms, :automation_ai, :key_refused]` when a key is refused (`:site_id`,
+      `:provider`, `:key` its connection's name, `:why` `:refused` or `:limit`).
+
+  Never a prompt, an answer or a key.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  require Logger
+
+  alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
+  alias MishkaAutomation.AI.Call.{Answer, Request}
+  alias MishkaAutomation.{Events, ModelProvider, Plugins, Spend}
+  alias MishkaInstaller.Event.Hook
+  alias ReqLLM.{Context, StreamResponse}
+
+  @call [:mishka_cms, :automation_ai, :call]
+  @refused [:mishka_cms, :automation_ai, :refused]
+  @key_refused [:mishka_cms, :automation_ai, :key_refused]
+  @before_call Events.ai_before_call()
+  @after_call Events.ai_after_call()
+  @million Decimal.new(1_000_000)
+
+  @typedoc "What a call answers."
+  @type result ::
+          {:ok, Answer.t()}
+          | {:refused, String.t()}
+          | {:snooze, pos_integer()}
+          | {:error, String.t()}
+
+  @doc "The event a plugin stops or changes a call on, before it is sent."
+  @spec before_event() :: String.t()
+  def before_event, do: @before_call
+
+  @doc "The event a plugin reads a call's answer on."
+  @spec after_event() :: String.t()
+  def after_event, do: @after_call
+
+  @doc "The telemetry span of a call, see the moduledoc."
+  @spec event() :: [atom()]
+  def event, do: @call
+
+  @doc "The telemetry event of a model's refusal."
+  @spec refused_event() :: [atom()]
+  def refused_event, do: @refused
+
+  @doc "The telemetry event of a key the provider refused."
+  @spec key_refused_event() :: [atom()]
+  def key_refused_event, do: @key_refused
+
+  @doc "The model's answer as text, see the moduledoc."
+  @spec text(Request.t() | map(), keyword()) :: result()
+  def text(request, opts \\ []), do: call(:text, request, opts)
+
+  @doc "The model's answer as the request's `schema`, built by its `builder/1`."
+  @spec object(Request.t() | map(), keyword()) :: result()
+  def object(request, opts \\ []), do: call(:object, request, opts)
+
+  @doc """
+  The model's answer streamed: `on_chunk` (in `opts`) is called with each piece of text in order
+  as it arrives, and the whole answer, with its usage, is answered at the end.
+  """
+  @spec stream(Request.t() | map(), keyword()) :: result()
+  def stream(request, opts), do: call(:stream, request, opts)
+
+  defp call(kind, attrs, opts) do
+    with {:ok, request} <- built(attrs, kind),
+         {:ok, chosen} <- chosen(request),
+         {:ok, request} <- before_call(request, chosen) do
+      start = %{
+        site_id: request.site_id,
+        provider: chosen.provider.slug,
+        model: chosen.model.model_id,
+        job: request.job
+      }
+
+      result =
+        :telemetry.span(@call, start, fn ->
+          result = asked(kind, request, chosen, opts)
+          {result, measured(result), Map.merge(start, outcome(result))}
+        end)
+
+      after_call(result, request)
+    end
+  end
+
+  defp built(%Request{} = request, kind), do: shaped(request, kind)
+
+  defp built(attrs, kind) do
+    case Request.builder(attrs) do
+      {:ok, request} -> shaped(request, kind)
+      {:error, errors} -> {:error, invalid(errors)}
+    end
+  end
+
+  defp shaped(%Request{schema: nil}, :object),
+    do: {:error, plain("default", gettext_noop("Typed output needs its schema."), [])}
+
+  defp shaped(request, _kind), do: {:ok, request}
+
+  defp invalid([%{message: message} | _rest]) when is_binary(message),
+    do: plain("default", gettext_noop("This call cannot be made: {$why}"), why: message)
+
+  defp invalid(_errors),
+    do: plain("default", gettext_noop("This call cannot be made: {$why}"), why: "?")
+
+  ## The model
+
+  defp chosen(%Request{} = request) do
+    started_by = if request.attended?, do: :person, else: :itself
+
+    case request do
+      %{job: job} when is_binary(job) ->
+        Models.for_job(request.site_id, job, started_by: started_by)
+
+      %{model_id: id} ->
+        Models.for_model(request.site_id, id, started_by: started_by)
+    end
+    |> case do
+      {:ok, chosen} -> {:ok, Map.update!(chosen, :effort, &(request.effort || &1))}
+      {:error, why} -> {:error, unusable(why)}
+    end
+  end
+
+  defp unusable(:no_job), do: plain("default", gettext_noop("No model is set for this job."), [])
+
+  defp unusable(:no_model),
+    do: plain("default", gettext_noop("This model is not on this site."), [])
+
+  defp unusable(:model_off), do: plain("default", gettext_noop("The model is turned off."), [])
+
+  defp unusable(:provider_off),
+    do: plain("default", gettext_noop("The model's provider is turned off."), [])
+
+  defp unusable(:not_connected),
+    do: plain("default", gettext_noop("The model's provider is not connected."), [])
+
+  defp unusable(:no_key),
+    do:
+      plain("default", gettext_noop("The model's provider has no key for this kind of run."), [])
+
+  defp unusable(:unattended),
+    do:
+      plain(
+        "default",
+        gettext_noop("The model's provider may not be used by a run that started by itself."),
+        []
+      )
+
+  ## The plugins
+
+  defp before_call(request, chosen) do
+    data = %{
+      request: request,
+      site_id: request.site_id,
+      job: request.job,
+      provider: chosen.provider,
+      model: chosen.model,
+      fallback: chosen.fallback,
+      stop: nil
+    }
+
+    case Hook.call(@before_call, data) do
+      %{stop: stop} when is_binary(stop) and stop != "" -> {:error, stop}
+      %{request: %Request{} = request} -> {:ok, request}
+      _other -> {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
+    end
+  end
+
+  defp after_call({:ok, answer} = result, request) do
+    Hook.call(@after_call, %{request: request, answer: answer, site_id: request.site_id})
+    result
+  end
+
+  defp after_call(result, _request), do: result
+
+  ## One model, then its fallback
+
+  defp asked(kind, request, chosen, opts) do
+    case once(kind, request, chosen, 0, opts) do
+      {:refused, sentence} -> fall_back(kind, request, chosen, sentence, opts)
+      {:ok, answer} -> {:ok, %{answer | fell_back: fell_back(chosen)}}
+      other -> other
+    end
+  end
+
+  defp fell_back(%{fell_back: nil}), do: nil
+  defp fell_back(%{fell_back: why, from: from}), do: %{from: from, why: why}
+
+  defp fall_back(_kind, _request, %{fallback: nil}, sentence, _opts), do: {:refused, sentence}
+
+  defp fall_back(kind, request, %{fallback: fallback} = chosen, sentence, opts) do
+    :telemetry.execute(Models.fell_back_event(), %{count: 1}, %{
+      site_id: request.site_id,
+      job: request.job,
+      model: chosen.model.model_id,
+      fallback: fallback.model_id,
+      why: :refusal
+    })
+
+    with {:ok, again} <-
+           Models.for_model(request.site_id, fallback.id, started_by: started_by(request)),
+         {:ok, answer} <- once(kind, request, Map.put(again, :effort, chosen.effort), 1, opts) do
+      {:ok, %{answer | fell_back: %{from: chosen.model.model_id, why: :refusal}}}
+    else
+      {:refused, _again} -> {:refused, sentence}
+      {:error, why} when is_atom(why) -> {:refused, sentence}
+      other -> other
+    end
+  end
+
+  defp started_by(%{attended?: true}), do: :person
+  defp started_by(_request), do: :itself
+
+  defp once(kind, request, %{provider: provider, model: model} = chosen, call, opts) do
+    with {:ok, plugin} <- plugin(provider),
+         {:ok, base} <- Auth.address(provider.base_url || Plugins.values(plugin).base_url),
+         :ok <- Limits.take(request.site_id, provider) do
+      sent = %{
+        kind: kind,
+        request: request,
+        chosen: chosen,
+        plugin: plugin,
+        base: base,
+        call: call,
+        spec: plugin.spec(ModelProvider.as_map(provider), model.model_id),
+        abilities: Provider.abilities(plugin.abilities(model.model_id)),
+        on_chunk: Keyword.get(opts, :on_chunk)
+      }
+
+      keyed(sent, keys(chosen))
+    end
+  end
+
+  defp plugin(provider) do
+    case Provider.fetch(provider.kind) do
+      {:ok, plugin} ->
+        {:ok, plugin}
+
+      :error ->
+        {:error,
+         plain("default", gettext_noop("No plugin answers for the provider \"{$name}\" now."),
+           name: provider.name
+         )}
+    end
+  end
+
+  defp keys(%{keys: []}), do: [nil]
+  defp keys(%{keys: keys}), do: keys
+
+  ## The keys, one by one
+
+  defp keyed(sent, [name | others]) do
+    case secret(sent.request.site_id, name) do
+      {:ok, secret} ->
+        sent
+        |> sent(secret)
+        |> answered(sent, secret)
+        |> next(sent, name, others)
+
+      {:error, sentence} ->
+        next({:key_refused, sentence}, sent, name, others)
+    end
+  end
+
+  defp secret(_site_id, nil), do: {:ok, ""}
+
+  defp secret(site_id, name) do
+    with {:ok, secret, _connection} <- Auth.key(site_id, name), do: {:ok, secret}
+  end
+
+  defp next({:key_refused, sentence}, sent, name, others) do
+    key_refused(sent, name, :refused)
+
+    case others do
+      [] -> {:error, sentence}
+      _more -> keyed(sent, others)
+    end
+  end
+
+  defp next({:over_limit, seconds}, sent, name, others) do
+    key_refused(sent, name, :limit)
+
+    case others do
+      [] -> {:snooze, seconds}
+      _more -> keyed(sent, others)
+    end
+  end
+
+  defp next(result, _sent, _name, _others), do: result
+
+  defp key_refused(sent, name, why),
+    do:
+      :telemetry.execute(@key_refused, %{count: 1}, %{
+        site_id: sent.request.site_id,
+        provider: sent.chosen.provider.slug,
+        key: name,
+        why: why
+      })
+
+  ## The call itself
+
+  defp sent(%{kind: :text} = sent, secret),
+    do: ReqLLM.generate_text(sent.spec, context(sent.request), options(sent, secret))
+
+  defp sent(%{kind: :object} = sent, secret) do
+    with {:ok, schema} <- json_schema(sent.request.schema) do
+      ReqLLM.generate_object(sent.spec, context(sent.request), schema, options(sent, secret))
+    end
+  end
+
+  defp sent(%{kind: :stream, on_chunk: on_chunk} = sent, secret) when is_function(on_chunk, 1) do
+    with {:ok, streamed} <-
+           ReqLLM.stream_text(sent.spec, context(sent.request), options(sent, secret)) do
+      StreamResponse.process_stream(streamed, on_result: on_chunk)
+    end
+  end
+
+  defp json_schema(module) do
+    case Jido.Joi.from(Jido.Joi.GuardedStruct, module) do
+      {:ok, schema} ->
+        {:ok, Jido.Joi.to_json_schema(schema)}
+
+      {:error, reason} ->
+        {:error,
+         plain("default", gettext_noop("This shape cannot be asked of a model: {$why}"),
+           why: inspect(reason)
+         )}
+    end
+  end
+
+  defp context(%Request{system: system, messages: messages}) do
+    messages
+    |> Enum.map(fn
+      %{role: "assistant", content: content} -> Context.assistant(content)
+      %{content: content} -> Context.user(content)
+    end)
+    |> then(&prefixed(system, &1))
+    |> Context.new()
+  end
+
+  defp prefixed("", messages), do: messages
+  defp prefixed(system, messages), do: [Context.system(system) | messages]
+
+  defp options(%{request: request, chosen: chosen} = sent, secret) do
+    timeout = ModelProvider.limits(chosen.provider)["timeout"] * 1000
+
+    [
+      api_key: secret,
+      max_retries: 0,
+      receive_timeout: timeout,
+      req_http_options: [headers: headers(sent), receive_timeout: timeout] ++ http_options()
+    ]
+    |> Kernel.++(sent.base)
+    |> Kernel.++(if request.max_tokens, do: [max_tokens: request.max_tokens], else: [])
+    |> Kernel.++(effort(sent))
+    |> Kernel.++(tools(sent))
+    |> Kernel.++(provider_options(sent))
+  end
+
+  defp http_options,
+    do:
+      :mishka_automation
+      |> Application.get_env(__MODULE__, [])
+      |> Keyword.get(:req_http_options, [])
+
+  defp headers(%{plugin: plugin, chosen: %{provider: provider}, request: request}),
+    do: Provider.headers(plugin, ModelProvider.as_map(provider), %{session: session(request)})
+
+  @doc """
+  The stable id of the conversation of `request`, sent in its provider's session header:
+  `run_id:step_id` for a step of a run, else a hash of its site and its `conversation`, else a
+  fresh id for this one call.
+  """
+  @spec session(Request.t()) :: String.t()
+  def session(%{run_id: run_id, step_id: step_id}) when is_binary(run_id) and is_binary(step_id),
+    do: run_id <> ":" <> step_id
+
+  def session(%{site_id: site_id, conversation: conversation}) when is_binary(conversation),
+    do:
+      :crypto.hash(:sha256, site_id <> ":" <> conversation)
+      |> Base.encode16(case: :lower)
+      |> binary_part(0, 32)
+
+  def session(_request), do: Ecto.UUID.generate()
+
+  defp effort(%{abilities: %{thinking: true}, chosen: %{effort: effort}}) when not is_nil(effort),
+    do: [reasoning_effort: effort]
+
+  defp effort(_sent), do: []
+
+  defp tools(%{request: %{tools: []}}), do: []
+
+  defp tools(%{
+         request: %{tools: tools, tool_search_after: most},
+         abilities: %{tool_search: true}
+       })
+       when length(tools) > most,
+       do: [tools: Enum.map(tools, &deferred/1)]
+
+  defp tools(%{request: %{tools: tools}}), do: [tools: tools]
+
+  defp deferred(%ReqLLM.Tool{} = tool),
+    do: %{
+      tool
+      | provider_options:
+          Keyword.put(List.wrap(tool.provider_options), :anthropic, defer_loading: true)
+    }
+
+  defp deferred(tool), do: tool
+
+  defp provider_options(sent) do
+    [
+      {sent.chosen.provider.wire == :anthropic and sent.abilities.prompt_cache,
+       {:anthropic_prompt_cache, true}},
+      {searching?(sent), {:tool_search, %{variant: :bm25}}},
+      {sent.kind == :object and sent.chosen.provider.wire == :anthropic,
+       {:anthropic_structured_output_mode, :json_schema}},
+      {sent.kind == :object and sent.chosen.provider.wire != :anthropic,
+       {:openai_structured_output_mode, :json_schema}}
+    ]
+    |> Enum.flat_map(fn
+      {true, option} -> [option]
+      {false, _option} -> []
+    end)
+    |> case do
+      [] -> []
+      options -> [provider_options: options]
+    end
+  end
+
+  defp searching?(%{
+         request: %{tools: tools, tool_search_after: most},
+         abilities: %{tool_search: true}
+       }),
+       do: length(tools) > most
+
+  defp searching?(_sent), do: false
+
+  ## What came back
+
+  defp answered({:ok, %ReqLLM.Response{} = response}, sent, _secret) do
+    refused? = refused?(response)
+    usage = response.usage |> usage() |> recorded(sent, refused?)
+
+    case {refused?, sent.kind} do
+      {true, _kind} -> {:refused, refusal(sent)}
+      {false, :object} -> object(response, sent, usage)
+      {false, _kind} -> {:ok, answer(response, sent, usage, nil)}
+    end
+  end
+
+  defp answered({:error, sentence}, _sent, _secret) when is_binary(sentence),
+    do: {:error, sentence}
+
+  defp answered({:error, error}, sent, secret) do
+    timeout = ModelProvider.limits(sent.chosen.provider)["timeout"] * 1000
+
+    case {Said.heard(error, secret: secret, timeout: timeout), error} do
+      {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
+      {heard, _error} -> heard
+    end
+  end
+
+  defp refused?(%ReqLLM.Response{finish_reason: :content_filter}), do: true
+  defp refused?(response), do: ReqLLM.Response.refusals(response) != []
+
+  defp refusal(%{chosen: %{model: model}, request: request}) do
+    :telemetry.execute(@refused, %{count: 1}, %{
+      site_id: request.site_id,
+      model: model.model_id,
+      job: request.job
+    })
+
+    plain("default", gettext_noop("The model {$model} refused to answer."), model: model.model_id)
+  end
+
+  defp object(response, sent, usage) do
+    case sent.request.schema.builder(response.object || %{}) do
+      {:ok, built} ->
+        {:ok, answer(response, sent, usage, built)}
+
+      {:error, _errors} ->
+        {:error, plain("default", gettext_noop("The model's answer did not fit its shape."), [])}
+    end
+  end
+
+  defp answer(response, sent, usage, object) do
+    {:ok, answer} =
+      Answer.builder(%{
+        text: ReqLLM.Response.text(response) || "",
+        object: object,
+        tool_calls: Enum.map(ReqLLM.Response.tool_calls(response), &ReqLLM.ToolCall.to_map/1),
+        stop: response.finish_reason,
+        usage: usage,
+        model: sent.chosen.model.model_id,
+        provider: sent.chosen.provider.slug,
+        cache: %{read: usage.cache_read, write: usage.cache_write}
+      })
+
+    answer
+  end
+
+  ## Usage
+
+  defp usage(nil), do: usage(%{})
+
+  defp usage(usage) do
+    read = usage[:cache_read_tokens] || usage[:cached_tokens] || 0
+    write = usage[:cache_write_tokens] || usage[:cache_creation_tokens] || 0
+    input = usage[:input_tokens] || 0
+
+    %{
+      tokens_in: if(usage[:input_includes_cached], do: max(input - read - write, 0), else: input),
+      tokens_out: usage[:output_tokens] || 0,
+      cache_read: read,
+      cache_write: write,
+      reasoning: usage[:reasoning_tokens] || 0,
+      provider_cost: provider_cost(usage[:provider_cost]),
+      cost: nil,
+      cost_from: :none
+    }
+  end
+
+  defp provider_cost(%{cost: cost}) when is_number(cost), do: cost
+  defp provider_cost(_none), do: nil
+
+  defp recorded(usage, %{request: request, chosen: chosen, call: call} = sent, refused?) do
+    Limits.spent(request.site_id, chosen.provider, usage.tokens_in + usage.tokens_out)
+
+    %{
+      site_id: request.site_id,
+      key: usage_key(request, call),
+      kind: :model,
+      run_id: request.run_id,
+      step_run_id: request.step_run_id,
+      turn: request.turn,
+      workflow_id: request.workflow_id,
+      project_id: request.project_id,
+      started_by_id: request.actor_id,
+      started_by_kind: request.started_by_kind,
+      provider: chosen.provider.kind,
+      model: chosen.model.model_id,
+      job: request.job,
+      tokens_in: usage.tokens_in,
+      tokens_out: usage.tokens_out,
+      cache_read: usage.cache_read,
+      cache_write: usage.cache_write,
+      reasoning: usage.reasoning,
+      fell_back: call > 0 or chosen.fell_back != nil,
+      refused: refused?
+    }
+    |> Map.merge(cost(usage, chosen.model))
+    |> Spend.record()
+    |> case do
+      {:ok, %{cost: cost, cost_from: cost_from}} ->
+        %{usage | cost: Decimal.to_float(cost), cost_from: cost_from}
+
+      {:ok, :duplicate} ->
+        usage
+
+      {:error, _error} ->
+        Logger.warning(
+          "A model call's usage row was not kept: site #{request.site_id}, model #{chosen.model.model_id}, #{sent.kind}"
+        )
+
+        usage
+    end
+  end
+
+  defp usage_key(%{run_id: run_id, step_id: step_id} = request, call)
+       when is_binary(run_id) and is_binary(step_id),
+       do: Spend.key(run_id, step_id, request.visit, request.turn, call)
+
+  defp usage_key(_request, _call), do: "call:" <> Ecto.UUID.generate()
+
+  defp cost(%{provider_cost: cost}, _model) when is_number(cost),
+    do: %{cost: cost, cost_from: :provider}
+
+  defp cost(usage, %{price_in: %Decimal{} = price_in, price_out: %Decimal{} = price_out}),
+    do: %{
+      cost:
+        usage.tokens_in
+        |> Decimal.new()
+        |> Decimal.mult(price_in)
+        |> Decimal.add(Decimal.mult(Decimal.new(usage.tokens_out), price_out))
+        |> Decimal.div(@million),
+      cost_from: :price_list
+    }
+
+  defp cost(_usage, _model), do: %{}
+
+  ## Telemetry
+
+  defp measured({:ok, %Answer{usage: usage}}),
+    do: %{tokens_in: usage.tokens_in, tokens_out: usage.tokens_out, cost: usage.cost || 0.0}
+
+  defp measured(_result), do: %{tokens_in: 0, tokens_out: 0, cost: 0.0}
+
+  defp outcome({:ok, %Answer{model: model}}), do: %{outcome: :answered, model: model}
+  defp outcome({:refused, _sentence}), do: %{outcome: :refused}
+  defp outcome({:snooze, _seconds}), do: %{outcome: :snoozed}
+  defp outcome({:error, _sentence}), do: %{outcome: :failed}
+end

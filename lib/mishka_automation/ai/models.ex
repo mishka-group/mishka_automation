@@ -13,13 +13,15 @@ defmodule MishkaAutomation.AI.Models do
   choice of model is not one person's row:
 
       {:ok, %{provider: provider, model: model, effort: :medium, fallback: fallback,
-              key: "Anthropic key", fell_back: nil}} = Models.for_job(site_id, "writing")
+              key: "Anthropic key", keys: ["Anthropic key", "Spare key"], fell_back: nil,
+              from: nil}} = Models.for_job(site_id, "writing")
 
   `provider` and `model` are the rows to call, `key` the name of the connection that holds the key
-  (`MishkaAutomation.Resources.Actions.Sign.for_model/2` opens it for the one call; nil for a
-  provider that needs none), `fallback` the model to try when this one refuses (nil: stop). When
-  the job's own model cannot be used, the answer is its fallback, with `fallback: nil` and
-  `fell_back` saying why:
+  (`MishkaAutomation.AI.Auth.key/2` opens it for the one call; nil for a provider that needs
+  none), `keys` every key the call may try in order (`key` first, then the others for this kind
+  of run, then the `spare` ones), `fallback` the model to try when this one refuses (nil: stop).
+  When the job's own model cannot be used, the answer is its fallback, with `fallback: nil`,
+  `from` the job model's id and `fell_back` saying why:
 
     * `:model_off`: the model is turned off;
     * `:provider_off`: its provider is turned off;
@@ -49,14 +51,16 @@ defmodule MishkaAutomation.AI.Models do
 
   @fell_back [:mishka_cms, :automation_ai, :fell_back]
 
-  @typedoc "What `for_job/3` answers for a job."
+  @typedoc "What `for_job/3` and `for_model/3` answer."
   @type answer :: %{
           provider: MishkaAutomation.ModelProvider.t(),
           model: MishkaAutomation.Model.t(),
           effort: :low | :medium | :high | :max,
           fallback: MishkaAutomation.Model.t() | nil,
           key: String.t() | nil,
-          fell_back: nil | atom()
+          keys: [String.t()],
+          fell_back: nil | atom(),
+          from: String.t() | nil
         }
 
   @doc "The telemetry event of an answer that is the job's fallback."
@@ -78,6 +82,27 @@ defmodule MishkaAutomation.AI.Models do
       )
     else
       _none -> {:error, :no_job}
+    end
+  end
+
+  @doc """
+  The model row `model_id` of `site_id` as `for_job/3` answers a job's, for a call that names a
+  model instead of a job: no fallback, the effort `:medium`. Two queries (the model with its
+  provider and key count; its keys). `{:error, why}` as `for_job/3` answers, `{:error,
+  :no_model}` when the site has no such model.
+  """
+  @spec for_model(String.t(), String.t(), keyword()) :: {:ok, answer()} | {:error, atom()}
+  def for_model(site_id, model_id, opts \\ []) when is_binary(site_id) and is_binary(model_id) do
+    case models(site_id, %{model_id: model_id, fallback_id: nil}) do
+      {:ok, %{^model_id => model}} ->
+        answer(
+          %{job: nil, effort: :medium, model: model, fallback: nil},
+          Keyword.get(opts, :started_by, :person),
+          site_id
+        )
+
+      _none ->
+        {:error, :no_model}
     end
   end
 
@@ -115,12 +140,12 @@ defmodule MishkaAutomation.AI.Models do
 
   defp answer(%{model: model, fallback: fallback} = row, started_by, site_id) do
     case usable(model, started_by) do
-      {:ok, key} ->
-        {:ok, shaped(model, key, row.effort, fallback, nil)}
+      {:ok, keys} ->
+        {:ok, shaped(model, keys, row.effort, fallback, nil)}
 
       {:error, why} ->
         case fallback && usable(fallback, started_by) do
-          {:ok, key} ->
+          {:ok, keys} ->
             :telemetry.execute(@fell_back, %{count: 1}, %{
               site_id: site_id,
               job: row.job,
@@ -129,7 +154,7 @@ defmodule MishkaAutomation.AI.Models do
               why: why
             })
 
-            {:ok, shaped(fallback, key, row.effort, nil, why)}
+            {:ok, Map.put(shaped(fallback, keys, row.effort, nil, why), :from, model.model_id)}
 
           _neither ->
             {:error, why}
@@ -137,14 +162,16 @@ defmodule MishkaAutomation.AI.Models do
     end
   end
 
-  defp shaped(model, key, effort, fallback, why),
+  defp shaped(model, keys, effort, fallback, why),
     do: %{
       provider: model.provider,
       model: model,
       effort: effort,
       fallback: fallback,
-      key: key,
-      fell_back: why
+      key: List.first(keys),
+      keys: keys,
+      fell_back: why,
+      from: nil
     }
 
   defp usable(%{off_at: %DateTime{}}, _started_by), do: {:error, :model_off}
@@ -158,14 +185,21 @@ defmodule MishkaAutomation.AI.Models do
     end
   end
 
-  defp key(%{key_count: 0}, _started_by), do: {:ok, nil}
+  defp key(%{key_count: 0}, _started_by), do: {:ok, []}
 
   defp key(%{keys: keys}, started_by) do
     uses = [:everything, if(started_by == :itself, do: :unattended, else: :attended)]
 
-    case Enum.find(keys, &(&1.use in uses)) do
-      nil -> {:error, :no_key}
-      found -> {:ok, to_string(found.connection_name)}
+    case Enum.split_with(keys, &(&1.use in uses)) do
+      {[], _others} ->
+        {:error, :no_key}
+
+      {first, others} ->
+        {:ok,
+         Enum.map(
+           first ++ Enum.filter(others, &(&1.use == :spare)),
+           &to_string(&1.connection_name)
+         )}
     end
   end
 end

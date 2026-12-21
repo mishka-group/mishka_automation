@@ -55,9 +55,79 @@ A plugin on `"automation:models"` adds a kind of provider, one on `"automation:m
 job; `docs/testing-plugins.md` shows both with the test kit (`MishkaAutomation.Test.AIProviderCase`,
 `MishkaAutomation.Test.Factory.model_provider!/3`).
 
+## The call
+
+Every model call goes through `MishkaAutomation.AI.Call` (#256): `text/2`, `object/2` (typed
+output into a guarded_struct) and `stream/2` (`on_chunk:`), each with one
+`MishkaAutomation.AI.Call.Request` (a site, a job or a model, the system prompt, the messages,
+tools, `max_tokens`, and the run, step and visit that keep its usage row). It answers
+`{:ok, %Answer{}}`, `{:refused, sentence}`, `{:snooze, seconds}` or `{:error, sentence}`.
+
+```elixir
+{:ok, %Answer{text: text, usage: usage}} =
+  Call.text(%{site_id: site.id, job: "writing", run_id: run.id, step_id: "draft",
+              messages: [%{role: "user", content: "Two words for hello."}]})
+```
+
+- **Nothing global.** The site's key (`MishkaAutomation.AI.Auth`, opened for one call), the
+  provider's address, `max_retries: 0`, the timeout and the headers go to ReqLLM per call. An
+  address inside the network is refused unless the host names it
+  (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: [...]`).
+- **Headers.** The user agent `mishka-automation/<version>`, the row's headers, and its session
+  header (OpenCode's `x-opencode-session`) with one id for every call of a step (`run_id:step_id`)
+  or of a conversation.
+- **Keys.** In order, then the spare: a refused key (401, 403) or one over its limit (429) tries
+  the next and tells `[:mishka_cms, :automation_ai, :key_refused]`.
+- **Limits.** A 429, 503 or 529 snoozes for the provider's `retry-after` (else 30 seconds); the
+  row's requests and tokens a minute snooze until the next minute (`MishkaAutomation.AI.Limits`).
+  The job waits; nothing sleeps.
+- **The Claude API rules.** Effort as `output_config.effort` with adaptive thinking on a model
+  that thinks; typed output through `output_config.format` (or `response_format`), never a forced
+  tool; the stable prompt first with the prompt cache on; tool search past `tool_search_after`
+  tools; a refusal falls back once to the job's fallback and says so (`fell_back`).
+- **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
+  provider's own when it sends one, else the model's prices.
+- **Plugin points.** `"automation:ai:before_call"` may stop or change a call (the budget gate,
+  #258, goes here); `"automation:ai:after_call"` reads the answer.
+- **Telemetry.** The span `[:mishka_cms, :automation_ai, :call]`, and `:refused`, `:fell_back`,
+  `:key_refused`. Never a prompt, an answer or a key.
+
+Knowledge's `req_llm` embedder and reranker sign with the same `AI.Auth` and word a provider's
+failure with the same `MishkaAutomation.AI.Said`.
+
+### Testing a call
+
+`MishkaAutomation.Test.AI` starts a stand-in provider on a local port that speaks both wires,
+JSON and streams (`MishkaAutomation.Test.AIStandIn`; ReqLLM streams through Finch, which
+`Req.Test` does not reach), makes the provider rows on a site, and waits on the call's telemetry:
+
+```elixir
+stand_in = AI.stand_in!([{:text, "Hello"}, :refusal, {:status, 429, [{"retry-after", "7"}]}])
+AI.provider!(stand_in, actor: admin, tenant: site.id, wire: :openai_chat)
+AI.assert_called(AI.follow_calls(), site_id: site.id, outcome: :answered)
+```
+
+`test/mishka_automation/ai/call_recorded_test.exs` replays answers recorded from real providers
+(`test/fixtures/ai/`): Claude Haiku 5.5 (a cache write and read, a typed answer with adaptive
+thinking), and OpenCode Go on both wires once its answers are recorded (its allowance was spent
+on 2026-12-21; those tests skip until then, `TODO.md`). To record, with the keys in an env file
+outside every repository:
+
+```bash
+MISHKA_AI_TEST_ENV=/path/to/ai-test.env MISHKA_AI_RECORD=1 mix test test/mishka_automation/ai/call_recorded_test.exs
+```
+
+A recording run makes about seven tiny calls and stops at a usage limit or at $0.05; the
+fixtures keep the answers only, the key, the session id and account ids cut out.
+
+### What ReqLLM lacks (#270)
+
+- Anthropic's server-side `fallbacks` field cannot be added to the body; the call falls back
+  itself.
+- On the Messages wire an error keeps no headers, so `retry-after` is lost there.
+
 ## Still to come
 
-- the call itself, through ReqLLM with the provider's wire, key, headers and session header (#256);
 - usage and budgets on the provider cards (#257's rows, shown by #268);
 - the conformance test that marks a model (#263); until then a model added by hand cannot take a
   job, and the samples mark theirs;

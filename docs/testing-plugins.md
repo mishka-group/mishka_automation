@@ -361,6 +361,8 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:receipt:links"` | `%{site_id:, operation:, resource:, action:, subject_id:, link: nil}` | `link: %{label:, path:}`, the page of the record, a path on the site | `receipts/links_test.exs` |
 | `"automation:people:tiles"` | `%{site_id:, numbers:, tiles: []}` | tiles for the top of People, each `%{key:, label:, value:}` (with `note:`, `icon:`, `tone:` if wanted), computed once a change for every reader | `people/tiles_test.exs` |
 | `"automation:spend:recorded"` | `%{usage:, site_id:}` | nothing: it is told each usage row once it is kept (`MishkaAutomation.Spend.record/1`), for a bill or an alert; it runs in the caller's process, so slow work goes to its own | `spend/record_test.exs` |
+| `"automation:ai:before_call"` | `%{request:, site_id:, job:, provider:, model:, fallback:, stop: nil}` | the data, its `request` maybe changed (a redaction, a policy), or `stop: sentence` to refuse the call before it is sent (`MishkaAutomation.AI.Call`) | `ai/call_test.exs` |
+| `"automation:ai:after_call"` | `%{request:, answer:, site_id:}` | nothing: it reads each answered call (`MishkaAutomation.AI.Call.Answer`, its usage and `fell_back`); it runs in the caller's process | `ai/call_test.exs` |
 
 The module doc of the code that fires each event says more (`MishkaAutomation.Events` names
 it). Four probes, each as `plugin_points_test.exs` runs it:

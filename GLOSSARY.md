@@ -1422,3 +1422,23 @@ _Avoid_: backup, spare model, secondary
 The check a model passes before it may take a job (its `conformance_at`; #263): it answers in
 the shapes Automation needs on its provider's wire.
 _Avoid_: health check, smoke test, validation
+
+**Model call**:
+One request to a model through `MishkaAutomation.AI.Call` (#256): text, a typed answer or a
+stream, with the site's key, its provider's headers and limits, and one usage row.
+_Avoid_: completion, prompt, inference, LLM call
+
+**Session id** (of a model call):
+The stable id a provider's session header carries (`x-opencode-session`): the same for every
+call of one step of a run, or of one conversation.
+_Avoid_: request id, trace id
+
+**Spare key**:
+A provider's key with the use "spare": tried only after the provider refused the others or held
+them over their limit.
+_Avoid_: backup key, fallback key
+
+**Stand-in provider**:
+The test kit's local model provider (`MishkaAutomation.Test.AIStandIn`): it answers scripted
+turns or recorded answers on both wires, so a test calls a model through ReqLLM with no key.
+_Avoid_: mock, fake server, stub
