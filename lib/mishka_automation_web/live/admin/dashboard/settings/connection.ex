@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomation.Settings.{Channels, Sample, SecretForm}
+  alias MishkaAutomation.Settings.{Channels, Providers, SecretForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -1271,8 +1271,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp overview(assigns) do
     assigns =
       assign(assigns,
-        provider:
-          Enum.find(Sample.providers(), &(&1.connection == to_string(assigns.connection.name))),
+        provider: Providers.of_key(assigns.connection.site_id, assigns.connection.id),
         channel: Channels.of_connection(Channels.all(), to_string(assigns.connection.name)),
         peak:
           assigns.numbers.bars |> Enum.map(fn {ok, bad} -> ok + bad end) |> Enum.max(fn -> 1 end)

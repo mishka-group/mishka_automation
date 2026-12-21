@@ -727,6 +727,11 @@ defmodule MishkaAutomation.Connection do
       public? true
       description "Its uses, by a step of a run or by a test (`MishkaAutomation.ConnectionCall`)."
     end
+
+    has_many :model_keys, MishkaAutomation.ModelProviderKey do
+      public? true
+      description "The model providers it is a key of (`MishkaAutomation.ModelProviderKey`)."
+    end
   end
 
   calculations do
@@ -748,6 +753,16 @@ defmodule MishkaAutomation.Connection do
     calculate :used_by, :integer, MishkaAutomation.Resources.Calculations.UsedBy do
       public? true
       description "The workflows of its site whose steps name it, archived ones left out."
+    end
+  end
+
+  aggregates do
+    # A key links a connection of the same site (`Validations.OnSite`), so the rows read across
+    # sites are this site's: the master's All sites table reads it with no tenant.
+    first :model_provider, [:model_keys, :provider], :slug do
+      public? true
+      multitenancy :bypass
+      description "The slug of the first model provider it is a key of; nil: none."
     end
   end
 

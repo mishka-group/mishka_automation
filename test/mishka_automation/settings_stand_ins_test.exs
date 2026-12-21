@@ -4,13 +4,14 @@
 
 defmodule MishkaAutomation.Settings.StandInsTest do
   @moduledoc """
-  What the Settings page keeps for the parts whose plugin is still to come: each save is checked,
-  kept for one site only, and read back as saved; a refused one keeps nothing.
+  What the Settings page keeps as settings (a plugin's own, what a tool may do alone and which are
+  off): each save is checked, kept for one site only, and read back as saved; a refused one keeps
+  nothing. A site's model providers and jobs are rows: `settings_providers_test.exs`.
   """
   # The settings cache is every test's.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Settings.{Sample, StandIns}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
 
   setup do
@@ -18,61 +19,6 @@ defmodule MishkaAutomation.Settings.StandInsTest do
     other = create_site!()
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     %{site: site, other: other, admin: admin}
-  end
-
-  test "a job's model, effort and fallback are saved for the site, and a judge that is its own writer is refused",
-       ctx do
-    [job | _rest] = Sample.jobs()
-    other_model = Enum.find(Sample.models(), &(&1 != job.model))
-
-    typed = %{job.id => %{"model" => other_model, "effort" => "3", "fallback" => "stop"}}
-    assert {:ok, _jobs} = StandIns.save_jobs(ctx.admin, ctx.site.id, typed)
-
-    saved = Enum.find(StandIns.jobs(ctx.site.id), &(&1.id == job.id))
-    assert {saved.model, saved.effort, saved.fallback} == {other_model, 3, "stop"}
-    assert Enum.find(StandIns.jobs(ctx.other.id), &(&1.id == job.id)).model == job.model
-
-    assert {:error, message} =
-             StandIns.save_jobs(ctx.admin, ctx.site.id, %{job.id => %{"model" => "no-such-model"}})
-
-    assert message =~ "names a model no provider offers"
-    assert Enum.find(StandIns.jobs(ctx.site.id), &(&1.id == job.id)).model == other_model
-
-    writer = Enum.find(StandIns.jobs(ctx.site.id), &(&1.id == "writing"))
-
-    assert {:error, _sentence} =
-             StandIns.save_jobs(ctx.admin, ctx.site.id, %{"judge" => %{"model" => writer.model}})
-  end
-
-  test "a provider is turned off and on again for one site", ctx do
-    assert {:ok, _off} = StandIns.set_provider(ctx.admin, ctx.site.id, "openai", false)
-    assert "openai" in StandIns.providers_off(ctx.site.id)
-    refute "openai" in StandIns.providers_off(ctx.other.id)
-
-    assert {:ok, _off} = StandIns.set_provider(ctx.admin, ctx.site.id, "openai", true)
-    refute "openai" in StandIns.providers_off(ctx.site.id)
-  end
-
-  test "a provider's limits are saved as whole numbers in range, else refused with nothing kept",
-       ctx do
-    assert {:ok, _kept} =
-             StandIns.save_provider_limits(ctx.admin, ctx.site.id, "anthropic", %{
-               "rpm" => "300",
-               "tpm" => "200000",
-               "cap" => "100",
-               "at_cap" => "stop",
-               "timeout" => "60",
-               "retries" => "1"
-             })
-
-    assert StandIns.provider_limits("anthropic", ctx.site.id).values["rpm"] == 300
-
-    assert {:error, message} =
-             StandIns.save_provider_limits(ctx.admin, ctx.site.id, "anthropic", %{"rpm" => "-5"})
-
-    assert message =~ "a whole number between"
-    assert StandIns.provider_limits("anthropic", ctx.site.id).values["rpm"] == 300
-    assert {:error, :refused} = StandIns.save_provider_limits(ctx.admin, ctx.site.id, "nope", %{})
   end
 
   describe "tools" do

@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.CountConnections
-  alias MishkaAutomation.Settings.{Installed, Pipeline, Sample, SiteLimits, StandIns}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, SiteLimits}
   alias MishkaAutomationWeb.Settings
 
   @page MishkaAutomation.Events.settings_page()
@@ -137,12 +137,10 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   @spec script_count(map()) :: non_neg_integer()
   def script_count(record), do: Settings.Scripts.count(record)
 
-  @doc "How many model providers are on for the site."
+  @doc "How many model providers of the site are connected and on; none on All sites."
   @spec provider_count(map()) :: non_neg_integer()
-  def provider_count(record) do
-    off = StandIns.providers_off(record[:site_id])
-    Enum.count(Sample.providers(), &(&1.on? and &1.id not in off))
-  end
+  def provider_count(record),
+    do: MishkaAutomation.Settings.Providers.connected_count(record[:site_id])
 
   @doc """
   How many chat platforms the installed plugins add and channels the site made

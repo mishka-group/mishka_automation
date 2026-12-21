@@ -29,6 +29,8 @@ defmodule MishkaAutomation.Events do
   | `pipe_colours/0` | `"automation:pipe_colours"` |
   | `risk_classes/0` | `"automation:risk_classes"` |
   | `script_languages/0` | `"automation:script_languages"` |
+  | `models/0` | `"automation:models"` (the model providers) |
+  | `model_jobs/0` | `"automation:model_jobs"` (the jobs a step names instead of a model) |
 
   ## Other events
 
@@ -185,6 +187,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:script_languages` kind: `"automation:script_languages"`.)
   @spec script_languages() :: String.t()
   def script_languages, do: "automation:script_languages"
+
+  @doc ~s(The event of the `:model_providers` kind, the AI steps' model providers: `"automation:models"`.)
+  @spec models() :: String.t()
+  def models, do: "automation:models"
+
+  @doc ~s(The event of the `:model_jobs` kind, the jobs an AI step names: `"automation:model_jobs"`.)
+  @spec model_jobs() :: String.t()
+  def model_jobs, do: "automation:model_jobs"
 
   @doc ~s(The risk class of each tool of the Library, by its name: `"automation:tool_risks"`.)
   @spec tool_risks() :: String.t()

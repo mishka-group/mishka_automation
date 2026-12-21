@@ -156,6 +156,7 @@ defmodule MishkaAutomation.Dev.Samples do
       end
 
     connections(site_id, master)
+    models(site_id, master)
     connection_calls(site_id, master)
     signals(site_id, made)
     knowledge(site_id, master, projects)
@@ -734,6 +735,71 @@ defmodule MishkaAutomation.Dev.Samples do
     end
 
     :ok
+  end
+
+  @jobs [
+    {"default", "claude-opus-5-5", "claude-sonnet-5-5", :medium},
+    {"fast_cheap", "claude-haiku-5-5", "claude-sonnet-5-5", :low},
+    {"writing", "claude-sonnet-5-5", "claude-opus-5-5", :medium},
+    {"hardest", "claude-fable-5-2", "claude-opus-5-5", :high},
+    {"judge", "claude-opus-5-5", nil, :medium}
+  ]
+
+  # The site's Anthropic provider, its key, its models and its jobs (see the moduledoc), made by
+  # the master through the rows' own actions.
+  defp models(site_id, master) do
+    there? =
+      MishkaAutomation.ModelProvider
+      |> Ash.Query.filter(kind == "anthropic")
+      |> Ash.exists?(tenant: site_id, authorize?: false)
+
+    if not there?, do: anthropic(site_id, master)
+    :ok
+  end
+
+  defp anthropic(site_id, master) do
+    provider =
+      [kind: "anthropic", default?: true]
+      |> by(master, site_id)
+      |> Generator.model_provider()
+      |> Generator.generate()
+
+    key =
+      Connection
+      |> Ash.Query.filter(name == "Anthropic key")
+      |> Ash.read_one!(tenant: site_id, authorize?: false)
+
+    if key do
+      [provider_id: provider.id, connection_id: key.id]
+      |> by(master, site_id)
+      |> Generator.model_provider_key()
+      |> Generator.generate()
+    end
+
+    models =
+      for id <- ~w(claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-fable-5-2),
+          into: %{} do
+        model =
+          [provider_id: provider.id, model_id: id]
+          |> by(master, site_id)
+          |> Generator.model()
+          |> Generator.generate()
+          |> Generator.conformed()
+
+        {id, model}
+      end
+
+    for {job, model, fallback, effort} <- @jobs do
+      [
+        job: job,
+        model_id: models[model].id,
+        fallback_id: fallback && models[fallback].id,
+        effort: effort
+      ]
+      |> by(master, site_id)
+      |> Generator.model_job()
+      |> Generator.generate()
+    end
   end
 
   defp ends_in({:ends, _days, _seconds}), do: "30"

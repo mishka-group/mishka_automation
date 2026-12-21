@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
+  @moduledoc """
+  What `MishkaAutomation.ModelProvider`'s writes check and fill from what was typed:
+
+    * `kind` names an installed provider plugin (`MishkaAutomation.Plugins`, `:model_providers`);
+      a new row without a name takes the kind's label, and without a wire the kind's own;
+    * `wire` is one the kind speaks (its own, or one of its `wires`);
+    * `base_url`, when given, is an http or https address with a host, kept without its trailing
+      `/`;
+    * `headers` are at most 20, each a header name (letters, digits and `-`) with a text value of at
+      most 500 characters, and never one that carries a secret (`authorization`, `x-api-key`,
+      `api-key`, `cookie`, `proxy-authorization`): a key is a connection. `session_header` is not
+      one of those either. Names are kept in lower case;
+    * the `turned_off` argument turns it off now with its `reason`, or on again (the reason goes).
+
+  Each refusal is one sentence under its field.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.StepType.Net
+
+  @secret_names ~w(authorization proxy-authorization x-api-key api-key cookie)
+  @most_headers 20
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    changeset
+    |> kind()
+    |> base_url()
+    |> headers()
+    |> session_header()
+    |> turned_off()
+  end
+
+  defp kind(changeset) do
+    case Plugins.fetch(:model_providers, Changeset.get_attribute(changeset, :kind)) do
+      {:ok, module} ->
+        values = Plugins.values(module)
+
+        changeset
+        |> unless_given(:name, values.label)
+        |> unless_given(:wire, values.wire)
+        |> wire([values.wire | values.wires])
+
+      :error ->
+        refuse(changeset, :kind, gettext("Choose a kind of provider that is installed."))
+    end
+  end
+
+  defp wire(changeset, wires) do
+    case Changeset.get_attribute(changeset, :wire) in wires do
+      true -> changeset
+      false -> refuse(changeset, :wire, gettext("This provider does not speak that wire."))
+    end
+  end
+
+  defp base_url(changeset) do
+    case Changeset.get_attribute(changeset, :base_url) do
+      nil ->
+        changeset
+
+      typed ->
+        case Net.web_url?(typed) do
+          true ->
+            Changeset.force_change_attribute(
+              changeset,
+              :base_url,
+              String.trim_trailing(typed, "/")
+            )
+
+          false ->
+            refuse(changeset, :base_url, gettext("An address like https://models.example/v1."))
+        end
+    end
+  end
+
+  defp headers(changeset) do
+    headers = Changeset.get_attribute(changeset, :headers) || %{}
+
+    kept =
+      Map.new(headers, fn {name, value} -> {name |> to_string() |> String.downcase(), value} end)
+
+    cond do
+      map_size(kept) > @most_headers ->
+        refuse(changeset, :headers, gettext("At most 20 extra headers."))
+
+      Enum.any?(kept, fn {name, _value} -> name in @secret_names end) ->
+        refuse(
+          changeset,
+          :headers,
+          gettext("A key never goes in a header here: it is a connection of the site.")
+        )
+
+      Enum.all?(kept, &header?/1) ->
+        Changeset.force_change_attribute(changeset, :headers, kept)
+
+      true ->
+        refuse(
+          changeset,
+          :headers,
+          gettext("A header is a name of letters, digits and dashes, with a short text value.")
+        )
+    end
+  end
+
+  defp header?({name, value}),
+    do:
+      Regex.match?(~r/^[a-z0-9][a-z0-9-]{0,79}$/, name) and is_binary(value) and
+        String.length(value) <= 500
+
+  defp session_header(changeset) do
+    case Changeset.get_attribute(changeset, :session_header) in @secret_names do
+      true ->
+        refuse(
+          changeset,
+          :session_header,
+          gettext("A key never goes in a header here: it is a connection of the site.")
+        )
+
+      false ->
+        changeset
+    end
+  end
+
+  defp turned_off(changeset) do
+    case {Changeset.get_argument(changeset, :turned_off), changeset.data.turned_off_at} do
+      {true, nil} ->
+        changeset
+        |> Changeset.force_change_attribute(:turned_off_at, DateTime.utc_now())
+        |> Changeset.force_change_attribute(
+          :turned_off_reason,
+          Changeset.get_argument(changeset, :reason)
+        )
+
+      {false, _when} ->
+        changeset
+        |> Changeset.force_change_attribute(:turned_off_at, nil)
+        |> Changeset.force_change_attribute(:turned_off_reason, nil)
+
+      _same ->
+        changeset
+    end
+  end
+
+  defp unless_given(changeset, field, value) do
+    case Changeset.get_attribute(changeset, field) do
+      nil -> Changeset.force_change_attribute(changeset, field, value)
+      _given -> changeset
+    end
+  end
+
+  defp refuse(changeset, field, message),
+    do: Changeset.add_error(changeset, InvalidAttribute.exception(field: field, message: message))
+end

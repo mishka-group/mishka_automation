@@ -131,17 +131,28 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
   end
 
   test "a provider with a second key links its keys with where they came from", ctx do
+    provider =
+      MishkaAutomation.create_model_provider!(%{kind: "anthropic"}, ctx.opts)
+
     keys =
-      for name <- ["Anthropic key", "Anthropic key 2"] do
-        MishkaAutomation.create_connection!(
-          %{
-            name: name,
-            kind: "api_key",
-            base_url: "http://93.184.215.14",
-            secret: "an-9f3c-secret"
-          },
+      for {name, order} <- [{"Anthropic key", 0}, {"Anthropic key 2", 1}] do
+        key =
+          MishkaAutomation.create_connection!(
+            %{
+              name: name,
+              kind: "api_key",
+              base_url: "http://93.184.215.14",
+              secret: "an-9f3c-secret"
+            },
+            ctx.opts
+          )
+
+        MishkaAutomation.add_model_provider_key!(
+          %{provider_id: provider.id, connection_id: key.id, order: order},
           ctx.opts
         )
+
+        key
       end
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.provider_path("anthropic", "keys"))

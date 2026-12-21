@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Settings.{Channels, Installed, Sample, StandIns}
+  alias MishkaAutomation.Settings.{Channels, Installed}
   alias MishkaAutomation.Test.Hooks.Channels, as: TestChannels
   alias MishkaAutomationWeb.Components
 
@@ -464,17 +464,45 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   end
 
   describe "one provider" do
-    test "draws it for a site admin and a master, and an unknown one is not here", ctx do
+    setup ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      anthropic =
+        model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+
+      openai = model_provider!("openai", ~w(gpt-5.5), opts)
+      %{anthropic: anthropic, openai: openai}
+    end
+
+    test "draws it for a site admin; a master on All sites is asked to pick a site", ctx do
       {:ok, view, _html} =
         live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("anthropic"))
 
       assert has_element?(view, "[data-testid=provider-page] h1", "Anthropic")
+      assert has_element?(view, "[data-testid=provider-state]", "Connected")
 
       {:ok, view, _html} = live(ctx.conn, MishkaAutomationWeb.Routes.provider_path("anthropic"))
-      assert has_element?(view, "[data-testid=provider-page] h1", "Anthropic")
+      assert render(view) |> unmarked() =~ "Pick a site in the top bar"
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("nope"))
       refute has_element?(view, "[data-testid=provider-stats]")
+    end
+
+    test "a kind the site has none of opens with its first step", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("local"))
+
+      assert has_element?(view, "[data-testid=provider-state]", "Not connected")
+      assert has_element?(view, "[data-testid=provider-add]", "Set its address")
+
+      view |> element("[data-testid=provider-add]") |> render_click()
+
+      view
+      |> form("#provider-setup-1-form")
+      |> render_submit(%{"form" => %{"values" => %{"base_url" => "http://localhost:11434/v1"}}})
+
+      settled(view)
+      assert_patch(view, MishkaAutomationWeb.Routes.provider_path("a-model-on-your-server"))
+      assert has_element?(view, "[data-testid=provider-state]", "Connected")
     end
 
     test "its limits are drawn with their notes and saved; one out of range is refused", ctx do
@@ -490,24 +518,25 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       html =
         view
         |> form("#provider-limits-0-form")
-        |> render_submit(%{"form" => %{"values" => %{"retries" => "9"}}})
+        |> render_submit(%{"form" => %{"values" => %{"tries" => "9"}}})
 
       assert unmarked(html) =~ "a whole number between 0 and 5."
-      assert StandIns.provider_limits("anthropic", ctx.site.id).values["retries"] == 2
+      assert limits(ctx.anthropic.provider)["tries"] == 2
 
       view
       |> form("#provider-limits-0-form")
-      |> render_submit(%{"form" => %{"values" => %{"retries" => "4", "rpm" => "300"}}})
+      |> render_submit(%{"form" => %{"values" => %{"tries" => "4", "rpm" => "300"}}})
 
       assert unmarked(settled(view)) =~ "The limits of Anthropic are saved."
-      saved = StandIns.provider_limits("anthropic", ctx.site.id).values
-      assert {saved["retries"], saved["rpm"]} == {4, 300}
+      saved = limits(ctx.anthropic.provider)
+      assert {saved["tries"], saved["rpm"]} == {4, 300}
     end
 
     test "a model opens its drawer, is switched off after asking, and Undo turns it on", ctx do
       path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
       {:ok, view, _html} = live(ctx.site_conn, path)
-      [model | _rest] = Sample.provider("anthropic").models
+      model = ctx.anthropic.models["claude-opus-5-5"]
+      id = model.model_id
 
       row = view |> element("[data-testid=provider-model]", model.name) |> render()
       assert unmarked(row) =~ Components.card_mode(:row)
@@ -515,15 +544,15 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       assert has_element?(
                view,
-               "[data-role=provider-model-actions] [data-testid=provider-model-switch-#{model.id}]"
+               "[data-role=provider-model-actions] [data-testid=provider-model-switch-#{id}]"
              )
 
       assert has_element?(
                view,
-               "[data-role=provider-model-actions] [data-testid=provider-model-use-#{model.id}]"
+               "[data-role=provider-model-actions] [data-testid=provider-model-use-#{id}]"
              )
 
-      view |> element("[data-testid=provider-model-open-#{model.id}]") |> render_click()
+      view |> element("[data-testid=provider-model-open-#{id}]") |> render_click()
 
       assert has_element?(
                view,
@@ -531,20 +560,34 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
                words("Price for 1M tokens in")
              )
 
-      view |> element("[data-testid=provider-model-switch-#{model.id}]") |> render_click()
+      view |> element("[data-testid=provider-model-switch-#{id}]") |> render_click()
       assert unmarked(settled(view)) =~ "Turn #{model.name} off?"
       render_submit(view, "question_confirm", %{})
       settled(view)
 
-      assert model.id in StandIns.models_off(ctx.site.id)
+      assert off?(model)
       assert has_element?(view, "[data-testid=provider-model][data-off=true]")
 
-      view |> element("[data-testid=provider-model-use-#{model.id}]") |> render_click()
+      view |> element("[data-testid=provider-model-use-#{id}]") |> render_click()
       assert unmarked(settled(view)) =~ "Turn the model on first."
 
-      send(view.pid, {:toast_undo, {:model_on, model.id}})
+      send(view.pid, {:toast_undo, {:model_on, id}})
       settled(view)
-      refute model.id in StandIns.models_off(ctx.site.id)
+      refute off?(model)
+    end
+
+    test "a model is added by its id", ctx do
+      path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      view
+      |> form("#provider-model-1-form")
+      |> render_submit(%{"form" => %{"values" => %{"model_id" => "claude-haiku-5-5"}}})
+
+      assert unmarked(settled(view)) =~ "The model is added."
+      assert has_element?(view, "[data-testid=provider-model-open-claude-haiku-5-5]")
     end
 
     test "Turn it off asks first, then only this site has it off", ctx do
@@ -555,10 +598,26 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       render_submit(view, "question_confirm", %{})
       settled(view)
 
-      assert "openai" in StandIns.providers_off(ctx.site.id)
+      assert Ash.get!(MishkaAutomation.ModelProvider, ctx.openai.provider.id,
+               authorize?: false,
+               tenant: ctx.site.id
+             ).turned_off_at
+
       assert has_element?(view, "[data-testid=provider-on]")
     end
   end
+
+  defp limits(provider),
+    do:
+      MishkaAutomation.ModelProvider
+      |> Ash.get!(provider.id, authorize?: false, tenant: provider.site_id)
+      |> MishkaAutomation.ModelProvider.limits()
+
+  defp off?(model),
+    do:
+      not is_nil(
+        Ash.get!(MishkaAutomation.Model, model.id, authorize?: false, tenant: model.site_id).off_at
+      )
 
   describe "one plugin" do
     test "Turn it off asks first, then only this site has it off; an unknown one is not here",

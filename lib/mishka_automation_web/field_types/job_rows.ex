@@ -10,8 +10,11 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   effort (low, medium, high, max), a select of the fallbacks (another model, or stop as
   "unknown") and its calls today.
 
-  The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.StandIns.jobs/1`)
-  and the value is `%{job_id => %{"model", "effort", "fallback"}}`. The effort bars are radios, so
+  The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.Providers.jobs/2`),
+  the models a job may take from `models` (`{label, id}`, `MishkaAutomation.Settings.Providers.job_models/1`),
+  and the value is `%{job_id => %{"model", "effort", "fallback"}}`, each model a model row's id. A
+  job with no model yet offers "Pick a model" first; a job whose model may no longer take a job
+  (turned off) still shows it, so the row says what it uses. The effort bars are radios, so
   a press is a change of the form like any other; a row that differs from what is saved has the
   amber edge. The stock label above the field is not drawn
   (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
@@ -22,7 +25,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.Sample
+  alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
 
@@ -35,12 +38,12 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   def render(assigns, _config) do
     saved = assigns.state.defaults[:rows] || []
     held = if is_map(assigns.value), do: assigns.value, else: %{}
-    models = Sample.models()
+    models = assigns.state.defaults[:models] || []
 
     rows =
       for job <- saved do
         given = Map.get(held, job.id, %{})
-        model = given["model"] || job.model
+        model = given_model(given["model"]) || job.model
         fallback = given["fallback"] || job.fallback
         effort = effort(given["effort"], job.effort)
 
@@ -50,7 +53,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           fallback: fallback,
           effort: effort,
           changed?: {model, fallback, effort} != {job.model, job.fallback, job.effort},
-          id: "#{assigns.id}-#{job.id}"
+          id: "#{assigns.id}-#{job.id}",
+          models: with_own(models, job)
         }
       end
 
@@ -95,15 +99,20 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             ]}
             data-testid={"settings-job-" <> row.job.id <> "-model"}
           >
-            <option :for={model <- @models} value={model} selected={model == row.model}>
-              {model}
+            <option :if={is_nil(row.model)} value="" selected>{gettext("Pick a model")}</option>
+            <option
+              :for={{label, id} <- row.models}
+              value={id}
+              selected={id == row.model}
+            >
+              {label}
             </option>
           </select>
           <span class="flex items-center gap-1.5">
             <span class="flex gap-0.5" role="radiogroup" aria-label={gettext("Effort")}>
               <label
                 :for={level <- 1..4}
-                title={gettext("Effort {$word}", word: Sample.effort(level))}
+                title={gettext("Effort {$word}", word: Providers.effort(level))}
                 class={[
                   "relative block h-4 w-[9px] cursor-pointer rounded-[2px]",
                   (level <= row.effort && "bg-[#5b57d6]") || "bg-[#e4e2dc]"
@@ -115,13 +124,13 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
                   value={level}
                   checked={level == row.effort}
                   disabled={@disabled}
-                  aria-label={gettext("Effort {$word}", word: Sample.effort(level))}
+                  aria-label={gettext("Effort {$word}", word: Providers.effort(level))}
                   class="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0"
                   data-testid={"settings-job-" <> row.job.id <> "-effort-#{level}"}
                 />
               </label>
             </span>
-            <span class="text-[11px] font-semibold text-[#5c5a54]">{Sample.effort(row.effort)}</span>
+            <span class="text-[11px] font-semibold text-[#5c5a54]">{Providers.effort(row.effort)}</span>
           </span>
           <select
             name={"#{@name}[#{row.job.id}][fallback]"}
@@ -133,8 +142,12 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             ]}
             data-testid={"settings-job-" <> row.job.id <> "-fallback"}
           >
-            <option :for={model <- @models} value={model} selected={model == row.fallback}>
-              {model}
+            <option
+              :for={{label, id} <- row.models}
+              value={id}
+              selected={id == row.fallback}
+            >
+              {label}
             </option>
             <option value="stop" selected={row.fallback == "stop"}>
               {gettext(~s(stop as "unknown"))}
@@ -151,6 +164,19 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     </div>
     """
   end
+
+  defp given_model(id) when is_binary(id) and id != "", do: id
+  defp given_model(_id), do: nil
+
+  # The models a job may take, with the one it uses now when that one may no longer take it.
+  defp with_own(models, %{model: id, model_name: name}) when is_binary(id) do
+    case Enum.any?(models, fn {_label, model} -> model == id end) do
+      true -> models
+      false -> [{name || id, id} | models]
+    end
+  end
+
+  defp with_own(models, _job), do: models
 
   defp effort(value, default) do
     case Integer.parse(to_string(value || "")) do

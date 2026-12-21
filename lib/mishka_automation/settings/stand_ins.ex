@@ -4,17 +4,15 @@
 
 defmodule MishkaAutomation.Settings.StandIns do
   @moduledoc """
-  What a person sets on the Settings page (#31) for the parts whose plugin is still to come
-  (`MishkaAutomation.Settings.Sample`): each kept for one site, or for every site by a master on
+  What a person sets on the Settings page (#31) that is kept as a setting rather than a row of its
+  own (a site's model providers, models and jobs are rows since #255,
+  `MishkaAutomation.Settings.Providers`): each kept for one site, or for every site by a master on
   All sites, in the core's settings (`MishkaCmsCore.Settings`), under keys the Automation settings
   area gates (`MishkaAutomation.Hooks.AutomationSettings`).
 
   | Key | Holds | Read by |
   |---|---|---|
-  | `automation.models.jobs` | each job's model, effort (1 to 4) and fallback | the AI plugin, once it exists |
-  | `automation.models.off` | the providers turned off | the AI plugin |
   | `automation.plugin.<id>` | one plugin's own settings | that plugin; the Autonomy levels' (`mishka_automation_trust`) by `MishkaAutomation.Workflow.Trust.rule/1` |
-  | `automation.provider.<id>` | one model provider's limits | the AI plugin |
   | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
   | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |
 
@@ -30,241 +28,19 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.{Sample, Store}
+  alias MishkaAutomation.Settings.Store
 
-  @jobs "automation.models.jobs"
-  @models_off "automation.models.off"
-  @model_off "automation.models.one_off"
   @tool_policy "automation.tools.policy"
   @tools_off "automation.tools.off"
   @policies ~w(alone ask never)
 
-  ## Jobs
-
-  @doc "Each job of `MishkaAutomation.Settings.Sample.jobs/0` with what `site_id` set for it."
-  @spec jobs(String.t() | nil) :: [map()]
-  def jobs(site_id) do
-    set = map(@jobs, site_id)
-
-    for job <- Sample.jobs() do
-      own = Map.get(set, job.id, %{})
-
-      %{
-        job
-        | model: own["model"] || job.model,
-          effort: effort(own["effort"], job.effort),
-          fallback: own["fallback"] || job.fallback
-      }
-    end
-  end
-
-  defp effort(value, _default) when value in 1..4, do: value
-
-  defp effort(value, default) when is_binary(value) do
-    case Integer.parse(value) do
-      {number, ""} when number in 1..4 -> number
-      _other -> default
-    end
-  end
-
-  defp effort(_value, default), do: default
-
   @doc """
-  Checks and saves the jobs `typed` (`%{job_id => %{"model", "effort", "fallback"}}`) for
-  `site_id` as `actor`: a model must be one a provider offers, a fallback another model or
-  `"stop"`, and the judge must use another model than the writer. Answers `{:ok, jobs}`,
-  `{:error, sentence}` or the settings' own error.
+  `values` checked against the gervaz `:key_map` keys `keys`: a switch on or off, a choice among
+  its options (else its default), a whole number in its range, or `{:error, sentence}` naming the
+  first one that is not.
   """
-  @spec save_jobs(map(), String.t() | nil, map()) :: {:ok, [map()]} | {:error, term()}
-  def save_jobs(actor, site_id, typed) do
-    jobs =
-      for job <- jobs(site_id) do
-        given = Map.get(typed, job.id, %{})
-
-        %{
-          job
-          | model: given["model"] || job.model,
-            effort: effort(given["effort"], job.effort),
-            fallback: given["fallback"] || job.fallback
-        }
-      end
-
-    with :ok <- check_jobs(jobs),
-         {:ok, _value} <- put(actor, site_id, @jobs, stored_jobs(jobs)) do
-      {:ok, jobs}
-    end
-  end
-
-  defp stored_jobs(jobs),
-    do:
-      Map.new(jobs, fn job ->
-        {job.id, %{"model" => job.model, "effort" => job.effort, "fallback" => job.fallback}}
-      end)
-
-  defp check_jobs(jobs) do
-    models = Sample.models()
-    by_id = Map.new(jobs, &{&1.id, &1})
-
-    cond do
-      job = Enum.find(jobs, &(&1.model not in models)) ->
-        {:error, gettext("The job \"{$job}\" names a model no provider offers.", job: job.name)}
-
-      job = Enum.find(jobs, &(&1.fallback not in ["stop" | models])) ->
-        {:error,
-         gettext("The job \"{$job}\" falls back to a model no provider offers.", job: job.name)}
-
-      job = Enum.find(jobs, &(&1.fallback == &1.model)) ->
-        {:error,
-         gettext(
-           ~s(The job "{$job}" falls back to the same model it uses. Pick another model, or "stop".),
-           job: job.name
-         )}
-
-      by_id["judge"].model == by_id["writing"].model ->
-        {:error,
-         gettext(
-           "The judge must use another model than the writer. A model that grades its own work passes too much."
-         )}
-
-      true ->
-        :ok
-    end
-  end
-
-  ## Providers
-
-  @doc "The providers `site_id` turned off."
-  @spec providers_off(String.t() | nil) :: [String.t()]
-  def providers_off(site_id), do: list(@models_off, site_id)
-
-  @doc "Turns the provider `id` off (`false`) or on again (`true`) for `site_id`, as `actor`."
-  @spec set_provider(map(), String.t() | nil, String.t(), boolean()) ::
-          {:ok, [String.t()]} | {:error, term()}
-  def set_provider(actor, site_id, id, on?) do
-    off = providers_off(site_id) -- [id]
-    put(actor, site_id, @models_off, if(on?, do: off, else: [id | off]))
-  end
-
-  @doc "The models (by id) `site_id` turned off one by one; no step can pick one of them."
-  @spec models_off(String.t() | nil) :: [String.t()]
-  def models_off(site_id), do: list(@model_off, site_id)
-
-  @doc """
-  Turns the model `model_id` of the provider `id` off (`false`) or on again (`true`) for
-  `site_id`, as `actor`; a model the provider does not list is refused.
-  """
-  @spec set_model(map(), String.t() | nil, String.t(), String.t(), boolean()) ::
-          {:ok, [String.t()]} | {:error, term()}
-  def set_model(actor, site_id, id, model_id, on?) do
-    case Sample.provider(id) do
-      %{models: models} when is_list(models) ->
-        offers? = Enum.any?(models, &(&1.id == model_id))
-        set_model_off(offers?, actor, site_id, model_id, on?)
-
-      _none ->
-        {:error, :refused}
-    end
-  end
-
-  defp set_model_off(false, _actor, _site_id, _model_id, _on?), do: {:error, :refused}
-
-  defp set_model_off(true, actor, site_id, model_id, on?) do
-    off = models_off(site_id) -- [model_id]
-    put(actor, site_id, @model_off, if(on?, do: off, else: [model_id | off]))
-  end
-
-  @doc """
-  The limits of the provider `id` on `site_id`, as keys of a gervaz `:key_map`: requests and
-  tokens a minute, a monthly cap, what happens at the cap, how long a call may take and how many
-  times a failed one is tried again. `values` holds what the site saved, or the default.
-  """
-  @spec provider_limits(String.t(), String.t() | nil) :: %{keys: [map()], values: map()}
-  def provider_limits(id, site_id) do
-    keys = provider_keys(id)
-    set = map(provider_key(id), site_id)
-    %{keys: keys, values: Map.new(keys, &{&1.name, Map.get(set, &1.name, &1.default)})}
-  end
-
-  defp provider_keys(id) do
-    [
-      %{
-        name: "rpm",
-        type: :number,
-        label: gettext("Requests a minute"),
-        note: gettext("More than this wait in a queue."),
-        default: 600,
-        min: 1,
-        max: 10_000_000
-      },
-      %{
-        name: "tpm",
-        type: :number,
-        label: gettext("Tokens a minute"),
-        note: gettext("In and out together."),
-        default: 400_000,
-        min: 1,
-        max: 10_000_000
-      },
-      %{
-        name: "cap",
-        type: :number,
-        label: gettext("At most, a month (USD)"),
-        note: gettext("0 means no cap of its own."),
-        default: if(id == "anthropic", do: 450, else: 50),
-        min: 0,
-        max: 1_000_000
-      },
-      %{
-        name: "at_cap",
-        type: :select,
-        label: gettext("When the cap is reached"),
-        note: gettext("The budgets of workflows still apply first."),
-        default: "fallback",
-        options: [
-          {gettext("Use the fallback of the job"), "fallback"},
-          {gettext("Stop the step and tell its owner"), "stop"},
-          {gettext("Ask the site owner with a card"), "ask"}
-        ]
-      },
-      %{
-        name: "timeout",
-        type: :number,
-        label: gettext("A call may take (seconds)"),
-        note: gettext("Then it counts as failed."),
-        default: 120,
-        min: 1,
-        max: 3600
-      },
-      %{
-        name: "retries",
-        type: :number,
-        label: gettext("Tries after a failure"),
-        note: gettext("Waiting longer each time. 0 to 5."),
-        default: 2,
-        min: 0,
-        max: 5
-      }
-    ]
-  end
-
-  @doc """
-  Saves the limits `values` of the provider `id` for `site_id` as `actor`: each a whole number in
-  its range, or `{:error, sentence}`.
-  """
-  @spec save_provider_limits(map(), String.t() | nil, String.t(), map()) ::
-          {:ok, map()} | {:error, term()}
-  def save_provider_limits(actor, site_id, id, values) do
-    case Sample.provider(id) do
-      nil ->
-        {:error, :refused}
-
-      _provider ->
-        with {:ok, kept} <- checked_values(provider_keys(id), values),
-             do: put(actor, site_id, provider_key(id), kept)
-    end
-  end
-
-  defp checked_values(keys, values) do
+  @spec checked_values([map()], map()) :: {:ok, map()} | {:error, String.t()}
+  def checked_values(keys, values) do
     Enum.reduce_while(keys, {:ok, %{}}, fn key, {:ok, acc} ->
       key = Map.new(key)
 
@@ -301,8 +77,6 @@ defmodule MishkaAutomation.Settings.StandIns do
   end
 
   defp checked_value(_key, value), do: {:ok, value}
-
-  defp provider_key(id), do: "automation.provider." <> id
 
   ## Plugins
 
@@ -454,7 +228,6 @@ defmodule MishkaAutomation.Settings.StandIns do
   defdelegate topics(site_id), to: Store
 
   defp map(key, site_id), do: Store.map(key, site_id)
-  defp list(key, site_id), do: Store.list(key, site_id)
   defp own(key, site_id), do: Store.own(key, site_id)
   defp put(actor, site_id, key, value), do: Store.put(actor, site_id, key, value)
 end

@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   require Ash.Query
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Settings.{Channels, Sample}
+  alias MishkaAutomation.Settings.Channels
   alias MishkaAutomationWeb.Design
 
   @look [:refused, :ends_soon, :ended]
@@ -52,8 +52,6 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   installed plugins add, `MishkaAutomation.Settings.Channels.all/0`) does, else "Webhook secret"
   or "HTTP key" by how it signs in. Its page names how it signs in instead (`kind_label/1`).
   """
-  # TODO: ask the AI plugin which connections its providers sign in with once it exists;
-  # Sample stands in for it now
   @spec service(map(), [Channels.Channel.t()]) :: %{
           label: String.t(),
           tone: atom(),
@@ -63,7 +61,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
     name = to_string(name)
 
     cond do
-      Enum.any?(Sample.providers(), &(&1.connection == name)) ->
+      is_binary(Map.get(connection, :model_provider)) ->
         %{label: gettext("Model provider"), tone: :a, icon: "spark"}
 
       channel = Channels.of_connection(channels, name) ->

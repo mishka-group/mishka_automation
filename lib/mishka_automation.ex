@@ -308,6 +308,30 @@ defmodule MishkaAutomation do
       define :test_connection, action: :test
     end
 
+    resource MishkaAutomation.ModelProvider do
+      define :create_model_provider, action: :create
+      define :get_model_provider_by_slug, action: :by_slug, args: [:slug], get?: true
+      define :list_model_providers, action: :read
+      define :update_model_provider, action: :update
+      define :destroy_model_provider, action: :destroy
+    end
+
+    resource MishkaAutomation.ModelProviderKey do
+      define :add_model_provider_key, action: :add
+      define :remove_model_provider_key, action: :remove
+    end
+
+    resource MishkaAutomation.Model do
+      define :add_model, action: :add
+      define :update_model, action: :update
+      define :remove_model, action: :remove
+    end
+
+    resource MishkaAutomation.ModelJob do
+      define :set_model_job, action: :set
+      define :list_model_jobs, action: :read
+    end
+
     resource MishkaAutomation.Channel do
       define :create_channel, action: :create
       define :list_channels, action: :read

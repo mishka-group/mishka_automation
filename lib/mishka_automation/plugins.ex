@@ -36,6 +36,8 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
+  | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
+  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -73,6 +75,7 @@ defmodule MishkaAutomation.Plugins do
   (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).
   """
 
+  alias MishkaAutomation.AI.{Job, Provider}
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
   alias MishkaAutomation.{
@@ -280,6 +283,22 @@ defmodule MishkaAutomation.Plugins do
       event: Events.memory_systems(),
       behaviour: MemorySystem,
       core: [MemorySystem.Postgres]
+    },
+    model_providers: %{
+      event: Events.models(),
+      behaviour: Provider,
+      core: [
+        Provider.Anthropic,
+        Provider.OpenAi,
+        Provider.Google,
+        Provider.Local,
+        Provider.OpenAiCompatible
+      ]
+    },
+    model_jobs: %{
+      event: Events.model_jobs(),
+      behaviour: Job,
+      core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge]
     }
   }
 
@@ -307,6 +326,8 @@ defmodule MishkaAutomation.Plugins do
           | :knowledge_embedders
           | :knowledge_rerankers
           | :memory_systems
+          | :model_providers
+          | :model_jobs
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

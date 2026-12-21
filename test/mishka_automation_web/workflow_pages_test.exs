@@ -117,14 +117,19 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
       "/library",
       "/library/steps/http",
       "/settings",
-      "/settings/providers/anthropic",
       "/people",
       "/people/#{ctx.admin.id}",
       "/projects"
     ]
 
-    for path <- paths do
-      {:ok, view, _html} = live(ctx.conn, @root <> path)
+    # A provider is one site's: its page opens for the site's admin, the master on All sites is
+    # asked to pick a site.
+    model_provider!("anthropic", [], actor: ctx.admin, tenant: ctx.site.id)
+    site_conn = log_in(build_conn_for_host(), ctx.admin)
+
+    for {conn, path} <-
+          Enum.map(paths, &{ctx.conn, &1}) ++ [{site_conn, "/settings/providers/anthropic"}] do
+      {:ok, view, _html} = live(conn, @root <> path)
       render_async(view)
 
       assert has_element?(view, "#page-live-off.hidden", "Reconnecting"), path

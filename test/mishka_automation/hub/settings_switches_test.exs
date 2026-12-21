@@ -13,12 +13,20 @@ defmodule MishkaAutomation.Hub.SettingsSwitchesTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase
 
-  alias MishkaAutomation.Settings.{Installed, Pipeline, StandIns, Switch}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, Providers, Switch}
 
   @moduletag :capture_log
 
   setup do
     people = people!(["admin:dashboard:automation:*"])
+
+    for {site, admin} <- [{people.site, people.admin}, {people.other, people.stranger}],
+        kind <- ~w(anthropic openai) do
+      model_provider!(kind, (kind == "openai" && ~w(gpt-5.5)) || ~w(claude-opus-5-5),
+        actor: admin,
+        tenant: site.id
+      )
+    end
 
     Map.put(
       people,
@@ -28,6 +36,11 @@ defmodule MishkaAutomation.Hub.SettingsSwitchesTest do
       )
     )
   end
+
+  defp off?(site, slug), do: Providers.find(site.id, slug).off?
+
+  defp model_off?(site, slug, id),
+    do: Enum.find(Providers.find(site.id, slug).models, &(&1.id == id)).off?
 
   defp hub(user, site), do: caller(user, site.id, group: "dev", read_only: false)
 
@@ -90,34 +103,33 @@ defmodule MishkaAutomation.Hub.SettingsSwitchesTest do
     )
     |> assert_allowed()
 
-    assert "openai" in StandIns.providers_off(ctx.other.id)
-    refute "openai" in StandIns.providers_off(ctx.site.id)
+    assert off?(ctx.other, "openai")
+    refute off?(ctx.site, "openai")
   end
 
   test "a provider and a model switch for the site; an id the page does not list is refused",
        ctx do
     hub = hub(ctx.admin, ctx.site)
-    model = %{"input" => %{"provider" => "openai", "model" => "openai-small", "on" => false}}
+    model = %{"input" => %{"provider" => "openai", "model" => "gpt-5.5", "on" => false}}
 
     assert {:asked, %{call: _call}} = call_tool(hub, tool("model"), model)
     hub |> approved(tool("model"), model) |> assert_allowed()
-    assert "openai-small" in StandIns.models_off(ctx.site.id)
+    assert model_off?(ctx.site, "openai", "gpt-5.5")
+    refute model_off?(ctx.other, "openai", "gpt-5.5")
 
     hub
     |> approved(tool("provider"), %{"input" => %{"provider" => "openai", "on" => false}})
     |> assert_allowed()
 
-    assert "openai" in StandIns.providers_off(ctx.site.id)
+    assert off?(ctx.site, "openai")
 
     assert {:failed, "provider: takes one of anthropic, openai" <> _} =
              approved(hub, tool("provider"), %{"input" => %{"provider" => "nope", "on" => false}})
 
-    assert {:failed, "model: takes a model of the provider: openai" <> _} =
+    assert {:failed, "model: takes a model of the provider: gpt-5.5"} =
              approved(hub, tool("model"), %{
                "input" => %{"provider" => "openai", "model" => "nope", "on" => false}
              })
-
-    refute "nope" in StandIns.providers_off(ctx.site.id)
   end
 
   test "Automation's own plugin is always on, by the agent as on the page", ctx do

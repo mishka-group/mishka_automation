@@ -42,8 +42,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   permissions, its connections and its workflows. A burst of those counts the menu's numbers again
   once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`) and tells the shown part what moved
   (`heard: {:settings_moved, kinds}`, a set of `:members`, `:people`, `:connections`,
-  `:channels` and `:workflows`), which reads its own part again: Who may use it its people, Chat channels its
-  connections, Triggers its kind tiles. The gervaz tables of the parts follow their own rows.
+  `:channels`, `:workflows` and `:models`), which reads its own part again: Who may use it its people, Chat channels its
+  connections, Triggers its kind tiles, Models and providers its providers and jobs. The gervaz tables of the parts follow their own rows.
 
   `/admin/dashboard/automation/settings/connections`, the address above a connection's own page,
   sends the person here, to the Connections part.
@@ -121,22 +121,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   # What the parts and the menu's numbers draw beyond the settings: the roles in the projects and
   # who holds the CMS permissions (Who may use it), the connections (their number, Chat channels),
-  # the channels a site made (their number), the workflows (the trigger kinds a workflow starts by, Triggers)
-  # and the site's embedding spaces (Knowledge, while a model embeds).
+  # the channels a site made (their number), the workflows (the trigger kinds a workflow starts by, Triggers),
+  # the site's embedding spaces (Knowledge, while a model embeds) and its model providers and jobs.
   defp topics(site_id),
     do:
       Topics.members(site_id) ++
         Topics.people(site_id) ++
         Topics.connections(site_id) ++
         Topics.channels(site_id) ++
-        Topics.workflows(site_id) ++ Topics.knowledge_spaces(site_id)
+        Topics.workflows(site_id) ++
+        Topics.knowledge_spaces(site_id) ++ Topics.models(site_id)
 
   @moved [
     {"automation:project_member:", :members},
     {"automation:people:", :people},
     {"automation:connection:", :connections},
     {"automation:channel:", :channels},
-    {"automation:workflow:", :workflows}
+    {"automation:workflow:", :workflows},
+    {"automation:model", :models}
   ]
 
   defp moved_by(topic),

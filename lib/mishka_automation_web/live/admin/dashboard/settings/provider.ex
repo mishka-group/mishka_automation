@@ -5,8 +5,11 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   @moduledoc """
   One model provider's page at `/admin/dashboard/automation/settings/providers/:id`, its tab in the
-  address (`?tab=overview|models|keys|limits`). It opens from a provider's card in the Settings
-  page's Models and providers part, and keeps Settings marked.
+  address (`?tab=overview|models|keys|limits`). `id` is the slug of one of the site's providers
+  (`MishkaAutomation.ModelProvider`), or the key of an installed kind the site has none of yet,
+  whose page adds it with its first key or its address. It opens from a provider's card in the
+  Settings page's Models and providers part, and keeps Settings marked. A provider is one site's,
+  so a master on All sites is asked to pick a site.
 
   The head says whether the provider is connected, turned off or not connected yet, with All
   providers, Test it, Replace the key and Turn it off (or Turn it on, or Add a key). Four numbers
@@ -19,9 +22,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       call may take and how often a failed one is tried again, in a gervaz form
       (`MishkaAutomation.Settings.StandInForm`, `provider:<id>`).
 
-  Automation has no AI plugin yet, so the provider is `MishkaAutomation.Settings.Sample`'s. Its
-  key is the site's real connection of that name (`MishkaAutomation.Connection`); Turn it off and
-  the limits are kept for the site (`MishkaAutomation.Settings.StandIns`), as the jobs are.
+  The provider, its keys, its models and the jobs are the site's rows, read and written through
+  `MishkaAutomation.Settings.Providers` as the person: a key is a connection of the site
+  (`MishkaAutomation.Connection`) linked to it, Turn it off and a model's switch are the rows' own
+  updates, "Set it up" (its name, address and wire), "Add a model by its id" and the limits are
+  small gervaz forms (`MishkaAutomation.Settings.StandInForm`). The four numbers and a model's
+  calls are still samples (`MishkaAutomation.Settings.Sample`, #257). The page follows the site's
+  provider rows (`MishkaAutomation.Topics.models/1`) and reads them again when they change,
+  unless the limits hold changes.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -34,10 +42,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  require Ash.Query
-
-  alias MishkaAutomation.Connection
-  alias MishkaAutomation.Settings.{Sample, StandInForm, StandIns}
+  alias MishkaAutomation.{Connection, Topics}
+  alias MishkaAutomation.Settings.{Providers, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -47,6 +53,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   @key_window "provider-key-window"
   @model_drawer "provider-model-drawer"
   @limits "provider-limits"
+  @setup_window "provider-setup-window"
+  @model_window "provider-model-window"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -63,7 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       )
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&MishkaAutomationWeb.Live.none/1)
+      |> LivePage.follow(&Topics.models/1)
 
     {:ok, new_socket}
   end
@@ -81,45 +89,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   defp load(socket, id) do
-    case Sample.provider(id) do
+    case Providers.find(socket.assigns.current_user.site_id, id) do
       nil -> assign(socket, provider: nil)
-      provider -> socket |> assign(provider: provider, page_title: provider.name) |> fresh()
+      provider -> socket |> assign(page_title: provider.name) |> shown(provider)
     end
   end
 
-  defp fresh(socket) do
-    %{provider: provider, current_user: user} = socket.assigns
-    site_id = user.site_id
+  defp fresh(%{assigns: %{provider: provider}} = socket), do: load(socket, provider.id)
 
+  defp shown(socket, provider) do
     assign(socket,
-      off?: provider.id in StandIns.providers_off(site_id),
-      keys: keys(provider, site_id),
-      jobs: StandIns.jobs(site_id),
-      models_off: StandIns.models_off(site_id),
-      limits: StandIns.provider_limits(provider.id, site_id)
+      provider: provider,
+      off?: provider.off?,
+      keys: Enum.map(provider.keys, & &1.connection),
+      jobs: Providers.jobs(socket.assigns.current_user.site_id, [provider]),
+      models_off: for(%{off?: true, id: id} <- provider.models, do: id),
+      limits: Providers.limits(provider),
+      setup: Providers.setup(provider),
+      model_keys: Providers.model_keys()
     )
   end
-
-  @doc """
-  The site's connections that are the provider's key: the one named as its key and any named
-  after it ("Anthropic key 2"). One query; none on All sites, where a key has no place.
-  """
-  @spec keys(map(), String.t() | nil) :: [Connection.t()]
-  def keys(%{connection: name}, site_id) when is_binary(name) and is_binary(site_id) do
-    Connection
-    |> Ash.Query.filter(name == ^name or like(name, ^(name <> " %")))
-    |> Ash.Query.load(:health)
-    |> Ash.Query.sort(:inserted_at)
-    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
-  end
-
-  def keys(_provider, _site_id), do: []
 
   # A key's page; with a second key, it offers a switch between the provider's keys.
   defp key_path(key, [_, _ | _], provider),
     do: Routes.connection_path(key, from: "provider:" <> provider.id)
 
   defp key_path(key, _keys, _provider), do: Routes.connection_path(key)
+
+  # What a provider still needs first: its address (before a key, for a kind that needs both).
+  defp needs_address?(%{needs: :address}), do: true
+  defp needs_address?(%{needs: :both, base_url: nil}), do: true
+  defp needs_address?(_provider), do: false
 
   ## What the person presses
 
@@ -130,12 +130,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
        Toast.push(socket, :warn, gettext("It is turned off. Turn it on first, then test it."))}
 
   def handle_event("test", _params, socket) do
-    # TODO: run the AI plugin's conformance test once the plugin exists.
+    # TODO: run the conformance test (#263)
     {:noreply,
      Toast.push(
        socket,
        :info,
-       gettext("The conformance test comes with the AI plugin. Its last result shows here.")
+       gettext("The conformance test comes with the AI steps. Its last result shows here.")
      )}
   end
 
@@ -144,11 +144,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_event("key", params, socket), do: handle_event("add_key", params, socket)
 
+  def handle_event("add_key", _params, %{assigns: %{current_user: %{site_id: nil}}} = socket),
+    do: {:noreply, Toast.push(socket, :warn, gettext("Pick a site in the top bar first."))}
+
   def handle_event("add_key", _params, socket) do
+    window = if needs_address?(socket.assigns.provider), do: @setup_window, else: @key_window
+
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> Windows.open(@key_window)
+      |> Windows.open(window)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("setup", _params, socket) do
+    new_socket =
+      socket
+      |> update(:round, &(&1 + 1))
+      |> Windows.open(@setup_window)
 
     {:noreply, new_socket}
   end
@@ -198,7 +212,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         {:noreply, socket}
 
       model ->
-        users = Enum.filter(socket.assigns.jobs, &(&1.model == model.id))
+        users = Enum.filter(socket.assigns.jobs, &(&1.model == model.key))
 
         confirm = [
           title: gettext("Turn {$model} off?", model: model.name),
@@ -220,13 +234,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   def handle_event("add_model", _params, socket) do
-    # TODO: add a model by its id through the AI plugin, after its conformance test.
-    {:noreply,
-     Toast.push(
-       socket,
-       :info,
-       gettext("A model the plugin does not list yet is added with the AI plugin.")
-     )}
+    new_socket =
+      socket
+      |> update(:round, &(&1 + 1))
+      |> Windows.open(@model_window)
+
+    {:noreply, new_socket}
   end
 
   def handle_event("discard_limits", _params, socket) do
@@ -262,7 +275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp dollars(price), do: "$" <> to_string(price)
 
   defp jobs_of(model, jobs) do
-    case Enum.filter(jobs, &(&1.model == model.id)) do
+    case Enum.filter(jobs, &(&1.model == model.key)) do
       [] -> gettext("none")
       mine -> Enum.map_join(mine, ", ", & &1.name)
     end
@@ -277,15 +290,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  # TODO: read what a model can do from the AI plugin's model facts once the plugin exists.
-  defp model_can do
+  # What the provider plugin says the model can do; nothing claimed for one it does not list.
+  defp model_can(model) do
     [
-      gettext("Tool calls"),
-      gettext("Typed output"),
-      gettext("Long inputs"),
-      gettext("Thinking set by effort"),
-      gettext("Prompt cache")
+      tools: gettext("Tool calls"),
+      typed_output: gettext("Typed output"),
+      thinking: gettext("Thinking set by effort"),
+      prompt_cache: gettext("Prompt cache"),
+      tool_search: gettext("Tool search")
     ]
+    |> Enum.filter(fn {ability, _label} -> Map.get(model.abilities, ability) end)
+    |> Enum.map(&elem(&1, 1))
+    |> case do
+      [] -> [gettext("Learned by its conformance test")]
+      abilities -> abilities
+    end
+  end
+
+  defp conformance_text(%{row: %{conformance_at: %DateTime{} = at}}),
+    do: gettext("Passed on {$date}", date: Calendar.strftime(at, "%d %b"))
+
+  defp conformance_text(%{on?: true}), do: gettext("Not run yet")
+  defp conformance_text(_provider), do: gettext("Runs when it is connected")
+
+  defp kind_label(%{kind: kind}) do
+    case MishkaAutomation.Plugins.fetch(:model_providers, kind) do
+      {:ok, module} -> module.info().label
+      :error -> kind
+    end
   end
 
   defp off_text([]),
@@ -316,7 +348,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp flip_model(socket, model, on?) do
     %{provider: provider, current_user: user} = socket.assigns
 
-    case StandIns.set_model(user, user.site_id, provider.id, model.id, on?) do
+    case Providers.switch_model(user, provider, model.id, on?) do
       {:ok, _off} when on? ->
         socket
         |> fresh()
@@ -337,7 +369,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp switch(socket, on?) do
     %{provider: provider, current_user: user} = socket.assigns
 
-    case StandIns.set_provider(user, user.site_id, provider.id, on?) do
+    case Providers.switch(user, provider, on?) do
       {:ok, _off} when on? ->
         socket
         |> fresh()
@@ -370,6 +402,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   def handle_info({:form_dirty, @limits <> _round, dirty?}, socket),
     do: {:noreply, assign(socket, :limits_dirty?, dirty?)}
 
+  def handle_info({:form_saved, :create, %StandInForm{setting: "provider_setup:" <> _}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@setup_window)
+      |> Toast.push(
+        :ok,
+        gettext("{$provider} is set up.", provider: socket.assigns.provider.name)
+      )
+      |> opened()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %StandInForm{setting: "provider_model:" <> _}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@model_window)
+      |> fresh()
+      |> Toast.push(
+        :ok,
+        gettext("The model is added. It can take a job once its conformance test passes.")
+      )
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:form_saved, :create, %StandInForm{}}, socket) do
     new_socket =
       socket
@@ -384,12 +442,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %Connection{name: name}}, socket) do
+  def handle_info({:form_saved, :create, %Connection{name: name} = connection}, socket) do
+    %{provider: provider, current_user: user} = socket.assigns
+
     new_socket =
-      socket
-      |> Windows.close(@key_window)
-      |> fresh()
-      |> Toast.push(:ok, gettext("\"{$name}\" was saved.", name: to_string(name)))
+      case Providers.add_key(user, user.site_id, provider.id, connection) do
+        {:ok, _row} ->
+          socket
+          |> Windows.close(@key_window)
+          |> Toast.push(:ok, gettext("\"{$name}\" was saved.", name: to_string(name)))
+          |> opened()
+
+        {:error, _refused} ->
+          socket
+          |> Windows.close(@key_window)
+          |> fresh()
+          |> Toast.push(
+            :error,
+            gettext("\"{$name}\" was saved, but it could not become this provider's key.",
+              name: to_string(name)
+            )
+          )
+      end
 
     {:noreply, new_socket}
   end
@@ -397,7 +471,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   def handle_info({:form_cancelled, Connection}, socket),
     do: {:noreply, Windows.close(socket, @key_window)}
 
+  def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:model" <> _}, socket) do
+    case socket.assigns do
+      %{provider: %{}, limits_dirty?: false} -> {:noreply, LivePage.soon(socket, &opened/1)}
+      _held -> {:noreply, socket}
+    end
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The provider read again; a kind with no row that has one now moves to the row's address.
+  defp opened(%{assigns: %{provider: %{row: nil, kind: kind}, current_user: user}} = socket) do
+    case Providers.list(user.site_id) |> Enum.filter(&(&1.kind == kind)) |> List.last() do
+      %{id: id} -> push_patch(socket, to: Routes.provider_path(id, socket.assigns.params["tab"]))
+      nil -> fresh(socket)
+    end
+  end
+
+  defp opened(socket), do: fresh(socket)
 
   ## Drawing
 
@@ -413,7 +504,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       />
       <RecordPage.not_here
         title={gettext("This provider is not here")}
-        text={gettext("The model providers of this site are on the Settings page.")}
+        text={
+          (is_nil(@current_user.site_id) &&
+             gettext("A provider is one site's. Pick a site in the top bar to open its providers.")) ||
+            gettext("The model providers of this site are on the Settings page.")
+        }
         back={gettext("All providers")}
         navigate={Routes.settings_path("models")}
       />
@@ -432,6 +527,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         key_window: @key_window,
         model_drawer: @model_drawer,
         key_form: "provider-key-form-#{assigns.round}",
+        setup_window: @setup_window,
+        setup_form: "provider-setup-#{assigns.round}",
+        model_window: @model_window,
+        model_form: "provider-model-#{assigns.round}",
         limits_form: "#{@limits}-#{assigns.round}",
         tabs: tabs(assigns)
       )
@@ -571,13 +670,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Its key"), (@keys != [] && to_string(hd(@keys).name)) || gettext("none yet")},
               {gettext("Runs that start by themselves"),
                (@connected? && gettext("May use it, with the API key")) || gettext("n/a")},
-              {gettext("Conformance test"),
-               (@connected? && gettext("Passed on 11 Nov")) || gettext("Runs when it is connected")},
-              {gettext("Comes from the plugin"), gettext("AI steps and budgets")}
+              {gettext("Conformance test"), conformance_text(@provider)},
+              {gettext("Comes from the plugin"), kind_label(@provider)}
             ]}
           />
-          <div :if={@keys != []} class="mt-3">
+          <div class="mt-3 flex flex-wrap gap-2">
             <Components.action_button
+              :if={@provider.row}
+              icon="edit"
+              phx-click="setup"
+              class="h-8!"
+              data-testid="provider-setup"
+            >
+              {gettext("Change its setup")}
+            </Components.action_button>
+            <Components.action_button
+              :if={@keys != []}
               icon="key"
               navigate={key_path(hd(@keys), @keys, @provider)}
               class="h-8!"
@@ -615,10 +723,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               <span class="block text-[11.5px] font-medium text-[#6f6d68]">{job.sub}</span>
             </span>
             <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
-              {job.model}
+              {job.model_name}
             </span>
             <span class="text-xs font-medium text-[#6f6d68]">
-              {gettext("effort {$effort}", effort: Sample.effort(job.effort))}
+              {gettext("effort {$effort}", effort: Providers.effort(job.effort))}
             </span>
             <span class={[
               "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -763,7 +871,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             {gettext("No model yet")}
           </div>
           <div class="max-w-[400px] text-xs font-medium text-[#6f6d68]">
-            {gettext("Its models show here once it is connected.")}
+            {(@connected? && gettext("Add one by its id, as the provider names it.")) ||
+              gettext("Its models show here once it is connected.")}
           </div>
           <Components.action_button
             :if={!@provider.on?}
@@ -776,7 +885,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </div>
         <div class="px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
           {gettext(
-            "Prices come from the provider plugin and can be corrected here. The price is used for budgets and the ledger."
+            "Prices come from the provider plugin's list. The price is used for budgets and the ledger."
           )}
         </div>
       </Frame.part>
@@ -951,6 +1060,88 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:footer>
       </UIAdapter.window>
 
+      <UIAdapter.window
+        id={@setup_window}
+        icon="plug"
+        title={gettext("Set up {$provider}", provider: @provider.name)}
+        sub={
+          gettext("Its name, where it answers and what it speaks. A key is added as a connection.")
+        }
+        request_close={Windows.ask_close(@setup_window)}
+        class="sm:w-[min(640px,calc(100vw-48px))]"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@setup_form}
+          resource={StandInForm}
+          current_user={@current_user}
+          submit={:external}
+          notify_dirty
+          defaults={
+            %{
+              setting: "provider_setup:" <> @provider.id,
+              keys: @setup.keys,
+              values: @setup.values,
+              columns: 2
+            }
+          }
+        />
+        <:footer>
+          <span class="flex-auto"></span>
+          <Components.action_button phx-click={Windows.ask_close(@setup_window)}>
+            {gettext("Cancel")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={@setup_form <> "-form"}
+            data-testid="provider-setup-save"
+          >
+            {gettext("Save")}
+          </Components.action_button>
+        </:footer>
+      </UIAdapter.window>
+
+      <UIAdapter.window
+        id={@model_window}
+        icon="spark"
+        title={gettext("Add a model to {$provider}", provider: @provider.name)}
+        sub={gettext("It can take a job once its conformance test passes.")}
+        request_close={Windows.ask_close(@model_window)}
+        class="sm:w-[min(640px,calc(100vw-48px))]"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@model_form}
+          resource={StandInForm}
+          current_user={@current_user}
+          submit={:external}
+          notify_dirty
+          defaults={
+            %{
+              setting: "provider_model:" <> @provider.id,
+              keys: @model_keys.keys,
+              values: @model_keys.values,
+              columns: 2
+            }
+          }
+        />
+        <:footer>
+          <span class="flex-auto"></span>
+          <Components.action_button phx-click={Windows.ask_close(@model_window)}>
+            {gettext("Cancel")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={@model_form <> "-form"}
+            data-testid="provider-model-save"
+          >
+            {gettext("Add the model")}
+          </Components.action_button>
+        </:footer>
+      </UIAdapter.window>
+
       <Windows.drawer
         id={@model_drawer}
         title={(@model && @model.name) || gettext("A model")}
@@ -964,7 +1155,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           <Components.drawer_section title={gettext("What it can do")}>
             <div class="flex flex-wrap gap-1.5">
               <span
-                :for={can <- model_can()}
+                :for={can <- model_can(@model)}
                 class="rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-1 text-[11.5px] font-semibold text-[#3a382f]"
               >
                 {can}
@@ -977,12 +1168,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Calls today"), Frame.number(@model.calls)},
               {gettext("Price for 1M tokens in"), dollars(@model.price_in)},
               {gettext("Price for 1M tokens out"), dollars(@model.price_out)},
-              {gettext("Conformance test"), gettext("Passed on 11 Nov")}
+              {gettext("Conformance test"),
+               (@model.conformed? && gettext("Passed")) || gettext("Not run yet")}
             ]} />
           </Components.drawer_section>
           <Components.drawer_note>
             {gettext(
-              "The prices here are sample data. They come from the provider plugin and can be corrected."
+              "The calls are sample data until the usage rows come. The prices come from the provider plugin."
             )}
           </Components.drawer_note>
         </div>
@@ -1082,10 +1274,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end)
   end
 
-  defp model_ids(provider), do: Enum.map(provider.models, & &1.id)
+  defp model_ids(provider), do: Enum.map(provider.models, & &1.key)
 
   defp used_for(model, jobs) do
-    case Enum.filter(jobs, &(&1.model == model.id)) do
+    case Enum.filter(jobs, &(&1.model == model.key)) do
       [] -> gettext("no job yet")
       used -> Enum.map_join(used, ", ", & &1.name)
     end
@@ -1132,14 +1324,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp calls_note(_provider), do: gettext("chosen on a few steps")
 
   defp key_defaults(provider, []),
-    do: %{name: provider.connection || provider.name <> " key", base_url: address(provider)}
+    do: %{name: provider.name <> " key", kind: "api_key", base_url: provider.base_url}
 
   defp key_defaults(provider, keys),
     do: %{
-      name: (provider.connection || provider.name <> " key") <> " #{length(keys) + 1}",
-      base_url: address(provider)
+      name: provider.name <> " key #{length(keys) + 1}",
+      kind: "api_key",
+      base_url: provider.base_url
     }
-
-  defp address(%{address: nil}), do: nil
-  defp address(%{address: address}), do: "https://" <> address
 end

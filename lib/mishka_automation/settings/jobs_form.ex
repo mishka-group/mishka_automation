@@ -8,10 +8,11 @@ defmodule MishkaAutomation.Settings.JobsForm do
   gervaz form over a resource with no table, its one field drawing a row per job
   (`MishkaAutomationWeb.FieldTypes.JobRows`) with its model, its effort and what it falls back to.
 
-  The form is opened with `rows` (the jobs as the site keeps them,
-  `MishkaAutomation.Settings.StandIns.jobs/1`) in its `defaults`. Saving it checks the jobs and
-  keeps them for the actor's site (`MishkaAutomation.Settings.StandIns.save_jobs/3`); a job that
-  falls back to its own model, or a judge that uses the writer's model, refuses the save with one
+  The form is opened with `rows` (the site's jobs, `MishkaAutomation.Settings.Providers.jobs/2`)
+  and `models` (the models a job may take) in its `defaults`. Saving it sets each job's row
+  (`MishkaAutomation.ModelJob`) for the actor's site in one transaction
+  (`MishkaAutomation.Settings.Providers.save_jobs/3`); a job that falls back to its own model, a
+  judge on the writer's model, or a model that is off or untested refuses the save with one
   sentence, and nothing is saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -74,14 +75,14 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Helpers.FormSite
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.Providers
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     typed = Ash.Changeset.get_attribute(changeset, :jobs) || %{}
 
     with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
-         {:ok, _jobs} <- StandIns.save_jobs(actor, site_id, typed) do
+         {:ok, _count} <- Providers.save_jobs(actor, site_id, typed) do
       {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed})}
     else
       {:error, sentence} when is_binary(sentence) ->

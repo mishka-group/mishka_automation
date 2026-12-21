@@ -246,6 +246,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   }
 
   @engine "the engine's own: its policy refuses every person"
+  @conformed "the conformance test's own mark (#263): its policy refuses every person"
   @every_site "a read across every site, for the core's site check, a master's All sites rows or a job; a master reads a site through the twin"
   @one_row "a master's page reads one row of any site by id; an agent reads the site's list"
   @primary "the primary read that relationships load through; an agent reads the named list beside it"
@@ -563,6 +564,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            @engine},
           {KnowledgeSource, [:read], @primary},
           {KnowledgeSource, [:engine_read, :run, :ran, :fail, :purge], @engine},
+          {MishkaAutomation.ModelProvider, [:conformed], @conformed},
+          {MishkaAutomation.Model, [:conformed], @conformed},
           {KnowledgeSourceEntry, :all,
            "what a source that captures by itself remembers of what it found, written only by its run"},
           {KnowledgeCapture, [:start, :master_start, :today],

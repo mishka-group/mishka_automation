@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Test.Factory do
     * `published_workflow!/2`: a workflow made and published, so its version runs;
     * `live_workflow/2`: a site, its Automation admin, a project and a one-step workflow published
       with a trigger, so its trigger row exists;
-    * `trigger_draft/1`: the draft that workflow is published from.
+    * `trigger_draft/1`: the draft that workflow is published from;
+    * `model_provider!/3`: a site's model provider with a key and its models, each passed its
+      conformance test, so a job may take them.
 
   Each row function takes its input and the call options apart, as the domain's code interface
   does, or both in one keyword list:
@@ -148,5 +150,65 @@ defmodule MishkaAutomation.Test.Factory do
         }
       ]
     }
+  end
+
+  @doc """
+  A model provider of the kind `kind` on the site of `opts` (`:actor`, `:tenant`), with a key (a
+  connection named "<its name> key", of the kind `api_key`) unless `key: false`, and the models
+  `models` (ids its plugin lists), each marked as having passed its conformance test
+  (`MishkaAutomation.Dev.Generator.conformed/1`). Answers the provider and its models by id.
+
+      %{provider: provider, models: %{"claude-opus-5-5" => opus}} =
+        model_provider!("anthropic", ["claude-opus-5-5"], actor: admin, tenant: site.id)
+  """
+  @spec model_provider!(String.t(), [String.t()], keyword()) :: %{
+          provider: Ash.Resource.Record.t(),
+          models: %{String.t() => Ash.Resource.Record.t()}
+        }
+  def model_provider!(kind, models, opts) do
+    {key?, opts} = Keyword.pop(opts, :key, true)
+
+    provider =
+      [kind: kind] |> Kernel.++(opts) |> Generator.model_provider() |> Generator.generate()
+
+    if key? do
+      connection =
+        [
+          name: "#{provider.name} key",
+          kind: "api_key",
+          base_url: provider.base_url || kind_address(kind)
+        ]
+        |> Kernel.++(opts)
+        |> Generator.connection()
+        |> Generator.generate()
+
+      [provider_id: provider.id, connection_id: connection.id]
+      |> Kernel.++(opts)
+      |> Generator.model_provider_key()
+      |> Generator.generate()
+    end
+
+    made =
+      Map.new(models, fn id ->
+        model =
+          [provider_id: provider.id, model_id: id]
+          |> Kernel.++(opts)
+          |> Generator.model()
+          |> Generator.generate()
+          |> Generator.conformed()
+
+        {id, model}
+      end)
+
+    %{provider: provider, models: made}
+  end
+
+  defp kind_address(kind) do
+    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:model_providers, kind),
+         url when is_binary(url) <- MishkaAutomation.Plugins.values(module).base_url do
+      url
+    else
+      _none -> "https://models.example.com/v1"
+    end
   end
 end

@@ -8,19 +8,21 @@ defmodule MishkaAutomationWeb.Settings.Models do
   a card that opens its page (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider`), the
   line about coding agents (no page until their plugin exists), the table "Which model does which job" and the notes under it.
 
-  Automation has no AI plugin yet, so the providers, their models and the notes are
-  `MishkaAutomation.Settings.Sample`'s. The jobs are a gervaz form
-  (`MishkaAutomation.Settings.JobsForm`) whose choices are kept for the site
-  (`MishkaAutomation.Settings.StandIns.jobs/1`): while it holds changes the head says "Changes not
-  saved" with Discard and Save the jobs; a job that falls back to its own model is refused with
-  one sentence. "Add a provider" opens a drawer of the providers not connected yet; a note opens
-  a drawer that says what it means.
+  The providers, their models and the jobs are the site's rows (`MishkaAutomation.Settings.Providers`,
+  #255); the notes and the numbers are still `MishkaAutomation.Settings.Sample`'s. The jobs are a
+  gervaz form (`MishkaAutomation.Settings.JobsForm`) that sets each job's row: while it holds
+  changes the head says "Changes not saved" with Discard and Save the jobs; a job that falls back
+  to its own model, or a judge on the writer's model, is refused with one sentence. "Add a
+  provider" opens a drawer of the providers not connected yet and the kinds the site has none of;
+  a note opens a drawer that says what it means. A provider is one site's, so on All sites the part
+  asks for a site. It reads its rows again when they change (`{:settings_moved, kinds}` with
+  `:models`), unless the jobs hold changes.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.{JobsForm, Sample, StandIns}
+  alias MishkaAutomation.Settings.{JobsForm, Providers, Sample}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -39,14 +41,15 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   defp fresh(socket) do
     site_id = socket.assigns.context[:site_id]
-    off = StandIns.providers_off(site_id)
+    providers = Providers.list(site_id)
 
-    providers =
-      for provider <- Sample.providers() do
-        %{provider | on?: provider.on? and provider.id not in off}
-      end
-
-    assign(socket, providers: providers, jobs: StandIns.jobs(site_id))
+    assign(socket,
+      site_id: site_id,
+      providers: providers,
+      missing: Providers.addable(providers),
+      jobs: Providers.jobs(site_id, providers),
+      models: Providers.job_models(providers)
+    )
   end
 
   defp again(socket) do
@@ -63,10 +66,10 @@ defmodule MishkaAutomationWeb.Settings.Models do
     again(socket)
   end
 
-  defp heard(socket, {:settings_changed, "automation.models." <> _key}) do
-    case socket.assigns.dirty? do
-      true -> socket
-      false -> again(socket)
+  defp heard(socket, {:settings_moved, kinds}) do
+    case {MapSet.member?(kinds, :models), socket.assigns.dirty?} do
+      {true, false} -> again(socket)
+      _held -> socket
     end
   end
 
@@ -103,7 +106,6 @@ defmodule MishkaAutomationWeb.Settings.Models do
         form_id: "site-jobs-#{assigns.round}",
         facts: Enum.with_index(Sample.model_facts()),
         machines: Sample.machines(),
-        missing: Enum.reject(assigns.providers, & &1.on?),
         add: @add,
         fact_id: @fact
       )
@@ -121,6 +123,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
       >
         <:tools>
           <Components.action_button
+            :if={@site_id}
             icon="plus"
             phx-click="add"
             phx-target={@myself}
@@ -130,13 +133,38 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </Components.action_button>
         </:tools>
 
-        <div class="mt-3.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <Frame.note :if={is_nil(@site_id)} testid="settings-models-pick-site">
+          {gettext(
+            "A provider, its keys and its jobs are one site's. Pick a site in the top bar to see them."
+          )}
+        </Frame.note>
+
+        <div :if={@site_id && @providers == []} class="mt-3.5" data-testid="settings-models-none">
+          <button
+            type="button"
+            phx-click="add"
+            phx-target={@myself}
+            class="mk-card flex w-full cursor-pointer items-center gap-[11px] rounded-[13px] border border-dashed border-[#c3c1f0] bg-[#faf9ff] p-3 text-left"
+          >
+            <Frame.tile tone={:l} icon="plus" size={32} />
+            <span class="min-w-0">
+              <span class="block text-[13px] font-bold text-[#17161a]">
+                {gettext("No provider yet")}
+              </span>
+              <span class="block text-[11px] font-medium text-[#6f6d68]">
+                {gettext("Add one and its key becomes a connection of this site.")}
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <div :if={@providers != []} class="mt-3.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <.link
             :for={provider <- @providers}
             navigate={Routes.provider_path(provider.id)}
             class={[
               "mk-card block rounded-[13px] border p-3 text-inherit no-underline",
-              (provider.on? && "border-solid border-[#ecebe6] bg-white") ||
+              (provider.on? && !provider.off? && "border-solid border-[#ecebe6] bg-white") ||
                 "border-dashed border-[#c3c1f0] bg-[#faf9ff]"
             ]}
             data-testid={"settings-provider-" <> provider.id}
@@ -146,14 +174,15 @@ defmodule MishkaAutomationWeb.Settings.Models do
               <span class="min-w-0">
                 <span class="block text-[13px] font-bold text-[#17161a]">{provider.name}</span>
                 <span class="block text-[11px] font-medium text-[#6f6d68]">
-                  {Sample.provider_sub(provider)}
+                  {Providers.sub(provider)}
                 </span>
               </span>
             </span>
             <span class="mt-2.5 block">
               <span class={[
                 "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
-                (provider.on? && "bg-[#edf7f1] text-[#177a53]") || "bg-[#f2f1fc] text-[#4f4bcc]"
+                (provider.off? && "bg-[#f2f1ee] text-[#6f6d68]") ||
+                  (provider.on? && "bg-[#edf7f1] text-[#177a53]") || "bg-[#f2f1fc] text-[#4f4bcc]"
               ]}>
                 {state_word(provider)}
               </span>
@@ -208,7 +237,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </div>
         </div>
 
-        <div class="mt-3 overflow-x-auto">
+        <div :if={@site_id} class="mt-3 overflow-x-auto">
           <div class="min-w-[640px]">
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
@@ -217,7 +246,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
               current_user={@context.actor}
               submit={:external}
               notify_dirty
-              defaults={%{rows: @jobs, jobs: stored(@jobs)}}
+              defaults={%{rows: @jobs, models: @models, jobs: stored(@jobs)}}
             />
           </div>
         </div>
@@ -306,6 +335,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
     """
   end
 
+  defp state_word(%{off?: true}), do: gettext("Turned off")
   defp state_word(%{on?: true}), do: gettext("Connected")
   defp state_word(%{needs: :address}), do: gettext("Add an address")
   defp state_word(_provider), do: gettext("Add a key")
@@ -328,7 +358,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
       Map.new(jobs, fn job ->
         {job.id,
          %{
-           "model" => job.model,
+           "model" => job.model || "",
            "effort" => to_string(job.effort),
            "fallback" => job.fallback
          }}

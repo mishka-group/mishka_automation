@@ -68,6 +68,10 @@ defmodule MishkaAutomation.Dev.Generator do
     HubMcpPerson,
     KnowledgeMemory,
     KnowledgeNote,
+    Model,
+    ModelJob,
+    ModelProvider,
+    ModelProviderKey,
     Project,
     ProjectMember,
     Removal,
@@ -839,6 +843,105 @@ defmodule MishkaAutomation.Dev.Generator do
         budget
       )
     )
+  end
+
+  ## Models
+
+  @doc """
+  A model provider of a site (`MishkaAutomation.ModelProvider :create`): of the kind `anthropic`
+  unless `kind` names another installed one, with its kind's name, wire and address. A master
+  names its `site_id`.
+  """
+  @spec model_provider(keyword()) :: Ash.Generator.stream_data()
+  def model_provider(opts \\ []) do
+    changeset_generator(
+      ModelProvider,
+      twin(ModelProvider, :create, opts),
+      options(opts,
+        kind: "anthropic",
+        name: nil,
+        base_url: nil,
+        wire: nil,
+        unattended: true,
+        default?: false,
+        limits: %{},
+        headers: %{},
+        session_header: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  A key of a model provider (`MishkaAutomation.ModelProviderKey :add`): `provider_id` and
+  `connection_id` (a connection of the kind `api_key` or `bearer`) of one site are needed.
+  """
+  @spec model_provider_key(keyword()) :: Ash.Generator.stream_data()
+  def model_provider_key(opts \\ []) do
+    changeset_generator(
+      ModelProviderKey,
+      twin(ModelProviderKey, :add, opts),
+      options(opts,
+        provider_id: nil,
+        connection_id: nil,
+        use: :everything,
+        order: 0,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  A model of a site's provider (`MishkaAutomation.Model :add`): `provider_id` is needed, and
+  `model_id` one the provider's plugin lists unless `added_by_hand?`. It has not passed its
+  conformance test: `conformed/1` marks it so a job may take it.
+  """
+  @spec model(keyword()) :: Ash.Generator.stream_data()
+  def model(opts \\ []) do
+    changeset_generator(
+      Model,
+      twin(Model, :add, opts),
+      options(opts,
+        provider_id: nil,
+        model_id: "claude-opus-5-5",
+        added_by_hand?: false,
+        name: nil,
+        good_at: nil,
+        price_in: nil,
+        price_out: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  The model of a site that does a job (`MishkaAutomation.ModelJob :set`): `model_id` is needed,
+  `job` is `default` unless given, `fallback_id` nil (stop).
+  """
+  @spec model_job(keyword()) :: Ash.Generator.stream_data()
+  def model_job(opts \\ []) do
+    changeset_generator(
+      ModelJob,
+      twin(ModelJob, :set, opts),
+      options(opts,
+        job: "default",
+        model_id: nil,
+        effort: :medium,
+        fallback_id: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  `record`, a provider or a model, marked as having passed its conformance test now (`:conformed`,
+  the test's own write, #263), as a seed or a test marks it: the system writes it.
+  """
+  @spec conformed(ModelProvider.t() | Model.t()) :: ModelProvider.t() | Model.t()
+  def conformed(%{site_id: site_id} = record) do
+    record
+    |> Ash.Changeset.for_update(:conformed, %{}, authorize?: false, tenant: site_id)
+    |> Ash.update!(authorize?: false)
   end
 
   ## History

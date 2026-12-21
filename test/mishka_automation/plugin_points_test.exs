@@ -197,6 +197,12 @@ defmodule MishkaAutomation.PluginPointsTest do
     knowledge_sources:
       {"test/mishka_automation/knowledge/linked_test.exs",
        "plug_in(Source.event(), KnowledgeShelf.Sources)"},
+    models:
+      {"test/mishka_automation/ai/models_test.exs",
+       ~s|plug_in("automation:models", GatewayProviders)|},
+    model_jobs:
+      {"test/mishka_automation/ai/models_test.exs",
+       ~s|plug_in("automation:model_jobs", TranslateJobs)|},
     knowledge_embedders:
       {"test/test_helper.exs", "MishkaAutomation.Test.KnowledgeStubEmbedder.Hook"},
     knowledge_eval_cases:

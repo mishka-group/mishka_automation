@@ -12,8 +12,9 @@ defmodule MishkaAutomation.Settings.Switches do
     * `:automation` switches the site's Automation on or off (`MishkaAutomation.Settings.Switch`),
       off with the words the others read;
     * `:plugin` switches an installed plugin (`MishkaAutomation.Settings.Installed.set/4`);
-    * `:provider` and `:model` switch a provider or one of its models
-      (`MishkaAutomation.Settings.StandIns.set_provider/4`, `set_model/5`);
+    * `:provider` and `:model` switch one of the site's model providers or one of its models
+      (`MishkaAutomation.Settings.Providers.switch/4`, `switch_model/4`), by the slug and the
+      model ids `:state` lists;
     * `:pipeline` saves the order and the switches of the hooks around a step
       (`MishkaAutomation.Settings.Pipeline.save/3`).
 
@@ -55,7 +56,7 @@ defmodule MishkaAutomation.Settings.Switches do
     end
 
     action :provider, :map do
-      description "Switches an AI provider on or off for the site, by its id from state. While it is off the jobs that use its models use their fallback."
+      description "Switches one of the site's AI providers on or off, by its id from state. While it is off the jobs that use its models use their fallback."
       argument :provider, :string, allow_nil?: false
       argument :on, :boolean, allow_nil?: false
       run {Run, op: :provider}
@@ -103,7 +104,7 @@ defmodule MishkaAutomation.Settings.Switches.Run do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.Helpers.FormSite
-  alias MishkaAutomation.Settings.{Installed, Pipeline, Sample, StandIns, Switch}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, Providers, Switch}
 
   @places ~w(before after error)
 
@@ -142,26 +143,42 @@ defmodule MishkaAutomation.Settings.Switches.Run do
     end
   end
 
-  defp op(:provider, actor, site_id, %{provider: id, on: on?}) do
-    case Sample.provider(id) do
-      nil ->
-        refused(
-          :provider,
-          "takes one of %{ids}",
-          Enum.map_join(Sample.providers(), ", ", & &1.id)
-        )
+  defp op(:provider, _actor, nil, _args),
+    do: refused(:provider, "is one site's: name the site to switch")
 
-      _provider ->
-        with {:ok, _off} <- StandIns.set_provider(actor, site_id, id, on?),
-             do: {:ok, %{provider: id, on: on?}}
+  defp op(:provider, actor, site_id, %{provider: id, on: on?}) do
+    case Providers.find(site_id, id) do
+      %{row: %{}} = provider ->
+        case Providers.switch(actor, provider, on?) do
+          {:ok, _row} -> {:ok, %{provider: id, on: on?}}
+          {:error, sentence} when is_binary(sentence) -> refused(:provider, sentence)
+          {:error, error} -> {:error, error}
+        end
+
+      _none ->
+        refused(:provider, "takes one of %{ids}", provider_ids(site_id))
     end
   end
 
+  defp op(:model, _actor, nil, _args),
+    do: refused(:model, "is one site's: name the site to switch")
+
   defp op(:model, actor, site_id, %{provider: id, model: model, on: on?}) do
-    case StandIns.set_model(actor, site_id, id, model, on?) do
-      {:ok, _off} -> {:ok, %{provider: id, model: model, on: on?}}
-      {:error, :refused} -> refused(:model, "takes a model of the provider: %{ids}", models(id))
-      {:error, error} -> {:error, error}
+    with %{row: %{}} = provider <- Providers.find(site_id, id),
+         {:ok, _row} <- Providers.switch_model(actor, provider, model, on?) do
+      {:ok, %{provider: id, model: model, on: on?}}
+    else
+      {:error, :refused} ->
+        refused(:model, "takes a model of the provider: %{ids}", models(site_id, id))
+
+      {:error, sentence} when is_binary(sentence) ->
+        refused(:model, sentence)
+
+      {:error, error} ->
+        {:error, error}
+
+      _none ->
+        refused(:provider, "takes one of %{ids}", provider_ids(site_id))
     end
   end
 
@@ -190,16 +207,13 @@ defmodule MishkaAutomation.Settings.Switches.Run do
   end
 
   defp providers(site_id) do
-    off = StandIns.providers_off(site_id)
-    models_off = StandIns.models_off(site_id)
-
-    for provider <- Sample.providers() do
+    for provider <- Providers.list(site_id) do
       %{
         id: provider.id,
         name: provider.name,
-        on: provider.id not in off,
-        models:
-          for(m <- provider.models, do: %{id: m.id, name: m.name, on: m.id not in models_off})
+        connected: provider.on?,
+        on: not provider.off?,
+        models: for(m <- provider.models, do: %{id: m.id, name: m.name, on: not m.off?})
       }
     end
   end
@@ -275,8 +289,15 @@ defmodule MishkaAutomation.Settings.Switches.Run do
       |> Enum.reject(& &1.core?)
       |> Enum.map_join(", ", & &1.id)
 
-  defp models(id) do
-    case Sample.provider(id) do
+  defp provider_ids(site_id) do
+    case Providers.list(site_id) do
+      [] -> "none: the site has no provider"
+      providers -> Enum.map_join(providers, ", ", & &1.id)
+    end
+  end
+
+  defp models(site_id, id) do
+    case Providers.find(site_id, id) do
       %{models: [_ | _] = models} -> Enum.map_join(models, ", ", & &1.id)
       _none -> "none"
     end

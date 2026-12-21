@@ -1,0 +1,125 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Settings.ProvidersTest do
+  @moduledoc """
+  What the Models and providers part and the Provider page read and write
+  (`MishkaAutomation.Settings.Providers`): a site's providers as rows with their keys and models,
+  the kinds it can still add, its jobs with what it set, and the writes through the rows' own
+  actions, for one site only; a refused write keeps nothing and says why.
+  """
+  use MishkaAutomation.Test.Case, async: true
+
+  alias MishkaAutomation.Settings.Providers
+
+  setup do
+    site = create_site!()
+    other = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+
+    %{models: models} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+
+    %{site: site, other: other, admin: admin, models: models}
+  end
+
+  test "the site's providers are read in a few queries, with what each still offers", ctx do
+    {providers, tables} = queries(fn -> Providers.list(ctx.site.id) end)
+
+    assert [%{id: "anthropic", on?: true, off?: false, connection: "Anthropic key"} = anthropic] =
+             providers
+
+    assert length(tables) <= 4, inspect(tables)
+    assert Enum.map(anthropic.models, & &1.id) == ~w(claude-opus-5-5 claude-sonnet-5-5)
+    assert Enum.all?(anthropic.models, &(&1.conformed? and is_map(&1.abilities)))
+    assert Providers.list(ctx.other.id) == []
+    assert Providers.list(nil) == []
+
+    addable = Providers.addable(providers) |> Enum.map(& &1.id)
+    assert "openai" in addable and "local" in addable
+    refute "anthropic" in addable
+  end
+
+  test "a job's model, effort and fallback are saved for the site, and a refused save keeps nothing",
+       ctx do
+    opus = ctx.models["claude-opus-5-5"]
+    sonnet = ctx.models["claude-sonnet-5-5"]
+
+    typed = %{"default" => %{"model" => opus.id, "effort" => "3", "fallback" => sonnet.id}}
+    assert {:ok, 1} = Providers.save_jobs(ctx.admin, ctx.site.id, typed)
+
+    providers = Providers.list(ctx.site.id)
+    saved = ctx.site.id |> Providers.jobs(providers) |> Enum.find(&(&1.id == "default"))
+
+    assert {saved.model, saved.model_name, saved.effort, saved.fallback} ==
+             {opus.id, "claude-opus-5-5", 3, sonnet.id}
+
+    assert {:error, sentence} =
+             Providers.save_jobs(ctx.admin, ctx.site.id, %{
+               "default" => %{"model" => sonnet.id, "fallback" => sonnet.id},
+               "writing" => %{"model" => sonnet.id}
+             })
+
+    assert unmarked(sentence) =~ "never falls back to the model it uses"
+
+    writing = Enum.find(Providers.jobs(ctx.site.id, providers), &(&1.id == "writing"))
+    assert writing.model == nil
+
+    assert {:error, _sentence} = Providers.save_jobs(ctx.admin, nil, typed)
+  end
+
+  test "a provider is turned off and on again for one site", ctx do
+    provider = Providers.find(ctx.site.id, "anthropic")
+    assert {:ok, _off} = Providers.switch(ctx.admin, provider, false, "budget")
+
+    assert %{off?: true, row: %{turned_off_reason: "budget"}} =
+             Providers.find(ctx.site.id, "anthropic")
+
+    assert {:ok, _on} =
+             Providers.switch(ctx.admin, Providers.find(ctx.site.id, "anthropic"), true)
+
+    assert %{off?: false} = Providers.find(ctx.site.id, "anthropic")
+  end
+
+  test "a provider's limits are saved as whole numbers in range, else refused with nothing kept",
+       ctx do
+    values = %{
+      "rpm" => "300",
+      "tpm" => "200000",
+      "cap" => "100",
+      "at_cap" => "stop",
+      "timeout" => "60",
+      "tries" => "1"
+    }
+
+    assert {:ok, _kept} = Providers.save_limits(ctx.admin, ctx.site.id, "anthropic", values)
+    assert Providers.limits(Providers.find(ctx.site.id, "anthropic")).values["rpm"] == 300
+
+    assert {:error, message} =
+             Providers.save_limits(ctx.admin, ctx.site.id, "anthropic", %{"rpm" => "-5"})
+
+    assert unmarked(message) =~ "a whole number between"
+    assert Providers.limits(Providers.find(ctx.site.id, "anthropic")).values["rpm"] == 300
+    assert {:error, :refused} = Providers.save_limits(ctx.admin, ctx.site.id, "nope", %{})
+    assert {:error, _sentence} = Providers.save_limits(ctx.admin, ctx.site.id, "openai", values)
+  end
+
+  test "a kind with no row is set up, and its row is made", ctx do
+    assert %{row: nil, needs: :both} = Providers.find(ctx.site.id, "openai_compatible")
+
+    assert {:ok, row} =
+             Providers.save_setup(ctx.admin, ctx.site.id, "openai_compatible", %{
+               "name" => "Our gateway",
+               "base_url" => "https://gateway.example/v1",
+               "wire" => "anthropic",
+               "unattended" => "true"
+             })
+
+    assert {row.slug, row.wire, row.base_url} ==
+             {"our-gateway", :anthropic, "https://gateway.example/v1"}
+
+    assert %{on?: false, needs: :both} = Providers.find(ctx.site.id, "our-gateway")
+  end
+end

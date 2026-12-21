@@ -262,6 +262,16 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.channel()
     |> Generator.generate()
 
+    # A model provider with its key (a connection of its own), two conformed models and a job.
+    %{provider: provider, models: %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+
+    {:ok, _job} =
+      MishkaAutomation.set_model_job(
+        %{job: "default", model_id: opus.id, fallback_id: sonnet.id},
+        opts
+      )
+
     opts |> Generator.block_rule() |> Generator.generate()
     {:ok, _off} = MishkaAutomation.turn_step_type_off("http", "Not here", opts)
 
@@ -543,7 +553,11 @@ defmodule MishkaAutomation.CrossSiteTest do
       eval_case: eval_case,
       eval_run: eval_run,
       folder: folder,
-      source: source
+      source: source,
+      bearer: sent,
+      provider: provider,
+      opus: opus,
+      sonnet: sonnet
     }
     |> with_rows()
   end
@@ -1107,6 +1121,59 @@ defmodule MishkaAutomation.CrossSiteTest do
            SavedTemplate,
            :save_from_workflow,
            %{workflow_id: there.workflow.id, name: "Theirs", who: :site},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.ModelProviderKey, [:add, :master_add],
+       "adds a key to a model provider of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.ModelProviderKey,
+           :add,
+           %{provider_id: there.provider.id, connection_id: home.bearer.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.ModelProviderKey, [:add, :master_add],
+       "uses a connection of another site as a provider's key",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.ModelProviderKey,
+           :add,
+           %{provider_id: home.provider.id, connection_id: there.bearer.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.Model, [:add, :master_add], "adds a model to a provider of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.Model,
+           :add,
+           %{provider_id: there.provider.id, model_id: "claude-haiku-5-5"},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.ModelJob, [:set, :master_set], "gives a job a model of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.ModelJob,
+           :set,
+           %{job: "writing", model_id: there.opus.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {MishkaAutomation.ModelJob, [:set, :master_set],
+       "lets a job fall back to a model of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.ModelJob,
+           :set,
+           %{job: "writing", model_id: home.opus.id, fallback_id: there.sonnet.id},
            actor,
            home.site.id
          )

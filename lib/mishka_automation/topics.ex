@@ -226,6 +226,18 @@ defmodule MishkaAutomation.Topics do
   def connections(site_id),
     do: site(site_id, "automation:connection", ~w(created updated destroyed))
 
+  @doc """
+  The model providers of a site, their keys, their models and its jobs
+  (`MishkaAutomation.ModelProvider`, `ModelProviderKey`, `Model`, `ModelJob`): each made, changed
+  or removed. `nil` is every site's.
+  """
+  @spec models(String.t() | nil) :: [String.t()]
+  def models(site_id) do
+    ~w(automation:model_provider automation:model_provider_key automation:model)
+    |> Enum.flat_map(&site(site_id, &1, ~w(created updated destroyed)))
+    |> Kernel.++(site(site_id, "automation:model_job", ~w(created)))
+  end
+
   @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."
   @spec channels(String.t() | nil) :: [String.t()]
   def channels(site_id), do: site(site_id, "automation:channel", ~w(created updated destroyed))

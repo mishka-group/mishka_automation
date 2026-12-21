@@ -239,18 +239,12 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   end
 
   def came_from(actor, %Connection{} = connection, "provider:" <> id) do
-    case MishkaAutomation.Settings.Sample.provider(id) do
-      %{connection: name} when is_binary(name) ->
-        query =
-          Connection
-          |> Ash.Query.filter(name == ^name or like(name, ^(name <> " %")))
-          |> Ash.Query.sort(:inserted_at)
+    query =
+      Connection
+      |> Ash.Query.filter(model_keys.provider.slug == ^id)
+      |> Ash.Query.sort(:inserted_at)
 
-        siblings(connection, actor, query)
-
-      _none ->
-        []
-    end
+    siblings(connection, actor, query)
   end
 
   def came_from(_actor, _connection, _from), do: []

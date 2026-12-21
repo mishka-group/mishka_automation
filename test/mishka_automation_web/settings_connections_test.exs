@@ -196,6 +196,13 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
               ctx.opts
             )
 
+    provider = MishkaAutomation.create_model_provider!(%{kind: "anthropic"}, ctx.opts)
+
+    MishkaAutomation.add_model_provider_key!(
+      %{provider_id: provider.id, connection_id: hd(made).id},
+      ctx.opts
+    )
+
     {:ok, view, _html} = live(ctx.site_conn, @path)
     render_async(view)
 
