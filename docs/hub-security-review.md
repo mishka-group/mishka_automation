@@ -70,6 +70,37 @@ each row names the code and the test that holds it.
 | The call log | Arguments are kept only as up to 16 short scalar values whose names are not a secret's (`Redactor.secret?/1`); a sensitive field is dropped from every answer; an asked call's arguments wait sealed. | `call_test.exs`, `security_review_test.exs` |
 | Agent steps (#260) | An `ai.agent` step calls a tool only through the door, as the person who started the run, on the run's site (`Hub.Caller.builder/1`, `Hub.Call.verdict/3` then `Hub.Call.run/4`), so Never, Ask first, the `site` option and the call log hold; a run nobody started runs no tool. The model sees only the tools the step lists and the person may use; a made-up name is told unknown. A tool that asks first, one in `ask_before`, or one the level holds (`Trust.Gate.cell/2`) waits on a Tool review card that only a person who may answer the run's cards on its site answers. A sandbox run calls read tools only. `AgentTurn` rows are written only by the engine and read by Usage's readers of their site. | `scenarios/ai_agent_workflow_test.exs` (another site's person cannot answer; a level 2 outside tool asks; a plugin refusal; an unknown tool); `ai/agent_test.exs` |
 
+## Plugin gates fail closed (2026-12-21)
+
+Found by the check of #260: a `"automation:ai:tool:before_call"` plugin that raised stopped the
+installer's chain and the call went on with the data unchanged, so a refusing plugin after it
+never ran and the write went through. `"hub:checks"`, `"hub:rules"`, `"hub:open_gate"` and
+`"automation:ai:before_call"` (the budget gate's event) had the same gap. Each gate now runs its
+plugins one by one (`MishkaAutomation.Helpers.Chain`, the installer's rules), so a plugin that
+raises or answers no reply stops the chain with its name, and the gate refuses or holds. The
+installer's own `raised:` answer names no plugin. Every `Hook.call` of the repo was read on
+`master` (`c3df5a07`); the ones that decide something:
+
+| Event | Where | A plugin raises | Its plugins cannot run | Held by |
+|---|---|---|---|---|
+| `automation:ai:tool:before_call` | `AI.StepType.Agent.Tools`, through the site's pipeline (`Engine.Hooks.call/3`: a package the site switched off is skipped) | refused, "Refused: a plugin failed: <plugin>", also for a call that would have asked; `{:refuse, x}` with no sentence refuses too | refused | `scenarios/ai_agent_workflow_test.exs` "a plugin of the tool fence that fails" |
+| `automation:ai:before_call` | `AI.Call`, the installer's chain | held, "Held: a plugin failed: <plugin>", nothing sent, no usage row | held | `ai/call_test.exs` "a plugin that raises before a stopping one" |
+| `hub:checks` | `Hub.Call`, the installer's chain | refused, `{:check, sentence}` naming the plugin, also for a call that would have asked | refused | `hub/call_test.exs` "a check that raises before a refusing one" |
+| `hub:rules` | `Hub.Rules.of/1` | one rule in their place: every tool Never on the site, its line naming the plugin | the same | `hub/rules_test.exs` "a plugin that raises before the others" |
+| `hub:open_gate` | `Validations.HubMcpOpen` | the save refused, naming the plugin | refused | `hub/open_mcp_test.exs` "a plugin on hub:open_gate that raises" |
+| `automation:step:before_run`, `automation:step:after_run` | `Engine.Hooks` | the step fails (unchanged) | the step goes on (unchanged) | `engine/step_hooks_test.exs` |
+| `automation:run:before_start` | `Engine.BeforeStart` | the start refused (unchanged) | the run starts (unchanged) | `engine/` |
+| `automation:step:confidence` | `Trust.Gate.sure?/3` | not sure, so the gate holds (data keeps `sure: false`) | the same | closed by its data |
+| `knowledge:item:before_index`, `knowledge:note:before_save`, `knowledge:space:before_swap` | `Knowledge.Index`, `BeforeSave`, `Embedding` | skipped or held for a person (`raised:`) | the same | closed already |
+| `hub:sign_ins` | `Hub.Auth` | no client, so unauthorized | the same | closed by its data |
+| `automation:models:test` | `ModelProviderConform` | the test fails | the same | closed by its data |
+| `automation:models:key_check` | `Settings.ProviderKeys` | the key is sealed unchecked, as with no plugin (its documented design: a check of the key's worth, not a permission) | the same | its event's doc |
+| `knowledge:search:before`, `knowledge:search:after` | `Knowledge.Search` | **open by its documented design**: "a search a plugin could not judge still runs"; the reader's own read policy filters every hit before them | the same | owner decides (FRICTION.md) |
+
+The other `Hook.call`s list or add things (step types, tool risks, sections, tiles, filters,
+sinks) and decide nothing alone. `automation:tool_risks` names a tool's risk class: a raise keeps
+each tool's own class, and the hub's rules and the level gate still hold.
+
 ## Not covered here
 
 - A real agent client (Claude Code or the MCP Inspector) signed in on `http://localhost:4030`:
