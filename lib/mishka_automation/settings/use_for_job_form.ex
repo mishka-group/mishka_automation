@@ -61,6 +61,8 @@ defmodule MishkaAutomation.Settings.UseForJobForm do
             description fn ->
               dgettext("mishka_gervaz", "How long it may think. Low is fast and cheap.")
             end
+
+            extra %{look: :pills}
           end
         end
       end

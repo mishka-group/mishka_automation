@@ -162,6 +162,40 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       refute has_element?(view, "[data-testid=provider-models-more]")
     end
 
+    test "a model's second line is its id and what it is good at; one added by hand says so",
+         ctx do
+      ctx.opts
+      |> Keyword.merge(
+        provider_id: ctx.anthropic.provider.id,
+        model_id: "claude-new",
+        added_by_hand?: true
+      )
+      |> MishkaAutomation.Dev.Generator.model()
+      |> MishkaAutomation.Dev.Generator.generate()
+
+      view = open(ctx.site_conn, "anthropic")
+      opened = "[data-testid=provider-model-open-"
+      assert text(view, opened <> "claude-opus-5-5]") =~ "claude-opus-5-5 · Strong and careful"
+      assert text(view, opened <> "claude-new]") =~ "claude-new · Added by hand"
+    end
+
+    test "a failed conformance test says its day as the board writes one", ctx do
+      Ash.Seed.update!(
+        ctx.anthropic.provider,
+        %{last_test: %{"outcome" => "failed", "ended_at" => "2026-11-09T08:00:00.000000Z"}},
+        tenant: ctx.site.id
+      )
+
+      view = open(ctx.site_conn, "anthropic", "overview")
+      assert unmarked(render(view)) =~ "Did not pass on 9 Nov"
+    end
+
+    test "turning a model off asks in the board's words", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-model-switch-claude-opus-5-5]") |> render_click()
+      assert unmarked(render(view)) =~ "Turn off Claude Opus 5.5?"
+    end
+
     test "a hosted model with no known price says so; only one at your address runs on your hardware",
          ctx do
       for {kind, id} <- [{"anthropic", ctx.anthropic.provider.id}, {"local", nil}] do
@@ -390,6 +424,12 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       assert unmarked(render(view)) =~ "Use &quot;#{opus.name}&quot; for a job"
       assert unmarked(render(view)) =~ "Every step with that job follows from its next run."
 
+      # The effort is the board's one row of four.
+      efforts = "#provider-job-window [data-role=gervaz-segmented-control].flex label"
+
+      for effort <- ~w(low medium high max),
+          do: assert(has_element?(view, efforts, effort))
+
       view
       |> form("#provider-job-1-form")
       |> render_submit(%{"form" => %{"job" => "writing", "effort" => "3"}})
@@ -473,16 +513,12 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
                  " .grid > div > [data-role=gervaz-hidden-field]:only-child"
              )
 
-      assert ["On"] = chips(view)
-
-      {:ok, _named} =
-        ctx.anthropic.models["claude-opus-5-5"]
-        |> Ash.Changeset.for_update(:update, %{good_at: "Strong and careful"}, ctx.opts)
-        |> Ash.update()
-
-      view = open(ctx.site_conn, "anthropic")
-      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
       assert ["On", "Strong and careful"] = chips(view)
+
+      model_provider!("openai", ~w(gpt-5.5), ctx.opts)
+      view = open(ctx.site_conn, "openai")
+      view |> element("[data-testid='provider-model-open-gpt-5.5']") |> render_click()
+      assert ["On"] = chips(view)
     end
 
     test "two saves in a row keep the corrected prices, and the toast names the model", ctx do

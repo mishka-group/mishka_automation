@@ -523,7 +523,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         backups = Enum.filter(others, &(&1.fallback == model.key))
 
         confirm = [
-          title: gettext("Turn {$model} off?", model: model.name),
+          title: gettext("Turn off {$model}?", model: model.name),
           body: model_off_text(falls, stops, backups),
           tone: ((users == [] and backups == []) && :warn) || :danger,
           confirm_label: gettext("Turn it off"),
@@ -632,7 +632,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   defp model_test_text(%{row: %{conformance_at: %DateTime{} = at}}),
-    do: gettext("Passed on {$date}", date: Calendar.strftime(at, "%d %b"))
+    do: gettext("Passed on {$date}", date: Helpers.short_day(at))
 
   defp model_test_text(%{checks: [_ | _] = checks}) do
     case Enum.find(checks, &(check_state(&1) == :failed)) do
@@ -683,11 +683,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp conformance_text(provider, _test), do: conformance_text(provider)
 
   defp conformance_text(%{row: %{conformance_at: %DateTime{} = at}}),
-    do: gettext("Passed on {$date}", date: Calendar.strftime(at, "%d %b"))
+    do: gettext("Passed on {$date}", date: Helpers.short_day(at))
 
   defp conformance_text(%{row: %{last_test: %{"outcome" => outcome, "ended_at" => at}}})
        when outcome in ["failed", "stopped"],
-       do: gettext("Did not pass on {$date}", date: String.slice(at, 0, 10))
+       do: gettext("Did not pass on {$date}", date: Helpers.short_day(at))
 
   defp conformance_text(%{on?: true}), do: gettext("Not run yet")
   defp conformance_text(_provider), do: gettext("Runs when it is connected")

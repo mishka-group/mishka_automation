@@ -45,8 +45,24 @@ and write real rows. No Sample chip is left on these parts.
 
 - "· the default" (`default?`) is data only; no form sets it, and #73 / #265 do not ask for one.
 - Minute limits are per node (#270); the monthly cap is not read (#272).
-- No browser check was done in this lane: the coordinator's Chrome pass on :4030 is still due
-  (master with the picker and a site admin, phone width).
+
+## After the browser check
+
+- The drawer keeps the prices just saved: the price face of `ProviderModelForm` answers its
+  `model`, so the page reads the drawer's model again (a second Save wrote the old prices back).
+- "Add a model" opens on its list and the drawer on what the model can do: `data-panel-focus` marks
+  what a gervaz panel focuses as it opens. After a model that does not pass, what was typed stays
+  (`add_kept`), and the reason takes the focus with `MishkaAutomationWeb.Helpers.exec_js/3`.
+- Settings' jobs list is one column a job on a phone (`JobRows`, a container query).
+- Prices are written by `CatalogCells.prices/2` and `dollars/1` only. "your own hardware" is said of
+  a model with no price at a local or by-address provider whose plugin lists nothing for it; OpenCode
+  Go is by address too, but `llm_db` lists it, so its unpriced model says "price not known".
+- The catalog's provider is a `fixed_filters` value, so an empty list with no search says "Every
+  model its plugin lists is added."
+- A model's `good_at` is the site's words, else the plugin's (`models/1`'s `good_at`, given by
+  Anthropic's plugin for its four families), else "Added by hand".
+- The catalog stays though the board draws only the form by id: #265's closing comment decided that
+  a first key adds only the current models and the rest wait there.
 
 ## Gotchas
 

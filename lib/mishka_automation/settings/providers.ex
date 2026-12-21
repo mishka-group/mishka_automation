@@ -219,7 +219,7 @@ defmodule MishkaAutomation.Settings.Providers do
       key: row.id,
       row: row,
       name: row.name,
-      good: row.good_at || "",
+      good: good(row, plugin),
       price_in: row.price_in || plugin[:price_in],
       price_out: row.price_out || plugin[:price_out],
       listed_in: plugin[:price_in],
@@ -232,6 +232,12 @@ defmodule MishkaAutomation.Settings.Providers do
       inserted_at: row.inserted_at
     }
   end
+
+  # What the site typed, else the plugin's words for it; a model it does not list was added by hand.
+  defp good(%{good_at: good}, _plugin) when is_binary(good), do: good
+  defp good(_row, %{good_at: good}) when is_binary(good), do: good
+  defp good(%{added_by_hand?: true}, _plugin), do: gettext("Added by hand")
+  defp good(_row, _plugin), do: ""
 
   defp long?(context), do: is_integer(context) and context >= @long_input
 
@@ -997,7 +1003,7 @@ defmodule MishkaAutomation.Settings.Providers do
         }
 
       {at, last} ->
-        date = at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%d %b")
+        date = at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%-d %b")
         passed? = last["outcome"] == "passed"
 
         %{

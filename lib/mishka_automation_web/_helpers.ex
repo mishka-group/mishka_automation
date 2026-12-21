@@ -61,6 +61,21 @@ defmodule MishkaAutomationWeb.Helpers do
   def hour_minute(at), do: Calendar.strftime(at, "%H:%M")
 
   @doc """
+  A date as a page writes it in a sentence, without its year: a date, a time or either kept as ISO
+  text.
+
+      iex> MishkaAutomationWeb.Helpers.short_day(~U[2026-11-11 09:05:30Z])
+      "11 Nov"
+      iex> MishkaAutomationWeb.Helpers.short_day("2026-12-09T09:05:30.123456Z")
+      "9 Dec"
+  """
+  @spec short_day(Date.t() | DateTime.t() | String.t()) :: String.t()
+  def short_day(<<date::binary-size(10), _time::binary>>),
+    do: date |> Date.from_iso8601!() |> short_day()
+
+  def short_day(at), do: Calendar.strftime(at, "%-d %b")
+
+  @doc """
   Runs `js` in the browser on the element with the id `target`, once this update is drawn, over the
   `gervaz:exec-js` bridge of the admin script: for a move the server decides, such as the focus on
   the reason a save was refused, which also scrolls to it.
