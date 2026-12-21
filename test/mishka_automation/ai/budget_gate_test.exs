@@ -269,6 +269,45 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
                queries(fn -> BudgetGate.call(given) end)
     end
 
+    test "a call with no max_tokens counts its model's output limit, its tools and cache writes",
+         ctx do
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        job: "writing",
+        models: ["claude-haiku-5-5"],
+        fallback: false
+      )
+
+      budget!(ctx.site, cap: 100)
+      {:ok, %{cost: cost, limits: %{output: limit}}} = LLMDB.model(:anthropic, "claude-haiku-5-5")
+      assert cost.cache_write > cost.input
+      message = "Two words for hello."
+
+      asked =
+        ask(ctx, %{job: "writing", max_tokens: nil, messages: [%{role: "user", content: message}]})
+
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(asked)
+
+      {%{worst: worst}, _meta} = checked(ctx)
+      prompt = Spend.Gate.tokens(byte_size(message))
+      assert_in_delta worst, (prompt * cost.cache_write + limit * cost.output) / 1_000_000, 1.0e-9
+
+      tool =
+        ReqLLM.Tool.new!(
+          name: "find_note",
+          description: "Finds a note by its title, for the answer to quote.",
+          parameter_schema: [title: [type: :string, required: true]],
+          callback: fn _args -> {:ok, "none"} end
+        )
+
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(Map.put(asked, :tools, [tool]))
+      {%{worst: with_tool}, _meta} = checked(ctx)
+      assert with_tool > worst
+    end
+
     test "a step that calls no model is never gated", ctx do
       budget!(ctx.site, cap: 1)
       usage!(ctx.site, cost: "5.00")
@@ -414,6 +453,42 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert Enum.count(results, &match?({:ok, _answer}, &1)) == 3
       assert Enum.count(results, &match?({:error, "Held: " <> _}, &1)) == 3
       assert_spent(ctx.site, :site, :month, "10.00")
+    end
+
+    test "with no max_tokens each holds the model's own output limit and none passes it", ctx do
+      budget!(ctx.site, cap: 100, cheaper_at_warning: false)
+      usage!(ctx.site, cost: "70.00")
+      long = {:text, "Hi", usage: %{in: 10, out: 1024}}
+      AIStandIn.add!(ctx.stand_in, for(_ <- 1..5, do: {:hold, long}))
+      site_id = ctx.site.id
+      port = ctx.stand_in.port
+      ref = ctx.checked
+
+      tasks = for _call <- 1..5, do: Task.async(fn -> Call.text(ask(ctx, %{max_tokens: nil})) end)
+
+      checked =
+        for _call <- 1..5 do
+          assert_receive {[:mishka_cms, :automation_budget, :checked], ^ref, %{worst: worst},
+                          %{site_id: ^site_id, decision: decision}}
+
+          {worst, decision}
+        end
+
+      assert Enum.frequencies(checked) == %{{10.24, :near} => 2, {10.24, :stop} => 3}
+
+      held =
+        for _call <- 1..2 do
+          assert_receive {:ai_stand_in_held, ^port, pid}
+          pid
+        end
+
+      refute_received {:ai_stand_in_held, ^port, _pid}
+      Enum.each(held, &AIStandIn.release/1)
+
+      results = Task.await_many(tasks)
+      assert Enum.count(results, &match?({:ok, _answer}, &1)) == 2
+      assert Enum.count(results, &match?({:error, "Held: " <> _}, &1)) == 3
+      assert_spent(ctx.site, :site, :month, "90.48")
     end
   end
 end

@@ -760,7 +760,7 @@ defmodule MishkaAutomation.AI.Call do
   # A kind of token used with no price anywhere counts 0 and marks the row `:partial`, as
   # `Spend.record/1` marks one it prices from `llm_db`.
   defp cost(usage, %{chosen: %{model: model}, spec: spec}) do
-    listed = listed(spec)
+    %{cost: listed} = Spend.listing(spec)
 
     {sum, cost_from} =
       Enum.reduce(
@@ -779,29 +779,12 @@ defmodule MishkaAutomation.AI.Call do
             {sum, :partial}
 
           {tokens, price}, {sum, from} ->
-            {tokens |> Decimal.new() |> Decimal.mult(price(price)) |> Decimal.add(sum), from}
+            {tokens |> Decimal.new() |> Decimal.mult(price) |> Decimal.add(sum), from}
         end
       )
 
     %{cost: Decimal.div(sum, @million), cost_from: cost_from}
   end
-
-  # The prices `llm_db` lists for the model of `spec`: a spec given as a map carries none of its
-  # own, so the catalog's row of its provider and id is read (in memory, no query).
-  defp listed(spec) do
-    case ReqLLM.model(spec) do
-      {:ok, %{cost: %{} = cost}} -> cost
-      {:ok, %{provider: provider, id: id}} -> provider |> LLMDB.model(id) |> catalog_cost()
-      _unknown -> %{}
-    end
-  end
-
-  defp catalog_cost({:ok, %{cost: %{} = cost}}), do: cost
-  defp catalog_cost(_unlisted), do: %{}
-
-  defp price(%Decimal{} = price), do: price
-  defp price(price) when is_integer(price), do: Decimal.new(price)
-  defp price(price) when is_float(price), do: Decimal.from_float(price)
 
   ## Telemetry
 

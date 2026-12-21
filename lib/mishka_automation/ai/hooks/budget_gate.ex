@@ -11,10 +11,20 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   the site's, its project's, its workflow's and its person's, for the day and the month) and what
   each spent in its period (`MishkaAutomation.Spend.spent/2`): two queries, one when no budget
   applies. It adds what the calls still in flight hold against each
-  (`MishkaAutomation.Spend.InFlight`, no query) and the call's worst case: its prompt (a token for
-  every four bytes of its system prompt and messages) at the model's input price, and its
-  `max_tokens` at its output price (the model row's prices, else `llm_db`'s; a missing price or
-  no `max_tokens` counts as zero). `MishkaAutomation.Spend.Gate` decides on the tightest budget:
+  (`MishkaAutomation.Spend.InFlight`, no query) and the call's worst case
+  (`MishkaAutomation.Spend.Gate.worst/3`):
+
+    * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
+      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
+      higher (a call with the prompt cache writes its prompt at it);
+    * its `max_tokens` at the model's output price; with none, the model's own output limit in
+      `llm_db`, which ReqLLM sends by default, else 1024 on the Messages wire (ReqLLM's own
+      default there) and 4096 on the others (ReqLLM's fallback for a model it does not know).
+
+  The prices are the model row's, else `llm_db`'s for the model the call sends
+  (`MishkaAutomation.Spend.listing/1`, as the call's own cost reads them). A model with no price
+  anywhere counts as zero, as its usage row does: a budget holds back nothing for it.
+  `MishkaAutomation.Spend.Gate` decides on the tightest budget:
 
     * on track: the call goes;
     * at the warning line, when the budget, the job (`cheaper_at_warning` of
@@ -50,7 +60,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.AI.Job
+  alias MishkaAutomation.AI.{Job, Provider}
   alias MishkaAutomation.{Events, ModelProvider, Plugins, Spend}
   alias MishkaAutomation.Spend.{Gate, InFlight}
   alias MishkaInstaller.Event.Hook, as: Installer
@@ -132,18 +142,45 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   ## The worst case
 
   defp worst(%{request: request, provider: provider, model: model}) do
-    prices = prices(provider, model)
+    %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()
+
+    prices = %{
+      input: model.price_in || cost[:input],
+      output: model.price_out || cost[:output],
+      cache_write: cost[:cache_write]
+    }
 
     [request.system | Enum.map(request.messages || [], & &1.content)]
     |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
+    |> Kernel.+(tools_bytes(request.tools, provider.wire))
     |> Gate.tokens()
-    |> Gate.worst(request.max_tokens || 0, prices)
+    |> Gate.worst(out(request.max_tokens, limits, provider.wire), prices)
   end
 
-  defp prices(provider, model) do
-    listed = Spend.price_list(provider.kind, model.model_id)
-    %{input: model.price_in || listed.input, output: model.price_out || listed.output}
+  # The model the call sends, as its provider plugin names it (no query); none when no plugin
+  # answers for the provider, and the call then fails before it is sent.
+  defp spec(provider, model) do
+    case Provider.fetch(provider.kind) do
+      {:ok, plugin} -> plugin.spec(ModelProvider.as_map(provider), model.model_id)
+      :error -> nil
+    end
   end
+
+  defp tools_bytes(tools, wire),
+    do: Enum.reduce(tools || [], 0, &(byte_size(tool_json(&1, wire)) + &2))
+
+  defp tool_json(%ReqLLM.Tool{} = tool, :anthropic),
+    do: tool |> ReqLLM.Tool.to_schema(:anthropic) |> JSON.encode!()
+
+  defp tool_json(%ReqLLM.Tool{} = tool, _wire),
+    do: tool |> ReqLLM.Tool.to_schema(:openai) |> JSON.encode!()
+
+  defp tool_json(tool, _wire), do: inspect(tool, limit: :infinity, printable_limit: :infinity)
+
+  defp out(max_tokens, _limits, _wire) when is_integer(max_tokens), do: max_tokens
+  defp out(nil, %{output: limit}, _wire) when is_integer(limit) and limit > 0, do: limit
+  defp out(nil, _limits, :anthropic), do: 1024
+  defp out(nil, _limits, _wire), do: 4096
 
   # A call waits at most its provider's timeout for each key it tries and once more for its
   # fallback: twice the timeout bounds a hold whose call ended without a usage row.

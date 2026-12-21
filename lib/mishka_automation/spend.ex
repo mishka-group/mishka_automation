@@ -225,22 +225,30 @@ defmodule MishkaAutomation.Spend do
   defp decimal(value), do: value
 
   @doc """
-  The prices of `model` of `provider` (its kind) in `llm_db`, in US dollars a million tokens:
-  `%{input:, output:}`, nil for a kind it has no price for or a model it does not know. No query.
+  What `llm_db` lists for the ReqLLM model `spec` (a `"provider:id"` string or a map, as a
+  provider plugin's `spec/2` gives it): `cost`, its prices in US dollars a million tokens (each a
+  `Decimal`: `:input`, `:output`, `:cache_read`, `:cache_write`…), and `limits` (`:output`, the
+  most tokens an answer may hold, `:context`); both empty for a model it does not know. A spec
+  given as a map carries neither, so the catalog's row of its provider and id is read. No query.
+  The budget gate's worst case and a call's own cost read the same prices through it.
   """
-  @spec price_list(String.t() | nil, String.t()) :: %{
-          input: Decimal.t() | nil,
-          output: Decimal.t() | nil
-        }
-  def price_list(provider, model) do
-    case prices(%{provider: provider, model: model}) do
-      {:ok, cost} -> %{input: listed_price(cost[:input]), output: listed_price(cost[:output])}
-      :error -> %{input: nil, output: nil}
+  @spec listing(term()) :: %{cost: %{atom() => Decimal.t()}, limits: map()}
+  def listing(spec) do
+    case ReqLLM.model(spec) do
+      {:ok, %{cost: %{} = cost} = model} -> listing(cost, model.limits)
+      {:ok, %{provider: provider, id: id}} -> provider |> LLMDB.model(id) |> catalog()
+      _unknown -> listing(%{}, nil)
     end
   end
 
-  defp listed_price(nil), do: nil
-  defp listed_price(price), do: decimal(price)
+  defp catalog({:ok, %{cost: cost, limits: limits}}), do: listing(cost || %{}, limits)
+  defp catalog(_unlisted), do: listing(%{}, nil)
+
+  defp listing(cost, limits),
+    do: %{
+      cost: for({kind, price} <- cost, is_number(price), into: %{}, do: {kind, decimal(price)}),
+      limits: limits || %{}
+    }
 
   ## The day
 

@@ -107,20 +107,34 @@ defmodule MishkaAutomation.Spend.Gate do
   defp decision(%{state: :on_track}, _cheaper?), do: :go
 
   @doc """
-  The most a call may cost, in dollars: `tokens_in` at `prices.input` and `tokens_out` (its output
+  The most a call may cost, in dollars: `tokens_in` at `prices.input`, or at `prices.cache_write`
+  when that is higher (a prompt written to the cache costs that), and `tokens_out` (its output
   cap) at `prices.output`, each in dollars a million tokens; a price that is nil counts as zero.
 
       iex> MishkaAutomation.Spend.Gate.worst(1_000, 500, %{input: Decimal.new(3), output: nil})
       Decimal.new("0.003")
+
+      iex> MishkaAutomation.Spend.Gate.worst(1_000, 0,
+      ...>   %{input: Decimal.new(3), output: nil, cache_write: Decimal.new("3.75")})
+      Decimal.new("0.00375")
   """
-  @spec worst(non_neg_integer(), non_neg_integer(), %{input: term(), output: term()}) ::
-          Decimal.t()
+  @spec worst(non_neg_integer(), non_neg_integer(), %{
+          required(:input) => term(),
+          required(:output) => term(),
+          optional(:cache_write) => term()
+        }) :: Decimal.t()
   def worst(tokens_in, tokens_out, prices) do
     tokens_in
-    |> priced(prices.input)
+    |> priced(input(prices))
     |> Decimal.add(priced(tokens_out, prices.output))
     |> Decimal.div(@million)
   end
+
+  defp input(prices),
+    do:
+      [prices.input, prices[:cache_write]]
+      |> Enum.filter(&match?(%Decimal{}, &1))
+      |> Enum.max(Decimal, fn -> nil end)
 
   defp priced(_tokens, nil), do: Decimal.new(0)
   defp priced(tokens, %Decimal{} = price), do: Decimal.mult(Decimal.new(tokens), price)
