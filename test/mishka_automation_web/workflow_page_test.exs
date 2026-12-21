@@ -772,6 +772,58 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
     end
 
+    test "an AI step's prompt, skills and the models that answer it are its own", ctx do
+      stand_in = MishkaAutomation.Test.AI.stand_in!()
+      %{models: models} = MishkaAutomation.Test.AI.provider!(stand_in, ctx.opts)
+
+      ai = fn id, settings ->
+        %{
+          "id" => id,
+          "group" => "fetch",
+          "type" => "ai.generate",
+          "name" => id,
+          "settings" => settings
+        }
+      end
+
+      steps = [
+        ai.("write", %{"prompt" => "Write about tea", "skills" => ["house-style"]}),
+        ai.("again", %{"prompt" => "Again", "model_id" => models["stand-in-large"].id}),
+        ai.("later", %{"prompt" => "Later", "job" => "writing"})
+      ]
+
+      draft = Map.update!(@draft, "steps", &(&1 ++ steps))
+      workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+      view = open(ctx.conn, workflow)
+      render_async(view)
+
+      for name <- ["stand-in-small", "stand-in-large", "Writing (no model yet)"],
+          do: assert(has_element?(view, "[data-testid=uses-models]", words(name)), name)
+
+      assert has_element?(
+               view,
+               "[data-testid=uses-skills] [data-testid=uses-chip][href$='#skills']",
+               "house-style"
+             )
+
+      view |> element("[data-testid=lane-step-write]") |> render_click()
+      assert has_element?(view, "[data-testid=step-drawer-prompt]", "Write about tea")
+
+      lane =
+        MishkaAutomationWeb.Workflow.Page.lane(%{
+          draft: draft,
+          shown_state: :draft,
+          latest_run: nil
+        })
+
+      {_models, asked} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          MishkaAutomationWeb.Workflow.Page.ai_models(lane, ctx.site.id)
+        end)
+
+      assert length(asked) == 2
+    end
+
     test "activity: 14 days from one grouped read, today's runs and failures apart", ctx do
       workflow = live!(ctx)
       run!(ctx, workflow, %{state: "succeeded"})

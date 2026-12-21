@@ -9,9 +9,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   right its facts (with its budget this month and who answers its cards), what it uses and its
   proof. A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
-  What Automation keeps no record of yet (cost, budget, skills, models, knowledge, checks and
-  evals) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools are read from its steps, a
-  "Use a CMS tool" step naming the Library tool it calls.
+  What Automation keeps no record of yet (cost, budget, checks and evals) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools, skills and models are
+  read from its steps, a "Use a CMS tool" step naming the Library tool it calls and an AI step the
+  skills it may load and the model that answers it.
   """
 
   use Phoenix.LiveComponent
@@ -34,14 +34,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     workflow = assigns.record
     lane = Page.lane(workflow)
     reads = knowledge_reads(socket, workflow, assigns.context.actor)
+    models = models(socket, workflow, lane)
 
     new_socket =
       socket
       |> assign(workflow: workflow, lane: lane, runs: Page.lane_runs(workflow))
       |> assign(:context, assigns.context)
       |> assign(:knowledge_reads, {workflow.updated_at, reads})
+      |> assign(:models, {workflow.updated_at, models})
       |> assign(
-        uses: Sample.uses(lane, reads),
+        uses: Sample.uses(lane, reads, models),
         budget: Sample.budget(workflow, lane),
         suite: Sample.suite(workflow, lane),
         check_count: Sample.check_count(lane)
@@ -65,6 +67,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
        do: items
 
   defp knowledge_reads(_socket, workflow, actor), do: Page.knowledge_reads(workflow, actor)
+
+  # As are the models its AI steps ask.
+  defp models(%{assigns: %{models: {updated_at, items}}}, %{updated_at: updated_at}, _lane),
+    do: items
+
+  defp models(_socket, workflow, lane), do: Page.ai_models(lane, workflow.site_id)
 
   # Who answers its cards is read once per draft: the page hands the tab a new workflow on every
   # change, and the draft names the same people until it is saved again.

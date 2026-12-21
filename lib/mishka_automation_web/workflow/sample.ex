@@ -106,16 +106,10 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
         "Plain automation: it reads, maps or records data. No model is called, so it costs nothing and gives the same result every time."
       )
 
-  @doc "The first lines of an AI step's prompt, for its drawer; nil for any other step."
-  # TODO: read the prompt from the AI step's settings once AI steps exist
+  @doc "What an AI step asks (its goal, for an agent step), for its drawer; nil for any other step."
   @spec prompt(map(), map()) :: String.t() | nil
-  def prompt(workflow, %{kind: :ai, name: name}),
-    do:
-      gettext(
-        "You are the {$step} step of \"{$workflow}\".\nUse only what the earlier steps gave you.\nAnswer in the output schema. If something is missing, say so.",
-        step: String.downcase(name),
-        workflow: workflow.name
-      )
+  def prompt(_workflow, %{ai: %{"prompt" => prompt}}) when is_binary(prompt) and prompt != "",
+    do: prompt
 
   def prompt(_workflow, _step), do: nil
 
@@ -184,17 +178,19 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   @doc """
   "What it uses": its tools, skills, models and the knowledge it reads, as four groups; the
-  knowledge is the real one the page read (`MishkaAutomationWeb.Workflow.Page.knowledge_reads/2`).
+  knowledge and the models are the ones the page read
+  (`MishkaAutomationWeb.Workflow.Page.knowledge_reads/2`, `MishkaAutomationWeb.Workflow.Page.ai_models/2`).
   """
-  @spec uses([map()], [%{label: String.t(), href: String.t()}]) :: [group()]
-  def uses(lane, knowledge) do
-    ai? = ai?(lane)
+  @spec uses([map()], [item], [item]) :: [group()]
+        when item: %{label: String.t(), href: String.t()}
+  def uses(lane, knowledge, models) do
     no_ai = gettext("None. It has no AI step.")
+    no_skill = if ai?(lane), do: gettext("None. Its AI steps load no skill."), else: no_ai
 
     [
       group(:tools, gettext("Tools"), gettext("None. It has no tool step."), true, tools(lane)),
-      group(:skills, gettext("Skills"), no_ai, false, skills(ai?)),
-      group(:models, gettext("Models"), no_ai, false, models(lane)),
+      group(:skills, gettext("Skills"), no_skill, true, skills(lane)),
+      group(:models, gettext("Models"), no_ai, false, models(lane, models)),
       group(
         :knowledge,
         gettext("Knowledge it reads"),
@@ -233,21 +229,21 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   defp tool_href(_type), do: Routes.step_type_path("http")
 
-  # TODO: read the skills an AI step loads from its settings once AI steps exist, and link each to
-  # its Skill page (Settings until then)
-  defp skills(true),
-    do: [
-      %{label: gettext("House style"), href: Routes.settings_path()},
-      %{label: gettext("Write a short summary"), href: Routes.settings_path()}
-    ]
+  # The skills its AI steps may load, by name, each opening the Library's shelf.
+  defp skills(lane) do
+    for %{ai: %{"skills" => skills}} <- lane,
+        slug <- List.wrap(skills),
+        uniq: true,
+        do: %{label: slug, href: Routes.library_path() <> "#skills"}
+  end
 
-  defp skills(false), do: []
-
-  # TODO: read the model each AI step calls from its settings once AI steps exist
-  defp models(lane) do
-    ai = if Enum.any?(lane, &(&1.kind == :ai)), do: ["Claude Haiku 5.5"], else: []
-    agent = if Enum.any?(lane, &(&1.kind == :agent)), do: ["Claude Code"], else: []
-    for name <- ai ++ agent, do: %{label: name, href: Routes.settings_path()}
+  # The models its AI steps ask, read by the tab, with what a coding agent runs on.
+  # TODO: name the coding agent a step runs on once coding agent steps exist
+  defp models(lane, models) do
+    case Enum.any?(lane, &(&1.kind == :agent)) do
+      true -> models ++ [%{label: "Claude Code", href: Routes.settings_path()}]
+      false -> models
+    end
   end
 
   defp slug(name) do

@@ -385,6 +385,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         type: step["type"],
         kind: MishkaAutomationWeb.Workflow.Sample.kind(step),
         tool: tool_of(step),
+        ai: ai_of(step),
         note: step["note"],
         error: error_of(workflow.latest_run, step["id"], :error),
         output: error_of(workflow.latest_run, step["id"], :output)
@@ -398,6 +399,12 @@ defmodule MishkaAutomationWeb.Workflow.Page do
        do: tool
 
   defp tool_of(_step), do: nil
+
+  # The settings of a step that asks a model: its prompt, its skills and the model it names.
+  defp ai_of(%{"type" => type, "settings" => %{} = settings}),
+    do: if(step_kind(type) == :ai, do: settings)
+
+  defp ai_of(_step), do: nil
 
   defp reached(%{step_runs: step_runs} = run) when is_list(step_runs) do
     step_runs
@@ -467,6 +474,66 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
       true ->
         workflow |> knowledge() |> Map.get("reads") |> List.wrap() |> memories(workflow, actor)
+    end
+  end
+
+  @doc """
+  The models the AI steps of `lane` (`lane/1`) ask on `site_id`, each once as `%{label:, href:}`
+  linking to Models and providers: the model a step names, or its job's, and the job's own name while
+  the site gave it no model. `[]` with no AI step, with no query; else at most two (the jobs, the
+  models).
+  """
+  @spec ai_models([map()], String.t()) :: [%{label: String.t(), href: String.t()}]
+  def ai_models(lane, site_id) do
+    named =
+      for %{ai: %{} = settings} <- lane,
+          asked <- [settings | List.wrap(settings["candidates"])],
+          not is_map_key(asked, "candidates"),
+          do: named(asked)
+
+    jobs = for({:job, job} <- named, uniq: true, do: job) |> job_models(site_id)
+    ids = Enum.map(named, &row_id(&1, jobs))
+    names = ids |> Enum.filter(&is_binary/1) |> Enum.uniq() |> model_names(site_id)
+
+    named
+    |> Enum.zip_with(ids, fn asked, id -> names[id] || fallback_name(asked) end)
+    |> Enum.uniq()
+    |> Enum.map(&%{label: &1, href: Routes.settings_path("models")})
+  end
+
+  defp named(%{"model_id" => id}) when is_binary(id) and id != "", do: {:model, id}
+  defp named(%{"job" => job}) when is_binary(job) and job != "", do: {:job, job}
+  defp named(_settings), do: {:job, "default"}
+
+  defp row_id({:model, id}, _jobs), do: id
+  defp row_id({:job, job}, jobs), do: jobs[job]
+
+  defp job_models([], _site_id), do: %{}
+
+  defp job_models(jobs, site_id) do
+    MishkaAutomation.ModelJob
+    |> Ash.Query.filter(job in ^jobs)
+    |> Ash.Query.select([:job, :model_id])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Map.new(&{&1.job, &1.model_id})
+  end
+
+  defp model_names([], _site_id), do: %{}
+
+  defp model_names(ids, site_id) do
+    MishkaAutomation.Model
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> Map.new(&{&1.id, &1.name})
+  end
+
+  defp fallback_name({:model, _gone}), do: gettext("a model that is gone")
+
+  defp fallback_name({:job, job}) do
+    case MishkaAutomation.Plugins.fetch(:model_jobs, job) do
+      {:ok, module} -> gettext("{$job} (no model yet)", job: module.info().label)
+      :error -> job
     end
   end
 
