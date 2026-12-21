@@ -150,6 +150,7 @@ defmodule MishkaAutomation.Dev.Generator do
         replaces_id: nil,
         text: sequence(:automation_knowledge_note_text, &"What the team agreed, take #{&1}."),
         link: nil,
+        again: false,
         media_id: nil,
         hold: nil,
         what_changed: nil,
