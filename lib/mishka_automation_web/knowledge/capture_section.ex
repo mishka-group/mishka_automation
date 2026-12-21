@@ -21,7 +21,9 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   `notify_failed`, tells the page of a refused one); `capture_kept`, the note a saved link is kept in
   already (`MishkaAutomation.Knowledge.Page.CaptureForm.Save`), shown with Open it and Keep
   another copy, which sends the page `knowledge_capture_again`; `capture_round`, which starts the form over once a
-  capture found its place. A press sends the page `knowledge_capture_busy` (Save while one is
+  capture found its place; `capture_source`, the kind of the last Save (`link` at first), which
+  the form starts over on, so after a Save the person stays on the kind they picked, the box
+  emptied. A press sends the page `knowledge_capture_busy` (Save while one is
   under way), `knowledge_capture_place` with `place` (`workflow`, `project`, `personal`,
   `site`) or `knowledge_capture_cancel` (Cancel: nothing is kept).
 
@@ -58,7 +60,8 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
         asking?: match?(%{state: :asking}, capture),
         error: assigns.context[:capture_error],
         kept: assigns.context[:capture_kept],
-        round: assigns.context[:capture_round] || 0
+        round: assigns.context[:capture_round] || 0,
+        source: assigns.context[:capture_source] || "link"
       )
 
     ~H"""
@@ -78,7 +81,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             id={"knowledge-capture-form-#{@round}"}
             resource={CaptureForm}
             current_user={@context.actor}
-            defaults={%{}}
+            defaults={%{source: @source}}
             navigation={:free}
             submit={:external}
             notify_failed={true}

@@ -53,7 +53,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`). Cancel
       keeps nothing (`Capture.cancel/2`), and a press on a capture placed meanwhile says nothing
       twice. While one runs or asks, a Save sent any way (the button, Enter in the box) starts
-      nothing: the form refuses it and a toast says why.
+      nothing: the form refuses it and a toast says why. After a Save the form starts over on
+      the kind the person picked (`capture_source`), not on Link.
     * Asking to be shared wider lists the open share requests (#235): Approve opens its window,
       Keep narrow asks first, and each answer's message has Undo; whoever asked may Take it back
       (`MishkaAutomationWeb.Knowledge.ShareActions`). Every answer goes through the request's
@@ -152,7 +153,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(drawer_size: AsyncResult.loading())
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
-      |> assign(capture_kept: nil)
+      |> assign(capture_kept: nil, capture_source: "link")
       |> assign(place_defaults: nil, source_drawer: nil, source_editing: nil)
       |> ShareActions.attach()
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
@@ -668,13 +669,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   def handle_info({:toast_undo, {:knowledge_source_back, id}}, socket),
     do: {:noreply, SourceActions.bring_back(socket, id)}
 
-  def handle_info({:form_saved, :create, %CaptureForm{kept: %{} = kept}}, socket),
-    do: {:noreply, assign(socket, capture_kept: kept, capture_error: nil)}
-
-  def handle_info({:form_saved, :create, %CaptureForm{capture: capture}}, socket),
+  def handle_info({:form_saved, :create, %CaptureForm{kept: %{} = kept} = saved}, socket),
     do:
       {:noreply,
-       assign(socket, capture: AsyncResult.ok(capture), capture_error: nil, capture_kept: nil)}
+       assign(socket, capture_kept: kept, capture_error: nil, capture_source: saved.source)}
+
+  def handle_info({:form_saved, :create, %CaptureForm{capture: capture} = saved}, socket) do
+    new_socket =
+      assign(socket,
+        capture: AsyncResult.ok(capture),
+        capture_error: nil,
+        capture_kept: nil,
+        capture_source: saved.source
+      )
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:form_failed, "knowledge-capture-form-" <> _round, _failure}, socket) do
     new_socket =
@@ -786,7 +796,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         capture: assigns.capture,
         capture_error: assigns.capture_error,
         capture_kept: assigns.capture_kept,
-        capture_round: assigns.capture_round
+        capture_round: assigns.capture_round,
+        capture_source: assigns.capture_source
       })
       |> assign(:areas, Enum.group_by(assigns.sections, &area/1))
 

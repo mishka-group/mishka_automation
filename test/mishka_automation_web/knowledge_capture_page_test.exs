@@ -151,6 +151,32 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     refute has_element?(view, "[data-testid=knowledge-capture-ask]")
   end
 
+  test "after a Save the card stays on the kind picked, its box emptied", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    assert has_element?(view, "input[name='form[source]'][value=link][checked]")
+
+    for {source, field, text} <- [
+          {"text", "text", "Refunds take 14 days."},
+          {"chat_message", "message", "Ship on Fridays."}
+        ] do
+      save(view, %{"source" => source, field => text})
+      run_captures!()
+      render_async(view)
+
+      assert has_element?(view, "input[name='form[source]'][value=#{source}][checked]")
+      assert has_element?(view, "textarea[name='form[#{field}]']")
+      refute has_element?(view, "textarea[name='form[#{field}]']", text)
+
+      view
+      |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+      |> render_click()
+
+      assert has_element?(view, "input[name='form[source]'][value=#{source}][checked]")
+      refute has_element?(view, "input[name='form[url]']")
+    end
+  end
+
   test "a check of the source answers under its box, and a refused link says why", ctx do
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
     render_async(view)

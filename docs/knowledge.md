@@ -188,6 +188,8 @@ Enter: the form refuses it on the server (`Page.CaptureForm.Save`, one read of
 `Capture.current/2`), keeps what was typed, and a toast says why ("Pick where it belongs first.").
 Once that capture is placed or cancelled, another of the person's still asking (a bot's) is read
 and asks next.
+After a Save the form starts over on the kind the person picked (Pasted text, File, Chat
+message), its box emptied: the page passes the last Save's `source` as the form's defaults.
 
 A link is trimmed first; one with a space inside it is refused with "A link cannot have spaces
 in it." A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
