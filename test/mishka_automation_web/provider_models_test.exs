@@ -364,8 +364,9 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       settled(view)
       assert_focus(view, "provider-model-testing")
 
-      # The model answers in words where the test asks for typed output and a tool call.
-      AIStandIn.add!(stand_in, List.duplicate("no", 6))
+      # The provider knows no model with this id, so each check of the test is told so.
+      checks = provider |> reread(ctx.site) |> AI.conformance_turns("stand-in-new") |> length()
+      AIStandIn.add!(stand_in, List.duplicate({:status, 404}, checks))
       run_jobs()
 
       assert unmarked(settled(view)) =~
