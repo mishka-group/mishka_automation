@@ -61,11 +61,65 @@ Checked on main `14424fe4` with a PoC (2026-11-30). Read `lib/jido/durable.ex`,
 - `Jido.Persistence.Ecto` accepts only plain `:binary` columns; an Ash resource can own the table
   with an Ash type whose `ecto_type/0` is `:binary`, so `mix ash.codegen` makes it.
 - Long AI work is Jido's durable ReAct (tool review included), one AI step type (#18).
-- A finished piece is deleted with `Jido.Durable.delete/2` (agentjido/jido#597; pinned main
+- A finished piece is deleted with `Jido.Durable.delete/2` (agentjido/jido#597, on main since
   `f85e158f`, 2026-12-18; no Hex release has it yet). It answers `:ok`, `{:error, :not_found}`
   (already gone), `:execution_busy` (another operation holds the lock) or `:not_finished`
   (ready, waiting, uncertain); `Engine.DurableCleanup` counts the first two as done and leaves
   the rest for the next `:forget_pieces` sweep.
+
+## The pin: main `1173f0cc` (#218, 2026-12-21)
+
+`mix.exs` pins `jido` to main `1173f0cc` (agentjido/jido#618, the newest commit of Jido 3 on
+2026-12-21) and takes `ash_jido` from `release/v3` (`d009f106`). `ash_jido` pins `jido` to
+`5dd9eb5c` itself, so our `jido` line keeps `override: true` until it moves. `zoi` stays 0.19.0:
+Jido and ash_jido ask `~> 0.19.0` (0.20.1 is on Hex). What changed since `f85e158f`, checked
+against every Jido call here (`grep -rn "Jido\." lib test`):
+
+- **#614 (breaking):** `Jido.Persistence.Ecto` keeps Agents as SQL rows in a second table
+  (`<byte table>_agents`, here `mishka_automation_durable_records_agents`). Automation starts no
+  Agent, so the table is not made and nothing reads it. Durable executions stay byte records in
+  `MishkaAutomation.DurableRecord` (the default `execution_layout: :binary`), so the table and
+  its resource did not change and no migration was needed.
+- **The namespace pins the layout:** Jido writes a manifest into a namespace the first time it
+  opens it (`records: %{agent: "sql-v1", execution: 3, wake: 3}` now, `agent: 3` before) and
+  refuses to start on one another layout opened: `{:persistence_namespace_mismatch, expected,
+  actual}`. Jido's guide says to take a fresh namespace, never to delete the manifest, so the
+  engine's namespace is `"mishka_automation/2"` (`engine.ex`). Records of the earlier
+  `"mishka_automation"` stay in the table; `Engine.DurableCleanup` never reaches them.
+- **#615 and #618:** `execution_layout: :native` keeps Durable executions in five SQL tables and
+  adds `Jido.Durable.list_executions/2` (discovery by ready, open waits or due time) and
+  `inspect_execution/2`; `start/4`, `resume/3` and `signal/5` take `:max_components`. Not used:
+  the five tables come from Jido's own migration helper, which hard rule "migrations by
+  `mix ash.codegen` only" refuses unless each becomes an Ash resource, and the AshOban host
+  already knows every piece from its own rows. The native layout would need yet another
+  namespace.
+- `Jido.Durable.start/4`, `ref/2`, `result/2`, `delete/2` (same four answers), `Jido.Exec.run/4`,
+  `Jido.Flow.new!/1`, `Jido.Flow.Ref`, `Jido.Signal.new!/3`, `Jido.Expr`,
+  `Jido.Error.retryable?/1` and `Jido.Durable.Operation`'s lock key (used by two tests) did not
+  change. The examples `12_persistence` and `13_durable_execution` did not change.
+
+### GuardedStruct schemas through `Jido.Joi.GuardedStruct` (#609, checked 2026-12-21)
+
+`Jido.Joi.from!(Jido.Joi.GuardedStruct, Module)` takes only a plain struct: `String.t()`,
+`integer()` and `boolean()` fields, a `derives:` of at most `sanitize(trim)` and
+`validate(<type>, min_len=N)`, single nested `sub_field` objects, no `main_validator`,
+`validator`, `auto:`, `from:`, `on:`, `domain:`, `struct:` or `structs:`, and literal defaults.
+No step type's settings fit (each was asked with `Jido.Joi.GuardedStruct.schema/2`), so every
+Action schema here stays `Jido.Joi.map()`:
+
+| Shape | Why it does not fit |
+|---|---|
+| `Engine.Step` params | `settings`, `data`, `context` are open maps |
+| a step type's `%{settings:, input:}` | `input` is the step before's open output |
+| `Http`, `HealthCheck`, `Delay`, `Condition`, `Join` settings | a `main_validator` or a custom callback |
+| `Human` (Approval, Question, Recover), `ForEach`, `Caught`, `Signal`, `Script`, `Log`, `Subflow`, `SendEmail`, `SendMessage`, `ToolCall` settings | a `derives:` beyond trim and `min_len` (enums, lengths, formats) |
+| `Notify` settings | a `list()` field |
+| `Transform` settings | a `dynamic_field` (any names, any values) |
+| `FanOut` | no settings |
+
+`Engine.Step` calls a step type's `run/2` itself, so a step type's schema is never what checks
+its settings: the settings module's own builder does (`engine/step.ex`). A new Action whose input
+fits the list above uses the adapter (a tool of the AI step, #256 and later).
 
 ## The agent loop: Ash AI's ToolLoop, not Jido's ReAct (spike #7, 2026-12-21)
 
