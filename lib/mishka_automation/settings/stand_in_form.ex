@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Settings.StandInForm do
   The small windows of the Settings page (#31) and the Plugin page: what a role may do (the
   table the project policies read, `MishkaAutomation.Settings.Roles`), and what a plugin still to
   come will read (`MishkaAutomation.Settings.StandIns`): one plugin's own settings, a provider's
-  limits, its setup and a model added by its id. One gervaz form over a resource with
+  limits and a model added by its id. One gervaz form over a resource with
   no table: its field draws the keys the window hands it in `defaults` (`keys`) as the design
   draws a settings form (`MishkaAutomationWeb.FieldTypes.SettingFields`, with `label`, `required`
   and `columns` from `defaults` too), and its hidden `setting` names what is saved:
@@ -17,7 +17,6 @@ defmodule MishkaAutomation.Settings.StandInForm do
   | `role:<role>` | `MishkaAutomation.Settings.Roles.save/4`, a checkbox per ability |
   | `plugin:<id>` | `MishkaAutomation.Settings.StandIns.save_plugin_settings/4`, the plugin's keys |
   | `provider:<id>` | `MishkaAutomation.Settings.Providers.save_limits/4`, the provider's limits |
-  | `provider_setup:<id>` | `MishkaAutomation.Settings.Providers.save_setup/4`, its name, address and wire |
   | `provider_model:<id>` | `MishkaAutomation.Settings.Providers.add_model/4`, a model by its id |
 
   It saves for the actor's site, or every site's for a master on All sites; a refused value says
@@ -126,9 +125,6 @@ defmodule MishkaAutomation.Settings.StandInForm.Save do
 
   defp save(actor, site_id, "provider:" <> id, values),
     do: Providers.save_limits(actor, site_id, id, values)
-
-  defp save(actor, site_id, "provider_setup:" <> id, values),
-    do: Providers.save_setup(actor, site_id, id, values)
 
   defp save(actor, site_id, "provider_model:" <> id, values),
     do: Providers.add_model(actor, site_id, id, values)

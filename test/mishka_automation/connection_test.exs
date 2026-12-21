@@ -80,6 +80,15 @@ defmodule MishkaAutomation.ConnectionTest do
     assert {:error, error} = create(ctx, %{name: "Short", secret: "short"})
     assert message(error, :secret) =~ "too short for a secret"
 
+    # A model provider's key window names the secret a key (#264).
+    assert {:error, error} =
+             %{name: "Short key", kind: "api_key", base_url: @base, secret: "short"}
+             |> MishkaAutomation.create_connection(
+               Keyword.put(ctx.opts, :context, %{secret_noun: :key})
+             )
+
+    assert unmarked(message(error, :secret)) == "This looks too short for a key."
+
     assert {:error, error} = create(ctx, %{name: "No address", base_url: "api.example"})
     assert message(error, :base_url) =~ "An address like"
 

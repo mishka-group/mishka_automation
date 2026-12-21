@@ -1,0 +1,438 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ProviderPageTest do
+  @moduledoc """
+  One model provider's page (#264): its states (connected, the default, not connected for a key or
+  an address, turned off, connected just now), its four numbers from the usage rows (two queries,
+  live on the site's spend), the Overview's facts and each job's calls, the Keys tab, the key
+  window's four faces and their refusals (in the page's words, never the key), a key the test
+  refuses keeping the window open, and Turn it off asking why. As a site admin, as a master on
+  the site they picked, and another site's provider not here.
+  """
+  # The stand-in kind is plugged in on a global event, and serve_localhost!/1 caches the site.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.Spend
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.{Connection, ModelProvider}
+  alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    AI.plug_stand_in()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+
+    %{
+      admin: admin,
+      opts: opts,
+      site_conn: log_in(build_conn_for_host(), admin),
+      anthropic: model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+    }
+  end
+
+  defp open(conn, slug, tab \\ nil) do
+    {:ok, view, _html} = live(conn, Routes.provider_path(slug, tab))
+    render_async(view)
+    view
+  end
+
+  # Each render waits for the messages sent to the page before it.
+  defp settled(view) do
+    render(view)
+    render(view)
+  end
+
+  defp text(view, selector),
+    do:
+      view
+      |> element(selector)
+      |> render()
+      |> String.replace(~r/<[^>]*>/, "")
+      |> unmarked()
+      |> String.split()
+      |> Enum.join(" ")
+
+  defp stat(view, key), do: text(view, "[data-testid=provider-stat-#{key}]")
+
+  defp reread(record, site),
+    do: Ash.get!(record.__struct__, record.id, authorize?: false, tenant: site.id)
+
+  describe "its numbers" do
+    test "come from the usage rows of its own models, in two queries", ctx do
+      today = MishkaAutomation.Spend.today(ctx.site.id)
+
+      usage!(ctx.site,
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        job: "default",
+        cost: "3.50",
+        tokens_in: 600,
+        cache_read: 300,
+        cache_write: 100,
+        day: today
+      )
+
+      usage!(ctx.site,
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        cost: "0.50",
+        refused: true,
+        day: today
+      )
+
+      # Another provider's call counts only in "for all models".
+      usage!(ctx.site, provider: "openai", model: "gpt-5.5", cost: "6.00", day: today)
+      # A model of the same kind this provider does not list is not its call.
+      usage!(ctx.site, provider: "anthropic", model: "claude-elsewhere", cost: "9.00", day: today)
+
+      ids = Enum.map(Providers.find(ctx.site.id, "anthropic").models, & &1.id)
+
+      {numbers, sources} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          SpendPage.provider(ctx.site.id, "anthropic", ids, ctx.admin)
+        end)
+
+      assert Enum.count(
+               sources,
+               &(&1 in ["mishka_automation_usage_days", "mishka_automation_usages"])
+             ) ==
+               2
+
+      assert Decimal.equal?(numbers.spent, "4.00")
+      assert Decimal.equal?(numbers.all_spent, "19.00")
+      assert {numbers.calls, numbers.all_calls, numbers.refused} == {2, 4, 1}
+      assert {numbers.cache_read, numbers.input} == {300, 1000}
+
+      view = open(ctx.site_conn, "anthropic")
+      assert stat(view, "spend") =~ "$4.00"
+      assert stat(view, "spend") =~ "of $19.00 for all models"
+      assert stat(view, "calls") =~ "2"
+      assert stat(view, "calls") =~ "chosen on a few steps"
+      assert stat(view, "refused") =~ "1"
+      assert stat(view, "refused") =~ "a refused call goes to its job&#39;s fallback"
+      assert stat(view, "cache") =~ "30%"
+      refute has_element?(view, "[data-testid=provider-stats] [data-sample]")
+    end
+
+    test "are zeros with their notes before the first call, and follow a new call live", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      assert stat(view, "spend") =~ "$0.00"
+      assert stat(view, "calls") =~ "no call yet today"
+      assert stat(view, "refused") =~ "none"
+      assert stat(view, "cache") =~ "0%"
+
+      usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "1.25")
+      render_async(view)
+      settled(view)
+      render_async(view)
+
+      assert stat(view, "spend") =~ "$1.25"
+      assert stat(view, "calls") =~ "most of the AI steps"
+    end
+
+    test "say n/a for a provider not connected", ctx do
+      view = open(ctx.site_conn, "google")
+      assert stat(view, "calls") =~ "it is not connected"
+      assert stat(view, "cache") =~ "n/a"
+      assert stat(view, "spend") =~ "nothing yet"
+    end
+
+    test "count the calls of each job that uses its models today", ctx do
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+
+      {:ok, _saved} =
+        Providers.save_jobs(ctx.admin, ctx.site.id, %{
+          "default" => %{"model" => opus.id, "fallback" => "stop"}
+        })
+
+      for _call <- 1..3,
+          do: usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", job: "default")
+
+      usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", job: "writing")
+
+      view = open(ctx.site_conn, "anthropic")
+      assert text(view, "[data-testid=provider-job-calls-default]") == "3"
+      refute has_element?(view, "[data-testid=provider-jobs] [data-sample]")
+    end
+  end
+
+  describe "its states" do
+    test "connected and the default: a pulsing pill, its facts and the plugin it comes from",
+         ctx do
+      view = open(ctx.site_conn, "anthropic")
+      assert text(view, "[data-testid=provider-state]") == "Connected"
+      assert has_element?(view, "[data-testid=provider-state] .mk-pulse-g")
+      facts = text(view, "[data-testid=provider-facts]")
+      assert facts =~ "Comes from the plugin AI steps and budgets"
+      assert facts =~ "Runs that start by themselves May use it, with the API key"
+      assert has_element?(view, "[data-testid=provider-connection]", "Open its connection")
+      refute has_element?(view, "[data-testid=provider-setup]")
+      assert has_element?(view, "#page-live")
+    end
+
+    test "not connected, for a key: an indigo pill that does not pulse and a dashed band", ctx do
+      view = open(ctx.site_conn, "google")
+      assert text(view, "[data-testid=provider-state]") == "Not connected"
+      refute has_element?(view, "[data-testid=provider-state] [class*=mk-pulse]")
+      assert text(view, "[data-testid=provider-band-title]") == "No key yet"
+
+      assert text(view, "[data-testid=provider-band-text]") ==
+               "Add an API key of Google. Its models are listed and tested, and then a job can use them."
+
+      assert text(view, "[data-testid=provider-jobs-empty]") =~
+               "Connect it first. Then its models can do a job."
+
+      view |> element("[data-testid=record-tabs-keys]") |> render_click()
+
+      assert text(view, "[data-testid=provider-keys-empty]") =~
+               "Add an API key to connect Google."
+    end
+
+    test "not connected, for an address: the band asks for the address", ctx do
+      view = open(ctx.site_conn, "local")
+      assert text(view, "[data-testid=provider-band-title]") == "No address yet"
+      assert text(view, "[data-testid=provider-band-text]") =~ "It must speak the OpenAI API."
+      assert text(view, "[data-testid=provider-band-add]") == "Add an address"
+    end
+
+    test "turned off: a grey band with Turn it on", ctx do
+      ctx.anthropic.provider
+      |> Ash.Changeset.for_update(:update, %{turned_off: true, reason: "Paused"}, ctx.opts)
+      |> Ash.update!()
+
+      view = open(ctx.site_conn, "anthropic")
+      assert text(view, "[data-testid=provider-state]") == "Turned off"
+      assert text(view, "[data-testid=provider-band-title]") == "Anthropic is turned off"
+
+      assert text(view, "[data-testid=provider-band-text]") ==
+               "No step can call its models. Jobs that used them run on their fallback. The key is still sealed here."
+    end
+  end
+
+  describe "the Keys tab" do
+    test "streams its keys with what each is used for, its seal, last use and health", ctx do
+      view = open(ctx.site_conn, "anthropic", "keys")
+      row = text(view, "[data-testid=provider-key-row]")
+      assert row =~ "Anthropic key"
+      assert row =~ "Everything"
+      assert row =~ "sealed ••••••••"
+      assert row =~ "never yet"
+      assert has_element?(view, "[data-testid=provider-add-key]", "Add a second key")
+    end
+  end
+
+  describe "the key window" do
+    test "a short key is refused in the page's words and nothing is saved", ctx do
+      view = open(ctx.site_conn, "google")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      assert render(view) |> unmarked() =~ "Add a key for Google"
+      assert render(view) |> unmarked() =~ "It is sealed when it is saved and never shown again."
+      assert text(view, "[data-testid=provider-key-save]") == "Seal it and test"
+
+      html =
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{"form" => %{"key" => "short"}})
+        |> unmarked()
+
+      assert html =~ "This looks too short for a key."
+      refute html =~ "secret"
+      assert Providers.find(ctx.site.id, "google").on? == false
+    end
+
+    test "a new key is sealed, never drawn, and the window waits for the test", ctx do
+      view = open(ctx.site_conn, "google")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      key = "gk-test-not-a-real-key-0042"
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"key" => key}})
+
+      html = settled(view)
+      refute html =~ key
+      assert text(view, "[data-testid=provider-key-save]") == "Testing…"
+      assert text(view, "[data-testid=provider-state]") =~ "Testing"
+
+      assert %ModelProvider{testing_at: %DateTime{}} =
+               Providers.find(ctx.site.id, "google").row |> reread(ctx.site)
+    end
+
+    test "an address must be https or localhost, and its model's name is needed", ctx do
+      view = open(ctx.site_conn, "local")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      assert render(view) |> unmarked() =~ "Add the address of your model"
+
+      html =
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{"form" => %{"address" => "http://models.example/v1", "model" => ""}})
+        |> unmarked()
+
+      assert html =~ "An address that starts with https://, or http://localhost."
+      assert html =~ "Type the name of the model at that address."
+    end
+
+    test "Replace the key asks why, and keeps the one connection", ctx do
+      [%{connection: connection}] = Providers.find(ctx.site.id, "anthropic").keys
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-key]") |> render_click()
+      assert render(view) |> unmarked() =~ "Replace the key of Anthropic"
+
+      html =
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{"form" => %{"key" => "sk-ant-test-not-real-0099", "why" => ""}})
+        |> unmarked()
+
+      assert html =~ "Say why"
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{
+        "form" => %{"key" => "sk-ant-test-not-real-0099", "why" => "Rotated each quarter"}
+      })
+
+      refute settled(view) =~ "sk-ant-test-not-real-0099"
+      assert [%{connection: %{id: id}}] = Providers.find(ctx.site.id, "anthropic").keys
+      assert id == connection.id
+    end
+
+    test "a second key's name is one no connection of the site holds", ctx do
+      view = open(ctx.site_conn, "anthropic", "keys")
+      view |> element("[data-testid=provider-add-key]") |> render_click()
+      assert render(view) |> unmarked() =~ "Add a second key for Anthropic"
+      assert text(view, "[data-testid=provider-key-save]") == "Seal the key"
+
+      html =
+        view
+        |> form("#provider-key-form-1-form")
+        |> render_submit(%{
+          "form" => %{"name" => "anthropic KEY", "key" => "sk-ant-test-not-real-0100"}
+        })
+        |> unmarked()
+
+      assert html =~ "A key with this name exists."
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{
+        "form" => %{"name" => "Spare key", "use" => "spare", "key" => "sk-ant-test-not-real-0100"}
+      })
+
+      assert unmarked(settled(view)) =~ "&quot;Spare key&quot; was sealed."
+      assert text(view, "#provider-key-rows") =~ "Spare key Used for A spare"
+    end
+
+    test "a key the test refuses keeps the window open with the provider's sentence", ctx do
+      stand_in = AI.stand_in!([])
+
+      %{provider: provider} =
+        AI.provider!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          kind: :stand_in,
+          models: ["stand-in-small"],
+          conformed: false
+        )
+
+      view = open(ctx.site_conn, provider.slug)
+      view |> element("[data-testid=provider-key]") |> render_click()
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"key" => "sk-stand-in-refused-01", "why" => "A new key"}})
+
+      settled(view)
+      AIStandIn.add!(stand_in, [{:status, 401}])
+      Oban.drain_queue(queue: :automation)
+      settled(view)
+
+      assert text(view, "[data-testid=provider-key-refused]") ==
+               "The provider refused the key. Replace the key, then test it again."
+
+      assert text(view, "[data-testid=provider-key-save]") == "Seal it and test"
+    end
+  end
+
+  describe "Turn it off" do
+    test "asks why, and Undo turns it on again", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-off]") |> render_click()
+      assert unmarked(settled(view)) =~ "The contract ended"
+
+      render_submit(view, "question_confirm", %{"reason" => " "})
+      assert unmarked(settled(view)) =~ "Please say"
+      assert reread(ctx.anthropic.provider, ctx.site).turned_off_at == nil
+
+      render_submit(view, "question_confirm", %{"reason" => "The contract ended"})
+      assert unmarked(settled(view)) =~ "Anthropic is off."
+      assert reread(ctx.anthropic.provider, ctx.site).turned_off_at
+
+      send(view.pid, {:toast_undo, :provider_on})
+      assert unmarked(settled(view)) =~ "Anthropic is on again."
+      assert reread(ctx.anthropic.provider, ctx.site).turned_off_at == nil
+    end
+  end
+
+  describe "as a master" do
+    test "on the site they picked, the page is that site's and a key is sealed there", ctx do
+      master = create_admin("master264@example.com")
+      :ok = AdminSite.keep(master, ctx.site.id)
+      conn = log_in(build_conn_for_host(), master)
+
+      view = open(conn, "google")
+      view |> element("[data-testid=provider-add]") |> render_click()
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"key" => "gk-test-not-a-real-key-0777"}})
+
+      settled(view)
+
+      assert %{on?: true, keys: [%{connection: connection}]} =
+               Providers.find(ctx.site.id, "google")
+
+      assert %Connection{site_id: site_id} = reread(connection, ctx.site)
+      assert site_id == ctx.site.id
+    end
+  end
+
+  describe "another site's provider" do
+    test "is not here for a site admin, and its key cannot be sealed", ctx do
+      other = create_site!()
+
+      other_admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      %{provider: theirs} =
+        model_provider!("openai", ~w(gpt-5.5),
+          actor: other_admin,
+          tenant: other.id,
+          name: "Their gateway"
+        )
+
+      {:ok, view, _html} = live(ctx.site_conn, Routes.provider_path(theirs.slug))
+
+      assert unmarked(render(view)) =~
+               "The model providers of this site are on the Settings page."
+
+      assert {:error, _refused} =
+               MishkaAutomation.Settings.ProviderKeys.save(ctx.admin, other.id, %{
+                 provider: theirs.slug,
+                 face: "replace",
+                 key: "sk-test-not-real-0303",
+                 why: "Not mine"
+               })
+    end
+  end
+end

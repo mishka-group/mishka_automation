@@ -29,6 +29,8 @@ defmodule MishkaAutomation.Spend.Page do
   | `days/4` | 1: the person's day lines of 14 days |
   | `live/3` | 1: the calls of the last two minutes |
   | `run/3` | 1: the run's calls |
+  | `provider/5` | 2: a model provider's month of day lines, and its refusals of 7 days |
+  | `job_calls/6` | 1: the calls of today of each job, to one provider's models |
   """
 
   require Ash.Query
@@ -220,6 +222,121 @@ defmodule MishkaAutomation.Spend.Page do
       |> Reads.counted()
 
     %{calls: sums[:calls] || 0, tokens: sums[:tokens] || 0, cost: decimal(sums[:cost])}
+  end
+
+  @typedoc """
+  One model provider's numbers (the Provider page's tiles): what its models spent this month and
+  what every model of the site spent, its calls today and every model's, its cache reads and the
+  input tokens they are a share of, both this month, and its refused calls of the last 7 days.
+  """
+  @type provider :: %{
+          spent: Decimal.t(),
+          all_spent: Decimal.t(),
+          calls: non_neg_integer(),
+          all_calls: non_neg_integer(),
+          cache_read: non_neg_integer(),
+          input: non_neg_integer(),
+          refused: non_neg_integer()
+        }
+
+  @doc """
+  The numbers of one model provider of `site_id` (`t:provider/0`): the calls of its kind `kind`
+  (a usage row names the provider's kind, `MishkaAutomation.Usage`) to the models `model_ids`,
+  so a second provider of the kind with other models is not counted. Two queries: the month's day
+  lines (the spend, today's calls and the cache, with every model's beside them) and the usage
+  rows of the last 7 days (the refusals, on the `(site_id, inserted_at)` index).
+  """
+  @spec provider(String.t() | nil, String.t(), [String.t()], map() | nil, DateTime.t()) ::
+          provider()
+  def provider(site_id, of_kind, model_ids, actor, now \\ DateTime.utc_now()) do
+    today = Spend.today(site_id, now)
+    %Date.Range{first: first, last: last} = Spend.days(site_id, {:month, today})
+
+    sums =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(kind == :model and day >= ^first and day <= ^last)
+      |> Ash.aggregate(provider_sums(of_kind, model_ids, today), opts(site_id, actor))
+      |> Reads.counted()
+
+    week =
+      Usage
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(
+        inserted_at >= ^DateTime.add(now, -7, :day) and kind == :model and
+          provider == ^of_kind and model in ^model_ids and refused
+      )
+      |> Ash.aggregate([{:refused, :count}], opts(site_id, actor))
+      |> Reads.counted()
+
+    counted = &(Map.get(sums, &1) || 0)
+
+    %{
+      spent: decimal(sums[:spent]),
+      all_spent: decimal(sums[:all_spent]),
+      calls: counted.(:calls),
+      all_calls: counted.(:all_calls),
+      cache_read: counted.(:cache_read),
+      input: counted.(:tokens_in) + counted.(:cache_read) + counted.(:cache_write),
+      refused: Map.get(week, :refused) || 0
+    }
+  end
+
+  defp provider_sums(of_kind, model_ids, today) do
+    mine = Ash.Query.filter(UsageDay, provider == ^of_kind and model in ^model_ids)
+    mine_today = Ash.Query.filter(mine, day == ^today)
+
+    [
+      {:all_spent, :sum, field: :cost},
+      {:all_calls, :sum, field: :calls, query: Ash.Query.filter(UsageDay, day == ^today)},
+      {:spent, :sum, field: :cost, query: mine},
+      {:calls, :sum, field: :calls, query: mine_today},
+      {:tokens_in, :sum, field: :tokens_in, query: mine},
+      {:cache_read, :sum, field: :cache_read, query: mine},
+      {:cache_write, :sum, field: :cache_write, query: mine}
+    ]
+  end
+
+  @doc """
+  The calls of today on `site_id` of each job of `jobs` (their keys) to the models `model_ids` of
+  a provider of the kind `kind`, by job key: one query of the usage rows of the last day (a day
+  line does not keep the job), on the `(site_id, inserted_at)` index.
+  """
+  @spec job_calls(
+          String.t() | nil,
+          String.t(),
+          [String.t()],
+          [String.t()],
+          map() | nil,
+          DateTime.t()
+        ) ::
+          %{String.t() => non_neg_integer()}
+  def job_calls(site_id, kind, model_ids, jobs, actor, now \\ DateTime.utc_now())
+  def job_calls(_site_id, _kind, _model_ids, [], _actor, _now), do: %{}
+
+  def job_calls(site_id, of_kind, model_ids, jobs, actor, now) do
+    today = Spend.today(site_id, now)
+
+    sums =
+      Usage
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(
+        inserted_at >= ^DateTime.add(now, -26, :hour) and day == ^today and kind == :model and
+          provider == ^of_kind and model in ^model_ids
+      )
+      |> Ash.aggregate(
+        jobs
+        |> Enum.with_index()
+        |> Enum.map(fn {key, index} ->
+          {Reads.key(:job, index), :count, query: Ash.Query.filter(Usage, job == ^key)}
+        end),
+        opts(site_id, actor)
+      )
+      |> Reads.counted()
+
+    jobs
+    |> Enum.with_index()
+    |> Map.new(fn {job, index} -> {job, sums[Reads.key(:job, index)] || 0} end)
   end
 
   @doc """

@@ -492,17 +492,19 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("local"))
 
       assert has_element?(view, "[data-testid=provider-state]", "Not connected")
-      assert has_element?(view, "[data-testid=provider-add]", "Set its address")
+      assert has_element?(view, "[data-testid=provider-add]", "Add an address")
 
       view |> element("[data-testid=provider-add]") |> render_click()
 
       view
-      |> form("#provider-setup-1-form")
-      |> render_submit(%{"form" => %{"values" => %{"base_url" => "http://localhost:11434/v1"}}})
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{
+        "form" => %{"address" => "http://localhost:11434/v1", "model" => "llama4:8b"}
+      })
 
       settled(view)
       assert_patch(view, MishkaAutomationWeb.Routes.provider_path("a-model-on-your-server"))
-      assert has_element?(view, "[data-testid=provider-state]", "Connected")
+      assert has_element?(view, "[data-testid=provider-state]", "Testing")
     end
 
     test "its limits are drawn with their notes and saved; one out of range is refused", ctx do
@@ -625,7 +627,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       refute html =~ "%{max}"
       refute html =~ "Choose length"
-      assert html =~ "Good at length must be less than or equal to 120."
+      assert html =~ "Good at: at most 120 characters."
       refute has_element?(view, "[data-testid=provider-model-open-claude-new-5-5]")
     end
 
@@ -637,10 +639,10 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       html =
         view
         |> form("#provider-key-form-1-form")
-        |> render_submit(%{"form" => %{"secret" => String.duplicate("k", 5000)}})
+        |> render_submit(%{"form" => %{"key" => String.duplicate("k", 5000)}})
         |> unmarked()
 
-      assert html =~ "This is too long for a secret."
+      assert html =~ "This is too long for a key."
       assert has_element?(view, "[data-testid=provider-state]", "Not connected")
     end
 
@@ -654,17 +656,14 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       view |> element("[data-testid=provider-add]") |> render_click()
       settled(view)
 
-      assert has_element?(
-               view,
-               ~s(#provider-key-form-1-form input[name="form[name]"][value="Google key 2"])
-             )
-
       view
       |> form("#provider-key-form-1-form")
-      |> render_submit(%{"form" => %{"secret" => "gk-test-not-a-real-key-0001"}})
+      |> render_submit(%{"form" => %{"key" => "gk-test-not-a-real-key-0001"}})
 
-      assert unmarked(settled(view)) =~ "&quot;Google key 2&quot; was saved."
-      assert has_element?(view, "[data-testid=provider-state]", "Connected")
+      settled(view)
+      assert has_element?(view, "[data-testid=provider-state]", "Testing")
+      view |> element("[data-testid=record-tabs-keys]") |> render_click()
+      assert has_element?(view, "[data-testid=provider-key-row]", "Google key 2")
     end
 
     test "turning a model off names the jobs that use it and the ones that fall back to it",
@@ -737,7 +736,10 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert text =~
                "These jobs use its models and fall back to no other model: Fast and cheap. Each one stops until you change it."
 
-      render_submit(view, "question_confirm", %{})
+      assert text =~ "Why"
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      assert unmarked(settled(view)) =~ "Please say"
+      render_submit(view, "question_confirm", %{"reason" => "The contract ended"})
       settled(view)
 
       assert Ash.get!(MishkaAutomation.ModelProvider, ctx.openai.provider.id,

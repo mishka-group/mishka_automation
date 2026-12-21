@@ -79,7 +79,8 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       view = open(ctx.site_conn, provider)
       other = open(ctx.site_conn, provider)
       assert text(view, "provider-test") =~ "Test it"
-      refute has_element?(view, "[data-testid=provider-band]")
+      # A provider whose key was sealed in the last hour and never tested is "Connected just now".
+      assert has_element?(view, "[data-testid=provider-band][data-state=new]")
 
       press(view)
 
@@ -159,14 +160,32 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       settled(view)
 
       assert text(view, "provider-band-title") == "Not every model passed"
-      assert text(view, "provider-band-text") =~ "Its answer left the shape empty."
 
-      assert view
-             |> element("[data-testid=provider-test-line][data-state=failed]")
-             |> render()
-             |> unmarked() =~ "Typed output"
+      assert text(view, "provider-band-text") =~
+               "did not pass &quot;Typed output&quot;: Its answer left the shape empty."
+
+      assert text(view, "provider-test-line-why") ==
+               "Typed output: Its answer left the shape empty."
 
       assert unmarked(render(view)) =~ "Did not pass on"
+    end
+
+    test "a refused key stops the test at its first call, and the band says so", ctx do
+      %{provider: provider, stand_in: stand_in} = provider!(ctx.site, ctx.admin)
+      view = open(ctx.site_conn, provider)
+      press(view)
+
+      AIStandIn.add!(stand_in, [{:status, 401}])
+      run_jobs()
+      settled(view)
+
+      assert_received {:ai_stand_in, _port, _first}
+      refute_received {:ai_stand_in, _port, _second}
+
+      assert text(view, "provider-band-text") =~
+               "The provider refused the key. Replace the key, then test it again."
+
+      refute has_element?(view, "[data-testid=provider-test-line][data-state=failed]")
     end
   end
 

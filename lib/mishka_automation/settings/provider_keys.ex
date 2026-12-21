@@ -1,0 +1,422 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Settings.ProviderKeys do
+  @moduledoc """
+  What the key window of one model provider's page saves (`MishkaAutomation.Settings.ProviderKeyForm`,
+  #73, #264): a key sealed as a connection of the site (`MishkaAutomation.Connection`, of the kind
+  `api_key`) and linked to the provider (`MishkaAutomation.ModelProviderKey`), so no provider row
+  holds a secret.
+
+    * **Add a key** and **Add an address** make the provider's row when the site has none of its
+      kind yet, keep its address (with the wire, the extra headers and the session header) and
+      whether runs that start by themselves may use it, seal the key, add the model named at the
+      address, list the models its plugin offers when it has none yet, and start its conformance
+      test (`MishkaAutomation.Settings.Providers.test/2`).
+    * **Replace the key** seals the new key into the provider's first key, with why in the
+      connection's history, and tests it again. A provider whose first key was refused at its
+      test is given a new key the same way, never a second connection.
+    * **Add a second key** seals a key of its own name and links it after the others, with what
+      it is used for (`spare`, `unattended`, `attended`).
+
+  Every write runs as the person (`MishkaAutomation.Scope`), so the rows' policies and validations
+  decide. What was typed is checked first and nothing is written while a field is refused:
+  `{:error, [{field, sentence}]}`, each sentence for the form's own field. The key itself is never
+  answered, logged or kept anywhere but sealed in its connection.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Connection, Model, ModelProvider, ModelProviderKey, Plugins, Scope}
+  alias MishkaAutomation.Settings.Providers
+
+  @shortest 12
+  @longest 4096
+  @uses %{"spare" => :spare, "unattended" => :unattended, "attended" => :attended}
+  @context %{secret_noun: :key}
+
+  @typedoc "What was saved: the provider's slug, the connection's name and whether its test started."
+  @type saved :: %{slug: String.t(), connection_name: String.t() | nil, tested: boolean()}
+
+  @doc """
+  Saves what the key window of the provider `typed.provider` (a slug of `site_id`, or the key of a
+  kind it has none of) holds, as `actor`, by its `typed.face` (`"key"`, `"address"`, `"replace"`,
+  `"second"`).
+  """
+  @spec save(map(), String.t() | nil, map()) ::
+          {:ok, saved()} | {:error, [{atom(), String.t()}] | term()}
+  def save(_actor, nil, _typed),
+    do: {:error, [{:key, gettext("A provider is one site's. Pick a site first.")}]}
+
+  def save(actor, site_id, %{provider: id} = typed) do
+    with %{} = provider <- Providers.find(site_id, id) || {:error, :refused},
+         [] <- refusals(typed, provider, site_id) do
+      written(actor, site_id, provider, typed)
+    else
+      [_ | _] = refusals -> {:error, refusals}
+      error -> error
+    end
+  end
+
+  ## What was typed
+
+  defp refusals(typed, provider, site_id) do
+    [
+      key_refusal(typed, provider),
+      address_refusal(typed, provider),
+      model_refusal(typed),
+      why_refusal(typed),
+      name_refusal(typed, provider, site_id)
+    ]
+    |> Enum.filter(&is_tuple/1)
+  end
+
+  defp key_refusal(%{face: face} = typed, provider) do
+    field = key_field(provider, face)
+
+    case blank(typed[field]) do
+      nil when field == :key and face == "replace" -> {field, gettext("Paste the new key.")}
+      nil when field == :key -> {field, gettext("Paste the key.")}
+      nil -> nil
+      key when byte_size(key) < @shortest -> {field, gettext("This looks too short for a key.")}
+      key when byte_size(key) > @longest -> {field, gettext("This is too long for a key.")}
+      _key -> nil
+    end
+  end
+
+  # The window asks for an API key (`key`), or for a key only if the address needs one
+  # (`address_key`) for a model you host; a second key is always an API key.
+  @doc false
+  @spec key_field(map(), String.t()) :: :key | :address_key
+  def key_field(_provider, "second"), do: :key
+  def key_field(%{needs: :address}, _face), do: :address_key
+  def key_field(_provider, _face), do: :key
+
+  defp typed_key(typed, provider), do: blank(typed[key_field(provider, typed.face)])
+
+  defp address_refusal(%{face: face} = typed, provider) when face in ["address", "replace"] do
+    case {addressed?(provider), blank(typed[:address])} do
+      {false, _address} -> nil
+      {true, nil} -> {:address, gettext("Type the address of your model.")}
+      {true, address} -> if address?(address), do: nil, else: {:address, address_said()}
+    end
+  end
+
+  defp address_refusal(_typed, _provider), do: nil
+
+  defp address_said, do: gettext("An address that starts with https://, or http://localhost.")
+
+  defp address?(address),
+    do:
+      Regex.match?(~r{^https://\S+$}, address) or
+        Regex.match?(~r{^http://(localhost|127\.0\.0\.1)(:\d+)?(/\S*)?$}, address)
+
+  defp model_refusal(%{face: "address"} = typed) do
+    case blank(typed[:model]) do
+      nil -> {:model, gettext("Type the name of the model at that address.")}
+      _model -> nil
+    end
+  end
+
+  defp model_refusal(_typed), do: nil
+
+  defp why_refusal(%{face: "replace"} = typed) do
+    case blank(typed[:why]) do
+      nil -> {:why, gettext("Say why, in a few words. It is kept in the history.")}
+      _why -> nil
+    end
+  end
+
+  defp why_refusal(_typed), do: nil
+
+  defp name_refusal(%{face: face} = typed, provider, site_id)
+       when face == "second" or (face == "address" and is_nil(provider.row)) do
+    case {face, blank(typed[:name])} do
+      {"address", nil} -> nil
+      {_second, nil} -> {:name, gettext("Give the key a name.")}
+      {_face, name} -> (taken?(site_id, name) && {:name, taken_said(face)}) || nil
+    end
+  end
+
+  defp name_refusal(_typed, _provider, _site_id), do: nil
+
+  defp taken_said("second"), do: gettext("A key with this name exists.")
+  defp taken_said(_address), do: gettext("A provider or a key of this site has this name.")
+
+  # One query: a connection of the site with this name, whatever its case.
+  defp taken?(site_id, name) do
+    Connection
+    |> Ash.Query.filter(fragment("lower(?)", name) == ^String.downcase(name))
+    |> Ash.Query.limit(1)
+    |> Ash.read!(authorize?: false, tenant: site_id, page: false)
+    |> Kernel.!=([])
+  end
+
+  ## The writes
+
+  defp written(actor, site_id, provider, %{face: "second"} = typed) do
+    key = typed_key(typed, provider)
+    name = blank(typed.name)
+
+    address = provider.row.base_url || provider.base_url
+
+    with {:ok, connection} <- connection(actor, site_id, address, name, key),
+         {:ok, _link} <- link(actor, site_id, provider.row, connection, use_of(typed)) do
+      {:ok, %{slug: provider.id, connection_name: to_string(connection.name), tested: false}}
+    end
+  end
+
+  defp written(actor, site_id, provider, typed) do
+    key = typed_key(typed, provider)
+
+    with {:ok, row} <- provider_row(actor, site_id, provider, typed),
+         {:ok, name} <- sealed(actor, site_id, provider, row, key, typed),
+         :ok <- address_model(actor, site_id, row, typed),
+         :ok <- listed_models(actor, site_id, row) do
+      tested? = test(actor, site_id, row)
+      {:ok, %{slug: row.slug, connection_name: name, tested: tested?}}
+    end
+  end
+
+  defp provider_row(actor, site_id, %{row: nil, kind: kind} = provider, typed) do
+    params =
+      typed
+      |> setup(provider)
+      |> Map.merge(%{kind: kind})
+      |> put_name(typed)
+
+    ModelProvider
+    |> Scope.create(:create, params, actor, site_id)
+    |> provider_refused()
+  end
+
+  defp provider_row(actor, _site_id, %{row: row} = provider, typed) do
+    params = setup(typed, provider)
+
+    case changed?(row, params) do
+      false -> {:ok, row}
+      true -> row |> Scope.update(:update, params, actor) |> provider_refused()
+    end
+  end
+
+  defp changed?(row, params),
+    do: Enum.any?(params, fn {name, value} -> Map.get(row, name) != value end)
+
+  # What the provider's row keeps of the window: whether runs that start by themselves may use
+  # it, and for a provider at an address of its own, the address, the wire and the headers.
+  defp setup(typed, provider) do
+    unattended = typed[:unattended] != false
+
+    case addressed?(provider) and typed.face in ["address", "replace"] do
+      true ->
+        %{
+          unattended: unattended,
+          base_url: blank(typed[:address]),
+          headers: headers(typed[:headers]),
+          session_header: blank(typed[:session_header])
+        }
+        |> put_wire(typed[:wire], provider)
+
+      false ->
+        %{unattended: unattended}
+    end
+  end
+
+  defp put_name(params, typed) do
+    case blank(typed[:name]) do
+      nil -> params
+      name -> Map.put(params, :name, name)
+    end
+  end
+
+  defp put_wire(params, wire, provider) when is_binary(wire) and wire != "" do
+    case Enum.find(provider.wires, &(to_string(&1) == wire)) do
+      nil -> params
+      atom -> Map.put(params, :wire, atom)
+    end
+  end
+
+  defp put_wire(params, _wire, _provider), do: params
+
+  defp headers(rows) when is_list(rows) do
+    for row <- rows,
+        row = Map.new(row, fn {key, value} -> {to_string(key), value} end),
+        name = blank(row["name"]),
+        is_binary(name),
+        into: %{},
+        do: {name, to_string(row["value"] || "")}
+  end
+
+  defp headers(_rows), do: %{}
+
+  # The key sealed: into the provider's first key when it has one (a replaced key, or a new one
+  # after the test refused the first), else as a new connection linked to it. No key typed (an
+  # address that needs none) seals nothing.
+  defp sealed(_actor, _site_id, _provider, _row, nil, _typed), do: {:ok, nil}
+
+  defp sealed(actor, site_id, provider, row, key, typed) do
+    case provider.keys do
+      [%{connection: %Connection{} = connection} | _rest] ->
+        reason = blank(typed[:why]) || gettext("A new key, given in its place.")
+
+        connection
+        |> Ash.Changeset.for_update(
+          Scope.action(actor, :update),
+          %{secret: key, reason: reason},
+          Scope.opts(actor, site_id) ++ [context: @context]
+        )
+        |> Ash.update()
+        |> key_refused(:key)
+        |> case do
+          {:ok, connection} -> {:ok, to_string(connection.name)}
+          error -> error
+        end
+
+      _none ->
+        name = Providers.key_name(site_id, %{name: row.name})
+
+        with {:ok, connection} <-
+               connection(actor, site_id, row.base_url || provider.base_url, name, key),
+             {:ok, _link} <- link(actor, site_id, row, connection, :everything) do
+          {:ok, to_string(connection.name)}
+        end
+    end
+  end
+
+  # The key's connection sends to the provider's address: the row's own (just made, for an
+  # address), else its kind's.
+  defp connection(actor, site_id, address, name, key) do
+    params = %{name: name, kind: "api_key", secret: key, base_url: address}
+
+    params = if Scope.master?(actor), do: Map.put(params, :site_id, site_id), else: params
+
+    Connection
+    |> Ash.Changeset.for_create(
+      Scope.action(actor, :create),
+      params,
+      Scope.opts(actor, site_id) ++ [context: @context]
+    )
+    |> Ash.create()
+    |> key_refused(:key)
+  end
+
+  defp link(actor, site_id, row, connection, use) do
+    order =
+      ModelProviderKey
+      |> Ash.Query.filter(provider_id == ^row.id)
+      |> Ash.count!(authorize?: false, tenant: site_id)
+
+    ModelProviderKey
+    |> Scope.create(
+      :add,
+      %{provider_id: row.id, connection_id: connection.id, use: use, order: order},
+      actor,
+      site_id
+    )
+    |> key_refused(:key)
+  end
+
+  defp use_of(typed), do: Map.get(@uses, typed[:use], :spare)
+
+  # The model a person named at the address, unless the provider has it already.
+  defp address_model(actor, site_id, row, %{face: "address"} = typed) do
+    model_id = blank(typed.model)
+
+    case row |> models_of() |> Ash.Query.filter(model_id == ^model_id) |> exists?(site_id) do
+      true ->
+        :ok
+
+      false ->
+        Model
+        |> Scope.create(
+          :add,
+          %{provider_id: row.id, model_id: model_id, added_by_hand?: true},
+          actor,
+          site_id
+        )
+        |> case do
+          {:ok, _model} -> :ok
+          {:error, error} -> {:error, [{:model, first_sentence(error)}]}
+        end
+    end
+  end
+
+  defp address_model(_actor, _site_id, _row, _typed), do: :ok
+
+  # "Listing its models": a provider with no model yet gets every model its plugin lists.
+  defp listed_models(actor, site_id, row) do
+    with {:ok, module} <- Plugins.fetch(:model_providers, row.kind),
+         false <- row |> models_of() |> exists?(site_id) do
+      row
+      |> ModelProvider.as_map()
+      |> module.models()
+      |> Enum.each(fn listed ->
+        Model
+        |> Scope.create(:add, %{provider_id: row.id, model_id: listed.id}, actor, site_id)
+      end)
+    end
+
+    :ok
+  end
+
+  defp models_of(row), do: Ash.Query.filter(Model, provider_id == ^row.id)
+
+  defp exists?(query, site_id), do: Ash.exists?(query, authorize?: false, tenant: site_id)
+
+  defp test(actor, site_id, row) do
+    case Providers.find(site_id, row.slug) do
+      %{row: %ModelProvider{}} = provider -> match?({:ok, _row}, Providers.test(actor, provider))
+      _gone -> false
+    end
+  end
+
+  ## Refusals
+
+  defp key_refused({:ok, _row} = ok, _field), do: ok
+
+  defp key_refused({:error, %Ash.Error.Forbidden{} = error}, _field), do: {:error, error}
+
+  defp key_refused({:error, error}, field) do
+    refusals =
+      for %{field: from, message: message} = each <- Map.get(error, :errors, []),
+          is_binary(message),
+          do: {field_of(from, field), sentence(message, each)}
+
+    {:error, (refusals != [] && Enum.uniq_by(refusals, &elem(&1, 0))) || [{field, said()}]}
+  end
+
+  defp provider_refused({:ok, _row} = ok), do: ok
+  defp provider_refused({:error, %Ash.Error.Forbidden{} = error}), do: {:error, error}
+  defp provider_refused(error), do: key_refused(error, :address)
+
+  defp field_of(:secret, field), do: field
+  defp field_of(:name, _field), do: :name
+  defp field_of(:base_url, _field), do: :address
+  defp field_of(:session_header, _field), do: :session_header
+  defp field_of(:headers, _field), do: :headers
+  defp field_of(_other, field), do: field
+
+  defp first_sentence(%{errors: [%{message: message} = error | _rest]}) when is_binary(message),
+    do: sentence(message, error)
+
+  defp first_sentence(_error), do: said()
+
+  defp sentence(message, error),
+    do: MishkaGervaz.Errors.translate_error(message, Map.get(error, :vars))
+
+  defp said, do: gettext("This was not saved.")
+
+  defp addressed?(%{needs: needs}), do: needs in [:address, :both]
+
+  defp blank(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      kept -> kept
+    end
+  end
+
+  defp blank(_value), do: nil
+end

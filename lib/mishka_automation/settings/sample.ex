@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Settings.Sample do
   @moduledoc """
   What the Settings page (#31) and its Provider page draw for the AI parts that stay samples until
-  their rows exist: a provider's, a model's and a job's numbers (#257), the notes under the jobs,
+  their rows exist: a model's and a job's calls today on Settings and the Models tab (#265), the notes under the jobs,
   the coding agents' machines. The providers, their models and the jobs are a site's rows
   (`MishkaAutomation.Settings.Providers`, #255). Chat platforms, plugins and the hooks around a step are
   never samples: they are what mishka_installer holds (`MishkaAutomation.Settings.Channels`,
@@ -18,21 +18,6 @@ defmodule MishkaAutomation.Settings.Sample do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   ## Models and providers
-
-  @doc """
-  A provider's numbers the page shows until the usage rows exist (#257): `spend` and `cap` this
-  month, `calls` today, `refused` this week and `cache` hits, by its kind.
-  """
-  # TODO: read them from the usage rows (#257, #268)
-  @spec provider_stats(String.t()) :: map()
-  def provider_stats("anthropic"),
-    do: %{spend: "$271.65", cap: "$298.60", calls: 14_194, refused: 3, cache: "71%"}
-
-  def provider_stats("openai"),
-    do: %{spend: "$26.70", cap: "$50.00", calls: 212, refused: 0, cache: "38%"}
-
-  def provider_stats(_kind),
-    do: %{spend: "$0.00", cap: "$0.00", calls: 0, refused: 0, cache: "n/a"}
 
   @model_calls %{
     "claude-fable-5-2" => 96,

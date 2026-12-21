@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
     * `paused` switches it off or on.
 
-  Each refusal is one sentence under its field.
+  Each refusal is one sentence under its field. A form that asks for a key passes
+  `context: %{secret_noun: :key}`, and the sentences about the secret say "key" instead.
   """
 
   use Ash.Resource.Change
@@ -88,23 +89,34 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
   end
 
   defp secret(changeset) do
+    noun = Map.get(changeset.context, :secret_noun, :secret)
+
     case {trimmed(Changeset.get_argument(changeset, :secret)), changeset.action_type} do
       {nil, :create} ->
-        refuse(changeset, :secret, gettext("Paste the secret."), :argument)
+        refuse(changeset, :secret, said(noun, :missing), :argument)
 
       {nil, :update} ->
         changeset
 
       {typed, _type} when byte_size(typed) < 8 ->
-        refuse(changeset, :secret, gettext("This looks too short for a secret."), :argument)
+        refuse(changeset, :secret, said(noun, :short), :argument)
 
       {typed, _type} when byte_size(typed) > 4096 ->
-        refuse(changeset, :secret, gettext("This is too long for a secret."), :argument)
+        refuse(changeset, :secret, said(noun, :long), :argument)
 
       {typed, _type} ->
         Changeset.force_change_attribute(changeset, :sealed_secret, Sign.seal(typed))
     end
   end
+
+  # A form that asks for a key (the Provider page's) says "key" where every other kind says
+  # "secret": `context: %{secret_noun: :key}`.
+  defp said(:key, :missing), do: gettext("Paste the key.")
+  defp said(:key, :short), do: gettext("This looks too short for a key.")
+  defp said(:key, :long), do: gettext("This is too long for a key.")
+  defp said(_secret, :missing), do: gettext("Paste the secret.")
+  defp said(_secret, :short), do: gettext("This looks too short for a secret.")
+  defp said(_secret, :long), do: gettext("This is too long for a secret.")
 
   defp ends(changeset) do
     case Changeset.get_argument(changeset, :ends_in) do

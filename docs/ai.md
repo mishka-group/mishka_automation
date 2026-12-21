@@ -19,9 +19,8 @@ and a master on any site (`master_*` actions with `site_id`):
 A kind with no row is listed as "not connected" (a card on Settings with "Add a key" or "Add an
 address", `Settings.Providers.cards/1`); adding its first key, or setting its address, makes the
 row. The OpenAI-compatible kind ("Another provider") needs both and is named by the site, so with
-no row it waits in "Add a provider" instead. A first key lists none of the plugin's models yet:
-they come with the test's "listing its models" step (#263, #264); until then Add a model adds one
-by its id. A local model (Ollama, LM Studio, vLLM) is the kind "A model on your server" with
+no row it waits in "Add a provider" instead. A first key adds every model the plugin lists (#264),
+then its test starts; Add a model adds one more by its id. A local model (Ollama, LM Studio, vLLM) is the kind "A model on your server" with
 the address the site gives it, for example `http://localhost:11434/v1`.
 
 ## What a step asks
@@ -422,8 +421,7 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
-- the Provider page's Models tab reading each model's checks, and listing a provider's models on
-  its first key (#264, #265);
+- the Provider page's Models tab reading each model's checks and calls (#265);
 - `ai.agent` (#260), the steps in the Builder (#266): a compare step's Setup (the candidates'
   picker), its Cost tab with each candidate's row, and a skills picker;
 - a skill's page and forms (#65), a skill's eval suites before it goes live (#43).

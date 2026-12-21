@@ -140,21 +140,26 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert {:error, _sentence} = Providers.save_limits(ctx.admin, ctx.site.id, "openai", values)
   end
 
-  test "a kind with no row is set up, and its row is made", ctx do
+  test "a kind with no row is made by its first address, with its wire and its model", ctx do
     assert %{row: nil, needs: :both} = Providers.find(ctx.site.id, "openai_compatible")
 
-    assert {:ok, row} =
-             Providers.save_setup(ctx.admin, ctx.site.id, "openai_compatible", %{
-               "name" => "Our gateway",
-               "base_url" => "https://gateway.example/v1",
-               "wire" => "anthropic",
-               "unattended" => "true"
+    assert {:ok, saved} =
+             MishkaAutomation.Settings.ProviderKeys.save(ctx.admin, ctx.site.id, %{
+               provider: "openai_compatible",
+               face: "address",
+               name: "Our gateway",
+               address: "https://gateway.example/v1",
+               model: "our-model-1",
+               key: "gw-test-not-a-real-key-01",
+               wire: "anthropic",
+               unattended: true
              })
 
-    assert {row.slug, row.wire, row.base_url} ==
-             {"our-gateway", :anthropic, "https://gateway.example/v1"}
-
-    assert %{on?: false, needs: :both} = Providers.find(ctx.site.id, "our-gateway")
+    assert saved.slug == "our-gateway"
+    row = Providers.find(ctx.site.id, "our-gateway")
+    assert {row.row.wire, row.row.base_url} == {:anthropic, "https://gateway.example/v1"}
+    assert %{on?: true, needs: :both} = row
+    assert "our-model-1" in Enum.map(row.models, & &1.id)
   end
 
   test "a model id takes letters, digits, dots, dashes, slashes and colons, 3 to 80 of them",
@@ -182,7 +187,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert {:error, sentence} =
              Providers.add_model(ctx.admin, ctx.site.id, "anthropic", values)
 
-    assert unmarked(sentence) == "Good at length must be less than or equal to 120."
+    assert unmarked(sentence) == "Good at: at most 120 characters."
 
     assert {:error, sentence} =
              Providers.add_model(ctx.admin, ctx.site.id, "anthropic", %{

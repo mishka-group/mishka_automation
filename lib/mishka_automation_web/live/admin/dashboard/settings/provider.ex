@@ -24,12 +24,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   The provider, its keys, its models and the jobs are the site's rows, read and written through
   `MishkaAutomation.Settings.Providers` as the person: a key is a connection of the site
-  (`MishkaAutomation.Connection`) linked to it, Turn it off and a model's switch are the rows' own
-  updates, "Set it up" (its name, address and wire), "Add a model by its id" and the limits are
-  small gervaz forms (`MishkaAutomation.Settings.StandInForm`). The four numbers and a model's
-  calls are still samples (`MishkaAutomation.Settings.Sample`, #257). The page follows the site's
-  provider rows (`MishkaAutomation.Topics.models/1`) and reads them again when they change,
-  unless the limits hold changes.
+  (`MishkaAutomation.Connection`) linked to it. The key window is one gervaz form with four faces
+  (`MishkaAutomation.Settings.ProviderKeyForm`): Add a key, Add an address, Replace the key and Add
+  a second key. "Seal it and test" seals the key, starts the conformance test and keeps the window
+  open until the test's first call answers: a key refused there keeps it open with the provider's
+  sentence. Turn it off asks why. "Add a model by its id" and the limits are small gervaz forms
+  (`MishkaAutomation.Settings.StandInForm`).
+
+  The four numbers are the usage rows' (`MishkaAutomation.Spend.Page.provider/5`: two queries, read
+  once the page is connected, skeleton blocks until then), live on the site's spend
+  (`MishkaAutomation.Topics.spend/1`); a person who may not read usage sees none. The head is one
+  read of the provider (`MishkaAutomation.Settings.Providers.find/2`); a tab reads its own part when
+  it is opened (the Overview's calls of each job, one query, skeleton lines until then), and the
+  Keys tab streams the provider's keys. The page follows the site's provider rows and connections
+  (`MishkaAutomation.Topics.models/1`, `connections/1`) and reads the head again when they change,
+  unless the limits hold changes. A model's calls on the Models tab are still samples (#265).
 
   **Test it** asks the provider's conformance test (`MishkaAutomation.Settings.Providers.test/2`,
   #263), which runs in the background (its `:conform` job), never in this process. While it runs
@@ -49,20 +58,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Connection, ModelProvider, Topics}
-  alias MishkaAutomation.Settings.{Providers, StandInForm}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomation.{ModelProvider, Topics}
+  alias MishkaAutomation.Settings.{ProviderKeyForm, ProviderKeys, Providers, StandInForm}
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
-  alias Phoenix.LiveView.JS
+  alias Phoenix.LiveView.{AsyncResult, JS}
 
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
   @model_drawer "provider-model-drawer"
   @limits "provider-limits"
-  @setup_window "provider-setup-window"
   @model_window "provider-model-window"
+  @new_for_seconds 3600
 
   @impl true
   def mount(_params, _session, socket) do
@@ -76,16 +86,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         round: 0,
         limits_dirty?: false,
         model: nil,
-        key_name: nil,
         test: nil,
         following: nil,
-        check_labels: Providers.check_labels()
+        check_labels: Providers.check_labels(),
+        reads?: SpendPage.reads?(socket.assigns.current_user),
+        numbers: nil,
+        numbers_read: AsyncResult.loading(),
+        job_calls: %{},
+        jobs_read: AsyncResult.ok(true),
+        face: "key",
+        key_defaults: %{},
+        awaiting: nil,
+        key_refused: nil
       )
       |> stream_configure(:test_lines, dom_id: &"test-line-#{&1.model}-#{&1.key}")
       |> stream(:test_lines, [])
+      |> stream_configure(:keys, dom_id: &"provider-key-#{&1.id}")
+      |> stream(:keys, [])
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.models/1)
+      |> LivePage.follow(&(Topics.models(&1) ++ Topics.spend(&1) ++ Topics.connections(&1)))
 
     {:ok, new_socket}
   end
@@ -97,11 +117,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> assign(tab: tab, params: Map.take(params, ["tab"]))
-      |> load(id)
+      |> opened_id(id)
       |> follow_tests()
+      |> tab_read()
 
     {:noreply, new_socket}
   end
+
+  # The head and the numbers are read when the page opens a provider; a tab change reads only
+  # its tab.
+  defp opened_id(%{assigns: %{provider: %{id: id}}} = socket, id), do: socket
+  defp opened_id(socket, id), do: socket |> load(id) |> numbers()
 
   # The site's conformance tests as they run, heard once the page is connected (#263).
   defp follow_tests(
@@ -130,7 +156,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp fresh(%{assigns: %{provider: provider}} = socket), do: load(socket, provider.id)
+  defp fresh(%{assigns: %{provider: provider}} = socket),
+    do: socket |> load(provider.id) |> keys_streamed()
 
   defp shown(socket, provider) do
     assign(socket,
@@ -140,11 +167,87 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       jobs: Providers.jobs(socket.assigns.current_user.site_id, [provider]),
       models_off: for(%{off?: true, id: id} <- provider.models, do: id),
       limits: Providers.limits(provider),
-      setup: Providers.setup(provider),
       model_keys: Providers.model_keys()
     )
     |> tested(provider.row)
   end
+
+  ## The numbers and the tabs, read once the page is connected
+
+  defp numbers(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket) do
+    user = socket.assigns.current_user
+    ids = Enum.map(provider.models, & &1.id)
+
+    PageRead.start(socket, :numbers_read, fn ->
+      SpendPage.provider(user.site_id, provider.kind, ids, user)
+    end)
+  end
+
+  defp numbers(socket), do: assign(socket, numbers: nil, numbers_read: AsyncResult.ok(true))
+
+  # A change of the spend reads the numbers again in place: no skeleton.
+  defp numbers_again(%{assigns: %{provider: %{on?: true} = provider, reads?: true}} = socket) do
+    user = socket.assigns.current_user
+    ids = Enum.map(provider.models, & &1.id)
+
+    MishkaGervaz.Messages.start_async(socket, :numbers_read, fn ->
+      SpendPage.provider(user.site_id, provider.kind, ids, user)
+    end)
+  end
+
+  defp numbers_again(socket), do: socket
+
+  defp tab_read(%{assigns: %{provider: nil}} = socket), do: socket
+
+  defp tab_read(%{assigns: %{tab: "overview"}} = socket) do
+    %{provider: provider, current_user: user, reads?: reads?} = socket.assigns
+    keys = for job <- mine(socket.assigns), do: job.id
+
+    case reads? and provider.on? and keys != [] do
+      true ->
+        ids = Enum.map(provider.models, & &1.id)
+
+        PageRead.start(socket, :jobs_read, fn ->
+          SpendPage.job_calls(user.site_id, provider.kind, ids, keys, user)
+        end)
+
+      false ->
+        assign(socket, job_calls: %{}, jobs_read: AsyncResult.ok(true))
+    end
+  end
+
+  defp tab_read(%{assigns: %{tab: "keys"}} = socket), do: keys_streamed(socket)
+  defp tab_read(socket), do: socket
+
+  defp keys_streamed(%{assigns: %{provider: %{keys: keys}}} = socket),
+    do: stream(socket, :keys, Enum.map(keys, &key_row/1), reset: true)
+
+  defp keys_streamed(socket), do: socket
+
+  defp key_row(key),
+    do: %{
+      id: key.id,
+      name: to_string(key.connection_name || key.connection.name),
+      use: key.use,
+      connection: key.connection,
+      fresh?: DateTime.diff(DateTime.utc_now(), key.inserted_at) < 10
+    }
+
+  @impl true
+  def handle_async(:numbers_read, {:ok, numbers}, socket),
+    do: {:noreply, socket |> assign(:numbers, numbers) |> PageRead.ok(:numbers_read)}
+
+  def handle_async(:numbers_read, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :numbers_read, __MODULE__, reason)}
+
+  def handle_async(:jobs_read, {:ok, calls}, socket),
+    do: {:noreply, socket |> assign(:job_calls, calls) |> PageRead.ok(:jobs_read)}
+
+  def handle_async(:jobs_read, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :jobs_read, __MODULE__, reason)}
+
+  defp mine(%{provider: provider, jobs: jobs}),
+    do: Enum.filter(jobs, &(&1.model in model_ids(provider)))
 
   # The test as the row says it, so a reload, a second tab and a missed message agree: a test
   # asked and not ended runs; one this page saw running that the row ended shows its end.
@@ -219,35 +322,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
-  def handle_event("key", _params, %{assigns: %{keys: [key | _rest] = keys}} = socket),
-    do: {:noreply, push_navigate(socket, to: key_path(key, keys, socket.assigns.provider))}
-
-  def handle_event("key", params, socket), do: handle_event("add_key", params, socket)
-
   def handle_event("add_key", _params, %{assigns: %{current_user: %{site_id: nil}}} = socket),
     do: {:noreply, Toast.push(socket, :warn, gettext("Pick a site in the top bar first."))}
 
   def handle_event("add_key", _params, socket) do
-    %{provider: provider, current_user: user} = socket.assigns
-    window = if needs_address?(provider), do: @setup_window, else: @key_window
-
-    new_socket =
-      socket
-      |> update(:round, &(&1 + 1))
-      |> assign(:key_name, Providers.key_name(user.site_id, provider))
-      |> Windows.open(window)
-
-    {:noreply, new_socket}
+    face = if needs_address?(socket.assigns.provider), do: "address", else: "key"
+    {:noreply, key_window(socket, face)}
   end
 
-  def handle_event("setup", _params, socket) do
-    new_socket =
-      socket
-      |> update(:round, &(&1 + 1))
-      |> Windows.open(@setup_window)
-
-    {:noreply, new_socket}
-  end
+  def handle_event("key", _params, socket), do: {:noreply, key_window(socket, "replace")}
+  def handle_event("add_second", _params, socket), do: {:noreply, key_window(socket, "second")}
 
   def handle_event("off", _params, socket) do
     %{provider: provider, jobs: jobs} = socket.assigns
@@ -259,13 +343,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     confirm = [
       title: gettext("Turn {$provider} off?", provider: provider.name),
       body: off_text(falls, stops, backups),
-      tone: ((mine == [] and backups == []) && :warn) || :danger,
+      tone: :danger,
       confirm_label: gettext("Turn it off"),
-      cancel_label: gettext("Cancel")
+      cancel_label: gettext("Cancel"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The contract ended"),
+        required: true
+      ]
     ]
 
-    {:noreply, Ask.ask(socket, confirm, nil, &switch(&1, false))}
+    {:noreply, Ask.ask(socket, confirm, nil, "turn_off")}
   end
+
+  def handle_event("turn_off", %{"reason" => reason}, socket)
+      when is_binary(reason) and reason != "",
+      do: {:noreply, switch(socket, false, reason)}
+
+  def handle_event("turn_off", _params, socket),
+    do: {:noreply, Toast.push(socket, :warn, gettext("Please say why, in a few words."))}
 
   def handle_event("on", _params, socket), do: {:noreply, switch(socket, true)}
 
@@ -346,6 +442,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
+  def handle_event("read_retry", %{"key" => "numbers_read"}, socket),
+    do: {:noreply, numbers(socket)}
+
+  def handle_event("read_retry", %{"key" => "jobs_read"}, socket),
+    do: {:noreply, tab_read(socket)}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp price_text(%{price_in: price_in, price_out: price_out})
@@ -409,13 +511,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp conformance_text(%{on?: true}), do: gettext("Not run yet")
   defp conformance_text(_provider), do: gettext("Runs when it is connected")
-
-  defp kind_label(%{kind: kind}) do
-    case MishkaAutomation.Plugins.fetch(:model_providers, kind) do
-      {:ok, module} -> module.info().label
-      :error -> kind
-    end
-  end
 
   defp off_text([], [], []),
     do:
@@ -496,10 +591,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp switch(socket, on?) do
+  defp switch(socket, on?, reason \\ nil) do
     %{provider: provider, current_user: user} = socket.assigns
 
-    case Providers.switch(user, provider, on?) do
+    case Providers.switch(user, provider, on?, reason) do
       {:ok, _off} when on? ->
         socket
         |> fresh()
@@ -508,16 +603,125 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} ->
         socket
         |> fresh()
-        |> Toast.push(
-          :warn,
-          gettext("{$provider} is off for this site.", provider: provider.name),
-          undo: :provider_on
-        )
+        |> Toast.push(:warn, off_toast(provider, mine(socket.assigns)), undo: :provider_on)
 
       {:error, _refused} ->
         Toast.push(socket, :error, gettext("You may not change the providers of this site."))
     end
   end
+
+  defp off_toast(provider, []), do: gettext("{$provider} is off.", provider: provider.name)
+
+  defp off_toast(provider, _jobs),
+    do: gettext("{$provider} is off. Its jobs use their fallback.", provider: provider.name)
+
+  ## The key window
+
+  defp key_window(socket, face) do
+    %{provider: provider, current_user: user} = socket.assigns
+
+    socket
+    |> update(:round, &(&1 + 1))
+    |> assign(
+      face: face,
+      key_defaults: key_defaults(provider, face, user.site_id),
+      awaiting: nil,
+      key_refused: nil
+    )
+    |> Windows.open(@key_window)
+  end
+
+  # What the key window opens with for `face`: the provider, which fields it shows, and the
+  # provider's own setup to change (its address, wire, headers and session header).
+  defp key_defaults(provider, face, site_id) do
+    row = provider.row
+
+    Map.merge(row_defaults(row, provider), %{
+      provider: provider.id,
+      face: face,
+      key_label: key_label(ProviderKeys.key_field(provider, face)),
+      addressed?: provider.needs in [:address, :both],
+      named?: is_nil(row) and provider.needs == :both,
+      wires: Providers.wire_options(provider),
+      name: key_window_name(provider, face, site_id),
+      use: "spare"
+    })
+  end
+
+  defp key_label(:key), do: :api
+  defp key_label(_address_key), do: :optional
+
+  defp row_defaults(nil, provider),
+    do: %{
+      wire: provider.wires |> List.first() |> to_string(),
+      address: "",
+      headers: [],
+      session_header: nil,
+      unattended: true
+    }
+
+  defp row_defaults(row, provider),
+    do: %{
+      wire: to_string(row.wire || List.first(provider.wires)),
+      address: row.base_url || "",
+      headers: for({name, value} <- row.headers || %{}, do: %{"name" => name, "value" => value}),
+      session_header: row.session_header,
+      unattended: row.unattended
+    }
+
+  defp key_window_name(provider, "second", site_id), do: Providers.key_name(site_id, provider)
+  defp key_window_name(%{row: nil, needs: :both} = provider, _face, _site_id), do: provider.name
+  defp key_window_name(_provider, _face, _site_id), do: nil
+
+  # The test's first answer says whether the key works: the window closes, or keeps the
+  # provider's sentence and opens again on the provider's row, for another key.
+  defp key_heard(%{assigns: %{awaiting: nil}} = socket, _state, _sentence), do: socket
+  defp key_heard(socket, :passed, _sentence), do: key_works(socket)
+
+  defp key_heard(socket, state, sentence) when state in [:failed, :stopped],
+    do: key_refused(socket, sentence)
+
+  defp key_heard(socket, _state, _sentence), do: socket
+
+  defp key_works(%{assigns: %{awaiting: %{face: face}, provider: provider}} = socket) do
+    text =
+      case face do
+        "replace" ->
+          gettext("The key was replaced. Testing it now.")
+
+        _added ->
+          gettext("{$provider} is connected. Testing its models now.", provider: provider.name)
+      end
+
+    socket
+    |> assign(:awaiting, nil)
+    |> Windows.close(@key_window)
+    |> Toast.push(:ok, text)
+  end
+
+  defp key_refused(
+         %{assigns: %{face: face, provider: provider, current_user: user}} = socket,
+         sentence
+       ) do
+    socket
+    |> update(:round, &(&1 + 1))
+    |> assign(
+      awaiting: nil,
+      key_refused: sentence,
+      key_defaults: key_defaults(provider, face, user.site_id)
+    )
+  end
+
+  defp saved_text("replace", _provider), do: gettext("The key was replaced.")
+
+  defp saved_text(_face, provider),
+    do: gettext("{$provider} is connected.", provider: provider.name)
+
+  # The provider's page after a save: its row's address when the save made the row.
+  defp moved(%{assigns: %{provider: %{id: slug}}} = socket, slug), do: fresh(socket)
+
+  defp moved(socket, slug),
+    do: push_patch(socket, to: Routes.provider_path(slug, socket.assigns.params["tab"]))
 
   @impl true
   def handle_info({:toast_undo, :provider_on}, socket), do: {:noreply, switch(socket, true)}
@@ -531,19 +735,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   def handle_info({:form_dirty, @limits <> _round, dirty?}, socket),
     do: {:noreply, assign(socket, :limits_dirty?, dirty?)}
-
-  def handle_info({:form_saved, :create, %StandInForm{setting: "provider_setup:" <> _}}, socket) do
-    new_socket =
-      socket
-      |> Windows.close(@setup_window)
-      |> Toast.push(
-        :ok,
-        gettext("{$provider} is set up.", provider: socket.assigns.provider.name)
-      )
-      |> opened()
-
-    {:noreply, new_socket}
-  end
 
   def handle_info({:form_saved, :create, %StandInForm{setting: "provider_model:" <> _}}, socket) do
     new_socket =
@@ -572,34 +763,61 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %Connection{name: name} = connection}, socket) do
-    %{provider: provider, current_user: user} = socket.assigns
-
+  def handle_info({:form_saved, :create, %ProviderKeyForm{face: "second"} = saved}, socket) do
     new_socket =
-      case Providers.add_key(user, user.site_id, provider.id, connection) do
-        {:ok, _row} ->
-          socket
-          |> Windows.close(@key_window)
-          |> Toast.push(:ok, gettext("\"{$name}\" was saved.", name: to_string(name)))
-          |> opened()
-
-        {:error, _refused} ->
-          socket
-          |> Windows.close(@key_window)
-          |> fresh()
-          |> Toast.push(
-            :error,
-            gettext("\"{$name}\" was saved, but it could not become this provider's key.",
-              name: to_string(name)
-            )
-          )
-      end
+      socket
+      |> Windows.close(@key_window)
+      |> Toast.push(:ok, gettext("\"{$name}\" was sealed.", name: saved.connection_name))
+      |> fresh()
 
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_cancelled, Connection}, socket),
-    do: {:noreply, Windows.close(socket, @key_window)}
+  def handle_info({:form_saved, :create, %ProviderKeyForm{tested: true} = saved}, socket) do
+    new_socket =
+      socket
+      |> assign(awaiting: %{face: saved.face}, key_refused: nil)
+      |> moved(saved.slug)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %ProviderKeyForm{} = saved}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@key_window)
+      |> Toast.push(:ok, saved_text(saved.face, socket.assigns.provider))
+      |> moved(saved.slug)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, ProviderKeyForm}, socket),
+    do: {:noreply, socket |> assign(awaiting: nil) |> Windows.close(@key_window)}
+
+  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket)
+      when binary_part(topic, byte_size(topic) - 6, 6) == ":spend" do
+    case socket.assigns do
+      %{provider: %{on?: true}} ->
+        {:noreply, LivePage.heard_row(socket, message, %{}, &numbers_again/1)}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:connection" <> _} = message,
+        socket
+      ) do
+    case socket.assigns do
+      %{provider: %{}, limits_dirty?: false} ->
+        {:noreply, LivePage.heard_row(socket, message, %{}, &opened/1)}
+
+      _held ->
+        {:noreply, socket}
+    end
+  end
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:model" <> _}, socket) do
     case socket.assigns do
@@ -618,16 +836,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp heard(socket, {:step, step}), do: assign(socket, :test, %{state: :running, step: step})
 
-  defp heard(socket, {:checked, result}),
-    do:
-      stream_insert(socket, :test_lines, %{
-        model: result.model,
-        key: result.key,
-        name: result.name,
-        label: Map.get(socket.assigns.check_labels, result.key, result.key),
-        state: result.state,
-        sentence: result.sentence
-      })
+  defp heard(socket, {:checked, result}) do
+    socket
+    |> stream_insert(:test_lines, %{
+      model: result.model,
+      key: result.key,
+      name: result.name,
+      label: Map.get(socket.assigns.check_labels, result.key, result.key),
+      state: result.state,
+      sentence: result.sentence
+    })
+    |> key_heard(result.state, result.sentence)
+  end
 
   defp heard(socket, {:ended, outcome}) do
     test = %{
@@ -639,8 +859,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     }
 
     socket
+    |> key_heard(outcome.outcome, outcome.sentence)
     |> assign(:test, test)
     |> told(test, socket.assigns.provider)
+    |> numbers_again()
   end
 
   defp heard(socket, _event), do: socket
@@ -703,12 +925,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         state: state(provider, off?, assigns.test),
         testing?: match?(%{state: :running}, assigns.test),
         connected?: provider.on? and not off?,
-        mine: Enum.filter(assigns.jobs, &(&1.model in model_ids(provider))),
+        mine: mine(assigns),
+        new?: new?(provider, off?, assigns.test),
         key_window: @key_window,
         model_drawer: @model_drawer,
         key_form: "provider-key-form-#{assigns.round}",
-        setup_window: @setup_window,
-        setup_form: "provider-setup-#{assigns.round}",
         model_window: @model_window,
         model_form: "provider-model-#{assigns.round}",
         limits_form: "#{@limits}-#{assigns.round}",
@@ -811,75 +1032,83 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         provider={@provider}
         off?={@off?}
         test={@test}
+        new?={@new?}
         lines={@streams.test_lines}
         models={length(@provider.models)}
       />
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="provider-stats">
-        <Frame.stat
-          label={gettext("Spend this month")}
-          sample={sample_note()}
-          testid="provider-stat-spend"
-          value={(@provider.on? && @provider.spend) || "$0.00"}
-          note={
-            (@provider.on? && gettext("of {$cap} for all models", cap: @provider.cap)) ||
-              gettext("nothing yet")
-          }
-        />
-        <Frame.stat
-          label={gettext("Calls today")}
-          sample={sample_note()}
-          testid="provider-stat-calls"
-          value={Frame.number(@provider.calls)}
-          note={calls_note(@provider)}
-        />
-        <Frame.stat
-          label={gettext("Refused this week")}
-          sample={sample_note()}
-          testid="provider-stat-refused"
-          value={@provider.refused}
-          note={(@provider.refused > 0 && gettext("all fell back and finished")) || gettext("none")}
-        />
-        <Frame.stat
-          label={gettext("Prompt cache hits")}
-          sample={sample_note()}
-          testid="provider-stat-cache"
-          value={@provider.cache}
-          note={(@provider.on? && gettext("of the input tokens")) || gettext("n/a")}
-        />
+        <.async_result :let={_read} assign={@numbers_read}>
+          <:loading>
+            <div
+              :for={_tile <- 1..4}
+              class="rounded-2xl border border-[#ecebe6] bg-white px-4 py-3.5"
+              aria-busy="true"
+              data-testid="provider-stat-loading"
+            >
+              <span class="mk-skel block h-3 w-24 rounded-md"></span>
+              <span class="mk-skel mt-2 block h-6 w-16 rounded-md"></span>
+              <span class="mk-skel mt-2 block h-3 w-28 rounded-md"></span>
+            </div>
+          </:loading>
+          <:failed :let={_reason}>
+            <div class="col-span-full">
+              <Components.list_state
+                status={:error}
+                title={gettext("Its numbers could not be read")}
+                text={gettext("Nothing was changed. Try again in a moment.")}
+                testid="provider-stats-error"
+              >
+                <:action>
+                  <Components.action_button phx-click="read_retry" phx-value-key="numbers_read">
+                    {gettext("Try again")}
+                  </Components.action_button>
+                </:action>
+              </Components.list_state>
+            </div>
+          </:failed>
+          <Frame.stat
+            :for={tile <- tiles(@provider, @numbers, @reads?)}
+            label={tile.label}
+            testid={tile.testid}
+            value={tile.value}
+            note={tile.note}
+          />
+        </.async_result>
       </div>
 
       <RecordPage.tabs tabs={@tabs} tab={@tab} />
 
+      <section
+        :if={@tab == "overview" and !!@jobs_read.loading}
+        aria-busy="true"
+        class="flex flex-col gap-3 rounded-2xl border border-[#ecebe6] bg-white p-5"
+        data-testid="provider-tab-loading"
+      >
+        <span
+          :for={width <- ~w(38% 72% 64% 81% 52%)}
+          class="mk-skel block h-4 rounded-md"
+          style={"width: " <> width}
+        ></span>
+      </section>
       <div
-        :if={@tab == "overview"}
+        :if={@tab == "overview" and !@jobs_read.loading}
         class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]"
         data-testid="provider-overview"
       >
-        <Frame.part title={gettext("Facts")}>
+        <Frame.part title={gettext("Facts")} testid="provider-facts">
           <Frame.facts
             mono={[gettext("Address")]}
             rows={[
               {gettext("Address"), @provider.address || gettext("not set")},
-              {gettext("Its key"), (@keys != [] && to_string(hd(@keys).name)) || gettext("none yet")},
-              {gettext("Runs that start by themselves"),
-               (@connected? && gettext("May use it, with the API key")) || gettext("n/a")},
+              {gettext("Its key"), @provider.connection || gettext("none yet")},
+              {gettext("Runs that start by themselves"), unattended_text(@provider, @connected?)},
               {gettext("Conformance test"), conformance_text(@provider, @test)},
-              {gettext("Comes from the plugin"), kind_label(@provider)}
+              {gettext("Comes from the plugin"), Providers.plugin_name(@provider.kind)}
             ]}
           />
-          <div class="mt-3 flex flex-wrap gap-2">
+          <div :if={@keys != []} class="mt-3">
             <Components.action_button
-              :if={@provider.row}
-              icon="edit"
-              phx-click="setup"
-              class="h-8!"
-              data-testid="provider-setup"
-            >
-              {gettext("Change its setup")}
-            </Components.action_button>
-            <Components.action_button
-              :if={@keys != []}
               icon="key"
               navigate={key_path(hd(@keys), @keys, @provider)}
               class="h-8!"
@@ -895,7 +1124,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           flush_top={16}
           title={gettext("Jobs that use it")}
           sub={gettext("A step names a job. The job names a model. Change it in Settings.")}
-          sample={gettext("A job's calls come with the AI steps. The counts are samples until then.")}
           testid="provider-jobs"
         >
           <:tools>
@@ -909,7 +1137,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </:tools>
           <div
             :for={job <- @mine}
-            class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_90px_80px] items-center gap-3 border-b border-[#f0efea] px-5 py-[11px]"
+            class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_90px_80px] items-center gap-3 border-b border-[#f0efea] px-5 py-[11px] max-[640px]:grid-cols-2"
             data-testid="provider-job"
           >
             <span>
@@ -922,18 +1150,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             <span class="text-xs font-medium text-[#6f6d68]">
               {gettext("effort {$effort}", effort: Providers.effort(job.effort))}
             </span>
-            <span class={[
-              "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
-              Components.space_font()
-            ]}>
-              {Frame.number(job.calls)}
+            <span
+              class={[
+                "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
+                Components.space_font()
+              ]}
+              data-testid={"provider-job-calls-" <> job.id}
+            >
+              {(@reads? && Frame.number(Map.get(@job_calls, job.id, 0))) || "—"}
             </span>
           </div>
-          <div :if={@mine == []} class="flex flex-col items-center gap-1.5 px-5 py-7 text-center">
-            <div class="text-sm font-bold text-[#17161a]">{gettext("No job uses it")}</div>
+          <div
+            :if={@mine == []}
+            class="flex flex-col items-center gap-1.5 px-5 py-7 text-center"
+            data-testid="provider-jobs-empty"
+          >
+            <div class="text-sm font-bold text-[#17161a]">
+              {(@connected? && gettext("No job uses its models")) || gettext("Not connected")}
+            </div>
             <div class="max-w-[380px] text-xs font-medium text-[#6f6d68]">
-              {(@connected? && gettext("Pick one of its models for a job in Settings.")) ||
-                gettext("Connect it first, then pick one of its models for a job.")}
+              {(@connected? &&
+                  gettext(
+                    "Its models are chosen on single steps, or not at all. Give one a job with \"Use it for a job\" on the Models tab."
+                  )) || gettext("Connect it first. Then its models can do a job.")}
             </div>
           </div>
         </Frame.part>
@@ -1100,58 +1339,84 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           <Components.action_button
             :if={@connected?}
             icon="plus"
-            phx-click="add_key"
+            phx-click="add_second"
             data-testid="provider-add-key"
           >
             {gettext("Add a second key")}
           </Components.action_button>
         </:tools>
         <div :if={@keys != []} class="overflow-x-auto">
-          <div class="min-w-[640px]">
-            <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_110px_150px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
+          <div class={[
+            "min-w-[640px] max-[980px]:px-5 max-[980px]:pt-1",
+            Components.card_mode(:frame)
+          ]}>
+            <div class={[
+              "grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_110px_150px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+              Components.card_mode(:head)
+            ]}>
               <span>{gettext("Key")}</span>
               <span>{gettext("Used for")}</span>
               <span>{gettext("Secret")}</span>
               <span>{gettext("Last used")}</span>
               <span>{gettext("Health")}</span>
             </div>
-            <.link
-              :for={{key, at} <- Enum.with_index(@keys)}
-              navigate={key_path(key, @keys, @provider)}
-              class="mk-row grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_110px_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px] text-inherit no-underline"
-              data-testid="provider-key-row"
-            >
-              <span class="flex items-center gap-2.5">
-                <Frame.tile tone={:a} icon="key" size={30} />
-                <span class="text-[13px] font-bold text-[#17161a]">{to_string(key.name)}</span>
-              </span>
-              <span class="text-xs font-medium text-[#6f6d68]">
-                {(at == 0 && gettext("Every call")) || gettext("When the first is refused")}
-              </span>
-              <span class={["whitespace-nowrap text-[11px] text-[#5c5a54]", Components.mono_font()]}>
-                {gettext("sealed")} ••••••••
-              </span>
-              <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
-                {ConnectionCells.last_used_text(key.last_used_at)}
-              </span>
-              <span>
-                <Components.pill
-                  entry={ConnectionCells.health_entry(key)}
-                  class="px-[9px]! py-[3px]!"
-                  testid={"connection-health-#{key.id}"}
-                />
-              </span>
-            </.link>
+            <div id="provider-key-rows" phx-update="stream">
+              <.link
+                :for={{dom_id, key} <- @streams.keys}
+                id={dom_id}
+                navigate={key_path(key.connection, @keys, @provider)}
+                class={[
+                  "mk-row grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_110px_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px] text-inherit no-underline",
+                  Components.card_mode(:row),
+                  key.fresh? && "mk-new"
+                ]}
+                data-testid="provider-key-row"
+              >
+                <span class="flex items-center gap-2.5">
+                  <Frame.tile tone={:a} icon="key" size={30} />
+                  <span class="text-[13px] font-bold text-[#17161a]">{key.name}</span>
+                </span>
+                <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
+                  <Components.card_label>{gettext("Used for")}</Components.card_label>
+                  {use_text(key.use)}
+                </span>
+                <span class={[
+                  "whitespace-nowrap text-[11px] text-[#5c5a54]",
+                  Components.mono_font(),
+                  Components.card_mode(:cell)
+                ]}>
+                  <Components.card_label>{gettext("Secret")}</Components.card_label>
+                  {gettext("sealed")} ••••••••
+                </span>
+                <span class={[
+                  "text-[11px] text-[#5c5a54]",
+                  Components.mono_font(),
+                  Components.card_mode(:cell)
+                ]}>
+                  <Components.card_label>{gettext("Last used")}</Components.card_label>
+                  {ConnectionCells.last_used_text(key.connection.last_used_at)}
+                </span>
+                <span class={Components.card_mode(:cell)}>
+                  <Components.card_label>{gettext("Health")}</Components.card_label>
+                  <Components.pill
+                    entry={ConnectionCells.health_entry(key.connection)}
+                    class="px-[9px]! py-[3px]!"
+                    testid={"connection-health-#{key.connection.id}"}
+                  />
+                </span>
+              </.link>
+            </div>
           </div>
         </div>
-        <div :if={@keys == []} class="flex flex-col items-center gap-1.5 px-5 py-[38px] text-center">
+        <div
+          :if={@keys == []}
+          class="flex flex-col items-center gap-1.5 px-5 py-[38px] text-center"
+          data-testid="provider-keys-empty"
+        >
           <div class="text-sm font-bold text-[#17161a]">{gettext("No key yet")}</div>
-          <div class="text-xs font-medium text-[#6f6d68]">
-            {(is_nil(@current_user.site_id) &&
-                gettext("A key belongs to one site. Pick a site in the top bar to see its keys.")) ||
-              gettext("Add its key and it is sealed as a connection of this site.")}
-          </div>
+          <div class="text-xs font-medium text-[#6f6d68]">{no_keys_text(@provider)}</div>
           <Components.action_button
+            :if={!@provider.on? and !@off?}
             variant={:primary}
             phx-click="add_key"
             class="mt-1.5 h-9! text-[12.5px]!"
@@ -1224,20 +1489,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       <UIAdapter.window
         id={@key_window}
         icon="key"
-        title={gettext("A key for {$provider}", provider: @provider.name)}
-        sub={gettext("It is sealed when it is saved and never shown again.")}
+        title={key_title(@face, @provider)}
+        sub={
+          (@face == "second" &&
+             gettext("It takes over when the first key is refused or over its limit.")) ||
+            gettext("It is sealed when it is saved and never shown again.")
+        }
         request_close={Windows.ask_close(@key_window)}
-        class="sm:w-[min(780px,calc(100vw-48px))]"
+        class="sm:w-[min(640px,calc(100vw-48px))]"
       >
+        <div
+          :if={@key_refused}
+          role="alert"
+          class="mx-6 mt-1 rounded-xl border border-[#f0d5dc] bg-[#fdf6f8] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#a23a52]"
+          data-testid="provider-key-refused"
+        >
+          {@key_refused}
+        </div>
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@key_form}
-          resource={Connection}
+          resource={ProviderKeyForm}
           current_user={@current_user}
           submit={:external}
           notify_dirty
-          defaults={%{name: @key_name, kind: "api_key", base_url: @provider.base_url}}
+          defaults={@key_defaults}
         />
+        <p
+          :if={@face != "second"}
+          class="mx-6 mt-0 mb-4 text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="provider-key-note"
+        >
+          {gettext("One small call checks the key. Then its models are listed and tested.")}
+        </p>
         <:footer>
           <span class="flex-auto"></span>
           <Components.action_button phx-click={Windows.ask_close(@key_window)}>
@@ -1247,51 +1531,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             variant={:primary}
             type="submit"
             form={@key_form <> "-form"}
+            disabled={not is_nil(@awaiting)}
+            class="[&.phx-submit-loading]:opacity-60"
             data-testid="provider-key-save"
           >
-            {gettext("Seal the key")}
-          </Components.action_button>
-        </:footer>
-      </UIAdapter.window>
-
-      <UIAdapter.window
-        id={@setup_window}
-        icon="plug"
-        title={gettext("Set up {$provider}", provider: @provider.name)}
-        sub={
-          gettext("Its name, where it answers and what it speaks. A key is added as a connection.")
-        }
-        request_close={Windows.ask_close(@setup_window)}
-        class="sm:w-[min(640px,calc(100vw-48px))]"
-      >
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@setup_form}
-          resource={StandInForm}
-          current_user={@current_user}
-          submit={:external}
-          notify_dirty
-          defaults={
-            %{
-              setting: "provider_setup:" <> @provider.id,
-              keys: @setup.keys,
-              values: @setup.values,
-              columns: 2
-            }
-          }
-        />
-        <:footer>
-          <span class="flex-auto"></span>
-          <Components.action_button phx-click={Windows.ask_close(@setup_window)}>
-            {gettext("Cancel")}
-          </Components.action_button>
-          <Components.action_button
-            variant={:primary}
-            type="submit"
-            form={@setup_form <> "-form"}
-            data-testid="provider-setup-save"
-          >
-            {gettext("Save")}
+            {key_submit(@face, @awaiting)}
           </Components.action_button>
         </:footer>
       </UIAdapter.window>
@@ -1397,6 +1641,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   attr(:provider, :map, required: true)
   attr(:off?, :boolean, required: true)
   attr(:test, :map, default: nil)
+  attr(:new?, :boolean, default: false)
   attr(:lines, :any, required: true)
   attr(:models, :integer, default: 0)
 
@@ -1405,15 +1650,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     <section
       class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#e4e2dc] bg-[#f7f6f3] px-[18px] py-[13px]"
       data-testid="provider-band"
+      data-state="off"
     >
       <Frame.tile tone={:n} icon="pause" size={36} radius="rounded-[10px]" />
       <div class="min-w-0 flex-[1_1_380px]">
-        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Turned off for this site")}
+        <div
+          class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+          data-testid="provider-band-title"
+        >
+          {gettext("{$provider} is turned off", provider: @provider.name)}
         </div>
-        <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
+        <div
+          class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]"
+          data-testid="provider-band-text"
+        >
           {gettext(
-            "No step can use its models. A job that names one uses its fallback. Its key stays sealed."
+            "No step can call its models. Jobs that used them run on their fallback. The key is still sealed here."
           )}
         </div>
       </div>
@@ -1427,23 +1679,38 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp band(%{provider: %{on?: false}} = assigns) do
     ~H"""
     <section
-      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[#dcdaf7] bg-[#faf9ff] px-[18px] py-[13px]"
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[#c3c1f0] bg-[#faf9ff] px-[18px] py-[13px]"
       data-testid="provider-band"
+      data-state="not-connected"
     >
-      <Frame.tile tone={:l} icon="plug" size={36} radius="rounded-[10px]" />
+      <Frame.tile tone={:l} icon="key" size={36} radius="rounded-[10px]" />
       <div class="min-w-0 flex-[1_1_380px]">
-        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Not connected yet")}
+        <div
+          class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+          data-testid="provider-band-title"
+        >
+          {(needs_address?(@provider) && gettext("No address yet")) || gettext("No key yet")}
         </div>
-        <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
-          {(@provider.needs == :address &&
-              gettext("Give the address of your server. Nothing leaves your network.")) ||
+        <div
+          class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]"
+          data-testid="provider-band-text"
+        >
+          {(needs_address?(@provider) &&
+              gettext(
+                "Give the address of a model you host. It must speak the OpenAI API. Then it can be chosen for a job like any other model."
+              )) ||
             gettext(
-              "Add its key. It is sealed as a connection of this site, and its models show here."
+              "Add an API key of {$provider}. Its models are listed and tested, and then a job can use them.",
+              provider: @provider.name
             )}
         </div>
       </div>
-      <Components.action_button variant={:primary} phx-click="add_key" class="h-9! text-[12.5px]!">
+      <Components.action_button
+        variant={:primary}
+        phx-click="add_key"
+        class="h-9! text-[12.5px]!"
+        data-testid="provider-band-add"
+      >
         {add_text(@provider)}
       </Components.action_button>
     </section>
@@ -1501,15 +1768,54 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         <div
           :for={{dom_id, line} <- @lines}
           id={dom_id}
-          class="flex items-baseline justify-between gap-3 text-[11.5px] font-medium text-[#5c5a54]"
+          class="text-[11.5px] font-medium text-[#5c5a54]"
           title={line.sentence}
           data-testid="provider-test-line"
           data-state={line.state}
         >
-          <span class="min-w-0 truncate">
-            <span class="font-bold text-[#17161a]">{line.label}</span> · {line.name}
-          </span>
-          <span class={["flex-none font-bold", line_tone(line.state)]}>{line_word(line.state)}</span>
+          <div class="flex items-baseline justify-between gap-3">
+            <span class="min-w-0 truncate">
+              <span class="font-bold text-[#17161a]">{line.label}</span> · {line.name}
+            </span>
+            <span class={["flex-none font-bold", line_tone(line.state)]}>
+              {line_word(line.state)}
+            </span>
+          </div>
+          <div
+            :if={line.state in [:failed, :not_run] and line.sentence not in [nil, ""]}
+            class="mt-0.5 text-[11px] leading-[1.5] text-[#6f6d68]"
+            data-testid="provider-test-line-why"
+          >
+            {gettext("{$check}: {$why}", check: line.label, why: line.sentence)}
+          </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp band(%{new?: true} = assigns) do
+    ~H"""
+    <section
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#cfe9dc] bg-[#f3f8f4] px-[18px] py-[13px]"
+      data-testid="provider-band"
+      data-state="new"
+    >
+      <Frame.tile tone={:g} icon="check" size={36} radius="rounded-[10px]" />
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div
+          class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+          data-testid="provider-band-title"
+        >
+          {gettext("Connected just now")}
+        </div>
+        <div
+          class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]"
+          data-testid="provider-band-text"
+        >
+          {gettext(
+            "Its models are listed below. Choose one for a job in Settings, or with \"Use it for a job\"."
+          )}
         </div>
       </div>
     </section>
@@ -1599,7 +1905,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp state(%{on?: false}, _off?, _test), do: {:mute, gettext("Not connected")}
+  defp state(%{on?: false}, _off?, _test), do: {:info, gettext("Not connected")}
   defp state(_provider, true, _test), do: {:mute, gettext("Turned off")}
   defp state(_provider, false, %{state: :running}), do: {:info, gettext("Testing…")}
   defp state(_provider, false, _test), do: {:ok, gettext("Connected")}
@@ -1626,17 +1932,134 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         "Not connected yet. A model provider of this site: its models, its keys and its limits."
       )
 
-  defp add_text(%{needs: :address}), do: gettext("Set its address")
-  defp add_text(_provider), do: gettext("Add a key")
+  defp add_text(provider) do
+    case needs_address?(provider) do
+      true -> gettext("Add an address")
+      false -> gettext("Add a key")
+    end
+  end
 
-  # TODO: read the spend, calls, refusals and cache hits from the AI plugin's calls once it exists
-  defp sample_note,
-    do:
-      gettext(
-        "Spend, calls, refusals and cache hits come with the AI steps. This number is a sample until then."
-      )
+  # "Connected just now": connected, never tested, its last key (or the row, for an address with
+  # no key) made within the hour.
+  defp new?(%{on?: true, row: %ModelProvider{last_test: nil} = row} = provider, false, nil) do
+    made =
+      provider.keys
+      |> Enum.map(& &1.inserted_at)
+      |> Enum.max(DateTime, fn -> row.inserted_at end)
 
-  defp calls_note(%{on?: false}), do: gettext("it is not connected")
-  defp calls_note(%{calls: calls}) when calls > 1000, do: gettext("most of the AI steps")
-  defp calls_note(_provider), do: gettext("chosen on a few steps")
+    not ModelProvider.testing?(row) and
+      DateTime.diff(DateTime.utc_now(), made) < @new_for_seconds
+  end
+
+  defp new?(_provider, _off?, _test), do: false
+
+  # The four tiles: the usage rows' numbers, zeros and "n/a" for a provider not connected, a dash
+  # for a person who may not read usage.
+  defp tiles(%{on?: true} = provider, %{} = numbers, _reads?),
+    do: [
+      %{
+        label: gettext("Spend this month"),
+        testid: "provider-stat-spend",
+        value: SpendPage.money(numbers.spent),
+        note: gettext("of {$all} for all models", all: SpendPage.money(numbers.all_spent))
+      },
+      %{
+        label: gettext("Calls today"),
+        testid: "provider-stat-calls",
+        value: Frame.number(numbers.calls),
+        note: calls_note(provider, numbers)
+      },
+      %{
+        label: gettext("Refused this week"),
+        testid: "provider-stat-refused",
+        value: Frame.number(numbers.refused),
+        note: refused_note(numbers.refused)
+      },
+      %{
+        label: gettext("Prompt cache hits"),
+        testid: "provider-stat-cache",
+        value: cache_share(numbers),
+        note: gettext("of the input tokens")
+      }
+    ]
+
+  defp tiles(provider, _numbers, reads?),
+    do: [
+      %{
+        label: gettext("Spend this month"),
+        testid: "provider-stat-spend",
+        value: dash(reads?, "$0.00"),
+        note: gettext("nothing yet")
+      },
+      %{
+        label: gettext("Calls today"),
+        testid: "provider-stat-calls",
+        value: dash(reads?, "0"),
+        note: calls_note(provider, nil)
+      },
+      %{
+        label: gettext("Refused this week"),
+        testid: "provider-stat-refused",
+        value: dash(reads?, "0"),
+        note: gettext("none")
+      },
+      %{
+        label: gettext("Prompt cache hits"),
+        testid: "provider-stat-cache",
+        value: dash(reads?, gettext("n/a")),
+        note: gettext("n/a")
+      }
+    ]
+
+  defp refused_note(0), do: gettext("none")
+  defp refused_note(_refused), do: gettext("a refused call goes to its job's fallback")
+
+  defp dash(true, value), do: value
+  defp dash(false, _value), do: "—"
+
+  defp calls_note(%{on?: false}, _numbers), do: gettext("it is not connected")
+  defp calls_note(_provider, %{calls: 0}), do: gettext("no call yet today")
+
+  defp calls_note(_provider, %{calls: calls, all_calls: all}) when calls * 2 > all,
+    do: gettext("most of the AI steps")
+
+  defp calls_note(_provider, %{calls: _calls}), do: gettext("chosen on a few steps")
+  defp calls_note(_provider, _numbers), do: gettext("it is not connected")
+
+  defp cache_share(%{input: 0}), do: "0%"
+  defp cache_share(%{cache_read: read, input: input}), do: "#{round(read * 100 / input)}%"
+
+  defp unattended_text(_provider, false), do: gettext("n/a")
+
+  defp unattended_text(%{row: %{unattended: false}}, true),
+    do: gettext("Only runs a person started")
+
+  defp unattended_text(%{keys: []}, true), do: gettext("May use it")
+  defp unattended_text(_provider, true), do: gettext("May use it, with the API key")
+
+  defp use_text(:everything), do: gettext("Everything")
+  defp use_text(:spare), do: gettext("A spare")
+  defp use_text(:unattended), do: gettext("Runs that start by themselves")
+  defp use_text(:attended), do: gettext("Runs a person started")
+
+  defp no_keys_text(%{needs: :address}),
+    do: gettext("A model on your own server may need no key. Add its address first.")
+
+  defp no_keys_text(provider),
+    do: gettext("Add an API key to connect {$provider}.", provider: provider.name)
+
+  defp key_title("second", provider),
+    do: gettext("Add a second key for {$provider}", provider: provider.name)
+
+  defp key_title("replace", provider),
+    do: gettext("Replace the key of {$provider}", provider: provider.name)
+
+  defp key_title("address", _provider), do: gettext("Add the address of your model")
+
+  defp key_title(_key, provider),
+    do: gettext("Add a key for {$provider}", provider: provider.name)
+
+  defp key_submit("second", _awaiting), do: gettext("Seal the key")
+  defp key_submit(_face, nil), do: gettext("Seal it and test")
+  defp key_submit(_face, _awaiting), do: gettext("Testing…")
 end

@@ -12,8 +12,8 @@ defmodule MishkaAutomation.Settings.Providers do
 
   A provider is drawn as a map (`t:provider/0`): its slug as `id` (its page's address), or the
   kind's key for a kind the site has no row of yet (`row: nil`), whose page adds the row with its
-  first key or address. A provider's spend, calls, refusals and cache hits are still samples
-  (`MishkaAutomation.Settings.Sample.provider_stats/1`) until the usage rows exist (#257).
+  first key or address. A provider's spend, calls, refusals and cache hits are the usage rows'
+  (`MishkaAutomation.Spend.Page.provider/5`, #264).
 
   Every write goes through the rows' own actions as the person (`MishkaAutomation.Scope`): a site
   admin's on their site, a master's twin on the site they picked, so the rows' policies and
@@ -45,8 +45,8 @@ defmodule MishkaAutomation.Settings.Providers do
   A provider as the pages draw it: `id` (its slug, or the kind's key with no row), `row`, `kind`,
   `name`, `letter`, `tone`, `on?` (it has what its kind needs), `off?` (turned off), `needs`,
   `default?`, `address` (the host), `base_url`, `connection` (its first key's name), `keys` (its
-  key rows, each with its connection), `models` (`t:model/0`) and the sample numbers `spend`,
-  `cap`, `calls`, `refused` and `cache`.
+  key rows, each with its connection) and `models` (`t:model/0`). Its numbers are the usage
+  rows' (`MishkaAutomation.Spend.Page.provider/5`), read by its page.
   """
   @type provider :: map()
 
@@ -185,7 +185,6 @@ defmodule MishkaAutomation.Settings.Providers do
       keys: row.keys,
       models: Enum.map(row.models, &model(&1, listed))
     }
-    |> Map.merge(Sample.provider_stats(row.kind))
   end
 
   defp plugin_values(kind) do
@@ -236,6 +235,24 @@ defmodule MishkaAutomation.Settings.Providers do
 
       _other ->
         url
+    end
+  end
+
+  @doc """
+  What "Comes from the plugin" says on the page of a provider of `kind`: "AI steps and budgets"
+  for the core's providers (the AI plugin, #74), the kind's own label for one a
+  third-party plugin adds, and the kind itself for a kind no plugin answers now.
+  """
+  @spec plugin_name(String.t()) :: String.t()
+  def plugin_name(kind) do
+    case Plugins.fetch(:model_providers, kind) do
+      {:ok, module} ->
+        if module in Plugins.core(:model_providers),
+          do: gettext("AI steps and budgets"),
+          else: module.info().label
+
+      :error ->
+        kind
     end
   end
 
@@ -621,86 +638,19 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
-  The answers of "Set it up" for `provider`, as keys of a gervaz `:key_map`: its name, its address
-  (needed when its kind has none), the wire its address speaks when its kind takes more than one,
-  and whether runs that start by themselves may use it.
+  The wires `provider` may speak as `{label, value}` for a select: its kind's own first, then the
+  others it takes. Empty for a kind that speaks only one.
   """
-  @spec setup(provider()) :: %{keys: [map()], values: map()}
-  def setup(provider) do
-    keys =
-      [
-        %{name: "name", type: :text, label: gettext("Name"), default: provider.name, span: 2},
-        %{
-          name: "base_url",
-          type: :text,
-          label: gettext("Address"),
-          note: address_note(provider),
-          default: (provider.row && provider.row.base_url) || "",
-          span: 2
-        },
-        match?([_, _ | _], provider.wires) &&
-          %{
-            name: "wire",
-            type: :select,
-            label: gettext("It speaks"),
-            default: to_string((provider.row && provider.row.wire) || hd(provider.wires)),
-            options: Enum.map(provider.wires, &{wire_label(&1), to_string(&1)})
-          },
-        %{
-          name: "unattended",
-          type: :toggle,
-          label: gettext("Runs that start by themselves may use it"),
-          default: (provider.row && provider.row.unattended) || is_nil(provider.row)
-        }
-      ]
-      |> Enum.filter(&is_map/1)
+  @spec wire_options(provider()) :: [{String.t(), String.t()}]
+  def wire_options(%{wires: [_, _ | _] = wires}),
+    do: Enum.map(wires, &{wire_label(&1), to_string(&1)})
 
-    %{keys: keys, values: Map.new(keys, &{&1.name, &1.default})}
-  end
-
-  defp address_note(%{needs: needs}) when needs in [:address, :both],
-    do: gettext("Where it answers, such as http://localhost:11434/v1. Needed.")
-
-  defp address_note(_provider), do: gettext("Leave it empty to use the provider's own address.")
+  def wire_options(_provider), do: []
 
   defp wire_label(:anthropic), do: gettext("The Anthropic Messages API")
   defp wire_label(:openai_chat), do: gettext("OpenAI chat completions")
   defp wire_label(:openai_responses), do: gettext("The OpenAI Responses API")
   defp wire_label(:google), do: gettext("The Gemini API")
-
-  @doc """
-  Saves "Set it up" for the provider `id` of `site_id` as `actor` (`setup/1`'s keys): the row is
-  made when the kind has none yet. Answers `{:ok, row}` or `{:error, sentence}`.
-  """
-  @spec save_setup(map(), String.t() | nil, String.t(), map()) ::
-          {:ok, ModelProvider.t()} | {:error, term()}
-  def save_setup(_actor, nil, _id, _values),
-    do: {:error, gettext("A provider is one site's. Pick a site first.")}
-
-  def save_setup(actor, site_id, id, values) do
-    params =
-      %{
-        name: blank(values["name"]),
-        base_url: blank(values["base_url"]),
-        unattended: values["unattended"] in [true, "true", "on"]
-      }
-      |> put_wire(values["wire"])
-
-    case find(site_id, id) do
-      nil -> {:error, :refused}
-      %{row: nil, kind: kind} -> create(actor, site_id, Map.put(params, :kind, kind))
-      %{row: row} -> row |> Scope.update(:update, params, actor) |> refusal()
-    end
-  end
-
-  defp put_wire(params, wire) when is_binary(wire) and wire != "" do
-    case Enum.find(~w(anthropic openai_chat openai_responses google)a, &(to_string(&1) == wire)) do
-      nil -> params
-      atom -> Map.put(params, :wire, atom)
-    end
-  end
-
-  defp put_wire(params, _wire), do: params
 
   defp blank(value) when is_binary(value) do
     case String.trim(value) do
@@ -845,6 +795,24 @@ defmodule MishkaAutomation.Settings.Providers do
     |> ended()
   end
 
+  # A length a field may not pass reads as the page's other sentences do: "Good at: at most 120
+  # characters.", never "Good at length must be less than or equal to 120."
+  defp said(%{message: "length must be less than or equal to %{max}", field: field} = error)
+       when is_atom(field) and not is_nil(field),
+       do:
+         gettext("{$field}: at most {$max} characters.",
+           field: label(field),
+           max: (Map.get(error, :vars) || [])[:max]
+         )
+
+  defp said(%{message: "length must be greater than or equal to %{min}", field: field} = error)
+       when is_atom(field) and not is_nil(field),
+       do:
+         gettext("{$field}: at least {$min} characters.",
+           field: label(field),
+           min: (Map.get(error, :vars) || [])[:min]
+         )
+
   defp said(%{message: message} = error) when is_binary(message) do
     message
     |> Errors.field_message(Map.get(error, :vars), Map.get(error, :field), nil)
@@ -852,6 +820,8 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   defp said(_error), do: nil
+
+  defp label(field), do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
 
   defp ended(said) do
     case Errors.sentence?(said) do

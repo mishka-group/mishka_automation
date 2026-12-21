@@ -324,6 +324,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
+    {MishkaAutomation.Settings.ProviderKeyForm,
+     "ModelProvider :create and :update, Connection :create and ModelProviderKey :add"},
     {MishkaAutomation.Hub.RuleForm, "ToolChange :rule"},
     {MishkaAutomation.Hub.Page.ScopeForm, "HubClient :change_scope"},
     {MishkaAutomation.Hub.Page.ServerKeyForm, "HubServer :rotate_key"},

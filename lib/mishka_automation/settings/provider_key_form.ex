@@ -1,0 +1,381 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Settings.ProviderKeyForm do
+  @moduledoc """
+  The key window of one model provider's page (#73, #264): one gervaz form over a resource with
+  no table, with four faces the page opens it with (`defaults.face`):
+
+    * `"key"`: "Add a key for <provider>", the API key and whether runs that start by themselves
+      may use it;
+    * `"address"`: "Add the address of your model", for a model you host or another
+      OpenAI-compatible address: its address, the model's name there, a key if the address needs
+      one and, under a closed "More", the wire, extra headers (never a secret) and the name of the
+      session header;
+    * `"replace"`: "Replace the key of <provider>", the new key and why (kept in the connection's
+      history); a provider at an address of its own also changes its address there;
+    * `"second"`: "Add a second key for <provider>": its name, what it is used for and the key.
+
+  "Seal it and test" (and "Seal the key") saves through `MishkaAutomation.Settings.ProviderKeys.save/3`:
+  the key is sealed as a connection of the site and linked to the provider, then the provider's
+  conformance test starts. The row the form answers names the provider's slug, the connection's
+  name and whether the test started (`tested`), never the key. A refusal is one sentence under its
+  field, and nothing is saved.
+
+  `defaults` also carries `key_label` (`:api`, the API key is needed; `:optional`, a key only if
+  the address needs one), `addressed?` (the provider has an address of its own), `named?` (a
+  provider added under its own name gets one) and `wires` (`{label, value}` for the wire select,
+  shown when there is more than one).
+  """
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :provider_key
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      fields do
+        field_order [
+          :provider,
+          :face,
+          :name,
+          :address,
+          :model,
+          :key,
+          :address_key,
+          :why,
+          :use,
+          :unattended
+        ]
+
+        field :provider, :hidden
+        field :face, :hidden
+
+        field :name, :text do
+          required true
+
+          visible fn state ->
+            state.defaults[:face] == "second" or
+              (state.defaults[:face] == "address" and state.defaults[:named?] == true)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Name") end
+            span 2
+          end
+        end
+
+        field :address, :text do
+          required true
+
+          visible fn state ->
+            state.defaults[:face] in ["address", "replace"] and
+              state.defaults[:addressed?] == true
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Address") end
+            placeholder "https://models.internal.example/v1"
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It must start with https://. A plain http address is allowed only for localhost."
+              )
+            end
+
+            span 2
+          end
+        end
+
+        field :model, :text do
+          required true
+          visible fn state -> state.defaults[:face] == "address" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Model name at that address") end
+            placeholder "qwen-coder-32b"
+            span 2
+          end
+        end
+
+        field :key, :password do
+          required true
+          visible fn state -> state.defaults[:key_label] == :api end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "API key") end
+            placeholder fn -> dgettext("mishka_gervaz", "paste the key") end
+            span 2
+          end
+        end
+
+        field :address_key, :password do
+          visible fn state -> state.defaults[:key_label] == :optional end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Key, if the address needs one") end
+            placeholder fn -> dgettext("mishka_gervaz", "paste the key") end
+            span 2
+          end
+        end
+
+        field :why, :text do
+          required true
+          visible fn state -> state.defaults[:face] == "replace" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Why (kept in the history)") end
+            placeholder fn -> dgettext("mishka_gervaz", "Rotated after a year") end
+            span 2
+          end
+        end
+
+        field :use, :select do
+          default "spare"
+          visible fn state -> state.defaults[:face] == "second" end
+
+          options [
+            {"A spare: only when the first is refused", "spare"},
+            {"Only runs that start by themselves", "unattended"},
+            {"Only runs that a person started", "attended"}
+          ]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Use it for") end
+          end
+        end
+
+        field :unattended, :toggle do
+          default true
+          visible fn state -> state.defaults[:face] != "second" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Runs that start by themselves may use it") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When it is off, only a run that a person started may call this provider."
+              )
+            end
+
+            span 2
+          end
+        end
+
+        field :wire, :select do
+          visible fn state -> match?([_, _ | _], state.defaults[:wires]) end
+          options fn state -> state.defaults[:wires] || [] end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "It speaks") end
+            span 2
+          end
+        end
+
+        field :headers, :key_list do
+          options [
+            [name: :name, type: :text, label: "Header", placeholder: "x-region"],
+            [name: :value, type: :text, label: "Value", placeholder: "eu-west"]
+          ]
+
+          row_label :name
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Extra headers") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Sent with every call. Never a secret: a key goes in the key above."
+              )
+            end
+
+            add_label fn -> dgettext("mishka_gervaz", "Add a header") end
+            span 2
+          end
+        end
+
+        field :session_header, :text do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The session header's name") end
+            placeholder "x-session-affinity"
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "For a gateway that keeps a conversation on one server. Leave it empty when none is needed."
+              )
+            end
+
+            span 2
+          end
+        end
+      end
+
+      groups do
+        group :more do
+          fields [:wire, :headers, :session_header]
+          collapsible true
+          collapsed true
+
+          visible fn state ->
+            state.defaults[:face] in ["address", "replace"] and
+              state.defaults[:addressed?] == true
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "More") end
+            columns 2
+          end
+        end
+      end
+
+      layout do
+        columns 2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      description "Seals a key of one model provider of the site as a connection and starts its test (the Provider page's key window)."
+
+      accept [
+        :provider,
+        :face,
+        :name,
+        :address,
+        :model,
+        :key,
+        :address_key,
+        :why,
+        :use,
+        :unattended,
+        :wire,
+        :headers,
+        :session_header
+      ]
+
+      manual MishkaAutomation.Settings.ProviderKeyForm.Save
+    end
+  end
+
+  multitenancy do
+    strategy :context
+    global? true
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :provider, :string, public?: true, allow_nil?: false
+    attribute :face, :string, public?: true, allow_nil?: false, default: "key"
+    attribute :name, :string, public?: true, constraints: [max_length: 40, trim?: true]
+    attribute :address, :string, public?: true, constraints: [max_length: 2048, trim?: true]
+    attribute :model, :string, public?: true, constraints: [max_length: 80, trim?: true]
+    attribute :key, :string, public?: true, sensitive?: true, constraints: [trim?: true]
+    attribute :address_key, :string, public?: true, sensitive?: true, constraints: [trim?: true]
+    attribute :why, :string, public?: true, constraints: [max_length: 500, trim?: true]
+    attribute :use, :string, public?: true, default: "spare"
+    attribute :unattended, :boolean, public?: true, default: true
+    attribute :wire, :string, public?: true
+    attribute :headers, {:array, :map}, public?: true, default: []
+    attribute :session_header, :string, public?: true, constraints: [max_length: 80, trim?: true]
+
+    attribute :slug, :string do
+      public? true
+      description "The slug of the provider the key was saved for: the page moves to it."
+    end
+
+    attribute :connection_name, :string do
+      public? true
+      description "The name of the connection that holds the key."
+    end
+
+    attribute :tested, :boolean do
+      public? true
+      default false
+      description "The provider's conformance test started after the save."
+    end
+  end
+end
+
+defmodule MishkaAutomation.Settings.ProviderKeyForm.Save do
+  @moduledoc """
+  Saves `MishkaAutomation.Settings.ProviderKeyForm` for its site
+  (`MishkaAutomation.Helpers.FormSite`) through `MishkaAutomation.Settings.ProviderKeys.save/3`;
+  answers the form's row without the key.
+  """
+  use Ash.Resource.ManualCreate
+
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Settings.ProviderKeys
+
+  @typed [
+    :provider,
+    :face,
+    :name,
+    :address,
+    :model,
+    :key,
+    :address_key,
+    :why,
+    :use,
+    :unattended,
+    :wire,
+    :headers,
+    :session_header
+  ]
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+    typed = Map.new(@typed, &{&1, Ash.Changeset.get_attribute(changeset, &1)})
+
+    with {:ok, site_id} <- FormSite.of(changeset.tenant, actor),
+         {:ok, saved} <- ProviderKeys.save(actor, site_id, typed) do
+      {:ok,
+       struct(changeset.resource, %{
+         id: Ash.UUID.generate(),
+         provider: typed.provider,
+         face: typed.face,
+         slug: saved.slug,
+         connection_name: saved.connection_name,
+         tested: saved.tested
+       })}
+    else
+      {:error, [_ | _] = refusals} ->
+        {:error,
+         Ash.Error.Invalid.exception(
+           errors:
+             Enum.map(refusals, fn {field, sentence} ->
+               InvalidAttribute.exception(field: field, message: sentence)
+             end)
+         )}
+
+      _refused ->
+        {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+end
