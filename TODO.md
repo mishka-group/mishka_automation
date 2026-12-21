@@ -187,6 +187,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
 - [ ] **My own agent and Server agent** under "Who does the work" are drawn and cannot be picked until coding agents exist. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `ai/inspector/work_field.ex`
+- [ ] **The labels and fields of an AI step** can be added and removed, not moved: gervaz's nested rows have no move yet. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/builder/prompt_setup.ex`
 - [ ] **The library's Tools and Skills tabs in the Builder:** a pressed entry cannot add to the chosen step, so an AI step picks them in its own chips. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `ai/inspector/picks.ex`
 
 ## Knowledge

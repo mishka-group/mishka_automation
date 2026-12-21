@@ -181,7 +181,7 @@ mail service) helps its users try it there with these, each optional (the "In th
 |---|---|
 | `preview/2` | the run page shows what it would have sent, with no secret |
 | `sample/2` | later steps read an output like a real one (`steps.<id>.output.message_id`) |
-| `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set.") |
+| `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set."), once, with the names of the steps it is about |
 | `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
 
 Each step's author picks in the Builder's Sandbox chip: write it down (the default), answer with an

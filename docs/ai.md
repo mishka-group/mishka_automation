@@ -618,12 +618,20 @@ another extension's step type may name one too):
 - A form of an extension saves the same way: `MishkaAutomation.Builder.SetupForm` (`values/1`,
   `ops/3`, `picks/0`, `value_keys/0`).
 - The Prompt reads the site's jobs and models once when it opens (`AI.Builder.Offers.read/1`, five
-  queries, not waited for); the Tools and Skills lists are read when their chip opens
+  queries, not waited for) and what the step cost a run lately (`Spend.Page.usual/4`, two more: the
+  workflow's last 20 runs and the step's calls in them), said under Model as "about $0.03 a run",
+  and as nothing before it called a model; the Tools and Skills lists are read when their chip opens
   (`AI.Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
+- A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
+  other caps start at 1): what is typed stays in the draft, the Audit says it on the field, and a
+  publish stops.
+- A comparison takes two or three models: `AI.Inspector.PicksHandler` offers no fourth and says one
+  alone under the field as it is picked.
 - A comparison's judge that would grade its own work is said as the candidate is picked
   (`AI.Judge.apart/2`, two queries a change of the candidates).
 - The Sandbox chip of an AI step offers "Run it for real", which says it costs money: the call
-  goes through the budget gate as in a run. A step whose outcomes come from its settings (a
+  goes through the budget gate as in a run. The windows say it once for the workflow with the
+  steps' names, and "Run now" says which steps call a model. A step whose outcomes come from its settings (a
   label of `ai.classify`) offers each as a sandbox answer.
 - The Audit (`AI.Hooks.Audit` on `"builder:audit:checks"`, `MishkaAutomationWeb.AI.StepAudit`)
   warns on a model with no key, a judge that grades its own work, an agent with no most cost, and
