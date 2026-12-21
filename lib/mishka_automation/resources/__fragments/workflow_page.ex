@@ -253,14 +253,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
                      'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.finished_at - r.inserted_at) * 1000)),
                      'slowest_ms', round(max(extract(epoch FROM r.finished_at - r.inserted_at) * 1000)))
                    FROM (SELECT state, asked, inserted_at, finished_at FROM mishka_automation_runs
-                         WHERE workflow_id = ? ORDER BY inserted_at DESC LIMIT 20) AS r)
+                         WHERE workflow_id = ? AND NOT sandbox ORDER BY inserted_at DESC LIMIT 20) AS r)
                   """,
                   id
                 )
               ) do
       public? true
 
-      description "Its last 20 runs in numbers: `finished`, `well`, `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
+      description "Its last 20 runs outside the sandbox in numbers: `finished`, `well`, `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
     end
 
     calculate :run_costs,

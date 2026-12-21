@@ -9,8 +9,8 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   draft, read when the Audit opens and again when a run of it ends (the builder's `audited`
   count, `MishkaAutomationWeb.Builder.Live`).
 
-    * **Last runs**: of its last 20 runs, how many finished, the share that went well, the usual
-      and the slowest time (the workflow's `recent` calculation).
+    * **Last runs**: of its last 20 runs outside the sandbox, how many finished, the share that went
+      well, the usual and the slowest time (the workflow's `recent` calculation).
     * **Not taken lately**: the steps of the draft no one of those runs reached, so a branch that
       is never taken shows before it is trusted.
     * **Risks**: the steps that reach outside the app or cannot be undone, read from the draft.
@@ -66,8 +66,8 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   defp read_runs(socket), do: assign(socket, :runs, Phoenix.LiveView.AsyncResult.ok(nil))
 
   @doc """
-  The last runs of the workflow `id` as `actor` reads them: `recent` (the workflow's numbers of
-  its last 20 runs) and `reached` (the ids of the steps those runs reached).
+  The last runs of the workflow `id` outside the sandbox as `actor` reads them: `recent` (the
+  workflow's numbers of its last 20 runs) and `reached` (the ids of the steps those runs reached).
   """
   @spec runs(String.t(), map() | nil) :: {:ok, map()} | {:error, String.t()}
   def runs(id, actor) do
@@ -138,7 +138,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
     ~H"""
     <p class="m-0 mt-1.5 font-medium text-(--pb-text-2)" data-testid="automation-insights-runs">
       {gettext(
-        "Of its last {$n} finished runs, {$share} went well; usually {$usual}, the slowest {$slowest}.",
+        "Of its last {$n} finished runs outside the sandbox, {$share} went well; usually {$usual}, the slowest {$slowest}.",
         n: @recent["finished"],
         share: Page.share(@recent),
         usual: Page.ms(@recent["usual_ms"]),
@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   defp numbers(assigns) do
     ~H"""
     <p class="m-0 mt-1.5 font-medium text-(--pb-text-hint)" data-testid="automation-insights-runs">
-      {gettext("It has not finished a run yet.")}
+      {gettext("It has not finished a run outside the sandbox yet.")}
     </p>
     """
   end
