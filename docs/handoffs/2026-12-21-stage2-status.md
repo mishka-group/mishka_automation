@@ -26,7 +26,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 ## Next, in this order
 
 1. **#281 is fixed** (found in the real Test it run, where Claude Haiku 5.5 and OpenCode Go `deepseek-v4.1-flash` both passed on local-store): a master replaces a key, an address's model is named by its id, and a refused jobs save says the job and the model in a toast and moves to its row.
-2. **Chrome checks still due:** #265 (Models tab, Limits, Settings' Models part) has had no browser check yet. Check it as a master with the picker, as a site admin, and on a phone against the Mobile board. Use fake keys only.
+2. **Chrome checks still due:** #265 had its first check and what it found is fixed (`2026-12-21-provider-models.md`, "After the browser check"). Check those fixes: two price saves in a row, a model that does not pass, the jobs list on a phone. Use fake keys only.
 3. **#266:** built: the AI steps in the Builder, "Run it for real", the Audit's lines and the Library's step (`2026-12-21-ai-builder-inspector.md`), and the costs on One run, Runs and Workflows (`2026-12-21-run-costs.md`). Left: the checks in the browser.
 4. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
 5. **Follow-ups:**
