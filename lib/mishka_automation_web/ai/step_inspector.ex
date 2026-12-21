@@ -1,0 +1,294 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.StepInspector do
+  @moduledoc """
+  An AI step in the Builder's Step tab (#266), drawn as the board Editor draws it: the chips
+  Prompt, Tools, Skills and Checks, before the rail's Guard, Sandbox and Logs.
+
+    * **Prompt** (`MishkaAutomation.AI.Builder.PromptSetup`): what it asks, who does the work, the
+      job or model with its fallback, and what its type adds. The jobs and models of the site are
+      read once, when the chip first opens, and not waited for
+      (`MishkaAutomation.AI.Builder.Offers`).
+    * **Tools** (`MishkaAutomation.AI.Builder.ToolsSetup`): the hub's tools of a Let a model use
+      tools step. A step that asks a model once calls none, and says so.
+    * **Skills** (`MishkaAutomation.AI.Builder.SkillsSetup`): the skills its model may load.
+    * **Checks**: a sample until checks exist.
+
+  Each is a form of its own that writes only its settings, so one never puts back what another
+  changed. The step types name this module in `inspector/0`; an extension's AI step type may too.
+  """
+  # TODO: read a step's check packs and its findings once checks exist (the Checks chip is a sample)
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @behaviour MishkaAutomationWeb.Builder.StepInspector
+
+  alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, SkillsSetup, ToolsSetup}
+  alias MishkaAutomation.Shapes
+  alias MishkaAutomationWeb.Builder.StepRail
+  alias MishkaAutomationWeb.{Components, Routes}
+
+  @impl MishkaAutomationWeb.Builder.StepInspector
+  def chips(step) do
+    [
+      {"setup", gettext("Prompt")},
+      {"tools", gettext("Tools {$count}", count: count(step, "tools"))},
+      {"skills", gettext("Skills {$count}", count: count(step, "skills"))},
+      {"checks", gettext("Checks")}
+    ]
+  end
+
+  defp count(%{data: data}, key) do
+    settings = Shapes.to_data((data || %{})["settings"] || %{})
+    settings[key] |> List.wrap() |> length()
+  end
+
+  @doc "Whether a settings module is an agent's: it holds the tools its model may call."
+  @spec agent?(module() | nil) :: boolean()
+  def agent?(nil), do: false
+  def agent?(module), do: module |> struct() |> Map.has_key?(:tools)
+
+  @impl Phoenix.LiveComponent
+  def mount(socket), do: {:ok, assign(socket, offers: nil, adding?: false)}
+
+  @impl Phoenix.LiveComponent
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> offers()
+
+    {:ok, new_socket}
+  end
+
+  defp offers(
+         %{assigns: %{chip: "setup", offers: nil, kept: %{setup: %{site_id: site}}}} = socket
+       ) do
+    socket
+    |> assign(:offers, :reading)
+    |> start_async(:offers, fn -> Offers.read(site) end)
+  end
+
+  defp offers(%{assigns: %{chip: chip}} = socket) when chip != "skills",
+    do: assign(socket, :adding?, false)
+
+  defp offers(socket), do: socket
+
+  @impl Phoenix.LiveComponent
+  def handle_async(:offers, {:ok, offers}, socket),
+    do: {:noreply, assign(socket, :offers, offers)}
+
+  def handle_async(:offers, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :offers, :failed)}
+
+  @impl Phoenix.LiveComponent
+  def handle_event("again", _params, socket),
+    do: {:noreply, socket |> assign(:offers, nil) |> offers()}
+
+  def handle_event("add_skill", _params, socket) do
+    StepRail.open_chip(socket.assigns.rail, "skills")
+    {:noreply, assign(socket, :adding?, true)}
+  end
+
+  @impl Phoenix.LiveComponent
+  def render(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class={["px-4", @chip in ~w(setup tools skills checks) && "py-3"]}
+      data-testid="ai-step-inspector"
+    >
+      <.prompt :if={@chip == "setup"} {assigns} />
+      <.tools :if={@chip == "tools"} {assigns} />
+      <.skills :if={@chip == "skills"} {assigns} />
+      <.checks :if={@chip == "checks"} />
+    </div>
+    """
+  end
+
+  # The words of the values before the step go into the prompt at its caret, by the builder's
+  # `PbSeoFields` hook, as on the rail's own Setup.
+  defp prompt(assigns) do
+    ~H"""
+    <div
+      id={@id <> "-prompt"}
+      data-testid="step-setup"
+      phx-hook="PbSeoFields"
+      data-seo-fields="form[prompt]"
+    >
+      <p class="m-0 mb-2.5 text-[11.5px] font-medium text-(--pb-text-hint)">{@info.summary}</p>
+      <div :if={@offers == :reading} data-testid="ai-setup-loading" aria-busy="true">
+        <span class="mb-3 block h-28 animate-pulse rounded-[11px] bg-(--pb-subtle)"></span>
+        <span
+          :for={_field <- 1..3}
+          class="mb-3 block h-10 animate-pulse rounded-[11px] bg-(--pb-subtle)"
+        ></span>
+      </div>
+      <p
+        :if={@offers == :failed}
+        role="alert"
+        class="m-0 rounded-[11px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) p-3 text-[12px] font-semibold text-(--pb-danger)"
+        data-testid="ai-setup-failed"
+      >
+        {gettext("The jobs and models of this site could not be read.")}
+        <button
+          type="button"
+          phx-click="again"
+          phx-target={@myself}
+          class="border-0 bg-transparent p-0 font-bold text-(--pb-focus) underline"
+        >
+          {gettext("Try again")}
+        </button>
+      </p>
+      <.live_component
+        :if={is_map(@offers)}
+        module={MishkaGervaz.Form.Web.Live}
+        id={form_id("step-setup", assigns)}
+        resource={PromptSetup}
+        current_user={@current_user}
+        submit={:external}
+        defaults={
+          Map.merge(@kept.setup, %{offers: @offers, rail: "#" <> @rail, inspector: "#" <> @id})
+        }
+      />
+      <div class="mt-3">
+        <StepRail.value_chips :if={is_nil(@kept.setup.looked)} values={@values} />
+        <StepRail.flows uses={@uses} gives={@gives} />
+      </div>
+    </div>
+    """
+  end
+
+  defp tools(assigns) do
+    assigns = assign(assigns, :agent?, agent?(assigns.kept.setup.settings_module))
+
+    ~H"""
+    <div data-testid="ai-step-tools" class="flex flex-col gap-2">
+      <p
+        :if={not @agent?}
+        class="m-0 text-[12px] font-medium text-(--pb-text-hint)"
+        data-testid="ai-step-no-tools"
+      >
+        {gettext("This step asks a model once. It calls no tools. A Let a model use tools step does.")}
+      </p>
+      <.live_component
+        :if={@agent?}
+        module={MishkaGervaz.Form.Web.Live}
+        id={form_id("step-tools", assigns)}
+        resource={ToolsSetup}
+        current_user={@current_user}
+        submit={:external}
+        defaults={defaults(assigns, ToolsSetup)}
+      />
+      <.more to={Routes.library_path()} id="ai-all-tools">
+        {gettext("All tools and their defaults")}
+      </.more>
+    </div>
+    """
+  end
+
+  defp skills(assigns) do
+    ~H"""
+    <div data-testid="ai-step-skills" class="flex flex-col gap-2">
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={form_id("step-skills", assigns)}
+        resource={SkillsSetup}
+        current_user={@current_user}
+        submit={:external}
+        defaults={defaults(assigns, SkillsSetup)}
+      />
+      <StepRail.knowledge lines={knowledge_lines(agent?(@kept.setup.settings_module))} />
+      <.more to={Routes.library_path() <> "#skills"} id="ai-all-skills">
+        {gettext("All skills")}
+      </.more>
+    </div>
+    """
+  end
+
+  # A model is handed no memory: a Knowledge step's hits reach it as a value in its prompt, and an
+  # agent step's tools may read or keep notes.
+  defp knowledge_lines(true),
+    do: {gettext("Only through its tools"), gettext("Only through its tools")}
+
+  defp knowledge_lines(false), do: {gettext("Nothing"), gettext("Nothing")}
+
+  defp checks(assigns) do
+    assigns =
+      assign(assigns,
+        profiles: [gettext("Light"), gettext("Standard"), gettext("Strict")],
+        checks: [
+          {gettext("Links resolve"), gettext("Every link in the draft answers")},
+          {gettext("Grammar and spelling"), gettext("With the site word list")},
+          {gettext("Rubric judge"), gettext("A model other than the writer")}
+        ]
+      )
+
+    ~H"""
+    <div data-testid="ai-step-checks" class="flex flex-col gap-[9px]">
+      <div class="flex items-start justify-between gap-2">
+        <p class="m-0 text-[12px] font-medium text-(--pb-text-hint)">
+          {gettext("A step is done when its checks pass, not when the model says so.")}
+        </p>
+        <Components.sample_chip
+          title={gettext("A sample: no check runs on a step yet.")}
+          testid="ai-checks-sample"
+        />
+      </div>
+      <div class="flex gap-[3px] rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) p-[3px]">
+        <button
+          :for={{label, index} <- Enum.with_index(@profiles)}
+          type="button"
+          disabled
+          class={[
+            "h-7 min-w-0 flex-1 cursor-not-allowed rounded-[7px] border-0 text-[11.5px] font-bold",
+            (index == 1 && "bg-(--pb-float) text-(--pb-ink) shadow-sm") ||
+              "bg-transparent text-(--pb-text-hint)"
+          ]}
+        >
+          {label}
+        </button>
+      </div>
+      <div
+        :for={{name, line} <- @checks}
+        class="flex items-center gap-2.5 rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5"
+      >
+        <span class="size-2 flex-none rounded-full bg-(--pb-text-muted)" aria-hidden="true"></span>
+        <div class="min-w-0">
+          <div class="text-[12.5px] font-bold text-(--pb-ink)">{name}</div>
+          <div class="text-[11.5px] font-medium text-(--pb-text-hint)">{line}</div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:to, :string, required: true)
+  attr(:id, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp more(assigns) do
+    ~H"""
+    <.link
+      navigate={@to}
+      id={@id}
+      class="inline-flex h-8 items-center self-start rounded-[9px] border border-(--pb-focus-line-5) bg-(--pb-focus-soft) px-3 text-[11.5px] font-bold text-(--pb-focus) no-underline"
+    >
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
+  defp defaults(%{kept: %{setup: setup}} = assigns, form) do
+    setup.settings
+    |> Shapes.to_data()
+    |> form.values()
+    |> Map.merge(%{level: assigns.level, adding?: assigns.adding?})
+    |> then(&Map.merge(setup, &1))
+  end
+
+  defp form_id(prefix, %{step: step, kept: %{setup: setup, round: round}}),
+    do: StepRail.form_id(prefix, step.id, setup.looked, round)
+end

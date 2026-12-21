@@ -1,0 +1,668 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Builder.PromptSetup do
+  @moduledoc """
+  The Prompt chip of an AI step in the Builder (#266): what the step asks, who does the work, the
+  job or model that answers with its fallback, and what its own type adds: the fields `ai.extract`
+  reads, the labels of `ai.classify`, the candidates, the judge and the rubric of `ai.compare`, and
+  the caps of `ai.agent`. One gervaz form for the five types: each field shows for the types whose
+  settings hold it (`holds?/2`), so an extension's type that takes
+  `MishkaAutomation.AI.StepType.CallFields` gets the shared ones.
+
+  It is saved as it is typed (`MishkaAutomation.Builder.Typed`, `MishkaAutomation.Builder.SetupForm`),
+  one op a setting, so the step's tools and skills, which have forms of their own, are left alone.
+
+  The form's `defaults` hold what the site offers (`offers`, `MishkaAutomation.AI.Builder.Offers`):
+  its jobs with their models, and its models. A job or a model the step names that the site no
+  longer has stays in the list with that said, so the box shows what is saved.
+  """
+  use Ash.Resource, domain: MishkaAutomation.AI.Builder, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  @behaviour MishkaAutomation.Builder.SetupForm
+
+  alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
+  alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
+  alias MishkaAutomation.Shapes
+  alias MishkaAutomationWeb.AI.Inspector.{JobField, JudgeField, PromptField, WorkField}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens)
+  @texts ~w(prompt instructions rubric effort shape)
+  @switches ~w(unsure judge_sees_models)
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :ai_prompt_setup
+      end
+
+      source do
+        actions do
+          create :keep
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :asks do
+          fields [
+            :prompt,
+            :work,
+            :candidates,
+            :judge,
+            :model,
+            :effort,
+            :job_facts,
+            :fields,
+            :shape,
+            :labels,
+            :unsure,
+            :rubric,
+            :judge_sees_models,
+            :answered_by,
+            :instructions
+          ]
+        end
+
+        group :caps do
+          fields [
+            :max_tokens,
+            :judge_max_tokens,
+            :rounds,
+            :max_tool_calls,
+            :max_minutes,
+            :max_cost,
+            :timeout_hours
+          ]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      fields do
+        field :prompt, PromptField do
+          live_errors true
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Prompt") end
+          end
+        end
+
+        field :work, WorkField do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Who does the work") end
+          end
+        end
+
+        field :candidates, :relation do
+          mode :search_multi
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :candidates)
+          options &PromptSetup.models/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The models it compares") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the jobs and models") end
+            empty_text fn -> dgettext("mishka_gervaz", "No job or model matches") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Two or three, each asked the same prompt at once.")
+            end
+          end
+        end
+
+        field :judge, JudgeField do
+          visible &PromptSetup.holds?(&1, :candidates)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The judge") end
+          end
+        end
+
+        field :model, :select do
+          mode :search
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :job)
+          options &PromptSetup.models/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Model") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the jobs and models") end
+            empty_text fn -> dgettext("mishka_gervaz", "No job or model matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A job uses the model Settings gives it, so a change there reaches every step."
+              )
+            end
+          end
+        end
+
+        field :effort, :select do
+          readonly &AskSetup.looking?/1
+          options &PromptSetup.efforts/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Effort") end
+            placeholder fn -> dgettext("mishka_gervaz", "As the job says") end
+          end
+        end
+
+        field :job_facts, JobField do
+          visible &PromptSetup.holds?(&1, :job)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What the job says") end
+          end
+        end
+
+        field :fields, :nested do
+          live_errors true
+          visible &PromptSetup.holds?(&1, :fields)
+          readonly &AskSetup.looking?/1
+
+          row_label fn _field, index ->
+            dgettext("mishka_gervaz", "Field {$n}", n: index + 1)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The fields of its answer") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a field") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Each is handed on by its name: small letters, digits and _."
+              )
+            end
+          end
+
+          nested_field :name, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Name") end
+              placeholder "total"
+            end
+          end
+
+          nested_field :kind, :select do
+            options [
+              {dgettext_noop("mishka_gervaz", "Text"), "text"},
+              {dgettext_noop("mishka_gervaz", "Number"), "number"},
+              {dgettext_noop("mishka_gervaz", "Whole number"), "whole_number"},
+              {dgettext_noop("mishka_gervaz", "Yes or no"), "yes_no"},
+              {dgettext_noop("mishka_gervaz", "Date"), "date"},
+              {dgettext_noop("mishka_gervaz", "List of texts"), "list"}
+            ]
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Kind") end
+            end
+          end
+
+          nested_field :help, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "What the model reads about it") end
+            end
+          end
+
+          nested_field :needed, :checkbox do
+            default true
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Needed") end
+            end
+          end
+        end
+
+        field :shape, :select do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.shapes?/1
+          options &PromptSetup.shapes/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or the shape of an extension") end
+            placeholder fn -> dgettext("mishka_gervaz", "None: the fields above") end
+          end
+        end
+
+        field :labels, :nested do
+          live_errors true
+          visible &PromptSetup.holds?(&1, :labels)
+          readonly &AskSetup.looking?/1
+
+          row_label fn _label, index ->
+            dgettext("mishka_gervaz", "Label {$n}", n: index + 1)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The labels it picks from") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add a label") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Two at least. Each label is a path the workflow may take."
+              )
+            end
+          end
+
+          nested_field :key, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Label") end
+              placeholder "refund"
+            end
+          end
+
+          nested_field :means, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "What it means") end
+            end
+          end
+        end
+
+        field :unsure, :toggle do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :unsure)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "May answer unsure") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "When no label fits it takes the path \"unsure\".")
+            end
+          end
+        end
+
+        field :rubric, :textarea do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :rubric)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How the judge judges") end
+            rows 3
+
+            description fn ->
+              dgettext("mishka_gervaz", "Left empty, it asks which answer does the work best.")
+            end
+          end
+        end
+
+        field :judge_sees_models, :toggle do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :judge_sees_models)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The judge sees which model wrote what") end
+          end
+        end
+
+        field :answered_by, :relation do
+          resource MishkaCmsCore.Accounts.User
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :answered_by)
+          display_field &WorkflowParts.person_name/1
+          search_field :email
+          mode :search_multi
+          load_action :picker_read
+          load &AskSetup.people/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Who approves its tools") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search people by name or address") end
+            empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Left empty, the person the run acts as answers.")
+            end
+          end
+        end
+
+        field :instructions, :textarea do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Instructions") end
+            rows 3
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The step's standing words, sent first and as written in every run."
+              )
+            end
+          end
+        end
+
+        field :max_tokens, :number do
+          live_errors true
+          min 1
+          max 64_000
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Longest answer") end
+            description fn -> dgettext("mishka_gervaz", "In tokens.") end
+          end
+        end
+
+        field :judge_max_tokens, :number do
+          live_errors true
+          min 1
+          max 64_000
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :judge_max_tokens)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Longest verdict") end
+            description fn -> dgettext("mishka_gervaz", "In tokens.") end
+          end
+        end
+
+        field :rounds, :number do
+          live_errors true
+          min 1
+          max 20
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :rounds)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Most rounds") end
+            description fn -> dgettext("mishka_gervaz", "Model calls, 1 to 20.") end
+          end
+        end
+
+        field :max_tool_calls, :number do
+          live_errors true
+          min 1
+          max 100
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :max_tool_calls)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Most tool calls") end
+            description fn -> dgettext("mishka_gervaz", "In all, 1 to 100.") end
+          end
+        end
+
+        field :max_minutes, :number do
+          live_errors true
+          min 1
+          max 120
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :max_minutes)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Most minutes") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "A wait for a person is not counted.")
+            end
+          end
+        end
+
+        field :max_cost, :number do
+          live_errors true
+          min 0.01
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :max_cost)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Most cost") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "US dollars a run. Left empty, only the budgets hold it.")
+            end
+
+            step 0.01
+          end
+        end
+
+        field :timeout_hours, :number do
+          live_errors true
+          min 1
+          max 720
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :timeout_hours)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A tool card waits") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Hours. Left empty, as the site says.")
+            end
+          end
+        end
+      end
+
+      hooks do
+        on_validate &Typed.changed/2
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :keep do
+      accept :*
+      manual Typed.Kept
+
+      validate RowsFit
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :prompt, :string, public?: true
+    attribute :work, :string, public?: true, default: "api"
+    attribute :candidates, {:array, :string}, public?: true
+    attribute :judge, :string, public?: true
+    attribute :model, :string, public?: true
+    attribute :effort, :string, public?: true
+    attribute :job_facts, :string, public?: true
+    attribute :fields, {:array, :map}, public?: true, default: []
+    attribute :shape, :string, public?: true
+    attribute :labels, {:array, :map}, public?: true, default: []
+    attribute :unsure, :boolean, public?: true
+    attribute :rubric, :string, public?: true
+    attribute :judge_sees_models, :boolean, public?: true
+    attribute :answered_by, {:array, :string}, public?: true
+    attribute :instructions, :string, public?: true
+    attribute :max_tokens, :integer, public?: true
+    attribute :judge_max_tokens, :integer, public?: true
+    attribute :rounds, :integer, public?: true
+    attribute :max_tool_calls, :integer, public?: true
+    attribute :max_minutes, :integer, public?: true
+    attribute :max_cost, :float, public?: true
+    attribute :timeout_hours, :integer, public?: true
+  end
+
+  ## What each type shows
+
+  @doc "Whether the settings of the step the form sets up (`defaults`, `settings_module`) hold `key`."
+  @spec holds?(map(), atom()) :: boolean()
+  def holds?(%{defaults: %{settings_module: module}}, key)
+      when is_atom(module) and not is_nil(module),
+      do: module |> struct() |> Map.has_key?(key)
+
+  def holds?(_state, _key), do: false
+
+  @doc "Whether the step may name an extension's shape, and one is offered or named."
+  @spec shapes?(map()) :: boolean()
+  def shapes?(state), do: holds?(state, :shape) and shapes(state) != []
+
+  @doc "The shapes extensions offer, `{label, name}`, with the one the step names."
+  @spec shapes(map()) :: [{String.t(), String.t()}]
+  def shapes(%{defaults: defaults}) do
+    offered = defaults[:offers][:shapes] || []
+
+    case Map.get(defaults, :shape) do
+      name when is_binary(name) and name != "" ->
+        Enum.uniq_by(offered ++ [{name, name}], &elem(&1, 1))
+
+      _none ->
+        offered
+    end
+  end
+
+  def shapes(_state), do: []
+
+  @doc "The jobs, then the models, the step may name (`MishkaAutomation.AI.Builder.Offers.choices/2`)."
+  @spec models(map()) :: [{String.t(), String.t()}]
+  def models(%{defaults: defaults}) do
+    Offers.choices(
+      defaults[:offers],
+      Enum.reject([defaults[:model] | List.wrap(defaults[:candidates])], &is_nil/1)
+    )
+  end
+
+  def models(_state), do: []
+
+  @doc "The efforts, `{label, value}`; none picked leaves the job's own."
+  @spec efforts() :: [{String.t(), String.t()}]
+  def efforts,
+    do: [
+      {dgettext("mishka_gervaz", "Low"), "low"},
+      {dgettext("mishka_gervaz", "Medium"), "medium"},
+      {dgettext("mishka_gervaz", "High"), "high"},
+      {dgettext("mishka_gervaz", "Max"), "max"}
+    ]
+
+  ## The step's settings
+
+  @impl SetupForm
+  @doc "The form's values of a step's `settings`, an unset number or switch at its type's default."
+  def values(settings) do
+    settings = Shapes.to_data(settings)
+
+    settings
+    |> Map.take(@numbers ++ @texts ++ @switches ++ ["max_cost"])
+    |> Map.new(fn {key, value} -> {String.to_existing_atom(key), value} end)
+    |> Map.put_new(:unsure, true)
+    |> Map.put_new(:judge_sees_models, false)
+    |> Map.merge(%{
+      work: "api",
+      model: Offers.named(settings),
+      candidates: settings["candidates"] |> List.wrap() |> Enum.map(&Offers.named/1),
+      fields: List.wrap(settings["fields"]),
+      labels: List.wrap(settings["labels"]),
+      answered_by: for("user:" <> id <- List.wrap(settings["answered_by"]), do: id)
+    })
+  end
+
+  @impl SetupForm
+  def picks, do: [:candidates, :answered_by]
+
+  @impl SetupForm
+  def value_keys, do: ["prompt"]
+
+  @impl SetupForm
+  @doc "One op for each setting the form shows for the step's type, a blank one taken out."
+  def ops(id, values, %{settings_module: module} = defaults) do
+    holds = module |> struct() |> Map.keys() |> MapSet.new(&to_string/1)
+
+    values
+    |> Enum.flat_map(&setting(&1, defaults))
+    |> Enum.filter(fn {key, _value} -> MapSet.member?(holds, key) end)
+    |> Enum.sort()
+    |> Enum.map(fn {key, value} -> SetupForm.put(id, key, value) end)
+  end
+
+  defp setting({key, value}, _defaults) when key in @texts, do: [{key, text(value)}]
+
+  defp setting({key, value}, _defaults) when key in @switches,
+    do: [{key, value in [true, "true", "on"]}]
+
+  defp setting({key, value}, _defaults) when key in @numbers do
+    case number(value, &Integer.parse/1) do
+      {:ok, number} -> [{key, number}]
+      :error -> []
+    end
+  end
+
+  defp setting({"max_cost", value}, _defaults) do
+    case number(value, &Float.parse/1) do
+      {:ok, cost} -> [{"max_cost", cost}]
+      :error -> []
+    end
+  end
+
+  defp setting({"model", value}, _defaults) do
+    case Offers.of(value) do
+      %{} = named -> [{"job", named["job"]}, {"model_id", named["model_id"]}]
+      nil -> []
+    end
+  end
+
+  defp setting({"candidates", picked}, _defaults) do
+    candidates = picked |> List.wrap() |> Enum.map(&Offers.of/1) |> Enum.reject(&is_nil/1)
+    [{"candidates", candidates}]
+  end
+
+  # A `role:` or `permission:` the draft names stays beside the people picked.
+  defp setting({"answered_by", ids}, defaults) do
+    picked = for id <- List.wrap(ids), id not in [nil, ""], do: "user:" <> id
+
+    named =
+      defaults
+      |> Map.get(:settings, %{})
+      |> Shapes.to_data()
+      |> Map.get("answered_by")
+      |> List.wrap()
+      |> Enum.reject(&String.starts_with?(&1, "user:"))
+
+    [{"answered_by", Enum.uniq(named ++ picked)}]
+  end
+
+  defp setting({"fields", rows}, _defaults), do: [{"fields", kept(rows, &RowsFit.field/1)}]
+  defp setting({"labels", rows}, _defaults), do: [{"labels", kept(rows, &RowsFit.label/1)}]
+  defp setting(_shown_only, _defaults), do: []
+
+  defp kept(rows, shape) do
+    case rows |> RowsFit.rows() |> Enum.map(shape) |> Enum.reject(&is_nil/1) do
+      [] -> nil
+      kept -> kept
+    end
+  end
+
+  defp text(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      _words -> value
+    end
+  end
+
+  defp text(_value), do: nil
+
+  # What is not a number yet is left as it was saved; the field says so.
+  defp number(value, _parse) when value in [nil, ""], do: {:ok, nil}
+  defp number(value, _parse) when is_number(value), do: {:ok, value}
+
+  defp number(value, parse) when is_binary(value) do
+    case value |> String.trim() |> parse.() do
+      {number, ""} -> {:ok, number}
+      _not_a_number -> :error
+    end
+  end
+
+  defp number(_value, _parse), do: :error
+end

@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   It reads a draft (`"pipes"`) or a definition (`"edges"`) as data with text keys, and the run's
   own stand-ins when there are any (Run now). For each step it says:
 
-    * a step with an effect that is only written down: nothing is sent. A **warning** when a later
+    * a step with an effect, or an AI step, that is only written down: nothing is sent and no
+      model is called. A **warning** when a later
       step or pipe reads its output (`steps.<id>.`) and its type gives no
       `c:MishkaAutomation.StepType.sample/2`, since that step reads nothing real;
     * a step that asks a person: the sandbox answers its first outcome at once, unless the try
@@ -85,6 +86,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp lane(info, %{"mode" => "answer"}), do: {:answer, info}
   defp lane(info, %{"mode" => "run"}), do: {:run, info}
   defp lane(%{kind: :human} = info, _choice), do: {:person, info}
+  defp lane(%{kind: :ai} = info, _choice), do: {:written, info}
   defp lane(%{effect: :none, waits: true} = info, _choice), do: {:timer, info}
   defp lane(%{effect: :none} = info, _choice), do: {:real, info}
   defp lane(info, _choice), do: {:written, info}
@@ -194,13 +196,19 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
         )
 
       false ->
-        info(
-          plain("default", gettext_noop("{$step} is only written down: nothing is sent."),
-            step: quoted(step)
-          )
-        )
+        info(written_text(module_info, quoted(step)))
     end
   end
+
+  defp written_text(%{kind: :ai}, step),
+    do:
+      plain("default", gettext_noop("{$step} is only written down: no model is called."),
+        step: step
+      )
+
+  defp written_text(_info, step),
+    do:
+      plain("default", gettext_noop("{$step} is only written down: nothing is sent."), step: step)
 
   defp sample?(%{key: key}) do
     {:ok, module} = Plugins.fetch(:step_types, key)

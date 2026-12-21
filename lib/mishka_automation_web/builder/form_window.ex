@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Builder.{SetupForm, Typed}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
@@ -217,15 +217,17 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   @doc """
   The settings of the step `node` that take a `{{path}}`, as `{label, key}`: those its Setup draws
-  as a text or a text box.
+  as a text or a text box, or that its own form names (`c:MishkaAutomation.Builder.SetupForm.value_keys/0`).
   """
   @spec text_fields(Graph.Node.t() | nil) :: [{String.t(), String.t()}]
   def text_fields(%Graph.Node{type: type, data: data}) do
     case Typed.setup_defaults(type, (data || %{})["settings"] || %{}) do
       {:ok, defaults} ->
-        for key <- Typed.setup_keys(defaults),
-            key[:type] in [:text, :textarea],
-            do: {to_string(key[:label] || key[:name]), to_string(key[:name])}
+        takes = SetupForm.ask(defaults.form, :value_keys, [], nil)
+
+        for key <- Typed.setup_keys(defaults), takes_value?(key, takes) do
+          {to_string(key[:label] || key[:name]), to_string(key[:name])}
+        end
 
       :error ->
         []
@@ -233,6 +235,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   end
 
   def text_fields(_node), do: []
+
+  defp takes_value?(key, nil), do: key[:type] in [:text, :textarea]
+  defp takes_value?(key, names), do: to_string(key[:name]) in names
 
   defp texts(%Graph.Node{data: data}) do
     for {key, value} <- (data || %{})["settings"] || %{},

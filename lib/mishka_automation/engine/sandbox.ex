@@ -151,10 +151,6 @@ defmodule MishkaAutomation.Engine.Sandbox do
     end
   end
 
-  @doc ~s(The outcomes a sandbox answer of a step type may give: its own and "error".)
-  @spec answers(map()) :: [String.t()]
-  def answers(%{outcomes: outcomes}), do: outcomes ++ ["error"]
-
   @doc """
   Whether a step of the type may be picked to "Run it for real" in the sandbox: its type has
   `sandbox_runs`, or it has no effect and asks no person (it runs so anyway).

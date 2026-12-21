@@ -196,6 +196,14 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
+  @doc "Its Prompt in the Builder."
+  def setup_form, do: MishkaAutomation.AI.Builder.PromptSetup
+
+  @impl MishkaAutomation.StepType
+  @doc "Its Prompt, Tools, Skills and Checks in the Builder."
+  def inspector, do: MishkaAutomationWeb.AI.StepInspector
+
+  @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."
   def labels,
     do:

@@ -1,0 +1,159 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Builder.RowsFit do
+  @moduledoc """
+  The rows of the Prompt chip (`MishkaAutomation.AI.Builder.PromptSetup`), checked as they are
+  typed with the step types' own settings and checks: the fields of an answer
+  (`MishkaAutomation.AI.StepType.Extract`), the labels (`MishkaAutomation.AI.StepType.Classify`) and
+  the candidates (`MishkaAutomation.AI.StepType.Compare`). The first thing that does not fit is
+  said under its field. An empty list is not said here: the step is not set up yet, which the Audit
+  says.
+  """
+  use Ash.Resource.Validation
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.AI.StepType.{Classify, Compare, Extract}
+
+  @impl true
+  def validate(changeset, _opts, _context) do
+    errors =
+      [
+        fields(rows(Changeset.get_attribute(changeset, :fields))),
+        shape(changeset),
+        labels(rows(Changeset.get_attribute(changeset, :labels))),
+        candidates(List.wrap(Changeset.get_attribute(changeset, :candidates)))
+      ]
+      |> Enum.reject(&(&1 == :ok))
+
+    case errors do
+      [] -> :ok
+      [first | _more] -> {:error, first}
+    end
+  end
+
+  defp fields(rows) do
+    case rows |> Enum.map(&field/1) |> Enum.reject(&is_nil/1) do
+      [] ->
+        :ok
+
+      fields ->
+        fit(Extract, %{"prompt" => "-", "fields" => fields}, :fields, name_words())
+    end
+  end
+
+  defp shape(changeset) do
+    fields = changeset |> Changeset.get_attribute(:fields) |> rows() |> Enum.map(&field/1)
+
+    case {Changeset.get_attribute(changeset, :shape), Enum.reject(fields, &is_nil/1)} do
+      {name, [_ | _]} when is_binary(name) ->
+        [field: :shape, message: gettext("Give the fields it reads or a shape, not both.")]
+
+      _one_of_them ->
+        :ok
+    end
+  end
+
+  defp labels(rows) do
+    case rows |> Enum.map(&label/1) |> Enum.reject(&is_nil/1) do
+      [] ->
+        :ok
+
+      labels ->
+        fit(Classify, %{"prompt" => "-", "labels" => labels}, :labels, label_words())
+    end
+  end
+
+  defp candidates(picked) do
+    case picked |> Enum.map(&Offers.of/1) |> Enum.reject(&is_nil/1) do
+      [] ->
+        :ok
+
+      candidates ->
+        fit(Compare, %{"prompt" => "-", "candidates" => candidates}, :candidates, nil)
+    end
+  end
+
+  defp fit(type, settings, field, words) do
+    with {:ok, built} <- Module.concat(type, Settings).builder(settings),
+         :ok <- type.check_settings(built) do
+      :ok
+    else
+      {:error, sentence} when is_binary(sentence) -> [field: field, message: sentence]
+      {:error, _errors} -> [field: field, message: words || gettext("This does not fit.")]
+    end
+  end
+
+  defp name_words,
+    do:
+      gettext(
+        "Each field needs a name of small letters, digits and _ that starts with a letter, at most 60 long."
+      )
+
+  defp label_words,
+    do:
+      gettext(
+        "Each label needs a key of small letters, digits and _ that starts with a letter, and what it means."
+      )
+
+  @doc "A field's row as its settings keep it; nil for a row with nothing typed."
+  @spec field(map() | term()) :: map() | nil
+  def field(%{} = row) do
+    case {trimmed(row["name"]), trimmed(row["help"])} do
+      {"", ""} ->
+        nil
+
+      {name, help} ->
+        %{
+          "name" => name,
+          "kind" => kind(row["kind"]),
+          "needed" => row["needed"] in [true, "true", "on"],
+          "help" => help
+        }
+    end
+  end
+
+  def field(_row), do: nil
+
+  defp kind(kind) when is_binary(kind) and kind != "", do: kind
+  defp kind(_none), do: "text"
+
+  @doc "A label's row as its settings keep it; nil for a row with nothing typed."
+  @spec label(map() | term()) :: map() | nil
+  def label(%{} = row) do
+    case {trimmed(row["key"]), trimmed(row["means"])} do
+      {"", ""} -> nil
+      {key, means} -> %{"key" => String.downcase(key), "means" => means}
+    end
+  end
+
+  def label(_row), do: nil
+
+  defp trimmed(value) when is_binary(value), do: String.trim(value)
+  defp trimmed(_value), do: ""
+
+  @doc "A form's nested rows in order, from the map of indexes a browser sends or a list."
+  @spec rows(term()) :: [map()]
+  def rows(%{} = rows) do
+    rows
+    |> Enum.sort_by(&(&1 |> elem(0) |> place()))
+    |> Enum.map(&texts(elem(&1, 1)))
+  end
+
+  def rows(rows) when is_list(rows), do: Enum.map(rows, &texts/1)
+  def rows(_none), do: []
+
+  # A browser's index; anything else stands last.
+  defp place(index) do
+    case index |> to_string() |> Integer.parse() do
+      {number, ""} -> number
+      _made_up -> :last
+    end
+  end
+
+  defp texts(%{} = row), do: Map.new(row, fn {key, value} -> {to_string(key), value} end)
+  defp texts(other), do: other
+end

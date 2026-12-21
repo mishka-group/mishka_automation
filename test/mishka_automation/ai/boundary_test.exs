@@ -15,7 +15,12 @@ defmodule MishkaAutomation.AI.BoundaryTest do
   """
   use ExUnit.Case, async: true
 
-  @inside ["Elixir.MishkaAutomation.AI.", "Elixir.MishkaAutomationWeb.AI."]
+  # The Inspect of an AI resource is made with it (Ash), so it moves with it.
+  @inside [
+    "Elixir.MishkaAutomation.AI.",
+    "Elixir.MishkaAutomationWeb.AI.",
+    "Elixir.Inspect.MishkaAutomation.AI."
+  ]
   @allowed [
     MishkaAutomation.Plugins,
     MishkaAutomation.Test.AIProviderCase,

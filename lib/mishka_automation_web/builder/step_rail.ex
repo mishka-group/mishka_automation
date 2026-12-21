@@ -44,6 +44,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   drawer, undo and redo, a step of the History (`MishkaAutomation.Builder.Typed.edited/3`). The
   forms then open again under a new id with the step's values as they are now.
 
+  A step type may draw the part before Guard itself, with chips of its own
+  (`c:MishkaAutomation.StepType.inspector/0`, `MishkaAutomationWeb.Builder.StepInspector`), as the AI
+  steps do. A press on another chip opens its form on the step's settings as they are then.
+
   Another extension adds a chip of its own as a rail tab on `builder:rails`, naming the kind's key
   in `editors` (`MishkaAutomationWeb.Builder.WorkflowKind`).
   """
@@ -52,12 +56,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomationWeb.Builder.Parts
 
-  alias MishkaAutomation.Builder.{KnowledgeSetup, Typed, WorkflowKnowledge}
+  alias MishkaAutomation.Builder.{KnowledgeSetup, SetupForm, Typed, WorkflowKnowledge}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
+  alias MishkaAutomation.StepType
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
   alias MishkaCmsBuilder.{DocumentSession, Graph}
@@ -70,8 +75,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def mount(socket),
     do: {:ok, assign(socket, chip: "setup", form: nil, removing?: false, kept: nil)}
 
+  @doc "Opens the chip `chip` of the mounted rail with the component id `id`."
+  @spec open_chip(String.t(), String.t()) :: :ok
+  def open_chip(id, chip), do: send_update(__MODULE__, id: id, open_chip: chip)
+
   @impl true
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
+  def update(%{open_chip: chip}, socket), do: {:ok, chosen(socket, chip)}
 
   def update(assigns, socket) do
     new_socket =
@@ -79,9 +89,30 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       |> assign(assigns)
       |> assign(:step, selected(assigns.session))
       |> keep_defaults()
+      |> known_chip()
 
     {:ok, new_socket}
   end
+
+  # A chip the step's type does not have, open for the step before, gives way to its Setup.
+  defp known_chip(%{assigns: %{step: %{type: type} = step, chip: chip}} = socket) do
+    case List.keymember?(chips(step, inspector(type)), chip, 0) do
+      true -> socket
+      false -> assign(socket, :chip, "setup")
+    end
+  end
+
+  defp known_chip(socket), do: socket
+
+  # Another chip's forms open on the settings as they are now, not as they were when the step was
+  # chosen: what one chip changed is never put back by the next. The same chip keeps its forms.
+  defp chosen(%{assigns: %{chip: chip}} = socket, chip), do: socket
+
+  defp chosen(%{assigns: %{step: step, kept: %{typed?: true, round: round}}} = socket, chip)
+       when is_map(step),
+       do: socket |> assign(:chip, chip) |> keep_defaults(round)
+
+  defp chosen(socket, chip), do: assign(socket, :chip, chip)
 
   defp selected(%{selection: {:node, id}, document: graph}) do
     case Graph.get(graph, id) do
@@ -100,7 +131,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
        when key != nil do
     case {kept_key(step, session), Typed.edited(session, kept.mark, step.data)} do
       {^key, :same} -> socket
-      {^key, :typed} -> assign(socket, :kept, %{kept | mark: Typed.mark(step.data)})
+      {^key, :typed} -> assign(socket, :kept, %{kept | mark: Typed.mark(step.data), typed?: true})
       {^key, :moved} -> socket |> assign(:kept, nil) |> keep_defaults(kept.round + 1)
       _other -> keep_defaults(assign(socket, :kept, nil))
     end
@@ -141,6 +172,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     assign(socket, :kept, %{
       key: kept_key(step, session),
       mark: Typed.mark(step.data),
+      typed?: false,
       round: round,
       id: step.id,
       run_limit:
@@ -314,11 +346,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp sandbox(info, data) do
     choice = MishkaAutomation.Shapes.to_data(data["sandbox"] || %{})
-    answers = Sandbox.answers(info)
-
-    run =
-      for true <- [Sandbox.runs_for_real?(info) and info.effect != :none],
-          do: {gettext("Run it for real"), "run"}
+    {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, info.key)
+    answers = StepType.outcomes(module, data["settings"] || %{}) ++ ["error"]
+    run = if Sandbox.runs_for_real?(info), do: for_real(info), else: []
 
     %{
       modes: [{usual(info), "record"}, {gettext("Answer with my outcome"), "answer"}] ++ run,
@@ -328,6 +358,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       output: choice["output"] || %{}
     }
   end
+
+  # "Run it for real" says what is real about it: a model call costs money, a step with an effect
+  # reaches outside. A step with neither runs so anyway.
+  defp for_real(%{kind: :ai}),
+    do: [{gettext("Run it for real (calls the model, costs money)"), "run"}]
+
+  defp for_real(%{effect: :none}), do: []
+  defp for_real(_info), do: [{gettext("Run it for real"), "run"}]
+
+  defp usual(%{kind: :ai}), do: gettext("Write it down, call no model")
 
   defp usual(%{kind: :human, outcomes: [first | _]}),
     do: gettext("Answer \"{$outcome}\" at once", outcome: first)
@@ -426,7 +466,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   @impl true
   def handle_event("chip", %{"chip" => chip}, socket),
-    do: {:noreply, assign(socket, chip: chip, removing?: false)}
+    do: {:noreply, socket |> chosen(chip) |> assign(:removing?, false)}
 
   def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"],
     do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
@@ -591,6 +631,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   def render(assigns) do
     info = info(assigns.step.type)
+    inspector = inspector(assigns.step.type)
     group = Graph.get(assigns.session.document, assigns.step.container)
     fields = FormWindow.text_fields(assigns.step)
     value_fields = value_fields(assigns, fields)
@@ -598,6 +639,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     assigns =
       assign(assigns,
         info: info,
+        inspector: inspector,
+        chips: chips(assigns.step, inspector),
         group: group,
         level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
         ready: ready(assigns),
@@ -699,7 +742,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
       <div class="flex flex-wrap gap-1.5 px-4 pt-3" role="tablist">
         <button
-          :for={{chip, label} <- chips()}
+          :for={{chip, label} <- @chips}
           type="button"
           role="tab"
           id={"step-chip-#{chip}"}
@@ -717,8 +760,25 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         </button>
       </div>
 
+      <.live_component
+        :if={@inspector}
+        module={@inspector}
+        id={"step-inspector-#{@step.id}"}
+        rail={@id}
+        chip={@chip}
+        step={@step}
+        session={@session}
+        kept={Map.take(@kept, [:setup, :round])}
+        info={@info}
+        level={@level}
+        uses={@uses}
+        gives={@gives}
+        values={@values}
+        current_user={@current_user}
+      />
+
       <div
-        :if={@chip == "setup"}
+        :if={@chip == "setup" and is_nil(@inspector)}
         id={"step-values-#{@step.id}"}
         class="px-4 py-3"
         data-testid="step-setup"
@@ -829,14 +889,15 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   attr(:lines, :any, required: true)
-  attr(:type, :string, required: true)
+  attr(:type, :string, default: nil)
 
-  # A Knowledge step's "Knowledge it reads" and "Knowledge it writes", as the Editor board draws
-  # them under the step's settings, each memory with the database that keeps its notes, and a
-  # line on how a step reads memories kept in different databases. The step's own memory picker
-  # follows it at once ("Memories it reads", "Keep it in"); "+ Value from a step" comes after the
-  # form.
-  defp knowledge(assigns) do
+  @doc """
+  A step's "Knowledge it reads" and "Knowledge it writes" (`lines`), as the Editor board draws
+  them. A Knowledge step's `type` adds a line on how a step reads memories kept in different
+  databases; its own memory picker follows at once ("Memories it reads", "Keep it in"), and
+  "+ Value from a step" comes after the form. An AI step draws the two lines alone.
+  """
+  def knowledge(assigns) do
     ~H"""
     <div
       class="mb-2 rounded-[12px] border border-(--pb-border) bg-(--pb-float) px-3 py-2.5"
@@ -862,6 +923,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         </div>
       </dl>
       <p
+        :if={@type}
         class="m-0 mt-2 border-t border-(--pb-divider) pt-2 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)"
         data-testid="step-knowledge-databases"
       >
@@ -899,19 +961,20 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       <Parts.small id="step-value-pick" click="open" value="value_pick" target={@myself}>
         {gettext("+ Value from a step")}
       </Parts.small>
-      <.values values={@values} />
+      <.value_chips values={@values} />
     </div>
     """
   end
 
   attr(:values, :list, required: true)
 
-  # The values of the steps before this one as chips: a press puts `{{path}}` at the caret of the
-  # text setting last typed in, the first one's end when none was (the builder's `PbSeoFields`
-  # hook on the Setup, which names those settings in `data-seo-fields`), and the setting's own
-  # as-you-type save keeps it, one undo step. The first twelve are shown; "+ Value from a step"
-  # searches them all.
-  defp values(assigns) do
+  @doc """
+  The values of the steps before a step as chips: a press puts `{{path}}` at the caret of the text
+  setting last typed in, the first one's end when none was (the builder's `PbSeoFields` hook on the
+  Setup, which names those settings in `data-seo-fields`), and the setting's own as-you-type save
+  keeps it, one undo step. The first twelve are shown; "+ Value from a step" searches them all.
+  """
+  def value_chips(assigns) do
     assigns =
       assign(assigns,
         shown: Enum.take(assigns.values, @shown_values),
@@ -961,7 +1024,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   defp value_fields(%{kept: %{setup: %{form: form}}}, fields)
        when is_atom(form) and not is_nil(form) do
     case Ash.Resource.Info.attribute(form, :settings) do
-      nil -> []
+      nil -> form |> SetupForm.ask(:value_keys, [], []) |> Enum.map(&"form[#{&1}]")
       _key_map -> Enum.map(fields, fn {_label, key} -> "form[settings][#{key}]" end)
     end
   end
@@ -971,9 +1034,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   attr(:uses, :list, required: true)
   attr(:gives, :list, required: true)
 
-  # The chips "Uses from earlier steps" and "Gives to later steps", each opening its list of paths
-  # in place.
-  defp flows(assigns) do
+  @doc """
+  The chips "Uses from earlier steps" and "Gives to later steps", each opening its list of paths in
+  place.
+  """
+  def flows(assigns) do
     ~H"""
     <div class="mb-2 flex flex-wrap gap-1.5" data-testid="step-flows">
       <button
@@ -1027,13 +1092,30 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     """
   end
 
-  defp chips do
-    [
-      {"setup", gettext("Setup")},
-      {"guard", gettext("Guard")},
-      {"sandbox", gettext("Sandbox")},
-      {"logs", gettext("Logs")}
-    ]
+  # The chips of a step: those its type draws itself, else Setup, then the rail's own.
+  defp chips(step, inspector) do
+    own =
+      case inspector do
+        nil -> [{"setup", gettext("Setup")}]
+        module -> module.chips(step)
+      end
+
+    own ++
+      [
+        {"guard", gettext("Guard")},
+        {"sandbox", gettext("Sandbox")},
+        {"logs", gettext("Logs")}
+      ]
+  end
+
+  # The type's own part of the tab (`MishkaAutomationWeb.Builder.StepInspector`), or nil.
+  defp inspector(type) do
+    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :inspector, 0) do
+      module.inspector()
+    else
+      _none -> nil
+    end
   end
 
   defp info(type) do

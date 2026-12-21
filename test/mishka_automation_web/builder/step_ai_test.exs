@@ -1,0 +1,556 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.StepAITest do
+  @moduledoc """
+  An AI step in the builder's Step tab (#266), against a stand-in provider, for the five types and as
+  a master and a site admin:
+
+    * its chips Prompt, Tools, Skills and Checks stand before Guard, Sandbox and Logs, and the Prompt
+      draws only what its type holds;
+    * what is typed is saved setting by setting, so the prompt never puts the tools or the skills
+      back, and a chip opened again opens on what is saved;
+    * the pickers of tools, skills and models search, page and refuse what the site does not offer;
+    * a judge that would grade its own work is said as a candidate is picked;
+    * the workflow built this way builds and runs in the sandbox.
+  """
+  # The stand-in's provider kind is a plugin and serve_localhost!/1 marks the CMS for the node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.EditorSession
+  import MishkaAutomation.Test.Engine
+  import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
+
+  alias MishkaAutomation.AI.Builder.{Offers, Shelf}
+  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
+
+  @moduletag :capture_log
+
+  @settings %{
+    "ai.generate" => %{"prompt" => "Write about it"},
+    "ai.extract" => %{
+      "prompt" => "Read it",
+      "fields" => [%{"name" => "total", "kind" => "number", "needed" => true, "help" => ""}]
+    },
+    "ai.classify" => %{
+      "prompt" => "Sort it",
+      "labels" => [
+        %{"key" => "refund", "means" => "Money back"},
+        %{"key" => "question", "means" => "Something else"}
+      ]
+    },
+    "ai.compare" => %{
+      "prompt" => "A title",
+      "candidates" => [%{"job" => "writing"}, %{"job" => "hardest"}]
+    },
+    "ai.agent" => %{"prompt" => "Tidy the drafts"}
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} = ctx do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    master = create_admin("step-ai-master@example.com")
+    AdminSite.keep(master, site.id)
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+    stand_in = AI.stand_in!()
+
+    %{models: models} =
+      AI.provider!(stand_in,
+        actor: admin,
+        tenant: site.id,
+        models: ctx[:models] || ["stand-in-small", "stand-in-large"]
+      )
+
+    project = create_project!(%{name: "Desk"}, opts)
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{
+      admin: admin,
+      conns: %{
+        master: log_in(build_conn_for_host(), master),
+        admin: log_in(build_conn_for_host(), admin)
+      },
+      project: project,
+      models: models,
+      stand_in: stand_in,
+      opts: opts
+    }
+  end
+
+  defp workflow!(ctx, type, settings \\ nil) do
+    draft = %{
+      "meta" => %{"name" => "Desk"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => type,
+          "name" => "Ask",
+          "settings" => settings || @settings[type]
+        }
+      ]
+    }
+
+    create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+  end
+
+  defp open(conn, workflow) do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "ask"))
+    render_async(view)
+    view
+  end
+
+  # The page takes the change, saves it in a task, and saves again what came meanwhile.
+  defp settings(view, workflow) do
+    render(view)
+    render_async(view)
+    render_async(view)
+
+    {:ok, saved} =
+      Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+    [step] = saved.draft["steps"]
+    step["settings"]
+  end
+
+  defp chip(view, key) do
+    view |> element("#step-chip-#{key}") |> render_click()
+    render_async(view)
+    view
+  end
+
+  defp type(view, values, prefix \\ "step-setup") do
+    view |> form("#" <> form_id(view, prefix), %{"form" => values}) |> render_change()
+    view
+  end
+
+  defp form_id(view, prefix) do
+    [id | _more] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("form[id^='#{prefix}-ask']")
+      |> LazyHTML.attribute("id")
+
+    id
+  end
+
+  defp names(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute("data-name")
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  defp for_each_person(ctx, fun), do: Enum.each([:master, :admin], &fun.(ctx.conns[&1]))
+
+  describe "the Prompt" do
+    @shown %{
+      "ai.generate" => {~w(model), ~w(rounds max_cost rubric)},
+      "ai.extract" => {~w(model), ~w(rounds unsure rubric)},
+      "ai.classify" => {~w(model unsure), ~w(rounds rubric)},
+      "ai.compare" => {~w(rubric judge_max_tokens), ~w(rounds unsure)},
+      "ai.agent" =>
+        {~w(model rounds max_tool_calls max_minutes max_cost timeout_hours), ~w(rubric unsure)}
+    }
+
+    for type <- ~w(ai.generate ai.extract ai.classify ai.compare ai.agent) do
+      test "of #{type} draws what the type holds and saves what is typed, for both", ctx do
+        {shown, hidden} = @shown[unquote(type)]
+
+        for_each_person(ctx, fn conn ->
+          workflow = workflow!(ctx, unquote(type))
+          view = open(conn, workflow)
+
+          for key <- ~w(setup tools skills checks guard sandbox logs),
+              do: assert(has_element?(view, "#step-chip-#{key}"), key)
+
+          for field <- ["prompt", "instructions", "max_tokens" | shown],
+              do: assert(has_element?(view, "[name^='form[#{field}]']"), field)
+
+          for field <- hidden, do: refute(has_element?(view, "[name^='form[#{field}]']"), field)
+
+          type(view, %{"prompt" => "Say {{input.what}}", "max_tokens" => "300"})
+
+          assert %{"prompt" => "Say {{input.what}}", "max_tokens" => 300} =
+                   settings(view, workflow)
+
+          assert {:ok, _built} = settings_module(unquote(type)).builder(settings(view, workflow))
+
+          for {key, value} <- Map.delete(@settings[unquote(type)], "prompt"),
+              do: assert(settings(view, workflow)[key] == value, key)
+        end)
+      end
+    end
+
+    defp settings_module(type) do
+      {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, type)
+      MishkaAutomation.Plugins.values(module).settings
+    end
+
+    test "My own agent and Server agent are drawn and cannot be picked", ctx do
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+
+      assert has_element?(view, "[data-testid=ai-work-api] input:checked:not([disabled])")
+      assert has_element?(view, "[data-testid=ai-work-mine] input[disabled]")
+      assert has_element?(view, "[data-testid=ai-work-server] input[disabled]")
+      assert text(view, "[data-testid=ai-work-later]") =~ "they come with coding agents"
+    end
+
+    test "the job says its model, effort and fallback, and whether the cheaper model may answer",
+         ctx do
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+
+      assert text(view, "[data-testid=ai-job-model]") == "stand-in-small"
+      assert text(view, "[data-testid=ai-job-effort]") == "medium"
+      assert text(view, "[data-testid=ai-job-fallback]") == "stand-in-large"
+      assert text(view, "[data-testid=ai-job-cheaper]") =~ "may use the cheaper model"
+    end
+
+    test "a job with no model on the site says the step fails", ctx do
+      view =
+        open(
+          ctx.conns.admin,
+          workflow!(ctx, "ai.generate", %{"prompt" => "x", "job" => "writing"})
+        )
+
+      assert text(view, "[data-testid=ai-job-no-model]") =~ "has no model on this site"
+    end
+
+    test "a model picked takes the place of the job, and the job of the model", ctx do
+      workflow = workflow!(ctx, "ai.generate", %{"prompt" => "x", "job" => "writing"})
+      view = open(ctx.conns.admin, workflow)
+      model = ctx.models["stand-in-large"].id
+
+      pick(view, %{model: "model:" <> model})
+      assert %{"model_id" => ^model} = kept = settings(view, workflow)
+      refute Map.has_key?(kept, "job")
+
+      pick(view, %{model: "job:default"})
+      assert %{"job" => "default"} = kept = settings(view, workflow)
+      refute Map.has_key?(kept, "model_id")
+    end
+
+    test "an emptied box takes the setting out, and a word in a number is left as it was", ctx do
+      workflow =
+        workflow!(ctx, "ai.agent", %{
+          "prompt" => "x",
+          "instructions" => "Be kind",
+          "rounds" => 5,
+          "max_cost" => 0.5
+        })
+
+      view = open(ctx.conns.admin, workflow)
+      type(view, %{"instructions" => "   ", "rounds" => "many", "max_cost" => ""})
+
+      kept = settings(view, workflow)
+      refute Map.has_key?(kept, "instructions")
+      refute Map.has_key?(kept, "max_cost")
+      assert kept["rounds"] == 5
+
+      type(view, %{"rounds" => "50"})
+      assert has_element?(view, "[data-testid=ai-step-inspector]", "20")
+    end
+
+    test "the rows of a read step are added and named, a half typed one kept out of the rest",
+         ctx do
+      workflow = workflow!(ctx, "ai.extract")
+      view = open(ctx.conns.admin, workflow)
+
+      type(view, %{
+        "fields" => %{"0" => %{"name" => "total", "kind" => "whole_number", "help" => "In cents"}}
+      })
+
+      assert [%{"name" => "total", "kind" => "whole_number", "help" => "In cents"}] =
+               settings(view, workflow)["fields"]
+    end
+
+    test "+ Skill opens the Skills with their list, and back the prompt is what was typed", ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      view = open(ctx.conns.admin, workflow)
+      type(view, %{"prompt" => "Typed and kept"})
+
+      view |> element("#step-add-skill") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=ai-picks-skills] [data-testid=ai-pick-panel]")
+
+      chip(view, "setup")
+      assert text(view, "[data-testid=ai-prompt]") == "Typed and kept"
+      type(view, %{"max_tokens" => "200"})
+      assert %{"prompt" => "Typed and kept", "max_tokens" => 200} = settings(view, workflow)
+    end
+  end
+
+  # What a picker of the form does: `MishkaGervaz.Form.Web.Live.put_values/2` from the page.
+  defp pick(view, values) do
+    Phoenix.LiveView.send_update(view.pid, MishkaGervaz.Form.Web.Live,
+      id: component(view),
+      put_values: values
+    )
+
+    render(view)
+  end
+
+  defp component(view), do: view |> form_id("step-setup") |> String.replace_suffix("-form", "")
+
+  describe "the Tools" do
+    test "a step that asks once calls none, and says so", ctx do
+      view = ctx.conns.admin |> open(workflow!(ctx, "ai.generate")) |> chip("tools")
+      assert has_element?(view, "[data-testid=ai-step-no-tools]")
+      refute has_element?(view, "[data-testid=ai-pick-add]")
+    end
+
+    test "an agent's are searched, paged, picked, asked first and taken off, for both", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.agent")
+        view = conn |> open(workflow) |> chip("tools")
+        assert has_element?(view, "[data-testid=ai-pick-none]")
+
+        view |> element("[data-testid=ai-pick-add]") |> render_click()
+        first = names(view, "[data-testid=ai-pick-row]")
+        assert length(first) == 10
+
+        view |> element("[data-testid=ai-pick-next]") |> render_click()
+        second = names(view, "[data-testid=ai-pick-row]")
+        assert second != [] and first -- second == first
+        assert text(view, "[data-testid=ai-pick-page]") =~ "Page 2 of"
+
+        search(view, "nothing is named so")
+        assert text(view, "[data-testid=ai-pick-empty]") =~ "Nothing matches"
+
+        search(view, "automation runs")
+        [tool | _more] = names(view, "[data-testid=ai-pick-row]:not([disabled])")
+        view |> element("[data-testid=ai-pick-row][data-name='#{tool}']") |> render_click()
+        assert %{"tools" => [^tool]} = settings(view, workflow)
+
+        view
+        |> element("[data-testid=ai-pick-card][data-name='#{tool}'] [data-way=ask]")
+        |> render_click()
+
+        assert %{"tools" => [^tool], "ask_before" => [^tool], "prompt" => "Tidy the drafts"} =
+                 settings(view, workflow)
+
+        assert text(view, "#step-chip-tools") == "Tools 1"
+
+        view
+        |> element("[data-testid=ai-pick-card][data-name='#{tool}'] [data-way=never]")
+        |> render_click()
+
+        assert %{"tools" => [], "ask_before" => []} = settings(view, workflow)
+      end)
+    end
+
+    test "a name the site does not offer is never added, and one that is gone says so", ctx do
+      workflow = workflow!(ctx, "ai.agent", %{"prompt" => "x", "tools" => ["gone.tool"]})
+      view = ctx.conns.admin |> open(workflow) |> chip("tools")
+
+      assert has_element?(
+               view,
+               "[data-testid=ai-pick-card][data-name='gone.tool'] [data-testid=ai-pick-gone]"
+             )
+
+      view |> element("[data-testid=ai-pick-add]") |> render_click()
+      row = view |> element("[data-testid=ai-pick-row]:first-of-type")
+      render_click(row, %{"name" => "made.up"})
+      assert settings(view, workflow)["tools"] == ["gone.tool"]
+
+      view |> element("[data-testid=ai-pick-drop]") |> render_click()
+      assert settings(view, workflow)["tools"] == []
+    end
+  end
+
+  defp search(view, text) do
+    view |> element("[data-testid=ai-pick-search]") |> render_change(%{"picks_q" => text})
+    view
+  end
+
+  describe "the Skills" do
+    defp skill!(ctx, title, live?) do
+      slug = title |> String.downcase() |> String.replace(" ", "-")
+
+      skill =
+        MishkaAutomation.create_skill!(
+          %{
+            title: title,
+            files: [
+              %{
+                path: "SKILL.md",
+                text: "---\nname: #{slug}\ndescription: When #{title} is asked.\n---\nWrite so."
+              }
+            ]
+          },
+          ctx.opts
+        )
+
+      if live?, do: MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, ctx.opts)
+      slug
+    end
+
+    test "are the site's live ones, searched, picked and removed, for both", ctx do
+      slug = skill!(ctx, "House style", true)
+      _draft = skill!(ctx, "Not yet live", false)
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = conn |> open(workflow) |> chip("skills")
+        assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+        view |> element("[data-testid=ai-pick-add]") |> render_click()
+
+        rows = names(view, "[data-testid=ai-pick-row]")
+        assert slug in rows
+        refute "not-yet-live" in rows
+
+        search(view, "house STYLE")
+        assert names(view, "[data-testid=ai-pick-row]") == [slug]
+        view |> element("[data-testid=ai-pick-row]") |> render_click()
+        assert %{"skills" => [^slug], "prompt" => "Write about it"} = settings(view, workflow)
+        assert text(view, "#step-chip-skills") == "Skills 1"
+
+        view |> element("[data-testid=ai-pick-drop]") |> render_click()
+        assert settings(view, workflow)["skills"] == []
+      end)
+    end
+  end
+
+  describe "what the chips read" do
+    test "is five queries for the Prompt, one for the skills and at most one for the tools",
+         ctx do
+      for n <- 1..3, do: skill!(ctx, "Style #{n}", true)
+      site = ctx.site.id
+
+      {offers, asked} = MishkaAutomation.Test.Case.queries(fn -> Offers.read(site) end)
+      assert {length(offers.models), length(asked)} == {2, 5}
+
+      {skills, asked} =
+        MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:skills, site, ctx.admin) end)
+
+      assert {length(skills), length(asked)} == {3, 1}
+
+      {[_tool | _more], asked} =
+        MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:tools, site, ctx.admin) end)
+
+      assert length(asked) <= 1
+    end
+  end
+
+  describe "Checks" do
+    test "is a sample", ctx do
+      view = ctx.conns.admin |> open(workflow!(ctx, "ai.generate")) |> chip("checks")
+      assert has_element?(view, "[data-testid=ai-step-checks] [data-role=sample]")
+    end
+  end
+
+  describe "the judge" do
+    test "is said to grade its own work as soon as a candidate is picked", ctx do
+      AI.provider!(
+        ctx.stand_in,
+        [job: "judge", models: ["judge-model"], fallback: false] ++ ctx.opts
+      )
+
+      AI.provider!(
+        ctx.stand_in,
+        [job: "writing", models: ["writing-model"], fallback: false] ++ ctx.opts
+      )
+
+      workflow =
+        workflow!(ctx, "ai.compare", %{
+          "prompt" => "A title",
+          "candidates" => [%{"job" => "writing"}, %{"job" => "default"}]
+        })
+
+      view = open(ctx.conns.admin, workflow)
+      assert text(view, "[data-testid=ai-judge-model]") == "judge-model"
+      refute has_element?(view, "[data-testid=ai-judge-clash]")
+
+      [judge] =
+        for job <- MishkaAutomation.ModelJob |> Ash.read!(tenant: ctx.site.id, authorize?: false),
+            job.job == "judge",
+            do: job.model_id
+
+      pick(view, %{
+        candidates: ["job:writing", "model:" <> judge]
+      })
+
+      assert text(view, "[data-testid=ai-judge-clash]") =~ "grades its own work"
+    end
+  end
+
+  describe "the Sandbox" do
+    test "offers the call for real and says it costs money, and answers with a label", ctx do
+      workflow = workflow!(ctx, "ai.classify")
+      view = ctx.conns.admin |> open(workflow) |> chip("sandbox")
+
+      assert has_element?(view, "option[value=record]", "Write it down, call no model")
+      assert has_element?(view, "option[value=run]", "costs money")
+
+      type(view, %{"mode" => "run"}, "step-sandbox")
+      render(view)
+      assert text(view, "[data-testid=sandbox-ready]") =~ "counts against the site's budgets"
+      type(view, %{"mode" => "answer"}, "step-sandbox")
+
+      for label <- ~w(refund question unsure refused error),
+          do: assert(has_element?(view, "option[value=#{label}]"), label)
+    end
+
+    test "a workflow saved here builds, is written down in a try, and calls the model for real",
+         ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      view = open(ctx.conns.admin, workflow)
+      type(view, %{"prompt" => "Write about {{input.topic}}", "max_tokens" => "200"})
+
+      definition = session(workflow).document |> MishkaAutomationWeb.Builder.Document.to_draft()
+      assert {:ok, built} = MishkaAutomation.Workflow.Draft.definition(definition)
+      assert {:ok, _definition} = Definition.builder(built)
+
+      run = try!(ctx, workflow)
+      assert run.data["steps"]["ask"]["output"]["recorded"]
+      refute_received {:ai_stand_in, _port, _seen}
+
+      view |> chip("sandbox") |> type(%{"mode" => "run"}, "step-sandbox") |> settings(workflow)
+      AI.expect_call(ctx.stand_in, {:text, "All about tea.", usage: %{in: 10, out: 4}})
+      run = try!(ctx, workflow)
+      assert run.data["steps"]["ask"]["output"]["text"] == "All about tea."
+      AI.assert_asked(ctx.stand_in)
+    end
+  end
+
+  defp try!(ctx, workflow) do
+    run =
+      start_run!(
+        %{workflow_id: workflow.id, input: %{"topic" => "tea"}, sandbox: true},
+        ctx.opts
+      )
+
+    drain()
+    Ash.get!(MishkaAutomation.Run, run.id, tenant: ctx.site.id, authorize?: false)
+  end
+end

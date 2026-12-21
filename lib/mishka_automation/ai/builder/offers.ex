@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Builder.Offers do
+  @moduledoc """
+  What a site offers the Prompt chip of an AI step (`MishkaAutomation.AI.Builder.PromptSetup`): its
+  jobs with the model, effort and fallback Settings gives each, the models a job may take, and the
+  shapes extensions offer. Read once when the chip opens (`read/1`), with the reads the Settings
+  page makes (`MishkaAutomation.Settings.Providers`).
+
+  A choice is one text, `"job:<key>"` or `"model:<row id>"`, so a job and a model sit in one list.
+  """
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Settings.Providers
+
+  @typedoc "What `read/1` answers; `jobs` as `MishkaAutomation.Settings.Providers.jobs/2`, with `cheaper?`."
+  @type t :: %{
+          jobs: [map()],
+          models: [{String.t(), String.t()}],
+          shapes: [{String.t(), String.t()}]
+        }
+
+  @doc "What `site_id` offers; nothing to pick without a site."
+  @spec read(String.t() | nil) :: t()
+  def read(site_id) do
+    providers = Providers.list(site_id)
+
+    %{
+      jobs: site_id |> Providers.jobs(providers) |> Enum.map(&cheaper/1),
+      models: Providers.job_models(providers),
+      shapes: Enum.map(Extract.shapes(), &{inspect(&1), inspect(&1)})
+    }
+  end
+
+  defp cheaper(job) do
+    case Plugins.fetch(:model_jobs, job.id) do
+      {:ok, module} -> Map.put(job, :cheaper?, Plugins.values(module).cheaper_at_warning)
+      :error -> Map.put(job, :cheaper?, false)
+    end
+  end
+
+  @doc """
+  The choices of `offers` as `{label, value}`, the jobs first, each with its model. One of `named`
+  the site no longer has is kept at the end and says so.
+  """
+  @spec choices(t() | nil, [String.t()]) :: [{String.t(), String.t()}]
+  def choices(offers, named) do
+    jobs = for job <- jobs(offers), do: {job_label(job), "job:" <> job.id}
+    models = for {label, id} <- (offers || %{})[:models] || [], do: {label, "model:" <> id}
+    offered = jobs ++ models
+    known = MapSet.new(offered, &elem(&1, 1))
+
+    offered ++ for(value <- named, not MapSet.member?(known, value), do: {gone(value), value})
+  end
+
+  defp job_label(%{name: name, model_name: model}) when is_binary(model), do: "#{name} · #{model}"
+  defp job_label(%{name: name}), do: gettext("{$job} · no model yet", job: name)
+
+  defp gone("job:" <> job), do: gettext("{$job} (this site has no such job)", job: job)
+  defp gone(_model), do: gettext("A model that is off or not tested, or is gone")
+
+  @doc "The job named `key` in `offers`, or nil."
+  @spec job(t() | nil, String.t() | nil) :: map() | nil
+  def job(offers, key), do: offers |> jobs() |> Enum.find(&(&1.id == key))
+
+  defp jobs(offers), do: (offers || %{})[:jobs] || []
+
+  @doc "The choice a step's or a candidate's settings (text keys) name; the Default job when none."
+  @spec named(map()) :: String.t()
+  def named(%{"model_id" => id}) when is_binary(id) and id != "", do: "model:" <> id
+  def named(%{"job" => job}) when is_binary(job) and job != "", do: "job:" <> job
+  def named(_settings), do: "job:default"
+
+  @doc ~S(The settings a choice writes: `%{"job" => key}` or `%{"model_id" => id}`; nil for no choice.)
+  @spec of(term()) :: map() | nil
+  def of("job:" <> job) when job != "", do: %{"job" => job}
+  def of("model:" <> id) when id != "", do: %{"model_id" => id}
+  def of(_none), do: nil
+end

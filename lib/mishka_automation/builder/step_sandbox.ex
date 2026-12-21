@@ -8,12 +8,13 @@ defmodule MishkaAutomation.Builder.StepSandbox do
   (`MishkaAutomation.Workflow.Step.Sandbox`), saved as you type (`MishkaAutomation.Builder.Typed`).
 
     * The default, named for what the sandbox does with a step of its type
-      (`MishkaAutomation.Engine.Sandbox`): write it down, answer a person's step at once, wait
+      (`MishkaAutomation.Engine.Sandbox`): write it down (an AI step calls no model), answer a person's step at once, wait
       for real, or run a read as usual. It leaves no `sandbox` on the step.
     * "Answer with": the outcome (one of its type's, or `error` for its failure path) and the
       output it hands on, so the steps after it see what a real answer would give.
     * "Run it for real", offered only for a type with `sandbox_runs`
-      (`MishkaAutomation.Engine.Sandbox.runs_for_real?/1`).
+      (`MishkaAutomation.Engine.Sandbox.runs_for_real?/1`). An AI step's says it costs money: its
+      call goes through the site's budgets like any other.
 
   The form's `defaults` name the choices: `modes` and `outcomes`, as `{label, value}`.
   """

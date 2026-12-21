@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Builder.Typed do
   cap, so a value the form hides never holds a publish back (the app's ceilings are checked in
   every mode).
 
+  A step type's own Setup form (`c:MishkaAutomation.StepType.setup_form/0`), an extension's too,
+  answers for itself: `MishkaAutomation.Builder.SetupForm`.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_builder, :typed]` when a change of such a form was made or
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.Builder.Typed do
     "together" => ~w(items times max_items)
   }
 
-  alias MishkaAutomation.Builder.{WorkflowInputs, WorkflowKnowledge}
+  alias MishkaAutomation.Builder.{SetupForm, WorkflowInputs, WorkflowKnowledge}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -201,7 +204,8 @@ defmodule MishkaAutomation.Builder.Typed do
        ),
        do: values |> picked(state, :reads) |> picked(state, :writes)
 
-  defp with_picks(values, _state), do: values
+  defp with_picks(values, %{static: %{resource: form}} = state),
+    do: form |> SetupForm.ask(:picks, [], []) |> Enum.reduce(values, &picked(&2, state, &1))
 
   # The people picked in a form's people picker, which its params do not send.
   defp picked(values, state, field) do
@@ -431,7 +435,8 @@ defmodule MishkaAutomation.Builder.Typed do
     end
   end
 
-  def ops(_resource, _id, _values, _defaults), do: []
+  def ops(form, id, values, defaults),
+    do: SetupForm.ask(form, :ops, [id, values, defaults], [])
 
   # A for-each group goes through a list or runs a count: the one just typed clears the other.
   defp list_or_count("for_each", id, values, defaults) do
@@ -600,7 +605,8 @@ defmodule MishkaAutomation.Builder.Typed do
     }
   end
 
-  def setup_values(_form, _settings), do: %{}
+  def setup_values(form, settings),
+    do: SetupForm.ask(form, :values, [texts(settings || %{})], %{})
 
   @doc """
   The keys of the Setup of a step that asks a person (`MishkaAutomation.Builder.AskSetup`): its

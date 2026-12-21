@@ -326,7 +326,16 @@ defmodule MishkaAutomation.StepType do
       doc: """
       The gervaz form resource of its Setup in the Builder, when one `:key_map` of keys cannot
       draw it (rows to add and remove). Its form is saved as it is typed
-      (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default.
+      (`MishkaAutomation.Builder.Typed`); `MishkaAutomation.Builder.StepSetup` is the default. The
+      form says what it saves (`MishkaAutomation.Builder.SetupForm`).
+      """
+
+    callback :inspector, [], module(),
+      optional: true,
+      doc: """
+      The live component that draws the type's part of the Builder's Step tab, with chips of its own
+      before Guard, when its Setup is more than one form
+      (`MishkaAutomationWeb.Builder.StepInspector`).
       """
 
     callback :preview, [settings :: struct() | nil, context :: map()], map(),
