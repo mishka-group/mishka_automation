@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Sample
   alias MishkaAutomationWeb.{Design, Routes}
@@ -546,10 +547,8 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp guards(data) do
     %{cards: cards} = data
-    month = Sample.month()
     sample = Sample.guards()
     levels = data.work.levels
-    pct = round(month.pct)
     owners = data.work.owners
 
     [
@@ -598,24 +597,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         href: Routes.trust_path(),
         opens: gettext("trust and budgets")
       }),
-      box(%{
-        id: "budget",
-        col: 4,
-        kind: gettext("Budgets"),
-        name: gettext("Budgets"),
-        n: "#{pct}%",
-        sub: Sample.money(month.used) <> " of $#{month.cap}",
-        state: if(pct > 90, do: :warn, else: :ok),
-        note: gettext("Calls stop at the limit."),
-        rows: [
-          {gettext("Spent this month"), Sample.money(month.used)},
-          {gettext("Limit"), "$#{month.cap}"}
-        ],
-        bar: {pct, if(pct > 90, do: :wait, else: :run)},
-        href: Routes.trust_path(),
-        opens: gettext("trust and budgets"),
-        sample?: true
-      }),
+      budget_box(data[:spend]),
       box(%{
         id: "checks",
         col: 4,
@@ -670,6 +652,60 @@ defmodule MishkaAutomationWeb.Control.Map do
       })
     ]
   end
+
+  # The Budgets box: the month's spend against the site's month budget
+  # (`MishkaAutomation.Spend.Page.month/3`), or a dash for a reader who may not read usage.
+  defp budget_box(month) do
+    box(
+      Map.merge(
+        %{
+          id: "budget",
+          col: 4,
+          kind: gettext("Budgets"),
+          name: gettext("Budgets"),
+          note: gettext("Calls stop at the limit."),
+          href: Routes.trust_path(),
+          opens: gettext("trust and budgets")
+        },
+        budget_numbers(month)
+      )
+    )
+  end
+
+  defp budget_numbers(%{cap: %Decimal{} = cap} = month) do
+    pct = round(month.pct)
+    over? = pct > 90
+
+    %{
+      n: "#{pct}%",
+      sub:
+        gettext("{$spent} of {$cap}",
+          spent: SpendPage.money(month.spent),
+          cap: SpendPage.money(cap, 0)
+        ),
+      state: if(over?, do: :warn, else: :ok),
+      rows: [
+        {gettext("Spent this month"), SpendPage.money(month.spent)},
+        {gettext("Limit"), SpendPage.money(cap, 0)}
+      ],
+      bar: {pct, if(over?, do: :wait, else: :run)}
+    }
+  end
+
+  defp budget_numbers(%{cap: nil} = month) do
+    %{
+      n: SpendPage.dollars(month.spent),
+      sub: gettext("no limit set"),
+      state: :ok,
+      rows: [
+        {gettext("Spent this month"), SpendPage.money(month.spent)},
+        {gettext("Limit"), gettext("none")}
+      ]
+    }
+  end
+
+  defp budget_numbers(nil),
+    do: %{n: "—", sub: gettext("Not shown for your role"), state: :ok, rows: []}
 
   defp box(fields) do
     Map.merge(

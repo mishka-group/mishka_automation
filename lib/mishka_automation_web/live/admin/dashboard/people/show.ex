@@ -44,7 +44,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       which LiveView scrolls to, and focuses Has to answer, all of whose cards are reached
       with its Show more (`Phoenix.LiveView.JS`, no round trip of its own).
 
-  Spend, the own agent and the bots come from `MishkaAutomationWeb.People.Sample`.
+  Spend this month, the person's month budget and the steps on their own agent come with the
+  person's read (`MishkaAutomation.People.Roster`), their 14 days of "Usage this month" with their
+  numbers (`MishkaAutomationWeb.People.Page.usage_days/3`), shown to a reader of usage and live on
+  the site's spend (`MishkaAutomation.Topics.spend/1`). The own agent and the bots come from
+  `MishkaAutomationWeb.People.Sample`.
 
   Another extension adds a tab after the page's own three as a `:tab` part of
   `automation.person` (`MishkaAutomation.Events.person_page/0`) on `"dashboard:page_parts"`
@@ -104,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -141,7 +146,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: nil)
       |> assign(acts_shown: 0, acts_more?: false, acts_loading?: true, acts: %{})
       |> assign(counts: %{"all" => 0, "card" => 0, "change" => 0, "run" => 0})
-      |> assign(answer_time: nil, drawer: nil, act_key: nil, started: MapSet.new())
+      |> assign(
+        answer_time: nil,
+        usage_days: nil,
+        drawer: nil,
+        act_key: nil,
+        started: MapSet.new()
+      )
       |> stream(:cards, [])
       |> stream(:made, [])
       |> stream(:entries, [])
@@ -164,7 +175,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         Topics.runs(site_id) ++
         Topics.cards(site_id) ++
         Topics.projects(site_id) ++
-        Topics.members(site_id) ++ Topics.removals(site_id) ++ Topics.people(site_id)
+        Topics.members(site_id) ++
+        Topics.removals(site_id) ++ Topics.people(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -326,8 +338,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp part_read(:acts_more, person, site_id, _user, %{act: act, acts_shown: shown}),
     do: fn -> Page.activity(person, site_id, act, shown) end
 
-  defp part_read(:numbers, person, site_id, _user, _assigns),
-    do: fn -> {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)} end
+  defp part_read(:numbers, person, site_id, user, _assigns),
+    do: fn -> numbers(person, site_id, user) end
 
   defp failed(socket, part, reason) do
     Logger.warning("The Person page could not read its #{part}: #{inspect(reason, limit: 8)}")
@@ -426,8 +438,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
-  def handle_async(:numbers, {:ok, {answer_time, counts}}, socket),
-    do: {:noreply, assign(socket, answer_time: answer_time, counts: counts)}
+  def handle_async(:numbers, {:ok, {answer_time, counts, days}}, socket),
+    do: {:noreply, assign(socket, answer_time: answer_time, counts: counts, usage_days: days)}
 
   def handle_async(:refresh, {:ok, {found, numbers}}, socket) do
     new_socket =
@@ -473,15 +485,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     fn ->
       case Page.person(user, id, DateTime.utc_now(), kept?) do
         nil -> {nil, nil}
-        again -> {again, numbers(again.person, found.site_id)}
+        again -> {again, numbers(again.person, found.site_id, user)}
       end
     end
   end
 
   defp read_again(_socket), do: fn -> {:none, nil} end
 
-  defp numbers(person, site_id),
-    do: {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)}
+  defp numbers(person, site_id, user),
+    do:
+      {Page.answer_time(person, site_id), Page.activity_counts(person, site_id),
+       Page.usage_days(person, site_id, user)}
 
   # The person read again: their head and numbers change, their panels keep their pages, and a
   # panel whose count moved reads its first page again. Gone from the site: back to People.
@@ -495,9 +509,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     |> push_navigate(to: Routes.people_path())
   end
 
-  defp again(%{assigns: %{found: was, act: act} = assigns} = socket, found, {answer_time, counts}) do
+  defp again(
+         %{assigns: %{found: was, act: act} = assigns} = socket,
+         found,
+         {answer_time, counts, days}
+       ) do
     socket
-    |> assign(found: found, answer_time: answer_time, counts: counts)
+    |> assign(found: found, answer_time: answer_time, counts: counts, usage_days: days)
     |> assign(page_title: found.person.name)
     |> moved(:cards, was.waiting != found.waiting)
     |> moved(:made, was.person.made != found.person.made)
@@ -1066,8 +1084,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         },
         manage?: manage?(assigns.current_user, assigns.found),
         full_edit: CmsAccess.may_change(assigns.current_user, person.user),
-        tiles: tiles(person, assigns.found, assigns.answer_time),
-        usage: Sample.usage(person),
+        tiles: tiles(person, assigns.found, assigns.answer_time, assigns.current_user),
+        usage: Page.usage(person, assigns.usage_days, assigns.current_user),
         agent: Sample.agent(person),
         bots: Sample.bots_of(person, [person]),
         extras: Page.extras(person),
@@ -1331,8 +1349,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       Enum.any?(found.members, &(&1.user_id == user.id and &1.role == :publisher))
   end
 
-  defp tiles(person, found, answer_time) do
-    spend = Sample.spend(person)
+  defp tiles(person, found, answer_time, user) do
+    spend = Page.spend(person, user)
 
     [
       %{
@@ -1369,10 +1387,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: Sample.money(spend.spent),
-        note: gettext("of {$cap}", cap: Sample.money(spend.cap)),
-        class: "bg-[#f2f1ec] text-[#5c5a54]",
-        sample: Sample.why(:spend)
+        value: (spend && SpendPage.money(spend.spent)) || "—",
+        note: Page.cap_text(spend),
+        class: "bg-[#f2f1ec] text-[#5c5a54]"
       }
     ]
   end

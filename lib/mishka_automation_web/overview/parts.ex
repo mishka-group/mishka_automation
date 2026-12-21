@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, Helpers, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Sample
@@ -1191,7 +1192,11 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   ## Fuel
 
-  @doc "The spend of this month, its limit and its parts: samples until AI steps keep usage."
+  @doc """
+  Fuel for the month (`MishkaAutomation.Spend.Page.month/3`): what the site spent of its month
+  budget, the day line with the projection, and the parts spent on models, tools and coding
+  agents; a part with no call says so, and a site with no budget says it has no limit.
+  """
   attr(:month, :map, required: true)
   attr(:name, :string, required: true)
 
@@ -1205,46 +1210,57 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     <section class={[@card, "p-5 max-[640px]:hidden"]} data-testid="overview-fuel">
       <h2 class={[@title, Components.space_font(), "flex flex-wrap items-center gap-2"]}>
         {gettext("Fuel for {$month}", month: @name)}
-        <Components.sample_chip title={Sample.why(:spend)} testid="overview-fuel-sample" />
       </h2>
       <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
         {gettext("Model and tool spend. Calls stop at the limit.")}
       </div>
       <div class="mt-3.5 flex items-baseline gap-2">
-        <span class={[
-          "text-[30px] font-semibold tracking-[-0.02em] text-[#17161a]",
-          Components.space_font()
-        ]}>
-          {Sample.money(@month.used)}
+        <span
+          class={[
+            "text-[30px] font-semibold tracking-[-0.02em] text-[#17161a]",
+            Components.space_font()
+          ]}
+          data-testid="overview-fuel-spent"
+        >
+          {SpendPage.money(@month.spent)}
         </span>
-        <span class="text-[13px] font-semibold text-[#5c5a54]">
-          {gettext("of {$cap}", cap: Sample.money(@month.cap))}
+        <span class="text-[13px] font-semibold text-[#5c5a54]" data-testid="overview-fuel-cap">
+          {fuel_cap(@month.cap)}
         </span>
       </div>
       <div class="relative mt-3 h-3.5 overflow-hidden rounded-[7px] bg-[#f0efea]">
         <div
           class="h-3.5 rounded-[7px] bg-[linear-gradient(90deg,#8b87ea,#4f4bcc)] transition-[width] duration-500"
-          style={"width: #{Float.round(@month.pct, 1)}%"}
+          style={"width: #{@month.pct}%"}
         >
         </div>
-        <div class="absolute top-0 left-[95%] h-3.5 w-0.5 bg-[#17161a]"></div>
+        <div :if={@month.cap} class="absolute top-0 left-[95%] h-3.5 w-0.5 bg-[#17161a]"></div>
       </div>
       <div class={["mt-[5px] flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}>
-        <span>{@month.start}</span>
-        <span>{gettext("today, day {$day}", day: @month.day)}</span>
-        <span>{gettext("projected {$sum}", sum: @month.projected)}</span>
+        <span>{Calendar.strftime(@month.start, "%-d %b")}</span>
+        <span>{gettext("today, day {$day}", day: @month.today.day)}</span>
+        <span data-testid="overview-fuel-projected">
+          {gettext("projected {$sum}", sum: SpendPage.money(@month.projected, 0))}
+        </span>
       </div>
       <div class="mt-3.5 grid grid-cols-3 gap-2">
         <div
-          :for={{label, value} <- @month.parts}
+          :for={part <- @month.parts}
           class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+          data-testid={"overview-fuel-#{part.kind}"}
         >
-          <div class="text-[10.5px] font-bold text-[#6f6d68]">{label}</div>
-          <div class={[
-            "mt-0.5 text-base font-semibold tracking-[-0.02em] text-[#17161a]",
-            Components.space_font()
-          ]}>
-            {value}
+          <div class="text-[10.5px] font-bold text-[#6f6d68]">{part_label(part.kind)}</div>
+          <div
+            :if={part.calls > 0}
+            class={[
+              "mt-0.5 text-base font-semibold tracking-[-0.02em] text-[#17161a]",
+              Components.space_font()
+            ]}
+          >
+            {SpendPage.money(part.cost)}
+          </div>
+          <div :if={part.calls == 0} class="mt-0.5 text-xs font-medium text-[#6f6d68]">
+            {gettext("No calls yet")}
           </div>
         </div>
       </div>
@@ -1258,6 +1274,13 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     </section>
     """
   end
+
+  defp fuel_cap(nil), do: gettext("no limit set")
+  defp fuel_cap(cap), do: gettext("of {$cap}", cap: SpendPage.money(cap))
+
+  defp part_label(:model), do: gettext("Models")
+  defp part_label(:tool), do: gettext("Tools")
+  defp part_label(:agent), do: gettext("Coding agents")
 
   ## Bots
 

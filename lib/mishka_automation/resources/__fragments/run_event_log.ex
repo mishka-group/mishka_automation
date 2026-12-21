@@ -167,6 +167,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
               expr(
                 cond do
                   string_starts_with(kind, "run_") -> :run
+                  string_starts_with(kind, "model_") -> :model
                   kind in ^@decision_kinds -> :decision
                   kind in ^@step_kinds -> :step
                   contains(kind, ".") -> :system

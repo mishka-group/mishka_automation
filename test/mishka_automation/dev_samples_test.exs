@@ -231,18 +231,31 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert workflow_id == workflow.id
   end
 
-  test "a month of spend counts against the sample workflows, under the site's month and day budgets",
+  test "a month of spend counts against the sample workflows, under the site's budgets and each owner's",
        ctx do
     lines = Ash.read!(MishkaAutomation.UsageDay, tenant: ctx.site.id, authorize?: false)
     assert lines != []
     assert lines |> MapSet.new(& &1.day) |> MapSet.size() == 30
     assert Enum.all?(lines, &(&1.workflow_id && &1.person_id))
 
+    budgets = Ash.read!(MishkaAutomation.Budget, tenant: ctx.site.id, authorize?: false)
+
     assert [{:day, 20}, {:month, 600}] =
-             MishkaAutomation.Budget
-             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             budgets
+             |> Enum.filter(&(&1.scope == :site))
              |> Enum.map(&{&1.period, Decimal.to_integer(&1.cap)})
              |> Enum.sort()
+
+    owners =
+      MishkaCmsCore.Accounts.User
+      |> Ash.Query.filter(id in ^Enum.map(lines, & &1.person_id) and site_id == ^ctx.site.id)
+      |> Ash.read!(authorize?: false, tenant: nil)
+      |> MapSet.new(& &1.id)
+
+    people = Enum.filter(budgets, &(&1.scope == :person))
+    assert MapSet.size(owners) > 0
+    assert MapSet.new(people, & &1.scope_id) == owners
+    assert Enum.all?(people, &(&1.period == :month and Decimal.equal?(&1.cap, 40)))
 
     assert Decimal.gt?(
              MishkaAutomation.Spend.spent(

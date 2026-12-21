@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Dev.SpendSamples do
   each of the last 30 days, written through `MishkaAutomation.Usage :record`
   (`MishkaAutomation.Dev.Generator.usage/1`), so their day lines (`MishkaAutomation.UsageDay`) are
   kept the way a run keeps them; each counts against the workflow's owner. Then the site's
-  budgets, set by the master: $600 a month and $20 a day.
+  budgets, set by the master: $600 a month and $20 a day, and $40 a month for each of those
+  workflows' owners, so People shows a person's spend against their limit.
 
   A call's key names its workflow, day and place, and a budget its scope and period, so the seed
   runs again and adds nothing.
@@ -19,6 +20,7 @@ defmodule MishkaAutomation.Dev.SpendSamples do
 
   alias MishkaAutomation.{Budget, Workflow}
   alias MishkaAutomation.Dev.Generator
+  alias MishkaCmsCore.Accounts.User
 
   @days 30
   @workflows 6
@@ -28,6 +30,7 @@ defmodule MishkaAutomation.Dev.SpendSamples do
     {:tool, nil, nil, nil, 0, 0}
   ]
   @budgets [{:month, 600}, {:day, 20}]
+  @person_cap 40
 
   @doc """
   Seeds the month of spend and the site's budgets on `site_id`, the budgets as `master`; answers
@@ -37,8 +40,10 @@ defmodule MishkaAutomation.Dev.SpendSamples do
   def seed(site_id, master) do
     today = MishkaAutomation.Spend.today(site_id)
 
+    workflows = workflows(site_id)
+
     written =
-      for workflow <- workflows(site_id),
+      for workflow <- workflows,
           back <- 0..(@days - 1),
           {call, place} <- Enum.with_index(@calls),
           reduce: 0 do
@@ -46,6 +51,7 @@ defmodule MishkaAutomation.Dev.SpendSamples do
       end
 
     budgets(site_id, master)
+    person_budgets(site_id, master, workflows)
     written
   end
 
@@ -100,5 +106,38 @@ defmodule MishkaAutomation.Dev.SpendSamples do
       |> Generator.budget()
       |> Generator.generate()
     end
+  end
+
+  defp person_budgets(site_id, master, workflows) do
+    there =
+      Budget
+      |> Ash.Query.filter(scope == :person and period == :month)
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> MapSet.new(& &1.scope_id)
+
+    owners = workflows |> Enum.map(& &1.owner_id) |> Enum.reject(&(is_nil(&1) or &1 in there))
+
+    for owner <- members(site_id, owners) do
+      [
+        scope: :person,
+        scope_id: owner,
+        period: :month,
+        cap: Decimal.new(@person_cap),
+        actor: master,
+        tenant: site_id
+      ]
+      |> Generator.budget()
+      |> Generator.generate()
+    end
+  end
+
+  defp members(_site_id, []), do: []
+
+  defp members(site_id, ids) do
+    User
+    |> Ash.Query.filter(id in ^Enum.uniq(ids) and site_id == ^site_id)
+    |> Ash.Query.select([:id])
+    |> Ash.read!(authorize?: false, tenant: nil)
+    |> Enum.map(& &1.id)
   end
 end

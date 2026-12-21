@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.People.{Page, Sample}
@@ -277,12 +278,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           <span>{gettext("Person")}</span>
           <span>{gettext("Made")}</span>
           <span>{gettext("Runs this month")}</span>
-          <span
-            class="truncate underline decoration-[#e8c674] decoration-dashed underline-offset-4"
-            title={Sample.why(:spend)}
-          >
-            {gettext("Spend this month")}
-          </span>
+          <span class="truncate">{gettext("Spend this month")}</span>
           <span>{gettext("Cards")}</span>
         </div>
         <div
@@ -374,10 +370,16 @@ defmodule MishkaAutomationWeb.People.Parts do
             </span>
             <span class={["block", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Spend this month")}</Components.card_label>
-              <span class={["block text-[11px] text-[#5c5a54]", Components.mono_font()]}>
-                {Sample.spend_text(row.spend)}
+              <span
+                class={["block text-[11px] text-[#5c5a54]", Components.mono_font()]}
+                data-testid="people-spend"
+              >
+                {Page.spend_text(row.spend)}
               </span>
-              <span class="mt-[5px] block h-1.5 w-full rounded-[3px] bg-[#f0efea]">
+              <span
+                :if={row.spend}
+                class="mt-[5px] block h-1.5 w-full rounded-[3px] bg-[#f0efea]"
+              >
                 <span
                   class={[
                     "block h-1.5 rounded-[3px]",
@@ -456,7 +458,6 @@ defmodule MishkaAutomationWeb.People.Parts do
           class="text-[11.5px] font-medium text-[#6f6d68]"
           data-testid="people-foot"
         >
-          <Components.sample_chip title={Sample.why(:spend)} class="mr-1" />
           {foot_text(@shown, @matched, @total)}
         </span>
         <button
@@ -476,7 +477,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp foot_text(shown, matched, total) when is_integer(matched) and matched != total,
     do:
       gettext(
-        "{$shown} of {$matched} match · {$total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
+        "{$shown} of {$matched} match · {$total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did. A person's limit is set by the owner.",
         shown: shown,
         matched: matched,
         total: total
@@ -485,7 +486,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp foot_text(shown, _matched, total),
     do:
       gettext(
-        "{$shown} of {$total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
+        "{$shown} of {$total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did. A person's limit is set by the owner.",
         shown: shown,
         total: total
       )
@@ -1160,10 +1161,13 @@ defmodule MishkaAutomationWeb.People.Parts do
     do: gettext("Usual answer time: {$time}.", time: Page.duration(seconds))
 
   @doc """
-  Usage this month (a sample until spend is recorded). It offers no Change until budgets are
-  stored.
+  Usage this month (`MishkaAutomationWeb.People.Page.usage/3`): what the person spent against
+  their budget, the three tiles and their last 14 days. Nothing for a reader who may not read
+  usage. Its Change waits for the budget form of Trust and budgets (#267).
   """
-  attr(:usage, :map, required: true)
+  attr(:usage, :map, default: nil)
+
+  def usage(%{usage: nil} = assigns), do: ~H""
 
   def usage(assigns) do
     ~H"""
@@ -1171,7 +1175,6 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div class="flex items-center justify-between gap-2.5">
         <h2 class={[title_class(), Components.space_font(), "flex items-center gap-2"]}>
           {gettext("Usage this month")}
-          <Components.sample_chip title={Sample.why(:spend)} />
         </h2>
       </div>
       <div class="mt-3 flex items-baseline gap-2">
@@ -1179,10 +1182,10 @@ defmodule MishkaAutomationWeb.People.Parts do
           "text-[26px] font-semibold tracking-[-0.02em] text-[#17161a]",
           Components.space_font()
         ]}>
-          {Sample.money(@usage.spend.spent)}
+          {SpendPage.money(@usage.spend.spent)}
         </span>
-        <span class="text-[13px] font-semibold text-[#5c5a54]">
-          {gettext("of {$cap} this month", cap: Sample.money(@usage.spend.cap))}
+        <span class="text-[13px] font-semibold text-[#5c5a54]" data-testid="person-usage-of">
+          {of_this_month(@usage.spend)}
         </span>
       </div>
       <div class="mt-2.5 h-2 overflow-hidden rounded bg-[#f0efea]">
@@ -1195,9 +1198,15 @@ defmodule MishkaAutomationWeb.People.Parts do
         >
         </div>
       </div>
-      <div class="mt-[7px] text-[11.5px] font-medium text-[#6f6d68]">{@usage.limit}</div>
+      <div class="mt-[7px] text-[11.5px] font-medium text-[#6f6d68]" data-testid="person-usage-limit">
+        {@usage.limit}
+      </div>
       <div class="mt-3 grid grid-cols-3 gap-2">
-        <div :for={tile <- @usage.tiles} class={[soft(), "px-[11px] py-[9px]"]}>
+        <div
+          :for={tile <- @usage.tiles}
+          class={[soft(), "px-[11px] py-[9px]"]}
+          data-testid="person-usage-tile"
+        >
           <div class={[
             "text-base font-semibold tracking-[-0.02em] text-[#17161a]",
             Components.space_font()
@@ -1215,18 +1224,24 @@ defmodule MishkaAutomationWeb.People.Parts do
             (index == length(@usage.days) - 1 && "bg-[#6d69e6]") || "bg-[#b9b6f2]"
           ]}
           style={"height: #{height}px"}
+          data-role="day"
         ></span>
       </div>
       <div class={[
         "mt-[5px] flex justify-between text-[10px] text-[#6f6d68]",
         Components.mono_font()
       ]}>
-        <span>{gettext("14 days ago")}</span>
+        <span data-testid="person-usage-first">{@usage.first}</span>
         <span>{gettext("today")}</span>
       </div>
     </section>
     """
   end
+
+  defp of_this_month(%{cap: nil}), do: gettext("this month, no limit set")
+
+  defp of_this_month(%{cap: cap}),
+    do: gettext("of {$cap} this month", cap: SpendPage.money(cap))
 
   @doc "Own agent (a sample until coding agents pair machines)."
   attr(:agent, :string, default: nil)

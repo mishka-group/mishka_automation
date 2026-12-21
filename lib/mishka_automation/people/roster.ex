@@ -22,7 +22,11 @@ defmodule MishkaAutomation.People.Roster do
   reader may not read accounts; the page itself is gated), whose filter and numbers are unrelated
   `exists` and aggregates over Automation's own tables, each held to the site: workflows owned
   (`made`, a template's try left out as the Workflows list leaves it out), runs started this month
-  (`runs`), cards answered in the last 7 days (`answered`), the last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`),
+  (`runs`), cards answered in the last 7 days (`answered`), what they spent this month (`spent`, from
+  the day lines of `MishkaAutomation.UsageDay`, the site's month) and their month budget (`cap`,
+  nil when none is set; on All sites both are summed over the sites), on one person's read the
+  steps their own agent did this month (`own_steps`, `MishkaAutomation.Usage`'s `own_agent`), the
+  last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`),
   whether they are removed now (`removed`) and how many open decision cards wait for them
   (`waiting`, by the one rule of `MishkaAutomation.Decisions.Audience`), and whether they may
   answer a card at all (`approver_expr/1`). The database answers it in one query; their
@@ -43,11 +47,15 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaAutomation.Decisions.Audience
 
   alias MishkaAutomation.{
+    Budget,
     HubMcpPerson,
     LevelChange,
     ProjectMember,
     Removal,
     Run,
+    Spend,
+    Usage,
+    UsageDay,
     Version,
     Wait,
     Workflow
@@ -74,7 +82,9 @@ defmodule MishkaAutomation.People.Roster do
     :last_version,
     :last_level,
     :removed,
-    :waiting
+    :waiting,
+    :spent,
+    :cap
   ]
 
   @doc "The four roles of a project, lowest first."
@@ -96,7 +106,8 @@ defmodule MishkaAutomation.People.Roster do
     times = %{
       week: DateTime.add(now, -7, :day),
       days30: DateTime.add(now, -30, :day),
-      month: month
+      month: month,
+      days: Spend.days(site_id, {:month, Spend.today(site_id, now)})
     }
 
     User
@@ -174,6 +185,32 @@ defmodule MishkaAutomation.People.Roster do
         Removal,
         expr(user_id == parent(id) and is_nil(given_back_at)),
         site_id
+      )
+
+  defp number(query, :spent, %{days: %{first: first, last: last}}, site_id),
+    do:
+      aggregate(query, :spent, :sum, UsageDay, :cost,
+        filter: expr(person_id == parent(id) and day >= ^first and day <= ^last),
+        site_id: site_id
+      )
+
+  defp number(query, :cap, _times, site_id),
+    do:
+      aggregate(query, :cap, :sum, Budget, :cap,
+        filter: expr(scope == :person and scope_id == parent(id) and period == :month),
+        site_id: site_id
+      )
+
+  defp number(query, :own_steps, %{days: %{first: first, last: last}}, site_id),
+    do:
+      aggregate(query, :own_steps, :count, Usage, :step_run_id,
+        filter:
+          expr(
+            person_id == parent(id) and own_agent == true and day >= ^first and day <= ^last and
+              not is_nil(step_run_id)
+          ),
+        site_id: site_id,
+        uniq?: true
       )
 
   defp number(query, :waiting, _times, site_id),
@@ -300,7 +337,7 @@ defmodule MishkaAutomation.People.Roster do
     case Ecto.UUID.cast(id) do
       {:ok, id} ->
         site_id
-        |> query(now)
+        |> query(now, [:own_steps | @numbers])
         |> kept(site_id, kept?)
         |> Ash.Query.filter(id == ^id)
         |> Ash.read_one!(authorize?: false, tenant: nil)
@@ -325,6 +362,9 @@ defmodule MishkaAutomation.People.Roster do
       answered: numbers[:answered] || 0,
       removed?: numbers[:removed] == true,
       waiting: numbers[:waiting] || 0,
+      spent: numbers[:spent] || Decimal.new(0),
+      cap: numbers[:cap],
+      own_steps: numbers[:own_steps] || 0,
       approver?: user.calculations[:approver] == true,
       owner?: owner?(user),
       full: full(user),
@@ -616,7 +656,8 @@ defmodule MishkaAutomation.People.Roster do
       field: field,
       query: [filter: filter],
       authorize?: false,
-      multitenancy: :bypass
+      multitenancy: :bypass,
+      uniq?: opts[:uniq?] == true
     )
   end
 

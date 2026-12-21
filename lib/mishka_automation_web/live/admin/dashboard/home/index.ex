@@ -39,8 +39,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   ## Each block on its own
 
-  A block shows its skeleton until the parts it draws arrive (the band: the floor, today's runs
-  and the cards waiting; the lanes and the ladder also the floor, for their totals). A part that
+  A block shows its skeleton until the parts it draws arrive (the band: the floor, today's runs,
+  the cards waiting and the month's spend; the lanes and the ladder also the floor, for their
+  totals; Fuel the spend). A part that
   cannot be read turns each block that draws it into a short error with "Try again", which reads
   only that block's failed parts again; the other blocks stay as they are. A part read again
   behind a live change that fails keeps what is on the screen.
@@ -49,8 +50,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   `"automation.overview"` (`MishkaAutomation.Events.overview_page/0`) on the core's
   `"dashboard:page_parts"` event (`MishkaCmsCoreWeb.Live.Admin.PageParts`), drawn with the
   `:context` of the page (`:actor`, `:site_id`).
-  What nothing records yet (the spend of the month, its parts, the bots and a run's cost) comes
-  from `MishkaAutomationWeb.Overview.Sample` with the "Sample" chip.
+  The spend of the month and its parts are the day lines' (`MishkaAutomation.Spend.Page.month/3`),
+  shown to a reader of usage and live on the site's spend (`MishkaAutomation.Topics.spend/1`).
+  What nothing records yet (the bots and a run's cost) comes from
+  `MishkaAutomationWeb.Overview.Sample` with the "Sample" chip.
 
   A site admin reads their site, a master the site picked, or every site on All sites.
 
@@ -72,17 +75,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
     * `[:mishka_cms, :automation_overview, :read]` once every part asked for has arrived or
       failed, with the measurements `:workflows` (how many it counted), `:failed` (the runs failed
-      today) and `:waiting` (the cards waiting for the reader), each only when its part was read,
+      today), `:waiting` (the cards waiting for the reader) and `:spent` (the month's spend in
+      dollars, a float), each only when its part was read,
       and the metadata `:site_id` (nil for every site): a test or a dashboard waits on it.
     * `[:mishka_cms, :automation_overview, :read_failed]` when a part could not be read, with the
       measurement `:count` (1) and the metadata `:part` (`:floor`, `:runs`, `:pulse`, `:waiting`,
-      `:lanes` or `:trust`) and `:site_id`.
+      `:lanes`, `:trust` or `:spend`) and `:site_id`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
 
   require Logger
 
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -106,7 +111,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   @page MishkaAutomation.Events.overview_page()
 
   @panels %{
-    band: [:floor, :runs, :waiting],
+    band: [:floor, :runs, :waiting, :spend],
+    fuel: [:spend],
     floor: [:floor],
     pulse: [:pulse],
     waiting: [:waiting],
@@ -143,7 +149,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp topics(site_id),
     do:
       Topics.runs(site_id) ++
-        Topics.workflows(site_id) ++ Topics.cards(site_id) ++ Topics.projects(site_id)
+        Topics.workflows(site_id) ++
+        Topics.cards(site_id) ++ Topics.projects(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -274,7 +281,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         %{
           workflows: data[:floor] && length(data.floor),
           failed: data[:runs] && data.runs.failed,
-          waiting: data[:waiting] && data.waiting.count
+          waiting: data[:waiting] && data.waiting.count,
+          spent: data[:spend] && Decimal.to_float(data.spend.spent)
         },
         fn {_key, value} -> is_nil(value) end
       )
@@ -426,8 +434,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   end
 
   defp band(data, counts, total) do
-    %{runs: runs, waiting: waiting} = data
-    month = Sample.month()
+    %{runs: runs, waiting: waiting, spend: month} = data
 
     [
       %{
@@ -489,16 +496,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: "$" <> Integer.to_string(trunc(month.used)),
-        note: gettext("of ${$cap} · stops at the limit", cap: month.cap),
+        value: (month && SpendPage.dollars(month.spent)) || "—",
+        note: spend_note(month),
         fg: "text-[#a5a1ff]",
         dot: "bg-[#a5a1ff]",
         navigate: Routes.trust_path(),
-        sample: Sample.why(:spend),
         phone: false
       }
     ]
   end
+
+  defp spend_note(%{cap: %Decimal{} = cap}),
+    do: gettext("of {$cap} · stops at the limit", cap: SpendPage.money(cap, 0))
+
+  defp spend_note(%{cap: nil}), do: gettext("no limit set")
+  defp spend_note(nil), do: gettext("Not shown for your role")
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 

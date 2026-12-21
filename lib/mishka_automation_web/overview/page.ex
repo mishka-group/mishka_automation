@@ -5,21 +5,21 @@
 defmodule MishkaAutomationWeb.Overview.Page do
   @moduledoc """
   What the Overview (#27, board 2) reads, and its words: the band of numbers, the floor of
-  workflows, the pulse of runs, the cards waiting for the reader, the lanes that need them first
-  and the trust ladder. Every read is the person's own, through the reads the pages it links to
+  workflows, the pulse of runs, the cards waiting for the reader, the lanes that need them first,
+  the trust ladder and the month's spend. Every read is the person's own, through the reads the pages it links to
   use, so each number is the one its page shows: a site admin reads their site, a master the site
   picked, or every site on All sites.
 
   ## Reads
 
-  The page reads in six parts (`reads/0`), each on its own (`fetch/4`), so a part that fails
+  The page reads in seven parts (`reads/0`), each on its own (`fetch/4`), so a part that fails
   leaves the others drawn and is read again alone: `:floor`, `:runs`, `:pulse`, `:waiting`,
-  `:lanes` and `:trust`. Each answers `{:ok, value}`, or `{:error, reason}` when its own read
+  `:lanes`, `:trust` and `:spend`. Each answers `{:ok, value}`, or `{:error, reason}` when its own read
   fails; nothing that failed is turned into an empty list or a zero.
 
   ## Queries
 
-  `read/2` reads the page in about fifteen queries (one more while a workflow fails), whatever the number of workflows and runs:
+  `read/2` reads the page in about seventeen queries (one more while a workflow fails), whatever the number of workflows and runs:
 
     * the floor (`squares/1`): one read of every workflow that is not archived, its name, level,
       project, site and shown state only, and one of their projects' names. Its states count the
@@ -40,6 +40,9 @@ defmodule MishkaAutomationWeb.Overview.Page do
     * the failing callout's drop (`drop/2`): one read of the ledger, only when a workflow fails.
     * the trust note (`trust/1`): one count of the requests to go up and one aggregate read of the
       ledger (`MishkaAutomationWeb.Trust.Page.ledger_counts/2`).
+    * the spend (`MishkaAutomation.Spend.Page.month/3`): one aggregate read of the month's day
+      lines and one of the site's month budget; none for a reader who may not read usage
+      (`MishkaAutomation.Spend.Page.reads?/1`), whose part is nil.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -49,6 +52,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
@@ -58,7 +62,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @floors ~w(project level site)
   @pulses ~w(24h 7d)
-  @reads [:floor, :runs, :pulse, :waiting, :lanes, :trust]
+  @reads [:floor, :runs, :pulse, :waiting, :lanes, :trust, :spend]
   @lanes 6
   @waiting 3
   @per_row %{"project" => 20, "level" => 32, "site" => 52}
@@ -96,7 +100,9 @@ defmodule MishkaAutomationWeb.Overview.Page do
       `MishkaAutomation.Run.List.run_counts/3` of the last 7 days (`pulse_range/1`);
     * `:waiting` - `waiting/2`;
     * `:lanes` - `%{lanes:, drop:}`: `lanes/1` and the drop of the first one (`drop/2`);
-    * `:trust` - `trust/2`.
+    * `:trust` - `trust/2`;
+    * `:spend` - the month's spend (`MishkaAutomation.Spend.Page.month/3`), nil for a reader who
+      may not read usage.
 
   Answers `{:error, reason}` when its own read fails.
   """
@@ -127,9 +133,16 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   def fetch(:trust, user, _pulse, now), do: trust(user, now)
 
+  def fetch(:spend, user, _pulse, now) do
+    case SpendPage.reads?(user) do
+      true -> {:ok, SpendPage.month(user.site_id, user, now)}
+      false -> {:ok, nil}
+    end
+  end
+
   @doc """
   Everything the page shows for `user`, the pulse over `pulse` (`"24h"` or `"7d"`): `%{floor:,
-  runs:, pulse_runs:, pulse:, waiting:, lanes:, drop:, trust:}`, each part read as `fetch/4` reads it
+  runs:, pulse_runs:, pulse:, waiting:, lanes:, drop:, trust:, spend:}`, each part read as `fetch/4` reads it
   and nil when it failed. See the moduledoc for its queries.
   """
   @spec read(map(), String.t()) :: map()
@@ -152,7 +165,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
       waiting: got.waiting,
       lanes: got.lanes && got.lanes.lanes,
       drop: got.lanes && got.lanes.drop,
-      trust: got.trust
+      trust: got.trust,
+      spend: got.spend
     }
   end
 

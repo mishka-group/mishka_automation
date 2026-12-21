@@ -126,9 +126,10 @@ defmodule MishkaAutomation.Topics do
 
   @doc """
   The spend of a site (#257): each usage row kept once (`MishkaAutomation.Spend.record/1`), the
-  row as the notification's data.
+  row as the notification's data. `nil` is every site's.
   """
-  @spec spend(String.t()) :: [String.t()]
+  @spec spend(String.t() | nil) :: [String.t()]
+  def spend(nil), do: ["automation:spend"]
   def spend(site_id), do: ["automation:#{site_id}:spend"]
 
   @doc "The workflows of a site: created, updated and destroyed. `nil` is every site's."

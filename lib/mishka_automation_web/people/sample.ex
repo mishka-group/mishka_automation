@@ -4,9 +4,9 @@
 
 defmodule MishkaAutomationWeb.People.Sample do
   @moduledoc """
-  What People (#32) and one person (#62) draw from samples, because it needs AI steps, bots or
-  coding agents, none of which Automation has yet: each person's spend and budget, the bots and
-  who answers for them, and a person's own agent. Every value is shaped as the real one will be,
+  What People (#32) and one person (#62) draw from samples, because it needs bots or coding
+  agents, which Automation has not yet: the bots and who answers for them, and a person's own
+  agent. Spend is real (`MishkaAutomationWeb.People.Page.spend/2`). Every value is shaped as the real one will be,
   so the pages do not change when it is real. Each function carries the `# TODO:` that says what
   makes it real, and `TODO.md` lists them under "People".
 
@@ -16,27 +16,6 @@ defmodule MishkaAutomationWeb.People.Sample do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Trust.Sample, as: TrustSample
-
-  @doc """
-  What `person` spent this month and their limit, in dollars: `%{spent:, cap:, pct:, warn?:}`.
-  `warn?` once three quarters are used, as the design colours the bar.
-  """
-  # TODO: read the person's spend from the AI steps plugin's usage rows and their limit from the stored budgets
-  @spec spend(map()) :: %{spent: float(), cap: number(), pct: non_neg_integer(), warn?: boolean()}
-  def spend(%{id: id} = person) do
-    seed = :erlang.phash2(id, 1000)
-    cap = Enum.at([20, 40, 60, 80, 120], rem(seed, 5))
-    runs = Map.get(person, :runs, 0)
-    spent = Float.round(min(cap * 0.97, runs * 0.31 + rem(seed, 70) / 10), 2)
-    pct = min(100, round(spent / cap * 100))
-
-    %{spent: spent, cap: cap, pct: pct, warn?: pct >= 75}
-  end
-
-  @doc ~s("$12.40 of $40": the spend cell of the table.)
-  @spec spend_text(map()) :: String.t()
-  def spend_text(%{spent: spent, cap: cap}),
-    do: gettext("{$spent} of {$cap}", spent: money(spent), cap: TrustSample.money(cap, 0))
 
   @doc "A sum in dollars, with cents."
   @spec money(number()) :: String.t()
@@ -91,39 +70,6 @@ defmodule MishkaAutomationWeb.People.Sample do
     |> Enum.map(&Map.put(&1, :team, gettext("Writer of Content team")))
   end
 
-  @doc """
-  "Usage this month" of one person: the three tiles and the bars of the last 14 days, from
-  `spend/1`, their real runs (`runs`) and cards answered (`answered`).
-  """
-  # TODO: draw the person's daily spend and the steps on their own agent from the AI steps plugin's usage rows
-  @spec usage(map()) :: map()
-  def usage(person) do
-    spend = spend(person)
-    runs = Map.get(person, :runs, 0)
-    agent? = agent(person) != nil
-
-    %{
-      spend: spend,
-      limit: gettext("When it is reached: their runs wait and the owner is asked."),
-      tiles: [
-        %{value: Integer.to_string(runs), label: gettext("runs started")},
-        %{
-          value: Integer.to_string(if(agent?, do: round(runs * 0.3), else: 0)),
-          label: gettext("steps on their own agent")
-        },
-        %{
-          value: Integer.to_string(Map.get(person, :answered, 0)),
-          label: gettext("cards answered")
-        }
-      ],
-      days:
-        Enum.map(
-          [4, 6, 3, 7, 9, 5, 2, 3, 8, 10, 6, 7, 11, 8],
-          &if(runs > 0, do: round(&1 * 4.2), else: 2)
-        )
-    }
-  end
-
   @doc ~s("Own agent": the name of the person's paired machine, or nil.)
   # TODO: read the person's paired machine once the coding agents plugin pairs machines
   @spec agent(map()) :: String.t() | nil
@@ -136,9 +82,6 @@ defmodule MishkaAutomationWeb.People.Sample do
 
   @doc "The words of the sample chip on a block, by what makes it real."
   @spec why(atom()) :: String.t()
-  def why(:spend),
-    do: gettext("Spend and budgets come with the AI steps plugin. These numbers are samples.")
-
   def why(:bots), do: gettext("Automation has no bots yet. These are samples.")
 
   def why(:agent),

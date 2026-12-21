@@ -25,6 +25,10 @@ defmodule MishkaAutomationWeb.People.Page do
     * `activity/5`: one page of what a person did: cards answered, levels changed, versions
       published and runs started, each a read (one to four queries).
     * `answer_time/2`: the usual answer time over the last 30 days (one query).
+    * `spend/2`: none. What a person spent this month and their month budget are numbers of the
+      people's own read (`MishkaAutomation.People.Roster`), so a page of people costs nothing more.
+    * `usage/4`: "Usage this month" of one person; its 14 days are one query
+      (`MishkaAutomation.Spend.Page.days/4`), read with the person's numbers.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -36,6 +40,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
@@ -682,6 +687,125 @@ defmodule MishkaAutomationWeb.People.Page do
     |> Ash.aggregate!(median, opts)
     |> seconds()
   end
+
+  ## Spend
+
+  @doc """
+  What `person` spent this month against their month budget, for the reader `user`, as People's
+  Spend column and one person's Spend tile draw it: `%{spent:, cap:, pct:, warn?:}` from the
+  people's read (`spent` and `cap` in dollars, `cap` nil when no budget is set, `pct` the share of
+  the cap, `warn?` from three quarters on, as the design colours the bar). nil for a reader who
+  may not read usage (`MishkaAutomation.Spend.Page.reads?/1`). No query.
+  """
+  @spec spend(map(), map()) :: map() | nil
+  def spend(person, user) do
+    case SpendPage.reads?(user) do
+      true ->
+        spent = Map.get(person, :spent) || Decimal.new(0)
+        cap = Map.get(person, :cap)
+        pct = SpendPage.pct(spent, cap)
+
+        %{spent: spent, cap: cap, pct: pct, warn?: pct >= 75}
+
+      false ->
+        nil
+    end
+  end
+
+  @doc ~s(The Spend cell of the table: "$12.40 of $40", "$12.40 · no limit set", or a dash.)
+  @spec spend_text(map() | nil) :: String.t()
+  def spend_text(nil), do: "—"
+
+  def spend_text(%{spent: spent, cap: nil}),
+    do: gettext("{$spent} · no limit set", spent: SpendPage.money(spent))
+
+  def spend_text(%{spent: spent, cap: cap}),
+    do: gettext("{$spent} of {$cap}", spent: SpendPage.money(spent), cap: SpendPage.money(cap, 0))
+
+  @doc ~s(The note under a person's spend: "of $40", or "no limit set".)
+  @spec cap_text(map() | nil) :: String.t()
+  def cap_text(%{cap: %Decimal{} = cap}), do: gettext("of {$cap}", cap: SpendPage.money(cap))
+  def cap_text(_spend), do: gettext("no limit set")
+
+  @doc """
+  The days of "Usage this month" of `person`: what they spent on each of the last 14 days on
+  `site_id` (nil: every site, for a master on All sites), as `user` reads it; nil for a reader who
+  may not read usage. One query (`MishkaAutomation.Spend.Page.days/4`).
+  """
+  @spec usage_days(map(), String.t() | nil, map()) :: map() | nil
+  def usage_days(person, site_id, user) do
+    case SpendPage.reads?(user) do
+      true -> SpendPage.days(site_id, person.id, user)
+      false -> nil
+    end
+  end
+
+  @doc """
+  "Usage this month" of one person for the reader `user`: their spend (`spend/2`), the sentence of
+  what happens at their limit, the three tiles (runs started, steps on their own agent, cards
+  answered) and the bars of the last 14 days (`days`, from `usage_days/3`; flat until it is read),
+  each a height in pixels, and the date of the first bar. nil for a reader who may not read
+  usage.
+  """
+  @spec usage(map(), map() | nil, map()) :: map() | nil
+  def usage(person, days, user) do
+    case spend(person, user) do
+      nil -> nil
+      spend -> usage_of(person, days, spend)
+    end
+  end
+
+  defp usage_of(person, days, spend) do
+    %{
+      spend: spend,
+      limit: limit_text(spend),
+      tiles: [
+        %{value: Integer.to_string(Map.get(person, :runs, 0)), label: gettext("runs started")},
+        %{
+          value: Integer.to_string(Map.get(person, :own_steps, 0)),
+          label: gettext("steps on their own agent")
+        },
+        %{
+          value: Integer.to_string(Map.get(person, :answered, 0)),
+          label: gettext("cards answered")
+        }
+      ],
+      days: bars(days),
+      first: first_day(days)
+    }
+  end
+
+  defp limit_text(%{cap: nil}),
+    do: gettext("No limit is set for them. The site budget still covers their runs.")
+
+  defp limit_text(_spend),
+    do: gettext("When it is reached: their runs wait and the owner is asked.")
+
+  @bar 50
+
+  defp bars(%{costs: costs}) do
+    top = Enum.max(costs, Decimal, fn -> Decimal.new(0) end)
+
+    Enum.map(costs, fn cost ->
+      case Decimal.compare(top, 0) do
+        :gt ->
+          cost
+          |> Decimal.mult(@bar)
+          |> Decimal.div(top)
+          |> Decimal.round(0)
+          |> Decimal.to_integer()
+          |> max(2)
+
+        _none ->
+          2
+      end
+    end)
+  end
+
+  defp bars(nil), do: List.duplicate(2, 14)
+
+  defp first_day(%{first: first}), do: Calendar.strftime(first, "%-d %b")
+  defp first_day(nil), do: gettext("14 days ago")
 
   defp seconds(%{usual: nil}), do: nil
   defp seconds(%{usual: usual}), do: round(usual)

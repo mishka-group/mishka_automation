@@ -128,7 +128,8 @@ fixtures keep the answers only, the key, the session id and account ids cut out.
 
 ## Still to come
 
-- usage and budgets on the provider cards (#257's rows, shown by #268);
+- calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
+  Control room read them since #268);
 - the conformance test that marks a model (#263); until then a model added by hand cannot take a
   job, and the samples mark theirs;
 - the steps that think (the later issues of Stage 2).

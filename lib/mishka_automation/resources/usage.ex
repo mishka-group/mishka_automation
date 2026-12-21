@@ -39,14 +39,17 @@ defmodule MishkaAutomation.Usage do
   ## Reading
 
   A person who holds the workflow or the run area of Automation reads the usage of their own
-  site (`:read`); a master reads one site at a time, by its tenant. A page sums the day lines,
-  never these rows.
+  site (`:read`); a master reads one site at a time, by its tenant, or every site at once
+  (`:every_site`, for All sites). A page sums the day lines, never these rows, except for what a
+  day line cannot say (`MishkaAutomation.Spend.Page`): the calls of the last two minutes (on the
+  `(site_id, inserted_at)` index), one run's calls (on `run_id`) and the steps a person's own
+  agent did (on the partial `own_agent` index).
 
   ## Real time
 
-  Each first write is broadcast on `automation:<site_id>:spend`
-  (`MishkaAutomation.Topics.spend/1`), the usage row as the notification's data; a repeated
-  write broadcasts nothing.
+  Each first write is broadcast on `automation:<site_id>:spend` and, for a master on All sites,
+  `automation:spend` (`MishkaAutomation.Topics.spend/1`), the usage row as the notification's
+  data; a repeated write broadcasts nothing.
   """
 
   use Ash.Resource,
@@ -86,6 +89,8 @@ defmodule MishkaAutomation.Usage do
 
     custom_indexes do
       index [:run_id], where: "run_id IS NOT NULL"
+      index [:site_id, :inserted_at]
+      index [:site_id, :person_id, :day], where: "own_agent"
     end
   end
 
@@ -94,6 +99,12 @@ defmodule MishkaAutomation.Usage do
       description "What each model, tool and agent call of the person's own site cost."
       primary? true
       pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :every_site do
+      description "Every site's calls at once, for what a master on All sites counts (the Control room)."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
     end
 
     create :record do
@@ -161,7 +172,7 @@ defmodule MishkaAutomation.Usage do
   pub_sub do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation"
-    publish :record, [:site_id, "spend"], filter: &MishkaAutomation.Spend.first_write?/1
+    publish :record, [[nil, :site_id], "spend"], filter: &MishkaAutomation.Spend.first_write?/1
   end
 
   multitenancy do
@@ -320,6 +331,16 @@ defmodule MishkaAutomation.Usage do
       allow_nil? false
       attribute_public? false
       public? true
+    end
+  end
+
+  calculations do
+    calculate :tokens,
+              :integer,
+              expr(tokens_in + tokens_out + cache_read + cache_write + reasoning) do
+      public? true
+
+      description "Every token the call was charged for: in, out, cache read and written, reasoning."
     end
   end
 

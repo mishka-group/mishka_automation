@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   `/admin/dashboard/automation/control`, opened from the Overview: the whole install, live.
 
     * The vital signs: the runs going now and the site's places for them (its runs at once), the
-      runs of today and of the last minute, and the cards waiting for the reader, each with its
-      line of the last two minutes; model calls, tool calls and the spend of the month are samples.
+      runs of today and of the last minute, the model calls and the tool calls a minute, the cards
+      waiting for the reader and the spend of the month, each with its line of the last two
+      minutes (`MishkaAutomation.Spend.Page` for the model calls and the spend, shown to a reader
+      of usage).
     * The live map (`MishkaAutomationWeb.Control.Map`): what starts work, the work, who does it,
       what it uses and what guards it, joined by lines that carry each workflow's state. A focus
       (a state, a box, a project or a team) lights what it touches.
@@ -42,7 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   Live: it follows the site's runs, workflows, cards and log lines, and what the map draws
   beside them: its connections (their health), its projects (their names), the people of its
-  projects and the step types it turned off or on (`MishkaAutomation.Topics`). A burst of changes
+  projects, the step types it turned off or on and its spend (`MishkaAutomation.Topics`). A burst of changes
   is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a workflow, a card or any
   of those reads the vital signs and the map again, at most once every two seconds
   (`refresh_every/0`; a change sooner waits for its turn, and the changes that wait with it are
@@ -84,11 +86,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Memory, Page, Parts, ReceiptParts}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
-  alias MishkaAutomationWeb.Control.{Receipts, ReceiptTrace, Sample, Trace}
+  alias MishkaAutomationWeb.Control.{Receipts, ReceiptTrace, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -174,7 +177,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         Topics.alerts(site_id) ++
         Topics.connections(site_id) ++
         Topics.members(site_id) ++
-        Topics.projects(site_id) ++ Topics.step_type_switches(site_id)
+        Topics.projects(site_id) ++
+        Topics.step_type_switches(site_id) ++ Topics.spend(site_id)
 
   defp sites(%{all_sites: true}),
     do:
@@ -1145,9 +1149,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp vitals(data, assigns) do
     %{runs: runs, pulse: pulse, cards: cards} = data
-    calls = Sample.model_calls()
+    calls = data.model_calls
     tools = data.tool_calls
-    month = Sample.month()
+    month = data.spend
 
     [
       %{
@@ -1192,14 +1196,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "models",
         label: gettext("Model calls a minute"),
         short: gettext("Model calls a min"),
-        value: to_string(calls.count),
-        note: gettext("{$tokens} tokens", tokens: OverviewParts.number(calls.tokens)),
+        value: (calls && to_string(calls.count)) || "—",
+        note: calls_note(calls),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
-        spark: calls.spans,
+        spark: (calls && calls.spans) || List.duplicate(0, 12),
         href: Routes.settings_path("models"),
         blink: false,
-        sample: Sample.why(:calls),
+        sample: nil,
         phone: true,
         order: 3
       },
@@ -1235,19 +1239,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: "$" <> Integer.to_string(trunc(month.used)),
-        note: gettext("of ${$cap} · stops at the limit", cap: month.cap),
+        value: (month && SpendPage.dollars(month.spent)) || "—",
+        note: spend_note(month),
         ink: "#17161a",
         fill: "rgba(23,22,26,0.07)",
-        spark: [3, 4, 3, 5, 4, 6, 5, 4, 6, 5, 7, 6],
+        spark: spend_spark(calls),
         href: Routes.trust_path(),
         blink: false,
-        sample: Sample.why(:spend),
+        sample: nil,
         phone: false,
         order: 6
       }
     ]
   end
+
+  defp calls_note(nil), do: gettext("Not shown for your role")
+
+  defp calls_note(%{tokens: tokens}),
+    do: gettext("{$tokens} tokens", tokens: OverviewParts.number(tokens))
+
+  defp spend_note(%{cap: %Decimal{} = cap}),
+    do: gettext("of {$cap} · stops at the limit", cap: SpendPage.money(cap, 0))
+
+  defp spend_note(%{cap: nil}), do: gettext("no limit set")
+  defp spend_note(nil), do: gettext("Not shown for your role")
+
+  # The spend of each span of the last two minutes, in cents, as the vital's line draws it.
+  defp spend_spark(nil), do: List.duplicate(0, 12)
+
+  defp spend_spark(%{spend: spend}),
+    do: Enum.map(spend, &(&1 |> Decimal.mult(100) |> Decimal.to_float()))
 
   defp running_note(running, %{at_once: at_once, busy: busy}, %{all_sites: false})
        when is_integer(at_once),

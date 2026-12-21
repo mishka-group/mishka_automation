@@ -16,8 +16,9 @@ defmodule MishkaAutomation.UsageDay do
   and two calls of one line at once both count. A line's empty ids are one line (the identity's
   nils are not distinct), so the calls with no workflow or no person of a day share one line.
 
-  Read by whoever reads usage (`MishkaAutomation.Usage.readers/0`), on their own site; the
-  budgets read it as the system (`MishkaAutomation.Spend.spent/3`).
+  Read by whoever reads usage (`MishkaAutomation.Usage.readers/0`), on their own site, and by a
+  master on every site at once (`:every_site`); the budgets read it as the system
+  (`MishkaAutomation.Spend.spent/3`), the pages through `MishkaAutomation.Spend.Page`.
   """
 
   use Ash.Resource,
@@ -44,6 +45,12 @@ defmodule MishkaAutomation.UsageDay do
       description "What the person's own site spent each day, for each workflow, project, person, team, model and kind of call."
       primary? true
       pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :every_site do
+      description "Every site's day lines at once, for what a master on All sites counts (the Overview, the Control room)."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
     end
 
     create :add do

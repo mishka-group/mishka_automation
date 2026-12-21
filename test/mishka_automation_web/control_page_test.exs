@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   use MishkaAutomation.ConnCase, async: false
 
   import ExUnit.CaptureLog
+  import MishkaAutomation.Test.Spend
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -147,7 +148,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                "[data-testid=control-vital-today] [data-testid=control-vital-sample]"
              )
 
-      assert has_element?(
+      refute has_element?(
                view,
                "[data-testid=control-vital-models] [data-testid=control-vital-sample]"
              )
@@ -590,24 +591,26 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   end
 
   @tag :capture_log
-  test "a trace's chips are the design's: a running run against its usual time, usage as Sample",
+  test "a trace's chips are the design's: a running run against its usual time, its own spend",
        ctx do
     workflow = workflow!(ctx, "Weekly digest")
     ran!(ctx, workflow)
     running = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
 
+    usage!(ctx.site, run_id: running.id, tokens_in: 1_200, tokens_out: 440, cost: "0.0123")
+    usage!(ctx.site, run_id: Ecto.UUID.generate(), tokens_in: 9_000, cost: "1")
+
     assert {:ok, read} = Page.trace(ctx.admin, running.id)
     built = Trace.build(read)
-    stats = Map.new(built.stats, &{&1.key, &1})
+    stats = Map.new(built.stats, &{&1.key, &1.value})
 
     assert Enum.map(built.stats, & &1.key) ==
              ~w(Started Took Steps Calls Tokens Cost Project Level)
 
-    assert stats["Took"].value =~ "of about"
-    assert stats["Project"].value == ctx.project.name
-    assert stats["Tokens"].sample
-    assert stats["Cost"].sample
-    refute stats["Steps"].sample
+    assert stats["Took"] =~ "of about"
+    assert stats["Project"] == ctx.project.name
+    assert stats["Tokens"] == "1,640"
+    assert stats["Cost"] == "$0.0123"
   end
 
   test "a filter no line passes says so and offers to clear the filters", ctx do
@@ -908,7 +911,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 17
+      assert length(many) <= 20
 
       work = read.work
       assert work.total == 1_006

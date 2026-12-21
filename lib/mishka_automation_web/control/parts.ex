@@ -954,7 +954,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   defp sample_title(%{id: "team:" <> _rest}), do: Sample.why(:bots)
   defp sample_title(%{id: "mach:" <> _rest}), do: Sample.why(:bots)
-  defp sample_title(%{id: "budget"}), do: Sample.why(:spend)
   defp sample_title(%{col: 4}), do: Sample.why(:guards)
   defp sample_title(_node), do: Sample.why(:uses)
 
@@ -1874,11 +1873,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
           >
             <span class="text-[#6f6d68]">{stat.key}</span>
             <span class={["font-semibold text-[#17161a]", Components.mono_font()]}>{stat.value}</span>
-            <Components.sample_chip
-              :if={stat.sample}
-              title={stat.sample}
-              class="!px-1 !py-0 !text-[9px] !leading-[13px]"
-            />
           </span>
         </div>
         <div class="overflow-x-auto max-[640px]:hidden">

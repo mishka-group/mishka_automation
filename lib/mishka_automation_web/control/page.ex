@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   ## Queries
 
-  `read/2`, the vital signs and the map, reads in at most nineteen queries whatever the number of
+  `read/2`, the vital signs and the map, reads in at most twenty-two queries whatever the number of
   workflows and runs:
 
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate.
@@ -20,6 +20,10 @@ defmodule MishkaAutomationWeb.Control.Page do
       the runs going now and held for a free place.
     * the tool calls of the last two minutes (`tool_calls/2`): one aggregate read of the workflow
       steps' calls and one of the MCP hub's.
+    * the spend (`MishkaAutomation.Spend.Page`, none for a reader who may not read usage): the
+      model calls and the spend of the last two minutes, one aggregate read of the usage rows
+      (`live/3`), and the month, one of its day lines and one of the site's month budget
+      (`month/3`).
     * the servers behind the MCP hub (`hub_servers/1`): one read of the site's outside servers;
       the CMS's own sources of tools come from memory.
     * Knowledge: the notes the site's runs read today, one count (none on All sites).
@@ -41,7 +45,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   its run and workflow, `MishkaAutomation.Resources.Fragments.RunEventLog`), `log_counts/3` every
   count of its controls in one aggregate, and `bars/3` the last two minutes' lines in one query.
   `trace/2` reads one run as One run's page does (`MishkaAutomationWeb.Run.Page.read/2`), its
-  waits and the calls of its connections, two more.
+  waits and the calls of its connections, two more, and what it spent
+  (`MishkaAutomation.Spend.Page.run/3`), one more for a reader of usage.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -54,6 +59,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.{RunEvent, Scope, StepRun, Wait, Workflow}
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -74,8 +80,9 @@ defmodule MishkaAutomationWeb.Control.Page do
   def page_size, do: @page
 
   @doc """
-  The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, hub_servers:,
-  cards:, work:, connections:, asks:, step_types:, people:, knowledge:}`. See the moduledoc for its
+  The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, model_calls:,
+  spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:}`,
+  `model_calls` and `spend` nil for a reader who may not read usage. See the moduledoc for its
   queries.
   """
   @spec read(map(), DateTime.t()) :: map()
@@ -84,6 +91,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       runs: RunList.run_counts(user, "today"),
       pulse: pulse(user, now),
       tool_calls: tool_calls(user, now),
+      model_calls: spend(user, &SpendPage.live/3, now),
+      spend: spend(user, &SpendPage.month/3, now),
       hub_servers: hub_servers(user),
       cards: cards(user, now),
       work: work(user),
@@ -94,6 +103,13 @@ defmodule MishkaAutomationWeb.Control.Page do
       knowledge: knowledge(user),
       alerts: alerts(user, now)
     }
+  end
+
+  defp spend(user, read, now) do
+    case SpendPage.reads?(user) do
+      true -> read.(user.site_id, user, now)
+      false -> nil
+    end
   end
 
   # The notes the site's runs read today (`MishkaAutomation.Knowledge.Numbers.reads/2`), one count;
@@ -836,9 +852,10 @@ defmodule MishkaAutomationWeb.Control.Page do
   ## One run as a trace
 
   @doc """
-  One run as a trace for `user`: `{:ok, %{run:, lane:, waits:, calls:}}`, the run as One run's
-  page reads it, its lane (`MishkaAutomationWeb.Run.Page.lane/1`), every wait it opened (a card
-  or a timer, open or ended) and the calls of its connections the reader may see; or
+  One run as a trace for `user`: `{:ok, %{run:, lane:, waits:, calls:, spent:}}`, the run as One
+  run's page reads it, its lane (`MishkaAutomationWeb.Run.Page.lane/1`), every wait it opened (a
+  card or a timer, open or ended), the calls of its connections the reader may see, and what it
+  spent (`MishkaAutomation.Spend.Page.run/3`, nil for a reader who may not read usage); or
   `{:error, :not_found}`.
   """
   @spec trace(map(), String.t()) :: {:ok, map()} | {:error, :not_found}
@@ -863,7 +880,13 @@ defmodule MishkaAutomationWeb.Control.Page do
 
       run = with_workflow_numbers(run, opts)
 
-      {:ok, %{run: run, lane: RunPage.lane(run), waits: waits, calls: calls}}
+      spent =
+        case SpendPage.reads?(user) do
+          true -> SpendPage.run(run.site_id, run.id, user)
+          false -> nil
+        end
+
+      {:ok, %{run: run, lane: RunPage.lane(run), waits: waits, calls: calls, spent: spent}}
     end
   end
 

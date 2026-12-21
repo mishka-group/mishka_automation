@@ -22,11 +22,12 @@ defmodule MishkaAutomation.Run.Log do
   | Source | Kinds |
   |---|---|
   | run | `run_*` |
+  | model | `model_*`: an AI step's line for each model call (`model_call`: its model, tokens and cost) |
   | decision | `wait_opened`, `card_passed` |
   | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
   | system | an extension's kind (`name.kind`) |
 
-  The sources an AI step writes (models, tools, checks, channels, coding agents) are listed so the
+  The other sources an AI step may write (tools, checks, channels, coding agents) are listed so the
   page draws their chips, and count nothing until a plugin writes their kinds.
 
   `filter/2` keeps the lines the read's arguments name; each adds up: `since` and `until` (the
@@ -130,6 +131,7 @@ defmodule MishkaAutomation.Run.Log do
   @doc "The source of a line of `kind`."
   @spec source_of(String.t()) :: atom()
   def source_of("run_" <> _rest), do: :run
+  def source_of("model_" <> _rest), do: :model
   def source_of(kind) when kind in @decision_kinds, do: :decision
   def source_of(kind) when kind in @step_kinds, do: :step
 

@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
       or the pause before a retry), and each call of a connection it made.
     * The stats say when it started, how long it took (the steps' own run time, as One run's page
       says it; while it goes, the time so far of about its workflow's usual time), its steps and
-      calls, its tokens and cost (samples), its project and its level. A step's tries are said
+      calls, its tokens and cost (`MishkaAutomation.Spend.Page.run/3`, read with the run), its
+      project and its level. A step's tries are said
       in its row.
 
   Times are said in the run's site's time zone (`MishkaAutomation.Run.List.zone/1`).
@@ -26,7 +27,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomationWeb.Control.Sample
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage
 
   @doc """
@@ -36,7 +38,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   while the run goes (nil once it ended).
   """
   @spec build(map(), DateTime.t()) :: map()
-  def build(%{run: run, lane: lane, waits: waits, calls: calls}, now \\ DateTime.utc_now()) do
+  def build(%{run: run, lane: lane, waits: waits, calls: calls} = read, now \\ DateTime.utc_now()) do
     start = run.inserted_at
     ended = run.finished_at
     finish = ended || now
@@ -59,7 +61,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
         ),
       state: state(run),
       sandbox?: run.sandbox == true,
-      stats: stats(run, calls, zone, finish),
+      stats: stats(run, calls, Map.get(read, :spent), zone, finish),
       ticks: for(part <- [0, 0.25, 0.5, 0.75, 1], do: RunPage.ms(round(total * part))),
       rows: rows,
       now: if(is_nil(ended), do: 100.0)
@@ -319,25 +321,23 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   # The chips over the timeline, as the design has them: when it started, how long it took (while
   # it goes, "so far of about" the workflow's usual time over its last 20 runs), its steps and
-  # calls, its tokens and cost (samples), its project and its level. Its tries, waits and time
-  # held are rows of the timeline.
-  defp stats(run, calls, zone, finish) do
-    usage = Sample.trace_usage(run.steps_total || 0)
-
+  # calls, its tokens and cost (left out for a reader who may not read usage), its project and its
+  # level. Its tries, waits and time held are rows of the timeline.
+  defp stats(run, calls, spent, zone, finish) do
     [
       stat(gettext("Started"), clock(run.inserted_at, zone)),
       stat(gettext("Took"), took(run, finish)),
       stat(gettext("Steps"), "#{run.steps_done} of #{run.steps_total}"),
       stat(gettext("Calls"), to_string(length(calls))),
-      stat(gettext("Tokens"), usage.tokens, Sample.why(:usage)),
-      stat(gettext("Cost"), usage.cost, Sample.why(:usage)),
+      stat(gettext("Tokens"), spent && OverviewParts.number(spent.tokens)),
+      stat(gettext("Cost"), spent && SpendPage.money(spent.cost, 4)),
       stat(gettext("Project"), project(run)),
       stat(gettext("Level"), "L#{run.level_at_start}")
     ]
     |> Enum.reject(&is_nil(&1.value))
   end
 
-  defp stat(key, value, sample \\ nil), do: %{key: key, value: value, sample: sample}
+  defp stat(key, value), do: %{key: key, value: value}
 
   defp took(%{finished_at: nil} = run, finish) do
     so_far = RunPage.ms(DateTime.diff(finish, run.inserted_at, :millisecond))

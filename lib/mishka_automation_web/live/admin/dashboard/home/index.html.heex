@@ -191,7 +191,22 @@ SPDX-License-Identifier: Apache-2.0
         >
         </div>
     <% end %>
-    <Parts.fuel month={Sample.month()} name={month_name()} />
+    <%= case @panels.fuel do %>
+      <% :ok -> %>
+        <Parts.fuel :if={@data.spend} month={@data.spend} name={month_name(@data.spend.today)} />
+      <% :failed -> %>
+        <Parts.failed
+          panel="fuel"
+          title={gettext("The month's spend could not be read.")}
+          class="min-h-[260px] max-[640px]:hidden"
+        />
+      <% :loading -> %>
+        <div
+          class="mk-skel h-[260px] rounded-2xl max-[640px]:hidden"
+          data-testid="overview-fuel-loading"
+        >
+        </div>
+    <% end %>
     <Parts.bots bots={Sample.teams()} />
   </div>
 

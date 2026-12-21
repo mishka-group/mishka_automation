@@ -4,10 +4,9 @@
 
 defmodule MishkaAutomationWeb.Overview.Sample do
   @moduledoc """
-  What the Overview (#27, board 2) draws from samples, because it needs AI steps, coding agents or
-  bots, none of which Automation has yet: the spend of this month (the band's last number and
-  "Fuel"), its parts, and the bots on duty. The month's spend is Autonomy levels' own sample
-  (`MishkaAutomationWeb.Trust.Sample.month/1`), so both pages say the same. Each value is shaped
+  What the Overview (#27, board 2) draws from samples, because it needs bots, which Automation
+  has not yet: the bots on duty and their teams' spend. The month's spend is real
+  (`MishkaAutomation.Spend.Page.month/3`). Each value is shaped
   as the real one will be; each function carries the `# TODO:` that says what makes it real, and
   `TODO.md` lists them under "Overview". The page marks every block drawn from here with the
   "Sample" chip (`MishkaAutomationWeb.Components.sample_chip/1`).
@@ -16,33 +15,6 @@ defmodule MishkaAutomationWeb.Overview.Sample do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Trust.Sample, as: TrustSample
-
-  @doc """
-  The spend of this month: `%{used:, cap:, pct:, projected:, day:, start:, parts:}`, `parts` the
-  models', the tools' and the coding agents' share of it. The projection is Trust's forecast, so
-  both pages say the same.
-  """
-  # TODO: read the month's spend and its parts from the AI steps plugin's usage rows, and the cap from the site budget
-  @spec month(Date.t()) :: map()
-  def month(today \\ Date.utc_today()) do
-    %{used: used, cap: cap} = TrustSample.month(today)
-    agents = 30.20
-    tools = Float.round((used - agents) * 0.22, 2)
-
-    %{
-      used: used,
-      cap: cap,
-      pct: min(100.0, used / cap * 100),
-      projected: TrustSample.money(571, 0),
-      day: today.day,
-      start: Calendar.strftime(Date.beginning_of_month(today), "%-d %b"),
-      parts: [
-        {gettext("Models"), TrustSample.money(used - agents - tools)},
-        {gettext("Tools"), TrustSample.money(tools)},
-        {gettext("Coding agents"), TrustSample.money(agents)}
-      ]
-    }
-  end
 
   @doc """
   The bots on duty: their teams, each `%{key:, name:, job:, spent:, cap:, pct:, held?:, tone:}`,
@@ -105,9 +77,6 @@ defmodule MishkaAutomationWeb.Overview.Sample do
 
   @doc "What the Sample chip of a block says."
   @spec why(atom()) :: String.t()
-  def why(:spend),
-    do: gettext("Spend and budgets come with the AI steps plugin. These numbers are samples.")
-
   def why(:bots), do: gettext("Automation has no bots yet. These are samples.")
 
   def why(:cost),

@@ -24,14 +24,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       a role in a project through `MishkaAutomation.ProjectMember`'s own actions; its toast opens
       the person and has **Undo** (`MishkaAutomation.People.AccessForm.undo/2`).
 
-  What nothing records yet (spend, bots) comes from `MishkaAutomationWeb.People.Sample`.
+  Each person's spend this month and their budget are numbers of the people's read
+  (`MishkaAutomation.People.Roster`), shown to a reader of usage
+  (`MishkaAutomationWeb.People.Page.spend/2`). What nothing records yet (bots) comes from
+  `MishkaAutomationWeb.People.Sample`.
 
     * **Give access** is offered to whoever may give a role: a master, a full admin of Automation,
       or a publisher of a project (`MishkaAutomationWeb.People.Page.manager?/1`).
 
   Live: it follows the site's workflows (a version published and a level changed move the
-  workflow too), runs, cards, projects, roles, removals and the CMS permissions of its people
-  (`MishkaAutomation.Topics.people/1`); a burst of changes reads the page once
+  workflow too), runs, cards, projects, roles, removals, the CMS permissions of its people
+  (`MishkaAutomation.Topics.people/1`) and its spend (`MishkaAutomation.Topics.spend/1`); a burst of changes reads the page once
   (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the page's process and at most once every
   two seconds (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`), so "active now", the
   runs started and when a person was last seen move as their runs do. A waiting card's time left
@@ -101,7 +104,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         Topics.runs(site_id) ++
         Topics.cards(site_id) ++
         Topics.projects(site_id) ++
-        Topics.members(site_id) ++ Topics.removals(site_id) ++ Topics.people(site_id)
+        Topics.members(site_id) ++
+        Topics.removals(site_id) ++ Topics.people(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -235,9 +239,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   defp rows(socket, rows) do
     max = socket.assigns.max_runs
+    user = socket.assigns.current_user
 
     Enum.map(rows, fn row ->
-      Map.merge(row, %{runs_pct: round(row.runs / max * 100), spend: Sample.spend(row)})
+      Map.merge(row, %{runs_pct: round(row.runs / max * 100), spend: Page.spend(row, user)})
     end)
   end
 

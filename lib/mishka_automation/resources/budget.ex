@@ -90,6 +90,12 @@ defmodule MishkaAutomation.Budget do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :every_site do
+      description "Every site's budgets at once, for what a master on All sites counts (the Overview, the Control room)."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+    end
+
     create :set do
       description "Sets a budget of the person's own site, for one scope and period."
       accept [:scope, :scope_id, :period | @fields]
