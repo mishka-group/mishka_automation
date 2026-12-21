@@ -127,23 +127,16 @@ defmodule MishkaAutomationWeb.Library.Parts do
   ## How one step is put together
 
   @doc """
-  "How one step is put together": a sample AI step and its five parts, each opening the block or
-  page it comes from.
+  "How one step is put together": an AI step of the site and its five parts, each opening the
+  block or page it comes from. "Open the builder" opens that step.
   """
-  # TODO: draw a real AI step of the site once AI steps exist (MishkaAutomationWeb.Library.Sample.anatomy/0)
-  attr(:anatomy, :map, required: true)
-
-  attr(:builder, :string,
-    default: nil,
-    doc: "the builder of a workflow of the site, when there is one"
-  )
+  attr(:anatomy, :map, required: true, doc: "`MishkaAutomationWeb.Library.Anatomy.read/1`")
 
   def anatomy(assigns) do
     ~H"""
     <section
       class="rounded-2xl border border-[#dcdbf5] bg-[#faf9ff] p-5"
       data-testid="library-anatomy"
-      data-sample="true"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div>
@@ -164,7 +157,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
             )}
           </span>
           <.link
-            navigate={@builder || Routes.workflows_path()}
+            navigate={@anatomy.builder || Routes.workflows_path()}
             class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
             data-testid="library-open-builder"
           >
@@ -181,6 +174,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
             href={part_href(part.key)}
             class="mk-card block min-w-0 flex-auto rounded-[13px] border border-[#e4e2f7] bg-white p-3 text-inherit no-underline"
             data-testid="library-anatomy-part"
+            data-part={part.key}
           >
             <div class="flex items-center gap-2">
               <span class={[

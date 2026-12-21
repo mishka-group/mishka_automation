@@ -37,8 +37,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   The skills are the site's and the global ones with the plugins' (`MishkaAutomation.Skills.library/1`,
   #262), read with the shelves; a skill's own page and New skill come with #65 and say so when
-  pressed. What needs AI steps or bots is drawn from `MishkaAutomationWeb.Library.Sample` and says
-  so when pressed: how one step is put together and the evals.
+  pressed. "How one step is put together" is a real AI step of the site
+  (`MishkaAutomationWeb.Library.Anatomy`, #266), read with the shelves. The evals are drawn from
+  `MishkaAutomationWeb.Library.Sample` and say so when pressed.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -55,7 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{StepTypeSwitch, Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
+  alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts}
@@ -77,7 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(site_id: user.site_id, site: site(user))
       |> assign(params: %{}, q: nil, tq: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, add_server?: add_server?(user))
-      |> assign(skills: [], anatomy: Sample.anatomy())
+      |> assign(skills: [], anatomy: nil)
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
       |> start_read()
       |> Ask.attach()
@@ -171,6 +172,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         library: library,
         tools: Page.tools(site_id, user),
         skills: MishkaAutomation.Skills.library(site_id),
+        anatomy: Anatomy.read(site_id),
         uncallable: Catalog.uncallable(),
         dropped: Catalog.dropped()
       }
@@ -528,7 +530,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
       <Parts.search q={@q} counts={@counts} user={@current_user} />
 
-      <Parts.anatomy anatomy={@anatomy} />
+      <Parts.anatomy :if={@anatomy} anatomy={@anatomy} />
 
       <Components.read_state
         read={@shelves}

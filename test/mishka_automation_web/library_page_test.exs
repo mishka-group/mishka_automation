@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   import ExUnit.CaptureLog
 
@@ -844,11 +845,81 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
   end
 
-  describe "what needs AI" do
-    test "is drawn as a sample and says so when pressed", ctx do
+  describe "How one step is put together" do
+    defp part(view, key),
+      do:
+        view
+        |> element("[data-testid=library-anatomy-part][data-part=#{key}]")
+        |> render()
+        |> String.replace("</div>", " ")
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> unmarked()
+        |> String.split()
+        |> Enum.join(" ")
+
+    test "says what each part holds while the site has no AI step", ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert has_element?(view, "[data-testid=library-anatomy]")
+      assert has_element?(view, "[data-testid=library-anatomy]", "An AI step")
+      assert part(view, "tools") =~ "each runs alone or asks first"
+      assert has_element?(view, "[data-testid=library-open-builder][href$='/workflows']")
+    end
+
+    test "draws the fullest AI step of the workflow changed last, for its site only", ctx do
+      stand_in = MishkaAutomation.Test.AI.stand_in!()
+      MishkaAutomation.Test.AI.provider!(stand_in, ctx.opts)
+
+      ai = %{
+        "prompt" => "Tidy the drafts",
+        "tools" => ["blog:blog_post:read", "blog:blog_post:update"],
+        "ask_before" => ["blog:blog_post:update"],
+        "skills" => ["house-style"],
+        "max_cost" => 0.4,
+        "rounds" => 12
+      }
+
+      steps = [
+        %{"id" => "a", "group" => "main", "type" => "ai.generate", "name" => "Plain"},
+        %{
+          "id" => "b",
+          "group" => "main",
+          "type" => "ai.agent",
+          "name" => "Draft the post",
+          "settings" => ai
+        }
+      ]
+
+      workflow =
+        create_workflow!(
+          %{project_id: ctx.project.id, draft: Map.put(draft("Desk", []), "steps", steps)},
+          ctx.opts
+        )
+
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+      assert has_element?(view, "[data-testid=library-anatomy]", "Draft the post")
+      assert part(view, "model") =~ "stand-in-small effort medium · falls back to stand-in-large"
+      assert part(view, "tools") =~ "2 tools 1 run alone · 1 ask first"
+      assert part(view, "skills") =~ "1 skill house-style"
+      assert part(view, "guard") =~ "$0.40 a run at most 12 rounds"
+
+      assert has_element?(
+               view,
+               "[data-testid=library-open-builder][href*='#{workflow.id}/edit'][href*='step=b']"
+             )
+
+      assert MishkaAutomationWeb.Library.Anatomy.read(create_site!().id).builder == nil
+
+      {_read, asked} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          MishkaAutomationWeb.Library.Anatomy.read(ctx.site.id)
+        end)
+
+      assert length(asked) == 6
+    end
+
+    test "the evals say they come later", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
       view |> element("[data-testid=library-evals]") |> render_click()
       assert render(view) =~ "Eval suites come with the AI steps."
     end
