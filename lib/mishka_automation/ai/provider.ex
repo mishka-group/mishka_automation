@@ -145,6 +145,89 @@ defmodule MishkaAutomation.AI.Provider do
   def abilities(_abilities), do: abilities(%{})
 
   @doc """
+  What the model `id` of the provider row `provider` can do: what the row's plugin `module`
+  answers (`abilities/1` of the plugin), every ability of `ability_names/0` named, and any other
+  it answers (a check's own, `refusal_probe`) kept. A row whose plugin does not say whether the
+  model thinks (models added by hand) thinks when `llm_db` lists the model as one whose thinking
+  is set by effort at the provider of the row's address: the one at the same host whose address
+  shares the most of the row's path (OpenCode Go's `https://opencode.ai/inference/go/openai/v1`,
+  for both of its wires), as OpenCode Go's `deepseek-v4.1-flash` is. Its calls then send the
+  effort, with room for the thinking above the answer (`most_tokens/4` on the OpenAI chat wire;
+  ReqLLM's thinking budget on the Messages wire). `MishkaAutomation.AI.Call`, its budget gate and "Test it"
+  (`MishkaAutomation.AI.Conformance`) all read a model's abilities here.
+  """
+  @spec model_abilities(module(), map(), String.t()) :: %{atom() => boolean()}
+  def model_abilities(module, provider, id) do
+    own = id |> module.abilities() |> catalog_thinking(provider, id)
+    Map.merge(own, abilities(own))
+  end
+
+  defp catalog_thinking(%{thinking: _said} = own, _provider, _id), do: own
+
+  defp catalog_thinking(own, %{base_url: url}, id) when is_binary(url) do
+    case listed_at(URI.parse(url)) do
+      nil -> own
+      catalog -> Map.put(own, :thinking, catalog |> LLMDB.model(id) |> thinks?())
+    end
+  end
+
+  defp catalog_thinking(own, _provider, _id), do: own
+
+  # The provider `llm_db` lists at the same host whose address shares the most of the row's path:
+  # OpenCode Go's Anthropic wire (`/inference/go/anthropic`) is the provider listed at its OpenAI
+  # wire (`/inference/go/openai/v1`), not OpenCode Zen (`/zen/v1`).
+  defp listed_at(%URI{host: host, path: path}) when is_binary(host) do
+    LLMDB.providers()
+    |> Enum.flat_map(fn
+      %{id: id, base_url: listed} when is_binary(listed) ->
+        case URI.parse(listed) do
+          %URI{host: ^host, path: at} -> [{shared(path, at), id}]
+          _elsewhere -> []
+        end
+
+      _other ->
+        []
+    end)
+    |> Enum.max_by(&elem(&1, 0), fn -> {0, nil} end)
+    |> elem(1)
+  end
+
+  defp listed_at(_uri), do: nil
+
+  defp shared(path, at) do
+    [path, at]
+    |> Enum.map(&String.split(&1 || "", "/", trim: true))
+    |> Enum.zip()
+    |> Enum.take_while(fn {one, other} -> one == other end)
+    |> length()
+  end
+
+  defp thinks?({:ok, %{capabilities: %{reasoning: %{effort: %{supported: true}}}}}), do: true
+
+  defp thinks?({:ok, %{capabilities: %{reasoning: %{enabled: true}}, extra: %{} = extra}}),
+    do: Enum.any?(extra["reasoning_options"] || [], &(&1["type"] == "effort"))
+
+  defp thinks?(_found), do: false
+
+  @thinking_room %{low: 1024, medium: 4096, high: 8192, max: 16_384}
+
+  @doc """
+  The `max_tokens` a call of a model with `abilities` at `effort` sends on `wire`, for an answer
+  of at most `max_tokens`. On the OpenAI chat wire a model's thinking counts in its
+  `max_tokens`, so a model that thinks gets room for it on top: 1024 tokens at effort `low`, 4096
+  at `medium`, 8192 at `high` (and with no effort, the provider's own) and 16384 at `max`;
+  `max_tokens` stays the answer's own budget, and a short step is not cut while it thinks
+  (DeepSeek V4.1 Flash thinks about 60 tokens at `low` before a one-line answer). Every other
+  call sends `max_tokens` as it is. The budget gate prices the worst case from the same number.
+  """
+  @spec most_tokens(pos_integer() | nil, map(), atom() | nil, atom()) :: pos_integer() | nil
+  def most_tokens(max_tokens, %{thinking: true}, effort, :openai_chat)
+      when is_integer(max_tokens),
+      do: max_tokens + Map.get(@thinking_room, effort, @thinking_room.high)
+
+  def most_tokens(max_tokens, _abilities, _effort, _wire), do: max_tokens
+
+  @doc """
   The chat models `llm_db` lists for the ReqLLM provider `provider` (`LLMDB.models/1`), the way
   Knowledge's embedder reads its models (`MishkaAutomation.Knowledge.Embedder.ReqLlm.models/1`):
   no retired or deprecated one, none that only embeds or reranks, sorted by id, each with its

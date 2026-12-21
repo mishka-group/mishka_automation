@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
       definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
       higher (a call with the prompt cache writes its prompt at it);
-    * its `max_tokens` at the model's output price; with none, the model's own output limit in
+    * its `max_tokens` at the model's output price, with the room a model that thinks gets on the
+      OpenAI chat wire (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the model's own output limit in
       `llm_db`, which ReqLLM sends by default, else 1024 on the Messages wire (ReqLLM's own
       default there) and 4096 on the others (ReqLLM's fallback for a model it does not know).
 
@@ -142,8 +143,16 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   ## The worst case
 
-  defp worst(%{request: request, provider: provider, model: model}) do
+  defp worst(%{request: request, provider: provider, model: model} = data) do
     %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()
+
+    most =
+      Provider.most_tokens(
+        request.max_tokens,
+        abilities(provider, model),
+        data[:effort],
+        provider.wire
+      )
 
     prices = %{
       input: model.price_in || cost[:input],
@@ -156,7 +165,17 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
     |> Kernel.+(tools_bytes(request.tools, provider.wire))
     |> Gate.tokens()
-    |> Gate.worst(out(request.max_tokens, limits, provider.wire), prices)
+    |> Gate.worst(out(most, limits, provider.wire), prices)
+  end
+
+  defp abilities(provider, model) do
+    case Provider.fetch(provider.kind) do
+      {:ok, plugin} ->
+        Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id)
+
+      :error ->
+        %{}
+    end
   end
 
   # The model the call sends, as its provider plugin names it (no query); none when no plugin

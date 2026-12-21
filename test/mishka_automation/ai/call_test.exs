@@ -677,6 +677,48 @@ defmodule MishkaAutomation.AI.CallTest do
     end
   end
 
+  describe "a model that thinks on the OpenAI chat wire" do
+    setup ctx do
+      :ok = AI.plug_stand_in()
+      ctx
+    end
+
+    test "is sent its effort and room for its thinking above the answer's max_tokens", ctx do
+      stand_in = AI.stand_in!([{:text, "Done"}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        kind: :stand_in,
+        wire: :openai_chat,
+        models: ["deepseek-v4.1-flash"],
+        effort: :low
+      )
+
+      assert {:ok, %Answer{text: "Done"}} = Call.text(ask(ctx, %{max_tokens: 64}))
+      %{body: body} = AI.assert_asked(stand_in)
+      assert body["reasoning_effort"] == "low"
+      assert (body["max_tokens"] || body["max_completion_tokens"]) == 64 + 1024
+    end
+
+    test "an answer its thinking cut at max_tokens with no text fails with a sentence, and its row is kept",
+         ctx do
+      stand_in =
+        AI.stand_in!([{:recorded, "test/fixtures/ai/opencode_go/openai_chat/thought_only.json"}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        wire: :openai_chat,
+        models: ["deepseek-v4.1-flash"]
+      )
+
+      assert {:error, sentence} = Call.text(ask(ctx, %{max_tokens: 64}))
+      assert sentence =~ "used all its tokens thinking and gave no answer"
+      assert [%{tokens_out: 64, reasoning: 64}] = usages(ctx.site.id)
+    end
+  end
+
   describe "the plugins around a call" do
     test "a plugin before the call stops it with its sentence", ctx do
       stand_in = AI.stand_in!([{:text, "Never"}])

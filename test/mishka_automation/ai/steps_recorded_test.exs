@@ -17,16 +17,52 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   would ask a second time (an answer that did not fit) finds no turn left, so a recording run
   never makes more calls than it has tests.
 
-  On OpenCode Go's chat-completions wire `deepseek-v4.1-flash` spends a 64-token cap on its
-  reasoning before it answers a label (recorded 2026-12-21): its test reads that answer as the
-  miss it is.
+  On OpenCode Go's chat-completions wire `deepseek-v4.1-flash` thinks before it answers, and its
+  thinking counts in `max_tokens`: with 64 tokens and no effort it thought until the cap and
+  answered nothing (`openai_chat/thought_only.json`, recorded 2026-12-21, read by `call_test.exs`).
+  The call now sends it effort low and room for its thinking, and it answers the label.
   """
   # Recording runs share one budget of real calls.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.StepType.{Classify, Extract, Generate}
   alias MishkaAutomation.Test.{AI, AIStandIn, StepTypeCase}
+
+  # A row of OpenCode Go as a site adds it: models added by hand on `openai_compatible`, which
+  # think as `llm_db` lists them at OpenCode Go's address (`Provider.model_abilities/3`). The
+  # stand-in has an address of its own, so this kind answers for the row it stands in for.
+  defmodule Gateway do
+    @moduledoc false
+    use MishkaAutomation.AI.Provider,
+      key: "test.opencode_go",
+      label: "OpenCode Go",
+      summary: "OpenCode Go, as a row of models added by hand.",
+      wire: :anthropic,
+      wires: [:openai_chat],
+      needs: :both
+
+    alias MishkaAutomation.AI.Provider
+
+    @address %{base_url: "https://opencode.ai/inference/go/openai/v1"}
+
+    @impl true
+    def models(_provider), do: []
+
+    @impl true
+    defdelegate spec(provider, id), to: Provider.OpenAiCompatible
+
+    @impl true
+    def abilities(id), do: Provider.model_abilities(Provider.OpenAiCompatible, @address, id)
+  end
+
+  defmodule Gateways do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "automation:models"
+
+    @impl true
+    def call(%{modules: modules} = data),
+      do: {:reply, %{data | modules: Enum.uniq(modules ++ [Gateway])}}
+  end
 
   @fixtures "test/fixtures/ai/anthropic"
   @gateway "test/fixtures/ai/opencode_go"
@@ -70,6 +106,8 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   # OpenCode Go on `wire`, its address the env file's line `address` in a recording run; each
   # of `turns` a fixture's name, or a stand-in's own turn.
   defp gateway!(ctx, wire, address, turns) do
+    :ok = MishkaCmsCore.Test.Installer.register!(Gateways, "automation:models", %{})
+
     stand_in =
       turns
       |> Enum.map(fn
@@ -88,6 +126,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     AI.provider!(stand_in,
       actor: ctx.admin,
       tenant: ctx.site.id,
+      kind: "test.opencode_go",
       wire: wire,
       keys: [ctx.gateway_key],
       models: [@gateway_model],
@@ -169,30 +208,29 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     sorts_a_refund(ctx, "claude-haiku-5-5")
   end
 
-  test "Sort with a model on OpenCode Go's anthropic wire, #{@gateway_model}", ctx do
-    gateway!(ctx, :anthropic, "OPENCODE_BASE_URL", ["step_classify.json"])
+  # On the Messages wire ReqLLM sends the effort as a thinking budget, with `max_tokens` raised
+  # above it, so the step's 64 tokens stay the answer's.
+  test "Sort with a model on OpenCode Go's anthropic wire, #{@gateway_model}: a thinking budget",
+       ctx do
+    stand_in = gateway!(ctx, :anthropic, "OPENCODE_BASE_URL", ["step_classify.json"])
     sorts_a_refund(ctx, @gateway_model)
+
+    %{body: body} = AI.assert_asked(stand_in)
+    assert %{"type" => "enabled", "budget_tokens" => budget} = body["thinking"]
+    assert body["max_tokens"] > budget
   end
 
-  # Recorded 2026-12-21: on the chat-completions wire the model's reasoning took the whole
-  # 64-token cap (`finish_reason` "length", no content), so the step asked again. The second call
-  # is the stand-in's slow-down, never a recorded answer: the step keeps the first one.
-  test "Sort with a model on OpenCode Go's openai_chat wire, #{@gateway_model}: its reasoning takes the 64-token cap",
+  # On the chat-completions wire the model's thinking counts in `max_tokens`: the call sends effort
+  # low and room for the thinking above the step's 64 tokens, and the model answers the label.
+  test "Sort with a model on OpenCode Go's openai_chat wire, #{@gateway_model}: room for its thinking",
        ctx do
     stand_in =
-      gateway!(ctx, :openai_chat, "OPENCODE_OPENAI_BASE_URL", [
-        "step_classify.json",
-        {:status, 429, [{"retry-after", "7"}]}
-      ])
+      gateway!(ctx, :openai_chat, "OPENCODE_OPENAI_BASE_URL", ["step_classify.json"])
 
-    assert {:ok, %{wait: %{until: %DateTime{}}, kept: [first]}} = sort(ctx)
-    assert %Answer{stop: :length, model: @gateway_model, usage: %{tokens_out: 64}} = first
+    sorts_a_refund(ctx, @gateway_model)
 
-    _first = AI.assert_asked(stand_in)
-
-    %{body: %{"messages" => [_system, _user, _answer, %{"content" => said}]}} =
-      AI.assert_asked(stand_in)
-
-    assert inspect(said) =~ "did not fit"
+    %{body: body} = AI.assert_asked(stand_in)
+    assert body["reasoning_effort"] == "low"
+    assert (body["max_tokens"] || body["max_completion_tokens"]) == 64 + 1024
   end
 end

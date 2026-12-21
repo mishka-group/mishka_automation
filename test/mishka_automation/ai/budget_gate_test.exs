@@ -339,6 +339,29 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert with_tool > worst
     end
 
+    test "a model that thinks on the OpenAI chat wire counts the room for its thinking", ctx do
+      :ok = AI.plug_stand_in()
+
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        kind: :stand_in,
+        wire: :openai_chat,
+        job: "writing",
+        models: ["thinker"],
+        prices: %{"thinker" => {"0", "10000"}},
+        fallback: false,
+        effort: :low
+      )
+
+      budget!(ctx.site, cap: 100)
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(ask(ctx, %{job: "writing"}))
+
+      {%{worst: worst}, _meta} = checked(ctx)
+      assert_in_delta worst, (100 + 1024) * 10_000 / 1_000_000, 1.0e-9
+    end
+
     test "a step that calls no model is never gated", ctx do
       budget!(ctx.site, cap: 1)
       usage!(ctx.site, cost: "5.00")

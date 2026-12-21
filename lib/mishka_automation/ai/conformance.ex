@@ -218,7 +218,9 @@ defmodule MishkaAutomation.AI.Conformance do
   end
 
   defp checked_model(model, provider, plugin, notify, opts) do
-    abilities = plugin.abilities(model.model_id)
+    abilities =
+      Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id)
+
     facts = facts(provider, model.model_id, abilities)
 
     ctx = %{

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.AI.CoreProvidersTest do
   @moduledoc """
   The core's model providers hold the provider contract (`MishkaAutomation.Test.AIProviderCase`),
   as an extension's provider is held in its own suite, and a hosted one lists its models from
-  `llm_db` with no retired or deprecated one.
+  `llm_db` with no retired or deprecated one. A model added by hand thinks when `llm_db` says
+  so at the provider of the row's address, and gets room for its thinking on the OpenAI wire.
   """
   use ExUnit.Case, async: true
 
@@ -56,5 +57,37 @@ defmodule MishkaAutomation.AI.CoreProvidersTest do
 
     assert %{provider: :anthropic} =
              Provider.OpenAiCompatible.spec(%{wire: :anthropic}, "deepseek-v4.1-flash")
+  end
+
+  test "a model added by hand thinks when llm_db says so at the provider of the row's address" do
+    compatible = Provider.OpenAiCompatible
+    openai = %{wire: :openai_chat, base_url: "https://opencode.ai/inference/go/openai/v1/"}
+    anthropic = %{wire: :anthropic, base_url: "https://opencode.ai/inference/go/anthropic"}
+
+    assert %{thinking: true, tools: false} =
+             Provider.model_abilities(compatible, openai, "deepseek-v4.1-flash")
+
+    assert Provider.model_abilities(compatible, anthropic, "deepseek-v4.1-flash").thinking
+    refute Provider.model_abilities(compatible, openai, "a-model-of-tomorrow").thinking
+
+    refute Provider.model_abilities(
+             compatible,
+             %{openai | base_url: "https://gateway.example/v1"},
+             "deepseek-v4.1-flash"
+           ).thinking
+
+    assert Provider.model_abilities(
+             Provider.Anthropic,
+             %{wire: :anthropic, base_url: nil},
+             "claude-opus-5-5"
+           ).thinking
+  end
+
+  test "a model that thinks on the OpenAI chat wire gets room for its thinking above the answer" do
+    assert Provider.most_tokens(64, %{thinking: true}, :low, :openai_chat) == 64 + 1024
+    assert Provider.most_tokens(64, %{thinking: true}, nil, :openai_chat) == 64 + 8192
+    assert Provider.most_tokens(64, %{thinking: false}, :low, :openai_chat) == 64
+    assert Provider.most_tokens(64, %{thinking: true}, :high, :anthropic) == 64
+    assert Provider.most_tokens(nil, %{thinking: true}, :low, :openai_chat) == nil
   end
 end

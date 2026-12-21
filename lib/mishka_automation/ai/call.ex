@@ -32,7 +32,8 @@ defmodule MishkaAutomation.AI.Call do
     1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
        fallback and every key it may try) or the named model's (`for_model/3`).
     2. The plugins of `"automation:ai:before_call"`, handed `%{request:, site_id:, job:, provider:,
-       model:, fallback:, fall_back: nil, stop: nil}`: a plugin stops the call with a sentence in
+       model:, effort:, fallback:, fall_back: nil, stop: nil}` (`effort` the job's, or the
+       request's over it): a plugin stops the call with a sentence in
        `stop`, changes the request (a redaction, a policy), or moves the call to the job's
        fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
@@ -61,7 +62,15 @@ defmodule MishkaAutomation.AI.Call do
       models, `adaptive_thinking_required?` from `llm_db`) `thinking: {type: "adaptive"}` with
       `output_config.effort`, never a thinking budget; an older model that thinks with a budget
       (`claude-sonnet-4-5`) gets ReqLLM's `thinking: {type: "enabled", budget_tokens: …}` for the
-      effort instead.
+      effort instead. A model's abilities are `MishkaAutomation.AI.Provider.model_abilities/3`'s:
+      a model added by hand thinks when `llm_db` says so at the provider of the row's address
+      (OpenCode Go's `deepseek-v4.1-flash`, on both wires).
+    * `max_tokens` is the answer's budget: on the OpenAI chat wire, where a model's thinking
+      counts in it, a model that thinks is sent room for its thinking on top
+      (`MishkaAutomation.AI.Provider.most_tokens/4`). An answer cut at `max_tokens` with no text,
+      no tool call and no object (the model thought until the cap) is
+      `{:error, "The model used all its tokens thinking and gave no answer; …"}`, never an empty
+      answer; its usage row is kept, since the provider billed it.
     * Typed output goes through the output format: `anthropic_structured_output_mode:
       :json_schema` and `openai_structured_output_mode: :json_schema`, so the schema is sent as
       `output_config.format` (Messages) or `response_format` (chat completions), never as a forced
@@ -349,6 +358,7 @@ defmodule MishkaAutomation.AI.Call do
       job: request.job,
       provider: chosen.provider,
       model: chosen.model,
+      effort: chosen.effort,
       fallback: fallback,
       fall_back: nil,
       stop: nil
@@ -435,7 +445,8 @@ defmodule MishkaAutomation.AI.Call do
         base: base,
         call: call,
         spec: plugin.spec(ModelProvider.as_map(provider), model.model_id),
-        abilities: Provider.abilities(plugin.abilities(model.model_id)),
+        abilities:
+          Provider.model_abilities(plugin, ModelProvider.as_map(provider), model.model_id),
         on_chunk: Keyword.get(opts, :on_chunk)
       }
 
@@ -597,7 +608,7 @@ defmodule MishkaAutomation.AI.Call do
   defp prefixed("", messages), do: messages
   defp prefixed(system, messages), do: [Context.system(system) | messages]
 
-  defp options(%{request: request, chosen: chosen} = sent, secret) do
+  defp options(%{chosen: chosen} = sent, secret) do
     timeout = ModelProvider.limits(chosen.provider)["timeout"] * 1000
 
     [
@@ -607,7 +618,7 @@ defmodule MishkaAutomation.AI.Call do
       req_http_options: [headers: headers(sent), receive_timeout: timeout] ++ http_options()
     ]
     |> Kernel.++(sent.base)
-    |> Kernel.++(if request.max_tokens, do: [max_tokens: request.max_tokens], else: [])
+    |> Kernel.++(max_tokens(sent))
     |> Kernel.++(effort(sent))
     |> Kernel.++(tools(sent))
     |> Kernel.++(provider_options(sent))
@@ -638,6 +649,13 @@ defmodule MishkaAutomation.AI.Call do
       |> binary_part(0, 32)
 
   def session(_request), do: Ecto.UUID.generate()
+
+  defp max_tokens(%{request: request, abilities: abilities, chosen: chosen}) do
+    case Provider.most_tokens(request.max_tokens, abilities, chosen.effort, chosen.provider.wire) do
+      nil -> []
+      most -> [max_tokens: most]
+    end
+  end
 
   defp effort(%{abilities: %{thinking: true}, chosen: %{effort: effort}}) when not is_nil(effort),
     do: [reasoning_effort: effort]
@@ -698,10 +716,11 @@ defmodule MishkaAutomation.AI.Call do
     refused? = refused?(response)
     usage = response.usage |> usage() |> recorded(sent, refused?)
 
-    case {refused?, sent.kind} do
-      {true, _kind} -> {:refused, refusal(sent)}
-      {false, :object} -> object(response, sent, usage)
-      {false, _kind} -> {:ok, answer(response, sent, usage, nil)}
+    case {refused?, thought_only?(response), sent.kind} do
+      {true, _thought, _kind} -> {:refused, refusal(sent)}
+      {false, true, _kind} -> {:error, thought_only()}
+      {false, false, :object} -> object(response, sent, usage)
+      {false, false, _kind} -> {:ok, answer(response, sent, usage, nil)}
     end
   end
 
@@ -731,6 +750,24 @@ defmodule MishkaAutomation.AI.Call do
       {heard, _error} -> heard
     end
   end
+
+  # An answer cut at `max_tokens` with nothing in it: the model spent every token on its thinking.
+  defp thought_only?(%ReqLLM.Response{finish_reason: :length} = response),
+    do:
+      (ReqLLM.Response.text(response) || "") == "" and ReqLLM.Response.tool_calls(response) == [] and
+        response.object in [nil, %{}]
+
+  defp thought_only?(_response), do: false
+
+  defp thought_only,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The model used all its tokens thinking and gave no answer; raise Longest answer (tokens) or lower the effort."
+        ),
+        []
+      )
 
   defp refused?(%ReqLLM.Response{finish_reason: :content_filter}), do: true
   defp refused?(response), do: ReqLLM.Response.refusals(response) != []
