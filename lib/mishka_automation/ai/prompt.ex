@@ -15,10 +15,12 @@ defmodule MishkaAutomation.AI.Prompt do
       a new version of it goes live.
     * `messages/2`: the step's `prompt` as the one user message, its `{{path}}` placeholders
       filled from the run's data (`MishkaAutomation.StepType.Helpers.written/2`): the only part
-      that changes from run to run.
+      that changes from run to run. A text the workflow did not write (a fetched page, an email)
+      goes between a line `<<<name` and a line `name>>>` of the prompt, so the model is told it is
+      data and it cannot close its own fence (`MishkaAutomation.AI.Fence.filled/2`).
   """
 
-  alias MishkaAutomation.StepType.Helpers
+  alias MishkaAutomation.AI.Fence
 
   @doc """
   The system prompt of a step with `settings` and its own `task` (nil for none): the task and the
@@ -82,12 +84,13 @@ defmodule MishkaAutomation.AI.Prompt do
       "Its files you may read with read_skill_file when the instructions point to one: #{named}."
 
   @doc """
-  The messages of a step with `settings`, for the run's `data`: its prompt, filled.
+  The messages of a step with `settings`, for the run's `data`: its prompt, filled, with what it
+  fences marked as data (`MishkaAutomation.AI.Fence.filled/2`).
 
       iex> MishkaAutomation.AI.Prompt.messages(%{prompt: "Order {{input.id}}"}, %{"input" => %{"id" => 7}})
       [%{role: "user", content: "Order 7"}]
   """
   @spec messages(map(), map()) :: [%{role: String.t(), content: String.t()}]
   def messages(settings, data),
-    do: [%{role: "user", content: Helpers.written(settings.prompt, data)}]
+    do: [%{role: "user", content: Fence.filled(settings.prompt, data)}]
 end
