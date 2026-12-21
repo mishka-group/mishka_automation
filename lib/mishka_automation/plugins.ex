@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.AI.{Auth, Conformance, Job, Provider}
 
   alias MishkaAutomation.AI.Hooks.{
+    Audit,
     BudgetGate,
     CardClasses,
     KeyCheck,
@@ -373,11 +374,21 @@ defmodule MishkaAutomation.Plugins do
   `"automation:spend:recorded"` (#258), the AI steps on `"automation:step_types"` (#259, the
   agent #260), the conformance test on `"automation:models:test"` (#263), the check of a typed key
   on `"automation:models:key_check"` (#264), the agent's Tool review
-  card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`).
+  card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
+  AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`).
   """
   @spec ai_hooks() :: [module()]
   def ai_hooks,
-    do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest, KeyCheck, CardClasses, RunPage]
+    do: [
+      BudgetGate,
+      BudgetGate.Release,
+      StepTypes,
+      ProviderTest,
+      KeyCheck,
+      CardClasses,
+      RunPage,
+      Audit
+    ]
 
   @doc """
   The processes of the AI folder, started first in Automation's supervision tree
