@@ -11,7 +11,10 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
     * `:key`: a secret's shape, the leads the hub refuses to keep
       (`MishkaCmsCore.Agent.SecretShapes`: `sk_`, `ghp_`, `xoxb-`, a plugin's own on
       `"agent:secret_shapes"`), a `Bearer` value or a JSON Web Token;
-    * `:email`: an email address;
+    * `:email`: an email address, unless its domain is kept for examples and can never be a real
+      mailbox (RFC 2606, RFC 6761): `example.com`, `example.net`, `example.org` and their
+      subdomains, a name ending in `.example`, `.test`, `.invalid` or `.localhost`, and
+      `localhost`. A docs post that shows `ada@example.com` is not held back for it;
     * `:phone`: a phone number: nine to fifteen digits after a `+`, or three groups of digits
       split by spaces, dots or dashes (`(555) 010-2030`, `050 123 4567`). A date, a time or an
       order number of one run of digits is not one.
@@ -34,14 +37,16 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   @doc """
   The private shapes `text` holds, in the order `:key`, `:email`, `:phone`.
 
-      iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.shapes("Write to desk@example.com")
+      iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.shapes("Write to desk@shop.co")
       [:email]
+      iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.shapes("Write to desk@example.com")
+      []
       iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.shapes("Refunds take 14 days.")
       []
   """
   @spec shapes(String.t()) :: [atom()]
   def shapes(text) do
-    [key: key?(text), email: Regex.match?(email(), text), phone: phone?(text)]
+    [key: key?(text), email: email?(text), phone: phone?(text)]
     |> Enum.filter(&elem(&1, 1))
     |> Enum.map(&elem(&1, 0))
   end
@@ -54,7 +59,13 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
       |> Enum.any?(&(String.length(&1) >= 12 and SecretShapes.secret_shaped?(&1)))
   end
 
-  defp email, do: ~r/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/u
+  defp email?(text) do
+    ~r/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/u
+    |> Regex.scan(text, capture: :all_but_first)
+    |> Enum.any?(fn [domain] -> not Regex.match?(reserved(), domain) end)
+  end
+
+  defp reserved, do: ~r/(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/i
 
   defp phone?(text) do
     Enum.any?(

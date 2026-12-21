@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
   end
 
   test "the built-in drawer lists a failed item; Skip takes it away live", ctx do
-    note = note!(ctx, title: "Desk mail", text: "Write to desk@shop.example for a refund.")
+    note = note!(ctx, title: "Desk mail", text: "Write to desk@shop.co for a refund.")
     Kit.index!(ctx.site)
     assert %{state: :failed} = Kit.item(note)
 
@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
   end
 
   test "Try again marks a failed item waiting for its index job, as a master", ctx do
-    note = note!(ctx, title: "Desk mail", text: "Write to desk@shop.example for a refund.")
+    note = note!(ctx, title: "Desk mail", text: "Write to desk@shop.co for a refund.")
     Kit.index!(ctx.site)
 
     {:ok, view, _html} = open_knowledge(ctx.master_conn)

@@ -257,8 +257,9 @@ per memory, with these defaults.
 An enricher adds facts to an item before it is saved: the summary, the tags, the language, and
 whether it looks private. With no model: `lead_summary` keeps the first sentences, `language`
 reads the site's and the text's script, `private_shapes` holds back a text with a key, a phone
-number or an email address (the hub's `"agent:secret_shapes"` list and two patterns; the index
-settings' `hold:` names which shapes hold, all three by default), and the tags are the person's
+number or an email address (the hub's `"agent:secret_shapes"` list and two patterns; an address
+on a domain kept for examples, such as `ada@example.com` or `noreply@localhost.test`, is not one;
+the index settings' `hold:` names which shapes hold, all three by default), and the tags are the person's
 own. With the AI step, model enrichers on the same event write the summary
 and the tags. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs)
 light up either way and each says what it did ("first lines kept, no model is set").

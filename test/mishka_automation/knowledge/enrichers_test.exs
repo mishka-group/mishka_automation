@@ -32,11 +32,11 @@ defmodule MishkaAutomation.Knowledge.EnrichersTest do
     facts =
       Enricher.run(
         @facts,
-        [%{text: "Refunds take 14 days. Write to desk@shop.example", overlap: 0}],
+        [%{text: "Refunds take 14 days. Write to desk@shop.co", overlap: 0}],
         %{site_language: "en"}
       )
 
-    assert facts.summary == "Refunds take 14 days. Write to desk@shop.example"
+    assert facts.summary == "Refunds take 14 days. Write to desk@shop.co"
     assert facts.language == "en"
     assert facts.private == [:email]
   end

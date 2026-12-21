@@ -284,7 +284,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
   describe "an item that cannot be indexed" do
     test "a private text waits with a sentence until a person lets it be found", ctx do
       ref = watch_telemetry([Index.failed_event()])
-      note = note(ctx, "Write to desk@shop.example for a refund.")
+      note = note(ctx, "Write to desk@shop.co for a refund.")
       index!(ctx.site)
 
       assert %{state: :failed, private: [:email], failure: failure} = item = item(note)
@@ -301,6 +301,14 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
       index!(ctx.site)
       assert %{state: :fresh, private: [:email]} = item(note)
+      assert [_piece] = pieces(note)
+    end
+
+    test "a text that shows only example addresses is found without a person", ctx do
+      note = note(ctx, "Sign in as ada@example.com; mail comes from noreply@localhost.test.")
+      index!(ctx.site)
+
+      assert %{state: :fresh, private: []} = item(note)
       assert [_piece] = pieces(note)
     end
 

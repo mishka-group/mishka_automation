@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
   @moduledoc """
   `private_shapes` (#231): a key by the hub's leads, a Bearer value or a web token, an email
-  address and a phone number written the common ways, and nothing in dates, prices and order
-  numbers.
+  address (not one on a domain kept for examples) and a phone number written the common ways, and
+  nothing in dates, prices and order numbers.
   """
   use ExUnit.Case, async: true
   doctest MishkaAutomation.Knowledge.Enricher.PrivateShapes
@@ -26,13 +26,28 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
   end
 
   test "finds an email address and a phone number written the common ways" do
-    assert PrivateShapes.shapes("Write to desk@shop.example") == [:email]
+    assert PrivateShapes.shapes("Write to desk@shop.co") == [:email]
     assert PrivateShapes.shapes("Call +971 4 123 4567 after nine") == [:phone]
     assert PrivateShapes.shapes("Call (555) 010-2030") == [:phone]
     assert PrivateShapes.shapes("Call 050 123 4567") == [:phone]
 
-    assert PrivateShapes.shapes("desk@shop.example or +44 20 7946 0958 with sk_test_abcdefghijkl") ==
+    assert PrivateShapes.shapes("desk@shop.co or +44 20 7946 0958 with sk_test_abcdefghijkl") ==
              [:key, :email, :phone]
+  end
+
+  test "an address on a domain kept for examples is not one, any other address is" do
+    for text <- [
+          "Write to ada@example.com",
+          "Write to editor@mail.example.org or bob@example.net",
+          "Mail goes from noreply@localhost.test",
+          "Try desk@shop.example, x@y.invalid and dev@app.localhost"
+        ],
+        do: assert(PrivateShapes.shapes(text) == [], text)
+
+    for text <- ["Write to a@b.io", "alice@x.io", "Use bot@mailinator.com", "me@myexample.com"],
+        do: assert(PrivateShapes.shapes(text) == [:email], text)
+
+    assert PrivateShapes.shapes("ada@example.com and alice@x.io") == [:email]
   end
 
   test "finds nothing in dates, times, prices, versions and one run of digits" do
@@ -48,7 +63,7 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
 
   test "answers the shapes in the facts, never the values" do
     %{private: [:email]} =
-      facts = PrivateShapes.enrich(@facts, [%{text: "desk@shop.example"}], %{})
+      facts = PrivateShapes.enrich(@facts, [%{text: "desk@shop.co"}], %{})
 
     refute inspect(facts) =~ "desk@"
   end

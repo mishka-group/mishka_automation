@@ -223,7 +223,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
 
     test "turned off, the note is kept and its item still holds back the private shapes", ctx do
       capture =
-        capture!("text", %{text: "Write to desk@example.com for refunds."}, ctx.admin,
+        capture!("text", %{text: "Write to desk@shop.co for refunds."}, ctx.admin,
           hold_private: false
         )
 
