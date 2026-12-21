@@ -140,6 +140,17 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   defp unsure?(_settings), do: true
 
   @impl MishkaAutomation.StepType
+  @doc "What each of its `labels` must hold."
+  def row_words do
+    %{
+      labels:
+        gettext(
+          "Each label needs a key of small letters, digits and _ that starts with a letter, at most 40 long, and what it means, at most 300."
+        )
+    }
+  end
+
+  @impl MishkaAutomation.StepType
   @doc "Its Prompt in the Builder."
   def setup_form, do: MishkaAutomation.AI.Builder.PromptSetup
 

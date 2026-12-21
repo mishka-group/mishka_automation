@@ -16,6 +16,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   alias MishkaAutomation.Plugins
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Resources.Changes.Draft
 
   @typedoc "One field of the form."
   @type row :: %{
@@ -70,6 +71,42 @@ defmodule MishkaAutomation.StepType.Page.Fields do
     ops = ops(settings)
     Enum.flat_map(List.wrap(errors), &refusal(&1, ops))
   end
+
+  @doc """
+  The `errors` a `settings` module refused a step of type `module` with, each error's `message` in
+  words a person can act on: a limit with its numbers and the field's label ("Longest answer must
+  be from 1 to 64000."), and a list's rows with what each needs (`c:MishkaAutomation.StepType.row_words/0`).
+  Every other error is left as it is.
+  """
+  @spec plain([map()], module(), module()) :: [map()]
+  def plain(errors, settings, module) do
+    ops = ops(settings)
+    labels = asked(module, :labels)
+    rows = asked(module, :row_words)
+    Enum.map(errors, &worded(&1, ops, labels, rows))
+  end
+
+  defp asked(module, fun) do
+    case function_exported?(module, fun, 0) do
+      true -> apply(module, fun, [])
+      false -> %{}
+    end
+  end
+
+  defp worded(%{field: field, errors: [_one | _more]}, _ops, _labels, rows)
+       when is_map_key(rows, field),
+       do: %{field: field, action: :row, message: rows[field]}
+
+  defp worded(%{errors: [_one | _more] = inner} = error, _ops, _labels, _rows),
+    do: %{error | errors: Enum.map(inner, &worded(&1, %{}, %{}, %{}))}
+
+  defp worded(%{action: action, field: field} = error, ops, labels, _rows)
+       when action in [:min_len, :max_len, :integer, :float, :number] do
+    [%{message: message}] = refusal(error, ops)
+    %{error | message: sentence(labels[field] || Draft.label(field), message)}
+  end
+
+  defp worded(error, _ops, _labels, _rows), do: error
 
   @doc "A refusal from `refused/2` as one sentence, its phrase joined to `label`."
   @spec sentence(String.t(), String.t()) :: String.t()

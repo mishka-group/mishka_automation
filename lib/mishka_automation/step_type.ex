@@ -321,6 +321,14 @@ defmodule MishkaAutomation.StepType do
       name is labelled from its name. A person never reads a raw key.
       """
 
+    callback :row_words, [], %{atom() => String.t()},
+      optional: true,
+      doc: """
+      What a row of a list setting must hold, by the setting's name, said when one does not fit:
+      `%{labels: gettext("Each label needs a key and what it means.")}`. Without it the Audit
+      says which of the row's own fields does not fit.
+      """
+
     callback :setup_form, [], module(),
       optional: true,
       doc: """

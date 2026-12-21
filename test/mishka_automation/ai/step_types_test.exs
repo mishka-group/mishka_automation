@@ -42,9 +42,83 @@ defmodule MishkaAutomation.AI.StepTypesTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.AI.Prompt
-  alias MishkaAutomation.AI.StepType.{Classify, Extract, Generate}
+  alias MishkaAutomation.AI.StepType.{Agent, Classify, Compare, Extract, Generate}
   alias MishkaAutomation.{Plugins, StepType}
   alias MishkaAutomation.Test.{AI, StepTypeCase}
+
+  describe "the settings of an AI step" do
+    @caps [
+      {Agent, :rounds, 1, 20, [0, -1, 21], "Most rounds must be from 1 to 20."},
+      {Agent, :max_tool_calls, 1, 100, [0, -1, 101], "Most tool calls must be from 1 to 100."},
+      {Agent, :max_minutes, 1, 120, [0, -1, 121], "Most minutes must be from 1 to 120."},
+      {Agent, :timeout_hours, 1, 720, [0, -1, 721], nil},
+      {Agent, :max_tokens, 1, 64_000, [0, -1, 64_001], nil},
+      {Compare, :judge_max_tokens, 1, 64_000, [0, -1, 64_001], nil}
+    ]
+
+    test "refuse a cap that caps nothing or is past its most, in words that name both ends" do
+      for {type, key, least, most, wrong, said} <- @caps do
+        for value <- [least, most],
+            do: assert(problems(type, %{key => value}) == [], "#{key} #{value}")
+
+        for value <- wrong do
+          assert [%{"field" => field, "message" => message}] = problems(type, %{key => value})
+          assert field =~ to_string(key)
+          message = unmarked(message)
+          refute message =~ "you have sent", "#{key} #{value}: #{message}"
+          if said, do: assert(message == said), else: assert(message =~ "must be from 1 to")
+        end
+      end
+    end
+
+    test "say what a row of a list needs, whatever of it does not fit" do
+      long = String.duplicate("a", 61)
+
+      for label <- [
+            %{"key" => "a"},
+            %{"key" => long, "means" => "m"},
+            %{"key" => "b", "means" => ""}
+          ] do
+        assert [%{"field" => "labels", "message" => message}] =
+                 problems(Classify, %{labels: [%{"key" => "ok", "means" => "Fine"}, label]})
+
+        assert unmarked(message) =~ "Each label needs a key of small letters"
+        assert unmarked(message) =~ "and what it means"
+      end
+
+      for field <- [%{"name" => long}, %{"name" => "Bad name"}, %{"help" => "h"}] do
+        assert [%{"message" => message}] = problems(Extract, %{fields: [field]})
+        assert unmarked(message) =~ "Each field needs a name of small letters"
+      end
+    end
+
+    defp problems(type, settings) do
+      base = %{
+        Agent => %{},
+        Compare => %{"candidates" => [%{"job" => "default"}, %{"job" => "writing"}]},
+        Classify => %{},
+        Extract => %{}
+      }
+
+      settings = Map.new(settings, fn {key, value} -> {to_string(key), value} end)
+
+      MishkaAutomation.Resources.Changes.Draft.problems(%{
+        "meta" => %{"name" => "Desk"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "g"}],
+        "steps" => [
+          %{
+            "id" => "ask",
+            "group" => "g",
+            "type" => Plugins.values(type).key,
+            "name" => "Ask",
+            "settings" => base[type] |> Map.put("prompt", "x") |> Map.merge(settings)
+          }
+        ]
+      })
+      |> Enum.reject(& &1["warning"])
+    end
+  end
 
   defmodule Invoice do
     @moduledoc false

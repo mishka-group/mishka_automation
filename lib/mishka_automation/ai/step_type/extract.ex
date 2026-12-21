@@ -129,6 +129,17 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   def setup_form, do: MishkaAutomation.AI.Builder.PromptSetup
 
   @impl MishkaAutomation.StepType
+  @doc "What each of its `fields` must hold."
+  def row_words do
+    %{
+      fields:
+        gettext(
+          "Each field needs a name of small letters, digits and _ that starts with a letter, at most 60 long. Its help is at most 300."
+        )
+    }
+  end
+
+  @impl MishkaAutomation.StepType
   @doc "Its Prompt, Tools, Skills and Checks in the Builder."
   def inspector, do: MishkaAutomationWeb.AI.StepInspector
 

@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Workflow.{Draft, Edge, Parts, Step, Trigger}
 
   @max_steps 500
@@ -534,9 +535,19 @@ defmodule MishkaAutomation.Workflow.Definition do
     do: error(:steps, gettext("This step type takes no settings."), step: step.id)
 
   defp build_settings(settings_module, module, step) do
-    with {:ok, settings} <- tag(settings_module.builder(step.settings || %{}), step: step.id),
+    with {:ok, settings} <- tag(read_settings(settings_module, module, step), step: step.id),
          :ok <- type_check(own_check(module), settings, step) do
       {:ok, settings}
+    end
+  end
+
+  defp read_settings(settings_module, module, step) do
+    case settings_module.builder(step.settings || %{}) do
+      {:error, errors} when is_list(errors) ->
+        {:error, Fields.plain(errors, settings_module, module)}
+
+      built ->
+        built
     end
   end
 

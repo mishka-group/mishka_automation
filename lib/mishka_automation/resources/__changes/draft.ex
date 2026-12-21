@@ -111,7 +111,9 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   @acronyms ~w(url id http json api ai)
 
-  defp label(field) do
+  @doc "A settings field's name as a person reads it: `:timeout_ms` is \"Timeout ms\"."
+  @spec label(atom() | String.t()) :: String.t()
+  def label(field) do
     field
     |> to_string()
     |> String.split("_")

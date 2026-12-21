@@ -41,7 +41,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       fields ->
-        fit(Extract, %{"prompt" => "-", "fields" => fields}, :fields, name_words())
+        fit(Extract, %{"prompt" => "-", "fields" => fields}, :fields)
     end
   end
 
@@ -63,7 +63,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       labels ->
-        fit(Classify, %{"prompt" => "-", "labels" => labels}, :labels, label_words())
+        fit(Classify, %{"prompt" => "-", "labels" => labels}, :labels)
     end
   end
 
@@ -73,31 +73,22 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       candidates ->
-        fit(Compare, %{"prompt" => "-", "candidates" => candidates}, :candidates, nil)
+        fit(Compare, %{"prompt" => "-", "candidates" => candidates}, :candidates)
     end
   end
 
-  defp fit(type, settings, field, words) do
+  defp fit(type, settings, field) do
     with {:ok, built} <- Module.concat(type, Settings).builder(settings),
          :ok <- type.check_settings(built) do
       :ok
     else
       {:error, sentence} when is_binary(sentence) -> [field: field, message: sentence]
-      {:error, _errors} -> [field: field, message: words || gettext("This does not fit.")]
+      {:error, _errors} -> [field: field, message: words(type, field)]
     end
   end
 
-  defp name_words,
-    do:
-      gettext(
-        "Each field needs a name of small letters, digits and _ that starts with a letter, at most 60 long."
-      )
-
-  defp label_words,
-    do:
-      gettext(
-        "Each label needs a key of small letters, digits and _ that starts with a letter, and what it means."
-      )
+  defp words(Compare, _field), do: gettext("This does not fit.")
+  defp words(type, field), do: type.row_words()[field]
 
   @doc "A field's row as its settings keep it; nil for a row with nothing typed."
   @spec field(map() | term()) :: map() | nil
