@@ -173,10 +173,11 @@ defmodule MishkaAutomationWeb.Settings.Frame do
     """
   end
 
-  @doc "A pill with a dot, in a tone of `MishkaAutomationWeb.Design` (`:ok`, `:warn`, `:bad`, `:info`, `:mute`)."
+  @doc "A pill with a dot, in a tone of `MishkaAutomationWeb.Design` (`:ok`, `:warn`, `:bad`, `:info`, `:mute`); `pulse` makes the dot pulse."
   attr(:tone, :atom, required: true)
   attr(:label, :string, required: true)
   attr(:big, :boolean, default: false)
+  attr(:pulse, :boolean, default: false, doc: "the dot pulses, in an `:ok` or `:info` tone")
   attr(:testid, :string, default: nil)
 
   def pill(assigns) do
@@ -195,12 +196,17 @@ defmodule MishkaAutomationWeb.Settings.Frame do
       <span class={[
         "flex-none rounded-full",
         (@big && "h-[7px] w-[7px]") || "h-1.5 w-1.5",
-        @classes.dot
+        @classes.dot,
+        @pulse && pulse(@tone)
       ]}></span>
       {@label}
     </span>
     """
   end
+
+  defp pulse(:ok), do: "mk-pulse-g"
+  defp pulse(:info), do: "mk-pulse-i"
+  defp pulse(_tone), do: nil
 
   @doc "Rows of facts: each `{key, value}` with a line above it, the value bold on the right."
   attr(:rows, :list, required: true)

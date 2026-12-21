@@ -18,8 +18,9 @@ defmodule MishkaAutomation.Model do
     * `good_at` is the few words a page shows under its name.
     * `off_at` turns it off (`:update` with `off`): no job may take it, and a job that uses it uses
       its fallback.
-    * `conformance_at` is when its conformance test last passed (#263, `:conformed`): a model that
-      has not passed it cannot take a job.
+    * `conformance_at` is when its conformance test last passed (#263): a model that has not
+      passed it cannot take a job. `checks` is what each check of its last test answered (`key`,
+      `state`, `sentence`), kept by the test with `:checked`, which no person may call.
 
   A person holding the Automation settings area adds (`:add`), changes (`:update`) and removes
   (`:remove`) the models of their site's providers; a master those of any site. A person who may
@@ -152,6 +153,26 @@ defmodule MishkaAutomation.Model do
       change set_attribute(:conformance_at, &DateTime.utc_now/0)
     end
 
+    update :checked do
+      description "Keeps what each check of its last conformance test answered, and when it passed: the test's own (#263)."
+      require_atomic? false
+      accept [:checks]
+
+      argument :passed, :boolean,
+        allow_nil?: false,
+        description: "No check failed and one passed at least."
+
+      change fn changeset, _context ->
+        case Ash.Changeset.get_argument(changeset, :passed) do
+          true ->
+            Ash.Changeset.force_change_attribute(changeset, :conformance_at, DateTime.utc_now())
+
+          false ->
+            changeset
+        end
+      end
+    end
+
     destroy :remove do
       description "Removes a model of the site; a job that used it has to pick another."
       primary? true
@@ -168,7 +189,7 @@ defmodule MishkaAutomation.Model do
   end
 
   policies do
-    policy action(:conformed) do
+    policy action([:conformed, :checked]) do
       forbid_if always()
     end
 
@@ -251,6 +272,14 @@ defmodule MishkaAutomation.Model do
     attribute :conformance_at, :utc_datetime_usec do
       public? true
       description "When its last conformance test passed; nil: not yet, so no job may take it."
+    end
+
+    attribute :checks, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "What each check of its last conformance test answered: `key`, `state` (passed, failed, not_offered, not_run) and `sentence`."
     end
 
     create_timestamp :inserted_at, public?: true

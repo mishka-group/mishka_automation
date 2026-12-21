@@ -503,6 +503,23 @@ defmodule MishkaAutomation.Settings.Providers do
     |> refusal()
   end
 
+  @doc """
+  The words of each check of the conformance test (the `:ai_conformance` plugins), by key, as the
+  Provider page names each check while the test runs.
+  """
+  @spec check_labels() :: %{String.t() => String.t()}
+  def check_labels, do: Map.new(Plugins.all(:ai_conformance), &{Plugins.key(&1), &1.info().label})
+
+  @doc """
+  Asks the conformance test of `provider` as `actor` ("Test it", #263): the row's `:test` (a site
+  admin's) or `:master_test` (a master's), which queues it in the background. `{:error, sentence}`
+  when it is turned off, not connected or being tested; `{:error, %Ash.Error.Forbidden{}}` for a
+  provider of another site.
+  """
+  @spec test(map(), provider()) :: {:ok, ModelProvider.t()} | {:error, term()}
+  def test(_actor, %{row: nil}), do: {:error, :refused}
+  def test(actor, %{row: row}), do: row |> Scope.update(:test, %{}, actor) |> refusal()
+
   @doc "Turns the model `model_id` of `provider` off or on again, as `actor`; `{:error, :refused}` when it has none of that id."
   @spec switch_model(map(), provider(), String.t(), boolean()) ::
           {:ok, Model.t()} | {:error, term()}

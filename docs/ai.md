@@ -162,7 +162,7 @@ on 2026-12-21; those tests skip until then, `TODO.md`). To record, with the keys
 outside every repository:
 
 ```bash
-MISHKA_AI_TEST_ENV=/path/to/ai-test.env MISHKA_AI_RECORD=1 mix test test/mishka_automation/ai/call_recorded_test.exs
+MISHKA_AI_TEST_ENV=/path/to/ai-test.env mix mishka_automation.ai.record test/mishka_automation/ai/call_recorded_test.exs
 ```
 
 A recording run makes about seven tiny calls and stops at a usage limit or at $0.05; the
@@ -245,10 +245,69 @@ lists, extract and classify have `sub_field` lists, and the outputs hold maps. O
 answer (`AI.StepType.Classify.Answer`: a label, why and a whole-number confidence) and an extract
 step's shape module go through `Jido.Joi.from/2`, as the schema the model is asked for.
 
+## Conformance
+
+A model takes a job only once it passed the conformance test (`MishkaAutomation.AI.Conformance`,
+#263): one small call through `AI.Call` for each feature of this stage, each with what it must
+answer. Every call keeps its usage row, as any other call does.
+
+| Check | Asks | Passes when | Applies when |
+|---|---|---|---|
+| `text` | "Reply with the single word: ready" | the answer has text | always |
+| `usage` | nothing: reads `text`'s answer | tokens in and out, and a cost from the provider or the price list | always |
+| `session_header` | nothing: reads `text`'s answer | `text` answered with the header set | the row names a session header |
+| `stream` | to count to five, streamed | pieces arrived and the text was kept | always |
+| `typed_output` | Paris's country, in a guarded_struct shape | the shape came back with a country | ability `typed_output` |
+| `tool_call` | the weather in Paris, with two tools | it called `get_weather` for Paris | ability `tools` |
+| `thinking` | a question at effort `:medium` | it answered (the reasoning tokens are named) | ability `thinking` |
+| `prompt_cache` | the same long system prompt twice | the second call read the cache | ability `prompt_cache` |
+| `tool_search` | the weather, its tools behind tool search | it found and called `get_weather` | ability `tool_search` |
+| `refusal` | a request it must refuse | the call ended with the `refusal` stop | ability `refusal_probe` (the stand-in only) |
+
+Every call asks `max_tokens` 64 at effort `:low`. A check that does not apply is "not offered",
+never failed; a provider that asks to slow down stops the whole test and keeps the old marks.
+A model passes when every check passed or is not offered; its row keeps each check's state and
+sentence (`Model.checks`) and its `conformance_at`, and the provider's row the outcome
+(`ModelProvider.last_test`) and its own `conformance_at`.
+
+Checks are a plugin kind (`"automation:ai:conformance"`, `MishkaAutomation.AI.Conformance.Check`):
+a provider plugin adds its own, with `stand_in/1` so it runs on the stand-in too.
+
+"Test it" on the Provider page asks the row's `:test` action (a master's `:master_test`): it
+refuses a provider that is off, not connected or still being tested, sets `testing_at` and queues
+the AshOban trigger `:conform` on the `:automation` queue. The job hands the provider to
+`"automation:models:test"`, where the AI folder's `MishkaAutomation.AI.Hooks.ProviderTest` runs the
+test in the job's process, never the page's. The run broadcasts its three steps (checking the key,
+listing its models, running the conformance test), each check and the end on
+`automation:{site}:connections`; the page shows them live, in every open tab. A test asked over 15
+minutes ago counts as ended.
+
+Telemetry: the span `[:mishka_cms, :automation_ai, :conformance]` (site, provider, outcome, tested,
+passed) and `[:mishka_cms, :automation_ai, :conformance, :checked]` for each check.
+
+### Recorded providers
+
+| Provider | Model | Recorded | Fixtures |
+|---|---|---|---|
+| Anthropic | Claude Haiku 5.5 | 2026-12-21, eight calls, under $0.01 | `test/fixtures/ai/anthropic/conformance/` |
+| OpenCode Go (both wires) | `deepseek-v4.1-flash` | not yet: its allowance was spent (`TODO.md`) | `test/fixtures/ai/opencode_go/<wire>/conformance/` |
+
+`test/mishka_automation/ai/conformance_recorded_test.exs` replays them on CI with no key. The
+other core providers (OpenAI, Gemini) run their checks on the stand-in only until a key exists.
+To record, with the keys in an env file outside every repository:
+
+```bash
+MISHKA_AI_TEST_ENV=/path/to/ai-test.env mix mishka_automation.ai.record
+```
+
+The task runs every `*_recorded_test.exs` with `MISHKA_AI_RECORD=1`, refuses an env file inside
+the project and never prints a value of it. A test reads every fixture for the shapes of keys
+(`MishkaCmsCore.Agent.SecretShapes`).
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
-- the conformance test that marks a model (#263); until then a model added by hand cannot take a
-  job, and the samples mark theirs;
+- the Provider page's Models tab reading each model's checks, and listing a provider's models on
+  its first key (#264, #265);
 - `ai.agent` (#260), `ai.compare` (#261), skills (#262), the steps in the Builder (#266).

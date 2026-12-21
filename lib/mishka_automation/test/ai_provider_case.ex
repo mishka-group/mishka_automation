@@ -20,6 +20,24 @@ defmodule MishkaAutomation.Test.AIProviderCase do
   user agent and the session but never a key. `provider:` is the row the callbacks are handed,
   merged over one of the kind with no address of its own. No model is called and no database is
   used.
+
+  The conformance test (`MishkaAutomation.AI.Conformance`) is its second half, in a test that has
+  a site (`MishkaAutomation.Test.Case`, `setup :automation_site`): `conformance!/2` adds a row of
+  the developer's kind pointed at a stand-in provider, answers each check that applies with the
+  turns it names (`stand_in/1`, a provider plugin's own checks included), runs every check and
+  asserts each one passed or is not offered:
+
+      test "my gateway passes the conformance test", ctx do
+        plug_in(:models, MyExtension.Test.Gateways)
+        stand_in = MishkaAutomation.Test.AI.stand_in!([])
+
+        MishkaAutomation.Test.AIProviderCase.conformance!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          kind: "my_extension.gateway",
+          models: ["small"]
+        )
+      end
   """
 
   use ExUnit.CaseTemplate
@@ -48,7 +66,8 @@ defmodule MishkaAutomation.Test.AIProviderCase do
 
   import ExUnit.Assertions
 
-  alias MishkaAutomation.AI.Provider
+  alias MishkaAutomation.AI.{Conformance, Provider}
+  alias MishkaAutomation.Test.{AI, AIStandIn}
 
   @wires [:anthropic, :openai_chat, :openai_responses, :google]
 
@@ -96,6 +115,29 @@ defmodule MishkaAutomation.Test.AIProviderCase do
     assert {"user-agent", Provider.user_agent()} in headers
     assert {"x-session", "s-1"} in headers
     refute Enum.any?(names, &(&1 in ~w(authorization x-api-key api-key cookie)))
+  end
+
+  @doc """
+  Runs the conformance test of the provider `MishkaAutomation.Test.AI.provider!/2` adds with
+  `opts` at `stand_in`, its models untested: one model in `models:`, as the stand-in answers one
+  model's checks in order. Asserts every check passed or is not offered, and the model's
+  `conformance_at` is set; answers the `MishkaAutomation.AI.Conformance.Outcome`.
+  """
+  @spec conformance!(map(), keyword()) :: struct()
+  def conformance!(stand_in, opts) do
+    [model_id] = Keyword.fetch!(opts, :models)
+    %{provider: provider} = AI.provider!(stand_in, Keyword.put(opts, :conformed, false))
+    :ok = AIStandIn.add!(stand_in, AI.conformance_turns(provider, model_id))
+
+    outcome = Conformance.run(provider, actor_id: Keyword.fetch!(opts, :actor).id, notify: & &1)
+
+    for result <- outcome.results do
+      assert result.state in [:passed, :not_offered],
+             "#{model_id} did not pass #{result.key}: #{result.sentence}"
+    end
+
+    assert outcome.outcome == :passed, outcome.sentence
+    outcome
   end
 
   defp row(module, row) do

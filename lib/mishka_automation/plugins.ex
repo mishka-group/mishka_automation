@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Plugins do
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
   | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge` |
+  | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -75,8 +76,8 @@ defmodule MishkaAutomation.Plugins do
   (its pages' parts, settings, seed and builder entries) are hooks (`MishkaAutomation.Hooks.*`).
   """
 
-  alias MishkaAutomation.AI.Hooks.{BudgetGate, StepTypes}
-  alias MishkaAutomation.AI.{Job, Provider}
+  alias MishkaAutomation.AI.{Conformance, Job, Provider}
+  alias MishkaAutomation.AI.Hooks.{BudgetGate, ProviderTest, StepTypes}
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
   alias MishkaAutomation.{
@@ -300,6 +301,22 @@ defmodule MishkaAutomation.Plugins do
       event: Events.model_jobs(),
       behaviour: Job,
       core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge]
+    },
+    ai_conformance: %{
+      event: Events.ai_conformance(),
+      behaviour: Conformance.Check,
+      core: [
+        Conformance.Text,
+        Conformance.Usage,
+        Conformance.SessionHeader,
+        Conformance.Stream,
+        Conformance.TypedOutput,
+        Conformance.ToolCall,
+        Conformance.Thinking,
+        Conformance.PromptCache,
+        Conformance.ToolSearch,
+        Conformance.Refusal
+      ]
     }
   }
 
@@ -329,6 +346,7 @@ defmodule MishkaAutomation.Plugins do
           | :memory_systems
           | :model_providers
           | :model_jobs
+          | :ai_conformance
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{
@@ -343,10 +361,11 @@ defmodule MishkaAutomation.Plugins do
   The hooks of the AI folder (`MishkaAutomation.AI`), started with Automation's own
   (`MishkaAutomation.Application.plugins/0`) and named only here, so the rest of Automation never
   names an AI module: the budget gate on `"automation:ai:before_call"` and its release on
-  `"automation:spend:recorded"` (#258), and the AI steps on `"automation:step_types"` (#259).
+  `"automation:spend:recorded"` (#258), the AI steps on `"automation:step_types"` (#259), and
+  the conformance test on `"automation:models:test"` (#263).
   """
   @spec ai_hooks() :: [module()]
-  def ai_hooks, do: [BudgetGate, BudgetGate.Release, StepTypes]
+  def ai_hooks, do: [BudgetGate, BudgetGate.Release, StepTypes, ProviderTest]
 
   @doc "Every kind of plugin (the table above), by name."
   @spec kinds() :: [kind()]

@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Topics do
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
+  | `{site}:connections` | `provider_tests/1` | `automation:<site>:connections` (a model provider's conformance test: its three steps, each check, its end, `{:automation_conformance, provider_id, event}`, #263) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
   | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
   | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
@@ -226,6 +227,13 @@ defmodule MishkaAutomation.Topics do
   @spec connections(String.t() | nil) :: [String.t()]
   def connections(site_id),
     do: site(site_id, "automation:connection", ~w(created updated destroyed))
+
+  @doc """
+  The conformance tests of a site's model providers as they run ("Test it", #263): their steps,
+  each check and their end, told as `{:automation_conformance, provider_id, event}`.
+  """
+  @spec provider_tests(String.t()) :: [String.t()]
+  def provider_tests(site_id) when is_binary(site_id), do: ["automation:#{site_id}:connections"]
 
   @doc """
   The model providers of a site, their keys, their models and its jobs

@@ -30,6 +30,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   calls are still samples (`MishkaAutomation.Settings.Sample`, #257). The page follows the site's
   provider rows (`MishkaAutomation.Topics.models/1`) and reads them again when they change,
   unless the limits hold changes.
+
+  **Test it** asks the provider's conformance test (`MishkaAutomation.Settings.Providers.test/2`,
+  #263), which runs in the background (its `:conform` job), never in this process. While it runs
+  the head says "Testing…" and the band shows its three steps (checking the key, listing its
+  models, running the conformance test) and each check as it ends, a stream heard on
+  `MishkaAutomation.Topics.provider_tests/1`; at the end the band says whether every model passed,
+  and the Overview's "Conformance test" reads the row's mark.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -42,12 +49,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Connection, Topics}
+  alias MishkaAutomation.{Connection, ModelProvider, Topics}
   alias MishkaAutomation.Settings.{Providers, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.JS
 
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
@@ -68,8 +76,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         round: 0,
         limits_dirty?: false,
         model: nil,
-        key_name: nil
+        key_name: nil,
+        test: nil,
+        following: nil,
+        check_labels: Providers.check_labels()
       )
+      |> stream_configure(:test_lines, dom_id: &"test-line-#{&1.model}-#{&1.key}")
+      |> stream(:test_lines, [])
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.models/1)
@@ -85,9 +98,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       socket
       |> assign(tab: tab, params: Map.take(params, ["tab"]))
       |> load(id)
+      |> follow_tests()
 
     {:noreply, new_socket}
   end
+
+  # The site's conformance tests as they run, heard once the page is connected (#263).
+  defp follow_tests(
+         %{assigns: %{current_user: %{site_id: site_id}, following: site_id}} = socket
+       ),
+       do: socket
+
+  defp follow_tests(%{assigns: %{current_user: %{site_id: site_id}}} = socket)
+       when is_binary(site_id) do
+    if connected?(socket),
+      do:
+        Enum.each(
+          Topics.provider_tests(site_id),
+          &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1)
+        )
+
+    assign(socket, :following, site_id)
+  end
+
+  defp follow_tests(socket), do: socket
 
   defp load(socket, id) do
     case Providers.find(socket.assigns.current_user.site_id, id) do
@@ -109,7 +143,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       setup: Providers.setup(provider),
       model_keys: Providers.model_keys()
     )
+    |> tested(provider.row)
   end
+
+  # The test as the row says it, so a reload, a second tab and a missed message agree: a test
+  # asked and not ended runs; one this page saw running that the row ended shows its end.
+  defp tested(%{assigns: %{test: test}} = socket, row) do
+    case {ModelProvider.testing?(row || %{}), test} do
+      {true, %{state: :running}} -> socket
+      {true, _none} -> assign(socket, :test, %{state: :running, step: :key})
+      {false, %{state: :running}} -> assign(socket, :test, ended(row.last_test))
+      {false, _test} -> socket
+    end
+  end
+
+  defp ended(%{"outcome" => outcome} = last),
+    do: %{
+      state: :ended,
+      outcome: String.to_existing_atom(outcome),
+      sentence: last["sentence"],
+      tested: last["tested"] || 0,
+      passed: last["passed"] || 0
+    }
+
+  defp ended(_last),
+    do: %{
+      state: :ended,
+      outcome: :failed,
+      sentence: gettext("The test ended."),
+      tested: 0,
+      passed: 0
+    }
 
   # A key's page; with a second key, it offers a switch between the provider's keys.
   defp key_path(key, [_, _ | _], provider),
@@ -130,14 +194,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:noreply,
        Toast.push(socket, :warn, gettext("It is turned off. Turn it on first, then test it."))}
 
+  def handle_event("test", _params, %{assigns: %{test: %{state: :running}}} = socket),
+    do:
+      {:noreply,
+       Toast.push(socket, :info, gettext("The test is still running. It takes a few seconds."))}
+
   def handle_event("test", _params, socket) do
-    # TODO: run the conformance test (#263)
-    {:noreply,
-     Toast.push(
-       socket,
-       :info,
-       gettext("The conformance test comes with the AI steps. Its last result shows here.")
-     )}
+    %{provider: provider, current_user: user} = socket.assigns
+
+    new_socket =
+      case Providers.test(user, provider) do
+        {:ok, _row} ->
+          socket
+          |> assign(:test, %{state: :running, step: :key})
+          |> stream(:test_lines, [], reset: true)
+
+        {:error, sentence} when is_binary(sentence) ->
+          Toast.push(socket, :warn, sentence)
+
+        {:error, _refused} ->
+          Toast.push(socket, :error, gettext("You may not test the providers of this site."))
+      end
+
+    {:noreply, new_socket}
   end
 
   def handle_event("key", _params, %{assigns: %{keys: [key | _rest] = keys}} = socket),
@@ -316,8 +395,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
+  defp conformance_text(_provider, %{state: :ended, outcome: :passed}),
+    do: gettext("Passed just now")
+
+  defp conformance_text(provider, _test), do: conformance_text(provider)
+
   defp conformance_text(%{row: %{conformance_at: %DateTime{} = at}}),
     do: gettext("Passed on {$date}", date: Calendar.strftime(at, "%d %b"))
+
+  defp conformance_text(%{row: %{last_test: %{"outcome" => outcome, "ended_at" => at}}})
+       when outcome in ["failed", "stopped"],
+       do: gettext("Did not pass on {$date}", date: String.slice(at, 0, 10))
 
   defp conformance_text(%{on?: true}), do: gettext("Not run yet")
   defp conformance_text(_provider), do: gettext("Runs when it is connected")
@@ -520,7 +608,56 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
+  def handle_info(
+        {:automation_conformance, id, event},
+        %{assigns: %{provider: %{row: %{id: id}}}} = socket
+      ),
+      do: {:noreply, heard(socket, event)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp heard(socket, {:step, step}), do: assign(socket, :test, %{state: :running, step: step})
+
+  defp heard(socket, {:checked, result}),
+    do:
+      stream_insert(socket, :test_lines, %{
+        model: result.model,
+        key: result.key,
+        name: result.name,
+        label: Map.get(socket.assigns.check_labels, result.key, result.key),
+        state: result.state,
+        sentence: result.sentence
+      })
+
+  defp heard(socket, {:ended, outcome}) do
+    test = %{
+      state: :ended,
+      outcome: outcome.outcome,
+      sentence: outcome.sentence,
+      tested: outcome.tested,
+      passed: outcome.passed
+    }
+
+    socket
+    |> assign(:test, test)
+    |> told(test, socket.assigns.provider)
+  end
+
+  defp heard(socket, _event), do: socket
+
+  defp told(socket, %{outcome: :passed, tested: tested}, provider),
+    do:
+      Toast.push(
+        socket,
+        :ok,
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$provider} answered. 1 model passed the conformance test.}}\n* {{{$provider} answered. {$count} models passed the conformance test.}}",
+          provider: provider.name,
+          count: tested
+        )
+      )
+
+  defp told(socket, %{sentence: sentence}, _provider), do: Toast.push(socket, :warn, sentence)
 
   # The provider read again; a kind with no row that has one now moves to the row's address.
   defp opened(%{assigns: %{provider: %{row: nil, kind: kind}, current_user: user}} = socket) do
@@ -563,7 +700,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     assigns =
       assign(assigns,
-        state: state(provider, off?),
+        state: state(provider, off?, assigns.test),
+        testing?: match?(%{state: :running}, assigns.test),
         connected?: provider.on? and not off?,
         mine: Enum.filter(assigns.jobs, &(&1.model in model_ids(provider))),
         key_window: @key_window,
@@ -596,7 +734,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         ]}
       >
         <:pill>
-          <Frame.pill tone={elem(@state, 0)} label={elem(@state, 1)} big testid="provider-state" />
+          <Frame.pill
+            tone={elem(@state, 0)}
+            label={elem(@state, 1)}
+            big
+            pulse={@connected?}
+            testid="provider-state"
+          />
           <Components.chip :if={@provider.default? and @connected?} testid="provider-default">
             {gettext("the default")}
           </Components.chip>
@@ -614,12 +758,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </Components.action_button>
           <Components.action_button
             :if={@connected?}
+            id="provider-test"
             icon="pulse"
-            phx-click="test"
-            class="h-10"
+            phx-click={JS.push("test", loading: "#provider-test")}
+            class={["h-10 [&.phx-click-loading]:opacity-60", @testing? && "opacity-60"]}
+            aria-busy={to_string(@testing?)}
             data-testid="provider-test"
           >
-            {gettext("Test it")}
+            {(@testing? && gettext("Testing…")) || gettext("Test it")}
           </Components.action_button>
           <Components.action_button
             :if={@connected?}
@@ -661,7 +807,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       </RecordPage.head>
       <LivePage.live_band held={@live_held} testid="page-live-band" />
 
-      <.band provider={@provider} off?={@off?} />
+      <.band
+        provider={@provider}
+        off?={@off?}
+        test={@test}
+        lines={@streams.test_lines}
+        models={length(@provider.models)}
+      />
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="provider-stats">
         <Frame.stat
@@ -712,7 +864,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Its key"), (@keys != [] && to_string(hd(@keys).name)) || gettext("none yet")},
               {gettext("Runs that start by themselves"),
                (@connected? && gettext("May use it, with the API key")) || gettext("n/a")},
-              {gettext("Conformance test"), conformance_text(@provider)},
+              {gettext("Conformance test"), conformance_text(@provider, @test)},
               {gettext("Comes from the plugin"), kind_label(@provider)}
             ]}
           />
@@ -1244,6 +1396,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   attr(:provider, :map, required: true)
   attr(:off?, :boolean, required: true)
+  attr(:test, :map, default: nil)
+  attr(:lines, :any, required: true)
+  attr(:models, :integer, default: 0)
 
   defp band(%{provider: %{on?: true}, off?: true} = assigns) do
     ~H"""
@@ -1295,7 +1450,126 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     """
   end
 
+  defp band(%{test: %{state: state}} = assigns) when state in [:running, :ended] do
+    assigns = assign(assigns, :look, test_look(assigns.test, assigns.provider))
+
+    ~H"""
+    <section
+      class={["mk-in rounded-2xl border px-[18px] py-[13px]", @look.box]}
+      data-testid="provider-band"
+      data-state={@look.state}
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <Frame.tile tone={@look.tone} icon={@look.icon} size={36} radius="rounded-[10px]" />
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div
+            class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+            data-testid="provider-band-title"
+          >
+            {@look.title}
+          </div>
+          <div
+            class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]"
+            data-testid="provider-band-text"
+          >
+            {@look.text}
+          </div>
+        </div>
+      </div>
+      <div :if={@test.state == :running} class="mt-3">
+        <div class="h-1.5 overflow-hidden rounded-[4px] bg-[#e4e2f7]">
+          <div
+            class="mk-stripes h-full rounded-[4px] bg-[#6d69e6] transition-[width] duration-900 ease-linear"
+            style={"width: " <> test_pct(@test.step)}
+            data-testid="provider-test-bar"
+          >
+          </div>
+        </div>
+        <div class="mt-1.5 text-xs font-medium text-[#6f6d68]" data-testid="provider-test-now">
+          {test_now(@test.step)}
+        </div>
+      </div>
+      <div
+        id="provider-test-lines"
+        phx-update="stream"
+        class={[
+          "mt-2.5 flex flex-col gap-1 empty:hidden",
+          @look.state == "passed" && "hidden"
+        ]}
+        data-testid="provider-test-lines"
+      >
+        <div
+          :for={{dom_id, line} <- @lines}
+          id={dom_id}
+          class="flex items-baseline justify-between gap-3 text-[11.5px] font-medium text-[#5c5a54]"
+          title={line.sentence}
+          data-testid="provider-test-line"
+          data-state={line.state}
+        >
+          <span class="min-w-0 truncate">
+            <span class="font-bold text-[#17161a]">{line.label}</span> · {line.name}
+          </span>
+          <span class={["flex-none font-bold", line_tone(line.state)]}>{line_word(line.state)}</span>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
   defp band(assigns), do: ~H""
+
+  defp test_look(%{state: :running}, provider),
+    do: %{
+      state: "testing",
+      box: "border-[#c3c1f0] bg-[#faf9ff]",
+      tone: :l,
+      icon: "pulse",
+      title: gettext("Testing {$provider}", provider: provider.name),
+      text: gettext("One small call for each model: typed output, a tool call, a long input.")
+    }
+
+  defp test_look(%{outcome: :passed, tested: tested}, _provider),
+    do: %{
+      state: "passed",
+      box: "border-[#cfe9dc] bg-[#f3f8f4]",
+      tone: :g,
+      icon: "check",
+      title: gettext("All its models passed"),
+      text:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 model answered and passed the conformance test just now.}}\n* {{{$count} models answered and passed the conformance test just now.}}",
+          count: tested
+        )
+    }
+
+  defp test_look(%{outcome: outcome, sentence: sentence}, _provider),
+    do: %{
+      state: to_string(outcome),
+      box: "border-[#f0d5dc] bg-[#fdf6f8]",
+      tone: :r,
+      icon: (outcome == :stopped && "pause") || "warn",
+      title:
+        (outcome == :stopped && gettext("The test stopped")) ||
+          gettext("Not every model passed"),
+      text: sentence
+    }
+
+  defp test_pct(:key), do: "20%"
+  defp test_pct(:models), do: "55%"
+  defp test_pct(_conformance), do: "90%"
+
+  defp test_now(:key), do: gettext("Checking the key…")
+  defp test_now(:models), do: gettext("Listing its models…")
+  defp test_now(_conformance), do: gettext("Running the conformance test…")
+
+  defp line_tone(:passed), do: "text-[#177a53]"
+  defp line_tone(:failed), do: "text-[#a23a52]"
+  defp line_tone(_state), do: "text-[#8a8780]"
+
+  defp line_word(:passed), do: gettext("passed")
+  defp line_word(:failed), do: gettext("did not pass")
+  defp line_word(:not_offered), do: gettext("not offered")
+  defp line_word(_not_run), do: gettext("not run")
 
   defp tabs(assigns) do
     path = Routes.provider_path(assigns.provider.id)
@@ -1325,9 +1599,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp state(%{on?: false}, _off?), do: {:mute, gettext("Not connected")}
-  defp state(_provider, true), do: {:mute, gettext("Turned off")}
-  defp state(_provider, false), do: {:ok, gettext("Connected")}
+  defp state(%{on?: false}, _off?, _test), do: {:mute, gettext("Not connected")}
+  defp state(_provider, true, _test), do: {:mute, gettext("Turned off")}
+  defp state(_provider, false, %{state: :running}), do: {:info, gettext("Testing…")}
+  defp state(_provider, false, _test), do: {:ok, gettext("Connected")}
 
   defp sub(%{on?: true} = provider, false) do
     count = length(provider.models)

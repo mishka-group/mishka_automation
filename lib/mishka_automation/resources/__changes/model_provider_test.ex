@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.ModelProviderTest do
+  @moduledoc """
+  What `MishkaAutomation.ModelProvider :test` and `:master_test` do ("Test it"): a provider that is
+  turned off, not connected, or already being tested is refused with a sentence; otherwise it
+  keeps when the test was asked (`testing_at`) and by whom (`tested_by_id`), and queues its
+  `:conform` job (`AshOban.run_trigger/3`) once the row is written, so the test runs in the
+  background and never in the page. One read: its key count.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.ModelProvider
+  alias MishkaAutomation.Resources.Calculations.ModelProviderState
+
+  @impl true
+  def change(%{data: provider} = changeset, _opts, context) do
+    provider = Ash.load!(provider, [:key_count], authorize?: false, tenant: provider.site_id)
+
+    case {ModelProviderState.state(provider), ModelProvider.testing?(provider)} do
+      {:turned_off, _testing?} ->
+        refused(changeset, gettext("It is turned off. Turn it on first, then test it."))
+
+      {:not_connected, _testing?} ->
+        refused(changeset, gettext("It is not connected yet. Add what it needs first."))
+
+      {:connected, true} ->
+        refused(changeset, gettext("The test is still running. It takes a few seconds."))
+
+      {:connected, false} ->
+        changeset
+        |> Changeset.force_change_attribute(:testing_at, DateTime.utc_now())
+        |> Changeset.force_change_attribute(:tested_by_id, actor_id(context))
+        |> Changeset.after_action(fn _changeset, provider ->
+          AshOban.run_trigger(provider, :conform, tenant: provider.site_id)
+          {:ok, provider}
+        end)
+    end
+  end
+
+  defp refused(changeset, message),
+    do: Changeset.add_error(changeset, field: :testing_at, message: message)
+
+  defp actor_id(%{actor: %{id: id}}), do: id
+  defp actor_id(_context), do: nil
+end

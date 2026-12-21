@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Events do
   | `script_languages/0` | `"automation:script_languages"` |
   | `models/0` | `"automation:models"` (the model providers) |
   | `model_jobs/0` | `"automation:model_jobs"` (the jobs a step names instead of a model) |
+  | `ai_conformance/0` | `"automation:ai:conformance"` (the checks of the AI conformance test) |
 
   ## Other events
 
@@ -59,6 +60,7 @@ defmodule MishkaAutomation.Events do
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period on each node |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period on each node |
+  | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
 
   ## The MCP hub's events
 
@@ -236,6 +238,18 @@ defmodule MishkaAutomation.Events do
   @doc "A budget reached its warning line: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_near() :: String.t()
   def budget_near, do: "automation:budget:near"
+
+  @doc """
+  Where a provider's conformance test runs (`"automation:models:test"`), fired by its `:conform`
+  job with `%{provider:, actor_id:, tested?: false}`: the plugin that runs the test answers
+  `tested?: true` once it kept the outcome on the provider's row.
+  """
+  @spec model_test() :: String.t()
+  def model_test, do: "automation:models:test"
+
+  @doc ~s(The checks of the AI conformance test, the `:ai_conformance` kind: `"automation:ai:conformance"`.)
+  @spec ai_conformance() :: String.t()
+  def ai_conformance, do: "automation:ai:conformance"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()

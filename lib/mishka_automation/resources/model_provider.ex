@@ -26,7 +26,15 @@ defmodule MishkaAutomation.ModelProvider do
     * `limits` are its requests and tokens a minute, its monthly cap in dollars (0: none of its
       own), what happens at the cap, how long a call may take in seconds and how many times a
       failed call is tried again, one guarded_struct (`limits/1` reads them with their defaults).
-    * `conformance_at` is when its last conformance test passed (#263).
+    * `conformance_at` is when its last conformance test passed (#263): every model it tested
+      passed. `testing_at` is when a test was asked that has not ended (`tested_by_id` who asked),
+      `last_test` how the last one ended (`outcome`, `sentence`, `tested`, `passed`, `ended_at`).
+
+  "Test it" is `:test` (a site admin) or `:master_test` (a master): it refuses a provider turned
+  off, not connected or being tested, and queues the `:conform` job, which fires
+  `"automation:models:test"` where the AI plugin runs the conformance test
+  (`Changes.ModelProviderTest`, `Changes.ModelProviderConform`). The job's own actions
+  (`:conform`, `:conform_failed`, `:tested`, `:engine_read`) are no person's.
 
   A person holding the Automation settings area of the site makes, changes and removes one
   (`:create`, `:update` with `turned_off` and a `reason`, `:destroy`); a master on any site
@@ -46,7 +54,7 @@ defmodule MishkaAutomation.ModelProvider do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
-    extensions: [GuardedStruct.AshResource]
+    extensions: [AshOban, GuardedStruct.AshResource]
 
   require Ash.Query
 
@@ -58,6 +66,8 @@ defmodule MishkaAutomation.ModelProvider do
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
   @setup [:name, :base_url, :wire, :unattended, :default?, :limits, :headers, :session_header]
+  @system [:conformed, :conform, :conform_failed, :tested, :engine_read]
+  @stale_seconds 900
   @limits %{
     "rpm" => 600,
     "tpm" => 400_000,
@@ -74,6 +84,24 @@ defmodule MishkaAutomation.ModelProvider do
 
     references do
       reference :site, on_delete: :delete
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :conform do
+        action :conform
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(not is_nil(testing_at))
+        queue(:automation)
+        scheduler_cron(false)
+        lock_for_update?(false)
+        max_attempts(1)
+        on_error :conform_failed
+        worker_module_name(MishkaAutomation.ModelProvider.Workers.Conform)
+        scheduler_module_name(MishkaAutomation.ModelProvider.Schedulers.Conform)
+      end
     end
   end
 
@@ -113,6 +141,17 @@ defmodule MishkaAutomation.ModelProvider do
 
       field :tries, :integer, default: 2, derives: "validate(integer, min_len=0, max_len=5)"
     end
+
+    sub_field :last_test, :map, authorized_fields: true do
+      field :outcome, :string,
+        enforce: true,
+        derives: "validate(enum=String[passed::failed::stopped])"
+
+      field :sentence, :string, enforce: true, derives: "validate(string, max_len=600)"
+      field :tested, :integer, default: 0, derives: "validate(integer, min_len=0)"
+      field :passed, :integer, default: 0, derives: "validate(integer, min_len=0)"
+      field :ended_at, :string, enforce: true, derives: "validate(datetime)"
+    end
   end
 
   actions do
@@ -128,6 +167,12 @@ defmodule MishkaAutomation.ModelProvider do
       prepare build(sort: [inserted_at: :asc])
       pagination keyset?: true, required?: false, countable: true
       validate {TenantContext, require_master: true}
+    end
+
+    read :engine_read do
+      description "The `:conform` job's read: every site's providers when no tenant is given, one site's when it is."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
     end
 
     read :by_slug do
@@ -217,6 +262,61 @@ defmodule MishkaAutomation.ModelProvider do
       change set_attribute(:conformance_at, &DateTime.utc_now/0)
     end
 
+    update :test do
+      description "Asks its conformance test (\"Test it\"): one small call per feature for each of its models that is on, run in the background."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change Changes.ModelProviderTest
+    end
+
+    update :master_test do
+      description "Asks the conformance test of a provider of any site (\"Test it\"): a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.ModelProviderTest
+    end
+
+    update :conform do
+      description "The `:conform` job: runs the conformance test through `\"automation:models:test\"` and ends it."
+      require_atomic? false
+      transaction? false
+      accept []
+      change Changes.ModelProviderConform
+    end
+
+    update :conform_failed do
+      description "The `:conform` job's `on_error`: ends a test that raised, and says so."
+      require_atomic? false
+      accept []
+      change {Changes.ModelProviderConform, failed: true}
+    end
+
+    update :tested do
+      description "Keeps how its conformance test ended, and when it last passed: the test's own."
+      require_atomic? false
+      accept [:last_test]
+
+      argument :passed, :boolean,
+        allow_nil?: false,
+        description: "Every model it tested passed."
+
+      change set_attribute(:testing_at, nil)
+
+      change fn changeset, _context ->
+        case Ash.Changeset.get_argument(changeset, :passed) do
+          true ->
+            Ash.Changeset.force_change_attribute(changeset, :conformance_at, DateTime.utc_now())
+
+          false ->
+            changeset
+        end
+      end
+    end
+
     destroy :destroy do
       description "Removes a model provider of the person's own site, with its models, its jobs' links and its keys' links (the connections stay)."
       primary? true
@@ -233,7 +333,14 @@ defmodule MishkaAutomation.ModelProvider do
   end
 
   policies do
-    policy action(:conformed) do
+    bypass [
+      action([:conform, :conform_failed, :engine_read]),
+      AshOban.Checks.AshObanInteraction
+    ] do
+      authorize_if always()
+    end
+
+    policy action(@system) do
       forbid_if always()
     end
 
@@ -356,6 +463,23 @@ defmodule MishkaAutomation.ModelProvider do
       description "When its last conformance test passed; nil: not yet."
     end
 
+    attribute :testing_at, :utc_datetime_usec do
+      public? true
+      description "When a conformance test was asked that has not ended; nil: none is running."
+    end
+
+    attribute :tested_by_id, :uuid do
+      public? true
+
+      description "Who asked the running or the last conformance test; its calls count against them."
+    end
+
+    attribute :last_test, :map do
+      public? true
+
+      description "How its last conformance test ended: `outcome`, `sentence`, `tested`, `passed`, `ended_at`; nil: never tested."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -417,6 +541,17 @@ defmodule MishkaAutomation.ModelProvider do
     do: Map.merge(@limits, Map.new(limits, fn {key, value} -> {to_string(key), value} end))
 
   def limits(_provider), do: @limits
+
+  @doc """
+  Whether a conformance test of `provider` is running: one was asked (`testing_at`) less than
+  fifteen minutes ago. An older one counts as ended, so a job lost with its node never holds
+  "Test it" back.
+  """
+  @spec testing?(map()) :: boolean()
+  def testing?(%{testing_at: %DateTime{} = at}),
+    do: DateTime.diff(DateTime.utc_now(), at) < @stale_seconds
+
+  def testing?(_provider), do: false
 
   @doc """
   `provider` as the plain map a provider plugin's callbacks are handed

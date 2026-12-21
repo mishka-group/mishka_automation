@@ -323,6 +323,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
 | `"automation:models"` | `%{modules: [...]}` | `MishkaAutomation.AI.Provider` modules, the kinds of model provider a site may add (the core's: Anthropic, OpenAI, Google, a model on your server, another OpenAI- or Anthropic-compatible address); `Test.AIProviderCase` proves a developer's own | `ai/models_test.exs`, `ai/core_providers_test.exs` |
 | `"automation:model_jobs"` | `%{modules: [...]}` | `MishkaAutomation.AI.Job` modules, the jobs an AI step names instead of a model; a site sets each one's model, effort and fallback | `ai/models_test.exs` |
+| `"automation:ai:conformance"` | `%{modules: [...]}` | `MishkaAutomation.AI.Conformance.Check` modules, the checks of the conformance test a model passes before it takes a job; a provider plugin adds its own | `ai/conformance_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
@@ -365,6 +366,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:ai:after_call"` | `%{request:, answer:, site_id:}` | nothing: it reads each answered call (`MishkaAutomation.AI.Call.Answer`, its usage and `fell_back`); it runs in the caller's process | `ai/call_test.exs` |
 | `"automation:budget:held"` | `%{budget:, site_id:, spent:, share:}` | nothing: it hears the first call a budget stopped in its period, on each node (`MishkaAutomation.AI.Hooks.BudgetGate`), for an alert; it runs in the caller's process | `ai/budget_gate_test.exs` |
 | `"automation:budget:near"` | `%{budget:, site_id:, spent:, share:}` | nothing: it hears the first call that reached a budget's warning line in its period, on each node | `ai/budget_gate_test.exs` |
+| `"automation:models:test"` | `%{provider:, actor_id:, tested?: false}` | `tested?: true` once it ran the conformance test of the provider row (the AI folder's own runs it, `MishkaAutomation.AI.Hooks.ProviderTest`); nothing answering, "Test it" ends with "No plugin tests model providers now." It runs in the job of the `:conform` trigger | `ai/conformance_test.exs` |
 
 The module doc of the code that fires each event says more (`MishkaAutomation.Events` names
 it). Four probes, each as `plugin_points_test.exs` runs it:
@@ -566,7 +568,48 @@ assert {:ok, %{model: %{model_id: "small"}}} = MishkaAutomation.AI.Models.for_jo
 ```
 
 A model can take a job only once its conformance test passed; a test marks one with
-`MishkaAutomation.Dev.Generator.conformed/1`. `ai/models_test.exs` is the whole test.
+`MishkaAutomation.Dev.Generator.conformed/1` (`MishkaAutomation.Test.AI.provider!/2` does it for
+its models, unless `conformed: false`). `ai/models_test.exs` is the whole test.
+
+#### The conformance test of a provider
+
+A provider's own suite runs the conformance test (`docs/ai.md` "Conformance") on the stand-in
+with `MishkaAutomation.Test.AIProviderCase.conformance!/2`: it adds a row of the kind pointed at
+the stand-in, answers each check that applies with the turns the check names, and asserts every
+one passed or is not offered.
+
+```elixir
+test "our gateway passes the conformance test", ctx do
+  plug_in(:models, MyExtension.Test.Gateways)
+  stand_in = MishkaAutomation.Test.AI.stand_in!([])
+
+  MishkaAutomation.Test.AIProviderCase.conformance!(stand_in,
+    actor: ctx.admin,
+    tenant: ctx.site.id,
+    kind: "my_extension.gateway",
+    models: ["small"]
+  )
+end
+```
+
+A check of the plugin's own is one module on `"automation:ai:conformance"`
+(`MishkaAutomation.AI.Conformance.Check`): `applies?/1` for which models, `run/1` with
+`Conformance.ask/4` or `stream/3` and `judged/2`, and `stand_in/1` with the turns the stand-in
+answers. `MishkaAutomation.Test.AI.conformance_turns/2` gives every check's turns in order, so a
+test changes one to see a check fail:
+
+```elixir
+turns =
+  provider
+  |> MishkaAutomation.Test.AI.conformance_turns("small")
+  |> Enum.map(fn
+    {:object, _place} -> {:object, %{"city" => "Paris", "country" => ""}}
+    turn -> turn
+  end)
+```
+
+`ai/conformance_test.exs` is the whole test, and `ai/conformance_recorded_test.exs` replays real
+answers.
 
 ## Knowledge's rows
 

@@ -30,17 +30,21 @@ defmodule MishkaAutomation.Test.AI do
       first, with the second as its fallback.
     * `follow_calls/0` and `assert_called/2` wait on the span `[:mishka_cms, :automation_ai, :call]`,
       never on time.
+    * `conformance_turns/2` the stand-in's turns for every check of the conformance test that
+      applies to a model (`MishkaAutomation.AI.Conformance`), in the order the test asks them.
   """
 
   import ExUnit.Assertions
 
+  alias MishkaAutomation.AI.Conformance
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.AIStandIn
 
   defmodule Provider do
     @moduledoc """
     The test kit's provider kind `test.ai_stand_in`: the stand-in's two wires, models added by
-    hand, and every ability, so a test sees effort, the prompt cache and tool search sent.
+    hand, and every ability, so a test sees effort, the prompt cache and tool search sent. It
+    answers `refusal_probe: true` too, so the conformance test's `refusal` check asks it.
     """
     use MishkaAutomation.AI.Provider,
       key: "test.ai_stand_in",
@@ -66,7 +70,8 @@ defmodule MishkaAutomation.Test.AI do
         typed_output: true,
         thinking: true,
         prompt_cache: true,
-        tool_search: true
+        tool_search: true,
+        refusal_probe: true
       }
   end
 
@@ -107,7 +112,8 @@ defmodule MishkaAutomation.Test.AI do
     * `models`: the model ids (`["stand-in-small", "stand-in-large"]` by default), conformed;
       `prices`: `%{id => {price_in, price_out}}` in dollars a million tokens;
     * `job` (`"default"`): set to the first model with the second as its fallback (`fallback:
-      false` for none) and `effort` (`:medium`);
+      false` for none) and `effort` (`:medium`); `conformed: false` leaves the models untested,
+      as a model added by hand is, and sets no job (an untested model may not take one);
     * `headers`, `session_header` and `limits` of the row.
 
   Answers `%{provider:, models: %{id => model}, keys: [connection names]}`.
@@ -142,7 +148,7 @@ defmodule MishkaAutomation.Test.AI do
       |> Keyword.get(:models, ["stand-in-small", "stand-in-large"])
       |> Map.new(&{&1, model!(&1, provider, opts, base)})
 
-    job!(opts, models, base)
+    if Keyword.get(opts, :conformed, true), do: job!(opts, models, base)
     %{provider: provider, models: models, keys: keys}
   end
 
@@ -192,7 +198,7 @@ defmodule MishkaAutomation.Test.AI do
     |> Kernel.++(base)
     |> Generator.model()
     |> Generator.generate()
-    |> Generator.conformed()
+    |> then(&if(Keyword.get(opts, :conformed, true), do: Generator.conformed(&1), else: &1))
   end
 
   defp job!(opts, models, base) do
@@ -219,12 +225,36 @@ defmodule MishkaAutomation.Test.AI do
   The values of the real-provider env file named by `MISHKA_AI_TEST_ENV` (`KEY=value` lines,
   outside every repository), or `%{}` when it is not set. Its keys are only ever handed to a
   stand-in that forwards (`MishkaAutomation.Test.AIStandIn`): never printed, logged or written.
+  A file inside the project (`File.cwd!/0`) is refused with an `ArgumentError` that names no
+  value, so a key never sits where a commit could take it (`env_path!/2`).
   """
   @spec real_env() :: %{String.t() => String.t()}
   def real_env do
     case System.get_env("MISHKA_AI_TEST_ENV") do
-      path when is_binary(path) and path != "" -> path |> File.read!() |> env_lines()
-      _unset -> %{}
+      path when is_binary(path) and path != "" ->
+        path |> env_path!(File.cwd!()) |> File.read!() |> env_lines()
+
+      _unset ->
+        %{}
+    end
+  end
+
+  @doc """
+  `path` expanded, when it is outside the folder `root`; an `ArgumentError` when it is inside it,
+  as `real_env/0` refuses an env file of real keys inside the project.
+  """
+  @spec env_path!(String.t(), String.t()) :: String.t()
+  def env_path!(path, root) do
+    expanded = Path.expand(path)
+    root = Path.expand(root)
+
+    case expanded == root or String.starts_with?(expanded, root <> "/") do
+      true ->
+        raise ArgumentError,
+              "MISHKA_AI_TEST_ENV names a file inside the project; keep the env file of real keys outside every repository"
+
+      false ->
+        expanded
     end
   end
 
@@ -260,6 +290,32 @@ defmodule MishkaAutomation.Test.AI do
       true -> {:forward, url, fixture}
       false -> {:recorded, fixture}
     end
+  end
+
+  @doc """
+  The turns a stand-in answers for the conformance test of the model `model_id` of the provider
+  row `provider` (`MishkaAutomation.AI.Conformance.applying/3`), each check's `stand_in/1` in the
+  order the test runs them.
+  """
+  @spec conformance_turns(map(), String.t()) :: [term()]
+  def conformance_turns(provider, model_id) do
+    {:ok, plugin} = MishkaAutomation.AI.Provider.fetch(provider.kind)
+    abilities = plugin.abilities(model_id)
+
+    facts = %{
+      model_id: model_id,
+      abilities: abilities,
+      provider: MishkaAutomation.ModelProvider.as_map(provider)
+    }
+
+    provider
+    |> Conformance.applying(model_id, abilities)
+    |> Enum.flat_map(fn check ->
+      case function_exported?(check, :stand_in, 1) do
+        true -> check.stand_in(facts)
+        false -> []
+      end
+    end)
   end
 
   @doc "Waits for the next request `stand_in` was sent: `%{wire:, path:, headers:, body:}`."
