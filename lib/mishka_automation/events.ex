@@ -240,7 +240,9 @@ defmodule MishkaAutomation.Events do
   `"automation:ai:tool:before_call"`, given `%{tool:, arguments:, site_id:, run_id:, step_id:,
   turn:, actor:, decision: :go}` (`MishkaAutomation.AI.StepType.Agent`). A plugin answers
   `decision: {:refuse, sentence}` (the model is told the sentence) or `decision: :ask` (a person
-  approves the call first); a plugin never loosens what the hub's rules decided.
+  approves the call first); a plugin never loosens what the hub's rules decided. The plugins run
+  in the site's pipeline (a package the site switched off is skipped), and one that raises
+  refuses the call.
   """
   @spec ai_tool_before_call() :: String.t()
   def ai_tool_before_call, do: "automation:ai:tool:before_call"

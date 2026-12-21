@@ -207,8 +207,8 @@ defmodule MishkaAutomation.Settings.Pipeline do
   The plugins the engine calls on `event` for `site_id`: `:none` when no plugin is on the event,
   `:installer` when the site keeps the installer's compiled chain as it is (or it cannot run), else the plugin
   modules to call, in order (see the moduledoc). A step event follows the site's order and
-  switches; any other event (`automation:run:before_start`) only drops the packages the site
-  switched off.
+  switches; any other event (`automation:run:before_start`, `automation:ai:tool:before_call`)
+  only drops the packages the site switched off.
   """
   @spec chain(String.t(), String.t() | nil) :: :none | :installer | [module()]
   def chain(event, site_id) do

@@ -30,10 +30,11 @@ defmodule MishkaAutomation.Settings.Installed do
 
   A site switches an installed plugin off under `automation.plugins.off` (`%{package => true}`,
   a master on All sites every site's default, through `MishkaAutomation.Settings.Store`). Its
-  hooks are then skipped on that site's runs, before a run starts and around every step
-  (`MishkaAutomation.Settings.Pipeline.chain/2`); the installer keeps running them for the other
-  sites. A plugin the installer itself stopped or holds (`:stopped`, `:held`) is off everywhere,
-  and only the installer turns it on again (`installer_off?`).
+  hooks are then skipped on that site's runs, before a run starts, around every step and before
+  each tool call of an agent step (`MishkaAutomation.Settings.Pipeline.chain/2`); the installer
+  keeps running them for the other sites. A plugin the installer itself stopped or holds
+  (`:stopped`, `:held`) is off everywhere, and only the installer turns it on again
+  (`installer_off?`).
 
   ## Telemetry
 

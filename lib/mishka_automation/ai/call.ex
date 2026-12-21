@@ -40,7 +40,9 @@ defmodule MishkaAutomation.AI.Call do
        `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
        leaves the call on its own model. The changed request is what is sent: when a plugin
        changed what picks the model (`site_id`, `job`, `model_id`, `attended?` or `effort`), the
-       model, its provider and its keys are resolved again for it first.
+       model, its provider and its keys are resolved again for it first. A plugin that raises,
+       or plugins that cannot run, hold the call (`{:error, "Held: a plugin failed: …"}`, naming
+       the plugin): it is never sent.
     3. The provider's address (`MishkaAutomation.AI.Auth.address/1`: the row's `base_url`, else its
        kind's), and its requests and tokens a minute.
     4. Its keys, in order: each opened for this one call (`MishkaAutomation.AI.Auth.key/2`); a key
@@ -364,10 +366,29 @@ defmodule MishkaAutomation.AI.Call do
       stop: nil
     }
 
-    case Hook.call(@before_call, data) do
-      %{stop: stop} when is_binary(stop) and stop != "" -> {:error, stop}
-      %{request: %Request{} = changed} = data -> {:ok, changed, data}
-      _other -> {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
+    case MishkaAutomation.Helpers.Chain.run(@before_call, data) do
+      %{stop: stop} when is_binary(stop) and stop != "" ->
+        {:error, stop}
+
+      %{request: %Request{} = changed} = data ->
+        {:ok, changed, data}
+
+      {:raised, plugin} ->
+        {:error,
+         plain("default", gettext_noop("Held: a plugin failed: {$plugin}."),
+           plugin: inspect(plugin)
+         )}
+
+      :cannot_run ->
+        {:error,
+         plain(
+           "default",
+           gettext_noop("Held: the plugins that check model calls cannot run now."),
+           []
+         )}
+
+      _other ->
+        {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
     end
   end
 

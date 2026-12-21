@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Engine.BeforeStart do
       %{refuse: refuse} when is_binary(refuse) and refuse != "" ->
         refused(workflow, :plugin, refuse)
 
-      :raised ->
+      {:raised, _plugin} ->
         refused(workflow, :plugin, gettext("A plugin refused this run before it started."))
 
       _go ->

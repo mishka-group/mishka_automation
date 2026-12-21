@@ -13,6 +13,8 @@ defmodule MishkaAutomation.AI.CallTest do
   # The stand-in kind is plugged in on a global event, and the plugins of the call's events too.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Test.{AI, AIStandIn}
@@ -34,6 +36,14 @@ defmodule MishkaAutomation.AI.CallTest do
 
     @impl true
     def call(data), do: {:reply, :halt, %{data | stop: "No model calls on Sundays."}}
+  end
+
+  defmodule Raises do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "automation:ai:before_call"
+
+    @impl true
+    def call(_data), do: raise(ArgumentError, "a plugin's own bug")
   end
 
   defmodule Rewrite do
@@ -727,6 +737,24 @@ defmodule MishkaAutomation.AI.CallTest do
 
       assert {:error, "No model calls on Sundays."} = Call.text(ask(ctx))
       refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "a plugin that raises before a stopping one holds the call, naming it, and sends nothing",
+         ctx do
+      stand_in = AI.stand_in!([{:text, "Never"}])
+      AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
+      :ok = plug_in(Call.before_event(), Raises, %{priority: 1})
+      :ok = plug_in(Call.before_event(), Stop, %{priority: 50})
+
+      {result, log} = with_log(fn -> Call.text(ask(ctx)) end)
+
+      assert {:error, sentence} = result
+      assert sentence =~ "Held"
+      assert sentence =~ inspect(Raises)
+      refute sentence =~ "Sundays"
+      assert log =~ "a plugin's own bug"
+      refute_received {:ai_stand_in, _port, _seen}
+      assert usages(ctx.site.id) == []
     end
 
     test "a plugin's changed request is what is sent, on the model it now names", ctx do

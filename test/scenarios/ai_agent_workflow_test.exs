@@ -24,10 +24,12 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
   # The step types, the hub's test tools and the stand-in's provider are plugins on global events.
   use MishkaAutomation.Test.Case, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.{AgentTurn, Events, HubCall, Project, Run, Usage}
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{Installed, Pipeline, StandIns}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.HubOperations
   alias MishkaAutomation.Tools
@@ -77,6 +79,39 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       do: {:reply, %{data | decision: {:refuse, "Mail is off for agents here."}}}
 
     def call(data), do: {:reply, data}
+  end
+
+  defmodule Raises do
+    @moduledoc "A test plugin that raises on every agent tool call."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 10}
+
+    @impl true
+    def call(_data), do: raise(ArgumentError, "a fence plugin's own bug")
+  end
+
+  defmodule NoCreate do
+    @moduledoc "A test plugin that refuses every agent call of the project create tool."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(%{tool: "hub_test:project:create"} = data),
+      do: {:reply, %{data | decision: {:refuse, "No new projects by agents."}}}
+
+    def call(data), do: {:reply, data}
+  end
+
+  defmodule BareRefuse do
+    @moduledoc "A test plugin that refuses every agent tool call with no sentence."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(data), do: {:reply, %{data | decision: {:refuse, :no}}}
   end
 
   setup :automation_site
@@ -432,6 +467,86 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert inspect(refused["content"]) =~ "Mail is off for agents here."
       assert run.data["steps"]["agent"]["outcome"] == "ok"
       assert projects(ctx, "Mail") == []
+    end
+  end
+
+  describe "a plugin of the tool fence that fails" do
+    defp create_called(ctx) do
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
+      )
+
+      AI.expect_call(ctx.stand_in, {:text, "I could not make it."})
+    end
+
+    defp told(ctx, run) do
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [result] = tool_results(second)
+      assert [%{calls: [%{"tool" => @create, "state" => "refused"}]} | _rest] = turns(ctx, run)
+      assert cards(ctx, run) == []
+      assert projects(ctx, "Launch") == []
+
+      assert [] ==
+               HubCall
+               |> Ash.Query.filter(tool == @create)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      inspect(result["content"])
+    end
+
+    test "raising before a refusing plugin refuses the call with its name, and writes nothing",
+         ctx do
+      policy!(ctx, @create, :alone)
+      :ok = plug_in(Events.ai_tool_before_call(), Raises, %{priority: 10})
+      :ok = plug_in(Events.ai_tool_before_call(), NoCreate, %{priority: 50})
+      create_called(ctx)
+
+      {run, log} = with_log(fn -> run!(ctx, workflow!(ctx)) end)
+
+      told = told(ctx, run)
+      assert told =~ inspect(Raises)
+      refute told =~ "No new projects by agents."
+      assert log =~ "a fence plugin's own bug"
+      assert run.state == :succeeded
+    end
+
+    test "a call that would ask is refused, not asked, when a plugin raises", ctx do
+      :ok = plug_in(Events.ai_tool_before_call(), Raises)
+      create_called(ctx)
+
+      {run, _log} = with_log(fn -> run!(ctx, workflow!(ctx)) end)
+
+      assert told(ctx, run) =~ inspect(Raises)
+      assert run.state == :succeeded
+    end
+
+    test "a refusal with no sentence still refuses, with a plain one", ctx do
+      policy!(ctx, @create, :alone)
+      :ok = plug_in(Events.ai_tool_before_call(), BareRefuse)
+      create_called(ctx)
+
+      run = run!(ctx, workflow!(ctx))
+
+      assert told(ctx, run) =~ "A plugin refused this tool call."
+    end
+
+    test "a plugin whose package the site switched off is skipped on that site", ctx do
+      policy!(ctx, @create, :alone)
+      :ok = plug_in(Events.ai_tool_before_call(), NoCreate, %{extension: :fence_test})
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, "fence_test", false)
+      assert Pipeline.chain(Events.ai_tool_before_call(), ctx.site.id) == []
+      create_called(ctx)
+
+      run = run!(ctx, workflow!(ctx))
+
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [result] = tool_results(second)
+      refute inspect(result["content"]) =~ "No new projects by agents."
+      assert [_made] = projects(ctx, "Launch")
+      assert run.state == :succeeded
     end
   end
 

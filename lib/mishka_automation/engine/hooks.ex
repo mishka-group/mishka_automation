@@ -18,9 +18,11 @@ defmodule MishkaAutomation.Engine.Hooks do
   Which plugins run, and in which order, is the site's step pipeline
   (`MishkaAutomation.Settings.Pipeline.chain/2`): the installer's compiled chain as it is, until
   the site moves a hook or switches one (or its whole package) off on the Settings page; then the
-  engine calls the remaining plugins itself, in the site's order, with the same rules as the
-  installer's chain (`{:reply, data}` goes on, `{:reply, :halt, data}` ends it, anything else or a
-  raise fails like a raise). A change applies from the next step of every run.
+  remaining plugins, in the site's order. The engine calls each plugin itself
+  (`MishkaAutomation.Helpers.Chain`), with the same rules as the installer's chain
+  (`{:reply, data}` goes on, `{:reply, :halt, data}` ends it, anything else or a raise fails like
+  a raise), so a raise names the plugin that raised. A change applies from the next step of
+  every run.
 
   `item` is nil for a step the walker runs (a branch's item is in its run's data). In the chunk
   lane of a for-each (`MishkaAutomation.Engine.Chunks`) each event is called once per item, with
@@ -64,18 +66,17 @@ defmodule MishkaAutomation.Engine.Hooks do
     * `[:mishka_cms, :automation_step_hook, :ran]` (`ran_event/0`) each time the plugins of one
       event ran for one step (or one start), with the measurement `:duration` (native units) and
       the metadata `:event`, `:site_id`, `:chain` (`:installer` or `:site`) and `:outcome`
-      (`:go`, `:changed`, `:stopped` or `:raised`). An event with no plugin sends none.
+      (`:go`, `:changed`, `:stopped`, `:raised` or `:cannot_run`). An event with no plugin sends
+      none.
     * `[:mishka_cms, :automation_step_hook, :stopped]` when a plugin stops a step or raises, with
       `:run_id`, `:step_id`, `:event` and `:why` (`:stopped` or `:raised`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Logger
-
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Settings.Pipeline
-  alias MishkaInstaller.Event.Hook
 
   @before_run Events.step_before_run()
   @after_run Events.step_after_run()
@@ -129,23 +130,23 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   @doc """
   Runs the plugins of `event` for `site_id` on `data`, in the site's pipeline
-  (`MishkaAutomation.Settings.Pipeline.chain/2`): what they answer, `data` when none is on, or
-  `:raised` when one raised or answered something else than `{:reply, data}` or
-  `{:reply, :halt, data}`. `MishkaAutomation.Engine.BeforeStart` asks it too.
+  (`MishkaAutomation.Settings.Pipeline.chain/2`). It answers:
+
+    * what the plugins answer, or `data` when none is on;
+    * `{:raised, plugin}` when `plugin` raised or answered something else than `{:reply, data}`
+      or `{:reply, :halt, data}`: the plugins after it did not run;
+    * `:cannot_run` when one of the event's plugins is started but not loaded (as while the
+      installer compiles one again), so the installer runs none of them.
+
+  A gate (`MishkaAutomation.Engine.BeforeStart`, an agent step's tool fence) refuses on the last
+  two; a step event goes on when the plugins cannot run.
   """
   @spec call(String.t(), map(), String.t() | nil) :: term()
   def call(event, data, site_id) do
     case Pipeline.chain(event, site_id) do
-      :none ->
-        data
-
-      :installer ->
-        timed(event, site_id, :installer, data, fn ->
-          Hook.call(event, data, raised: :raised)
-        end)
-
-      modules ->
-        timed(event, site_id, :site, data, fn -> chained(modules, data, event) end)
+      :none -> data
+      :installer -> timed(event, site_id, :installer, data, fn -> Chain.run(event, data) end)
+      modules -> timed(event, site_id, :site, data, fn -> Chain.run(event, data, modules) end)
     end
   end
 
@@ -163,39 +164,12 @@ defmodule MishkaAutomation.Engine.Hooks do
     reply
   end
 
-  defp outcome(_data, :raised), do: :raised
+  defp outcome(_data, {:raised, _plugin}), do: :raised
+  defp outcome(_data, :cannot_run), do: :cannot_run
   defp outcome(_data, %{stop: stop}) when is_binary(stop) and stop != "", do: :stopped
   defp outcome(_data, %{refuse: refuse}) when is_binary(refuse) and refuse != "", do: :stopped
   defp outcome(data, data), do: :go
   defp outcome(_data, _reply), do: :changed
-
-  # The site's own chain, with the installer's rules: a plugin's raise is caught here as the
-  # installer's compiled chain catches it, so one plugin never stops the run's job.
-  defp chained(modules, data, event) do
-    Enum.reduce_while(modules, data, fn module, state ->
-      case module.call(state) do
-        {:reply, next} -> {:cont, next}
-        {:reply, :halt, next} -> {:halt, next}
-        other -> {:halt, refused(event, module, other)}
-      end
-    end)
-  rescue
-    exception ->
-      Logger.error(
-        "[mishka_automation] a plugin of #{event} raised: " <>
-          Exception.format(:error, exception, __STACKTRACE__)
-      )
-
-      :raised
-  end
-
-  defp refused(event, module, reply) do
-    Logger.error(
-      "[mishka_automation] #{inspect(module)} on #{event} answered #{inspect(reply, limit: 5)}, not {:reply, data}"
-    )
-
-    :raised
-  end
 
   @doc """
   Asks the plugins before a step runs: `:go`; `{:go, settings}` when they changed what the step
@@ -211,7 +185,7 @@ defmodule MishkaAutomation.Engine.Hooks do
       %{stop: stop} when is_binary(stop) and stop != "" ->
         stopped(@before_run, run, step, :stopped, stop)
 
-      :raised ->
+      {:raised, _plugin} ->
         stopped(@before_run, run, step, :raised, raised())
 
       %{step: %{"settings" => changed}} when changed != settings and is_map(changed) ->
@@ -239,7 +213,7 @@ defmodule MishkaAutomation.Engine.Hooks do
     }
 
     case call(@after_run, data, run.site_id) do
-      :raised -> stopped(@after_run, run, step, :raised, raised())
+      {:raised, _plugin} -> stopped(@after_run, run, step, :raised, raised())
       %{output: changed} when changed != output -> {:ok, changed}
       _told -> :ok
     end

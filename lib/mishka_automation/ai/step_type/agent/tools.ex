@@ -30,7 +30,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        cannot be undone waits at levels 1 and 2 and when unsure at 3;
     4. the step's own `ask_before`;
     5. the plugins of `"automation:ai:tool:before_call"` (`MishkaAutomation.Events.ai_tool_before_call/0`),
-       which refuse a call or have a person asked, never loosen one.
+       in the site's pipeline (`MishkaAutomation.Engine.Hooks.call/3`: a package the site
+       switched off is skipped), which refuse a call or have a person asked, never loosen one. A
+       `{:refuse, reason}` refuses whatever `reason` is; a plugin that raises, or plugins that
+       cannot run, refuse the call too, with a sentence that names the plugin, even for a call
+       that would have asked: the call never goes through on a plugin's failure.
 
   A call that asks waits for a person on the step's card (`MishkaAutomation.AI.StepType.Agent.Review`);
   approved, it runs through the hub's door with `asked: true`, as the person who started the
@@ -40,11 +44,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
   alias MishkaAutomation.Trust.Gate
-  alias MishkaInstaller.Event.Hook
 
   @call {__MODULE__, :call}
   @states {__MODULE__, :states}
@@ -293,7 +299,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
       decision: decision
     }
 
-    case plugged(Hook.call(Events.ai_tool_before_call(), data), decision) do
+    reply = Hooks.call(Events.ai_tool_before_call(), data, plan.about.site_id)
+
+    case plugged(reply, decision) do
       {:refuse, sentence} ->
         state(call.id, "refused")
         keep(%{refused: sentence})
@@ -311,9 +319,23 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     end
   end
 
-  # A plugin may make a call stricter, never looser.
-  defp plugged(%{decision: {:refuse, sentence}}, _decision) when is_binary(sentence),
-    do: {:refuse, sentence}
+  # A plugin may make a call stricter, never looser, and one that fails refuses it.
+  defp plugged({:raised, plugin}, _decision),
+    do:
+      {:refuse,
+       plain("default", gettext_noop("Refused: a plugin failed: {$plugin}."),
+         plugin: inspect(plugin)
+       )}
+
+  defp plugged(:cannot_run, _decision),
+    do: {:refuse, gettext("Refused: the plugins that check tool calls cannot run now.")}
+
+  defp plugged(%{decision: {:refuse, sentence}}, _decision)
+       when is_binary(sentence) and sentence != "",
+       do: {:refuse, sentence}
+
+  defp plugged(%{decision: {:refuse, _reason}}, _decision),
+    do: {:refuse, gettext("A plugin refused this tool call.")}
 
   defp plugged(%{decision: :ask}, _decision), do: :ask
   defp plugged(_data, decision), do: decision
