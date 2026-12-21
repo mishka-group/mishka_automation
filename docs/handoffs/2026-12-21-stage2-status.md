@@ -1,0 +1,59 @@
+# Stage 2 (AI) status, end of 2026-12-21
+
+Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. Each stage has its own handoff in this folder. This page says what is done, what is next and what to watch.
+
+## Done (on master, issues closed)
+
+| Issue | What works now | Handoff |
+|---|---|---|
+| #255 | Model providers, their keys, models and jobs; a model takes a job only after it passes the conformance test | `2026-12-21-ai-ground-providers.md` |
+| #256 | The model call (`AI.Call.text/object/stream`) on both wires, key-safe log filter with its own heir | `2026-12-21-ai-call.md`, `2026-12-21-key-log-filter.md` |
+| #257 | Usage rows, day rollups, budgets (`MishkaAutomation.Spend`) | `2026-12-21-usage-budget-rows.md` |
+| #258 | The budget gate: worst-case hold before each call, cheaper model at 80%, held calls | `2026-12-21-budget-gate.md` |
+| #259 | AI steps `ai.generate`, `ai.extract`, `ai.classify`; a slow-down keeps billed answers | `2026-12-21-ai-steps.md` |
+| #260 | `ai.agent`: hub tools as the run's person, Tool review card, caps (ADR 0043) | `2026-12-21-ai-agent.md` |
+| #261 | `ai.compare`: 2–3 candidates and a judge on another model, fenced answers | `2026-12-21-ai-compare.md` |
+| #262 | Skills: rows, import task, SKILL.md in the stable prefix, `read_skill_file` (3 a call) | `2026-12-21-skills.md` |
+| #263 | Conformance test and "Test it", recorded on Claude Haiku 5.5 and OpenCode Go | `2026-12-21-ai-conformance.md` |
+| #264 | The Provider page: states, tiles, Overview, Keys, key window; a refused key saves nothing; key pages log no events | `2026-12-21-provider-page.md`, `2026-12-21-provider-page-check.md` |
+| #265 | Models tab, Add a model, Limits, Settings' model numbers | `2026-12-21-provider-models.md` |
+| #267 | Trust and budgets: This month, Today, By model, New budget | `2026-12-21-budgets-page.md` |
+| #268 | Spend on People, One person, Overview, Control room | `2026-12-21-spend-pages.md` |
+| #276 | Usage key `run:step:visit:attempt:turn:call`; retries and crash replays bill and count right | `2026-12-21-ai-steps.md` |
+
+## Next, in this order
+
+1. **Chrome checks still due:** #265 (Models tab, Limits, Settings' Models part) has had no browser check yet. Check it as a master with the picker, as a site admin, and on a phone against the Mobile board. Use fake keys only.
+2. **#266:** the Builder's AI step Setup: job/model, effort, fallback, the skills picker, the agent's tool picker with `ask_before` and caps, the compare step's candidates picker, "Run it for real" through the gate, and the run's Cost tab. Not started; nothing was written.
+3. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
+4. **Follow-ups:**
+   - #270: Anthropic server-side fallback through ReqLLM, retry-after on the Messages wire, per-node minute limits.
+   - #271: a Knowledge space names a provider.
+   - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
+   - #273: a tool running when the node stops may run again; hub writes need an idempotency key.
+   - #274: a fallback on another wire.
+   - #275: the agent's skill files.
+   - #277: compare skill reads after a wake.
+   - #278: the gate prices ReqLLM's raised thinking cap.
+   - #279: "Tries after a failure" is not read.
+   - #280: a key typed on a page can still reach a crash report; core's `ExtensionLiveView` drops `log:`.
+5. **Open owner questions:**
+   - How a site picks its default provider: the `default?` tag is data only today.
+   - Budgets beside the ledger as on the board, or the #168 tabs (asked on #267).
+   - Should `knowledge:search:before` and `:after` fail closed too? Today a search a plugin could not judge still runs, as their docs say; the reader's read policy filters every hit first (FRICTION row, open).
+
+## How the work ran
+
+- **Roles:** Fable plans; Opus builds and fixes in a detached worktree under `../_lanes/<name>`; Sonnet verifies the code and checks the page in Chrome; Haiku runs the e2e.
+- **Commits:** each one goes on master and is pushed. The pre-commit hook always runs.
+- **The host:** after a resource change, run `mix ash.codegen <name>` and `mix ash.migrate` in the host, then restart the host's server. The automation path dependency is not reloaded on its own.
+- **Real AI calls:** keys live in an env file outside every repository, read through `MISHKA_AI_TEST_ENV`. Use Claude Haiku 5.5 first, and always test OpenCode Go `deepseek-v4.1-flash` on both wires. Keep `max_tokens` small, record once, scrub the keys, and never retry after a 429.
+- **Test fixtures:** recorded answers are under `test/fixtures/ai/`. The recorded tests replay them with no key and no network.
+- **CI:** GitHub Actions runs no job while the account's billing blocks it. Every result so far comes from local runs.
+
+## Gotchas
+
+- `deepseek-v4.1-flash` is a reasoning model. Both wires need room to think on top of `max_tokens` (`Provider.most_tokens/4`). An answer its thinking cut empty is the sentence "The model used all its tokens thinking and gave no answer…".
+- Plugin gate events fail closed (`MishkaAutomation.Helpers.Chain`, f563b5d9). A plugin that raises on `ai:before_call`, `ai:tool:before_call`, `hub:checks`, `hub:rules` or `hub:open_gate` refuses or holds the call, naming the plugin. The full table is in `docs/hub-security-review.md`, under "Plugin gates fail closed".
+- A key typed in a LiveView form must never reach the event log, whatever the host's `filter_parameters` is.
+- Postgres reaches its connection limit when many lanes run at once. Run tests with `--max-cases 2–4`.
