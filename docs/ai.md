@@ -125,10 +125,18 @@ model call is checked before it is sent and no other step pays for it. For one c
    (`Spend.spent/2`, one sum each over the month's day lines): **two queries**, one when no
    budget applies.
 2. What the calls still in flight hold against each (`MishkaAutomation.Spend.InFlight`, one
-   atomic ETS counter a budget, no query, no process to wait on), plus this call's worst case: a
-   token for every four bytes of its system prompt and messages at the model's input price, and
-   its `max_tokens` at its output price (the model row's prices, else `llm_db`'s; a missing price
-   or no `max_tokens` counts as zero).
+   atomic ETS counter a budget, no query, no process to wait on), plus this call's worst case:
+   - its prompt, a token for every four bytes of its system prompt, its messages and its tools'
+     definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
+     higher (a call with the prompt cache writes its prompt at it);
+   - its `max_tokens` at its output price; with no `max_tokens`, the model's own output limit in
+     `llm_db` (what ReqLLM sends by default), else 1024 on the Messages wire (ReqLLM's default
+     there) and 4096 on the others.
+
+   The prices are the model row's, else what `llm_db` lists for the model the call sends
+   (`Spend.listing/1`, the same lookup the call's own cost reads). **A model with no price
+   anywhere counts as zero**, as its usage row does, so a budget holds nothing back for it: give
+   a model `llm_db` does not know (a gateway's, one added by hand) its prices on its row.
 3. `MishkaAutomation.Spend.Gate` (pure) takes the tightest budget: under its warning line the
    call goes; at the line it moves to the job's fallback when the budget, the job
    (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest and the
@@ -138,8 +146,12 @@ model call is checked before it is sent and no other step pays for it. For one c
 
 Calls sent at once near a cap never pass it together on one node: each sees what the calls held
 before it hold, so exactly as many go as fit (`ai/budget_gate_test.exs`, "calls at once"). A hold
-ends when its usage row is kept, its process exits, its next call starts, or twice the provider's
-timeout passes. Each node holds its own calls: a cluster may pass a cap by what its other nodes
+ends when its call ends, however it ended (an answer, a refusal, an error, a snooze, a timeout or
+a plugin's stop: `AI.Call` lets it go; a kept usage row lets it go a moment sooner), and when its
+process's next call starts. A hold whose process exited (a killed caller) or whose call passed
+twice the provider's timeout counts for nothing from then on: the next hold, and every read of
+the holds, drops it first. A refusal's fallback passes the gate as a call of its own: it holds
+its worst case, or is held with "Held: …". Each node holds its own calls: a cluster may pass a cap by what its other nodes
 hold in flight. A held budget and one at its line are told once a period on each node:
 `"automation:budget:held"`, `"automation:budget:near"` and their telemetry.
 

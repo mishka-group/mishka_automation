@@ -11,14 +11,17 @@ and #257 (usage rows, budgets). What it left is #272.
 - `MishkaAutomation.Spend.Gate`: the pure decision (tightest budget, `:go`, `:near`, `:cheaper`,
   `:stop`), `worst/3`, `tokens/1`.
 - `MishkaAutomation.Spend.InFlight`: the worst cases of calls in flight, one atomic ETS counter a
-  budget; `reserve/3`, `release/0`, `sweep/0`, `others/1`, `once?/2`. Released by
-  `BudgetGate.Release` on `"automation:spend:recorded"`.
+  budget; `reserve/3`, `release/0`, `sweep/0`, `others/1`, `once?/2`. Released by `AI.Call` when
+  a call ends, whatever it answered, and sooner by `BudgetGate.Release` on
+  `"automation:spend:recorded"`; `reserve/3` and `others/1` drop the holds of exited processes
+  and of calls past their longest wait first.
 - `Spend.spent/2`: what each of a call's budgets spent in its own period, one query.
-- `Spend.price_list/2`, and `record/1` now prices the kinds it can (`cost_from: :partial` for the
+- `Spend.listing/1`: what `llm_db` lists for a model spec (prices, limits), read by the gate's
+  worst case and the call's cost alike; and `record/1` now prices the kinds it can (`cost_from: :partial` for the
   rest) and answers `{:error, _}` for a cost that is not a number.
 - `AI.Call`: a before-call plugin may set `fall_back: %{why:, said:}`; the call moves to the job's
   fallback (`AI.Models.to_fallback/3`, no query) and the answer says `fell_back: %{from:, why:,
-  said:}`.
+  said:}`. A refusal's fallback passes the before-call plugins too (gated and held).
 - `AI.Job` has `cheaper_at_warning` (on for `default` and `fast_cheap`).
 - Events `"automation:budget:held"` and `"automation:budget:near"`, once a period on each node;
   telemetry `[:mishka_cms, :automation_budget, :checked | :held | :near]`.
@@ -29,12 +32,16 @@ and #257 (usage rows, budgets). What it left is #272.
 - With budgets: two queries a call (`mishka_automation_budgets`, `mishka_automation_usage_days`),
   one without; none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
 - Six calls at once, $7 spent of $10, $1 worst case each: three go, three stop, $10 spent.
+- Five calls at once with no `max_tokens`, $70 spent of $100, 1024 tokens out at $10,000 a
+  million ($10.24 each): two go, three stop, $90.48 spent (before the fix all five went).
+- A hold: one `:ets.select/2` over the holds and a `Process.alive?/1` for each, per call.
 
 ## For the steps that think (#259, #260, #266)
 
 - A step calls `AI.Call` with `run_id`, `step_id`, `visit`, `workflow_id`, `project_id`,
-  `actor_id`, `started_by_kind` and `max_tokens`; without `max_tokens` the worst case counts no
-  output.
+  `actor_id`, `started_by_kind` and `max_tokens`; without `max_tokens` the worst case counts the
+  model's own output limit in `llm_db` (1024 on the Messages wire, 4096 elsewhere, when it lists
+  none), so pass the step's own.
 - `{:error, "Held: …"}` is final: answer `{:error, %{message: sentence, retryable: false}}`.
 - Put `answer.fell_back.said` in the step's `log:` ("The cheaper model was used: …"):
   `ai/budget_gate_run_test.exs` shows it with a test step type.
