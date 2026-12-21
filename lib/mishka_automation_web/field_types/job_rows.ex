@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   take a job (turned off, or not tested) still shows it as chosen, marked "(off)" or "(not
   tested)", so the row says what it uses and a save of another job posts it unchanged. The effort
   bars are radios, so a press is a change of the form like any other; a row that differs from
-  what is saved has the amber edge. The stock label above the field is not drawn
+  what is saved has the amber edge. A refused job (`key_errors?/0`) has the rose edge and
+  `data-refused`, and its sentence is said above the table with the job's name. The stock label above the field is not drawn
   (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
   """
 
@@ -43,6 +44,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     saved = assigns.state.defaults[:rows] || []
     held = if is_map(assigns.value), do: assigns.value, else: %{}
     models = assigns.state.defaults[:models] || []
+    key_errors = assigns[:key_errors] || %{}
 
     rows =
       for job <- saved do
@@ -57,7 +59,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           fallback: fallback,
           effort: effort,
           changed?: {model, fallback, effort} != {job.model, job.fallback, job.effort},
-          id: "#{assigns.id}-#{job.id}",
+          errors: Map.get(key_errors, job.id, []),
           models: with_own(models, job, job.model),
           fallbacks: with_own(models, job, job.fallback)
         }
@@ -74,6 +76,15 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
 
     ~H"""
     <div class="@container" data-role="automation-job-rows">
+      <%= for row <- @rows, message <- row.errors do %>
+        <div
+          role="alert"
+          class="mb-2.5 rounded-[11px] border border-[#f0d5dc] bg-[#fbeef1] px-3 py-[9px] text-[12.5px] font-bold text-[#a23a52]"
+          data-testid="settings-jobs-refused"
+        >
+          {gettext("{$job}: {$sentence}", job: row.job.name, sentence: message)}
+        </div>
+      <% end %>
       <div class={[
         "grid gap-3 px-3 pb-[7px] text-[10.5px] font-bold text-[#6f6d68] @max-[779px]:hidden",
         @grid
@@ -90,8 +101,10 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           class={[
             "grid items-center gap-3 rounded-xl border bg-[#faf9f6] px-3 py-[9px]",
             @grid,
-            (row.changed? && "border-[#f0e1b8]") || "border-[#ecebe6]"
+            (row.errors != [] && "border-[#d98a9a]") ||
+              (row.changed? && "border-[#f0e1b8]") || "border-[#ecebe6]"
           ]}
+          data-refused={row.errors != []}
           data-testid={"settings-job-" <> row.job.id}
         >
           <div class="flex min-w-0 items-center gap-[9px] @max-[779px]:col-span-2">
@@ -231,4 +244,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   end
 
   def parse_params(_value, _config), do: %{}
+
+  @impl true
+  def key_errors?, do: true
 end

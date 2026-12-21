@@ -50,6 +50,9 @@ defmodule MishkaAutomation.Settings.Providers do
   """
   @type provider :: map()
 
+  @typedoc "Why a save of the jobs was refused: the job, the row id of its refused model and the sentence."
+  @type refusal :: %{job: String.t(), model_id: String.t() | nil, sentence: String.t()}
+
   @typedoc """
   A model as the pages draw it: `id` (the provider's id of it), `key` (its row's id), `row`,
   `name`, `good`, `price_in` and `price_out` (its own, else the price its plugin lists),
@@ -441,9 +444,12 @@ defmodule MishkaAutomation.Settings.Providers do
   rules hold against the jobs as typed, so swapping the writer's and the judge's models is one
   save. A job with no model typed, or typed as it is saved, is left as it is, so saving one job
   never refuses on another's untouched values (a fallback turned off since). Answers
-  `{:ok, count}` (the jobs written) or `{:error, sentence}` with nothing saved.
+  `{:ok, count}` (the jobs written), or an error with nothing saved: `{:error, refusal}` for the
+  first job refused, in the order the jobs are drawn (`t:refusal/0`), `{:error, sentence}` with no
+  site picked, or `{:error, %Ash.Error.Forbidden{}}`.
   """
-  @spec save_jobs(map(), String.t() | nil, map()) :: {:ok, non_neg_integer()} | {:error, term()}
+  @spec save_jobs(map(), String.t() | nil, map()) ::
+          {:ok, non_neg_integer()} | {:error, refusal() | String.t() | term()}
   def save_jobs(_actor, nil, _typed),
     do: {:error, gettext("The jobs are one site's. Pick a site first.")}
 
@@ -465,7 +471,12 @@ defmodule MishkaAutomation.Settings.Providers do
       Map.new(planned, fn {job, params} -> {job, {params.model_id, params.fallback_id}} end)
 
     saved = rows(site_id)
-    changed = Enum.reject(planned, fn {job, params} -> as_saved?(saved[job], params) end)
+    order = :model_jobs |> Plugins.all() |> Enum.map(&Plugins.key/1)
+
+    changed =
+      planned
+      |> Enum.reject(fn {job, params} -> as_saved?(saved[job], params) end)
+      |> Enum.sort_by(fn {job, _params} -> Enum.find_index(order, &(&1 == job)) end)
 
     ModelJob
     |> Ash.DataLayer.transaction(
@@ -478,7 +489,7 @@ defmodule MishkaAutomation.Settings.Providers do
         Ash.Notifier.notify(notifications)
         {:ok, length(changed)}
 
-      {:error, _sentence} = refused ->
+      {:error, _refusal} = refused ->
         refused
     end
   end
@@ -487,9 +498,22 @@ defmodule MishkaAutomation.Settings.Providers do
   defp saved_job(actor, site_id, {_job, params}, models) do
     case set_job(actor, site_id, params, models) do
       {:ok, _row, notifications} -> notifications
-      {:error, error} -> Ash.DataLayer.rollback(ModelJob, sentence(error))
+      {:error, error} -> Ash.DataLayer.rollback(ModelJob, job_refusal(error, params))
     end
   end
+
+  defp job_refusal(error, params) do
+    case sentence(error) do
+      said when is_binary(said) ->
+        %{job: params.job, model_id: refused_model(error, params), sentence: said}
+
+      forbidden ->
+        forbidden
+    end
+  end
+
+  defp refused_model(%{errors: [%{field: :fallback_id} | _rest]}, params), do: params.fallback_id
+  defp refused_model(_error, params), do: params.model_id
 
   defp as_saved?(%ModelJob{} = row, params),
     do:
@@ -900,6 +924,10 @@ defmodule MishkaAutomation.Settings.Providers do
             "fallback" => kept_fallback(jobs[job].fallback, model_key)
           }
         })
+        |> case do
+          {:error, %{job: ^job, sentence: sentence}} -> {:error, sentence}
+          answer -> answer
+        end
 
       _unknown ->
         {:error, gettext("Choose a job that is installed.")}

@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
   """
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Settings.{ProviderKeys, Providers}
 
   setup do
     site = create_site!()
@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert {saved.model, saved.model_name, saved.effort, saved.fallback} ==
              {opus.id, "claude-opus-5-5", 3, sonnet.id}
 
-    assert {:error, sentence} =
+    assert {:error, %{job: "default", sentence: sentence}} =
              Providers.save_jobs(ctx.admin, ctx.site.id, %{
                "default" => %{"model" => sonnet.id, "fallback" => sonnet.id},
                "writing" => %{"model" => sonnet.id}
@@ -96,7 +96,11 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert {:ok, 0} = Providers.save_jobs(ctx.admin, ctx.site.id, typed)
 
     touched = put_in(typed, ["default", "effort"], "3")
-    assert {:error, sentence} = Providers.save_jobs(ctx.admin, ctx.site.id, touched)
+    opus_id = ctx.models["claude-opus-5-5"].id
+
+    assert {:error, %{job: "default", model_id: ^opus_id, sentence: sentence}} =
+             Providers.save_jobs(ctx.admin, ctx.site.id, touched)
+
     assert unmarked(sentence) =~ "is turned off, so it cannot take a job"
 
     jobs = ctx.site.id |> Providers.jobs(Providers.list(ctx.site.id)) |> Map.new(&{&1.id, &1})
@@ -153,7 +157,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert %{row: nil, needs: :both} = Providers.find(ctx.site.id, "openai_compatible")
 
     assert {:ok, saved} =
-             MishkaAutomation.Settings.ProviderKeys.save(ctx.admin, ctx.site.id, %{
+             ProviderKeys.save(ctx.admin, ctx.site.id, %{
                provider: "openai_compatible",
                face: "address",
                name: "Our gateway",

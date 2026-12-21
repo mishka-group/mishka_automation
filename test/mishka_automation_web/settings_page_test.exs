@@ -292,6 +292,59 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert {jobs["judge"].model_id, jobs["judge"].effort} == {haiku.id, :high}
   end
 
+  test "a refused save says the job and the model in a toast, and moves to that row", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
+
+    {:ok, 2} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => sonnet.id, "effort" => "2", "fallback" => "stop"},
+        "writing" => %{"model" => opus.id, "effort" => "2", "fallback" => "stop"}
+      })
+
+    {:ok, _off} =
+      MishkaAutomation.Settings.Providers.switch_model(
+        ctx.admin,
+        MishkaAutomation.Settings.Providers.find(ctx.site.id, "anthropic"),
+        "claude-opus-5-5",
+        false
+      )
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+
+    view
+    |> form("#site-jobs-0-form")
+    |> render_submit(%{
+      "form" => %{"jobs" => %{"default" => %{"effort" => "3"}, "writing" => %{"effort" => "3"}}}
+    })
+
+    text = unmarked(settled(view))
+    refute text =~ "The jobs are saved."
+
+    assert text =~
+             "The jobs were not saved. Writing with claude-opus-5-5 (off): " <>
+               "Claude Opus 5.5 is turned off, so it cannot take a job."
+
+    assert has_element?(view, "[data-testid=settings-job-writing][data-refused]")
+    refute has_element?(view, "[data-testid=settings-job-default][data-refused]")
+
+    assert has_element?(
+             view,
+             "[data-testid=settings-jobs-refused]",
+             words("Writing: Claude Opus 5.5 is turned off, so it cannot take a job.")
+           )
+
+    assert_push_event(view, "gervaz:exec-js", %{target: "site-jobs-0-form-wrapper", js: js})
+
+    assert [["focus_first", %{"to" => "#site-jobs-0-form-wrapper [data-refused]"}]] =
+             JSON.decode!(js)
+
+    assert MishkaAutomation.list_model_jobs!(opts) |> Enum.map(& &1.effort) |> Enum.uniq() ==
+             [:medium]
+  end
+
   test "a site with no provider row still lists the kinds it can connect", ctx do
     view = open(ctx.site_conn, @path <> "?section=models")
 

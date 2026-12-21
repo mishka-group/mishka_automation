@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
   take, a hint under the table says why and links to Test it. The jobs are a
   gervaz form (`MishkaAutomation.Settings.JobsForm`) that sets each job's row: while it holds
   changes the head says "Changes not saved" with Discard and Save the jobs; a job that falls back
-  to its own model, or a judge on the writer's model, is refused with one sentence. "Add a
+  to its own model, or a judge on the writer's model, is refused with one sentence: a toast names
+  the job and the model (`refused/2`), and the focus moves to the refused row. "Add a
   provider" opens a drawer of the providers not connected yet and the kinds the site has none of;
   a note opens a drawer that says what it means. A provider is one site's, so on All sites the part
   asks for a site. It reads its rows again when they change (`{:settings_moved, kinds}` with
@@ -35,6 +36,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.JS
 
   @add "settings-provider-drawer"
   @fact "settings-model-fact-drawer"
@@ -93,6 +95,13 @@ defmodule MishkaAutomationWeb.Settings.Models do
   defp heard(socket, {:form_dirty, "site-jobs-" <> _round, dirty?}),
     do: assign(socket, :dirty?, dirty?)
 
+  # Heard after the form's own move to its field, whose first row is not always the refused one.
+  defp heard(socket, {:form_failed, "site-jobs-" <> _round = form_id, _failure}) do
+    target = form_id <> "-form-wrapper"
+    js = JS.focus_first(to: "##{target} [data-refused]")
+    push_event(socket, "gervaz:exec-js", %{target: target, js: JSON.encode!(js.ops)})
+  end
+
   defp heard(socket, {:form_saved, _mode, %JobsForm{}}) do
     Toast.send_toast(:ok, gettext("The jobs are saved. Steps follow from their next run."))
     again(socket)
@@ -110,6 +119,38 @@ defmodule MishkaAutomationWeb.Settings.Models do
   end
 
   defp heard(socket, _message), do: socket
+
+  @doc """
+  The jobs form's `on_error` hook: a toast that names the refused job and its model, or says why
+  the save was refused when no job was.
+  """
+  @spec refused(Phoenix.HTML.Form.t(), map()) :: map()
+  def refused(form, state) do
+    form.source
+    |> AshPhoenix.Form.raw_errors()
+    |> Enum.find(&match?(%{path: [:jobs], message: _message}, &1))
+    |> why_refused(state)
+    |> then(&Toast.send_toast(:error, &1))
+
+    state
+  end
+
+  defp why_refused(%{field: job, message: sentence, vars: vars}, %{defaults: defaults}) do
+    row = Enum.find(defaults[:rows], &(&1.id == job))
+
+    gettext("The jobs were not saved. {$job} with {$model}: {$sentence}",
+      job: row.name,
+      model: model_label(vars[:model_id], row, defaults[:models]),
+      sentence: sentence
+    )
+  end
+
+  defp why_refused(nil, %{form_errors: [message | _rest]}), do: message
+  defp why_refused(nil, %{errors: %{jobs: [message | _rest]}}), do: message
+  defp why_refused(nil, _state), do: gettext("The jobs were not saved.")
+
+  defp model_label(id, row, models),
+    do: Enum.find_value(models, row.labels[id] || id, fn {label, key} -> key == id && label end)
 
   @impl true
   def handle_async(:numbers, result, socket) do
@@ -297,6 +338,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
               current_user={@context.actor}
               submit={:external}
               notify_dirty
+              notify_failed
               defaults={
                 %{
                   rows: @jobs,

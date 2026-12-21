@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Settings.JobsForm do
   (`MishkaAutomation.ModelJob`) for the actor's site in one transaction
   (`MishkaAutomation.Settings.Providers.save_jobs/3`); a job that falls back to its own model, a
   judge on the writer's model, or a model that is off or untested refuses the save with one
-  sentence, and nothing is saved.
+  sentence on that job's key, and nothing is saved: a toast names the job and the model
+  (`MishkaAutomationWeb.Settings.Models.refused/2`). A job left as it is saved is never checked, so
+  one whose model was turned off since does not stop another from being saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -41,6 +43,10 @@ defmodule MishkaAutomation.Settings.JobsForm do
             label fn -> dgettext("mishka_gervaz", "Which model does which job") end
           end
         end
+      end
+
+      hooks do
+        on_error &MishkaAutomationWeb.Settings.Models.refused/2
       end
 
       presentation do
@@ -85,6 +91,15 @@ defmodule MishkaAutomation.Settings.JobsForm.Save do
          {:ok, _count} <- Providers.save_jobs(actor, site_id, typed) do
       {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), jobs: typed})}
     else
+      {:error, %{job: job, model_id: model_id, sentence: sentence}} ->
+        {:error,
+         Ash.Error.Changes.InvalidAttribute.exception(
+           field: job,
+           path: [:jobs],
+           message: sentence,
+           vars: [model_id: model_id]
+         )}
+
       {:error, sentence} when is_binary(sentence) ->
         {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :jobs, message: sentence)}
 
