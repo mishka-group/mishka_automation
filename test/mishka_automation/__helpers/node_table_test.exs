@@ -8,6 +8,12 @@ defmodule MishkaAutomation.Helpers.NodeTableTest do
   alias MishkaAutomation.AI.Limits
   alias MishkaAutomation.Helpers.NodeTable
 
+  doctest NodeTable
+
+  test "a node that sees no other counts as one" do
+    assert NodeTable.nodes() == 1
+  end
+
   test "the table's owner is started once, and asked nothing once the table exists" do
     assert :ok = NodeTable.ensure(Limits, Limits)
     owner = Process.whereis(Limits)

@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
   table, its six fields as the board draws them, three to a row:
 
     * **Requests a minute** (1 to 100,000) and **Tokens a minute** (1,000 to 100,000,000, in and out
-      together), counted by `MishkaAutomation.AI.Limits` before each call (one node's count, #270);
+      together), counted before each call, each server its share of them
+      (`MishkaAutomation.Helpers.NodeTable.share/2`, as the page says under the form);
     * **At most, a month (USD)** (0 to 100,000, 0: no cap of its own) and **When the cap is
       reached** (use the job's fallback, stop the step and tell its owner, or ask the site owner
       with a card), read after the budgets of workflows (#272);
@@ -23,6 +24,8 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Helpers.NodeTable
 
   @numbers [:rpm, :tpm, :cap, :timeout, :tries]
 
@@ -147,6 +150,20 @@ defmodule MishkaAutomation.Settings.ProviderLimitsForm do
     attribute :tries, :string, public?: true, constraints: [trim?: true, max_length: 20]
 
     attribute :at_cap, :string, public?: true, default: "fallback"
+  end
+
+  @doc """
+  The line under the form: each of `servers` servers (nodes, those this one sees) counts its own
+  calls, so each takes its part of the `rpm` and `tpm` of `limits`.
+  """
+  @spec shared_out(map(), pos_integer()) :: String.t()
+  def shared_out(%{"rpm" => rpm}, servers \\ NodeTable.nodes()) do
+    gettext(
+      ".input {$servers :number}\n.match $servers\none {{Requests and tokens a minute are counted on each server. One server runs now, so it may use all of them.}}\n* {{Requests and tokens a minute are counted on each server. With {$servers} servers, each takes {$share :number} of the {$rpm :number} requests a minute.}}",
+      servers: servers,
+      share: NodeTable.share(rpm, servers),
+      rpm: rpm
+    )
   end
 
   @doc "The typed limits of `changeset`, by their names as strings."

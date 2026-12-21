@@ -1820,6 +1820,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             notify_dirty
             defaults={limit_defaults(@provider, @limits)}
           />
+          <p
+            class="mt-3 text-[11.5px] font-medium text-[#6f6d68]"
+            data-testid="provider-limits-share"
+          >
+            {ProviderLimitsForm.shared_out(@limits)}
+          </p>
         </div>
         <div class="mt-[18px] flex justify-end gap-2">
           <Components.action_button

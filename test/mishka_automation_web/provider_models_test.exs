@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.{Model, ModelProvider}
-  alias MishkaAutomation.Settings.{ProviderKeys, Providers}
+  alias MishkaAutomation.Settings.{ProviderKeys, ProviderLimitsForm, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.{AI, AIStandIn}
   alias MishkaAutomationWeb.Routes
@@ -547,6 +547,13 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   describe "the Limits tab" do
     test "opens with the provider's defaults and saves whole numbers in range", ctx do
       view = open(ctx.site_conn, "anthropic", "limits")
+
+      assert has_element?(
+               view,
+               "[data-testid=provider-limits-share]",
+               "Requests and tokens a minute are counted on each server."
+             )
+
       html = render(view)
       assert html =~ ~s(name="form[rpm]")
       assert html =~ "0 means no cap of its own."
@@ -568,6 +575,11 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       assert {limits["rpm"], limits["tpm"], limits["timeout"], limits["tries"]} ==
                {1200, 500_000, 900, 0}
+    end
+
+    test "the line under the limits says what each of several servers takes" do
+      assert unmarked(ProviderLimitsForm.shared_out(%{"rpm" => 600}, 3)) =~
+               "With 3 servers, each takes 200 of the 600 requests a minute."
     end
 
     test "a provider plugin's own limits are the defaults of a provider not set yet", _ctx do

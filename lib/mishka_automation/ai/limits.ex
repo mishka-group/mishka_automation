@@ -9,13 +9,17 @@ defmodule MishkaAutomation.AI.Limits do
   another's minute.
 
     * `take/3` counts one request before a call: `:ok`, or `{:snooze, seconds}` until the next
-      minute when this minute already has `rpm` requests or `tpm` tokens.
+      minute when this minute already has the node's share of `rpm` requests or `tpm` tokens.
     * `spent/3` adds the tokens a call used once it answered.
 
   The counts live in this node's memory (one `:ets.update_counter/4` a call, no query), as
-  `MishkaAutomation.Memory.Connections` counts a connection's calls a minute; each node keeps its
-  own, so a cluster of `n` nodes may reach `n` times the limit. A minute's counts are dropped
-  when the next minute's first call is counted. The table belongs to a small process started on
+  `MishkaAutomation.Memory.Connections` counts a connection's calls a minute. Each node counts
+  alone, by design, and takes its share of the limit
+  (`MishkaAutomation.Helpers.NodeTable.share/2`): of 600 requests a minute each of 3 nodes sends
+  200 at most, so together they stay under it. A node that joins or leaves changes the share from
+  the next call on. Nodes that do not see each other each take the whole limit; the provider's own
+  429 then stops the call, which waits as long as it says and costs nothing. A minute's counts are
+  dropped when the next minute's first call is counted. The table belongs to a small process started on
   the first call under `MishkaAutomation.Engine.Instances`; it holds no state and no call waits
   on it.
   """
@@ -41,10 +45,11 @@ defmodule MishkaAutomation.AI.Limits do
 
   @doc """
   Counts one request of `provider` (a row with `id` and `limits`) on `site_id`: `:ok`, or
-  `{:snooze, seconds}` until the next minute when it is over its requests or tokens a minute.
+  `{:snooze, seconds}` until the next minute when it is over this node's share of its requests or
+  tokens a minute, of `nodes` nodes (those this one sees).
   """
-  @spec take(String.t(), map()) :: :ok | {:snooze, pos_integer()}
-  def take(site_id, %{id: id} = provider) do
+  @spec take(String.t(), map(), pos_integer()) :: :ok | {:snooze, pos_integer()}
+  def take(site_id, %{id: id} = provider, nodes \\ NodeTable.nodes()) do
     ensure()
     %{"rpm" => rpm, "tpm" => tpm} = MishkaAutomation.ModelProvider.limits(provider)
     {minute, left} = now()
@@ -53,7 +58,7 @@ defmodule MishkaAutomation.AI.Limits do
     requests = :ets.update_counter(@table, {site_id, id, :requests, minute}, 1, {nil, 0})
     tokens = tokens(site_id, id, minute)
 
-    case requests <= rpm and tokens < tpm do
+    case requests <= NodeTable.share(rpm, nodes) and tokens < NodeTable.share(tpm, nodes) do
       true -> :ok
       false -> {:snooze, left}
     end

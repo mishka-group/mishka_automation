@@ -179,6 +179,23 @@ defmodule MishkaAutomation.AI.CallPartsTest do
       assert :ok = Limits.take(site_b, provider)
     end
 
+    test "each of two nodes takes its half, so together they stay under the limits" do
+      provider = %{id: Ecto.UUID.generate(), limits: %{"rpm" => 10, "tpm" => 100}}
+
+      # Each node counts alone, so two sites' counts stand in for two nodes'.
+      for node <- [Ecto.UUID.generate(), Ecto.UUID.generate()] do
+        answers = for _call <- 1..6, do: Limits.take(node, provider, 2)
+        assert Enum.count(answers, &(&1 == :ok)) == 5
+        assert {:snooze, _seconds} = List.last(answers)
+      end
+
+      other = %{provider | id: Ecto.UUID.generate()}
+      site_id = Ecto.UUID.generate()
+      assert :ok = Limits.take(site_id, other, 2)
+      assert :ok = Limits.spent(site_id, other, 50)
+      assert {:snooze, _seconds} = Limits.take(site_id, other, 2)
+    end
+
     test "tokens a minute: a call after the minute's tokens are spent snoozes" do
       provider = %{id: Ecto.UUID.generate(), limits: %{"tpm" => 100}}
       site_id = Ecto.UUID.generate()
