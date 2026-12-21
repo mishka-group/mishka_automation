@@ -64,6 +64,8 @@ defmodule MishkaAutomation.Test.OutsideServer do
   and its form or query as `params`.
   """
 
+  alias MishkaAutomation.Test.Helpers.Http
+
   @typedoc "A running stand-in."
   @type t :: %{url: String.t(), port: :inet.port_number(), state: pid()}
 
@@ -91,19 +93,7 @@ defmodule MishkaAutomation.Test.OutsideServer do
         start: {Agent, :start_link, [fn -> initial end]}
       })
 
-    {:ok, listen} =
-      :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
-
-    {:ok, port} = :inet.port(listen)
-
-    acceptor =
-      ExUnit.Callbacks.start_supervised!(%{
-        id: {__MODULE__, :acceptor, port},
-        start: {Task, :start_link, [fn -> accept(listen, state, owner, port) end]}
-      })
-
-    :ok = :gen_tcp.controlling_process(listen, acceptor)
-    send(acceptor, :listening)
+    port = Http.listen!(&answer(Agent.get(state, fn kept -> kept end), &1, state, owner))
 
     %{url: "http://localhost:#{port}/mcp", port: port, state: state}
   end
@@ -139,73 +129,6 @@ defmodule MishkaAutomation.Test.OutsideServer do
   @spec set!(t(), atom(), term()) :: :ok
   def set!(%{state: state}, key, value) when key in [:tools, :answer, :bearer, :status],
     do: Agent.update(state, &Map.put(&1, key, value))
-
-  defp accept(listen, state, owner, port) do
-    receive do
-      :listening -> loop(listen, state, owner, port)
-    end
-  end
-
-  defp loop(listen, state, owner, port) do
-    {:ok, socket} = :gen_tcp.accept(listen)
-    handler = spawn_link(fn -> serve(socket, state, owner, port) end)
-    :ok = :gen_tcp.controlling_process(socket, handler)
-    send(handler, :yours)
-    loop(listen, state, owner, port)
-  end
-
-  defp serve(socket, state, owner, port) do
-    receive do
-      :yours -> requests(socket, state, owner, port)
-    end
-  end
-
-  defp requests(socket, state, owner, port) do
-    with {:ok, method, path, headers} <- head(socket),
-         {:ok, body} <- body(socket, headers) do
-      request = %{method: method, path: path, headers: headers, body: body, port: port}
-      reply = answer(Agent.get(state, & &1), request, state, owner)
-      write(socket, reply)
-      requests(socket, state, owner, port)
-    else
-      _closed -> :gen_tcp.close(socket)
-    end
-  end
-
-  defp head(socket) do
-    :ok = :inet.setopts(socket, packet: :http_bin)
-
-    case :gen_tcp.recv(socket, 0) do
-      {:ok, {:http_request, method, {:abs_path, path}, _version}} ->
-        with {:ok, headers} <- headers(socket, %{}), do: {:ok, to_string(method), path, headers}
-
-      _other ->
-        :closed
-    end
-  end
-
-  defp headers(socket, acc) do
-    case :gen_tcp.recv(socket, 0) do
-      {:ok, {:http_header, _, name, _, value}} ->
-        headers(socket, Map.put(acc, name |> to_string() |> String.downcase(), value))
-
-      {:ok, :http_eoh} ->
-        {:ok, acc}
-
-      _other ->
-        :closed
-    end
-  end
-
-  defp body(socket, headers) do
-    :ok = :inet.setopts(socket, packet: :raw)
-
-    case Integer.parse(Map.get(headers, "content-length", "0")) do
-      {0, _rest} -> {:ok, ""}
-      {length, _rest} -> :gen_tcp.recv(socket, length)
-      :error -> {:ok, ""}
-    end
-  end
 
   defp answer(%{status: status}, _request, _state, _owner) when is_integer(status),
     do: {status, [], ~s({"error":"stand-in failure"})}
@@ -411,28 +334,4 @@ defmodule MishkaAutomation.Test.OutsideServer do
     do: {:error, -32_601, "Method not found: #{method}"}
 
   defp json(message), do: {200, [{"content-type", "application/json"}], JSON.encode!(message)}
-
-  defp write(_socket, :hang) do
-    receive do
-      :never -> :ok
-    end
-  end
-
-  defp write(socket, {status, headers, body}) do
-    lines =
-      Enum.map_join(
-        [{"content-length", Integer.to_string(byte_size(body))} | headers],
-        fn {name, value} -> "#{name}: #{value}\r\n" end
-      )
-
-    :gen_tcp.send(socket, "HTTP/1.1 #{status} #{reason(status)}\r\n#{lines}\r\n#{body}")
-  end
-
-  defp reason(200), do: "OK"
-  defp reason(201), do: "Created"
-  defp reason(202), do: "Accepted"
-  defp reason(302), do: "Found"
-  defp reason(400), do: "Bad Request"
-  defp reason(401), do: "Unauthorized"
-  defp reason(_status), do: "Error"
 end
