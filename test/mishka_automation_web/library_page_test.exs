@@ -947,6 +947,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     defp ids(view),
       do: view |> skills() |> Enum.map(&LazyHTML.attribute(&1, "data-skill")) |> List.flatten()
+    # The skills packages bring are on every site's shelf.
+    defp packaged, do: Enum.map(MishkaAutomation.Skills.plugins(), & &1.slug)
+
 
     test "lists the site's skills and the global ones, never another site's, and marks a draft",
          ctx do
@@ -976,7 +979,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert ids(view) == ["global-tone", "house-style", "refund-rules"]
+      assert ids(view) -- packaged() == ["global-tone", "house-style", "refund-rules"]
       assert has_element?(view, ~s([data-skill="refund-rules"] [data-testid=library-skill-draft]))
       refute has_element?(view, ~s([data-skill="house-style"] [data-testid=library-skill-draft]))
       assert has_element?(view, ~s([data-skill="house-style"]), "When house-style applies.")
@@ -984,7 +987,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       render_click(view, "cat", %{"cat" => "support"})
       assert_patch(view, @path <> "?cat=support")
-      assert ids(view) == ["refund-rules"]
+      assert ids(view) -- packaged() == ["refund-rules"]
 
       view |> element("[data-testid=library-new-skill]") |> render_click()
       assert render(view) =~ "mix mishka_automation.skill.import"
@@ -998,7 +1001,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       view |> element("[data-testid=library-skills-more]") |> render_click()
       assert_patch(view, @path <> "?all=yes")
-      assert length(skills(view)) == 8
+      assert length(ids(view) -- packaged()) == 8
     end
   end
 

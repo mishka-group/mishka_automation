@@ -424,7 +424,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
 
       AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
 
-      assert {:ok, %{wait: %{until: %DateTime{}}, kept: [first]}} =
+      assert {:ok, %{wait: %{until: %DateTime{}}, kept: %{answers: [first]}}} =
                run(Classify, %{"prompt" => "x", "labels" => @labels}, %{}, context(ctx))
 
       assert %MishkaAutomation.AI.Call.Answer{object: object} = first
@@ -434,7 +434,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
       AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
       fields = [%{"name" => "total", "kind" => "number"}]
 
-      assert {:ok, %{wait: %{until: %DateTime{}}, kept: [_first]}} =
+      assert {:ok, %{wait: %{until: %DateTime{}}, kept: %{answers: [_first]}}} =
                run(Extract, %{"prompt" => "x", "fields" => fields}, %{}, context(ctx))
     end
   end
