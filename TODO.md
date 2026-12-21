@@ -77,7 +77,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **Card chips, evidence and risk**: the sample runs carry them in their input under `"card"` (with the title, subject, body and "Look at it" their steps leave empty; an Approval or Question step says those in its Setup, filled from the run). Real once AI steps write them as their output. `decisions/card.ex` `from_input/1` (#30)
+- [ ] **A card's risk sentence**: an AI step before the card writes its chips, evidence and "Look at it" since #259 (`AI.Step.card/4`, read by `Decisions.Card`); no step writes the risk yet, so the sample runs still carry it, with the words their steps leave empty, in their input under `"card"`. `decisions/card.ex` `from_input/1` (#30)
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
@@ -198,6 +198,13 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The provider's own cap and the owner's alert:** after the budgets the gate does not read a provider's monthly cap (#73), and a held budget fires `"automation:budget:held"` once a node, with no notification-centre alert and no Held broadcast on the spend topic. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `ai/hooks/budget_gate.ex`
 - [ ] **Calls in flight per node:** `Spend.InFlight` holds each node's calls in its own memory, so a cluster may pass a cap by what its other nodes hold. Issue: [#272](https://github.com/mishka-group/mishka_automation/issues/272). `spend/in_flight.ex`
 - [ ] **A team's budget is not held to its site:** teams of bots have no rows, so `BudgetScope` takes any team id. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `resources/__validations/budget_scope.ex`
+
+## The AI steps
+
+- [ ] **Skills of an AI step:** `skills` is kept in the settings of `ai.generate`, `ai.extract` and `ai.classify`, but no skill text is sent until skills are rows. Issue: [#262](https://github.com/mishka-group/mishka_automation/issues/262). `ai/prompt.ex`
+- [ ] **Sort with a model's recorded answer:** its first recording was refused (Anthropic's output format takes no `minimum` or `maximum` on an integer, now left out), so its recorded test skips until the next recording run. Issue: [#263](https://github.com/mishka-group/mishka_automation/issues/263). `test/mishka_automation/ai/steps_recorded_test.exs`
+- [ ] **`spends` and `c:worst_cost/2` on the step type:** the three steps answer `worst_cost/2` and write themselves down in a sandbox run, but `MishkaAutomation.StepType` has no `spends` option yet, so the sandbox and the budget gate cannot tell a step that spends. Issue: [#258](https://github.com/mishka-group/mishka_automation/issues/258). `ai/step.ex`
+- [ ] **The AI steps in the Builder:** the Setup of the labels and fields lists, "Run it for real" in the Sandbox chip of a step type with no effect that spends, and a sandbox answer per label are not drawn (`builder/step_rail.ex` reads the type's own outcomes). Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `builder/step_rail.ex`
 
 ## Knowledge
 

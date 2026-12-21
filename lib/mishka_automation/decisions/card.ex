@@ -48,10 +48,11 @@ defmodule MishkaAutomation.Decisions.Card do
       shows it to them alone and only they answer it.
 
   An Approval or Question step says its card's `title`, `subject`, `body` and `look` itself, in
-  its Setup, filled from the run (`MishkaAutomation.StepType.Human.decision/4`). Until AI steps
-  exist no step type says the chips, the evidence or the risk, so those, and the words a step
-  leaves empty, are read once, here, from the run's input under `"card"` (`from_input/1`), the
-  sample runs carrying them (`MishkaAutomation.Dev.SampleWorkflows`); the step's own words win.
+  its Setup, filled from the run (`MishkaAutomation.StepType.Human.decision/4`). The chips, the
+  evidence (`proof`), the risk and the "Look at it" are read once, here, from the output of the
+  nearest step before the card that wrote a `"card"` (an AI step does, `MishkaAutomation.AI.Step`),
+  else from the run's input under `"card"`, which the sample runs carry
+  (`MishkaAutomation.Dev.SampleWorkflows`); the step's own words win.
 
   The card's kind (`MishkaAutomation.CardClass`) and the effect of each step in `next` come from
   what the steps do (`MishkaAutomation.Trust.Gate.facts/2`): their step types' effect and risk
@@ -166,7 +167,7 @@ defmodule MishkaAutomation.Decisions.Card do
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     gate? = given["level_gate"] == true or given["review"] == "error"
     after_steps = covers(gate?, step, definition, step_id)
-    input = from_input(run)
+    input = run |> from_input() |> Map.merge(from_steps(definition, step_id, run))
     class = class_of(step, after_steps, given["card_class"])
 
     card =
@@ -191,13 +192,27 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
 
-  # TODO: read the chips, evidence and risk from the step type (an AI step's output) once AI
-  # steps exist; until then the sample runs carry them, with the words their steps leave empty,
-  # in their input under "card"
-  defp from_input(%{input: %{"card" => %{} = card}}),
-    do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
-
+  defp from_input(%{input: %{"card" => %{} = card}}), do: card_words(card)
   defp from_input(_run), do: %{}
+
+  # The card an AI step wrote in its output (`"card"`, `MishkaAutomation.AI.Step`): the nearest
+  # step before this one, in the definition's order, that ran and wrote one.
+  defp from_steps(definition, step_id, run) do
+    done = get_in(run.data || %{}, ["steps"]) || %{}
+
+    definition.steps
+    |> Enum.take_while(&(&1.id != step_id))
+    |> Enum.reverse()
+    |> Enum.find_value(%{}, fn step ->
+      case get_in(done, [step.id, "output", "card"]) do
+        %{} = card -> card_words(card)
+        _none -> nil
+      end
+    end)
+  end
+
+  defp card_words(card),
+    do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
   defp class_of(step, after_steps, named) do
     facts = %{

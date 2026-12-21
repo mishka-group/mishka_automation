@@ -1,0 +1,370 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.StepType.Extract do
+  @moduledoc """
+  Read fields with a model (`ai.extract`, #259): one call that answers a typed object, sent to
+  the model as the provider's output format (`MishkaAutomation.AI.Call.object/2`), never as a
+  forced tool.
+
+  Its shape is either the `fields` a person adds in the form (each a `name`, a `kind`, whether it
+  is `needed`, and a `help` line the model reads), or `shape`, the name of a guarded_struct module
+  an extension ships, which `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`) must read: a plain
+  struct of text, whole-number and yes-or-no fields. The answer is checked with guarded_struct:
+  the module's `builder/1`, or each field's own derive (`GuardedStruct.Validate.run/2`, the derive
+  strings written here, never from a person). An answer that does not fit is asked once more,
+  with what was wrong as a message; a second one that does not fit takes `invalid`, with its
+  `errors` and the `answer` in the output.
+
+  Its output is the object's fields, each by its name, beside `model`, `fell_back`, `usage` and
+  `card` (`MishkaAutomation.AI.Step`), so a later step reads `{{steps.<id>.output.<field>}}` and
+  a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names.
+
+  It changes nothing, spends, sends its key and may wait on a slow-down, as Write with a model
+  (`MishkaAutomation.AI.StepType.Generate`) does.
+  """
+
+  use MishkaAutomation.StepType,
+    key: "ai.extract",
+    label: "Read fields with a model",
+    summary: "Asks a model to read the fields you name out of a text.",
+    kind: :ai,
+    effect: :none,
+    repeat: :keyed,
+    waits: true,
+    family: "ai",
+    outcomes: ["ok", "refused", "invalid"],
+    failures: ["refused", "invalid"],
+    settings: MishkaAutomation.AI.StepType.Extract.Settings
+
+  alias MishkaAutomation.AI.{Prompt, Step}
+
+  @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
+  @kinds %{
+    "text" => {%{"type" => "string"}, "validate(string, max_len=20000)"},
+    "number" => {%{"type" => "number"}, "validate(number)"},
+    "whole_number" => {%{"type" => "integer"}, "validate(integer)"},
+    "yes_no" => {%{"type" => "boolean"}, "validate(boolean)"},
+    "date" => {%{"type" => "string", "format" => "date"}, "validate(string, date)"},
+    "list" =>
+      {%{"type" => "array", "items" => %{"type" => "string"}},
+       "validate(list, max_len=500, each=[string, max_len=2000])"}
+  }
+
+  defmodule Settings do
+    @moduledoc """
+    What a Read fields with a model step asks: the shared settings
+    (`MishkaAutomation.AI.StepType.CallFields`), and its shape: the `fields` a person adds, or
+    the `shape` module an extension names.
+    """
+    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+
+    guardedstruct authorized_fields: true do
+      sub_field :fields, list(struct()), structs: true, authorized_fields: true do
+        field :name, String.t(),
+          enforce: true,
+          derives: "sanitize(trim) validate(string, max_len=60, regex=^[a-z][a-z0-9_]*$)"
+
+        field :kind, String.t(),
+          default: "text",
+          derives:
+            "sanitize(trim, downcase) validate(enum=String[text::number::whole_number::yes_no::date::list])"
+
+        field :needed, boolean(), default: true, derives: "validate(boolean)"
+
+        field :help, String.t(),
+          default: "",
+          derives: "sanitize(trim) validate(string, max_len=300)"
+      end
+
+      field :shape, String.t(),
+        derives:
+          "sanitize(trim) validate(optional=[string, max_len=200, regex=^[A-Z][A-Za-z0-9_]*(\\.[A-Z][A-Za-z0-9_]*)*$])",
+        doc: "The name of a guarded_struct module an extension ships, instead of the fields."
+    end
+  end
+
+  defmodule Output do
+    @moduledoc "What a Read fields with a model step hands on, besides one value per field."
+    use GuardedStruct
+
+    guardedstruct do
+      field :model, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "The model that answered."
+
+      field :fell_back, map(),
+        derives: "validate(optional=[map])",
+        doc: "nil, or the model it fell back from (`from`) and why (`why`)."
+
+      field :usage, map(),
+        derives: "validate(optional=[map])",
+        doc: "tokens_in, tokens_out, cache_read, cache_write, reasoning and cost (US dollars)."
+
+      field :card, map(),
+        derives: "validate(optional=[map])",
+        doc: "The chips, evidence and \"Look at it\" a decision card after it shows."
+
+      field :errors, list(String.t()),
+        derives: "validate(optional=[list])",
+        doc: "On `invalid`: what did not fit, a sentence each."
+
+      field :answer, map(),
+        derives: "validate(optional=[map])",
+        doc: "On `invalid`: the model's last answer as it wrote it."
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "Its fields by name, and what the call cost."
+  def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels,
+    do:
+      Map.merge(Step.labels(), %{
+        fields: gettext("The fields it reads"),
+        shape: gettext("Or the shape of an extension")
+      })
+
+  @impl MishkaAutomation.StepType
+  @doc "A new step asks the Default job, a thousand tokens at most."
+  def seed, do: %{"job" => "default", "max_tokens" => 1024}
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The fields or the shape, one of them: field names are unique and none is a name its output
+  keeps for itself; a shape is a loaded guarded_struct module `Jido.Joi` can read.
+  """
+  def check_settings(settings) do
+    fields = settings.fields || []
+    names = Enum.map(fields, & &1.name)
+
+    cond do
+      fields == [] and is_nil(settings.shape) ->
+        {:error, gettext("Add the fields it reads, or name the shape of an extension.")}
+
+      fields != [] and is_binary(settings.shape) ->
+        {:error, gettext("Give the fields it reads or a shape, not both.")}
+
+      length(Enum.uniq(names)) != length(names) ->
+        {:error, gettext("Each field it reads has its own name.")}
+
+      Enum.any?(names, &(&1 in @reserved)) ->
+        {:error, gettext("A field may not be named {$names}.", names: Enum.join(@reserved, ", "))}
+
+      true ->
+        shape_check(schema(settings))
+    end
+  end
+
+  defp shape_check({:ok, _schema}), do: :ok
+
+  defp shape_check(:error),
+    do:
+      {:error,
+       gettext(
+         "The shape is not a guarded_struct module of plain text, whole-number and yes-or-no fields that is installed."
+       )}
+
+  @doc """
+  The shape a step with `settings` asks for: `{:ok, {:module, module, json_schema}}` for an
+  extension's `shape`, `{:ok, {:fields, fields, json_schema}}` for the fields a person added, or
+  `:error` when the shape cannot be read.
+  """
+  @spec schema(struct()) :: {:ok, {:module | :fields, term(), map()}} | :error
+  def schema(%{shape: name}) when is_binary(name) do
+    with {:ok, module} <- module_named(name),
+         true <- Code.ensure_loaded?(module) and function_exported?(module, :builder, 1),
+         {:ok, read} <- Jido.Joi.from(Jido.Joi.GuardedStruct, module) do
+      {:ok, {:module, module, Jido.Joi.to_json_schema(read)}}
+    else
+      _not_a_shape -> :error
+    end
+  end
+
+  def schema(%{fields: nil} = settings), do: schema(%{settings | fields: []})
+
+  def schema(%{fields: fields}) do
+    properties =
+      Map.new(fields, fn field ->
+        {json, _derive} = Map.fetch!(@kinds, field.kind)
+        {field.name, described(json, field.help)}
+      end)
+
+    json = %{
+      "type" => "object",
+      "properties" => properties,
+      "required" => for(%{needed: true, name: name} <- fields, do: name),
+      "additionalProperties" => false
+    }
+
+    {:ok, {:fields, fields, json}}
+  end
+
+  defp described(json, ""), do: json
+  defp described(json, help), do: Map.put(json, "description", help)
+
+  # A stored module name is never made into a new atom: only a module already loaded is found.
+  defp module_named(name) do
+    {:ok, String.to_existing_atom("Elixir." <> name)}
+  rescue
+    ArgumentError -> :error
+  end
+
+  @doc """
+  `object` (the model's answer) checked against `schema/1`'s shape: `{:ok, data}` with string
+  keys, or `{:error, sentences}`, one for each thing that did not fit.
+  """
+  @spec checked(map(), {:module | :fields, term(), map()}) ::
+          {:ok, map()} | {:error, [String.t()]}
+  def checked(object, {:module, module, _json}) do
+    case module.builder(object) do
+      {:ok, built} -> {:ok, MishkaAutomation.Shapes.to_data(built)}
+      {:error, errors} -> {:error, Enum.map(List.wrap(errors), &said/1)}
+    end
+  end
+
+  def checked(object, {:fields, fields, _json}) do
+    fields
+    |> Enum.map(&field(&1, Map.get(object, &1.name)))
+    |> Enum.split_with(&match?({:ok, _name, _value}, &1))
+    |> case do
+      {kept, []} ->
+        {:ok, for({:ok, name, value} <- kept, not is_nil(value), into: %{}, do: {name, value})}
+
+      {_kept, refused} ->
+        {:error, for({:error, sentence} <- refused, do: sentence)}
+    end
+  end
+
+  defp field(%{needed: true, name: name}, nil), do: {:error, name <> " " <> gettext("is needed.")}
+  defp field(%{name: name}, nil), do: {:ok, name, nil}
+
+  defp field(%{name: name, kind: kind}, value) do
+    {_json, derive} = Map.fetch!(@kinds, kind)
+
+    case GuardedStruct.Validate.run(derive, value) do
+      {:ok, checked} -> {:ok, name, checked}
+      {:error, _errors} -> {:error, name <> " " <> must_be(kind)}
+    end
+  end
+
+  defp must_be("text"), do: gettext("must be a text.")
+  defp must_be("number"), do: gettext("must be a number.")
+  defp must_be("whole_number"), do: gettext("must be a whole number.")
+  defp must_be("yes_no"), do: gettext("must be true or false.")
+  defp must_be("date"), do: gettext("must be a date written YYYY-MM-DD.")
+  defp must_be("list"), do: gettext("must be a list of texts.")
+
+  defp said(%{field: field, message: message}), do: "#{field}: #{message}"
+  defp said(%{message: message}), do: message
+  defp said(other), do: inspect(other)
+
+  @impl MishkaAutomation.StepType
+  @doc "The prompt as it would be sent, and the shape it asks for."
+  def preview(settings, context) do
+    shape =
+      case schema(settings) do
+        {:ok, {_how, _shape, json}} -> json
+        :error -> nil
+      end
+
+    settings
+    |> Step.preview(context, Prompt.system(settings, task()))
+    |> Map.put("shape", MishkaAutomation.Shapes.to_data(shape))
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "A like-real object, one sample value for each field, so the steps after it read them."
+  def sample(settings, _context) do
+    (settings.fields || [])
+    |> Map.new(&{&1.name, sample_value(&1.kind)})
+    |> Map.merge(%{
+      "model" => "sample",
+      "fell_back" => nil,
+      "usage" => %{"tokens_in" => 0, "tokens_out" => 0, "cost" => nil}
+    })
+  end
+
+  defp sample_value("text"), do: gettext("sample")
+  defp sample_value("number"), do: 1.5
+  defp sample_value("whole_number"), do: 1
+  defp sample_value("yes_no"), do: true
+  defp sample_value("date"), do: Date.to_iso8601(Date.utc_today())
+  defp sample_value("list"), do: [gettext("sample")]
+
+  @impl MishkaAutomation.StepType
+  @doc "Run it for real calls the model and spends."
+  def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
+
+  @doc "The most one run of it may spend: two calls, the second after an answer that did not fit."
+  @spec worst_cost(struct(), map()) :: Decimal.t() | nil
+  def worst_cost(settings, context),
+    do: Step.worst_cost(settings, context, Prompt.system(settings, task()), 2)
+
+  defp task,
+    do:
+      gettext(
+        "Read the fields of the answer's shape out of the user's message. Leave out a field the message does not hold, unless the shape needs it."
+      )
+
+  @impl Jido.Action
+  def run(%{settings: settings, input: data}, context) do
+    with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok"),
+         {:ok, {_how, _shape, json} = shape} <- shape(schema(settings)) do
+      request =
+        Step.request(settings, data, context, Prompt.system(settings, task()), schema: json)
+
+      request
+      |> Step.object()
+      |> read(request, shape, [])
+      |> Step.finish(context)
+    end
+  end
+
+  defp shape({:ok, shape}), do: {:ok, shape}
+
+  defp shape(:error),
+    do: {:error, %{message: gettext("The step's shape can no longer be read."), retryable: false}}
+
+  defp read({:ok, answer}, request, shape, before) do
+    answers = before ++ [answer]
+    object = Step.object_of(answer)
+
+    case {checked(object, shape), before} do
+      {{:ok, object}, _first} ->
+        {:done, "ok", object, answers, card(answers, object)}
+
+      {{:error, sentences}, []} ->
+        said =
+          Enum.join(
+            [
+              gettext("Your answer did not fit its shape, answer again with the whole object:")
+              | sentences
+            ],
+            " "
+          )
+
+        request
+        |> Step.again(object, said)
+        |> Step.object()
+        |> read(request, shape, answers)
+
+      {{:error, sentences}, _again} ->
+        output = %{"errors" => sentences, "answer" => object}
+        {:done, "invalid", output, answers, card(answers, output["answer"])}
+    end
+  end
+
+  defp read(other, _request, _shape, _before), do: other
+
+  defp card(answers, object),
+    do:
+      Step.card(answers, [], [], %{
+        "label" => gettext("What it read"),
+        "code" => object |> JSON.encode!() |> String.slice(0, 20_000)
+      })
+end

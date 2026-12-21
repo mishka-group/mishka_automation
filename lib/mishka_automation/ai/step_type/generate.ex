@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.StepType.Generate do
+  @moduledoc """
+  Write with a model (`ai.generate`, #259): one call to the model of the step's job, or of the
+  model it names, with its instructions first and its prompt, filled from the run, last
+  (`MishkaAutomation.AI.Prompt`). It goes on as `ok` with the model's `text`, or as `refused`
+  when the model refused and the job's fallback did too.
+
+  Its output: `text`, `model` (the one that answered), `fell_back` (nil, or the model it fell
+  back from and why), `usage` (tokens and cost) and `card` (what a decision card after it shows).
+  A later step reads `{{steps.<id>.output.text}}`; a Lua script `input().steps.<id>.output.text`.
+
+  It changes nothing (`effect: :none`) but spends, so a sandbox run writes it down with a sample
+  answer unless its author picked "Run it for real". It sends the step's key
+  (`repeat: :keyed`): it runs as a Durable piece, and a crash after the call reads the saved
+  answer instead of calling again. A provider that asks it to slow down puts it in a timer wait
+  (`waits: true`). `MishkaAutomation.AI.Step` says how each answer is read.
+  """
+
+  use MishkaAutomation.StepType,
+    key: "ai.generate",
+    label: "Write with a model",
+    summary: "Asks a model to write: a draft, a summary, a reply.",
+    kind: :ai,
+    effect: :none,
+    repeat: :keyed,
+    waits: true,
+    family: "ai",
+    outcomes: ["ok", "refused"],
+    failures: ["refused"],
+    settings: MishkaAutomation.AI.StepType.Generate.Settings
+
+  alias MishkaAutomation.AI.{Prompt, Step}
+
+  defmodule Settings do
+    @moduledoc """
+    What a Write with a model step asks (`MishkaAutomation.AI.StepType.CallFields`): its job or
+    model, effort, instructions, prompt, output cap, skills and whether the cheaper model may
+    answer it.
+    """
+    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+
+    guardedstruct authorized_fields: true do
+    end
+  end
+
+  defmodule Output do
+    @moduledoc "What a Write with a model step hands on."
+    use GuardedStruct
+
+    guardedstruct do
+      field :text, String.t(), derives: "validate(string)", doc: "What the model wrote."
+      field :model, String.t(), derives: "validate(string)", doc: "The model that answered."
+
+      field :fell_back, map(),
+        derives: "validate(optional=[map])",
+        doc: "nil, or the model it fell back from (`from`) and why (`why`)."
+
+      field :usage, map(),
+        derives: "validate(map)",
+        doc: "tokens_in, tokens_out, cache_read, cache_write, reasoning and cost (US dollars)."
+
+      field :card, map(),
+        derives: "validate(optional=[map])",
+        doc: "The chips, evidence and \"Look at it\" a decision card after it shows."
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc "What it writes and what the call cost."
+  def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields."
+  def labels, do: Step.labels()
+
+  @impl MishkaAutomation.StepType
+  @doc "A new step asks the Default job, a thousand tokens at most."
+  def seed, do: %{"job" => "default", "max_tokens" => 1024}
+
+  @impl MishkaAutomation.StepType
+  @doc "The prompt as it would be sent: the model it names, the system prompt and the filled prompt."
+  def preview(settings, context),
+    do: Step.preview(settings, context, Prompt.system(settings, nil))
+
+  @impl MishkaAutomation.StepType
+  @doc "A like-real answer, so the steps after it read its text in the sandbox."
+  def sample(_settings, _context),
+    do: %{
+      "text" => gettext("A sample answer: the model writes here in a real run."),
+      "model" => "sample",
+      "fell_back" => nil,
+      "usage" => %{"tokens_in" => 0, "tokens_out" => 0, "cost" => nil}
+    }
+
+  @impl MishkaAutomation.StepType
+  @doc "Run it for real calls the model and spends."
+  def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
+
+  @doc "The most one run of it may spend, `MishkaAutomation.AI.Step.worst_cost/4`."
+  @spec worst_cost(struct(), map()) :: Decimal.t() | nil
+  def worst_cost(settings, context),
+    do: Step.worst_cost(settings, context, Prompt.system(settings, nil), 1)
+
+  @impl Jido.Action
+  def run(%{settings: settings, input: data}, context) do
+    with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do
+      settings
+      |> Step.request(data, context, Prompt.system(settings, nil))
+      |> Step.text()
+      |> written()
+      |> Step.finish(context)
+    end
+  end
+
+  defp written({:ok, answer}) do
+    card =
+      Step.card([answer], [], [], %{
+        "label" => gettext("What it wrote"),
+        "text" => long(answer.text)
+      })
+
+    {:done, "ok", %{"text" => answer.text}, [answer], card}
+  end
+
+  defp written(other), do: other
+
+  defp long(text), do: String.slice(text, 0, 20_000)
+end

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.AI.BoundaryTest do
   The AI parts are one folder behind installer events (ADR 0041): no module of Automation outside
   `MishkaAutomation.AI` and `MishkaAutomationWeb.AI` names one of them, so the AI folder can move
   to its own package and the rest reaches it only through the plugin kinds
-  (`MishkaAutomation.Plugins`, which lists the core's) and the test kits that hold its contract
+  (`MishkaAutomation.Plugins`, which lists the core's), the hooks the application starts for it
+  (`MishkaAutomation.Application`, as the package's own application will) and the test kits that hold its contract
   (`MishkaAutomation.Test.AIProviderCase`, `MishkaAutomation.Test.AI`). Knowledge's `req_llm`
   embedder and reranker share the call's key and its "the provider said" sentences
   (`MishkaAutomation.AI.Auth`, `MishkaAutomation.AI.Said`, #256): they move with the AI folder.
@@ -18,6 +19,7 @@ defmodule MishkaAutomation.AI.BoundaryTest do
   @inside ["Elixir.MishkaAutomation.AI.", "Elixir.MishkaAutomationWeb.AI."]
   @allowed [
     MishkaAutomation.Plugins,
+    MishkaAutomation.Application,
     MishkaAutomation.Test.AIProviderCase,
     MishkaAutomation.Test.AI,
     MishkaAutomation.Test.AI.Provider,

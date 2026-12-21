@@ -136,6 +136,10 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.KnowledgeAuditChecks
   ]
 
+  # The AI folder's step types (`automation:step_types`, #259), added as an extension adds its
+  # own; the folder's package will start them itself once it moves out (ADR 0041).
+  @ai [MishkaAutomation.AI.Hooks.StepTypes]
+
   # People hear an account of their site written, its CMS permissions included
   # (`cms_core:user:after_save`).
   @people [MishkaAutomation.Hooks.PeoplePermissions]
@@ -183,6 +187,7 @@ defmodule MishkaAutomation.Application do
         @templates_page ++
         @projects_page ++
         @knowledge_page ++
+        @ai ++
         @people ++
         @topbar_search ++
         @activity_sources ++

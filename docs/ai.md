@@ -174,10 +174,78 @@ fixtures keep the answers only, the key, the session id and account ids cut out.
   itself.
 - On the Messages wire an error keeps no headers, so `retry-after` is lost there.
 
+## The steps (#259)
+
+Three step types come from the AI folder on `"automation:step_types"`
+(`MishkaAutomation.AI.Hooks.StepTypes`), on the AI shelf (family `ai`). Each makes one model
+call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`,
+`memory: false`.
+
+| Step | Settings | Outcomes | Output |
+|---|---|---|---|
+| `ai.generate` (Write with a model) | the shared ones below | `ok`, `refused` | `text` |
+| `ai.extract` (Read fields with a model) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`) or `shape` (a guarded_struct module an extension ships) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.classify` (Sort with a model) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
+
+The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
+`instructions`, `prompt` (`{{path}}` placeholders), `max_tokens` (1024), `skills` and `cheaper`
+(the budget gate may use the job's cheaper model, #258). Every output also holds `model`,
+`fell_back` (nil or `%{"from", "why"}`), `usage` (tokens and the cost in dollars, every call of
+the step added up) and `card`.
+
+```elixir
+%{"id" => "sort", "type" => "ai.classify",
+  "settings" => %{"prompt" => "{{input.message}}",
+                  "labels" => [%{"key" => "refund", "means" => "Wants their money back."},
+                               %{"key" => "question", "means" => "Asks something else."}]}}
+# pipes: %{"from" => "sort", "to" => "refund_desk", "on" => "refund"}
+# a later step: {{steps.sort.output.why}}; Lua: input().steps.sort.output.confidence
+```
+
+- **The prompt** (`AI.Prompt`): the step's task, its instructions and its skills are the system
+  prompt, the same bytes in every run (so the prompt cache reads them); the prompt, filled from
+  the run, is the one user message. Words sent to a model carry no gettext bindings (no bidi
+  marks).
+- **Typed output** goes as the output format. An extract step's fields become a JSON schema the
+  call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written); the
+  answer is checked with guarded_struct (`GuardedStruct.Validate.run/2` with each kind's derive,
+  or the shape module's `builder/1`). A classify step's label is an `enum` of its keys; its
+  confidence is checked from 0 to 100 after the answer, since Anthropic's output format takes no
+  `minimum` or `maximum` on an integer. An answer that does not fit is asked once more with what
+  was wrong (its second call is turn 1 of the step's usage); a second miss takes `invalid`
+  (extract), `unsure` (classify, when allowed) or fails the step.
+- **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
+  read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
+  sandbox choice and the Builder's pipes.
+- **Usage**: each call's row names the run, the step's run row (`:step_run_id`, now in every
+  step's context), the workflow, the project (one read of the workflow), the visit and the
+  person; its key is `run:step:visit:turn:call` and its session id `run_id:step_id`. The step's
+  log has a line per call: the model, the tokens, the cache read, the cost and a fallback.
+- **A refusal** takes `refused` (a failure outcome). **A slow-down** (`{:snooze, seconds}`) is
+  the engine's timer wait, `{:ok, %{wait: %{until: at}}}`; a step that snoozes again when it
+  wakes fails that try and its retry policy decides. Nothing sleeps.
+- **A crash** between the call and the engine's settle reads the step's saved Durable answer: the
+  model is asked once.
+- **The sandbox** writes an AI step down with its sample (and what it would send) unless its
+  author picked "Run it for real"; `sandbox_warnings/2` says a run for real spends.
+- **A card** after an AI step shows the step's chips, evidence and "Look at it"
+  (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it).
+- `worst_cost/2` on each type is the most one run of it may spend (the prompt at the input price,
+  the whole cap at the output price, twice for extract and classify); the budget gate (#258) reads
+  it once `StepType` has `spends`.
+
+### Not through `Jido.Joi`
+
+The steps' settings and outputs are guarded_structs but stay `Jido.Joi.map()` as their Action's
+schema, as every step type's (`docs/agents/jido.md`): the shared settings have enums, lengths and
+lists, extract and classify have `sub_field` lists, and the outputs hold maps. Only the classify
+answer (`AI.StepType.Classify.Answer`: a label, why and a whole-number confidence) and an extract
+step's shape module go through `Jido.Joi.from/2`, as the schema the model is asked for.
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
 - the conformance test that marks a model (#263); until then a model added by hand cannot take a
   job, and the samples mark theirs;
-- the steps that think (the later issues of Stage 2).
+- `ai.agent` (#260), `ai.compare` (#261), skills (#262), the steps in the Builder (#266).

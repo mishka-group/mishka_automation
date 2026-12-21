@@ -1438,6 +1438,29 @@ A provider's key with the use "spare": tried only after the provider refused the
 them over their limit.
 _Avoid_: backup key, fallback key
 
+**AI step** (the one-call ones):
+A step whose model answers in one call (#259): Write with a model (`ai.generate`, text), Read
+fields with a model (`ai.extract`, a typed object) and Sort with a model (`ai.classify`, one of
+its labels). Each names a job or a model, its instructions and its prompt; it changes nothing but
+spends. `ai.agent` (#260) is the step of many turns.
+_Avoid_: LLM step, prompt step, AI action
+
+**Label** (of a Sort with a model step):
+One answer the step may give: a key and what it means. Each label is an outcome of the step, with
+a pipe of its own, beside `unsure` and `refused`.
+_Avoid_: class, category, tag (a note's tag is another thing)
+
+**Shape** (of a Read fields with a model step):
+What the answer must hold: the fields a person adds (a name, a kind, whether it is needed, a help
+line), or a guarded_struct module an extension names. An answer that does not fit is asked once
+more, then takes `invalid`.
+_Avoid_: schema (on a page), template, form
+
+**Stable prefix**:
+What an AI step sends first and the same in every run (its task, instructions and skills), so the
+provider's prompt cache reads it; the run's values come last, in the prompt.
+_Avoid_: system message (alone), header, preamble
+
 **Stand-in provider**:
 The test kit's local model provider (`MishkaAutomation.Test.AIStandIn`): it answers scripted
 turns or recorded answers on both wires, so a test calls a model through ReqLLM with no key.

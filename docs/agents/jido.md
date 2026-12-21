@@ -116,6 +116,7 @@ Action schema here stays `Jido.Joi.map()`:
 | `Notify` settings | a `list()` field |
 | `Transform` settings | a `dynamic_field` (any names, any values) |
 | `FanOut` | no settings |
+| the AI steps' settings (`ai.generate`, `ai.extract`, `ai.classify`, #259) and their outputs | enums, lengths and lists, `sub_field` lists, map fields; only the classify answer and an extract shape module go through the adapter, as the model's output format (`docs/ai.md` "Not through `Jido.Joi`") |
 
 `Engine.Step` calls a step type's `run/2` itself, so a step type's schema is never what checks
 its settings: the settings module's own builder does (`engine/step.ex`). A new Action whose input

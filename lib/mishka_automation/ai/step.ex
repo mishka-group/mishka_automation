@@ -1,0 +1,366 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Step do
+  @moduledoc """
+  What the one-call AI steps share (`ai.generate`, `ai.extract`, `ai.classify`, #259): the
+  request a step sends through `MishkaAutomation.AI.Call`, what its answer becomes for the engine,
+  and the sandbox's written-down answer.
+
+    * `request/5` names the step's run, step, step run, workflow, project, visit and person, so
+      the call's usage row ties to them (`MishkaAutomation.Spend.record/1`, key
+      `run:step:visit:turn:call`) and its session id is `run_id:step_id`. The project is read
+      from the workflow (one query): the context carries the workflow, not its project.
+    * `finish/2` turns a call's answer into the step's:
+      * an answer: the step's outcome and output, with `model`, `fell_back` (nil, or
+        `%{"from" =>, "why" =>}`), `usage` (the tokens and the cost of every call the step made)
+        and `card` (the chips, evidence and "Look at it" a decision card after it shows,
+        `MishkaAutomation.Decisions.Card`); a log line per call: the model, the tokens, the
+        cost, the cache read and whether it fell back;
+      * a refusal: the outcome `refused`, its sentence in the output and a `warn` line;
+      * a snooze (`{:snooze, seconds}`, the provider asked to slow down): the engine's timer
+        wait until then, a Wait row the run keeps (`{:ok, %{wait: %{until: at}}}`), never a
+        sleep; a step that snoozes again when it wakes fails that try, so its retry policy
+        decides what follows;
+      * anything else: the step's failure, tried again by its policy.
+    * `sandbox/5`: in a sandbox run the step answers its sample with what it would have sent,
+      unless its author picked "Run it for real" (`MishkaAutomation.Engine.Sandbox`): an AI step
+      has no effect, but it spends.
+
+  A step type that repeats (`repeat: :keyed`) runs as a Durable piece, so a job that crashes
+  after the call and before the engine settles the step reads the step's saved answer and never
+  calls the model a second time (`MishkaAutomation.Engine.Piece`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.AI.{Call, Prompt}
+  alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.StepType.Helpers
+
+  @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
+  @recorded [:mishka_cms, :automation_sandbox, :recorded]
+  @million Decimal.new(1_000_000)
+  @usage %{
+    "tokens_in" => 0,
+    "tokens_out" => 0,
+    "cache_read" => 0,
+    "cache_write" => 0,
+    "reasoning" => 0,
+    "cost" => nil
+  }
+
+  @typedoc "What a step has once its model answered: its outcome, its output, the answers, its card."
+  @type done :: {:done, String.t(), map(), [Answer.t()], map()}
+
+  @doc """
+  The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
+  engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
+  `extra` adds to it (a `schema`, a `turn`, more `messages`).
+  """
+  @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
+  def request(settings, data, context, system, extra \\ []) do
+    workflow_id = workflow_id(context[:origin])
+    started_by = started_by(context[:started_by_kind])
+
+    settings
+    |> model()
+    |> Map.merge(%{
+      site_id: context[:site_id],
+      system: system,
+      messages: Prompt.messages(settings, data),
+      max_tokens: settings.max_tokens,
+      effort: Map.get(@efforts, settings.effort),
+      run_id: context[:run_id],
+      step_id: context[:step_id],
+      step_run_id: context[:step_run_id],
+      workflow_id: workflow_id,
+      project_id: project_id(context[:site_id], workflow_id),
+      visit: context[:visit] || 1,
+      actor_id: actor_id(context[:actor]),
+      started_by_kind: started_by,
+      attended?: started_by == :person
+    })
+    |> Map.merge(Map.new(extra))
+  end
+
+  defp model(%{model_id: id}) when is_binary(id), do: %{model_id: id}
+  defp model(%{job: job}), do: %{job: job}
+
+  defp workflow_id(%{workflow_id: id}), do: id
+  defp workflow_id(%{"workflow_id" => id}), do: id
+  defp workflow_id(_origin), do: nil
+
+  defp started_by(kind) when is_atom(kind) and not is_nil(kind), do: kind
+  defp started_by(_kind), do: :person
+
+  defp actor_id(%{id: id}), do: id
+  defp actor_id(_actor), do: nil
+
+  defp project_id(site_id, workflow_id) when is_binary(site_id) and is_binary(workflow_id) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^workflow_id)
+    |> Ash.Query.select([:project_id])
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %{project_id: project_id}} -> project_id
+      _none -> nil
+    end
+  end
+
+  defp project_id(_site_id, _workflow_id), do: nil
+
+  @doc """
+  In a sandbox run that did not pick "Run it for real", the step's written-down answer: the
+  `outcome` given, its `c:MishkaAutomation.StepType.sample/2` with `"recorded"`, `"would"` (its
+  `c:MishkaAutomation.StepType.preview/2`) and `"sample"`, as the sandbox writes down a step with
+  an effect. `:call` otherwise: the step calls its model.
+  """
+  @spec sandbox(module(), struct(), map(), map(), String.t()) :: :call | {:ok, map()}
+  def sandbox(module, settings, data, %{sandbox: true} = context, outcome) do
+    case context[:stand_in] do
+      %{"mode" => "run"} ->
+        :call
+
+      _write_down ->
+        given = Map.put(context, :data, data)
+
+        :telemetry.execute(@recorded, %{}, %{
+          run_id: context[:run_id],
+          step_id: context[:step_id],
+          type: MishkaAutomation.Plugins.key(module),
+          why: :spends
+        })
+
+        output =
+          settings
+          |> module.sample(given)
+          |> Map.merge(%{
+            "recorded" => true,
+            "would" => module.preview(settings, given),
+            "sample" => true
+          })
+
+        {:ok, %{outcome: outcome, output: output, recorded: true}}
+    end
+  end
+
+  def sandbox(_module, _settings, _data, _context, _outcome), do: :call
+
+  @doc "The words of the Setup fields every AI step shares (`MishkaAutomation.AI.StepType.CallFields`)."
+  @spec labels() :: %{atom() => String.t()}
+  def labels,
+    do: %{
+      job: gettext("Whose model answers"),
+      model_id: gettext("Or this model"),
+      effort: gettext("How hard it thinks"),
+      instructions: gettext("Instructions"),
+      prompt: gettext("What it asks"),
+      max_tokens: gettext("Longest answer (tokens)"),
+      skills: gettext("Skills"),
+      cheaper: gettext("May use the cheaper model")
+    }
+
+  @doc "What its author reads before a sandbox try: a run for real calls the model and spends."
+  @spec sandbox_warnings(map()) :: [String.t()]
+  def sandbox_warnings(%{sandbox: "run"}),
+    do: [gettext("Run it for real calls the model and counts against the site's budgets.")]
+
+  def sandbox_warnings(_context), do: []
+
+  @doc """
+  What a step's sandbox preview shows: the model it names, the system prompt and the prompt as
+  they would be sent, and its output cap. No key is in any of them.
+  """
+  @spec preview(struct(), map(), String.t()) :: map()
+  def preview(settings, context, system) do
+    %{
+      "model" => settings.model_id || settings.job,
+      "effort" => settings.effort,
+      "system" => system,
+      "prompt" => Helpers.written(settings.prompt, context[:data] || %{}),
+      "max_tokens" => settings.max_tokens
+    }
+  end
+
+  @doc """
+  The most a step with `settings` may spend in `calls` calls, in US dollars: the prompt it will
+  send (about four bytes a token) at the input price of `context`'s `:model` (its `price_in` and
+  `price_out`, dollars a million tokens) and its whole output cap at the output price; nil when
+  the model has no price. The budget gate (#258) adds it to what a budget already spent.
+  """
+  @spec worst_cost(struct(), map(), String.t(), pos_integer()) :: Decimal.t() | nil
+  def worst_cost(
+        settings,
+        %{model: %{price_in: %Decimal{} = price_in, price_out: %Decimal{} = price_out}} = context,
+        system,
+        calls
+      ) do
+    sent = byte_size(system) + byte_size(Helpers.written(settings.prompt, context[:data] || %{}))
+
+    sent
+    |> Kernel.+(3)
+    |> div(4)
+    |> Decimal.new()
+    |> Decimal.mult(price_in)
+    |> Decimal.add(Decimal.mult(Decimal.new(settings.max_tokens), price_out))
+    |> Decimal.mult(calls)
+    |> Decimal.div(@million)
+  end
+
+  def worst_cost(_settings, _context, _system, _calls), do: nil
+
+  @doc "Asks for text: `MishkaAutomation.AI.Call.text/2`."
+  @spec text(map()) :: Call.result()
+  def text(request), do: Call.text(request)
+
+  @doc "Asks for typed output: `MishkaAutomation.AI.Call.object/2`."
+  @spec object(map()) :: Call.result()
+  def object(request), do: Call.object(request)
+
+  @doc "The typed answer of `answer` as plain data with string keys (`%{}` when it holds none)."
+  @spec object_of(Answer.t()) :: map()
+  def object_of(%Answer{object: object}), do: MishkaAutomation.Shapes.to_data(object || %{})
+
+  @doc """
+  The same request asked once more, as its second turn: the model's answer and `said` (what was
+  wrong with it) added to its messages, so it can answer again.
+  """
+  @spec again(map(), map(), String.t()) :: map()
+  def again(request, answered, said) do
+    request
+    |> Map.put(:turn, Map.get(request, :turn, 0) + 1)
+    |> Map.update!(
+      :messages,
+      &(&1 ++
+          [
+            %{role: "assistant", content: JSON.encode!(answered)},
+            %{role: "user", content: said}
+          ])
+    )
+  end
+
+  @doc "The step's answer for the engine, from what its model said (see the moduledoc)."
+  @spec finish(done() | Call.result(), map()) :: {:ok, map()} | {:error, term()}
+  def finish({:done, outcome, output, answers, card}, _context) do
+    done = %{
+      outcome: outcome,
+      output: Map.merge(output, meta(answers, card)),
+      log: Enum.map(answers, &line/1)
+    }
+
+    {:ok, done}
+  end
+
+  def finish({:refused, sentence}, _context),
+    do:
+      {:ok,
+       %{
+         outcome: "refused",
+         output: %{"refused" => true, "why" => sentence},
+         log: [%{level: "warn", message: sentence}]
+       }}
+
+  def finish({:snooze, seconds}, %{resume: resume} = _context) when is_map(resume),
+    do:
+      {:error,
+       gettext(
+         "The model's provider asked to wait {$seconds} seconds again: this try ends and the step's retry decides.",
+         seconds: seconds
+       )}
+
+  def finish({:snooze, seconds}, context) do
+    until = DateTime.add(context[:now] || DateTime.utc_now(), seconds, :second)
+    {:ok, %{wait: %{until: until}}}
+  end
+
+  def finish({:error, sentence}, _context), do: {:error, sentence}
+
+  defp meta(answers, card) do
+    %{
+      "model" => List.last(answers).model,
+      "fell_back" => Enum.find_value(answers, &fell_back(&1.fell_back)),
+      "usage" => Enum.reduce(answers, @usage, &summed/2),
+      "card" => card
+    }
+  end
+
+  defp fell_back(%{from: from, why: why}), do: %{"from" => from, "why" => to_string(why)}
+  defp fell_back(_none), do: nil
+
+  defp summed(%{usage: usage}, sum) do
+    %{
+      "tokens_in" => sum["tokens_in"] + usage.tokens_in,
+      "tokens_out" => sum["tokens_out"] + usage.tokens_out,
+      "cache_read" => sum["cache_read"] + usage.cache_read,
+      "cache_write" => sum["cache_write"] + usage.cache_write,
+      "reasoning" => sum["reasoning"] + usage.reasoning,
+      "cost" => cost(sum["cost"], usage.cost)
+    }
+  end
+
+  defp cost(nil, cost), do: cost
+  defp cost(sum, nil), do: sum
+  defp cost(sum, cost), do: sum + cost
+
+  defp line(%Answer{usage: usage, model: model} = answer) do
+    said =
+      gettext(
+        "{$model} answered: {$in} tokens in, {$out} out, {$read} read from the cache, {$cost}.",
+        model: model,
+        in: usage.tokens_in,
+        out: usage.tokens_out,
+        read: usage.cache_read,
+        cost: dollars(usage.cost)
+      )
+
+    %{level: "info", message: said <> fell_back_said(answer.fell_back)}
+  end
+
+  defp fell_back_said(%{from: from}),
+    do: " " <> gettext("It fell back from {$from}.", from: from)
+
+  defp fell_back_said(_none), do: ""
+
+  @doc "A cost in US dollars as a person reads it: `$0.000123`, or \"no price\"."
+  @spec dollars(number() | nil) :: String.t()
+  def dollars(nil), do: gettext("no price")
+  def dollars(cost), do: "$" <> :erlang.float_to_binary(cost / 1, decimals: 6)
+
+  @doc """
+  The card a decision after the step shows (`MishkaAutomation.Decisions.Card`): the step's own
+  `chips` first, then the model; as evidence, `proof` first, then the model, the cost and a
+  fallback; and its "Look at it" (`look`, or nil).
+  """
+  @spec card([Answer.t()], [String.t()], [map()], map() | nil) :: map()
+  def card(answers, chips, proof, look) do
+    last = List.last(answers)
+    cost = Enum.reduce(answers, nil, &cost(&2, &1.usage.cost))
+    from = Enum.find_value(answers, &fell_back(&1.fell_back))
+
+    %{
+      "chips" => (chips ++ [last.model]) |> Enum.map(&String.slice(&1, 0, 60)) |> Enum.take(8),
+      "proof" =>
+        proof ++
+          [
+            %{"text" => gettext("Model"), "value" => short(last.model), "tone" => "ok"},
+            %{"text" => gettext("Cost"), "value" => dollars(cost), "tone" => "ok"}
+          ] ++ fell_back_proof(from),
+      "look" => look
+    }
+  end
+
+  defp fell_back_proof(nil), do: []
+
+  defp fell_back_proof(%{"from" => from}),
+    do: [%{"text" => gettext("Fell back from"), "value" => short(from), "tone" => "warn"}]
+
+  @doc "A text cut to `most` characters, for a card's value."
+  @spec short(String.t() | nil, pos_integer()) :: String.t() | nil
+  def short(text, most \\ 80)
+  def short(nil, _most), do: nil
+  def short(text, most), do: String.slice(text, 0, most)
+end

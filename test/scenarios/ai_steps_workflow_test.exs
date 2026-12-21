@@ -1,0 +1,320 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
+  @moduledoc """
+  The one-call AI steps (#259) in workflows the real engine runs, against the stand-in provider
+  (`MishkaAutomation.Test.AI`):
+
+    * a support desk: Write with a model drafts a reply, Sort with a model sorts the message and
+      the run takes the pipe of its label; Read fields with a model reads the order's fields,
+      which a Log step and a Lua script read after it;
+    * each call keeps one usage row tied to the run, the step's run row, the workflow and the
+      project, its cost in the step's log line;
+    * a refusal takes the `refused` pipe;
+    * a job that crashes after the call and before the engine settles the step reads the step's
+      saved answer: the model is asked once;
+    * a slow-down parks the run on a timer wait, and the run goes on when it wakes;
+    * an Approval after an AI step shows the AI step's chips and evidence on its card;
+    * a sandbox try writes the steps down with their samples, asking no model.
+
+  The engine's jobs are drained in the test (`MishkaAutomation.Test.Engine.drain/1`).
+  """
+  # The step types and the stand-in's provider are plugins on global events.
+  use MishkaAutomation.Test.Case, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Run, Usage, Wait}
+  alias MishkaAutomation.Test.AI
+
+  @labels [
+    %{"key" => "refund", "means" => "The customer wants their money back."},
+    %{"key" => "question", "means" => "The customer asks something else."}
+  ]
+
+  setup :automation_site
+
+  setup ctx do
+    stand_in = AI.stand_in!()
+
+    AI.provider!(stand_in,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      fallback: false,
+      prices: %{"stand-in-small" => {Decimal.new(1), Decimal.new(5)}}
+    )
+
+    %{stand_in: stand_in, follow: AI.follow_calls()}
+  end
+
+  defp step(id, type, settings),
+    do: %{"id" => id, "type" => type, "name" => id, "settings" => settings}
+
+  defp log(id, message), do: step(id, "flow.log", %{"message" => message})
+
+  # Each step sits in its own group, so a path between two steps is a pipe between their groups.
+  defp workflow!(ctx, steps, pipes) do
+    draft = %{
+      "meta" => %{"name" => "Support desk"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => Enum.map(steps, &%{"key" => &1["id"], "name" => &1["id"]}),
+      "steps" => Enum.map(steps, &Map.put(&1, "group", &1["id"])),
+      "pipes" => pipes
+    }
+
+    %{project_id: ctx.project.id, draft: draft}
+    |> published_workflow!(opts(ctx))
+    |> at_level!(4)
+  end
+
+  defp run!(ctx, workflow, input, attrs \\ %{}) do
+    run = start_run!(Map.merge(%{workflow_id: workflow.id, input: input}, attrs), opts(ctx))
+    drain()
+    reload(ctx, run)
+  end
+
+  defp reload(ctx, run), do: Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+
+  defp usages(ctx, run) do
+    Usage
+    |> Ash.Query.filter(run_id == ^run.id)
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp desk!(ctx) do
+    workflow!(
+      ctx,
+      [
+        step("draft", "ai.generate", %{
+          "instructions" => "You write short, kind replies.",
+          "prompt" => "Reply to: {{input.message}}",
+          "max_tokens" => 200
+        }),
+        step("sort", "ai.classify", %{"prompt" => "{{input.message}}", "labels" => @labels}),
+        log("refund", "Refund: {{steps.draft.output.text}} ({{steps.sort.output.confidence}}%)"),
+        log("question", "Question: {{steps.sort.output.why}}")
+      ],
+      [
+        %{"from" => "draft", "to" => "sort"},
+        %{"from" => "sort", "to" => "refund", "on" => "refund"},
+        %{"from" => "sort", "to" => "question", "on" => "question"}
+      ]
+    )
+  end
+
+  test "generate, then classify, then the pipe of its label; each call keeps a usage row of its step",
+       ctx do
+    AI.expect_call(
+      ctx.stand_in,
+      {:text, "We are sorry, a refund is on its way.", usage: %{in: 30, out: 9}}
+    )
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:object, %{"label" => "refund", "why" => "They want money back.", "confidence" => 88}}
+    )
+
+    run = run!(ctx, desk!(ctx), %{"message" => "I want my money back."})
+
+    assert run.state == :succeeded
+    steps = run.data["steps"]
+    assert steps["draft"]["output"]["text"] == "We are sorry, a refund is on its way."
+    assert steps["sort"]["outcome"] == "refund"
+    assert steps["sort"]["output"]["label"] == "refund"
+    assert Map.has_key?(steps, "refund")
+    refute Map.has_key?(steps, "question")
+
+    step_runs = step_runs(run, opts(ctx))
+    by_step = Map.new(step_runs, &{&1.step_id, &1})
+
+    assert [draft, sort] = usages(ctx, run)
+    assert draft.step_run_id == by_step["draft"].id
+    assert sort.step_run_id == by_step["sort"].id
+    assert draft.workflow_id == run.workflow_id
+    assert draft.project_id == ctx.project.id
+    assert draft.key == "#{run.id}:draft:1:0:0"
+    assert draft.started_by_id == ctx.admin.id
+    assert {draft.tokens_in, draft.tokens_out} == {30, 9}
+    assert Decimal.equal?(draft.cost, Decimal.div(Decimal.new(30 + 45), Decimal.new(1_000_000)))
+
+    %{headers: headers} = AI.assert_asked(ctx.stand_in)
+    assert headers["x-api-key"]
+    _sort = AI.assert_asked(ctx.stand_in)
+
+    lines =
+      MishkaAutomation.RunEvent
+      |> Ash.Query.for_read(:journal, %{run_id: run.id}, opts(ctx))
+      |> Ash.read!()
+      |> Enum.filter(&(&1.kind == "log_info" and &1.step_run_id == by_step["draft"].id))
+      |> Enum.map(& &1.message)
+
+    assert [line] = lines
+    assert line =~ "stand-in-small" and line =~ "$0.000075"
+  end
+
+  test "a label of the step that is not one of its pipes' outcomes is refused when published",
+       ctx do
+    assert_raise Ash.Error.Invalid, ~r/never ends with.*angry.*refund, question, unsure/, fn ->
+      workflow!(
+        ctx,
+        [
+          step("sort", "ai.classify", %{"prompt" => "x", "labels" => @labels}),
+          log("done", "done")
+        ],
+        [%{"from" => "sort", "to" => "done", "on" => "angry"}]
+      )
+    end
+  end
+
+  test "a refusal takes the refused pipe", ctx do
+    AI.expect_call(ctx.stand_in, :refusal)
+
+    workflow =
+      workflow!(
+        ctx,
+        [
+          step("draft", "ai.generate", %{"prompt" => "x"}),
+          log("told", "Refused: {{steps.draft.output.why}}")
+        ],
+        [%{"from" => "draft", "to" => "told", "on" => "refused"}]
+      )
+
+    run = run!(ctx, workflow, %{})
+    assert run.state == :succeeded
+    assert run.data["steps"]["draft"]["outcome"] == "refused"
+    assert Map.has_key?(run.data["steps"], "told")
+  end
+
+  @tag :capture_log
+  test "a crash between the call and the step's settle asks the model once", ctx do
+    AI.expect_call(ctx.stand_in, {:text, "Once."})
+
+    workflow =
+      workflow!(
+        ctx,
+        [
+          step("draft", "ai.generate", %{"prompt" => "x"}),
+          log("after", "{{steps.draft.output.text}}")
+        ],
+        [
+          %{"from" => "draft", "to" => "after"}
+        ]
+      )
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+
+    :ok = crash_after_step(run, ctx.admin)
+    drain()
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert run.data["steps"]["draft"]["output"]["text"] == "Once."
+
+    port = ctx.stand_in.port
+    assert_received {:ai_stand_in, ^port, _first}
+    refute_received {:ai_stand_in, ^port, _second}
+    assert [_one] = usages(ctx, run)
+  end
+
+  test "a slow-down parks the run on a timer wait, and it goes on when the wait ends", ctx do
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    AI.expect_call(ctx.stand_in, {:text, "After the wait."})
+
+    workflow = workflow!(ctx, [step("draft", "ai.generate", %{"prompt" => "x"})], [])
+    run = run!(ctx, workflow, %{})
+
+    assert run.state == :waiting
+
+    wait =
+      Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
+
+    assert wait.kind == :timer
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_waits SET until = now() WHERE id = $1",
+      [Ecto.UUID.dump!(wait.id)]
+    )
+
+    drain(scheduled: true)
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert run.data["steps"]["draft"]["output"]["text"] == "After the wait."
+  end
+
+  test "extract reads the order's fields, which a Log step and a Lua script read after it", ctx do
+    AI.expect_call(ctx.stand_in, {:object, %{"order" => "A-17", "total" => 42.5}})
+
+    workflow =
+      workflow!(
+        ctx,
+        [
+          step("read", "ai.extract", %{
+            "prompt" => "{{input.mail}}",
+            "fields" => [
+              %{"name" => "order", "kind" => "text"},
+              %{"name" => "total", "kind" => "number"}
+            ]
+          }),
+          step("sum", "script.lua", %{
+            "code" =>
+              "local read = input().steps.read.output\nreturn { line = read.order .. ' pays ' .. read.total }"
+          }),
+          log("said", "{{steps.read.output.order}}")
+        ],
+        [%{"from" => "read", "to" => "sum"}, %{"from" => "sum", "to" => "said"}]
+      )
+
+    run = run!(ctx, workflow, %{"mail" => "Order A-17, 42.50 to pay."})
+
+    assert run.state == :succeeded, inspect(run.error)
+    assert %{"order" => "A-17", "total" => 42.5} = run.data["steps"]["read"]["output"]
+    assert run.data["steps"]["sum"]["output"]["result"]["line"] =~ "A-17 pays 42.5"
+  end
+
+  test "an Approval after an AI step shows its chips and evidence on the card", ctx do
+    AI.expect_call(
+      ctx.stand_in,
+      {:object, %{"label" => "refund", "why" => "They want money back.", "confidence" => 40}}
+    )
+
+    workflow =
+      workflow!(
+        ctx,
+        [
+          step("sort", "ai.classify", %{"prompt" => "{{input.message}}", "labels" => @labels}),
+          step("ask", "approval", %{
+            "prompt" => "Refund {{input.order}}?",
+            "answered_by" => ["role:publisher"]
+          })
+        ],
+        [%{"from" => "sort", "to" => "ask", "on" => "refund"}]
+      )
+
+    run = run!(ctx, workflow, %{"message" => "Money back", "order" => 9})
+    assert run.state == :waiting
+
+    wait =
+      Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
+
+    card = wait.decision
+
+    assert "refund" in card["chips"]
+    assert "stand-in-small" in card["chips"]
+    assert Enum.any?(card["proof"], &(&1["text"] == "Label" and &1["tone"] == "warn"))
+    assert card["look"]["text"] == "They want money back."
+  end
+
+  test "a sandbox try writes the AI steps down with their samples and asks no model", ctx do
+    run = run!(ctx, desk!(ctx), %{"message" => "Refund me"}, %{sandbox: true})
+
+    assert run.state == :succeeded
+    assert %{"recorded" => true, "sample" => true} = run.data["steps"]["draft"]["output"]
+    assert run.data["steps"]["sort"]["outcome"] == "refund"
+    assert Map.has_key?(run.data["steps"], "refund")
+    refute_received {:ai_stand_in, _port, _seen}
+    assert usages(ctx, run) == []
+  end
+end

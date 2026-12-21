@@ -14,7 +14,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       cache, so a second call with the same `system` reads it from the cache; `messages`: the
       changing part, last, each a `role` (`user` or `assistant`) and its `content`;
     * `schema`: a guarded_struct module for typed output (`MishkaAutomation.AI.Call.object/2`),
-      sent as the provider's output format, never as a forced tool choice;
+      sent as the provider's output format, never as a forced tool choice; or a JSON schema map,
+      whose answer is handed back as the model wrote it, for the caller to check;
     * `tools`: `ReqLLM.Tool`s the model may call (the answer names the calls, it never runs
       them); `tool_search_after`: with more tools than this, a provider that searches its tools
       (an Anthropic model with tool search) gets them deferred behind its search tool;

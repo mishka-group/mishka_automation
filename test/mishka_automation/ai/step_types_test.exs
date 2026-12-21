@@ -1,0 +1,419 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.GenerateContractTest do
+  @moduledoc "Write with a model (`ai.generate`, #259) keeps the step type contract."
+  use MishkaAutomation.Test.Case, async: false
+
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.AI.StepType.Generate,
+    output: %{"text" => "Hello", "model" => "m", "usage" => %{"tokens_in" => 1}}
+end
+
+defmodule MishkaAutomation.AI.ExtractContractTest do
+  @moduledoc "Read fields with a model (`ai.extract`, #259) keeps the step type contract."
+  use MishkaAutomation.Test.Case, async: false
+
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.AI.StepType.Extract,
+    output: %{"total" => 12, "model" => "m", "usage" => %{"tokens_in" => 1}}
+end
+
+defmodule MishkaAutomation.AI.ClassifyContractTest do
+  @moduledoc "Sort with a model (`ai.classify`, #259) keeps the step type contract."
+  use MishkaAutomation.Test.Case, async: false
+
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.AI.StepType.Classify,
+    output: %{"label" => "refund", "why" => "Money back.", "confidence" => 90, "model" => "m"}
+end
+
+defmodule MishkaAutomation.AI.StepTypesTest do
+  @moduledoc """
+  The one-call AI steps (#259), run by themselves against the stand-in provider
+  (`MishkaAutomation.Test.AI`): their settings, their prompt (placeholders filled, the prefix
+  byte-equal from run to run), their answers (text, a typed object retried once when it does not
+  fit, a label that is an outcome), a refusal, a slow-down that waits on the engine's timer, the
+  sandbox's written-down answer, the log line and the card. The engine runs them in
+  `test/scenarios/ai_steps_workflow_test.exs`.
+  """
+  # The step types and the stand-in's provider are plugins on global events.
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.AI.Prompt
+  alias MishkaAutomation.AI.StepType.{Classify, Extract, Generate}
+  alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.Test.{AI, StepTypeCase}
+
+  defmodule Invoice do
+    @moduledoc false
+    use GuardedStruct
+
+    guardedstruct do
+      field :number, String.t(), enforce: true, derives: "validate(string)"
+      field :paid, boolean(), enforce: true, derives: "validate(boolean)"
+    end
+  end
+
+  setup :automation_site
+
+  setup ctx do
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, fallback: false)
+    %{stand_in: stand_in, follow: AI.follow_calls()}
+  end
+
+  defp context(ctx, extra \\ %{}),
+    do:
+      [site_id: ctx.site.id, actor: ctx.admin, step_id: "ask"]
+      |> StepTypeCase.context()
+      |> Map.merge(extra)
+
+  defp built!(module, settings) do
+    {:ok, built} = Plugins.values(module).settings.builder(settings)
+    built
+  end
+
+  defp run(module, settings, data, context),
+    do: module.run(%{settings: built!(module, settings), input: data}, context)
+
+  @labels [
+    %{"key" => "refund", "means" => "The customer wants their money back."},
+    %{"key" => "question", "means" => "The customer asks something."}
+  ]
+
+  describe "the step types" do
+    test "arrive on automation:step_types from the AI folder, on the AI shelf" do
+      for {key, module} <- [
+            {"ai.generate", Generate},
+            {"ai.extract", Extract},
+            {"ai.classify", Classify}
+          ] do
+        assert {:ok, ^module} = Plugins.fetch(:step_types, key)
+
+        assert %{kind: :ai, effect: :none, repeat: :keyed, memory: false, family: "ai"} =
+                 Plugins.values(module)
+
+        assert StepType.repeat(%{"type" => key}) == :keyed
+        assert MishkaAutomation.Engine.Piece.durable?(%{"type" => key})
+      end
+    end
+
+    test "settings: a prompt is needed; effort, the output cap and the labels are checked" do
+      assert {:ok, %{job: "default", max_tokens: 1024, cheaper: true, effort: "low"}} =
+               Generate.Settings.builder(%{"prompt" => " Write. ", "effort" => "LOW"})
+
+      assert {:error, _} = Generate.Settings.builder(%{"prompt" => ""})
+      assert {:error, _} = Generate.Settings.builder(%{"prompt" => "x", "effort" => "huge"})
+      assert {:error, _} = Generate.Settings.builder(%{"prompt" => "x", "max_tokens" => 0})
+      assert {:error, _} = Generate.Settings.builder(%{"prompt" => "x", "model_id" => "nope"})
+
+      assert {:error, _} = Classify.check_settings(built!(Classify, %{"prompt" => "x"}))
+
+      assert {:error, _} =
+               Classify.check_settings(
+                 built!(Classify, %{"prompt" => "x", "labels" => [hd(@labels), hd(@labels)]})
+               )
+
+      assert {:error, _} =
+               Classify.check_settings(
+                 built!(Classify, %{
+                   "prompt" => "x",
+                   "labels" => [hd(@labels), %{"key" => "unsure", "means" => "?"}]
+                 })
+               )
+
+      assert :ok =
+               Classify.check_settings(built!(Classify, %{"prompt" => "x", "labels" => @labels}))
+    end
+
+    test "extract: fields or a shape, unique names, none its output keeps, a shape Jido can read" do
+      fields = [%{"name" => "total", "kind" => "number"}]
+
+      assert :ok = Extract.check_settings(built!(Extract, %{"prompt" => "x", "fields" => fields}))
+      assert {:error, _} = Extract.check_settings(built!(Extract, %{"prompt" => "x"}))
+
+      assert {:error, _} =
+               Extract.check_settings(
+                 built!(Extract, %{"prompt" => "x", "fields" => fields ++ fields})
+               )
+
+      assert {:error, _} =
+               Extract.check_settings(
+                 built!(Extract, %{"prompt" => "x", "fields" => [%{"name" => "model"}]})
+               )
+
+      shape = inspect(Invoice)
+      assert :ok = Extract.check_settings(built!(Extract, %{"prompt" => "x", "shape" => shape}))
+
+      assert {:error, _} =
+               Extract.check_settings(
+                 built!(Extract, %{"prompt" => "x", "shape" => "No.Such.Module.Here"})
+               )
+
+      assert {:error, _} =
+               Extract.check_settings(built!(Extract, %{"prompt" => "x", "shape" => "Enum"}))
+    end
+
+    test "a label list becomes the step's outcomes, stored or built" do
+      settings = built!(Classify, %{"prompt" => "x", "labels" => @labels})
+      assert Classify.outcomes_of(settings) == ["refund", "question", "unsure", "refused"]
+
+      assert StepType.outcomes(Classify, %{"labels" => @labels, "unsure" => false}) ==
+               ["refund", "question", "refused"]
+
+      assert StepType.outcomes(Generate, nil) == ["ok", "refused"]
+    end
+  end
+
+  describe "the prompt" do
+    test "placeholders are filled in the message, and the system prompt names no value of the run",
+         ctx do
+      settings = %{
+        "prompt" => "Reply to order {{input.order}}: {{input.message}}",
+        "instructions" => "You write short, kind replies.",
+        "max_tokens" => 64
+      }
+
+      for {order, text} <- [{7, "Where is my parcel?"}, {8, "Thanks!"}] do
+        AI.expect_call(ctx.stand_in, {:text, "On its way."})
+        data = %{"input" => %{"order" => order, "message" => text}}
+        assert {:ok, %{outcome: "ok"}} = run(Generate, settings, data, context(ctx))
+      end
+
+      first = AI.assert_asked(ctx.stand_in).body
+      second = AI.assert_asked(ctx.stand_in).body
+
+      assert [%{"role" => "user", "content" => "Reply to order 7: Where is my parcel?"}] =
+               first["messages"]
+
+      assert [%{"content" => "Reply to order 8: Thanks!"}] = second["messages"]
+      assert first["system"] == second["system"]
+      assert first["max_tokens"] == 64
+    end
+
+    test "the stable prefix: task, instructions, then nothing of the run" do
+      settings =
+        built!(Classify, %{
+          "prompt" => "{{input.text}}",
+          "labels" => @labels,
+          "instructions" => "Be strict."
+        })
+
+      system = Classify.system(settings)
+
+      assert system =~ "- refund: The customer wants their money back."
+      assert String.ends_with?(system, "Be strict.")
+
+      assert Prompt.messages(settings, %{"input" => %{"text" => "a"}}) !=
+               Prompt.messages(settings, %{"input" => %{"text" => "b"}})
+
+      refute system =~ "\u2068"
+    end
+  end
+
+  describe "an answer" do
+    test "generate hands on its text, model, usage and card, and logs a line with the cost",
+         ctx do
+      AI.expect_call(ctx.stand_in, {:text, "Thank you for writing.", usage: %{in: 40, out: 6}})
+
+      assert {:ok, %{outcome: "ok", output: output, log: [line]}} =
+               run(Generate, %{"prompt" => "Say thanks."}, %{}, context(ctx))
+
+      assert %{
+               "text" => "Thank you for writing.",
+               "model" => "stand-in-small",
+               "fell_back" => nil,
+               "usage" => %{"tokens_in" => 40, "tokens_out" => 6}
+             } = output
+
+      assert %{"chips" => ["stand-in-small"], "look" => %{"text" => "Thank you for writing."}} =
+               output["card"]
+
+      assert line.level == "info"
+      assert line.message =~ "stand-in-small"
+      assert line.message =~ "40"
+      AI.assert_called(ctx.follow, site_id: ctx.site.id, outcome: :answered, job: "default")
+    end
+
+    test "classify picks a label, which is the outcome, sends the labels as the only answers",
+         ctx do
+      AI.expect_call(
+        ctx.stand_in,
+        {:object, %{"label" => "refund", "why" => "They ask for money back.", "confidence" => 91}}
+      )
+
+      settings = %{"prompt" => "{{input.text}}", "labels" => @labels}
+
+      assert {:ok, %{outcome: "refund", output: output}} =
+               run(Classify, settings, %{"input" => %{"text" => "Refund me."}}, context(ctx))
+
+      assert %{"label" => "refund", "confidence" => 91, "why" => "They ask for money back."} =
+               output
+
+      assert ["refund", _sure, "stand-in-small"] = output["card"]["chips"]
+
+      %{body: body} = AI.assert_asked(ctx.stand_in)
+      schema = body["output_config"]["format"]["schema"]
+      assert schema["properties"]["label"]["enum"] == ["refund", "question", "unsure"]
+      # Anthropic's output format refuses minimum and maximum on an integer (a recorded 400)
+      assert schema["properties"]["confidence"] == %{"type" => "integer"}
+      refute Map.has_key?(body, "tool_choice")
+    end
+
+    test "an answer that does not fit is asked once more with what was wrong", ctx do
+      AI.expect_call(
+        ctx.stand_in,
+        {:object, %{"label" => "question", "why" => "?", "confidence" => 500}}
+      )
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:object, %{"label" => "question", "why" => "They ask.", "confidence" => 70}}
+      )
+
+      settings = %{"prompt" => "Is it open on Sunday?", "labels" => @labels}
+
+      assert {:ok, %{outcome: "question", output: output, log: [_first, _second]}} =
+               run(Classify, settings, %{}, context(ctx))
+
+      assert output["usage"]["tokens_in"] == 24
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: %{"messages" => messages}} = AI.assert_asked(ctx.stand_in)
+      assert [_user, %{"role" => "assistant"}, %{"role" => "user", "content" => said}] = messages
+      assert inspect(said) =~ "confidence must be from 0 to 100"
+    end
+
+    test "classify: a second answer that does not fit is unsure, or fails when unsure is not allowed",
+         ctx do
+      wrong = {:object, %{"label" => "angry", "why" => "?", "confidence" => 5}}
+      for _ <- 1..4, do: AI.expect_call(ctx.stand_in, wrong)
+
+      assert {:ok, %{outcome: "unsure", output: %{"label" => "unsure"}}} =
+               run(Classify, %{"prompt" => "x", "labels" => @labels}, %{}, context(ctx))
+
+      assert {:error, said} =
+               run(
+                 Classify,
+                 %{"prompt" => "x", "labels" => @labels, "unsure" => false},
+                 %{},
+                 context(ctx)
+               )
+
+      assert said =~ "did not fit twice"
+    end
+
+    test "extract reads its fields, checked by kind; a second wrong answer takes invalid", ctx do
+      fields = [
+        %{"name" => "total", "kind" => "number", "help" => "The sum to pay."},
+        %{"name" => "customer", "kind" => "text", "needed" => false}
+      ]
+
+      AI.expect_call(ctx.stand_in, {:object, %{"total" => 42.5}})
+
+      assert {:ok, %{outcome: "ok", output: %{"total" => 42.5} = output}} =
+               run(Extract, %{"prompt" => "Pay 42.50", "fields" => fields}, %{}, context(ctx))
+
+      refute Map.has_key?(output, "customer")
+      %{body: body} = AI.assert_asked(ctx.stand_in)
+
+      assert %{
+               "required" => ["total"],
+               "properties" => %{"total" => %{"description" => "The sum to pay."}}
+             } =
+               body["output_config"]["format"]["schema"]
+
+      AI.expect_call(ctx.stand_in, {:object, %{"total" => "a lot"}})
+      AI.expect_call(ctx.stand_in, {:object, %{"customer" => "Ann"}})
+
+      assert {:ok, %{outcome: "invalid", output: %{"errors" => errors, "answer" => answer}}} =
+               run(Extract, %{"prompt" => "Pay", "fields" => fields}, %{}, context(ctx))
+
+      assert ["total is needed."] = errors
+      assert answer == %{"customer" => "Ann"}
+      _first = AI.assert_asked(ctx.stand_in)
+
+      %{body: %{"messages" => [_user, _answer, %{"content" => said}]}} =
+        AI.assert_asked(ctx.stand_in)
+
+      assert inspect(said) =~ "total must be a number."
+    end
+
+    test "extract with an extension's shape builds its guarded_struct", ctx do
+      AI.expect_call(ctx.stand_in, {:object, %{"number" => "INV-7", "paid" => false}})
+      settings = %{"prompt" => "Invoice INV-7, not paid.", "shape" => inspect(Invoice)}
+
+      assert {:ok, %{outcome: "ok", output: %{"number" => "INV-7", "paid" => false}}} =
+               run(Extract, settings, %{}, context(ctx))
+    end
+  end
+
+  describe "a refusal and a slow-down" do
+    test "a refusal takes refused, with its sentence", ctx do
+      AI.expect_call(ctx.stand_in, :refusal)
+
+      assert {:ok, %{outcome: "refused", output: %{"refused" => true, "why" => why}, log: [line]}} =
+               run(Generate, %{"prompt" => "x"}, %{}, context(ctx))
+
+      assert why =~ "refused"
+      assert line.level == "warn"
+    end
+
+    test "a slow-down waits on the engine's timer, and a second one ends the try", ctx do
+      AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+      now = ~U[2026-12-21 10:00:00Z]
+
+      assert {:ok, %{wait: %{until: until}}} =
+               run(Generate, %{"prompt" => "x"}, %{}, context(ctx, %{now: now}))
+
+      assert DateTime.diff(until, now) > 0
+
+      AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+
+      assert {:error, said} =
+               run(Generate, %{"prompt" => "x"}, %{}, context(ctx, %{resume: %{}}))
+
+      assert said =~ "again"
+    end
+  end
+
+  describe "the sandbox" do
+    test "writes the step down with its sample and calls no model, unless Run it for real", ctx do
+      settings = %{"prompt" => "{{input.text}}", "labels" => @labels}
+      sandbox = context(ctx, %{sandbox: true})
+
+      assert {:ok, %{outcome: "refund", recorded: true, output: output}} =
+               run(Classify, settings, %{"input" => %{"text" => "Hi"}}, sandbox)
+
+      assert %{"recorded" => true, "sample" => true, "label" => "refund"} = output
+      assert output["would"]["prompt"] == "Hi"
+      assert output["would"]["system"] =~ "- question:"
+      refute_received {:ai_stand_in, _port, _seen}
+
+      AI.expect_call(ctx.stand_in, {:text, "Real."})
+
+      assert {:ok, %{outcome: "ok", output: %{"text" => "Real."}}} =
+               run(
+                 Generate,
+                 %{"prompt" => "x"},
+                 %{},
+                 Map.put(sandbox, :stand_in, %{"mode" => "run"})
+               )
+
+      assert [_warning] = Generate.sandbox_warnings(nil, %{sandbox: "run"})
+    end
+  end
+
+  test "the worst cost of a run: the prompt at the input price and the whole cap at the output price" do
+    settings = built!(Generate, %{"prompt" => String.duplicate("a", 400), "max_tokens" => 100})
+    model = %{price_in: Decimal.new(1), price_out: Decimal.new(5)}
+
+    assert Decimal.equal?(
+             Generate.worst_cost(settings, %{model: model, data: %{}}),
+             Decimal.div(Decimal.new(100 + 500), Decimal.new(1_000_000))
+           )
+
+    assert Generate.worst_cost(settings, %{}) == nil
+  end
+end

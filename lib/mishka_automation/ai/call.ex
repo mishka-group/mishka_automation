@@ -65,7 +65,9 @@ defmodule MishkaAutomation.AI.Call do
       :json_schema` and `openai_structured_output_mode: :json_schema`, so the schema is sent as
       `output_config.format` (Messages) or `response_format` (chat completions), never as a forced
       tool choice. The schema is the request's guarded_struct module, read through
-      `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`), and the answer is built by its `builder/1`.
+      `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`), and the answer is built by its `builder/1`;
+      or a JSON schema map (an extract step's fields a person added), whose answer comes back
+      as the map the model wrote, for the caller to check.
     * A refusal answers `{:refused, sentence}` and the call is made once more on the job's
       fallback model; the answer then says `fell_back: %{from:, why: :refusal}`.
     * The prompt's stable part (`system`, then the tools) comes first and the changing messages
@@ -464,6 +466,8 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
+  defp json_schema(schema) when is_map(schema) and not is_struct(schema), do: {:ok, schema}
+
   defp json_schema(module) do
     case Jido.Joi.from(Jido.Joi.GuardedStruct, module) do
       {:ok, schema} ->
@@ -630,6 +634,10 @@ defmodule MishkaAutomation.AI.Call do
 
     plain("default", gettext_noop("The model {$model} refused to answer."), model: model.model_id)
   end
+
+  defp object(response, %{request: %{schema: schema}} = sent, usage)
+       when is_map(schema) and not is_struct(schema),
+       do: {:ok, answer(response, sent, usage, response.object || %{})}
 
   defp object(response, sent, usage) do
     case sent.request.schema.builder(response.object || %{}) do
