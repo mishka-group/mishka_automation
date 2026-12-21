@@ -44,6 +44,7 @@ drawn only for a reader of the spend (`Spend.Page.reads?/1`).
 | By model (`models/3`) | 2: the month's models, then their sums with tools and agents |
 | A model's drawer (`model/4`) | 3: its projects, their sums, their names |
 | The budget rows (`Budget :rows`) | 1 a page: what each spent is a SQL calculation on the day lines |
+| New budget's hints (`site_month/3`) | 1: the site's month budget with what it spent; none on All sites |
 
 Every number is a sum of `UsageDay`, the same as `Spend.spent/3` (the tests compare them), except
 today's hours and runs, read from `Usage` (index `site_id, inserted_at`).
@@ -55,6 +56,27 @@ once every 2 s (`spend_soon/1`) and draws again only the budget rows the calls c
 (one read of their ids, then `Table.Web.Live.touch/2`). Budget writes reach the rows through
 gervaz realtime (`automation:budget:<site>:changed`, `Budget` now publishes), and the month's
 caps are read again.
+
+## After the Chrome check (#267)
+
+- "Where it went today" compares the sum as a decimal: a bare `> 0` cast it to bigint and
+  dropped every workflow under $0.50.
+- New budget reads the site's month budget itself (`Budgets.Form.new_defaults/2`, `site_hints/2`),
+  whichever view it opens from. A master on All sites gets no hint until they pick a site in the
+  form; the pick reaches the page as `{:site_picked, BudgetForm, site_id}` (the form's
+  `on_validate`, `Pickers.site_picked/2`) and the page reads that site's.
+- `?budget=new` naming one workflow, person or project that has a budget opens that budget (its
+  month's first). The Workflow picker says "has a budget" (`BudgetForm.workflows/2`, a calculation
+  in the picker's query).
+- The banner counts the flagged fields (`BudgetForm.needs_a_look/1`); the workflows' error is drawn
+  under their label, over the chips (CSS order in the field's `wrapper_class`), and gervaz's own
+  focus on the first failed field brings it into view.
+- A row's site chip only on All sites (`Helpers.row_site/2`); today, and the hours past the daily
+  limit, are rose (`data-tone` "today over", "now over", "over").
+- Not changed: the board puts Budgets beside the ledger; the page keeps #168's layout C (History
+  beside How levels work and Never allowed). Moving it waits for the owner (FRICTION.md).
+- "Amount must be a number" for 99999999999999999999999 did not reproduce: LiveView answers
+  "At most 5000 USD." (a test keeps it so).
 
 ## Still sample or missing
 
