@@ -131,7 +131,19 @@ defmodule MishkaAutomation.Budget do
       columns do
         column :name do
           static true
-          requires [:id, :scope, :scope_id, :period, :cap, :warn_at, :site_id, :inserted_at]
+
+          requires [
+            :id,
+            :scope,
+            :scope_id,
+            :period,
+            :cap,
+            :warn_at,
+            :held_told_for,
+            :site_id,
+            :inserted_at
+          ]
+
           label fn -> dgettext("mishka_gervaz", "Budget") end
           render &MishkaAutomationWeb.Trust.Budgets.Cells.name/1
         end

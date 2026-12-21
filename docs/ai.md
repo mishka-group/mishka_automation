@@ -220,7 +220,10 @@ provider's timeout, or a step's longest try (20 minutes) for a stream, whose tim
 wait for its next piece. `SpendHold`'s `:forget` deletes such rows each hour. A refusal's fallback
 and each new try pass the gate as calls of their own. A held budget and one at its line are told
 once a period, whatever node stopped the call (`Budget :told`), and again after a change of the
-budget: `"automation:budget:held"`, `"automation:budget:near"` and their telemetry.
+budget: `"automation:budget:held"`, `"automation:budget:near"`, their telemetry, and one notice in
+the bell (`MishkaAutomation.Spend.Alert`) to whoever set the budget and, for a workflow's, its
+owner; with neither, to those who hold all of Automation. A budget that stopped a call shows Held
+on Trust and budgets at once, though a little of its cap may be left.
 
 ### Testing a call
 

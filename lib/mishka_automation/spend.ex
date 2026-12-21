@@ -366,9 +366,25 @@ defmodule MishkaAutomation.Spend do
   def days(site_id, period) when period in [:day, :month],
     do: days(site_id, {period, today(site_id)})
 
-  @doc "Where `budget` stands once `spent` is spent: `:on_track`, `:near_limit` or `:held`."
+  @doc """
+  Where `budget` stands once `spent` is spent: `:on_track`, `:near_limit` or `:held`
+  (`MishkaAutomation.Spend.State`). One that stopped a call in its period (`held_told_for`) is held
+  though a little of its cap is left. No query.
+  """
   @spec state(Budget.t() | map(), Decimal.t()) :: State.t()
-  def state(budget, spent), do: State.of(budget, spent)
+  def state(budget, spent) do
+    case stopped_a_call?(budget) do
+      true -> :held
+      false -> State.of(budget, spent)
+    end
+  end
+
+  # The gate marks the period it first stopped a call in (`Budget :told`): what is left of the cap
+  # was too little for a call, so the budget is held though not all of it is spent.
+  defp stopped_a_call?(%{held_told_for: %Date{} = day, period: period, site_id: site_id}),
+    do: days(site_id, period).first == day
+
+  defp stopped_a_call?(_budget), do: false
 
   @doc "What a month will have spent by its end at the pace of `spent` until `today`."
   @spec projection(Decimal.t(), Date.t()) :: Decimal.t()

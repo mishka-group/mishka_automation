@@ -23,6 +23,10 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   alias MishkaAutomation.{Events, Spend, SpendHold, Usage}
   alias MishkaAutomation.Spend.InFlight
   alias MishkaAutomation.Test.{AI, AIStandIn}
+  alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Notify.Notification
+
+  require Ash.Query
 
   defmodule Heard do
     @moduledoc false
@@ -537,6 +541,48 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       id = day.id
       assert_received {:budget_told, ^id, _share}
       refute_received {:budget_told, _, _}
+    end
+  end
+
+  describe "the bell" do
+    defp heard(site, user) do
+      Notification
+      |> Ash.Query.filter(user_id == ^user.id)
+      |> Ash.read!(authorize?: false, tenant: site.id)
+      |> Enum.map(&{&1.type, &1.body})
+    end
+
+    test "whoever set a workflow's budget and the workflow's owner hear it once", ctx do
+      %{workflow: workflow} = live_workflow(%{"type" => "manual"}, site: ctx.site)
+      owner = Ash.get!(User, workflow.owner_id, authorize?: false)
+      setter = create_user_with_permissions!(["admin:dashboard:*"])
+
+      budget!(ctx.site,
+        scope: :workflow,
+        scope_id: workflow.id,
+        cap: 10,
+        actor: setter
+      )
+
+      usage!(ctx.site, workflow_id: workflow.id, cost: "9.50")
+      for _call <- 1..2, do: Call.text(ask(ctx, %{workflow_id: workflow.id}))
+
+      for person <- [owner, setter] do
+        assert [{"automation:budget:held", said}] = heard(ctx.site, person)
+
+        assert said ==
+                 "#{workflow.name}: its budget of $10 a month is spent. Its model calls stop until the budget is raised or the month ends."
+      end
+    end
+
+    test "a budget nobody is left of tells those who may raise it, near its line too", ctx do
+      budget!(ctx.site, cap: 10, period: :day)
+      usage!(ctx.site, cost: "8.00")
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(ask(ctx))
+
+      assert [{"automation:budget:near", "The site: $8.00 of $10 a day is spent."}] =
+               heard(ctx.site, ctx.admin)
     end
   end
 

@@ -20,7 +20,9 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, Spend}
+  alias MishkaAutomation.AI.Call.Request
+  alias MishkaAutomation.AI.Hooks.BudgetGate
+  alias MishkaAutomation.{Budget, ModelProvider, Spend}
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Trust.Budgets.Form
   alias MishkaCmsCore.Accounts.AdminSite
@@ -101,6 +103,35 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     render(view)
     render_async(view)
     view
+  end
+
+  # What the budget gate is asked before a model call of `workflow_id` that may cost `dollars`.
+  defp model_call(ctx, workflow_id, dollars) do
+    {:ok, request} =
+      Request.builder(%{
+        site_id: ctx.site.id,
+        workflow_id: workflow_id,
+        job: "default",
+        messages: [%{role: "user", content: "Two words for hello."}],
+        max_tokens: 100
+      })
+
+    %{
+      kind: :text,
+      request: request,
+      site_id: ctx.site.id,
+      job: "default",
+      provider: %ModelProvider{id: Ecto.UUID.generate(), kind: "none", wire: :anthropic},
+      model: %{
+        model_id: "one",
+        price_in: Decimal.new(0),
+        price_out: Decimal.new(dollars * 10_000)
+      },
+      effort: nil,
+      fallback: nil,
+      fall_back: nil,
+      stop: nil
+    }
   end
 
   defp workflow_budget!(ctx, cap, spent) do
@@ -186,6 +217,32 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
       assert text(view, "[data-testid=trust-budget-empty]") =~
                "The site budget still covers everything."
+    end
+
+    test "a budget that stops a call while the page is open shows Held, with no reload", ctx do
+      workflow_budget!(ctx, 10, "7")
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+      views = Enum.map([ctx.admin, ctx.master], &open/1)
+
+      for view <- views do
+        assert attrs(view, "[data-testid=trust-budget-row]", "data-state") == ["on_track"]
+      end
+
+      Phoenix.PubSub.subscribe(
+        MishkaCmsCore.PubSub,
+        "automation:budget:#{ctx.site.id}:changed"
+      )
+
+      assert {:reply, :halt, %{stop: "Held: " <> _budget}} =
+               ctx |> model_call(ctx.workflow.id, 5) |> BudgetGate.call()
+
+      assert_receive %Phoenix.Socket.Broadcast{event: _told}
+
+      for view <- views do
+        settle(view)
+        assert attrs(view, "[data-testid=trust-budget-row]", "data-state") == ["held"]
+        assert text(view, "[data-testid=trust-budget-state]") == "Held"
+      end
     end
 
     test "a call recorded while the page is open moves the month and its row, with no reload",

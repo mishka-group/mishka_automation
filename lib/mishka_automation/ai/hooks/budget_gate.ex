@@ -66,6 +66,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       `%{budget:, site_id:, spent:, share:}`, the first time a budget stops a call or reaches its
       line in its period, once for all nodes: the same transaction marks the budget as told
       (`MishkaAutomation.Budget :told`, one query then). A changed budget is told of again.
+      With each, the people of the budget hear it in the bell (`MishkaAutomation.Spend.Alert`).
 
   ## Telemetry
 
@@ -86,7 +87,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   alias MishkaAutomation.AI.{Job, Provider}
   alias MishkaAutomation.{Budget, Events, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
-  alias MishkaAutomation.Spend.{Gate, InFlight}
+  alias MishkaAutomation.Spend.{Alert, Gate, InFlight}
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaInstaller.Event.Hook, as: Installer
 
@@ -417,12 +418,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       period: budget.period
     })
 
-    fire(moment, %{
-      budget: budget,
-      site_id: site_id,
-      spent: tightest.spent,
-      share: tightest.share
-    })
+    data = %{budget: budget, site_id: site_id, spent: tightest.spent, share: tightest.share}
+    Alert.tell(moment, data)
+    fire(moment, data)
   end
 
   defp fire(:held, data) do

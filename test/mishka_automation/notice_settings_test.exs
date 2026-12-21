@@ -20,6 +20,7 @@ defmodule MishkaAutomation.NoticeSettingsTest do
 
   @types ~w(automation:run:failed automation:run:held automation:card:new
             automation:card:reminder automation:card:given automation:level:answered
+            automation:budget:held automation:budget:near
             automation:hub:key_ending automation:hub:open_made
             automation:knowledge:share_answered)
 

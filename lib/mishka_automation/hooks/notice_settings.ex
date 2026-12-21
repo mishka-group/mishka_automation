@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
       request is approved or refused (`MishkaAutomation.Trust.AnswerNotice`);
+    * `automation:budget:held` and `automation:budget:near`, what whoever set a budget and its
+      workflow's owner hear when it is spent or near its line (`MishkaAutomation.Spend.Alert`);
     * `automation:hub:key_ending`, what the maker of an MCP key hears 14 days before it ends
       (`MishkaAutomation.Resources.Changes.HubRemind`);
     * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
@@ -94,6 +96,26 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       description:
         gettext_noop("When a request for the next level is approved or refused, with the reason."),
       own: gettext_noop("Answers to my requests to go up")
+    },
+    %{
+      type: "automation:budget:held",
+      permission: @runs,
+      label: gettext_noop("Tell people when a budget is spent"),
+      description:
+        gettext_noop(
+          "Once a day or month of the budget: whoever set it, and the workflow's owner for a workflow's."
+        ),
+      own: gettext_noop("Budgets of mine that are spent")
+    },
+    %{
+      type: "automation:budget:near",
+      permission: @runs,
+      label: gettext_noop("Tell people when a budget is near its limit"),
+      description:
+        gettext_noop(
+          "Once a day or month of the budget, when it reaches its warning line: the same people."
+        ),
+      own: gettext_noop("Budgets of mine that are near their limit")
     },
     %{
       type: "automation:hub:key_ending",
