@@ -185,6 +185,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     id
     |> MishkaAutomation.get_workflow(
       actor: context.actor,
+      authorize?: context.authorize? != false,
       tenant: changeset.tenant,
       load: [:live_version]
     )

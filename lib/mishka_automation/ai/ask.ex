@@ -1,0 +1,337 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Ask do
+  @moduledoc """
+  One question to a model (`MishkaAutomation.ask/1`, #45, #269), for an extension that needs one
+  answer and not a workflow: a summary, a tag, a typed value from a text. The extension names no
+  key, no model and no price.
+
+      {:ok, %{answer: %{"title" => "Blue mugs are back"}}} =
+        MishkaAutomation.ask(%{
+          site_id: site.id,
+          actor: user,
+          job: "fast_cheap",
+          name: "Title of a pasted text",
+          prompt: "Give this text a title.\\n\\n<<<text\\n{{input.text}}\\ntext>>>",
+          values: %{text: pasted},
+          schema: [%{name: "title", help: "One line, no full stop."}]
+        })
+
+  ## A question
+
+    * `site_id` and `prompt`, needed. The prompt reads the `values` as `{{input.<name>}}`; a text
+      nobody on the site wrote belongs between `<<<name` and `name>>>` lines
+      (`MishkaAutomation.AI.Fence`).
+    * `schema`: nil for text; a list of fields (`name`, `kind`, `needed`, `help`) or the
+      guarded_struct module of an extension, as `MishkaAutomation.AI.StepType.Extract` takes them.
+    * `job`: what it is for, one of the site's jobs (`MishkaAutomation.ModelJob`). A job the site
+      set no model for uses `default`.
+    * `actor`: the person who asks, of the site or a master; the usage counts for them. Nil when
+      no person asked. Whether this person may press the extension's button is the extension's to
+      check: no Automation permission is asked for.
+    * `instructions`, `max_tokens` (1024), `timeout_ms` (a minute, ten at most) and `name`, what
+      its run is called.
+
+  ## What it is
+
+  A run with one step, `ai.generate` or `ai.extract`, so the site's provider and keys, the budget
+  gate, the usage row, the log and the tries are the ones of every AI step. The run belongs to a
+  hidden draft (`MishkaAutomation.Workflow :create_ask`) in the site's first project, whose budget
+  counts it too; both are gone a day later, and the usage row stays. It runs in the sandbox with
+  its step "Run it for real": no level asks a person before it.
+
+  The caller waits for the answer, up to `timeout_ms`. It follows the run's topic in a task of its
+  own, so nothing is left in the caller's mailbox and nothing is polled. The engine's queue does the
+  work, so a question asked inside a database transaction never gets an answer, and a LiveView asks
+  in `start_async/3`.
+
+  ## Its answers
+
+    * `{:ok, %{answer:, model:, usage:, run_id:}}`: the text, or the object of the schema with
+      string keys;
+    * `{:error, :not_available}`: Automation or its AI part is off on the site, the site turned the
+      step type off, or no model is set for the job nor for `default`;
+    * `{:error, :timeout}`: no answer in time; the run goes on and is paid for;
+    * `{:error, sentence}`: a budget holds the call (the provider was not asked), the model refused,
+      its answer did not fit the schema twice, the provider failed, the site has no project;
+    * `{:error, errors}`: a list of maps, when the question itself is not right. Nothing was asked.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_ai, :asked]` once its run is started, with `:site_id`, `:job`,
+      `:type`, `:actor_id` and `:run_id`;
+    * `[:mishka_cms, :automation_ai, :answered]`, `%{duration: native}`, with the same and
+      `:outcome` (`:ok`, `:timeout` or `:error`). Never the prompt or the answer.
+  """
+
+  use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.AI.StepType.{Extract, Generate}
+  alias MishkaAutomation.{ModelJob, Run, Scope, Shapes, StepType, Topics, Workflow}
+
+  @asked [:mishka_cms, :automation_ai, :asked]
+  @answered [:mishka_cms, :automation_ai, :answered]
+  @step "answer"
+  @ended [:succeeded, :failed, :cancelled]
+
+  guardedstruct authorized_fields: true do
+    field :site_id, String.t(), enforce: true, derives: "validate(string, uuid)"
+
+    field :prompt, String.t(),
+      enforce: true,
+      derives: "validate(string, not_empty, max_len=100000)",
+      doc: "What it asks; {{input.<name>}} reads one of the values."
+
+    field :values, map(), default: %{}, derives: "validate(map)"
+
+    field :schema, term(), doc: "nil for text, a list of fields, or an extension's shape module."
+
+    field :job, String.t(),
+      default: "default",
+      derives: "sanitize(trim) validate(string, not_empty, max_len=80)"
+
+    field :actor, struct()
+
+    field :instructions, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=20000])"
+
+    field :max_tokens, integer(), default: 1024, derives: "validate(integer, min_len=1)"
+
+    field :timeout_ms, integer(),
+      default: 60_000,
+      derives: "validate(integer, min_len=100, max_len=600000)"
+
+    field :name, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, not_empty, max_len=100])"
+  end
+
+  @typedoc "What a question answers, see the moduledoc."
+  @type answer ::
+          {:ok,
+           %{answer: String.t() | map(), model: String.t(), usage: map(), run_id: String.t()}}
+          | {:error, :not_available | :timeout | String.t() | [map()]}
+
+  @doc "The telemetry events of a question, see the moduledoc."
+  @spec events() :: %{asked: [atom()], answered: [atom()]}
+  def events, do: %{asked: @asked, answered: @answered}
+
+  @doc "Whether `site_id` has a model for `job` (or for `default`) and both step types on. Two queries."
+  @spec available?(String.t(), String.t()) :: boolean()
+  def available?(site_id, job),
+    do: match?({:ok, _job}, job(site_id, job)) and on(site_id, [Generate, Extract]) == :ok
+
+  @doc "Asks `request`, a map of the fields above, and waits for its answer."
+  @spec ask(map()) :: answer()
+  def ask(request) do
+    with {:ok, ask} <- builder(request),
+         :ok <- of_site(ask),
+         {:ok, type, settings} <- step(ask),
+         :ok <- on(ask.site_id, [type]),
+         {:ok, job} <- job(ask.site_id, ask.job),
+         {:ok, run} <- started(ask, type, %{settings | job: job}) do
+      told(ask, type, run, fn -> awaited(run, ask) end)
+    else
+      {:error, %{errors: _errors} = error} -> {:error, sentence(error)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp of_site(%{actor: nil}), do: :ok
+  defp of_site(%{actor: %{site_id: nil}}), do: :ok
+  defp of_site(%{actor: %{site_id: site_id}, site_id: site_id}), do: :ok
+  defp of_site(_ask), do: {:error, gettext("This person is not of this site.")}
+
+  # The step type of the question with its settings, checked before anything is written.
+  defp step(%{schema: nil} = ask) do
+    with {:ok, settings} <- ask |> shared() |> Generate.Settings.builder(),
+         do: {:ok, Generate, settings}
+  end
+
+  defp step(%{schema: schema} = ask) do
+    with {:ok, shape} <- shape(schema),
+         {:ok, settings} <- ask |> shared() |> Map.merge(shape) |> Extract.Settings.builder(),
+         :ok <- Extract.check_settings(settings),
+         do: {:ok, Extract, settings}
+  end
+
+  defp shape(fields) when is_list(fields), do: {:ok, %{fields: fields}}
+  defp shape(module) when is_atom(module), do: {:ok, %{shape: inspect(module)}}
+
+  defp shape(_other),
+    do:
+      {:error,
+       [
+         %{
+           field: :schema,
+           action: :schema,
+           message: gettext("The schema is a list of fields or a guarded_struct module.")
+         }
+       ]}
+
+  defp shared(ask) do
+    ask
+    |> Map.take([:prompt, :instructions, :max_tokens, :job])
+    |> Map.reject(fn {_name, value} -> is_nil(value) end)
+  end
+
+  defp on(site_id, types) do
+    off = StepType.off_keys(site_id)
+
+    case Enum.any?(types, &(&1.info().key in off)) do
+      true -> {:error, :not_available}
+      false -> :ok
+    end
+  end
+
+  # The job asked for when the site set a model for it, else `default`.
+  defp job(site_id, job) do
+    ModelJob
+    |> Ash.Query.filter(job in ^[job, "default"] and not is_nil(model_id))
+    |> Ash.Query.select([:job])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.map(& &1.job)
+    |> case do
+      [] -> {:error, :not_available}
+      set -> {:ok, Enum.find(set, "default", &(&1 == job))}
+    end
+  end
+
+  defp started(ask, type, settings) do
+    with {:ok, workflow} <- draft(ask, type, settings) do
+      Run
+      |> Ash.Changeset.for_create(
+        Scope.action(ask.actor, :start),
+        start_of(ask, workflow),
+        [authorize?: false] ++ Scope.opts(ask.actor, ask.site_id)
+      )
+      |> Ash.create()
+    end
+  end
+
+  defp start_of(ask, workflow) do
+    input = %{workflow_id: workflow.id, sandbox: true, input: Shapes.to_data(ask.values)}
+    if Scope.master?(ask.actor), do: Map.put(input, :site_id, ask.site_id), else: input
+  end
+
+  defp draft(ask, type, settings) do
+    name = ask.name || gettext("A question to a model")
+
+    step = %{
+      "id" => @step,
+      "group" => "main",
+      "type" => type.info().key,
+      "name" => name,
+      "settings" => settings |> Shapes.to_data() |> Map.reject(fn {_key, v} -> is_nil(v) end),
+      "retry" => %{"max_attempts" => 1},
+      "sandbox" => %{"mode" => "run"}
+    }
+
+    draft = %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => name, "x" => 0, "y" => 0}],
+      "steps" => [step]
+    }
+
+    Workflow
+    |> Ash.Changeset.for_create(:create_ask, %{name: name, draft: draft},
+      tenant: ask.site_id,
+      authorize?: false
+    )
+    |> Ash.create()
+  end
+
+  defp told(ask, type, run, fun) do
+    started = System.monotonic_time()
+
+    about = %{
+      site_id: ask.site_id,
+      job: ask.job,
+      type: type.info().key,
+      actor_id: ask.actor && ask.actor.id,
+      run_id: run.id
+    }
+
+    :telemetry.execute(@asked, %{count: 1}, about)
+    answer = fun.()
+
+    :telemetry.execute(
+      @answered,
+      %{duration: System.monotonic_time() - started},
+      Map.put(about, :outcome, outcome(answer))
+    )
+
+    answer
+  end
+
+  defp outcome({:ok, _answer}), do: :ok
+  defp outcome({:error, :timeout}), do: :timeout
+  defp outcome({:error, _reason}), do: :error
+
+  # The run's topic is followed before the run is read, so an end between the two is not missed.
+  defp awaited(run, ask) do
+    fn ->
+      [topic | _others] = Topics.run(run.id)
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+      until = System.monotonic_time(:millisecond) + ask.timeout_ms
+      run |> reread() |> ended(topic, until)
+    end
+    |> Task.async()
+    |> Task.await(:infinity)
+    |> case do
+      %Run{} = run -> answer(run, ask.schema)
+      :timeout -> {:error, :timeout}
+    end
+  end
+
+  defp ended(%{state: state} = run, _topic, _until) when state in @ended, do: run
+
+  defp ended(run, topic, until) do
+    receive do
+      %Phoenix.Socket.Broadcast{topic: ^topic} -> run |> reread() |> ended(topic, until)
+    after
+      max(until - System.monotonic_time(:millisecond), 0) -> :timeout
+    end
+  end
+
+  defp reread(run), do: Ash.get!(Run, run.id, tenant: run.site_id, authorize?: false)
+
+  defp answer(%{data: data} = run, schema) do
+    case get_in(data, ["steps", @step]) do
+      %{"outcome" => "ok", "output" => output} ->
+        {:ok,
+         %{
+           answer: said(schema, output),
+           model: output["model"],
+           usage: output["usage"],
+           run_id: run.id
+         }}
+
+      %{"outcome" => "invalid", "output" => %{"errors" => errors}} ->
+        {:error, Enum.join(errors, " ")}
+
+      %{"outcome" => "refused", "output" => %{"why" => why}} ->
+        {:error, why}
+
+      _no_answer ->
+        {:error, run.error || gettext("The model gave no answer.")}
+    end
+  end
+
+  @about ~w(model fell_back usage card)
+
+  defp said(nil, %{"text" => text}), do: text
+  defp said(_schema, output), do: Map.drop(output, @about)
+
+  defp sentence(%{errors: errors} = error) do
+    case for(%{message: message} <- errors, is_binary(message), do: message) do
+      [] -> Exception.message(error)
+      said -> Enum.join(said, " ")
+    end
+  end
+end

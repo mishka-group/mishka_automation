@@ -108,6 +108,7 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowTriggers,
       # Track F
       MishkaAutomation.Resources.Fragments.WorkflowTemplate,
+      MishkaAutomation.Resources.Fragments.WorkflowAsk,
       MishkaAutomation.Resources.Fragments.WorkflowTrust,
       MishkaAutomation.Resources.Fragments.WorkflowSkips
     ]

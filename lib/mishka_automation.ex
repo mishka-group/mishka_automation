@@ -553,4 +553,27 @@ defmodule MishkaAutomation do
   """
   @spec plugin_infos(MishkaAutomation.Plugins.kind()) :: [MishkaAutomation.Plugins.info()]
   defdelegate plugin_infos(kind), to: MishkaAutomation.Plugins, as: :infos
+
+  @doc """
+  Asks a model one question for an extension and waits for its answer: a prompt with its values,
+  a schema when a typed answer is wanted, the site, the person who asks and what it is for
+  (`MishkaAutomation.AI.Ask` lists the fields). The site's model, keys and budgets are used, and
+  the call counts in the site's spend:
+
+      {:ok, %{answer: %{"tag" => "news"}}} =
+        MishkaAutomation.ask(%{
+          site_id: site.id,
+          actor: user,
+          prompt: "Give this text one tag.\n\n<<<text\n{{input.text}}\ntext>>>",
+          values: %{text: body},
+          schema: [%{name: "tag"}]
+        })
+
+  `{:error, :not_available}` when Automation or its AI part is off on the site, or has no model
+  there; `{:error, :timeout}`; else `{:error, reason}` with a sentence for a person, or the errors
+  of a question that is not right. `MishkaAutomation.Ask.available?/2` says beforehand whether to
+  show a button.
+  """
+  @spec ask(map()) :: {:ok, map()} | {:error, term()}
+  defdelegate ask(request), to: MishkaAutomation.Ask
 end

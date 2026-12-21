@@ -409,6 +409,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :stop_skipping
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:create_ask],
+           "the hidden draft of a question asked in code (`MishkaAutomation.ask/1`), made by the system"},
           {Workflow, [:sweep_template_try], "the sweep of template tries nobody kept"},
           {Run, [:read], "one run by its id is the hand-written runs.read; a list is Run :list"},
           {Run, [:read_any], @every_site},

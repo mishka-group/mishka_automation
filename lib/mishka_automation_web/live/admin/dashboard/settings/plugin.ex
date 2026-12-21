@@ -106,6 +106,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_share_asked Events.knowledge_share_asked()
   @knowledge_share_decided Events.knowledge_share_decided()
   @spend_recorded Events.spend_recorded()
+  @ask Events.ask()
   @ai_before_call Events.ai_before_call()
   @ai_after_call Events.ai_after_call()
   @ai_tool_before_call Events.ai_tool_before_call()
@@ -1315,6 +1316,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@model_key_check),
     do: gettext("checks a model provider's key before it is sealed")
 
+  defp other_event_text(@ask), do: gettext("answers an extension's question to a model")
   defp other_event_text(@skills), do: gettext("adds skills an agent can use")
 
   defp other_event_text(_event), do: gettext("an installer event")

@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Events do
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
+  | `ask/0` | `"automation:ask"` | `MishkaAutomation.Ask`: the module that answers `MishkaAutomation.ask/1` |
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
@@ -226,6 +227,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a plugin hears once a usage row is kept, for a bill or an alert: `"automation:spend:recorded"`.)
   @spec spend_recorded() :: String.t()
   def spend_recorded, do: "automation:spend:recorded"
+
+  @doc """
+  Who answers `MishkaAutomation.ask/1`: `"automation:ask"`, given `%{asks: nil, site_id:}`. A
+  plugin answers `asks:` with a module that has `ask/1` and `available?/2`
+  (`MishkaAutomation.AI.Ask`); the plugins run in the site's pipeline.
+  """
+  @spec ask() :: String.t()
+  def ask, do: "automation:ask"
 
   @doc ~s(Where a plugin stops or changes a model call before it is sent: `"automation:ai:before_call"`.)
   @spec ai_before_call() :: String.t()

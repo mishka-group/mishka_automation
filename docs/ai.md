@@ -651,6 +651,40 @@ an instruction. A page that writes `page>>>` stays inside its fence, and the sam
 same bytes. The judge of `ai.compare` fences its answers with the same module. A fence is one wall:
 the steps of this template hold no tool, and what they write waits for a person.
 
+## Ask a model in one call (#269)
+
+An extension that needs one answer and not a workflow calls `MishkaAutomation.ask/1`. It names no
+key, no model and no price:
+
+```elixir
+MishkaAutomation.ask(%{
+  site_id: site.id,
+  actor: user,
+  job: "fast_cheap",
+  name: "Title of a pasted text",
+  prompt: "Give this text a title.\n\n<<<text\n{{input.text}}\ntext>>>",
+  values: %{text: pasted},
+  schema: [%{name: "title", help: "One line, no full stop."}]
+})
+#=> {:ok, %{answer: %{"title" => "Blue mugs are back"}, model: "…", usage: %{…}, run_id: "…"}}
+```
+
+- **It is a run** with one `ai.generate` step, or one `ai.extract` step when it has a `schema`, so
+  the provider, the keys, the budget gate, the usage row and the log are those of every AI step.
+  The run belongs to a hidden draft in the site's first project (that project's budget counts it
+  too); both are swept a day later and the usage row stays.
+- **`{:error, :not_available}`** when Automation is switched off on the site, its AI part is off (its
+  hook on `"automation:ask"` is stopped, or the site turned the step type off) or the site has no
+  model for the job nor for `default`. `MishkaAutomation.Ask.available?/2` answers the same
+  beforehand (two queries), to show or hide a button.
+- **Other errors:** `:timeout` (a minute unless given; the run goes on), a sentence for a person (a
+  budget holds the call, and the provider was not asked; the model refused; no project), or the
+  errors of a question that is not right, before anything is written.
+- **Who may ask:** the actor is of the site, or a master, or nobody. No Automation permission is
+  asked for: the extension checks who may press its button. The usage counts for the actor.
+- **It waits** in the caller's process and the engine's queue does the work, so never call it inside
+  a database transaction or in a LiveView's own process: use `start_async/3`.
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the

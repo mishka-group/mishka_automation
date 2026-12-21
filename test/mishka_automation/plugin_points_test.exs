@@ -217,6 +217,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     model_jobs:
       {"test/mishka_automation/ai/models_test.exs",
        ~s|plug_in("automation:model_jobs", TranslateJobs)|},
+    ask: {"test/mishka_automation/ai/ask_test.exs", ~s|plug_in("automation:ask", Elsewhere|},
     skills:
       {"test/mishka_automation/skills_test.exs",
        ~s|plug_in("automation:skills", MishkaAutomation.Test.SkillsPlugin)|},

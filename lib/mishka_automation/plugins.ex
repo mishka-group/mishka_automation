@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.AI.{Auth, Conformance, Job, Provider}
 
   alias MishkaAutomation.AI.Hooks.{
+    Asks,
     Audit,
     BudgetGate,
     BudgetStart,
@@ -380,7 +381,8 @@ defmodule MishkaAutomation.Plugins do
   on `"automation:models:key_check"` (#264), the agent's Tool review
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
   AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`), the templates with
-  AI steps on `"automation:templates"` and the skills they use on `"automation:skills"` (#269).
+  AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
+  `MishkaAutomation.ask/1` on `"automation:ask"` (#269).
   """
   @spec ai_hooks() :: [module()]
   def ai_hooks,
@@ -395,7 +397,8 @@ defmodule MishkaAutomation.Plugins do
       RunPage,
       Audit,
       Templates,
-      Skills
+      Skills,
+      Asks
     ]
 
   @doc """
