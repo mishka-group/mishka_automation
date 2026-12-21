@@ -1,0 +1,53 @@
+{
+    "definition": {
+        "description": null,
+        "initial_state": {
+            "$type": "map",
+            "entries": []
+        },
+        "metadata": {
+            "$type": "map",
+            "entries": []
+        },
+        "module": {
+            "id": "agents/counter",
+            "vsn": 1
+        },
+        "name": "counter",
+        "plugins": [],
+        "routes": [
+            {
+                "as": null,
+                "defaults": {
+                    "$type": "map",
+                    "entries": []
+                },
+                "handler": {
+                    "kind": "action",
+                    "target": {
+                        "id": "actions/counter-add",
+                        "vsn": 1
+                    }
+                },
+                "path": "counter.add",
+                "reply": null,
+                "state": {
+                    "path": [],
+                    "source": "output"
+                }
+            }
+        ],
+        "schema": {
+            "id": "schemas/counter",
+            "vsn": 1
+        },
+        "signal_source": "/examples/counter",
+        "topology": {
+            "agents": [],
+            "connections": []
+        },
+        "vsn": 1
+    },
+    "type": "jido.agent.definition",
+    "vsn": 1
+}

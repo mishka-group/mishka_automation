@@ -252,8 +252,9 @@ Before writing a new piece, find the same shape already built and follow it:
     examples in `tmp/refs/` (gitignored; `docs/agents/jido.md` says how to fetch and refresh it):
     Jido's `examples/` (26 chapters, start with `00_start_here`), its `guides/`, `components.md`
     and `usage-rules.md`; ash_jido's `release/v3` and its Ash-backed state work; Ash AI's `main`.
-    The Jido Work System skills (`.claude/skills/jido`, `.claude/skills/tutor`) are how to carry a
-    piece of work to a checked result.
+    The AgentJido skills (`.claude/skills/jido` for Jido 3 agents, Actions, Signals and Flows, with
+    `scripts/doctor.exs`; `.claude/skills/elixir` for writing, checking and reviewing Elixir), copied
+    from agentjido/skills 0.8.0, are read before Jido work.
 
 21. **The Jido ecosystem first**: before writing a piece that an agent framework would have (chat
     channels, MCP clients, connectors, memory, browser actions, evaluation, telemetry, dashboards,

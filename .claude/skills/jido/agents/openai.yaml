@@ -1,4 +1,4 @@
 interface:
   display_name: "Jido"
-  short_description: "Carry one goal through the smallest useful work route"
-  default_prompt: "Use $jido to interpret this goal, enter at the first unresolved internal Kata, and continue until the requested result is supported or an exact limit stops the work."
+  short_description: "Build, run, and verify Jido v3+ agents in Elixir"
+  default_prompt: "Use $jido <goal> to build and check a Jido v3 project, or $jido doctor to check its local installation."

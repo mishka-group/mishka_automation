@@ -12,7 +12,7 @@ mkdir -p tmp/refs && cd tmp/refs
 git clone https://github.com/agentjido/jido        # main = Jido 3
 git clone https://github.com/agentjido/ash_jido    # release/v3 = ash_jido for Jido 3
 git clone https://github.com/ash-project/ash_ai
-git clone https://github.com/agentjido/skills      # the Jido Work System skills
+git clone https://github.com/agentjido/skills      # the AgentJido skills (jido, elixir), copied into .claude/skills
 git clone https://github.com/tv-labs/lua           # Lua 5.3 VM in Elixir, sandboxed (#94)
 git clone https://github.com/ash-project/ash_lua   # Ash resources to Lua, with actor and tenant (#94)
 ```

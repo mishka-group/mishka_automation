@@ -67,10 +67,10 @@ path = [
 SPDX-FileCopyrightText = "2026 Matt Pocock"
 SPDX-License-Identifier = "MIT"
 
-# The Jido Work System skills (github.com/agentjido/skills 0.6.0, d0dafb5), kept as their authors
-# wrote them. Methods taken from other MIT projects keep their notices beside them (LICENSE-*).
+# The AgentJido skills jido and elixir (github.com/agentjido/skills 0.8.0, 33437b4), kept as their
+# authors wrote them; the license is beside each (LICENSE-AGENTJIDO-SKILLS).
 [[annotations]]
-path = [".claude/skills/jido/**", ".claude/skills/tutor/**"]
+path = [".claude/skills/jido/**", ".claude/skills/elixir/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Jidoka Labs"
 SPDX-License-Identifier = "Apache-2.0"
