@@ -59,7 +59,9 @@ defmodule MishkaAutomationWeb.Library.Page do
   The step types of `site_id` (nil: every site): `%{types: [step_type], shelves: [shelf],
   top: [step_type], missing: [step_type], workflows: count}`. A shelf is
   `%{key:, label:, tone:, count:}`, a family's with its `summary` (the shelf's tooltip), in the
-  families' order, then `other` (the step types no family claims, `MishkaAutomation.StepFamily.claim/2`),
+  families' order with `ai` moved after `messages`, as the Library's design board orders its
+  groups (Flow, Core, Messages, CMS, AI, Knowledge; the builder's palette keeps the families'
+  own order, AI second, as its board does), then `other` (the step types no family claims, `MishkaAutomation.StepFamily.claim/2`),
   `engine` (the steps a group's rules make) and `missing`; `top` the
   six held by the most workflows; `missing` the keys workflows hold that no plugin brings;
   `workflows` how many workflows were read (archived ones left out).
@@ -144,7 +146,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   defp shelves(families, types) do
     counts = Enum.frequencies_by(types, & &1.shelf)
 
-    (families ++
+    (designed(families) ++
        [
          %{
            key: "other",
@@ -157,6 +159,16 @@ defmodule MishkaAutomationWeb.Library.Page do
        ])
     |> Enum.map(&Map.put(&1, :count, Map.get(counts, &1.key, 0)))
     |> Enum.filter(&(&1.count > 0))
+  end
+
+  # The Library's board puts AI after Messages; with no Messages family the families keep their order.
+  defp designed(families) do
+    with {[ai], others} <- Enum.split_with(families, &(&1.key == "ai")),
+         at when is_integer(at) <- Enum.find_index(others, &(&1.key == "messages")) do
+      List.insert_at(others, at + 1, ai)
+    else
+      _kept -> families
+    end
   end
 
   # The risk class of a step type, from what it does outside the run (`effect`), a check that

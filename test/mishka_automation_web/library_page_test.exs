@@ -80,6 +80,18 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     |> LazyHTML.attribute("data-shelf")
   end
 
+  # Presses "N more categories" until every shelf is on the page.
+  defp every_shelf(view) do
+    case has_element?(view, "[data-testid=library-shelves-more]") do
+      true ->
+        view |> element("[data-testid=library-shelves-more]") |> render_click()
+        every_shelf(view)
+
+      false ->
+        view
+    end
+  end
+
   defp shelf(view, key) do
     view
     |> render()
@@ -137,6 +149,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   describe "step types" do
     test "every registered step type is on its shelf, each opening its own page", ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
+      view = every_shelf(view)
       installed = MishkaAutomation.Plugins.all(:step_types)
 
       assert has_element?(view, "[data-testid=library-count-steps]", "#{length(installed)}")
@@ -190,7 +203,12 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
-      assert ~w(logic actions messages people knowledge engine) == shelves(view)
+      assert ~w(logic actions messages ai) == shelves(view)
+      assert has_element?(view, "[data-testid=library-shelves-more]", "3 more categories")
+
+      assert ~w(logic actions messages ai people knowledge engine) ==
+               view |> every_shelf() |> shelves()
+
       assert ~w(cms.notify cms.send_email cms.send_message) == shelf(view, "messages")
       refute "cms.notify" in shelf(view, "actions")
       assert "http" in shelf(view, "actions")
@@ -204,7 +222,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert view
              |> element("[data-testid=library-step-types-sub]")
              |> render()
-             |> unmarked() =~ "on 6 shelves"
+             |> unmarked() =~ "on 7 shelves"
 
       {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
       assert ["cms.send_email", "cms.send_message"] == shelf(outside, "messages")
@@ -217,9 +235,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
          ctx do
       :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesDropped)
       {:ok, view, _html} = open(ctx.site_conn, @path)
+      view = every_shelf(view)
 
       refute "messages" in shelves(view)
       assert ~w(cms.notify cms.send_email) -- shelf(view, "actions") == []
+      assert ["engine" | _rest] = Enum.reverse(shelves(view))
       assert shelf(view, "engine") -- ~w(caught recover) == []
     end
 
