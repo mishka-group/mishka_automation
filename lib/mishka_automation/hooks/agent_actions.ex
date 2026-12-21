@@ -36,6 +36,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       history line (`ConnectionChange`, `TriggerChange`, `LevelChange :record`), a project's first
       publisher (`ProjectMember :first`), a level card (`Wait :open_level`, through
       `Workflow :ask_level`), a usage row's day line (`UsageDay :add`, #257).
+    * **A skill's versions, files and uses** (#262): written only by the skill's own `create`,
+      `new_version` and `go_live`, and by the AI step that loads it (`SkillUse :record`); an agent
+      reads `Skill :for_site`.
     * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
       for the engine; its policy refuses every person.
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
@@ -231,6 +234,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     SavedTemplate,
     ScriptSitesChange,
     Signal,
+    Skill,
+    SkillFile,
+    SkillUse,
+    SkillVersion,
     StepRun,
     StepTypeSwitch,
     TemplateFeature,
@@ -619,7 +626,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {EvalRun, [:read], @primary},
           {EvalRun, [:begin, :finish, :fail], "a run, written only by its suite's run"},
           {EvalResult, [:read], @primary},
-          {EvalResult, [:keep], "a case's result, written only by its suite's run"}
+          {EvalResult, [:keep], "a case's result, written only by its suite's run"},
+          {Skill, [:read],
+           "a site's own skills, without the global ones; an agent reads for_site"},
+          {Skill, [:library, :taken],
+           "the system's reads of the Library's cards and of a name a new skill takes"},
+          {SkillVersion, :all,
+           "a skill's version, written only by the skill's create, new_version and go_live"},
+          {SkillFile, [:read], @primary},
+          {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
+          {SkillFile, [:write], "a version's file, written only by its version's write"},
+          {SkillUse, :all, @engine}
         ] ++
           for(form <- @builder_forms, do: {form, :all, @builder}) ++
           for(form <- @picks, do: {form, :all, @pick}) ++
@@ -646,6 +663,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
     {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {Skill, [:go_live, :master_go_live]},
     {Budget, [:set, :change]},
     {MishkaAutomation.Settings.LimitsForm, [:save]},
     {MishkaAutomation.Settings.StandInForm, [:save]},
@@ -686,6 +704,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:configure, :master_configure]},
     {EvalCase, [:remove, :master_remove]},
+    {Skill, [:create, :master_create, :new_version, :master_new_version]},
     {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {Alert, [:set]},

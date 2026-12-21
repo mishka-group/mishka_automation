@@ -41,7 +41,7 @@ defmodule MishkaAutomation.AI.Step do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.{Call, Prompt}
+  alias MishkaAutomation.AI.{Call, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.StepType.Helpers
 
@@ -62,7 +62,8 @@ defmodule MishkaAutomation.AI.Step do
   @doc """
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
   engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
-  `extra` adds to it (a `schema`, a `turn`, more `messages`).
+  `extra` adds to it (a `schema`, a `turn`, more `messages`). The step's skills end the system
+  prompt (`MishkaAutomation.AI.Skills.put/2`).
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
@@ -88,6 +89,7 @@ defmodule MishkaAutomation.AI.Step do
       attended?: started_by == :person
     })
     |> Map.merge(Map.new(extra))
+    |> Skills.put(settings.skills)
   end
 
   defp model(%{model_id: id}) when is_binary(id), do: %{model_id: id}
@@ -184,30 +186,39 @@ defmodule MishkaAutomation.AI.Step do
       "effort" => settings.effort,
       "system" => system,
       "prompt" => Helpers.written(settings.prompt, context[:data] || %{}),
+      "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }
   end
 
-  @doc "Asks for text: `MishkaAutomation.AI.Call.text/2`."
-  @spec text(map()) :: Call.result()
-  def text(request), do: Call.text(request)
+  @doc """
+  Asks for text: `MishkaAutomation.AI.Call.text/2`, reading the skills' files the model asks for
+  (`MishkaAutomation.AI.Skills.ask/2`).
+  """
+  @spec text(map()) :: Call.result() | {:error, map()}
+  def text(request), do: Skills.ask(request, &Call.text/1)
 
-  @doc "Asks for typed output: `MishkaAutomation.AI.Call.object/2`."
-  @spec object(map()) :: Call.result()
-  def object(request), do: Call.object(request)
+  @doc """
+  Asks for typed output: `MishkaAutomation.AI.Call.object/2`, reading the skills' files the
+  model asks for (`MishkaAutomation.AI.Skills.ask/2`).
+  """
+  @spec object(map()) :: Call.result() | {:error, map()}
+  def object(request), do: Skills.ask(request, &Call.object/1)
 
   @doc "The typed answer of `answer` as plain data with string keys (`%{}` when it holds none)."
   @spec object_of(Answer.t()) :: map()
   def object_of(%Answer{object: object}), do: MishkaAutomation.Shapes.to_data(object || %{})
 
   @doc """
-  The same request asked once more, as its second turn: the model's answer and `said` (what was
-  wrong with it) added to its messages, so it can answer again.
+  The same request asked once more, as its next turn: the model's answer and `said` (what was
+  wrong with it) added to its messages, so it can answer again. Its turn comes after the ones
+  the first ask may have taken to read the skills' files (`MishkaAutomation.AI.Skills.turns/1`),
+  so no two calls of the step share a usage row's key.
   """
   @spec again(map(), map(), String.t()) :: map()
   def again(request, answered, said) do
     request
-    |> Map.put(:turn, Map.get(request, :turn, 0) + 1)
+    |> Map.put(:turn, Map.get(request, :turn, 0) + Skills.turns(request))
     |> Map.update!(
       :messages,
       &(&1 ++

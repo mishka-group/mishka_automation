@@ -163,6 +163,7 @@ defmodule MishkaAutomation.MixProject do
 
   defp deps do
     [
+      {:yaml_elixir, "~> 2.13"},
       {:lua, "~> 1.0"},
       {:ash_lua, "~> 0.2.3"},
       {:opentelemetry_api, "~> 1.5"},

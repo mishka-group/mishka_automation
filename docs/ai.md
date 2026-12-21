@@ -228,7 +228,8 @@ the step added up) and `card`.
   or the shape module's `builder/1`). A classify step's label is an `enum` of its keys; its
   confidence is checked from 0 to 100 after the answer, since Anthropic's output format takes no
   `minimum` or `maximum` on an integer. An answer that does not fit is asked once more with what
-  was wrong (its second call is turn 1 of the step's usage); a second miss takes `invalid`
+  was wrong (its second call is turn 1 of the step's usage, or turn 4 when its skills have a
+  file to read: turns 1 to 3 are kept for the reads, `AI.Skills.turns/1`); a second miss takes `invalid`
   (extract), `unsure` (classify, when allowed) or fails the step.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
@@ -252,6 +253,37 @@ the step added up) and `card`.
   (`{:error, "Held: …"}`) fails the step at once, with no retry; when the gate moved the call to
   the cheaper model at a warning line, its sentence (`fell_back.said`) is in the step's
   `model_call` line and its output's `fell_back`.
+
+### Skills (#262)
+
+A skill is a folder with a `SKILL.md` (`MishkaAutomation.Skills`): front matter with `name` (the
+folder's name) and `description` (when it loads), read as Jido 3's `Jido.AI.Skill` reads it, and
+a body of instructions; other files (examples, references, scripts as text) are optional. At most
+20 files, 200 KB and 500 lines of `SKILL.md`; a path stays inside the folder.
+
+- **Rows**: `Skill` (a site's, or global with no `site_id`: every site reads it, a master
+  writes it), `SkillVersion` (draft, live, replaced; `:go_live` makes one live and asks
+  `confirm` until eval suites exist, #43), `SkillFile` (path, kind, text, tokens, `always` for
+  `SKILL.md`, `when_asked` for the rest) and `SkillUse` (one a run, step, visit and skill:
+  loaded, the files read, the tokens). A plugin on `"automation:skills"` adds global, read-only
+  skills that have no rows.
+- **Sent**: an AI step's `skills` setting names skills; `AI.Skills.put/2` reads their live
+  versions in one query and `AI.Prompt.with_skills/2` adds each `SKILL.md` to the system prompt,
+  sorted by name, after the task and instructions (the same bytes every run, so the prompt cache
+  reads them). A skill whose `SKILL.md` names another file's path lists that file, and the step
+  offers the model one tool, `read_skill_file`: a read is one more call (turns 1 to 3 at most,
+  each with its own usage row and a `[:mishka_cms, :automation_skill, :read]` event), and only a
+  file `SKILL.md` names is ever sent. A name the site does not have fails the step at once,
+  asking no model.
+- **Kept**: each call that answered writes the step's `SkillUse` (an upsert, so a typed step's
+  retry keeps the files read before) and `[:mishka_cms, :automation_skill, :loaded]`.
+- **A compare step's** candidates send the skills too, each a turn apart by the same spacing;
+  its judge sees none.
+- **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
+  the steps that used it and the share of their runs that loaded it, a draft marked.
+- **Added**: `mix mishka_automation.skill.import <folder> --site <host or id> [--live]` (or
+  `--global`), which prints each file with its kind and tokens. The skill's page and its forms
+  are #65.
 
 ### Not through `Jido.Joi`
 
@@ -376,5 +408,6 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
   Control room read them since #268);
 - the Provider page's Models tab reading each model's checks, and listing a provider's models on
   its first key (#264, #265);
-- `ai.agent` (#260), skills (#262), the steps in the Builder (#266): a compare step's Setup
-  (the candidates' picker) and its Cost tab with each candidate's row.
+- `ai.agent` (#260), the steps in the Builder (#266): a compare step's Setup (the candidates'
+  picker), its Cost tab with each candidate's row, and a skills picker;
+- a skill's page and forms (#65), a skill's eval suites before it goes live (#43).

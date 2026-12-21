@@ -35,8 +35,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   person who may see that button of the hub (its manage area, the hub's own header part); others
   do not see it.
 
-  What needs AI steps, bots or skills is drawn from `MishkaAutomationWeb.Library.Sample` and says
-  so when pressed: how one step is put together, the skills, the evals and New skill.
+  The skills are the site's and the global ones with the plugins' (`MishkaAutomation.Skills.library/1`,
+  #262), read with the shelves; a skill's own page and New skill come with #65 and say so when
+  pressed. What needs AI steps or bots is drawn from `MishkaAutomationWeb.Library.Sample` and says
+  so when pressed: how one step is put together and the evals.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -61,7 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   @risks ~w(all flow read change outside person missing)
   @pols ~w(all ask never person)
-  @cats ["all" | Sample.categories()]
+  @cats ["all" | MishkaAutomation.Skills.categories()]
   @keys ~w(q risk pol source tq page cat all)
   @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
 
@@ -75,7 +77,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(site_id: user.site_id, site: site(user))
       |> assign(params: %{}, q: nil, tq: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, add_server?: add_server?(user))
-      |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
+      |> assign(skills: [], anatomy: Sample.anatomy())
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
       |> start_read()
       |> Ask.attach()
@@ -168,6 +170,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       %{
         library: library,
         tools: Page.tools(site_id, user),
+        skills: MishkaAutomation.Skills.library(site_id),
         uncallable: Catalog.uncallable(),
         dropped: Catalog.dropped()
       }
@@ -268,14 +271,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
          ms: 5000
        )}
 
-  # TODO: open the New skill form once the skills plugin exists
+  # TODO: open the skill's page and the New skill form once they are built (#65)
   def handle_event(event, _params, socket) when event in ~w(new_skill skill),
     do:
       {:noreply,
        Toast.push(
          socket,
          :info,
-         gettext("Skills come with the AI steps. These cards are samples until then."),
+         gettext(
+           "A skill's own page and the New skill form come next. Until then a folder with a SKILL.md is added with mix mishka_automation.skill.import."
+         ),
          ms: 5000
        )}
 

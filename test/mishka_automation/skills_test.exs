@@ -1,0 +1,355 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.SkillsPlugin do
+  @moduledoc false
+
+  def call(%{skills: skills} = data) do
+    skill = %{
+      title: "Refund rules",
+      category: "support",
+      files: [
+        %{
+          path: "SKILL.md",
+          text:
+            "---\nname: refund-rules\ndescription: A customer asks for money back.\n---\nCheck the order first."
+        }
+      ]
+    }
+
+    {:reply, %{data | skills: skills ++ [skill]}}
+  end
+end
+
+defmodule MishkaAutomation.SkillsTest do
+  @moduledoc """
+  Skills as folders and rows (#262, `MishkaAutomation.Skills`): `SKILL.md` read as Jido 3 reads
+  it, a folder's limits, kinds and tokens, a file that `SKILL.md` does not name, the versions and
+  going live, one name a site, and who reads and writes a site's and a global skill.
+  """
+  # A test plugs a skill into the node's "automation:skills" event.
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.AI.Skills, as: AISkills
+  alias MishkaAutomation.{Skill, Skills, SkillVersion}
+
+  doctest Skills
+
+  @skill_md """
+  ---
+  name: house-style
+  description: A step writes or edits a post for the blog.
+  ---
+  Write short sentences.
+  Before a long post, read examples/good-post.md.
+  """
+
+  setup :automation_site
+
+  defp files(skill_md \\ @skill_md, more \\ []) do
+    [
+      %{"path" => "SKILL.md", "text" => skill_md},
+      %{"path" => "examples/good-post.md", "text" => "A good post is short."},
+      %{"path" => "notes/unnamed.md", "text" => "Nothing names this file."}
+      | more
+    ]
+  end
+
+  defp skill!(ctx, attrs \\ %{}) do
+    %{title: "House style", category: :writing, files: files()}
+    |> Map.merge(attrs)
+    |> MishkaAutomation.create_skill!(opts(ctx))
+  end
+
+  defp live!(ctx, skill, number \\ 1),
+    do: MishkaAutomation.skill_go_live!(skill, number, %{confirm: true}, opts(ctx))
+
+  defp master, do: create_user_with_permissions!(["admin:dashboard:*"])
+
+  defp messages(%Ash.Error.Invalid{} = error),
+    do:
+      error
+      |> Ash.Error.to_error_class()
+      |> Map.get(:errors)
+      |> Enum.map(&unmarked(Exception.message(&1)))
+
+  describe "SKILL.md" do
+    @tag :tmp_dir
+    test "is read as Jido 3 reads it: the same name, description and instructions", ctx do
+      dir = Path.join(ctx.tmp_dir, "house-style")
+      File.mkdir_p!(dir)
+      File.write!(Path.join(dir, "SKILL.md"), @skill_md)
+
+      {:ok, jido} = Jido.AI.Skill.load([ctx.tmp_dir], "house-style")
+      {:ok, ours} = Skills.parse(@skill_md)
+
+      assert {ours.name, ours.description} == {jido.name, jido.description}
+      assert ours.instructions == String.trim(jido.instructions)
+    end
+
+    test "refuses no front matter, a bad name and a missing description" do
+      assert {:error, _sentence} = Skills.parse("Write short sentences.")
+      assert {:error, _sentence} = Skills.parse("---\nname: house-style\nWrite.")
+      assert {:error, said} = Skills.parse("---\nname: House Style\ndescription: x\n---\n")
+      assert unmarked(said) =~ "small letters, digits"
+      assert {:error, said} = Skills.parse("---\nname: house-style\n---\nWrite.")
+      assert unmarked(said) =~ "description:"
+    end
+
+    @tag :tmp_dir
+    test "a folder takes its skill's name", ctx do
+      dir = Path.join(ctx.tmp_dir, "another-name")
+      File.mkdir_p!(dir)
+      File.write!(Path.join(dir, "SKILL.md"), @skill_md)
+
+      assert {:error, [said]} = Skills.read_folder(dir)
+      assert unmarked(said) =~ "a folder takes its skill's name"
+    end
+  end
+
+  describe "a folder" do
+    test "gives each file its kind and its size in tokens" do
+      assert {:ok, folder} =
+               Skills.folder(%{
+                 files: files(@skill_md, [%{"path" => "scripts/check.sh", "text" => "ls"}])
+               })
+
+      assert folder.slug == "house-style"
+      assert folder.summary == "A step writes or edits a post for the blog."
+      assert folder.title == "house-style"
+
+      kinds = Map.new(folder.files, &{&1.path, {&1.kind, &1.tokens}})
+      assert kinds["SKILL.md"] == {:instructions, div(byte_size(@skill_md) + 3, 4)}
+      assert kinds["examples/good-post.md"] == {:example, 6}
+      assert kinds["notes/unnamed.md"] == {:reference, 6}
+      assert kinds["scripts/check.sh"] == {:script, 1}
+    end
+
+    test "refuses a path that leaves the folder, a hidden one and an absolute one" do
+      for path <- [
+            "../outside.md",
+            "notes/../../outside.md",
+            "/etc/passwd",
+            ".git/config",
+            "a\\b.md"
+          ] do
+        assert {:error, said} =
+                 Skills.folder(%{files: files(@skill_md, [%{"path" => path, "text" => "x"}])}),
+               path
+
+        assert Enum.any?(said, &(unmarked(&1) =~ "leaves the skill's folder")), path
+      end
+    end
+
+    test "refuses no SKILL.md, two files on one path, too many files and too many bytes" do
+      assert {:error, [said]} = Skills.folder(%{files: [%{"path" => "a.md", "text" => "x"}]})
+      assert unmarked(said) =~ "one SKILL.md"
+
+      twice = files(@skill_md, [%{"path" => "notes/unnamed.md", "text" => "again"}])
+      assert {:error, [said]} = Skills.folder(%{files: twice})
+      assert unmarked(said) =~ "one path"
+
+      many = for n <- 1..20, do: %{"path" => "notes/#{n}.md", "text" => "x"}
+      assert {:error, [said]} = Skills.folder(%{files: files(@skill_md, many)})
+      assert unmarked(said) =~ "at most 20 files"
+
+      big = [%{"path" => "notes/big.md", "text" => String.duplicate("x", 199_999)}]
+      assert {:error, [said]} = Skills.folder(%{files: files(@skill_md, big)})
+      assert unmarked(said) =~ "200 KB"
+
+      long = "---\nname: house-style\ndescription: x\n---\n" <> String.duplicate("line\n", 501)
+      assert {:error, [said]} = Skills.folder(%{files: files(long)})
+      assert unmarked(said) =~ "500 lines"
+    end
+
+    test "a file SKILL.md does not name never loads" do
+      {:ok, [skill]} = {:ok, [live_of(Skills.folder(%{files: files()}))]}
+
+      assert AISkills.named(skill) |> Enum.map(& &1.path) == ["examples/good-post.md"]
+      refute Skills.named?(skill.instructions, "notes/unnamed.md")
+      refute Skills.named?(skill.instructions, "SKILL.md")
+    end
+  end
+
+  defp live_of({:ok, folder}),
+    do: %{
+      slug: folder.slug,
+      instructions: folder.instructions,
+      files: Enum.map(folder.files, &Map.take(&1, [:path, :kind, :text, :tokens]))
+    }
+
+  describe "versions" do
+    test "a new skill is a draft; going live asks to confirm while no eval suite checks it",
+         ctx do
+      skill = skill!(ctx)
+
+      assert skill.slug == "house-style"
+      assert skill.title == "House style"
+      assert is_nil(skill.live_version)
+      assert {:ok, []} != Skills.live(ctx.site.id, ["house-style"])
+      assert {:error, said} = Skills.live(ctx.site.id, ["house-style"])
+      assert unmarked(said) =~ "no live version"
+
+      assert {:error, error} = MishkaAutomation.skill_go_live(skill, 1, %{}, opts(ctx))
+      assert Enum.any?(messages(error), &(&1 =~ "No eval suite checks"))
+
+      live = live!(ctx, skill)
+      assert live.live_version == 1
+
+      assert {:ok, [%{slug: "house-style", version: 1} = read]} =
+               Skills.live(ctx.site.id, ["house-style"])
+
+      assert Enum.map(read.files, & &1.path) == [
+               "SKILL.md",
+               "examples/good-post.md",
+               "notes/unnamed.md"
+             ]
+    end
+
+    test "a new version is a draft until it goes live, and the live one before it is replaced",
+         ctx do
+      skill = ctx |> skill!() |> then(&live!(ctx, &1))
+      changed = String.replace(@skill_md, "Write short sentences.", "Write very short sentences.")
+
+      skill =
+        MishkaAutomation.new_skill_version!(
+          skill,
+          %{files: files(changed), note: "Shorter"},
+          opts(ctx)
+        )
+
+      assert skill.live_version == 1
+      {:ok, [read]} = Skills.live(ctx.site.id, ["house-style"])
+      refute read.instructions =~ "very short"
+
+      skill = live!(ctx, skill, 2)
+      {:ok, [read]} = Skills.live(ctx.site.id, ["house-style"])
+      assert {skill.live_version, read.version} == {2, 2}
+      assert read.instructions =~ "very short"
+
+      states =
+        SkillVersion
+        |> Ash.read!(opts(ctx))
+        |> Map.new(&{&1.number, &1.state})
+
+      assert states == %{1 => :replaced, 2 => :live}
+    end
+
+    test "a new version keeps its skill's name", ctx do
+      skill = skill!(ctx)
+      other = String.replace(@skill_md, "house-style", "other-style")
+
+      assert {:error, error} =
+               MishkaAutomation.new_skill_version(skill, %{files: files(other)}, opts(ctx))
+
+      assert Enum.any?(messages(error), &(&1 =~ "this skill is house-style"))
+    end
+  end
+
+  describe "one name" do
+    test "a name its site or a global skill holds is refused", ctx do
+      skill!(ctx)
+      assert {:error, error} = MishkaAutomation.create_skill(%{files: files()}, opts(ctx))
+      assert Enum.any?(messages(error), &(&1 =~ "folder name exists"))
+
+      other = create_site!()
+
+      Skill
+      |> Ash.Changeset.for_create(
+        :master_create,
+        %{site_id: nil, files: files(String.replace(@skill_md, "house-style", "global-style"))},
+        actor: master()
+      )
+      |> Ash.create!()
+
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+      global_named = String.replace(@skill_md, "house-style", "global-style")
+
+      assert {:error, error} =
+               MishkaAutomation.create_skill(%{files: files(global_named)},
+                 actor: admin,
+                 tenant: other.id
+               )
+
+      assert Enum.any?(messages(error), &(&1 =~ "folder name exists"))
+    end
+
+    test "a plugin's skill holds its name too, and every site reads it", ctx do
+      plug_in("automation:skills", MishkaAutomation.Test.SkillsPlugin)
+      refunds = String.replace(@skill_md, "house-style", "refund-rules")
+
+      assert {:error, error} = MishkaAutomation.create_skill(%{files: files(refunds)}, opts(ctx))
+      assert Enum.any?(messages(error), &(&1 =~ "folder name exists"))
+
+      assert {:ok,
+              [%{slug: "refund-rules", skill_id: nil, instructions: "Check the order first."}]} =
+               Skills.live(ctx.site.id, ["refund-rules"])
+
+      assert %{source: :plugin, cat: "support"} =
+               Enum.find(Skills.library(ctx.site.id), &(&1.id == "refund-rules"))
+    end
+  end
+
+  describe "sites" do
+    test "site A never reads site B's skills; a global skill is read by every site", ctx do
+      skill!(ctx)
+      other = create_site!()
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+      other_opts = [actor: admin, tenant: other.id]
+
+      Skill
+      |> Ash.Changeset.for_create(
+        :master_create,
+        %{site_id: nil, files: files(String.replace(@skill_md, "house-style", "global-style"))},
+        actor: master()
+      )
+      |> Ash.create!()
+      |> Ash.Changeset.for_update(:master_go_live, %{number: 1, confirm: true}, actor: master())
+      |> Ash.update!()
+
+      assert other
+             |> then(fn _site -> MishkaAutomation.list_site_skills!(other_opts) end)
+             |> Enum.map(& &1.slug) ==
+               ["global-style"]
+
+      assert MishkaAutomation.list_site_skills!(opts(ctx)) |> Enum.map(& &1.slug) ==
+               ["global-style", "house-style"]
+
+      assert {:error, said} = Skills.live(other.id, ["house-style"])
+      assert unmarked(said) =~ "not on this site"
+      assert {:ok, [%{slug: "global-style"}]} = Skills.live(other.id, ["global-style"])
+
+      assert Enum.map(Skills.library(other.id), & &1.id) == ["global-style"]
+    end
+
+    test "a global skill is written by a master only", ctx do
+      global =
+        Skill
+        |> Ash.Changeset.for_create(:master_create, %{site_id: nil, files: files()},
+          actor: master()
+        )
+        |> Ash.create!()
+
+      assert is_nil(global.site_id)
+
+      assert_raise Ash.Error.Invalid, ~r/requires a master user/, fn ->
+        Skill
+        |> Ash.Changeset.for_create(:master_create, %{site_id: nil, files: files()},
+          actor: ctx.admin
+        )
+        |> Ash.create!()
+      end
+
+      assert {:error, _refused} =
+               MishkaAutomation.new_skill_version(global, %{files: files()}, opts(ctx))
+    end
+  end
+
+  test "an AI step reads its skills in one query", ctx do
+    ctx |> skill!() |> then(&live!(ctx, &1))
+
+    assert {{:ok, [_skill]}, ["mishka_automation_skill_files"]} =
+             queries(fn -> Skills.live(ctx.site.id, ["house-style"]) end)
+  end
+end

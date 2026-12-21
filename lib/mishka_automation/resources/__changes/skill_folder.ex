@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.SkillFolder do
+  @moduledoc """
+  Writes a skill's folder (#262) as a new draft version of a `MishkaAutomation.Skill`, for its
+  `:create`, `:master_create`, `:new_version` and `:master_new_version`.
+
+  The `files` argument is checked as one folder (`MishkaAutomation.Skills.folder/1`: one
+  `SKILL.md` whose front matter fits, at most 20 files and 200 KB, no path that leaves the folder).
+  A new skill takes its `slug` and `summary` from `SKILL.md` and its title from it unless given,
+  and its name must be free on its site, with the global skills and the plugins'
+  (`MishkaAutomation.Skills.free?/2`; the identity holds a name once a scope). A new version keeps
+  its skill's name, takes the next number, and leaves the live version and the skill's summary
+  as they are until it goes live (`MishkaAutomation.Resources.Changes.SkillGoLive`). The version
+  and its files are written through the skill's `:versions`, in the action's transaction, with
+  the actor as its writer.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Changeset
+  alias MishkaAutomation.Skills
+
+  @impl true
+  def change(changeset, _opts, context) do
+    changeset
+    |> attrs()
+    |> Skills.folder()
+    |> case do
+      {:ok, folder} ->
+        written(changeset, folder, context.actor)
+
+      {:error, sentences} ->
+        Enum.reduce(sentences, changeset, &Changeset.add_error(&2, field: :files, message: &1))
+    end
+  end
+
+  defp attrs(changeset) do
+    %{
+      title: Changeset.get_attribute(changeset, :title),
+      category: changeset |> Changeset.get_attribute(:category) |> category(),
+      files: changeset |> Changeset.get_argument(:files) |> List.wrap()
+    }
+  end
+
+  defp category(nil), do: "writing"
+  defp category(category), do: to_string(category)
+
+  defp written(%{action_type: :create} = changeset, folder, actor) do
+    site_id = Changeset.get_attribute(changeset, :site_id)
+
+    changeset
+    |> Changeset.force_change_attributes(%{
+      slug: folder.slug,
+      summary: folder.summary,
+      title: folder.title
+    })
+    |> then(fn named ->
+      case Skills.free?(folder.slug, site_id) do
+        true ->
+          versioned(named, folder, 1, nil, actor)
+
+        false ->
+          Changeset.add_error(named,
+            field: :files,
+            message: gettext("A skill with this folder name exists.")
+          )
+      end
+    end)
+  end
+
+  defp written(%{data: skill} = changeset, %{slug: slug} = folder, actor)
+       when slug == skill.slug do
+    number =
+      skill
+      |> Ash.load!(:last_version, authorize?: false)
+      |> Map.get(:last_version)
+      |> Kernel.||(0)
+      |> Kernel.+(1)
+
+    versioned(changeset, folder, number, Changeset.get_argument(changeset, :note), actor)
+  end
+
+  defp written(%{data: skill} = changeset, folder, _actor),
+    do:
+      Changeset.add_error(changeset,
+        field: :files,
+        message:
+          gettext("This SKILL.md names the skill {$name}; this skill is {$slug}.",
+            name: folder.slug,
+            slug: skill.slug
+          )
+      )
+
+  defp versioned(changeset, folder, number, note, actor) do
+    version = %{
+      number: number,
+      description: folder.summary,
+      note: note,
+      by_id: actor && Map.get(actor, :id),
+      files: Enum.map(folder.files, &Map.take(&1, [:path, :kind, :text, :tokens]))
+    }
+
+    Changeset.manage_relationship(changeset, :versions, [version],
+      type: :create,
+      on_no_match: {:create, :write}
+    )
+  end
+end

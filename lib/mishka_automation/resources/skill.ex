@@ -1,0 +1,303 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Skill do
+  @moduledoc """
+  A skill (#262): a folder with a `SKILL.md`, reusable instructions an AI step names in its
+  `skills` setting (`MishkaAutomation.Skills`). One belongs to a site, or is global: no
+  `site_id`, read by every site next to its own and written by a master only.
+
+    * `slug` is its folder's name and its `SKILL.md`'s `name`, one a site with its global skills
+      and the plugins' (`MishkaAutomation.Skills.free?/2`); `title` what the Library calls it;
+      `summary` its `SKILL.md`'s description, when it loads; `category` the Library's filter
+      (`writing`, `engineering`, `support`).
+    * Its versions are `MishkaAutomation.SkillVersion`, each with its files
+      (`MishkaAutomation.SkillFile`). A new skill and a new version are drafts (`:create`,
+      `:new_version`); `:go_live` makes one live in one action, and the live one before it
+      replaced. `live_version` is the live one's number (nil while it has none), the one a step
+      sends.
+    * Going live would run the eval suites of the steps and bots that use it (#43); until they
+      exist the action says so and goes on only when `confirm` is true.
+
+  A person holding the Library (`admin:dashboard:automation:library`) writes the skills of their
+  site; a master those of any site and the global ones (`master_*`, ADR 0027). Whoever reads
+  workflows or the Library reads them. Every write is announced on
+  `automation:skill:[<site_id>:]created|updated`.
+
+  The Library's cards read `:library` and the use counts (`MishkaAutomation.Skills.library/1`),
+  a name's check `:taken`: both the system's own.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Preparations.SiteWithGlobals
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @writers ["admin:dashboard:automation:library", "admin:api:automation:library"]
+  @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
+  @categories [:writing, :engineering, :support]
+  @system [:library, :taken]
+
+  postgres do
+    table "mishka_automation_skills"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+    end
+  end
+
+  actions do
+    read :read do
+      description "The skills of the person's own site, without the global ones."
+      primary? true
+      pagination keyset?: true, required?: false
+    end
+
+    read :for_site do
+      description "The skills of the site with the global ones every site shares, by name. site_id names another site only for a master."
+      multitenancy :bypass
+      argument :site_id, :uuid, allow_nil?: true
+      prepare SiteWithGlobals
+      prepare build(sort: [slug: :asc])
+      pagination keyset?: true, required?: false
+    end
+
+    read :library do
+      description "The Library's skills of a site and the global ones (every site's for a master), with their live files and tokens: the system's own."
+      multitenancy :bypass
+      argument :site_id, :uuid, allow_nil?: true
+      prepare MishkaAutomation.Resources.Preparations.SkillLibrary
+    end
+
+    read :taken do
+      description "The skills that hold a name a new skill of a site (nil: a global one) would take: the system's own."
+      multitenancy :bypass
+      argument :slug, :string, allow_nil?: false
+      argument :site_id, :uuid, allow_nil?: true
+
+      filter expr(
+               slug == ^arg(:slug) and
+                 (is_nil(^arg(:site_id)) or is_nil(site_id) or site_id == ^arg(:site_id))
+             )
+    end
+
+    create :create do
+      description "Adds a skill to the person's own site from its folder's files, as a draft (version 1). Its name and when it loads come from SKILL.md."
+      primary? true
+      accept [:title, :category]
+      argument :files, {:array, :map}, allow_nil?: false
+      validate {TenantContext, require_master: false}
+      change Changes.SkillFolder
+    end
+
+    create :master_create do
+      description "Adds a skill to the site site_id, or a global one every site reads when site_id is nil: a master."
+      accept [:site_id, :title, :category]
+      argument :files, {:array, :map}, allow_nil?: false
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.SkillFolder
+    end
+
+    update :new_version do
+      description "Adds a new version of a skill of the person's own site from its folder's files, as a draft; the live one keeps working."
+      require_atomic? false
+      accept [:title, :category]
+      argument :files, {:array, :map}, allow_nil?: false
+
+      argument :note, :string,
+        constraints: [max_length: 120],
+        description: "What changed, at most 120 characters."
+
+      validate {TenantContext, require_master: false}
+      change Changes.SkillFolder
+    end
+
+    update :master_new_version do
+      description "Adds a new version of a skill of any site or a global one, as a draft: a master."
+      require_atomic? false
+      accept [:title, :category]
+      multitenancy :bypass
+      argument :files, {:array, :map}, allow_nil?: false
+      argument :note, :string, constraints: [max_length: 120]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.SkillFolder
+    end
+
+    update :go_live do
+      description "Makes one version of a skill of the person's own site live, and the live one before it replaced. Until eval suites exist (#43) it asks confirm."
+      require_atomic? false
+      accept []
+      argument :number, :integer, allow_nil?: false, constraints: [min: 1]
+
+      argument :confirm, :boolean,
+        default: false,
+        description: "Make it live although no eval suite checks the steps that use it yet."
+
+      validate {TenantContext, require_master: false}
+      change Changes.SkillGoLive
+    end
+
+    update :master_go_live do
+      description "Makes one version of a skill of any site or a global one live: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      argument :number, :integer, allow_nil?: false, constraints: [min: 1]
+      argument :confirm, :boolean, default: false
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.SkillGoLive
+    end
+  end
+
+  policies do
+    bypass [action(@system), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(@system) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type(:read) do
+      authorize_if Master
+      authorize_if expr(is_nil(site_id) or site_id == ^actor(:site_id))
+    end
+
+    policy action_type([:create, :update]) do
+      authorize_if {AccessPermissions, permissions: @writers}
+    end
+
+    policy action_type([:create, :update]) do
+      authorize_if Master
+      authorize_if expr(not is_nil(site_id) and site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:skill"
+
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? true
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :slug, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 40
+      description "Its folder's name and its SKILL.md's name; a step names it in its skills."
+    end
+
+    attribute :title, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 50
+      description "What the Library and the builder call it."
+    end
+
+    attribute :summary, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 1024
+      description "Its SKILL.md's description: when it loads."
+    end
+
+    attribute :category, :atom do
+      allow_nil? false
+      public? true
+      default :writing
+      constraints one_of: @categories
+      description "The Library's filter: writing, engineering or support."
+    end
+
+    attribute :live_version, :integer do
+      public? true
+      constraints min: 1
+
+      description "The number of its live version, the one a step sends; nil while only a draft exists."
+    end
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      public? true
+      description "Its site; nil for a global skill every site reads."
+    end
+
+    has_many :versions, MishkaAutomation.SkillVersion do
+      public? true
+      sort number: :desc
+    end
+
+    has_one :live, MishkaAutomation.SkillVersion do
+      public? true
+      from_many? true
+      filter expr(state == :live)
+      description "Its live version, the one a step sends."
+    end
+
+    has_many :uses, MishkaAutomation.SkillUse do
+      public? true
+    end
+  end
+
+  aggregates do
+    count :files_count, [:live, :files] do
+      public? true
+      description "The files of its live version."
+    end
+
+    sum :tokens, [:live, :files], :tokens do
+      public? true
+      description "Its live version's size in tokens when all of it is loaded."
+    end
+
+    max :last_version, :versions, :number do
+      public? true
+      description "The number of its newest version, a draft or not."
+    end
+  end
+
+  identities do
+    identity :one_name, [:slug] do
+      nils_distinct? false
+      message "A skill with this folder name exists."
+    end
+  end
+
+  @doc "The categories of a skill."
+  @spec categories() :: [atom()]
+  def categories, do: @categories
+end

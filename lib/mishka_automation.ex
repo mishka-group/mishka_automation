@@ -332,6 +332,17 @@ defmodule MishkaAutomation do
       define :list_model_jobs, action: :read
     end
 
+    resource MishkaAutomation.Skill do
+      define :create_skill, action: :create
+      define :new_skill_version, action: :new_version
+      define :skill_go_live, action: :go_live, args: [:number]
+      define :list_site_skills, action: :for_site
+    end
+
+    resource MishkaAutomation.SkillVersion
+    resource MishkaAutomation.SkillFile
+    resource MishkaAutomation.SkillUse
+
     resource MishkaAutomation.Channel do
       define :create_channel, action: :create
       define :list_channels, action: :read

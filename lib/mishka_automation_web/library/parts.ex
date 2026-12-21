@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Library.{Page, Sample, Shelves}
+  alias MishkaAutomationWeb.Library.{Page, Shelves}
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -1044,10 +1044,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
   ## Skills
 
   @doc """
-  The skills, by category, seven at first with New skill, all of them on Show all. Every value is
-  a sample until the skills plugin exists.
+  The skills of the site and the global ones, then the plugins' (`MishkaAutomation.Skills.library/1`),
+  by category, seven at first with New skill, all of them on Show all: each card's files and
+  tokens are its live version's, its steps those that used it and its share the runs of theirs
+  that loaded it. A skill with only a draft says so.
   """
-  # TODO: list the site's skills once the skills plugin exists (MishkaAutomationWeb.Library.Sample.skills/0)
   attr(:skills, :list, required: true)
   attr(:cat, :string, default: "all")
   attr(:all?, :boolean, default: false)
@@ -1072,7 +1073,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         options: [
           %{value: "all", label: gettext("All"), count: length(every)}
           | for(
-              cat <- Sample.categories(),
+              cat <- MishkaAutomation.Skills.categories(),
               do: %{value: cat, label: cat_label(cat), count: Enum.count(every, &(&1.cat == cat))}
             )
         ]
@@ -1083,7 +1084,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
       id="skills"
       class={[card(), "scroll-mt-20 p-5"]}
       data-testid="library-skills"
-      data-sample="true"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div>
@@ -1109,8 +1109,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
           type="button"
           phx-click="skill"
           phx-value-id={skill.id}
-          class="mk-card block cursor-pointer rounded-[14px] border border-[#ecebe6] bg-white p-3.5 text-left text-inherit"
+          class={[
+            "mk-card block cursor-pointer rounded-[14px] border bg-white p-3.5 text-left text-inherit",
+            if(skill.draft?, do: "border-[#c3c1f0]", else: "border-[#ecebe6]")
+          ]}
           data-testid="library-skill"
+          data-skill={skill.id}
         >
           <div class="flex items-center gap-[9px]">
             <span class={[
@@ -1151,7 +1155,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
             </span>
           </div>
           <div class="mt-2.5 flex flex-wrap gap-[5px] border-t border-[#f0efea] pt-2.5">
-            <span class={chip()}>{gettext(
+            <span :if={skill.draft?} class={chip()} data-testid="library-skill-draft">
+              {gettext("a draft, not used yet")}
+            </span>
+            <span class={chip()} data-testid="library-skill-steps">{gettext(
               ".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
               count: skill.steps
             )}</span>
@@ -1208,9 +1215,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
     """
   end
 
-  defp cat_label("Writing"), do: gettext("Writing")
-  defp cat_label("Engineering"), do: gettext("Engineering")
-  defp cat_label("Support"), do: gettext("Support")
+  defp cat_label("writing"), do: gettext("Writing")
+  defp cat_label("engineering"), do: gettext("Engineering")
+  defp cat_label("support"), do: gettext("Support")
   defp cat_label(cat), do: cat
 
   @doc "Whether `skill` matches the words `q`."

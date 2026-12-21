@@ -16,7 +16,8 @@ defmodule MishkaAutomation.AI.StepType.Compare do
        with no model for the judge it goes on as `unknown`. Then the candidates are asked at the
        same time (`Task.async_stream/3`), each through `MishkaAutomation.AI.Call` (so each is
        gated by the budget gate and keeps its own usage row, key `run:step:visit:<n>:call`, the
-       candidate's place as its turn). Their answers are handed back as the step's checkpoint,
+       candidate's place as its turn, spaced by the turns a skill's reads may take,
+       `MishkaAutomation.AI.Skills.turns/1`). Their answers are handed back as the step's checkpoint,
        which its step run keeps: a crash after this call reads them, and no candidate is asked
        or billed twice.
     2. **The judge.** The answers that came back are shown as A, B, C in a shuffled order that
@@ -53,7 +54,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     settings: MishkaAutomation.AI.StepType.Compare.Settings
 
   alias MishkaAutomation.AI.Call.Answer
-  alias MishkaAutomation.AI.{Judge, Prompt, Step}
+  alias MishkaAutomation.AI.{Judge, Prompt, Skills, Step}
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepType.Helpers
 
@@ -355,7 +356,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   defp called({candidate, place}, base) do
     base
     |> Map.merge(model(candidate))
-    |> Map.put(:turn, place)
+    |> Map.put(:turn, place * Skills.turns(base))
     |> Step.text()
   end
 
@@ -480,9 +481,11 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
     letters = Enum.map(shown, & &1["letter"])
 
+    base = base(settings, data, context)
+
     request =
-      settings
-      |> base(data, context)
+      base
+      |> Skills.drop()
       |> Map.merge(%{
         job: Judge.job(),
         effort: nil,
@@ -495,7 +498,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
           ),
         schema: Judge.schema(letters),
         max_tokens: settings.judge_max_tokens,
-        turn: @judge_turn
+        turn: @judge_turn * Skills.turns(base)
       })
 
     request

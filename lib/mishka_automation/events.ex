@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Events do
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period on each node |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period on each node |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
+  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills |
 
   ## The MCP hub's events
 
@@ -251,6 +252,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The checks of the AI conformance test, the `:ai_conformance` kind: `"automation:ai:conformance"`.)
   @spec ai_conformance() :: String.t()
   def ai_conformance, do: "automation:ai:conformance"
+
+  @doc ~s(Where an extension ships skills, `%{skills: [folder path | module | attributes]}`: `"automation:skills"`.)
+  @spec skills() :: String.t()
+  def skills, do: "automation:skills"
 
   @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
   @spec receipt_links() :: String.t()

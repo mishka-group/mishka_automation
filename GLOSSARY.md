@@ -1485,6 +1485,24 @@ What an AI step sends first and the same in every run (its task, instructions an
 provider's prompt cache reads it; the run's values come last, in the prompt.
 _Avoid_: system message (alone), header, preamble
 
+**Skill**:
+A folder with a `SKILL.md`: front matter (`name`, the folder's name; `description`, when it
+loads) and instructions an AI step or, later, a bot names in its `skills` setting, with optional
+files `SKILL.md` points to. A site's own, a global one every site reads, or a plugin's (global and
+read-only). Only `SKILL.md` goes in the stable prefix; another file is read when the model asks.
+_Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
+
+**Skill version**:
+One upload of a skill's folder: a draft, live (the one steps send) or replaced. Going live is one
+action, and the live version before it is replaced.
+_Avoid_: revision, release, draft (alone)
+
+**Skill use**:
+One step's visit in a run that loaded a skill: the version sent, the files it read and the tokens.
+The Library's counts (the steps that used it, the share of their runs that loaded it) are read
+from them.
+_Avoid_: load count, hit, call
+
 **Stand-in provider**:
 The test kit's local model provider (`MishkaAutomation.Test.AIStandIn`): it answers scripted
 turns or recorded answers on both wires, so a test calls a model through ReqLLM with no key.

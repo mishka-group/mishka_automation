@@ -1,0 +1,610 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Skills do
+  @moduledoc """
+  Skills (#262): a folder with a `SKILL.md`, the reusable instructions an AI step loads. Its rows
+  are `MishkaAutomation.Skill` (one a site, or a global one every site reads), its versions
+  `MishkaAutomation.SkillVersion`, their files `MishkaAutomation.SkillFile` and each use
+  `MishkaAutomation.SkillUse`.
+
+  ## A folder
+
+  One shape for every way a skill comes in (`MishkaAutomation.Skills.Folder`): a form's files, a
+  folder imported with `mix mishka_automation.skill.import`, and a plugin's skill. Its `SKILL.md`
+  starts with front matter, read the way Jido 3 reads it (`Jido.AI.Skill`, which reads only a
+  folder on disk, so its rules are kept here for rows too):
+
+      ---
+      name: house-style
+      description: A step writes or edits a post for the blog.
+      ---
+      Write short sentences. Read examples/good-post.md before a long post.
+
+    * `name` is the folder's name: small letters, digits and `-`, starting with a letter, at most
+      40 characters; one name a site, its global skills and the plugins' included;
+    * `description` says when it loads, at most 1024 characters;
+    * the body is its instructions, at most 500 lines;
+    * at most 20 files and 200 KB in all; a path is relative and stays inside the
+      folder (`Path.safe_relative/1`), with no hidden part.
+
+  Each file has a kind from its path (`kind_of/1`: Instructions, Example, Reference or Script) and
+  a size in tokens (one for every four bytes, `MishkaAutomation.Spend.Gate.tokens/1`). Only
+  `SKILL.md` is always sent; another file is read only when `SKILL.md` names its path and the
+  model asks for it. A script is never run here: it is text the model may read.
+
+  ## Plugin skills
+
+  An extension ships skills on `"automation:skills"` (`MishkaAutomation.Events.skills/0`): its
+  plugin appends to `skills` a folder's path on disk, a module whose `skill/0` answers the
+  folder's attributes, or those attributes as a map. They show as global, read-only skills, after
+  the site's and the global rows, and a row may not take their name.
+
+      defmodule MyExtension.AutomationSkills do
+        use MishkaInstaller.Event.Hook, event: "automation:skills", initial: %{priority: 50}
+
+        @impl true
+        def call(%{skills: skills} = data),
+          do: {:reply, %{data | skills: skills ++ [Application.app_dir(:my_extension, "priv/skills/refunds")]}}
+      end
+
+  ## Reads
+
+  They are the system's (`authorize?: false`): the actions they read (`SkillFile :live`,
+  `Skill :library` and `:taken`, `SkillUse :counts`) refuse every person, and each filters by the
+  site it is given.
+
+    * `live/2`: the live version of each named skill of a site, for an AI step, in one query (and
+      the plugins' event for a name no row has);
+    * `library/1`: the Library's cards, with the steps that used each and the share of their
+      runs that loaded it, in one query for the rows (one more a plugin skill).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias MishkaAutomation.{Events, Skill, SkillFile, SkillUse}
+  alias MishkaAutomation.Skills.Folder
+  alias MishkaAutomation.Spend.Gate
+
+  @categories ["writing", "engineering", "support"]
+  @most_files 20
+  @most_bytes 200_000
+  @most_lines 500
+  @scripts ~w(.sh .bash .py .rb .js .mjs .ts .exs .ex .lua .pl .ps1)
+
+  @typedoc "A skill as an AI step reads it: its live version's text and files."
+  @type live :: %{
+          slug: String.t(),
+          title: String.t(),
+          description: String.t(),
+          instructions: String.t(),
+          skill_id: String.t() | nil,
+          version: pos_integer(),
+          files: [%{path: String.t(), kind: atom(), text: String.t(), tokens: non_neg_integer()}]
+        }
+
+  @doc "The categories a skill may have, for the Library's filter (Writing, Engineering, Support)."
+  @spec categories() :: [String.t()]
+  def categories, do: @categories
+
+  @doc "The limits of one folder: files, bytes in all and lines of `SKILL.md`."
+  @spec limits() :: %{files: pos_integer(), bytes: pos_integer(), lines: pos_integer()}
+  def limits, do: %{files: @most_files, bytes: @most_bytes, lines: @most_lines}
+
+  @doc """
+  The front matter and body of a `SKILL.md` text, checked as Jido 3 checks it
+  (`MishkaAutomation.Skills.Front`): `{:ok, %{name:, description:, instructions:}}`, or
+  `{:error, sentence}`.
+
+      iex> MishkaAutomation.Skills.parse("---\\nname: tone\\ndescription: Any reply.\\n---\\nBe kind.")
+      {:ok, %{name: "tone", description: "Any reply.", instructions: "Be kind."}}
+  """
+  @spec parse(String.t()) ::
+          {:ok, %{name: String.t(), description: String.t(), instructions: String.t()}}
+          | {:error, String.t()}
+  def parse(text) when is_binary(text) do
+    with true <- String.valid?(text) || {:error, gettext("SKILL.md is not UTF-8 text.")},
+         {:ok, front, body} <- split(text),
+         {:ok, yaml} <- yaml(front),
+         {:ok, front} <- front(yaml) do
+      {:ok, %{name: front.name, description: front.description, instructions: body}}
+    end
+  end
+
+  defp split(text) do
+    case String.split(text, ~r/\r?\n/) do
+      ["---" | lines] ->
+        case Enum.split_while(lines, &(&1 != "---")) do
+          {_front, []} ->
+            {:error, gettext("The front matter of SKILL.md has no closing line \"---\".")}
+
+          {front, ["---" | body]} ->
+            {:ok, Enum.join(front, "\n"), body |> Enum.join("\n") |> String.trim()}
+        end
+
+      _no_front ->
+        {:error,
+         gettext(
+           "SKILL.md starts with its front matter: a line ---, its name and description, a line ---."
+         )}
+    end
+  end
+
+  defp yaml(front) do
+    case YamlElixir.read_from_string(front) do
+      {:ok, %{} = yaml} -> {:ok, yaml}
+      _not_a_map -> {:error, gettext("The front matter of SKILL.md is not YAML with a name.")}
+    end
+  end
+
+  defp front(yaml) do
+    yaml
+    |> Map.take(["name", "description"])
+    |> Map.new(fn {key, value} -> {key, if(is_binary(value), do: value, else: nil)} end)
+    |> MishkaAutomation.Skills.Front.builder()
+    |> case do
+      {:ok, front} -> {:ok, front}
+      {:error, errors} -> {:error, front_said(List.wrap(errors))}
+    end
+  end
+
+  defp front_said([%{field: :name} | _rest]),
+    do:
+      gettext(
+        "The name in SKILL.md is the folder's name: small letters, digits and \"-\", starting with a letter, at most 40 characters."
+      )
+
+  defp front_said(_errors),
+    do: gettext("SKILL.md needs a line \"description:\" at the top, at most 1024 characters.")
+
+  @doc """
+  A whole folder checked (`MishkaAutomation.Skills.Folder`): `{:ok, folder}` with its `slug`,
+  `summary` and `instructions` from `SKILL.md` and each file's kind and tokens, or
+  `{:error, sentences}`.
+  """
+  @spec folder(map()) :: {:ok, Folder.t()} | {:error, [String.t()]}
+  def folder(attrs) when is_map(attrs) do
+    case Folder.builder(attrs) do
+      {:ok, folder} -> {:ok, %{folder | files: Enum.map(folder.files, &sized/1)}}
+      {:error, errors} -> {:error, errors |> List.wrap() |> Enum.map(&said/1) |> Enum.uniq()}
+    end
+  end
+
+  defp said(%{message: message}) when is_binary(message), do: message
+  defp said(%{errors: errors}), do: errors |> List.wrap() |> Enum.map_join(" ", &said/1)
+  defp said(_error), do: gettext("A file of the skill is not right.")
+
+  @doc false
+  @spec checked(map()) :: {:ok, map()} | {:error, map()}
+  def checked(attrs) do
+    files = Map.get(attrs, :files) || []
+
+    with :ok <- one_skill_md(files),
+         :ok <- most_files(files),
+         :ok <- most_bytes(files),
+         :ok <- unique_paths(files),
+         {:ok, parsed} <- files |> skill_md() |> Map.get(:text) |> parse() |> refused(),
+         :ok <- most_lines(parsed.instructions) do
+      {:ok,
+       attrs
+       |> Map.merge(%{
+         slug: parsed.name,
+         summary: parsed.description,
+         instructions: parsed.instructions,
+         title: Map.get(attrs, :title) || parsed.name
+       })}
+    end
+  end
+
+  defp refused({:error, sentence}), do: {:error, error(sentence)}
+  defp refused(ok), do: ok
+
+  defp one_skill_md(files) do
+    case Enum.count(files, &(&1.path == "SKILL.md")) do
+      1 -> :ok
+      _none -> {:error, error(gettext("A skill holds one SKILL.md at the top of its folder."))}
+    end
+  end
+
+  defp most_files(files) when length(files) <= @most_files, do: :ok
+
+  defp most_files(_files),
+    do: {:error, error(gettext("A skill holds at most {$most} files.", most: @most_files))}
+
+  defp most_bytes(files) do
+    case files |> Enum.map(&byte_size(&1.text)) |> Enum.sum() do
+      bytes when bytes <= @most_bytes ->
+        :ok
+
+      _too_big ->
+        {:error,
+         error(
+           gettext("A skill's files hold at most {$most} KB in all.",
+             most: div(@most_bytes, 1000)
+           )
+         )}
+    end
+  end
+
+  defp unique_paths(files) do
+    case files |> Enum.map(& &1.path) |> then(&(length(&1) == length(Enum.uniq(&1)))) do
+      true -> :ok
+      false -> {:error, error(gettext("Two files of the skill have one path."))}
+    end
+  end
+
+  defp most_lines(text) do
+    case text |> String.split("\n") |> length() do
+      lines when lines <= @most_lines ->
+        :ok
+
+      _too_long ->
+        {:error, error(gettext("SKILL.md holds at most {$most} lines.", most: @most_lines))}
+    end
+  end
+
+  defp skill_md(files), do: Enum.find(files, &(&1.path == "SKILL.md"))
+
+  defp sized(file), do: %{file | kind: file.kind || kind_of(file.path), tokens: tokens(file.text)}
+
+  defp error(message), do: %{field: :files, action: :folder, message: message}
+
+  @doc """
+  Whether `path` is a file's path inside a skill's folder: relative, inside the folder once
+  normalized (`Path.safe_relative/1`), of letters, digits, `.`, `_`, `-` and `/`, with no hidden
+  part. A guarded_struct `validator:` of the folder's files.
+  """
+  @spec path(atom(), term()) :: {:ok, atom(), String.t()} | {:error, atom(), String.t()}
+  def path(field, path) when is_binary(path) do
+    with true <- path =~ ~r/^[A-Za-z0-9._\/-]{1,200}$/,
+         {:ok, ^path} <- Path.safe_relative(path),
+         false <- path |> Path.split() |> Enum.any?(&String.starts_with?(&1, ".")) do
+      {:ok, field, path}
+    else
+      _escapes ->
+        {:error, field,
+         gettext(
+           "The path {$path} leaves the skill's folder or is not a plain relative path.",
+           path: path
+         )}
+    end
+  end
+
+  def path(field, _path), do: {:error, field, gettext("A file of a skill needs its path.")}
+
+  @doc """
+  `SKILL.md` holds the instructions, a file under
+  `examples/` or named an example is an example, a file under `scripts/` or with a script's
+  extension is a script, and the rest is reference.
+
+      iex> MishkaAutomation.Skills.kind_of("examples/good-post.md")
+      :example
+      iex> MishkaAutomation.Skills.kind_of("scripts/check.sh")
+      :script
+  """
+  @spec kind_of(String.t()) :: :instructions | :example | :reference | :script
+  def kind_of("SKILL.md"), do: :instructions
+
+  def kind_of(path) do
+    cond do
+      String.starts_with?(path, "examples/") or path =~ ~r/(^|\/)examples?[._-]/i -> :example
+      String.starts_with?(path, "scripts/") or Path.extname(path) in @scripts -> :script
+      true -> :reference
+    end
+  end
+
+  @doc "The size of a skill's text in tokens: one for every four bytes, rounded up."
+  @spec tokens(String.t()) :: non_neg_integer()
+  def tokens(text), do: Gate.tokens(byte_size(text))
+
+  @doc """
+  Whether a skill's `instructions` name `path`, so the model may read that file. A file
+  `SKILL.md` does not name never loads.
+  """
+  @spec named?(String.t(), String.t()) :: boolean()
+  def named?(instructions, path), do: path != "SKILL.md" and String.contains?(instructions, path)
+
+  @doc """
+  The files of a folder on disk at `dir`, as a folder's attributes (`folder/1`): every file under
+  it but the hidden ones, its path relative to `dir`. The folder's own name must be its
+  `SKILL.md`'s name, as Jido 3 asks.
+  """
+  @spec read_folder(Path.t()) :: {:ok, map()} | {:error, [String.t()]}
+  def read_folder(dir) do
+    dir
+    |> Path.join("**")
+    |> Path.wildcard()
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.map(&{Path.relative_to(&1, dir), File.read!(&1)})
+    |> files_of(Path.basename(dir))
+  end
+
+  @doc """
+  The attributes of a folder named `name` from its `{path, text}` pairs; the name must be its
+  `SKILL.md`'s.
+  """
+  @spec files_of([{String.t(), String.t()}], String.t()) :: {:ok, map()} | {:error, [String.t()]}
+  def files_of(pairs, name) do
+    attrs = %{files: Enum.map(pairs, fn {path, text} -> %{path: path, text: text} end)}
+
+    with {:ok, folder} <- folder(attrs),
+         true <- folder.slug == name || {:error, [named_after(name, folder.slug)]} do
+      {:ok, attrs}
+    end
+  end
+
+  defp named_after(folder, name),
+    do:
+      gettext("The folder {$folder} holds the skill {$name}: a folder takes its skill's name.",
+        folder: folder,
+        name: name
+      )
+
+  @doc """
+  The skills the plugins of `"automation:skills"` ship, each checked as a folder and marked
+  `source: :plugin`; one that does not fit is left out with a warning in the log.
+  """
+  @spec plugins() :: [Folder.t()]
+  def plugins do
+    Events.skills()
+    |> MishkaInstaller.Event.Hook.call(%{skills: []})
+    |> case do
+      %{skills: skills} when is_list(skills) -> skills
+      _other -> []
+    end
+    |> Enum.flat_map(&plugin/1)
+  end
+
+  defp plugin(entry) do
+    with {:ok, attrs} <- plugin_attrs(entry),
+         {:ok, folder} <- folder(attrs) do
+      [%{folder | source: :plugin}]
+    else
+      {:error, sentences} ->
+        Logger.warning("A plugin skill was left out: #{Enum.join(List.wrap(sentences), " ")}")
+        []
+    end
+  end
+
+  defp plugin_attrs(dir) when is_binary(dir), do: read_folder(dir)
+
+  defp plugin_attrs(module) when is_atom(module) do
+    case Code.ensure_loaded?(module) and function_exported?(module, :skill, 0) do
+      true -> {:ok, module.skill()}
+      false -> {:error, [gettext("A plugin skill module answers skill/0.")]}
+    end
+  end
+
+  defp plugin_attrs(%{} = attrs), do: {:ok, attrs}
+
+  defp plugin_attrs(_entry),
+    do: {:error, [gettext("A plugin skill is a folder, a module or a map.")]}
+
+  @doc """
+  The live version of each skill of `slugs` a step of `site_id` reads, sorted by name so two runs
+  send them in one order: the site's and the global rows in one query, then a plugin's skill for
+  a name no row has. `{:error, sentence}` names the first one that is missing or not live.
+  """
+  @spec live(String.t(), [String.t()]) :: {:ok, [live()]} | {:error, String.t()}
+  def live(_site_id, []), do: {:ok, []}
+
+  def live(site_id, slugs) do
+    rows =
+      SkillFile
+      |> Ash.Query.for_read(:live, %{site_id: site_id, slugs: slugs})
+      |> Ash.read!(authorize?: false)
+      |> Enum.group_by(& &1.slug)
+      |> Map.new(fn {slug, files} -> {slug, from_rows(files)} end)
+
+    found = rows |> Map.merge(from_plugins(slugs -- Map.keys(rows))) |> Map.take(slugs)
+
+    case Enum.reject(slugs, &Map.has_key?(found, &1)) do
+      [] ->
+        {:ok, found |> Map.values() |> Enum.sort_by(& &1.slug)}
+
+      [missing | _rest] ->
+        {:error,
+         gettext("The skill {$name} is not on this site, or has no live version.", name: missing)}
+    end
+  end
+
+  defp from_rows([file | _rest] = files) do
+    {:ok, parsed} = files |> Enum.find(&(&1.path == "SKILL.md")) |> Map.fetch!(:text) |> parse()
+
+    %{
+      slug: file.slug,
+      title: file.title,
+      description: parsed.description,
+      instructions: parsed.instructions,
+      skill_id: file.skill_id,
+      version: file.version_number,
+      files:
+        files
+        |> Enum.map(&Map.take(&1, [:path, :kind, :text, :tokens]))
+        |> Enum.sort_by(& &1.path)
+    }
+  end
+
+  defp from_plugins([]), do: %{}
+
+  defp from_plugins(slugs) do
+    for %{slug: slug} = folder <- plugins(), slug in slugs, into: %{} do
+      {slug,
+       %{
+         slug: slug,
+         title: folder.title,
+         description: folder.summary,
+         instructions: folder.instructions,
+         skill_id: nil,
+         version: 1,
+         files:
+           folder.files
+           |> Enum.map(&Map.take(&1, [:path, :kind, :text, :tokens]))
+           |> Enum.sort_by(& &1.path)
+       }}
+    end
+  end
+
+  @doc """
+  Whether the name `slug` is free for a new skill on `site_id` (nil: a global one): no plugin
+  skill has it, and no row of that site, no global row and, for a global one, no row of any site.
+  """
+  @spec free?(String.t(), String.t() | nil) :: boolean()
+  def free?(slug, site_id) do
+    not Enum.any?(plugins(), &(&1.slug == slug)) and
+      not (Skill
+           |> Ash.Query.for_read(:taken, %{slug: slug, site_id: site_id})
+           |> Ash.exists?(authorize?: false))
+  end
+
+  @doc """
+  The Library's skill cards of `site_id` (nil: a master on every site, who reads the global
+  skills and the plugins'): the site's and the global rows, then the plugins' skills, each
+  `%{id:, title:, cat:, files:, tokens:, when:, pct:, where:, steps:, bots:, tone:, off?:,
+  draft?:, source:}`. `steps` is how many steps used it, `pct` the share of their runs that
+  loaded it.
+  """
+  @spec library(String.t() | nil) :: [map()]
+  def library(site_id) do
+    rows =
+      Skill
+      |> Ash.Query.for_read(:library, %{site_id: site_id})
+      |> Ash.read!(authorize?: false)
+      |> Enum.map(&card/1)
+
+    taken = MapSet.new(rows, & &1.id)
+
+    plugins =
+      for folder <- plugins(),
+          not MapSet.member?(taken, folder.slug),
+          do: plugin_card(folder, site_id)
+
+    rows ++ plugins
+  end
+
+  defp card(skill) do
+    %{
+      id: skill.slug,
+      title: skill.title,
+      cat: Atom.to_string(skill.category),
+      files: skill.files_count,
+      tokens: skill.tokens || 0,
+      when: skill.summary,
+      pct: pct(skill.aggregates.loaded_runs, skill.aggregates.used_runs),
+      where: gettext("the runs that reached it"),
+      steps: skill.aggregates.used_steps,
+      bots: 0,
+      tone: tone(skill.slug),
+      off?: false,
+      draft?: is_nil(skill.live_version),
+      source: if(is_nil(skill.site_id), do: :global, else: :site)
+    }
+  end
+
+  defp plugin_card(folder, site_id) do
+    counts = plugin_counts(folder.slug, site_id)
+
+    %{
+      id: folder.slug,
+      title: folder.title,
+      cat: folder.category,
+      files: length(folder.files),
+      tokens: folder.files |> Enum.map(& &1.tokens) |> Enum.sum(),
+      when: folder.summary,
+      pct: pct(counts.loaded, counts.runs),
+      where: gettext("the runs that reached it"),
+      steps: counts.steps,
+      bots: 0,
+      tone: tone(folder.slug),
+      off?: false,
+      draft?: false,
+      source: :plugin
+    }
+  end
+
+  defp plugin_counts(slug, site_id) do
+    SkillUse
+    |> Ash.Query.for_read(:counts, %{site_id: site_id, slug: slug})
+    |> Ash.aggregate(
+      [
+        {:steps, :count, field: :step_key, uniq?: true},
+        {:runs, :count, field: :run_id, uniq?: true},
+        {:loaded, :count, field: :run_id, uniq?: true, query: [filter: [state: :loaded]]}
+      ],
+      authorize?: false
+    )
+    |> case do
+      {:ok, counts} -> counts
+      {:error, _error} -> %{steps: 0, runs: 0, loaded: 0}
+    end
+  end
+
+  defp pct(_loaded, runs) when runs in [nil, 0], do: 0
+  defp pct(loaded, runs), do: round(loaded * 100 / runs)
+
+  defp tone(slug), do: Enum.at([:a, :l, :g, :b, :n, :r], :erlang.phash2(slug, 6))
+end
+
+defmodule MishkaAutomation.Skills.Front do
+  @moduledoc """
+  The front matter of a `SKILL.md` (`MishkaAutomation.Skills.parse/1`), checked as Jido 3's
+  `Jido.AI.Skill` checks it, with the Library's shorter name: `name` (the folder's name: small
+  letters, digits and `-`, starting with a letter, at most 40 characters) and `description` (when
+  it loads, at most 1024 characters). Other keys of the front matter are left out.
+  """
+  use GuardedStruct
+
+  guardedstruct do
+    field :name, String.t(),
+      enforce: true,
+      derives:
+        "sanitize(trim) validate(string, not_empty, max_len=40, regex=^[a-z][a-z0-9]*(-[a-z0-9]+)*$)"
+
+    field :description, String.t(),
+      enforce: true,
+      derives: "sanitize(trim) validate(string, not_empty, max_len=1024)"
+  end
+end
+
+defmodule MishkaAutomation.Skills.Folder do
+  @moduledoc """
+  One skill's folder as it comes in (`MishkaAutomation.Skills.folder/1`): its `title` (its name
+  unless given), `category` (`writing`, `engineering` or `support`) and `files`, each a `path`,
+  its `text` and, if given, its `kind`. Checking it fills `slug`, `summary` and `instructions`
+  from `SKILL.md` and each file's `kind` and `tokens`, and refuses a folder without one
+  `SKILL.md`, with more than 20 files or 200 KB, two files on one path, a path that leaves the
+  folder, or front matter that does not fit (`MishkaAutomation.Skills.checked/1`). `source` is
+  `:plugin` for a plugin's skill.
+  """
+  use GuardedStruct
+
+  guardedstruct authorized_fields: true, main_validator: {MishkaAutomation.Skills, :checked} do
+    field :title, String.t(),
+      derives: "sanitize(trim, squish) validate(optional=[string, not_empty, max_len=50])"
+
+    field :category, String.t(),
+      default: "writing",
+      derives: "sanitize(trim, downcase) validate(enum=String[writing::engineering::support])"
+
+    field :slug, String.t()
+    field :summary, String.t()
+    field :instructions, String.t()
+    field :source, atom(), default: :row
+
+    sub_field :files, list(struct()), structs: true, authorized_fields: true do
+      field :path, String.t(),
+        enforce: true,
+        validator: {MishkaAutomation.Skills, :path}
+
+      field :text, String.t(), enforce: true, derives: "validate(string, max_len=200000)"
+
+      field :kind, atom(),
+        derives: "validate(optional=[enum=Atom[instructions::example::reference::script]])"
+
+      field :tokens, integer()
+    end
+  end
+end

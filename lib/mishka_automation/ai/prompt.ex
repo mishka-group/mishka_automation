@@ -6,10 +6,13 @@ defmodule MishkaAutomation.AI.Prompt do
   @moduledoc """
   What an AI step sends (#259): a stable prefix, then the run's values.
 
-    * `system/2`: the step's own task (a classify step's labels, an extract step's fields), its
-      `instructions` and its skills, joined in that order and sent as written, with nothing of
-      the run in them. Two runs of one step send the same bytes, so the provider's prompt cache
-      reads them (`MishkaAutomation.AI.Call` marks the system prompt for it).
+    * `system/2`: the step's own task (a classify step's labels, an extract step's fields) and its
+      `instructions`, joined in that order and sent as written, with nothing of the run in them;
+      `with_skills/2` puts its skills after them (#262, `MishkaAutomation.AI.Skills.put/2`), each
+      `SKILL.md`'s name, description and instructions, sorted by name, with the other files it
+      names. Two runs of one step send the same bytes, so the provider's prompt cache reads them
+      (`MishkaAutomation.AI.Call` marks the system prompt for it); a skill changes them only when
+      a new version of it goes live.
     * `messages/2`: the step's `prompt` as the one user message, its `{{path}}` placeholders
       filled from the run's data (`MishkaAutomation.StepType.Helpers.written/2`): the only part
       that changes from run to run.
@@ -18,21 +21,58 @@ defmodule MishkaAutomation.AI.Prompt do
   alias MishkaAutomation.StepType.Helpers
 
   @doc """
-  The system prompt of a step with `settings` and its own `task` (nil for none): the task, the
-  instructions and the skills, each left out when empty.
+  The system prompt of a step with `settings` and its own `task` (nil for none): the task and the
+  instructions, each left out when empty. Its skills follow (`with_skills/2`).
 
       iex> MishkaAutomation.AI.Prompt.system(%{instructions: "Be short.", skills: []}, "Label it.")
       "Label it.\\n\\nBe short."
   """
   @spec system(map(), String.t() | nil) :: String.t()
   def system(settings, task) do
-    [task, settings.instructions, skills(settings.skills)]
+    [task, settings.instructions]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join("\n\n")
   end
 
-  # TODO: send each named skill's SKILL.md text once skills are rows (#262)
-  defp skills(_keys), do: nil
+  @doc """
+  The system prompt `system` with the `skills` after it (`MishkaAutomation.Skills.live/2`, sorted
+  by name): for each, its name, when it loads, its instructions and the other files its
+  instructions name, which the model may read with `read_skill_file`. Words to the model, so no
+  gettext bindings are in them.
+
+      iex> skill = %{slug: "tone", description: "Any reply.", instructions: "Be kind.", files: []}
+      iex> MishkaAutomation.AI.Prompt.with_skills("Label it.", [skill])
+      "Label it.\n\nSkills: standing instructions for this work.\n\n## Skill tone\nWhen it applies: Any reply.\n\nBe kind."
+  """
+  @spec with_skills(String.t(), [map()]) :: String.t()
+  def with_skills(system, []), do: system
+
+  def with_skills(system, skills) do
+    [system, "Skills: standing instructions for this work." | Enum.map(skills, &skill/1)]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join("\n\n")
+  end
+
+  defp skill(skill) do
+    named =
+      skill.files
+      |> Enum.filter(&MishkaAutomation.Skills.named?(skill.instructions, &1.path))
+      |> Enum.map_join(", ", &"#{&1.path} (#{&1.kind})")
+
+    [
+      "## Skill #{skill.slug}\nWhen it applies: #{skill.description}",
+      skill.instructions,
+      files(named)
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join("\n\n")
+  end
+
+  defp files(""), do: nil
+
+  defp files(named),
+    do:
+      "Its files you may read with read_skill_file when the instructions point to one: #{named}."
 
   @doc """
   The messages of a step with `settings`, for the run's `data`: its prompt, filled.

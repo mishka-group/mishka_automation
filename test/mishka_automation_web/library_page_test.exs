@@ -829,32 +829,85 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert has_element?(view, "[data-testid=library-anatomy]")
-      assert has_element?(view, "[data-testid=library-skill]")
+      view |> element("[data-testid=library-evals]") |> render_click()
+      assert render(view) =~ "Eval suites come with the AI steps."
+    end
+  end
 
-      for {testid, text} <- [
-            {"library-evals", "Eval suites come with the AI steps."},
-            {"library-new-skill", "Skills come with the AI steps."}
-          ] do
-        view |> element("[data-testid=#{testid}]") |> render_click()
-        assert render(view) =~ text
-      end
+  describe "skills" do
+    defp skill_md(name, words),
+      do: "---\nname: #{name}\ndescription: #{words}\n---\nFollow the house rules."
+
+    defp skill!(ctx, name, category, live?) do
+      skill =
+        MishkaAutomation.create_skill!(
+          %{
+            title: String.capitalize(name),
+            category: category,
+            files: [%{path: "SKILL.md", text: skill_md(name, "When #{name} applies.")}]
+          },
+          ctx.opts
+        )
+
+      if live?,
+        do: MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, ctx.opts),
+        else: skill
     end
 
-    test "the skills keep one category, and Show all opens every card", ctx do
+    defp ids(view),
+      do: view |> skills() |> Enum.map(&LazyHTML.attribute(&1, "data-skill")) |> List.flatten()
+
+    test "lists the site's skills and the global ones, never another site's, and marks a draft",
+         ctx do
+      skill!(ctx, "house-style", :writing, true)
+      skill!(ctx, "refund-rules", :support, false)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      MishkaAutomation.Skill
+      |> Ash.Changeset.for_create(
+        :master_create,
+        %{
+          site_id: nil,
+          files: [%{path: "SKILL.md", text: skill_md("global-tone", "Any reply.")}]
+        },
+        actor: master
+      )
+      |> Ash.create!()
+
+      other = create_site!()
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      MishkaAutomation.create_skill!(
+        %{files: [%{path: "SKILL.md", text: skill_md("secret-style", "Never here.")}]},
+        actor: admin,
+        tenant: other.id
+      )
+
       {:ok, view, _html} = open(ctx.site_conn, @path)
-      first = length(skills(view))
 
-      render_click(view, "cat", %{"cat" => "Support"})
-      assert_patch(view, @path <> "?cat=Support")
-      assert length(skills(view)) < first
+      assert ids(view) == ["global-tone", "house-style", "refund-rules"]
+      assert has_element?(view, ~s([data-skill="refund-rules"] [data-testid=library-skill-draft]))
+      refute has_element?(view, ~s([data-skill="house-style"] [data-testid=library-skill-draft]))
+      assert has_element?(view, ~s([data-skill="house-style"]), "When house-style applies.")
+      refute render(view) =~ "secret-style"
+
+      render_click(view, "cat", %{"cat" => "support"})
+      assert_patch(view, @path <> "?cat=support")
+      assert ids(view) == ["refund-rules"]
+
+      view |> element("[data-testid=library-new-skill]") |> render_click()
+      assert render(view) =~ "mix mishka_automation.skill.import"
+    end
+
+    test "shows seven at first and every one on Show all", ctx do
+      for n <- 1..8, do: skill!(ctx, "style-#{n}", :writing, false)
 
       {:ok, view, _html} = open(ctx.site_conn, @path)
+      assert length(skills(view)) == 7
 
-      if has_element?(view, "[data-testid=library-skills-more]") do
-        view |> element("[data-testid=library-skills-more]") |> render_click()
-        assert_patch(view, @path <> "?all=yes")
-        assert length(skills(view)) > first
-      end
+      view |> element("[data-testid=library-skills-more]") |> render_click()
+      assert_patch(view, @path <> "?all=yes")
+      assert length(skills(view)) == 8
     end
   end
 
