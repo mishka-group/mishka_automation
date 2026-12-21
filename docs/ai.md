@@ -525,11 +525,43 @@ the design; the parts:
 - Outcomes: `ok`, `capped` (rounds, tool calls, minutes or cost), `stopped`, `refused` (the
   budget gate). In a sandbox run only read tools run, and nothing asks.
 
+## The steps in the Builder (#266)
+
+A chosen AI step draws its own part of the Step tab, `MishkaAutomationWeb.AI.StepInspector`, named
+by the step type's `inspector/0` (`MishkaAutomationWeb.Builder.StepInspector` is the contract, so
+another extension's step type may name one too):
+
+| Chip | Form | Writes |
+|---|---|---|
+| Prompt | `AI.Builder.PromptSetup` | the prompt, the job or model, the effort, what the type adds, the caps |
+| Tools | `AI.Builder.ToolsSetup` | `tools` and `ask_before` of an agent step |
+| Skills | `AI.Builder.SkillsSetup` | `skills` |
+| Checks | none, a sample until checks exist (#41) | nothing |
+
+- Each form writes only its own settings, one `set_data` op a setting, so one chip never puts
+  back what another changed; a chip opened again opens on the settings as they are then.
+- `PromptSetup` shows a field when the type's settings struct holds its key, so an extension's AI
+  step type that takes `AI.StepType.CallFields` names `setup_form/0` and `inspector/0` and gets
+  the shared fields.
+- A form of an extension saves the same way: `MishkaAutomation.Builder.SetupForm` (`values/1`,
+  `ops/3`, `picks/0`, `value_keys/0`).
+- The Prompt reads the site's jobs and models once when it opens (`AI.Builder.Offers.read/1`, five
+  queries, not waited for); the Tools and Skills lists are read when their chip opens
+  (`AI.Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
+- A comparison's judge that would grade its own work is said as the candidate is picked
+  (`AI.Judge.apart/2`, two queries a change of the candidates).
+- The Sandbox chip of an AI step offers "Run it for real", which says it costs money: the call
+  goes through the budget gate as in a run. A step whose outcomes come from its settings (a
+  label of `ai.classify`) offers each as a sandbox answer.
+- The Audit (`AI.Hooks.Audit` on `"builder:audit:checks"`, `MishkaAutomationWeb.AI.StepAudit`)
+  warns on a model with no key, a judge that grades its own work, an agent with no most cost, and
+  a tool card nobody may answer.
+
 ## Still to come
 
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
 - the Provider page's Models tab reading each model's checks and calls (#265);
-- the steps in the Builder (#266): a compare step's Setup (the candidates'
-  picker), its Cost tab with each candidate's row, and a skills picker;
+- a step's Cost tab with each candidate's row (#266), and the Builder library's Tools and Skills
+  tabs (#284);
 - a skill's page and forms (#65), a skill's eval suites before it goes live (#43).

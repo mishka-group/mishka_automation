@@ -27,7 +27,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 
 1. **#281 is fixed** (found in the real Test it run, where Claude Haiku 5.5 and OpenCode Go `deepseek-v4.1-flash` both passed on local-store): a master replaces a key, an address's model is named by its id, and a refused jobs save says the job and the model in a toast and moves to its row.
 2. **Chrome checks still due:** #265 (Models tab, Limits, Settings' Models part) has had no browser check yet. Check it as a master with the picker, as a site admin, and on a phone against the Mobile board. Use fake keys only.
-3. **#266:** the Builder's AI step Setup: job/model, effort, fallback, the skills picker, the agent's tool picker with `ask_before` and caps, the compare step's candidates picker, "Run it for real" through the gate, and the run's Cost tab. Not started; nothing was written.
+3. **#266:** its first half is built: the AI steps in the Builder, "Run it for real", the Audit's lines and the Library's step (`2026-12-21-ai-builder-inspector.md`). Left: the run's Cost tab with the cost columns, and the checks in the browser.
 4. **#269:** the template "A URL to a draft blog post, with approval", and the stage's close. It waits for #266.
 5. **Follow-ups:**
    - #270: Anthropic server-side fallback on a stream (text and typed output send it), per-node minute limits.

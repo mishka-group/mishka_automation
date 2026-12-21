@@ -26,12 +26,11 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ### Overview
 
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
-- [ ] **Prompt of an AI step.** Needs AI steps. `workflow/sample.ex` `prompt` (#27)
 - [ ] **Cost a run** tile and step costs. Needs runs and step runs that record their spend. `workflow/sample.ex` `run_cost`, `step_cost`, `cost_of` (#27)
 - [ ] **Budget this month** ("$x of $y"). Needs stored budgets and recorded spend. `workflow/sample.ex` `budget` (#27)
 - [ ] **What it uses:** (#27)
-  - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills` (#27)
-  - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models` (#27)
+  - [ ] **Skills:** linked to the Library's shelf until a Skill page exists. `workflow/sample.ex` `skills` (#65)
+  - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
 
 ### Checks and evals tab
@@ -105,7 +104,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Library
 
-- [ ] **How one step is put together** (the AI step and its five parts): a sample step. Real once AI steps exist and the Library draws one of the site's. `library/sample.ex` `anatomy/0`, `library/parts.ex` `anatomy/1` (#35)
 - [ ] **Skills** (a card and New skill): the cards, their categories, files, tokens and counts are real (`MishkaAutomation.Skills.library/1`, #262); pressing a card or New skill says so in a toast until the skill's page (its files, versions, Used by, Upload a new version and Test on a draft) exists, and a card's bots count is 0 until bots exist. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `live/admin/dashboard/library/index.ex`, `library/parts.ex`
 - [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex` (#35)
 - [ ] **Who else calls a tool** (the tool page's "One thing, used three ways", its AI step and bot row): sample counts of AI steps and bots by the tool's name, under the part's "Sample" chip. A tool's numbers, bars, calls and Used by are real, from the workflow steps that call it and the calls agents and pages make through the MCP hub (`MishkaAutomation.Tools.Use`); AI steps and bots add their calls there once they exist. `library/sample.ex` `ai_callers/1` (#35)
@@ -194,10 +192,12 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The AI steps
 
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
-- [ ] **Skills in the Builder:** an AI step's `skills` setting is a list of names with no picker of the site's skills. Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `ai/step_type/call_fields.ex`
+- [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`
+- [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
+- [ ] **My own agent and Server agent** under "Who does the work" are drawn and cannot be picked until coding agents exist. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `ai/inspector/work_field.ex`
+- [ ] **The library's Tools and Skills tabs in the Builder:** a pressed entry cannot add to the chosen step, so an AI step picks them in its own chips. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `ai/inspector/picks.ex`
 - [ ] **An agent's tool that was running when the node stopped runs again:** the turn is saved after its tools, and hub writes have no idempotency key. Issue: [#273](https://github.com/mishka-group/mishka_automation/issues/273). `ai/step_type/agent/turn.ex`
 - [ ] **A slowed-down one-call AI step reads its skill files again:** Write text, Read fields and Classify ask from their first turn after the wake, so a `read_skill_file` turn made before the slow-down is billed twice and its second usage row is dropped as a duplicate; Compare models goes on from it (`AI.Skills.ask/3`). Issue: [#283](https://github.com/mishka-group/mishka_automation/issues/283). `ai/step.ex` `first/3`
-- [ ] **The AI steps in the Builder:** the Setup of the labels and fields lists, a Compare models step's candidates (a picker of the site's jobs and models, with the judge's clash said as it is picked), "Run it for real" in the Sandbox chip of an AI step (it has no effect, but it spends; `AI.Step.sandbox/5` writes it down until its author picks it), and a sandbox answer per label are not drawn (`builder/step_rail.ex` reads the type's own outcomes). Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266). `builder/step_rail.ex`
 
 ## Knowledge
 
