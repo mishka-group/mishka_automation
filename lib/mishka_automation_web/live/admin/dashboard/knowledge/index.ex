@@ -52,7 +52,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       places the note (`Capture.place/4`); when the press alone does not say which memory or
       workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`). Cancel
       keeps nothing (`Capture.cancel/2`), and a press on a capture placed meanwhile says nothing
-      twice.
+      twice. While one runs or asks, a Save sent any way (the button, Enter in the box) starts
+      nothing: the form refuses it and a toast says why.
     * Asking to be shared wider lists the open share requests (#235): Approve opens its window,
       Keep narrow asks first, and each answer's message has Undo; whoever asked may Take it back
       (`MishkaAutomationWeb.Knowledge.ShareActions`). Every answer goes through the request's
@@ -423,15 +424,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   def handle_event("knowledge_do_remove_source", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, SourceActions.remove(socket, id)}
 
-  def handle_event("knowledge_capture_busy", _params, socket) do
-    sentence =
-      case under_way(socket) do
-        %{state: :asking} -> gettext("Pick where it belongs first.")
-        _running -> gettext("It is being captured. One moment.")
-      end
-
-    {:noreply, Toast.push(socket, :info, sentence)}
-  end
+  def handle_event("knowledge_capture_busy", _params, socket),
+    do: {:noreply, busy(socket, under_way(socket))}
 
   def handle_event("knowledge_capture_place", %{"place" => place, "id" => id}, socket)
       when place in ~w(workflow project personal site) do
@@ -540,12 +534,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  # A Save while a capture is under way, pressed or sent with Enter, says why nothing started (the
+  # form refuses it on the server too, `CaptureForm.Save`).
+  defp busy(socket, nil), do: socket
+
+  defp busy(socket, %{state: :asking}),
+    do: Toast.push(socket, :info, gettext("Pick where it belongs first."))
+
+  defp busy(socket, _running),
+    do: Toast.push(socket, :info, gettext("It is being captured. One moment."))
+
   # A capture placed or cancelled meanwhile (a second press, another tab) is not shown again,
-  # and says nothing twice.
+  # and says nothing twice. Another of the person's still asking (a bot's, one an older page left)
+  # is read next, so it can be placed in its turn.
   defp answered(socket) do
     socket
     |> assign(capture: AsyncResult.ok(nil), capture_error: nil, place_defaults: nil)
     |> update(:capture_round, &(&1 + 1))
+    |> read_capture()
   end
 
   # A capture that found its place: the form starts over, and a toast says where it went.
@@ -670,8 +676,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       {:noreply,
        assign(socket, capture: AsyncResult.ok(capture), capture_error: nil, capture_kept: nil)}
 
-  def handle_info({:form_failed, "knowledge-capture-form-" <> _round, _failure}, socket),
-    do: {:noreply, assign(socket, capture_error: nil, capture_kept: nil)}
+  def handle_info({:form_failed, "knowledge-capture-form-" <> _round, _failure}, socket) do
+    new_socket =
+      socket
+      |> assign(capture_error: nil, capture_kept: nil)
+      |> busy(under_way(socket))
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:form_saved, :create, %CapturePlaceForm{capture: capture}}, socket),
     do: {:noreply, socket |> Windows.close(@place_window) |> placed(capture)}

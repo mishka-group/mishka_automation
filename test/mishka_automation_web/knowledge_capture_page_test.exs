@@ -35,6 +35,12 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     )
   end
 
+  defp mine(ctx, actor) do
+    KnowledgeCapture
+    |> Ash.Query.filter(by_id == ^actor.id)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
   defp save(view, params) do
     view
     |> form("[id^=knowledge-capture-form] form")
@@ -86,6 +92,63 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
       assert has_element?(view, "[data-testid=knowledge-capture-save][data-busy=false]")
       assert has_element?(view, "[data-testid=knowledge-captured-row]", "Saved")
     end
+  end
+
+  test "Enter while a capture asks starts nothing; the waiting one is still placed", ctx do
+    for {conn, actor} <- [{ctx.master_conn, ctx.master}, {ctx.site_admin_conn, ctx.site_admin}] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+
+      save(view, %{"source" => "text", "text" => "Refunds take 14 days."})
+      run_captures!()
+      render_async(view)
+      assert has_element?(view, "[data-testid=knowledge-capture-ask]")
+
+      save(view, %{"source" => "text", "text" => "Another note to keep."})
+
+      assert has_element?(view, "[data-toast-id]", "Pick where it belongs first.")
+      assert has_element?(view, "textarea[name='form[text]']", "Another note to keep.")
+      assert has_element?(view, "[data-testid=knowledge-capture-ask]")
+      assert [%{state: :asking}] = mine(ctx, actor)
+
+      view
+      |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+      |> render_click()
+
+      assert [%{state: :saved}] = mine(ctx, actor)
+      refute has_element?(view, "[data-testid=knowledge-capture-ask]")
+    end
+  end
+
+  test "a capture asking that the page did not show is read next once one is placed", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "text", "text" => "Refunds take 14 days."})
+    run_captures!()
+    render_async(view)
+
+    assert {:ok, _bot} =
+             MishkaAutomation.Knowledge.Capture.start(
+               "chat_message",
+               %{text: "Ship on Fridays."},
+               ctx.site_admin
+             )
+
+    run_captures!()
+    render_async(view)
+    assert [_shown, _hidden] = Enum.filter(mine(ctx, ctx.site_admin), &(&1.state == :asking))
+
+    for _capture <- 1..2 do
+      view
+      |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+      |> render_click()
+
+      render_async(view)
+    end
+
+    assert Enum.all?(mine(ctx, ctx.site_admin), &(&1.state == :saved))
+    refute has_element?(view, "[data-testid=knowledge-capture-ask]")
   end
 
   test "a check of the source answers under its box, and a refused link says why", ctx do

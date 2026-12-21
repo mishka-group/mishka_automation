@@ -261,7 +261,10 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   as the person on the page (`MishkaAutomation.Knowledge.Capture.start/4`). A refusal is put on
   the box it is about. A link the person already reads a note of starts nothing: the answer's
   `kept` names that note (`id`, `title`, `memory`, `url`), so the page offers Open it and Keep
-  another copy. One read before the capture.
+  another copy. While a capture of the person's runs or asks where it belongs, a Save starts
+  nothing and is refused on the box ("Pick where it belongs first.", "It is being captured. One
+  moment."), whatever sent it, so the one waiting can still be placed. Two reads before the
+  capture: the one under way, and a link's note.
 
   A file uploaded on the form (`upload`, as gervaz hands it over: a staged copy and its name) is
   added to the site's media library first, through the library's own `upload` action and its
@@ -274,6 +277,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Knowledge.Capture
   alias MishkaCmsCore.Runtime.Media
 
@@ -282,14 +286,30 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
     source = Changeset.get_attribute(changeset, :source)
     input = input(changeset, source)
 
-    case kept(source, input, actor) do
-      nil ->
-        started(changeset, source, input, actor)
+    with :ok <- free(actor),
+         nil <- kept(source, input, actor) do
+      started(changeset, source, input, actor)
+    else
+      {:error, sentence} ->
+        {:error, InvalidAttribute.exception(field: field(source), message: sentence)}
 
       note ->
         {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), source: source, kept: note})}
     end
   end
+
+  # One capture of the person's on the page at a time: while one runs or asks where it belongs, a
+  # Save by any means (the button, Enter in the box) starts nothing, so the one waiting is never
+  # left behind (`MishkaAutomation.Knowledge.Capture.current/2`).
+  defp free(%{site_id: site_id} = actor) when is_binary(site_id) do
+    case Capture.current(actor, site_id) do
+      nil -> :ok
+      %{state: :asking} -> {:error, gettext("Pick where it belongs first.")}
+      _running -> {:error, gettext("It is being captured. One moment.")}
+    end
+  end
+
+  defp free(_actor), do: :ok
 
   # A link the person reads a note of already is not captured again at once: the page says so,
   # with Open it and Keep another copy (`MishkaAutomation.Knowledge.Capture.kept_link/4`).
@@ -313,7 +333,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
       started(changeset, "file", %{media_id: media.id}, actor)
     else
       {:error, sentence} ->
-        {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :upload, message: sentence)}
+        {:error, InvalidAttribute.exception(field: :upload, message: sentence)}
     end
   end
 
@@ -324,8 +344,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
          struct(changeset.resource, %{id: Ash.UUID.generate(), source: source, capture: capture})}
 
       {:error, sentence} ->
-        {:error,
-         Ash.Error.Changes.InvalidAttribute.exception(field: field(source), message: sentence)}
+        {:error, InvalidAttribute.exception(field: field(source), message: sentence)}
     end
   end
 

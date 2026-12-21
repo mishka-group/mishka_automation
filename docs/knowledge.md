@@ -182,7 +182,12 @@ A capture that cannot be done ends `:failed` with its sentence in `failure`, and
 cleared; one that failed before its source found a title is named by what the person gave: a
 link's address as the sources list writes it (`Capture.address/2`), a file's name (read as the
 person), a text's first line. The page shows the sentence under Capture until the next Save, a
-refused one included (the form is mounted with gervaz's `notify_failed`).
+refused one included (the form is mounted with gervaz's `notify_failed`). While a capture of the
+person's runs or asks where it belongs, a Save on the page starts nothing, pressed or sent with
+Enter: the form refuses it on the server (`Page.CaptureForm.Save`, one read of
+`Capture.current/2`), keeps what was typed, and a toast says why ("Pick where it belongs first.").
+Once that capture is placed or cancelled, another of the person's still asking (a bot's) is read
+and asks next.
 
 A link is fetched once through the core's `MishkaCmsCore.Runtime.SafeFetch` (https only, the
 address pinned, no address inside the network, at most 5 MB in 15 seconds, text, HTML or PDF): it
