@@ -104,7 +104,16 @@ sent.
 - **The Claude API rules.** Effort as `output_config.effort` with adaptive thinking on a model
   that thinks adaptively (the newest Claude models, as `llm_db` marks them), never a thinking
   budget there; an older model that thinks with a budget (`claude-sonnet-4-5`) gets ReqLLM's
-  `thinking.budget_tokens` for the effort instead. Typed output through `output_config.format`
+  `thinking.budget_tokens` for the effort instead (with `max_tokens` raised above it). A model
+  added by hand thinks when `llm_db` says so at the provider of the row's address, the one at the
+  same host sharing the most of its path (`AI.Provider.model_abilities/3`; OpenCode Go's
+  `deepseek-v4.1-flash` on both wires); the call, the budget gate and "Test it" read it there.
+  `max_tokens` is the answer's budget: on the OpenAI chat wire, where thinking counts in it, a
+  model that thinks gets room on top (`AI.Provider.most_tokens/4`: 1024 at `low`, 4096 at
+  `medium`, 8192 at `high` or no effort, 16384 at `max`). An answer cut at `max_tokens` with
+  nothing in it fails with "The model used all its tokens thinking and gave no answer; raise
+  Longest answer (tokens) or lower the effort.", never an empty answer; its usage row is kept.
+  Typed output through `output_config.format`
   (or `response_format`), never a forced tool; the stable prompt first with the prompt cache on; tool search past `tool_search_after`
   tools; a refusal falls back once to the job's fallback and says so (`fell_back`).
 - **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
@@ -139,7 +148,8 @@ model call is checked before it is sent and no other step pays for it. For one c
    - its prompt, a token for every four bytes of its system prompt, its messages and its tools'
      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
      higher (a call with the prompt cache writes its prompt at it);
-   - its `max_tokens` at its output price; with no `max_tokens`, the model's own output limit in
+   - its `max_tokens` at its output price, with the room a model that thinks gets on the OpenAI
+     chat wire (on the Messages wire the thinking budget ReqLLM adds is not priced yet, #278); with no `max_tokens`, the model's own output limit in
      `llm_db` (what ReqLLM sends by default), else 1024 on the Messages wire (ReqLLM's default
      there) and 4096 on the others.
 
@@ -241,7 +251,10 @@ the step added up) and `card`.
   sandbox choice and the Builder's pipes.
 - **Usage**: each call's row names the run, the step's run row (`:step_run_id`, now in every
   step's context), the workflow, the project (one read of the workflow), the visit and the
-  person; its key is `run:step:visit:turn:call` and its session id `run_id:step_id`. The step's
+  person; its key is `run:step:visit:attempt:turn:call` (`Spend.key/6`; `run` is a branch's
+  scope inside a group, so two items never share a key) and its session id `run_id:step_id`. A
+  step's next try (its retry policy) is a new attempt whose calls the provider bills again, each
+  with a row of its own; a crashed try run again is the same attempt, and adds no row. The step's
   log has a `model_call` line per call (the log's Models source, `Run.Log`): the model, the
   tokens, the cache read, the cost and a fallback, in its words and in its `meta`.
 - **A refusal** takes `refused` (a failure outcome). **A slow-down** (`{:snooze, seconds}`) is
@@ -427,7 +440,10 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
   candidates again. A held judge fails the step at once, as every held call does.
 - **Usage**: each call is gated (the candidates' worst cases add up in flight) and keeps its own
   usage row: turn `0`, `1`, `2` for the candidates in their order, `3` (then `4`) for the judge,
-  so the keys are `run:step:visit:<turn>:<call>`. The log has a `model_call` line per call; the
+  each times `AI.Skills.turns/1` when skills have files, so the keys are
+  `run:step:visit:attempt:<turn>:<call>`. A piece woken after a slow-down asks in turns of its own,
+  five slots later: a skill file a slowed-down candidate read before the wait, and reads again
+  after it (#277), keeps a row for each read. The log has a `model_call` line per call; the
   output's `usage` adds every call up.
 
 ## The agent step (#260)
