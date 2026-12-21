@@ -1218,7 +1218,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           />
         </div>
         <div class="flex min-w-0 flex-col gap-4">
-          <Parts.usage usage={@usage} />
+          <Parts.usage usage={@usage} person_id={if(@person.removed?, do: nil, else: @person.id)} />
           <Parts.agent agent={@agent} />
           <Parts.bots_of bots={@bots} />
         </div>

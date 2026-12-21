@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
+  @moduledoc """
+  What one budget row of Trust and budgets (#267) shows, worked out from the row the table read
+  (`MishkaAutomation.Budget :rows`, with its `spent` and `name`): its name and kind, its icon and
+  tile, "$38.20 / $60", the share spent and the warning mark, the state (On track, Near limit or
+  Held, `MishkaAutomation.Spend.State`) with its colours, and the page it opens. Pure: no query.
+
+  The template that draws it is `MishkaAutomationWeb.Templates.TrustBudgetRows`; the chips that
+  keep the list to one kind are the table's hidden `scope` filter (`of_scope/3`).
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Spend
+  alias MishkaAutomation.Spend.Page, as: Money
+  alias MishkaAutomationWeb.Routes
+
+  @kinds ~w(workflow team project person)
+
+  @states %{
+    on_track: %{pill: "bg-[#edf7f1] text-[#177a53]", bar: "bg-[#5b57d6]"},
+    near_limit: %{pill: "bg-[#fdf3dc] text-[#8a5a00]", bar: "bg-[#e0a23a]"},
+    held: %{pill: "bg-[#fbeef1] text-[#a23a52]", bar: "bg-[#c8546d]"}
+  }
+
+  @tiles %{
+    workflow: {"flow", "bg-[#eeedfb] text-[#4f4bcc]"},
+    project: {"folder", "bg-[#eef1fb] text-[#3d55b8]"},
+    team: {"bot", "bg-[#e9f6ef] text-[#177a53]"},
+    person: {"user", "bg-[#fbf0e3] text-[#8a5a00]"},
+    site: {"coin", "bg-[#eeedfb] text-[#4f4bcc]"}
+  }
+
+  @doc "The kinds a chip keeps the list to: `workflow`, `team`, `project`, `person`."
+  @spec kinds() :: [String.t()]
+  def kinds, do: @kinds
+
+  @doc "The hidden `scope` filter of the budgets table: the rows of one kind, or all of them."
+  @spec of_scope(Ash.Query.t(), term(), map()) :: Ash.Query.t()
+  def of_scope(query, value, _assigns) when value in @kinds do
+    scope = String.to_existing_atom(value)
+    Ash.Query.filter(query, scope == ^scope)
+  end
+
+  def of_scope(query, _value, _assigns), do: query
+
+  @doc "The column's own cell, for a table drawn without the template: the budget's name."
+  @spec name(map()) :: Phoenix.LiveView.Rendered.t()
+  def name(assigns) do
+    assigns = assign(assigns, :row, row(assigns.record))
+
+    ~H"""
+    <span>{@row.name}</span>
+    """
+  end
+
+  @doc """
+  What a budget row shows: `:name`, `:kind` (its scope), `:icon` and `:tile`, `:spent` and `:cap`
+  (dollars), `:text` ("$38.20 / $60"), `:pct` (0 to 100), `:warn_at`, `:state` with its `:word`,
+  `:pill` and `:bar` classes, and `:link` (`%{href:, tip:}`, nil for a team: teams of bots have no
+  page yet, #58).
+  """
+  @spec row(map()) :: map()
+  def row(budget) do
+    spent = spent(budget)
+    state = Spend.state(budget, spent)
+    {icon, tile} = Map.fetch!(@tiles, budget.scope)
+
+    %{
+      name: name_of(budget),
+      kind: budget.scope,
+      icon: icon,
+      tile: tile,
+      spent: spent,
+      cap: budget.cap,
+      text: gettext("{$spent} / {$cap}", spent: Money.money(spent), cap: cap(budget.cap)),
+      pct: Money.pct(spent, budget.cap),
+      warn_at: budget.warn_at,
+      state: state,
+      word: state_word(state),
+      pill: @states[state].pill,
+      bar: @states[state].bar,
+      link: goes_to(budget)
+    }
+  end
+
+  @doc "What a budget spent in its period, as the row read it: 0 when it was not loaded."
+  @spec spent(map()) :: Decimal.t()
+  def spent(%{spent: %Decimal{} = spent}), do: spent
+  def spent(_budget), do: Decimal.new(0)
+
+  @doc ~s(A cap as the rows write it: whole dollars without cents, "$60", else "$12.50".)
+  @spec cap(Decimal.t()) :: String.t()
+  def cap(%Decimal{} = cap) do
+    case Decimal.equal?(Decimal.round(cap, 0), cap) do
+      true -> Money.money(cap, 0)
+      false -> Money.money(cap)
+    end
+  end
+
+  @doc "The word of a state: On track, Near limit or Held."
+  @spec state_word(Spend.State.t()) :: String.t()
+  def state_word(:on_track), do: gettext("On track")
+  def state_word(:near_limit), do: gettext("Near limit")
+  def state_word(:held), do: gettext("Held")
+
+  @doc ~s|The name of what a budget is for, with its kind: "Fix an issue", "Engineering, a project".|
+  @spec name_of(map()) :: String.t()
+  def name_of(%{scope: :site}), do: gettext("The site")
+  def name_of(%{scope: :workflow} = budget), do: plain(budget) || gettext("A workflow")
+
+  def name_of(%{scope: :project} = budget),
+    do: gettext("{$name}, a project", name: plain(budget) || gettext("A project"))
+
+  def name_of(%{scope: :person} = budget) do
+    name =
+      case plain(budget) do
+        nil -> gettext("Someone")
+        email -> MishkaAutomation.People.display(email)
+      end
+
+    gettext("{$name}, a person", name: name)
+  end
+
+  def name_of(%{scope: :team}), do: gettext("A team of bots")
+
+  @doc ~s|What a budget is for, without its kind: "Engineering", "Lena Fischer", "the site".|
+  @spec short_name(map()) :: String.t()
+  def short_name(%{scope: :site}), do: gettext("the site")
+  def short_name(%{scope: :team}), do: gettext("the team")
+
+  def short_name(%{scope: :person} = budget) do
+    case plain(budget) do
+      nil -> gettext("this person")
+      email -> MishkaAutomation.People.display(email)
+    end
+  end
+
+  def short_name(budget), do: plain(budget) || gettext("this budget")
+
+  defp plain(%{name: name}) when is_binary(name) and name != "", do: name
+  defp plain(_budget), do: nil
+
+  defp goes_to(%{scope: :workflow, scope_id: id}),
+    do: %{href: Routes.workflow_path(id, "trust"), tip: gettext("Open the workflow")}
+
+  defp goes_to(%{scope: :person, scope_id: id}),
+    do: %{href: Routes.person_path(id), tip: gettext("Open the person")}
+
+  defp goes_to(%{scope: :project, scope_id: id}),
+    do: %{href: Routes.workflows_path(project: id), tip: gettext("Show its workflows")}
+
+  defp goes_to(_budget), do: nil
+end

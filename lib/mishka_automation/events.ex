@@ -130,6 +130,7 @@ defmodule MishkaAutomation.Events do
   | `hub_mcp_page/0` | `"automation.hub.mcp"` | One MCP of the hub |
   | `tool_page/0` | `"automation.tool"` | One tool of the Library |
   | `person_page/0` | `"automation.person"` | One person |
+  | `trust_page/0` | `"automation.trust"` | Trust and budgets: blocks under Budgets (#267) |
   | `knowledge_page/0` | `"automation.knowledge"` | Knowledge |
   | `knowledge_note_page/0` | `"automation.knowledge.note"` | One note of Knowledge |
   | `eval_suite_page/0` | `"automation.eval_suite"` | One eval suite: its tabs (#69, #242) |
@@ -518,4 +519,8 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of one person of People: `"automation.person"`.)
   @spec person_page() :: String.t()
   def person_page, do: "automation.person"
+
+  @doc ~s(The page key of Trust and budgets: `"automation.trust"`.)
+  @spec trust_page() :: String.t()
+  def trust_page, do: "automation.trust"
 end

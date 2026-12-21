@@ -609,7 +609,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
   end
 
-  test "Change the budget opens the budget of one ticked workflow, and says where for many",
+  test "Change the budget opens the budget form of Trust and budgets with the ticked workflows",
        ctx do
     [one, two] = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
     view = open(ctx.conn)
@@ -617,13 +617,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     tick(view, one)
     tick(view, two)
     view |> element("[data-testid=workflows-bulk-budget]") |> render_click()
-    assert render(view) =~ "A budget is set on each workflow for now."
 
-    view = open(ctx.conn)
-    tick(view, one)
-    view |> element("[data-testid=workflows-bulk-budget]") |> render_click()
-
-    assert_redirect(view, MishkaAutomationWeb.Workflow.Sample.budget_path(one))
+    {path, _flash} = assert_redirect(view)
+    uri = URI.parse(path)
+    assert uri.path == "/admin/dashboard/automation/trust"
+    query = URI.decode_query(uri.query)
+    assert query["budget"] == "new"
+    assert query["workflows"] |> String.split(",") |> Enum.sort() == Enum.sort([one.id, two.id])
   end
 
   describe "the bulk window's forms" do

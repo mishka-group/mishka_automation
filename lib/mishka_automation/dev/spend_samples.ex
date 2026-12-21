@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Dev.SpendSamples do
   (`MishkaAutomation.Dev.Generator.usage/1`), so their day lines (`MishkaAutomation.UsageDay`) are
   kept the way a run keeps them; each counts against the workflow's owner. Then the site's
   budgets, set by the master: $600 a month and $20 a day, and $40 a month for each of those
-  workflows' owners, so People shows a person's spend against their limit.
+  workflows' owners, so People shows a person's spend against their limit; and a budget for the
+  first three workflows, set from what each spent this month so Trust and budgets shows a row On
+  track, one Near limit and one Held (#267), and $50 a month for the first one's project.
 
   A call's key names its workflow, day and place, and a budget its scope and period, so the seed
   runs again and adds nothing.
@@ -52,6 +54,7 @@ defmodule MishkaAutomation.Dev.SpendSamples do
 
     budgets(site_id, master)
     person_budgets(site_id, master, workflows)
+    row_budgets(site_id, master, workflows)
     written
   end
 
@@ -129,6 +132,47 @@ defmodule MishkaAutomation.Dev.SpendSamples do
       |> Generator.budget()
       |> Generator.generate()
     end
+  end
+
+  # Twice what it spent (On track), a little over it (Near limit) and under it (Held).
+  @shares [Decimal.new("2"), Decimal.new("1.15"), Decimal.new("0.9")]
+  @project_cap 50
+
+  defp row_budgets(site_id, master, workflows) do
+    there =
+      Budget
+      |> Ash.Query.filter(scope in [:workflow, :project] and period == :month)
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> MapSet.new(& &1.scope_id)
+
+    workflows
+    |> Enum.zip(@shares)
+    |> Enum.reject(fn {workflow, _share} -> MapSet.member?(there, workflow.id) end)
+    |> Enum.each(fn {workflow, share} ->
+      cap =
+        site_id
+        |> MishkaAutomation.Spend.spent({:workflow, workflow.id}, :month)
+        |> Decimal.mult(share)
+        |> Decimal.round(2, :up)
+        |> Decimal.max(1)
+
+      budget!(site_id, master, :workflow, workflow.id, cap)
+    end)
+
+    case workflows do
+      [%{project_id: project_id} | _rest] when is_binary(project_id) ->
+        if not MapSet.member?(there, project_id),
+          do: budget!(site_id, master, :project, project_id, Decimal.new(@project_cap))
+
+      _none ->
+        :ok
+    end
+  end
+
+  defp budget!(site_id, master, scope, scope_id, cap) do
+    [scope: scope, scope_id: scope_id, period: :month, cap: cap, actor: master, tenant: site_id]
+    |> Generator.budget()
+    |> Generator.generate()
   end
 
   defp members(_site_id, []), do: []

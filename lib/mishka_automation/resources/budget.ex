@@ -37,7 +37,18 @@ defmodule MishkaAutomation.Budget do
 
   Its writes fire the core's resource events (`MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook`):
   `"automation:budget:after_set"`, `"…:after_master_set"`, `"…:after_change"`,
-  `"…:after_master_change"` and `"automation:budget:after_save"`.
+  `"…:after_master_change"` and `"automation:budget:after_save"`. Each write is broadcast on
+  `automation:budget:changed` and `automation:budget:<site>:changed`, which the budget rows of
+  Trust and budgets follow (gervaz `realtime`).
+
+  ## On Trust and budgets (#267)
+
+  The page's budget rows are a gervaz table (`:trust_budgets`) on `:rows` (a site's, twenty a
+  page; a master on All sites reads `:master_rows`, every site's with its site), every budget but
+  the site's own, newest first (`MishkaAutomation.Resources.Preparations.BudgetRows`). Each row
+  loads `spent` (what it spent in its period, summed from the day lines in the same query, given
+  the site's `today` and the month's `first` day) and `name` (its workflow's, project's or
+  person's). `:master_get` reads one budget of any site by id, for a master's page.
   """
 
   use Ash.Resource,
@@ -45,7 +56,10 @@ defmodule MishkaAutomation.Budget do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
+    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
+    extensions: [MishkaGervaz.Resource]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Checks.{BudgetRaised, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -83,6 +97,94 @@ defmodule MishkaAutomation.Budget do
     end
   end
 
+  mishka_gervaz do
+    table do
+      identity do
+        name :trust_budgets
+        route "/admin/dashboard/automation/trust"
+        stream_name :trust_budgets
+      end
+
+      source do
+        actions do
+          read {:master_rows, :rows}
+          get {:master_rows, :rows}
+        end
+
+        preload do
+          master [:site]
+        end
+      end
+
+      columns do
+        column :name do
+          static true
+          requires [:id, :scope, :scope_id, :period, :cap, :warn_at, :site_id, :inserted_at]
+          label fn -> dgettext("mishka_gervaz", "Budget") end
+          render &MishkaAutomationWeb.Trust.Budgets.Cells.name/1
+        end
+
+        column :site do
+          source {:site, :name}
+          label fn -> dgettext("mishka_gervaz", "Site") end
+
+          ui do
+            type :site
+          end
+        end
+      end
+
+      filters do
+        filter :scope, :text do
+          visible false
+          apply &MishkaAutomationWeb.Trust.Budgets.Cells.of_scope/3
+        end
+      end
+
+      row do
+        event "budget_open"
+        payload fn record -> %{id: record.id} end
+      end
+
+      hooks do
+        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:budget"
+        events ["changed"]
+
+        visible fn record, user ->
+          record.scope != :site and (is_nil(user.site_id) or record.site_id == user.site_id)
+        end
+      end
+
+      pagination do
+        type :load_more
+        page_size 20
+        max_page_size 50
+      end
+
+      url_sync do
+        mode :read_only
+        params [:filters]
+        prefix "bg"
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "No budget of this kind"),
+                  icon: "coin"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The budgets could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        template MishkaAutomationWeb.Templates.TrustBudgetRows
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
   actions do
     read :read do
       description "The budgets of the person's own site: what each is for, its cap, its period and its warning line."
@@ -92,6 +194,27 @@ defmodule MishkaAutomation.Budget do
 
     read :every_site do
       description "Every site's budgets at once, for what a master on All sites counts (the Overview, the Control room)."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+    end
+
+    read :rows do
+      description "The site's budgets but its own, the newest first, a page at a time, each with what it spent in its period and the name of what it is for: Trust and budgets."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare MishkaAutomation.Resources.Preparations.BudgetRows
+    end
+
+    read :master_rows do
+      description "Every site's budgets but their own, the newest first, a page at a time, each with what it spent and what it is for: a master on All sites."
+      multitenancy :bypass
+      validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare MishkaAutomation.Resources.Preparations.BudgetRows
+    end
+
+    read :master_get do
+      description "Reads one budget of any site by id: a master's form."
+      get? true
       multitenancy :bypass
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
     end
@@ -179,6 +302,14 @@ defmodule MishkaAutomation.Budget do
                        (scope == :person and scope_id == ^actor(:id))
                    )
     end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:budget"
+
+    publish_all :create, [[nil, :site_id], "changed"]
+    publish_all :update, [[nil, :site_id], "changed"]
   end
 
   multitenancy do
@@ -276,6 +407,44 @@ defmodule MishkaAutomation.Budget do
       read_action :related
       sortable? false
       description "The person it is for, when its scope is a person."
+    end
+  end
+
+  calculations do
+    calculate :spent,
+              :decimal,
+              expr(
+                fragment(
+                  "(SELECT COALESCE(SUM(d.cost), 0) FROM mishka_automation_usage_days AS d WHERE d.site_id = ? AND d.day <= (?)::date AND d.day >= (CASE WHEN ? = 'day' THEN (?)::date ELSE (?)::date END) AND (CASE ? WHEN 'site' THEN TRUE WHEN 'workflow' THEN d.workflow_id = ? WHEN 'project' THEN d.project_id = ? WHEN 'team' THEN d.team_id = ? WHEN 'person' THEN d.person_id = ? ELSE FALSE END))",
+                  site_id,
+                  ^arg(:today),
+                  period,
+                  ^arg(:today),
+                  ^arg(:first),
+                  scope,
+                  scope_id,
+                  scope_id,
+                  scope_id,
+                  scope_id
+                )
+              ) do
+      argument :today, :date, allow_nil?: false
+      argument :first, :date, allow_nil?: false
+
+      description "What it spent in its period up to `today`: that day for a day's budget, from `first` (the month's first day) for a month's. Summed from the day lines in the budgets' own query."
+    end
+
+    calculate :name,
+              :string,
+              expr(
+                cond do
+                  scope == :workflow -> workflow.name
+                  scope == :project -> project.name
+                  scope == :person -> type(person.email, :string)
+                  true -> nil
+                end
+              ) do
+      description "The name of what it is for: its workflow's or project's, its person's address; nil for the site and a team."
     end
   end
 

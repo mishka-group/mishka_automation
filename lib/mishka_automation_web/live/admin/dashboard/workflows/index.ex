@@ -422,18 +422,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     |> Ask.ask(confirm, nil, "do_bulk", %{"kind" => "archive"})
   end
 
-  defp ask_bulk(socket, "budget", [workflow]),
-    do: push_navigate(socket, to: MishkaAutomationWeb.Workflow.Sample.budget_path(workflow))
-
-  # TODO: open a form that sets the budget of every picked workflow at once, once budgets are stored
+  # Change the budget opens the budget form of Trust and budgets with the picked workflows, at
+  # most as many as one save sets.
   defp ask_bulk(socket, "budget", workflows) do
-    text =
-      gettext(
-        "A budget is set on each workflow for now. Pick one of the {$count} to change its budget.",
-        count: length(workflows)
-      )
+    most = MishkaAutomation.Trust.BudgetForm.most()
 
-    Toast.push(socket, :info, text)
+    case length(workflows) > most do
+      true ->
+        Toast.push(
+          socket,
+          :info,
+          gettext("A budget is set for at most {$count} workflows at once. Pick fewer.",
+            count: most
+          )
+        )
+
+      false ->
+        push_navigate(socket,
+          to: MishkaAutomationWeb.Trust.Budgets.Form.path(workflows: Enum.map(workflows, & &1.id))
+        )
+    end
   end
 
   defp ask_bulk(socket, kind, workflows) when kind in ["lower_level", "move"] do

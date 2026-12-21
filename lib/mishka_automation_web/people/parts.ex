@@ -1163,9 +1163,11 @@ defmodule MishkaAutomationWeb.People.Parts do
   @doc """
   Usage this month (`MishkaAutomationWeb.People.Page.usage/3`): what the person spent against
   their budget, the three tiles and their last 14 days. Nothing for a reader who may not read
-  usage. Its Change waits for the budget form of Trust and budgets (#267).
+  usage. Its Change opens the budget form of Trust and budgets for the person (#267), shown when
+  `person_id` is given.
   """
   attr(:usage, :map, default: nil)
+  attr(:person_id, :string, default: nil)
 
   def usage(%{usage: nil} = assigns), do: ~H""
 
@@ -1176,6 +1178,14 @@ defmodule MishkaAutomationWeb.People.Parts do
         <h2 class={[title_class(), Components.space_font(), "flex items-center gap-2"]}>
           {gettext("Usage this month")}
         </h2>
+        <.link
+          :if={@person_id}
+          navigate={MishkaAutomationWeb.Trust.Budgets.Form.path(person: @person_id)}
+          class="text-xs font-bold text-[#4f4bcc] no-underline hover:underline"
+          data-testid="person-usage-change"
+        >
+          {gettext("Change")}
+        </.link>
       </div>
       <div class="mt-3 flex items-baseline gap-2">
         <span class={[

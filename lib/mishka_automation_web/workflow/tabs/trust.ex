@@ -14,8 +14,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   hidden `workflow` filter of `MishkaAutomation.Resources.Fragments.LevelRequestTable` and
   `MishkaAutomation.Resources.Fragments.LevelChangeTable`), so they read a page at a time and
   follow their changes live. Pressing the request opens the same panel as on the Trust page
-  (`MishkaAutomationWeb.Trust.Decide`, attached by the workflow page). Budgets are not shown until
-  they are real (#168).
+  (`MishkaAutomationWeb.Trust.Decide`, attached by the workflow page). "Change the budget" opens
+  the budget form of Trust and budgets for this workflow (#267).
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
   says so. "Ask to go up" is the page's too (`raise`): the window that asks a person who may
@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   ## Test ids
 
-  `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
+  `workflow-trust`, `trust-level`, `trust-change-budget`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
   `trust-evidence`, `trust-checks`, `trust-check`, `trust-group-levels`, `workflow-trust-requests`
   (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
   workflow's level), `workflow-trust-history` (the history table).
@@ -88,6 +88,14 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
+              <.link
+                navigate={MishkaAutomationWeb.Trust.Budgets.Form.path(workflows: [@workflow.id])}
+                class="mk-b2 inline-flex h-10 items-center gap-[7px] rounded-[11px] border border-[#ecebe6] bg-white px-[15px] text-[13px] font-bold text-[#3a382f] no-underline"
+                data-testid="trust-change-budget"
+              >
+                <Components.glyph name="coin" size={14} />
+                {gettext("Change the budget")}
+              </.link>
               <Components.action_button :if={@may?} phx-click="lower" data-testid="trust-lower">
                 {gettext("Lower it")}
               </Components.action_button>

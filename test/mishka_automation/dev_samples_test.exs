@@ -266,7 +266,21 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              0
            )
 
+    states =
+      MishkaAutomation.Budget
+      |> Ash.Query.for_read(:rows, %{}, actor: ctx.master, tenant: ctx.site.id)
+      |> Ash.read!(actor: ctx.master, tenant: ctx.site.id)
+      |> Enum.filter(&(&1.scope == :workflow))
+      |> Enum.map(&MishkaAutomationWeb.Trust.Budgets.Cells.row(&1).state)
+      |> Enum.sort()
+
+    assert states == [:held, :near_limit, :on_track]
+    assert Enum.count(budgets, &(&1.scope == :project)) == 1
+
     assert MishkaAutomation.Dev.SpendSamples.seed(ctx.site.id, ctx.master) == 0
+
+    assert length(Ash.read!(MishkaAutomation.Budget, tenant: ctx.site.id, authorize?: false)) ==
+             length(budgets)
   end
 
   test "the blocklist names tools the site has, and refuses every run of Remove unused libraries",

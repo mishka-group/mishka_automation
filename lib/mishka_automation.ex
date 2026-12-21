@@ -413,6 +413,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Workflow.Page.AskForm
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm
+    resource MishkaAutomation.Trust.BudgetForm
     resource MishkaAutomation.Trust.LedgerSearch
     resource MishkaAutomation.Library.Search
     resource MishkaAutomation.Library.SourcePick

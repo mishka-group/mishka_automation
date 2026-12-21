@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Pickers do
       field `site_id`, restricted to masters), else the one the page put in `defaults`
       (`site_id`), else the person's own site. No site reads nothing;
     * `people/2`: the accounts of that site, the person on the page, and for a master the masters;
+      `site_people/2` the accounts of that site alone (a budget's person);
       `key_people/2` those of them who may use the MCP a new hub key is for;
       `person_label/2` says each as `Name - email - site name` (or `- master`), and
       `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
@@ -92,6 +93,21 @@ defmodule MishkaAutomationWeb.Pickers do
       end
 
     Ash.Query.sort(filtered, email: :asc, id: :asc)
+  end
+
+  @doc """
+  A picker of the people of the form's site alone, by email: the people a budget may be for (a
+  master belongs to no site, so none is offered). No site reads nothing.
+  """
+  @spec site_people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def site_people(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query |> Ash.Query.filter(site_id == ^site_id) |> Ash.Query.sort(email: :asc, id: :asc)
+    end
   end
 
   @doc """

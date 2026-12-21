@@ -1,0 +1,261 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Trust.Budgets.Form do
+  @moduledoc """
+  The window of **New budget** and **Budget of <name>** on Trust and budgets (#267, #37): the
+  gervaz form `MishkaAutomation.Trust.BudgetForm` in the design's window, with its foot note "A
+  budget is raised by the owner of the level above it. Its own owner may lower it." and **Save
+  the budget**, and the toast each save says.
+
+  Other pages open the same form on Trust and budgets through its address (`path/1`): Workflows'
+  selection bar (#28) with the picked workflows, One workflow's Trust tab (#56) and One person
+  (#62) with theirs, and a budget row with its budget.
+
+  ## Test ids
+
+  `trust-budget-window`, `trust-budget-save`, `trust-budget-cancel`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Spend.Page, as: Money
+  alias MishkaAutomation.Trust.BudgetForm
+  alias MishkaAutomationWeb.{Routes, UIAdapter}
+  alias MishkaAutomationWeb.Trust.Budgets.Cells
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaGervaz.UIAdapters.Tailwind
+
+  @window "trust-budget-window"
+
+  @doc "The window's id."
+  @spec id() :: String.t()
+  def id, do: @window
+
+  @doc """
+  The address of Trust and budgets that opens the budget form: `:new`, or what it is for
+  (`workflows: [id]`, `person: id`, `project: id`), or one budget to change (`budget: id`).
+  """
+  @spec path(:new | keyword()) :: String.t()
+  def path(:new), do: Routes.trust_path(budget: "new")
+
+  def path(workflows: ids) when is_list(ids),
+    do: Routes.trust_path(budget: "new", workflows: Enum.join(ids, ","))
+
+  def path(person: id), do: Routes.trust_path(budget: "new", person: id)
+  def path(project: id), do: Routes.trust_path(budget: "new", project: id)
+  def path(budget: id), do: Routes.trust_path(budget: id)
+
+  @doc """
+  What the form of a new budget starts with: the site a master looking at one site works on, what
+  the site's month leaves, the site budget's note, and what the address names it for (`for`: a
+  map of `:scope` and the picked ids).
+  """
+  @spec new_defaults(map(), map() | nil, map()) :: map()
+  def new_defaults(user, month, picked \\ %{}) do
+    %{
+      site_id: user.site_id,
+      scope: picked[:scope] || "workflow",
+      workflow_ids: picked[:workflow_ids] || [],
+      project_id: picked[:project_id],
+      person_id: picked[:person_id],
+      left: left(month),
+      site_note: site_note(user, month)
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  @doc """
+  What the form of one budget starts with: its id, amount, warning line and cheaper model, what
+  it spent, and the note that its scope cannot be changed. `budget` is read with `spent` and
+  `name` (`MishkaAutomation.Budget :rows`).
+  """
+  @spec change_defaults(map()) :: map()
+  def change_defaults(budget) do
+    %{
+      budget_id: budget.id,
+      site_id: budget.site_id,
+      scope: Atom.to_string(budget.scope),
+      period: Atom.to_string(budget.period),
+      amount: budget.cap |> Decimal.normalize() |> Decimal.to_string(:normal),
+      warn_at: to_string(budget.warn_at),
+      cheaper_at_warning: budget.cheaper_at_warning,
+      spent: Money.money(Cells.spent(budget)),
+      about: about(budget)
+    }
+  end
+
+  defp about(%{scope: :site}),
+    do: gettext("The site. The scope of a budget cannot be changed. Make a new budget instead.")
+
+  defp about(budget),
+    do:
+      gettext(
+        "{$kind}: {$name}. The scope of a budget cannot be changed. Make a new budget instead.",
+        kind: kind_word(budget.scope),
+        name: Cells.short_name(budget)
+      )
+
+  defp kind_word(:workflow), do: gettext("A workflow")
+  defp kind_word(:project), do: gettext("A project")
+  defp kind_word(:team), do: gettext("A team of bots")
+  defp kind_word(:person), do: gettext("A person")
+
+  defp left(%{cap: %Decimal{}, left: %Decimal{} = left}), do: Money.money(left)
+  defp left(_month), do: nil
+
+  defp site_note(user, %{cap: %Decimal{} = cap}),
+    do:
+      gettext(
+        "The site budget is the ceiling for everything on {$site}. It is {$cap} a month now. Saving here replaces it.",
+        site: site_name(user),
+        cap: Money.money(cap)
+      )
+
+  defp site_note(user, _month),
+    do:
+      gettext(
+        "The site budget is the ceiling for everything on {$site}. It has none yet: until it has one, only the other budgets hold.",
+        site: site_name(user)
+      )
+
+  @doc "The name of the site a person works on, from memory (no query); nil on All sites."
+  @spec site_name(map()) :: String.t() | nil
+  def site_name(%{site_id: site_id}) when is_binary(site_id) do
+    case MishkaCmsCore.Runtime.States.SiteState.get(site_id) do
+      {:ok, %{name: name}} -> name
+      _gone -> gettext("this site")
+    end
+  end
+
+  def site_name(_master), do: gettext("the site")
+
+  @doc "The toast of a save, `{tone, text}`, as the board words each outcome."
+  @spec toast(BudgetForm.t() | map()) :: {:ok | :info, String.t()}
+  def toast(%{outcome: :existed} = saved),
+    do:
+      {:info,
+       gettext("There was a budget for {$name} already. It is {$amount} now.",
+         name: saved.name,
+         amount: Money.money(saved.amount)
+       )}
+
+  def toast(%{outcome: :lifted} = saved),
+    do:
+      {:ok,
+       gettext("{$name} has {$amount} now. Its budget hold is lifted.",
+         name: saved.name,
+         amount: Money.money(saved.amount)
+       )}
+
+  def toast(%{outcome: :site, period: :day} = saved),
+    do: {:ok, gettext("The site budget is {$amount} a day.", amount: Money.money(saved.amount))}
+
+  def toast(%{outcome: :site} = saved),
+    do: {:ok, gettext("The site budget is {$amount} a month.", amount: Money.money(saved.amount))}
+
+  def toast(%{outcome: :changed, period: :day} = saved),
+    do:
+      {:ok,
+       gettext("The budget of {$name} is {$amount} a day.",
+         name: saved.name,
+         amount: Money.money(saved.amount)
+       )}
+
+  def toast(%{outcome: :changed} = saved),
+    do:
+      {:ok,
+       gettext("The budget of {$name} is {$amount} a month.",
+         name: saved.name,
+         amount: Money.money(saved.amount)
+       )}
+
+  def toast(%{period: :day} = saved),
+    do:
+      {:ok,
+       gettext("A budget of {$amount} a day is set for {$name}.",
+         name: saved.name,
+         amount: Money.money(saved.amount)
+       )}
+
+  def toast(saved),
+    do:
+      {:ok,
+       gettext("A budget of {$amount} a month is set for {$name}.",
+         name: saved.name,
+         amount: Money.money(saved.amount)
+       )}
+
+  @doc """
+  The window: `form` is `%{defaults:, title:, sub:}` (nil: closed), `round` remounts the form each
+  time it opens.
+  """
+  attr(:form, :map, default: nil)
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+
+  def window(assigns) do
+    ~H"""
+    <.budget_window :if={@form} form={@form} round={@round} user={@user} />
+    """
+  end
+
+  attr(:form, :map, required: true)
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+
+  defp budget_window(assigns) do
+    assigns = assign(assigns, :form_id, "trust-budget-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id="trust-budget-window"
+      icon="coin"
+      title={@form.title}
+      sub={@form.sub}
+      request_close={Windows.ask_close("trust-budget-window")}
+      class="sm:w-[min(760px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={BudgetForm}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={@form.defaults}
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext(
+            "A budget is raised by the owner of the level above it. Its own owner may lower it."
+          )}
+        </span>
+        <button
+          type="button"
+          phx-click={Windows.ask_close("trust-budget-window")}
+          class="h-10 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+          data-testid="trust-budget-cancel"
+        >
+          {gettext("Cancel")}
+        </button>
+        <button
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="trust-budget-save"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            Tailwind.working_class()
+          ]}
+        >
+          <Tailwind.working label={gettext("Saving…")}>
+            {gettext("Save the budget")}
+          </Tailwind.working>
+        </button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+end

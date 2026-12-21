@@ -1,0 +1,647 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Trust.BudgetForm do
+  @moduledoc """
+  **New budget** and **Budget of <name>** on Trust and budgets (#267, #37), as mishka_gervaz
+  declares them: what it is for (the site, a project, a workflow or a person; a team of bots once
+  teams have rows, #58), the project, the workflows or the person (searchable pickers that read a
+  page at a time), the amount, the period (a day or a month), where the owner is warned, and
+  whether a step moves to its job's cheaper model at that line. A master on All sites picks the
+  site first; a master with one site picked and a site admin work on their own site.
+
+  It holds nothing of its own: `:save` writes `MishkaAutomation.Budget` as the person, so its
+  policies decide who may set or raise it (the owner of the level above; `Spend.set_refused/2`,
+  `Spend.raise_refused/2`), and a refusal is its sentence under the form.
+
+    * a new budget for a thing that has one for the same period already changes that one (the
+      toast says so), so a second Save never makes a second budget;
+    * several workflows at once (the Workflows selection bar) get one budget each;
+    * with `budget_id` (the page opens it from a budget row or "Change the site budget") it
+      changes that budget's amount, warning line and cheaper model: its scope cannot be changed.
+
+  The record it answers says what happened, for the page's toast: `outcome` (`:set`, `:existed`,
+  `:site`, `:changed` or `:lifted`), the `name` of what it is for, `count` budgets written, the
+  `amount` and `period`.
+
+  The page opens it with `defaults`: `budget_id`, `scope`, `period`, `amount`, `warn_at`,
+  `cheaper_at_warning` and `workflow_ids` as the form starts, and the words it shows: `spent`
+  (what the budget spent, for "Budget of <name>"), `left` (what the site's month leaves), `about`
+  (the note of a budget whose scope is fixed) and `site_note` (the site budget's note).
+
+  ## Queries
+
+  A new budget: one read of the budgets the save would replace, one write each, one read of their
+  names. A change: one read of the budget with what it spent, one write.
+  """
+
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomationWeb.FormState
+
+  @scopes [:site, :project, :workflow, :person]
+  @most 50
+
+  @doc "What a new budget may be for on the form: the site, a project, a workflow or a person."
+  @spec scopes() :: [atom()]
+  def scopes, do: @scopes
+
+  @doc "The most workflows one save sets a budget for."
+  @spec most() :: pos_integer()
+  def most, do: @most
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :trust_budget
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :budget do
+          fields [
+            :site_id,
+            :scope,
+            :project_id,
+            :workflow_ids,
+            :person_id,
+            :amount,
+            :period,
+            :warn_at,
+            :cheaper_at_warning
+          ]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      layout do
+        notice :about do
+          position {:before_group, :budget}
+          type :neutral
+          content fn state -> state.defaults[:about] end
+          show_when &__MODULE__.changing?/1
+        end
+
+        notice :site_note do
+          position {:after_group, :budget}
+          type :neutral
+          content fn state -> state.defaults[:site_note] end
+
+          show_when fn state ->
+            not changing?(state) and FormState.value(state, :scope, "workflow") == "site" and
+              is_binary(state.defaults[:site_note])
+          end
+        end
+
+        notice :needs_a_look do
+          position :before_submit
+          type :error
+          bind_to :validation
+
+          content fn ->
+            dgettext("mishka_gervaz", "One field needs a look. Nothing was saved.")
+          end
+        end
+      end
+
+      fields do
+        field :budget_id, :hidden
+
+        field :site_id, :relation do
+          display_field :name
+          search_field :name
+          mode :search
+          restricted true
+          visible &__MODULE__.new?/1
+
+          ui do
+            span 2
+            label &SiteField.label/0
+          end
+        end
+
+        field :scope, :choice_cards do
+          required true
+          default "workflow"
+          options &__MODULE__.scope_options/0
+          visible &__MODULE__.new?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "What is it for?") end
+          end
+        end
+
+        field :project_id, :relation do
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search
+          load_action :pick
+          depends_on :site_id
+          load &MishkaAutomationWeb.Pickers.site_projects/2
+          visible &__MODULE__.for?(&1, "project")
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Project") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Every run of a workflow in this project counts.")
+            end
+          end
+        end
+
+        field :workflow_ids, :relation do
+          resource MishkaAutomation.Workflow
+          display_field &MishkaAutomationWeb.Pickers.workflow_label/2
+          search_field :name
+          mode :search_multi
+          load_action :pick
+          depends_on :site_id
+          load &MishkaAutomationWeb.Pickers.workflows/2
+          visible &__MODULE__.for?(&1, "workflow")
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Workflow") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the workflows by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No workflow of this site matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Pick one, or more: each gets a budget of its own, of this amount."
+              )
+            end
+          end
+        end
+
+        field :person_id, :relation do
+          resource MishkaCmsCore.Accounts.User
+          display_field &MishkaAutomationWeb.Pickers.person_label/2
+          search_field :email
+          mode :search
+          load_action :picker_read
+          depends_on :site_id
+          load &MishkaAutomationWeb.Pickers.site_people/2
+          visible &__MODULE__.for?(&1, "person")
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Person") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Search the people by name or address")
+            end
+
+            empty_text fn -> dgettext("mishka_gervaz", "No person of this site matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Runs this person starts by hand, the agent on their own machine and the runs of the bots they own."
+              )
+            end
+          end
+        end
+
+        field :amount, :number do
+          required true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Amount") end
+            placeholder "20"
+            suffix "USD"
+            description &__MODULE__.amount_help/1
+          end
+        end
+
+        field :period, :select do
+          default "month"
+          options &__MODULE__.period_options/0
+          visible &__MODULE__.new?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "For each") end
+          end
+        end
+
+        field :warn_at, :select do
+          default "80"
+          options &__MODULE__.warn_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Warn the owner at") end
+            description fn -> dgettext("mishka_gervaz", "This sets the mark on the bar.") end
+          end
+        end
+
+        field :cheaper_at_warning, :toggle do
+          default true
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Use the cheaper model at the warning line") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "From the warning line on, a step moves to its job's cheaper model; at the amount it holds."
+              )
+            end
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [
+        :budget_id,
+        :site_id,
+        :scope,
+        :project_id,
+        :workflow_ids,
+        :person_id,
+        :amount,
+        :period,
+        :warn_at,
+        :cheaper_at_warning
+      ]
+
+      validate present(:amount), message: dgettext_noop("mishka_gervaz", "This is needed.")
+
+      validate compare(:amount, greater_than_or_equal_to: 1),
+        message: dgettext_noop("mishka_gervaz", "At least 1 USD.")
+
+      validate compare(:amount, less_than_or_equal_to: 5000),
+        message: dgettext_noop("mishka_gervaz", "At most 5000 USD.")
+
+      validate MishkaAutomation.Trust.BudgetForm.Picked
+
+      manual MishkaAutomation.Trust.BudgetForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :budget_id, :uuid, public?: true
+    attribute :site_id, :uuid, public?: true
+    attribute :scope, :atom, public?: true, default: :workflow, constraints: [one_of: @scopes]
+    attribute :project_id, :uuid, public?: true
+    attribute :workflow_ids, {:array, :uuid}, public?: true, default: []
+    attribute :person_id, :uuid, public?: true
+    attribute :amount, :decimal, public?: true
+
+    attribute :period, :atom,
+      public?: true,
+      default: :month,
+      constraints: [one_of: [:month, :day]]
+
+    attribute :warn_at, :integer, public?: true, default: 80, constraints: [min: 1, max: 99]
+    attribute :cheaper_at_warning, :boolean, public?: true, default: true
+
+    attribute :outcome, :atom do
+      public? true
+      constraints one_of: [:set, :existed, :site, :changed, :lifted]
+      description "What the save did, for the page's toast."
+    end
+
+    attribute :name, :string, public?: true, description: "The name of what it is for."
+    attribute :count, :integer, public?: true, description: "How many budgets it wrote."
+  end
+
+  @doc "Whether the form makes a new budget (no `budget_id` in its defaults)."
+  @spec new?(map()) :: boolean()
+  def new?(state), do: not changing?(state)
+
+  @doc "Whether the form changes one budget (`budget_id` in its defaults): its scope is fixed."
+  @spec changing?(map()) :: boolean()
+  def changing?(state), do: is_binary(state |> Map.get(:defaults, %{}) |> Map.get(:budget_id))
+
+  @doc ~s|Whether the new budget's scope is `scope` (`"project"`, `"workflow"`, `"person"`).|
+  @spec for?(map(), String.t()) :: boolean()
+  def for?(state, scope), do: new?(state) and FormState.value(state, :scope, "workflow") == scope
+
+  @doc "The choice cards of What is it for?"
+  @spec scope_options() :: [map()]
+  def scope_options do
+    [
+      %{value: "site", label: dgettext("mishka_gervaz", "The site"), icon: "coin"},
+      %{value: "project", label: dgettext("mishka_gervaz", "A project"), icon: "folder"},
+      %{value: "workflow", label: dgettext("mishka_gervaz", "A workflow"), icon: "flow"},
+      %{value: "person", label: dgettext("mishka_gervaz", "A person"), icon: "user"}
+    ]
+  end
+
+  @doc "The choices of For each: a day or a month."
+  @spec period_options() :: [{String.t(), String.t()}]
+  def period_options,
+    do: [{dgettext("mishka_gervaz", "Day"), "day"}, {dgettext("mishka_gervaz", "Month"), "month"}]
+
+  @doc "The choices of Warn the owner at: 50%, 80% or 95%."
+  @spec warn_options() :: [{String.t(), String.t()}]
+  def warn_options, do: [{"50%", "50"}, {"80%", "80"}, {"95%", "95"}]
+
+  @doc """
+  The help of Amount: what the budget spent already when it is changed ("An amount under $13.00
+  holds it at once"), else what the site's month leaves.
+  """
+  @spec amount_help(map()) :: String.t()
+  def amount_help(%{defaults: %{spent: spent} = defaults}) when is_binary(spent) do
+    case defaults[:budget_id] do
+      id when is_binary(id) ->
+        dgettext(
+          "mishka_gervaz",
+          "Model and tool spend. An amount under {$spent} holds it at once, because that is spent already.",
+          spent: spent
+        )
+
+      _new ->
+        left_help(defaults)
+    end
+  end
+
+  def amount_help(%{defaults: defaults}), do: left_help(defaults)
+  def amount_help(_state), do: left_help(%{})
+
+  defp left_help(%{left: left}) when is_binary(left),
+    do:
+      dgettext("mishka_gervaz", "Model and tool spend. The site has {$left} left this month.",
+        left: left
+      )
+
+  defp left_help(_defaults),
+    do: dgettext("mishka_gervaz", "Model and tool spend, from 1 to 5,000 US dollars.")
+
+  defmodule Picked do
+    @moduledoc "Holds a new budget to the thing it is for: a project, one or more workflows, or a person."
+    use Ash.Resource.Validation
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    @impl true
+    def validate(changeset, _opts, _context) do
+      get = &Ash.Changeset.get_attribute(changeset, &1)
+      most = MishkaAutomation.Trust.BudgetForm.most()
+
+      case {get.(:budget_id), get.(:scope), get.(:workflow_ids) || []} do
+        {id, _scope, _ids} when is_binary(id) ->
+          :ok
+
+        {nil, :project, _ids} ->
+          picked(get.(:project_id), :project_id, gettext("Pick a project."))
+
+        {nil, :person, _ids} ->
+          picked(get.(:person_id), :person_id, gettext("Pick a person."))
+
+        {nil, :workflow, []} ->
+          {:error, field: :workflow_ids, message: gettext("Pick a workflow.")}
+
+        {nil, :workflow, ids} when length(ids) > most ->
+          {:error,
+           field: :workflow_ids,
+           message: gettext("At most {$count} workflows at once.", count: most)}
+
+        _site_or_workflows ->
+          :ok
+      end
+    end
+
+    defp picked(nil, field, message), do: {:error, field: field, message: message}
+    defp picked(_id, _field, _message), do: :ok
+  end
+
+  defmodule Save do
+    @moduledoc "Writes the budget, or the budgets, as the person on the page."
+    use Ash.Resource.ManualCreate
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    require Ash.Query
+
+    alias Ash.Error.Changes.InvalidAttribute
+    alias MishkaAutomation.{Budget, Scope, Spend}
+    alias MishkaAutomation.Trust.BudgetForm
+    alias MishkaAutomationWeb.Trust.Budgets.Cells
+
+    @impl true
+    def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
+      get = &Ash.Changeset.get_attribute(changeset, &1)
+
+      fields = %{
+        cap: get.(:amount),
+        warn_at: get.(:warn_at) || 80,
+        cheaper_at_warning: get.(:cheaper_at_warning) != false
+      }
+
+      case get.(:budget_id) do
+        id when is_binary(id) -> change(id, fields, get, actor)
+        nil -> set(fields, get, actor)
+      end
+    end
+
+    def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+    ## Change one budget
+
+    defp change(id, fields, get, actor) do
+      with {:ok, budget} <- one(id, actor),
+           {:ok, changed} <- Scope.update(budget, :change, fields, actor) do
+        held? = Spend.state(budget, budget.spent) == :held
+        lifted? = held? and Spend.state(changed, budget.spent) != :held
+
+        {:ok,
+         answer(get,
+           outcome: (lifted? && :lifted) || :changed,
+           name: Cells.short_name(budget),
+           count: 1,
+           period: budget.period,
+           scope: budget.scope
+         )}
+      else
+        {:error, error} -> {:error, refused(error)}
+      end
+    end
+
+    defp one(id, actor) do
+      today = actor |> Map.get(:site_id) |> Spend.today()
+
+      Budget
+      |> Ash.Query.for_read((Scope.master?(actor) && :every_site) || :read, %{}, reader(actor))
+      |> Ash.Query.filter(id == ^id)
+      |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+      |> Ash.Query.load(:name)
+      |> Ash.read_one(reader(actor))
+      |> case do
+        {:ok, %Budget{} = budget} -> {:ok, budget}
+        {:ok, nil} -> {:error, gone()}
+        {:error, error} -> {:error, error}
+      end
+    end
+
+    ## New budgets
+
+    defp set(fields, get, actor) do
+      scope = get.(:scope)
+      period = get.(:period) || :month
+
+      with {:ok, site_id} <- site(actor, get.(:site_id)),
+           targets = targets(scope, get),
+           {:ok, existing} <- existing(site_id, scope, targets, period, actor),
+           {:ok, {:ok, written}} <-
+             Ash.transact(Budget, fn ->
+               write(targets, existing, scope, period, fields, site_id, actor)
+             end) do
+        names = names(written, actor, site_id)
+
+        outcome =
+          cond do
+            scope == :site -> :site
+            map_size(existing) > 0 and match?([_one], targets) -> :existed
+            true -> :set
+          end
+
+        {:ok,
+         answer(get,
+           outcome: outcome,
+           name: names,
+           count: length(written),
+           period: period,
+           scope: scope,
+           site_id: site_id
+         )}
+      else
+        {:error, error} -> {:error, refused(error)}
+      end
+    end
+
+    defp site(%{site_id: site_id}, _picked) when is_binary(site_id), do: {:ok, site_id}
+    defp site(_master, picked) when is_binary(picked), do: {:ok, picked}
+
+    defp site(_master, _none),
+      do: {:error, InvalidAttribute.exception(field: :site_id, message: gettext("Pick a site."))}
+
+    defp targets(:site, _get), do: [nil]
+    defp targets(:project, get), do: [get.(:project_id)]
+    defp targets(:person, get), do: [get.(:person_id)]
+    defp targets(:workflow, get), do: Enum.uniq(get.(:workflow_ids) || [])
+
+    # The budgets of the same things and period that exist already: one read.
+    defp existing(site_id, scope, targets, period, actor) do
+      ids = Enum.reject(targets, &is_nil/1)
+
+      Budget
+      |> Ash.Query.filter(scope == ^scope and period == ^period)
+      |> of_targets(scope, ids)
+      |> Ash.read(actor: actor, tenant: site_id, page: false)
+      |> case do
+        {:ok, budgets} -> {:ok, Map.new(budgets, &{&1.scope_id, &1})}
+        {:error, error} -> {:error, error}
+      end
+    end
+
+    defp of_targets(query, :site, _ids), do: Ash.Query.filter(query, is_nil(scope_id))
+    defp of_targets(query, _scope, ids), do: Ash.Query.filter(query, scope_id in ^ids)
+
+    defp write(targets, existing, scope, period, fields, site_id, actor) do
+      Enum.reduce_while(targets, {:ok, []}, fn target, {:ok, done} ->
+        case one_write(Map.get(existing, target), target, scope, period, fields, site_id, actor) do
+          {:ok, budget} -> {:cont, {:ok, [budget | done]}}
+          {:error, error} -> {:halt, {:error, error}}
+        end
+      end)
+    end
+
+    defp one_write(%Budget{} = budget, _target, _scope, _period, fields, _site_id, actor),
+      do: Scope.update(budget, :change, fields, actor)
+
+    defp one_write(nil, target, scope, period, fields, site_id, actor) do
+      params = Map.merge(fields, %{scope: scope, scope_id: target, period: period})
+      Scope.create(Budget, :set, params, actor, site_id)
+    end
+
+    # The name the toast says: the one budget's thing, or how many workflows.
+    defp names([%Budget{scope: :site}], _actor, _site_id), do: gettext("the site")
+
+    defp names([budget], actor, site_id) do
+      budget
+      |> Ash.load([:name], actor: actor, tenant: site_id, authorize?: false)
+      |> case do
+        {:ok, loaded} -> Cells.short_name(loaded)
+        {:error, _error} -> Cells.short_name(budget)
+      end
+    end
+
+    defp names(budgets, _actor, _site_id),
+      do: gettext("{$count} workflows", count: length(budgets))
+
+    defp answer(get, values) do
+      struct(BudgetForm, %{
+        id: Ash.UUID.generate(),
+        amount: get.(:amount),
+        period: values[:period],
+        scope: values[:scope],
+        site_id: values[:site_id] || get.(:site_id),
+        outcome: values[:outcome],
+        name: values[:name],
+        count: values[:count]
+      })
+    end
+
+    defp reader(actor), do: [actor: actor, tenant: Map.get(actor, :site_id)]
+
+    defp gone,
+      do:
+        InvalidAttribute.exception(
+          field: :base,
+          message: gettext("This budget is not here any more.")
+        )
+
+    # A refusal of the budget's policy is its own sentence under the form; a field's error stays
+    # under its field.
+    defp refused(%Ash.Error.Forbidden{errors: errors}) do
+      errors
+      |> Enum.find_value(fn
+        %{custom_message: message} when is_binary(message) -> message
+        _other -> nil
+      end)
+      |> Kernel.||(gettext("You may not change this budget."))
+      |> then(&InvalidAttribute.exception(field: :base, message: &1))
+    end
+
+    defp refused(%Ash.Error.Invalid{errors: errors}),
+      do: MishkaAutomation.Decisions.CardForm.refused(%{errors: errors}, BudgetForm)
+
+    defp refused(%InvalidAttribute{} = error), do: error
+
+    defp refused(_error),
+      do:
+        InvalidAttribute.exception(
+          field: :base,
+          message: gettext("The budget could not be saved. Try again.")
+        )
+  end
+end

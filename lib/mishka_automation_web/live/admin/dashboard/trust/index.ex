@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @moduledoc """
   Autonomy levels (#168) at `/admin/dashboard/automation/trust`: how much each workflow may do
-  without asking you, on one page. A jump bar under the head reaches each part; `?tab=requests`,
-  `history`, `levels` or `never` scrolls to it: the address gets the part's section as its
+  without asking you, and what it may spend (#267), on one page. A jump bar under the head reaches
+  each part; `?tab=requests`, `budgets`, `history`, `levels` or `never` scrolls to it: the address gets the part's section as its
   `#hash` (`MishkaAutomationWeb.Trust.Parts.part_id/1`), which LiveView scrolls to the top of
   the page, so the old tab links still land with the part's head in view; on a fresh page once
   the Requests rows (`requests_drawn`), the ladder and How levels work are in, so nothing that
@@ -27,6 +27,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       it was. Pressing a row opens its panel beside the list, a sheet below 980px
       (`MishkaAutomationWeb.Trust.Decide.aside/1`): what we measured, your checklist, Raise and
       Refuse with Undo, and Show details.
+    * **Budgets** (`MishkaAutomationWeb.Trust.Budgets.Parts`, for a reader of the spend,
+      `MishkaAutomation.Spend.Page.reads?/1`): This month (the site's spend of its budget, the
+      projection, a bar a day against the daily limit, the chips of `?show=` and the budget rows,
+      a gervaz table on `MishkaAutomation.Budget` `:rows` drawn by
+      `MishkaAutomationWeb.Templates.TrustBudgetRows`), Today and By model (`?view=today|model`),
+      each one read of `MishkaAutomation.Spend.Budgets`. **New budget** in the head, a row, and
+      **Change the site budget** open the form `MishkaAutomation.Trust.BudgetForm`
+      (`MishkaAutomationWeb.Trust.Budgets.Form`); other pages open it through the address
+      (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`), which the page
+      clears once the form is open. A By model row opens its drawer, where it went by project.
+      Another extension adds a block under Budgets: a `:panel` part of the page
+      `"automation.trust"` (`MishkaAutomation.Events.trust_page/0`) on `"dashboard:page_parts"`,
+      drawn with the context `:actor` and `:site_id`.
     * **History**: the last 30 days (raises, drops and refusals by day) and each kind's count,
       each a link that keeps History to it, then every entry newest first, a gervaz table on
       `MishkaAutomation.LevelChange` (`MishkaAutomation.Resources.Fragments.LevelChangeTable`,
@@ -56,7 +69,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   opened request's panel read again when it is one of them; a step run moves this month's numbers
   of How levels work (the calls, the asks of each risk class, the refusals), read again at most
   once every 2 s as the head is, and a step the blocklist refused draws its rule's refusals again
-  in Never allowed. Everything else is its tables' own (gervaz `realtime`); a change of
+  in Never allowed. It follows the site's spend too (`MishkaAutomation.Topics.spend/1`): a burst
+  of calls reads the shown Budgets view again at most once every 2 s and draws again the budget
+  rows the calls counted against (one read of their ids). Everything else is its tables' own
+  (gervaz `realtime`); a change of
   a workflow also asks Requests to count its chips again (`MishkaGervaz.Table.Web.Live.recount/1`).
   A burst of changes reads the head (three aggregate reads) once, in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
   (`head_every`, in milliseconds, in this module's config); a read that fails shows Try again in
@@ -69,15 +85,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   The answers' events are `MishkaAutomationWeb.Trust.Decide`'s
   (`[:mishka_cms, :automation_card, :answered]`, `[:mishka_cms, :automation_card, :undone]`);
   the head's read is `[:mishka_cms, :automation_trust, :head_read]` (`head_read_event/0`), with
-  the measurement `:count` (`1`) and the metadata `:site_id`, each time it starts.
+  the measurement `:count` (`1`) and the metadata `:site_id`, each time it starts. A read of the
+  Budgets view is `[:mishka_cms, :automation_trust, :budgets_read]` (`budgets_read_event/0`),
+  with `:count` and the metadata `:site_id` and `:view`.
 
   ## Test ids
 
   The page: `automation-trust-page`, `trust-tab-<tab>-panel` (each part's section, focusable),
   `trust-requests` (the Requests table's id), `trust-history`,
   `trust-rules`, `trust-export` (with `trust-export-writing` while its job writes),
-  `trust-history-kept`, `trust-add-rule`, `trust-block-save`, `trust-ledger-download`; the blocks'
-  own in `MishkaAutomationWeb.Trust.Parts`, `MishkaAutomationWeb.Trust.Charts`,
+  `trust-history-kept`, `trust-add-rule`, `trust-block-save`, `trust-ledger-download`,
+  `trust-budget-new`, `trust-blocks` (the other extensions' blocks), `trust-model-drawer`; the
+  blocks' own in `MishkaAutomationWeb.Trust.Budgets.Parts`, `MishkaAutomationWeb.Trust.Budgets.Form`, `MishkaAutomationWeb.Trust.Parts`, `MishkaAutomationWeb.Trust.Charts`,
   `MishkaAutomationWeb.Trust.Cells`, `MishkaAutomationWeb.Trust.Decide` and the three templates.
   """
 
@@ -92,15 +111,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   require Ash.Query
 
-  alias MishkaAutomation.{BlockRule, LevelChange, Run, Scope, StepRun, Topics, Wait}
+  alias MishkaAutomation.{
+    BlockRule,
+    Budget,
+    LevelChange,
+    Run,
+    Scope,
+    Spend,
+    StepRun,
+    Topics,
+    Usage,
+    Wait
+  }
+
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
-  alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
+  alias MishkaAutomation.Trust.{BudgetForm, ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Trust.{Decide, Page, Parts, Rules}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, UrlNames, Windows}
+  alias MishkaAutomationWeb.Trust.{Budgets, Decide, Page, Parts, Rules}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
@@ -113,6 +144,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @history_filters ~w(q kind by_itself)
   @request_names [prefix: "rq", filters: [:status, :move, :find]]
   @request_filters ~w(status move find)
+  @trust_page MishkaAutomation.Events.trust_page()
+  @budget_names [prefix: "bg", filters: [:scope]]
+  @budget_params ~w(view show)
+  @model_drawer "trust-model-drawer"
+  @budgets_read [:mishka_cms, :automation_trust, :budgets_read]
   @statuses ~w(ready checks runs closing)
   @moves ~w(1 2 3)
 
@@ -123,6 +159,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @doc "The telemetry event of a head read, see the moduledoc."
   @spec head_read_event() :: [atom()]
   def head_read_event, do: @head_read
+
+  @doc "The telemetry event of a read of the Budgets part, see the moduledoc."
+  @spec budgets_read_event() :: [atom()]
+  def budgets_read_event, do: @budgets_read
 
   @impl true
   def mount(_params, _session, socket) do
@@ -139,6 +179,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(month: AsyncResult.loading(), kinds: Rules.kinds(), risks: Rules.risks())
       |> assign(drawer: nil, rule_read: AsyncResult.loading(), form_round: 0, blocking?: false)
       |> assign(writing: nil, download: nil, drawn?: false, land: nil)
+      |> assign(budgets?: Spend.Page.reads?(user), budget_view: nil, budget_show: "all")
+      |> assign(blocks: PageParts.all(@trust_page, :panel, %{actor: user, site_id: user.site_id}))
+      |> assign(budget_state: nil, budget_block: AsyncResult.loading(), budget_form: nil)
+      |> assign(budget_round: 0, spend_at: nil, spend_timer: nil, spent_in: [])
+      |> assign(budget_model: nil, budget_model_read: AsyncResult.loading())
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -155,13 +200,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do:
       Topics.workflows(site_id) ++
         Topics.level_cards(site_id) ++
-        Topics.level_changes(site_id) ++ Topics.runs(site_id) ++ Topics.step_runs(site_id)
+        Topics.level_changes(site_id) ++
+        Topics.runs(site_id) ++ Topics.step_runs(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(params, uri, socket) do
     tab = Helpers.pick(params["tab"], Parts.tabs(), nil)
-    own = Map.take(params, @history_filters ++ @request_filters)
+    own = Map.take(params, @history_filters ++ @request_filters ++ @budget_params)
     requests = Map.take(own, @request_filters)
+    view = Helpers.pick(params["view"], Budgets.Parts.views(), "month")
+    show = Helpers.pick(params["show"], Budgets.Parts.chips(), "all")
 
     new_socket =
       socket
@@ -169,6 +217,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(history_filters: %{q: own["q"], kind: own["kind"], by_itself: own["by_itself"]})
       |> assign(history_state: UrlNames.decode(own, uri, LevelChange, @history_names))
       |> assign(request_state: UrlNames.decode(requests, uri, Wait, @request_names))
+      |> assign(budget_state: budget_state(show, uri), budget_show: show)
+      |> budget_view(view)
+      |> budget_asked(params)
       |> scrolled(tab, uri)
 
     {:noreply, new_socket}
@@ -332,6 +383,237 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     max(at + every - System.monotonic_time(:millisecond), 0)
   end
 
+  ## Budgets
+
+  defp budget_state(show, uri) do
+    scope = (show != "all" && show) || nil
+    UrlNames.decode(%{"scope" => scope}, uri, Budget, @budget_names)
+  end
+
+  # A view the address names is read once the page is connected: a new view starts from its grey
+  # shapes, the same view read again keeps its numbers until the new ones are in.
+  defp budget_view(%{assigns: %{budget_view: view}} = socket, view), do: socket
+
+  defp budget_view(socket, view) do
+    socket
+    |> assign(budget_view: view, budget_block: AsyncResult.loading())
+    |> read_budgets()
+  end
+
+  defp read_budgets(%{assigns: %{budgets?: true, budget_view: view}} = socket)
+       when is_binary(view) do
+    case connected?(socket) do
+      true ->
+        user = socket.assigns.current_user
+        site_id = user.site_id
+        :telemetry.execute(@budgets_read, %{count: 1}, %{site_id: site_id, view: view})
+
+        socket
+        |> assign(spend_at: System.monotonic_time(:millisecond), spend_timer: nil)
+        |> Panel.read(:budget_block, fn -> {:ok, budget_read(view, site_id, user)} end)
+
+      false ->
+        socket
+    end
+  end
+
+  defp read_budgets(socket), do: socket
+
+  defp budget_read("month", site_id, user), do: Spend.Budgets.month(site_id, user)
+  defp budget_read("today", site_id, user), do: Spend.Budgets.today(site_id, user)
+  defp budget_read("model", site_id, user), do: Spend.Budgets.models(site_id, user)
+
+  # The address that opens the form (`?budget=new`, with what it is for, or `?budget=<id>`) opens
+  # it once the page is connected, then leaves the address without it, so a reload does not open
+  # it again.
+  defp budget_asked(%{assigns: %{budgets?: true}} = socket, %{"budget" => asked} = params) do
+    case connected?(socket) do
+      true ->
+        socket
+        |> asked(asked, params)
+        |> requests_patch(%{}, replace: true)
+
+      false ->
+        socket
+    end
+  end
+
+  defp budget_asked(socket, _params), do: socket
+
+  defp asked(socket, "new", params), do: budget_new(socket, picked(params))
+  defp asked(socket, id, _params), do: budget_change(socket, id)
+
+  defp picked(%{"workflows" => ids}) when is_binary(ids) do
+    workflow_ids =
+      ids
+      |> String.split(",", trim: true)
+      |> Enum.filter(&match?({:ok, _uuid}, Ecto.UUID.cast(&1)))
+      |> Enum.take(BudgetForm.most())
+
+    %{scope: "workflow", workflow_ids: workflow_ids}
+  end
+
+  defp picked(%{"person" => id}), do: one_picked(:person_id, "person", id)
+  defp picked(%{"project" => id}), do: one_picked(:project_id, "project", id)
+  defp picked(_params), do: %{}
+
+  defp one_picked(field, scope, id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> %{:scope => scope, field => uuid}
+      :error -> %{}
+    end
+  end
+
+  defp budget_new(socket, picked) do
+    user = socket.assigns.current_user
+
+    month =
+      case socket.assigns.budget_block do
+        %AsyncResult{ok?: true, result: %{cap: _cap, left: _left} = month} -> month
+        _other_view -> nil
+      end
+
+    form = %{
+      title: gettext("New budget"),
+      sub:
+        gettext(
+          "Checked before every model call. A run that would pass it stops before it spends."
+        ),
+      defaults: Budgets.Form.new_defaults(user, month, picked)
+    }
+
+    open_budget_form(socket, form)
+  end
+
+  defp budget_change(socket, id) do
+    user = socket.assigns.current_user
+
+    case budget_row(user, Ash.Query.filter(Budget, id == ^id)) do
+      %Budget{} = budget -> open_budget_form(socket, change_form(budget))
+      nil -> Toast.push(socket, :error, gettext("This budget is not here any more."))
+    end
+  end
+
+  defp budget_site(socket) do
+    user = socket.assigns.current_user
+
+    case budget_row(user, Ash.Query.filter(Budget, scope == :site and period == :month)) do
+      %Budget{} = budget -> open_budget_form(socket, change_form(budget))
+      nil -> budget_new(socket, %{scope: "site"})
+    end
+  end
+
+  defp change_form(budget) do
+    %{
+      title:
+        gettext("Budget of {$name}", name: Budgets.Cells.short_name(budget) |> capitalized()),
+      sub:
+        gettext("It has spent {$spent} so far this {$period}.",
+          spent: Spend.Page.money(Budgets.Cells.spent(budget)),
+          period: period_word(budget.period)
+        ),
+      defaults: Budgets.Form.change_defaults(budget)
+    }
+  end
+
+  defp model_part({:model, provider, model}),
+    do: %{kind: :model, provider: provider, model: model}
+
+  defp model_part(kind), do: %{kind: kind}
+
+  defp period_word(:day), do: gettext("day")
+  defp period_word(_month), do: gettext("month")
+
+  defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
+  defp capitalized(name), do: name
+
+  # One budget as the person reads it, with what it spent and its name: one query.
+  defp budget_row(user, query) do
+    today = Spend.today(user.site_id)
+    opts = Reads.reader(user)
+
+    query
+    |> Ash.Query.for_read((Scope.master?(user) && :every_site) || :read, %{}, opts)
+    |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+    |> Ash.Query.load(:name)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(opts)
+    |> case do
+      {:ok, budget} -> budget
+      {:error, _error} -> nil
+    end
+  end
+
+  defp open_budget_form(socket, form) do
+    socket
+    |> assign(:budget_form, form)
+    |> update(:budget_round, &(&1 + 1))
+    |> Windows.open(Budgets.Form.id())
+  end
+
+  defp model_drawer(socket, part) do
+    user = socket.assigns.current_user
+
+    socket
+    |> assign(:budget_model, part)
+    |> assign(:budget_model_read, AsyncResult.loading())
+    |> Panel.read(:budget_model_read, fn ->
+      {:ok, Spend.Budgets.model(user.site_id, user, part)}
+    end)
+    |> Windows.open(@model_drawer, :drawer)
+  end
+
+  # A burst of spend (or a budget changed) reads the view again at most once every `head_every`,
+  # and draws again the budget rows the calls counted against.
+  defp spend_soon(%{assigns: %{spend_timer: timer}} = socket) when is_reference(timer),
+    do: socket
+
+  defp spend_soon(socket) do
+    case head_wait(socket.assigns.spend_at) do
+      0 -> spend_now(socket)
+      wait -> assign(socket, :spend_timer, Process.send_after(self(), :trust_spend, wait))
+    end
+  end
+
+  defp spend_now(socket) do
+    socket
+    |> budgets_spent()
+    |> read_budgets()
+  end
+
+  # The budget rows the calls of the burst counted against: one read of their ids, then the table
+  # draws those rows again with what they spent now.
+  defp budgets_spent(%{assigns: %{spent_in: []}} = socket), do: socket
+
+  defp budgets_spent(%{assigns: %{spent_in: usages, current_user: user}} = socket) do
+    Budget
+    |> Ash.Query.for_read((Scope.master?(user) && :every_site) || :read, %{}, Reads.reader(user))
+    |> counted_against(usages)
+    |> Ash.Query.select([:id])
+    |> ids_of(Reads.reader(user))
+    |> touch("trust-budgets")
+
+    assign(socket, :spent_in, [])
+  end
+
+  defp counted_against(query, usages) do
+    workflows = ids_in(usages, :workflow_id)
+    projects = ids_in(usages, :project_id)
+    people = ids_in(usages, :person_id)
+    teams = ids_in(usages, :team_id)
+
+    Ash.Query.filter(
+      query,
+      (scope == :workflow and scope_id in ^workflows) or
+        (scope == :project and scope_id in ^projects) or
+        (scope == :person and scope_id in ^people) or
+        (scope == :team and scope_id in ^teams)
+    )
+  end
+
+  defp ids_in(usages, field),
+    do: usages |> Enum.map(&Map.get(&1, field)) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
   ## What the person presses
 
   @impl true
@@ -360,6 +642,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_event("requests_clear", _params, socket),
     do: {:noreply, requests_patch(socket, Map.new(@request_filters, &{&1, nil}))}
+
+  def handle_event("budget_view", %{"view" => view}, socket) do
+    view = Helpers.pick(view, Budgets.Parts.views(), "month")
+    {:noreply, requests_patch(socket, %{"view" => (view != "month" && view) || nil})}
+  end
+
+  def handle_event("budget_scope", %{"scope" => show}, socket) do
+    show = Helpers.pick(show, Budgets.Parts.chips(), "all")
+    {:noreply, requests_patch(socket, %{"show" => (show != "all" && show) || nil})}
+  end
+
+  def handle_event("budget_new", _params, socket), do: {:noreply, budget_new(socket, %{})}
+
+  def handle_event("budget_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, budget_change(socket, id)}
+
+  def handle_event("budget_site", _params, socket), do: {:noreply, budget_site(socket)}
+
+  def handle_event("budget_model", %{"key" => key}, socket) do
+    new_socket =
+      case Budgets.Parts.part_key(key) do
+        nil -> socket
+        part -> model_drawer(socket, part)
+      end
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =
@@ -550,6 +859,55 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_info({:form_cancelled, form} = message, socket)
       when form in [RecordForm, ExpiryForm],
       do: decided(message, socket)
+
+  def handle_info({:form_saved, :create, %BudgetForm{} = saved}, socket) do
+    {tone, text} = Budgets.Form.toast(saved)
+
+    patched =
+      case saved.outcome in [:changed, :lifted] do
+        true -> socket
+        false -> requests_patch(socket, %{"view" => nil, "show" => nil})
+      end
+
+    new_socket =
+      patched
+      |> Windows.close(Budgets.Form.id())
+      |> assign(:budget_form, nil)
+      |> Toast.push(tone, text)
+      |> read_budgets()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, BudgetForm}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(Budgets.Form.id())
+      |> assign(:budget_form, nil)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(:trust_spend, socket), do: {:noreply, spend_now(socket)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{data: %Usage{} = usage}} =
+          message,
+        socket
+      ) do
+    new_socket =
+      socket
+      |> update(:spent_in, &[usage | &1])
+      |> LivePage.heard_row(message, %{}, &spend_soon/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:budget:" <> _rest} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, &spend_soon/1)}
 
   def handle_info({:form_saved, :create, %BlockRule{pattern: pattern}}, socket) do
     new_socket =
@@ -763,9 +1121,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             "How much each workflow may do without asking you. A level goes up only when you raise it, from what its runs show, and it drops by itself when runs start to fail."
           )}
         </:sub>
+        <:actions :if={@budgets?}>
+          <Components.action_button
+            variant={:primary}
+            icon="plus"
+            phx-click="budget_new"
+            data-testid="trust-budget-new"
+          >
+            {gettext("New budget")}
+          </Components.action_button>
+        </:actions>
       </Components.page_head>
 
-      <Parts.tab_bar tab={@tab} asking={@asking} />
+      <Parts.tab_bar tab={@tab} asking={@asking} budgets={@budgets?} />
       <span
         :if={@landing?}
         id="trust-land"
@@ -815,6 +1183,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         </section>
 
         <Decide.aside request={@trust_request} open_id={@trust_open_id} user={@current_user} />
+      </div>
+
+      <Budgets.Parts.card
+        :if={@budgets?}
+        view={@budget_view}
+        scope={@budget_show}
+        block={@budget_block}
+        table={@budget_state}
+        user={@current_user}
+        site_name={Budgets.Form.site_name(@current_user)}
+        every_site?={Scope.master?(@current_user)}
+      />
+
+      <div
+        :if={@blocks != []}
+        class="grid grid-cols-2 items-start gap-4 max-[1100px]:grid-cols-1"
+        data-testid="trust-blocks"
+      >
+        <PageParts.part
+          :for={block <- @blocks}
+          part={block}
+          id={"trust-block-" <> block.key}
+          context={%{actor: @current_user, site_id: @current_user.site_id}}
+        />
       </div>
 
       <div class="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-1">
@@ -1019,6 +1411,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       </Windows.drawer>
 
       <.block_window :if={@blocking?} round={@form_round} user={@current_user} />
+
+      <Budgets.Form.window form={@budget_form} round={@budget_round} user={@current_user} />
+
+      <Windows.drawer
+        :if={@budgets?}
+        id="trust-model-drawer"
+        title={
+          (@budget_model && Budgets.Parts.part_name(model_part(@budget_model))) || gettext("A model")
+        }
+        sub={gettext("Where it went this month, by project")}
+        icon="chip"
+        ui={UIAdapter}
+      >
+        <Panel.panel
+          :let={model}
+          async={@budget_model_read}
+          key={:budget_model_read}
+          error={gettext("This model's spend could not be read.")}
+        >
+          <Budgets.Parts.model_body model={model} />
+        </Panel.panel>
+        <:actions>
+          <Components.action_button phx-click={Windows.ask_close("trust-model-drawer")}>
+            {gettext("Close")}
+          </Components.action_button>
+        </:actions>
+      </Windows.drawer>
 
       <iframe
         :if={@download}

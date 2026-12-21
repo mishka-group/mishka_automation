@@ -233,7 +233,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "#trust-requests", "Nobody asks to go up")
       refute has_element?(view, "[data-testid=trust-tabs] [aria-current]")
       [page] = texts(view, "[data-testid=automation-trust-page]")
-      refute page =~ "udget"
+      assert page =~ "Checked before every model call."
       refute page =~ " bot"
 
       {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)

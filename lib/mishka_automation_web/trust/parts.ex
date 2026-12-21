@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     4 => "min-[981px]:min-h-[268px]"
   }
 
-  @tabs ~w(requests history levels never)
+  @tabs ~w(requests budgets history levels never)
 
   defp card, do: @card
   defp title_class, do: @title
@@ -415,10 +415,12 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   @doc """
   The jump bar, sticky under the admin's top bar: each part of the page a patch of its address
   (`?tab=`) with the part's section as its `#hash`, which LiveView scrolls to the top of the
-  page. `tab` is the part the address names, if any.
+  page. `tab` is the part the address names, if any; Budgets is left out for a person who
+  cannot read the spend (`budgets` false).
   """
   attr(:tab, :string, default: nil)
   attr(:asking, :any, default: nil)
+  attr(:budgets, :boolean, default: true)
 
   def tab_bar(assigns) do
     ~H"""
@@ -429,6 +431,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     >
       <.link
         :for={tab <- tabs()}
+        :if={@budgets or tab != "budgets"}
         patch={Routes.trust_path(tab: tab) <> "#" <> part_id(tab)}
         aria-current={@tab == tab && "location"}
         class={[
@@ -453,6 +456,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   @doc "A part's name."
   @spec tab_name(String.t()) :: String.t()
   def tab_name("requests"), do: gettext("Requests")
+  def tab_name("budgets"), do: gettext("Budgets")
   def tab_name("history"), do: gettext("History")
   def tab_name("levels"), do: gettext("How levels work")
   def tab_name("never"), do: gettext("Never allowed")

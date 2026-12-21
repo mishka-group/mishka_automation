@@ -1,0 +1,522 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Spend.Budgets do
+  @moduledoc """
+  What the Budgets part of Trust and budgets draws (#267, #37), one read for each block: the
+  three views, This month, Today and By model. The budget rows themselves are a gervaz table on
+  `MishkaAutomation.Budget` (`:rows`), whose own query sums what each spent.
+
+  Every number is a sum of the day lines (`MishkaAutomation.UsageDay`), never of the usage rows
+  (`MishkaAutomation.Usage`), except today's hours and runs, which a day line cannot say. The caps
+  are the site's own budgets: its month's and its day's (the "daily limit").
+
+  `site_id` nil reads every site at once (a master on All sites, through the `:every_site`
+  reads, `actor` the master); a month and a day are then the default zone's, since each site
+  keeps its own.
+  The reads run as the system on the site they are given: the page asks
+  `MishkaAutomation.Spend.Page.reads?/1` first. Only a master reads every site or a site of its
+  choosing; anyone else reads only their own site, and a read of another site, or of every site,
+  is refused before it queries: its numbers are zeros.
+
+  | Read | Queries |
+  |---|---|
+  | `month/3` | 2: the month's day lines (in all and for each day) and the site's two caps |
+  | `today/3` | 3: today's usage rows by hour (with the runs), the site's two caps, and the workflows that spent most today |
+  | `models/3` | 2: the month's models (one row each), then their sums with the tools' and the coding agents' |
+  | `model/4` | 3: the projects one model or kind spent on this month, their sums, and their names |
+  """
+
+  require Ash.Expr
+  require Ash.Query
+  require Ash.Sort
+
+  alias MishkaAutomation.{Budget, Project, Spend, Usage, UsageDay, Workflow}
+  alias MishkaAutomation.Helpers.Reads
+  alias MishkaCmsCore.Accounts.Helper
+
+  @top 4
+  @models 8
+  @projects 5
+
+  @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), the tools or the coding agents."
+  @type part_key :: {:model, String.t() | nil, String.t() | nil} | :tool | :agent | :other
+
+  @doc """
+  This month of `site_id` (nil: every site) on its day at `now`: `:spent`, `:cap` (the month
+  budget's, nil when none is set), `:day_cap` (the day budget's, the daily limit), `:pct`,
+  `:projected` (`MishkaAutomation.Spend.projection/2`), `:left` (what the cap leaves, nil with no
+  cap), `:today`, `:first`, `:last`, and `:days`: what each day of the month spent, the first day
+  first, nil for a day still to come. Two queries.
+  """
+  @spec month(String.t() | nil, map() | nil, DateTime.t()) :: map()
+  def month(site_id, actor, now \\ DateTime.utc_now()) do
+    today = Spend.today(site_id, now)
+    %Date.Range{first: first, last: last} = Spend.days(site_id, {:month, today})
+
+    sums =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(day >= ^first and day <= ^today)
+      |> Ash.aggregate(month_sums(first, today), opts(site_id, actor))
+      |> Reads.counted()
+
+    spent = decimal(sums[:spent])
+    caps = caps(site_id, actor)
+
+    %{
+      spent: spent,
+      cap: caps.month,
+      day_cap: caps.day,
+      pct: Spend.Page.pct(spent, caps.month),
+      projected: Spend.projection(spent, today),
+      left: left(caps.month, spent),
+      today: today,
+      first: first,
+      last: last,
+      days:
+        for day <- Date.range(first, last) do
+          case Date.compare(day, today) do
+            :gt -> nil
+            _past_or_today -> decimal(sums[Reads.key(:day, day.day)])
+          end
+        end
+    }
+  end
+
+  defp month_sums(first, today) do
+    [{:spent, :sum, field: :cost}] ++
+      for day <- Date.range(first, today) do
+        {Reads.key(:day, day.day), :sum,
+         field: :cost, query: Ash.Query.filter(UsageDay, day == ^day)}
+      end
+  end
+
+  @doc """
+  The site's own caps: its month budget's and its day budget's (the daily limit), each nil when
+  none is set; on All sites the sum of every site's. One query.
+  """
+  @spec caps(String.t() | nil, map() | nil) :: %{month: Decimal.t() | nil, day: Decimal.t() | nil}
+  def caps(site_id, actor) do
+    of = fn period -> Ash.Query.filter(Budget, scope == :site and period == ^period) end
+
+    sums =
+      Budget
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(scope == :site)
+      |> Ash.aggregate(
+        [
+          {:month, :sum, field: :cap, query: of.(:month)},
+          {:months, :count, query: of.(:month)},
+          {:day, :sum, field: :cap, query: of.(:day)},
+          {:days, :count, query: of.(:day)}
+        ],
+        opts(site_id, actor)
+      )
+      |> Reads.counted()
+
+    %{month: cap(sums[:months], sums[:month]), day: cap(sums[:days], sums[:day])}
+  end
+
+  defp cap(count, %Decimal{} = cap) when is_integer(count) and count > 0, do: cap
+  defp cap(_count, _cap), do: nil
+
+  @doc """
+  Today of `site_id` (nil: every site) at `now`: `:spent` (so far), `:day_cap` (the daily
+  limit, nil when none is set), `:pct` of it, `:hours_left` until the site's midnight, `:hour`
+  (the hour now, 0 to 23), `:hours` (what each of the 24 hours spent, nil for an hour to come),
+  and `:spenders`: the workflows that spent most today (`%{id:, name:, site_id:, cost:, runs:}`,
+  at most four) and `:rest` (`%{cost:, runs:}`, everything else). Three queries.
+  """
+  @spec today(String.t() | nil, map() | nil, DateTime.t()) :: map()
+  def today(site_id, actor, now \\ DateTime.utc_now()) do
+    zone = zone(site_id)
+    local = shift(now, zone)
+    day = DateTime.to_date(local)
+    start = day |> DateTime.new!(~T[00:00:00], zone) |> shift("Etc/UTC")
+    hour = local.hour
+
+    sums =
+      Usage
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(inserted_at >= ^start and inserted_at < ^DateTime.add(start, 1, :day))
+      |> Ash.Query.filter(day == ^day)
+      |> Ash.aggregate(hour_sums(start), opts(site_id, actor))
+      |> Reads.counted()
+
+    spent = decimal(sums[:spent])
+    caps = caps(site_id, actor)
+    spenders = spenders(site_id, actor, day, start)
+    runs = sums[:runs] || 0
+
+    %{
+      spent: spent,
+      day_cap: caps.day,
+      pct: Spend.Page.pct(spent, caps.day),
+      hour: hour,
+      hours_left: 24 - hour,
+      day: day,
+      zone: zone,
+      hours:
+        for index <- 0..23 do
+          (index <= hour && decimal(sums[Reads.key(:hour, index)])) || nil
+        end,
+      spenders: spenders,
+      rest: %{
+        cost: spenders |> Enum.reduce(spent, &Decimal.sub(&2, &1.cost)) |> Decimal.max(0),
+        runs: max(runs - Enum.reduce(spenders, 0, &(&1.runs + &2)), 0)
+      }
+    }
+  end
+
+  defp hour_sums(start) do
+    [{:spent, :sum, field: :cost}, {:runs, :count, field: :run_id, uniq?: true}] ++
+      for index <- 0..23 do
+        from = DateTime.add(start, index, :hour)
+        to = DateTime.add(from, 1, :hour)
+
+        {Reads.key(:hour, index), :sum,
+         field: :cost, query: Ash.Query.filter(Usage, inserted_at >= ^from and inserted_at < ^to)}
+      end
+  end
+
+  # The workflows that spent most today, each with its runs today: one read of the workflows,
+  # their spend summed from the day lines and their runs counted from the usage rows in the same
+  # query, only those that spent.
+  defp spenders(site_id, actor, day, start) do
+    spent =
+      Ash.Expr.expr(
+        fragment(
+          "(SELECT COALESCE(SUM(d.cost), 0) FROM mishka_automation_usage_days AS d WHERE d.site_id = ? AND d.day = (?)::date AND d.workflow_id = ?)",
+          site_id,
+          ^day,
+          id
+        )
+      )
+
+    runs =
+      Ash.Expr.expr(
+        fragment(
+          "(SELECT count(DISTINCT u.run_id) FROM mishka_automation_usages AS u WHERE u.site_id = ? AND u.inserted_at >= ? AND u.day = (?)::date AND u.workflow_id = ?)",
+          site_id,
+          ^start,
+          ^day,
+          id
+        )
+      )
+
+    Workflow
+    |> workflows(site_id, actor)
+    |> Ash.Query.filter(^spent > 0)
+    |> Ash.Query.calculate(:spent_today, :decimal, spent)
+    |> Ash.Query.calculate(:runs_today, :integer, runs)
+    |> Ash.Query.sort([{Ash.Sort.expr_sort(^spent, :decimal), :desc}, id: :asc])
+    |> Ash.Query.select([:id, :name, :site_id])
+    |> Ash.Query.limit(@top)
+    |> Ash.read(opts(site_id, actor))
+    |> case do
+      {:ok, rows} ->
+        Enum.map(rows, fn workflow ->
+          %{
+            id: workflow.id,
+            name: workflow.name,
+            site_id: workflow.site_id,
+            cost: decimal(workflow.calculations[:spent_today]),
+            runs: workflow.calculations[:runs_today] || 0
+          }
+        end)
+
+      {:error, _error} ->
+        []
+    end
+  end
+
+  defp workflows(query, nil, actor),
+    do:
+      query
+      |> Ash.Query.for_read(:read_any, %{}, actor: actor, authorize?: false)
+      |> fence(nil, actor)
+
+  defp workflows(query, site_id, actor),
+    do:
+      query
+      |> Ash.Query.for_read(:read, %{}, tenant: site_id, authorize?: false)
+      |> fence(site_id, actor)
+
+  @doc """
+  This month of `site_id` (nil: every site) by model: `:spent` (every kind), `:parts`, each
+  `%{key:, kind:, provider:, model:, name:, cost:, calls:, share:}` (`share` in percent of the
+  spend), the models that spent most first (at most eight; the rest in one part, `:other`), then
+  the tools that cost money and the coding agents. Two queries.
+  """
+  @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
+          spent: Decimal.t(),
+          parts: [map()]
+        }
+  def models(site_id, actor, now \\ DateTime.utc_now()) do
+    {first, today} = month_so_far(site_id, now)
+
+    month =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(day >= ^first and day <= ^today)
+
+    pairs =
+      month
+      |> Ash.Query.filter(kind == :model)
+      |> Ash.Query.distinct([:provider, :model])
+      |> Ash.Query.select([:provider, :model])
+      |> Ash.Query.limit(@models * 4)
+      |> Ash.read(opts(site_id, actor))
+      |> case do
+        {:ok, rows} -> Enum.map(rows, &{&1.provider, &1.model})
+        {:error, _error} -> []
+      end
+
+    sums =
+      month
+      |> Ash.aggregate(model_sums(pairs), opts(site_id, actor))
+      |> Reads.counted()
+
+    spent = decimal(sums[:spent])
+
+    models =
+      pairs
+      |> Enum.with_index()
+      |> Enum.map(fn {{provider, model}, index} ->
+        part({:model, provider, model}, sums, Reads.key(:model, index), spent)
+      end)
+      |> Enum.sort_by(& &1.cost, {:desc, Decimal})
+
+    {shown, _others} = Enum.split(models, @models)
+
+    other_cost =
+      shown
+      |> Enum.reduce(decimal(sums[:model_cost]), &Decimal.sub(&2, &1.cost))
+      |> Decimal.max(0)
+
+    other_calls =
+      max((sums[:model_calls] || 0) - Enum.reduce(shown, 0, &(&1.calls + &2)), 0)
+
+    other =
+      case other_calls do
+        0 -> []
+        _some -> [part(:other, %{cost: other_cost, calls: other_calls}, spent)]
+      end
+
+    %{
+      spent: spent,
+      parts:
+        shown ++
+          other ++
+          [part(:tool, sums, Reads.key(:kind, :tool), spent)] ++
+          [part(:agent, sums, Reads.key(:kind, :agent), spent)]
+    }
+  end
+
+  defp model_sums(pairs) do
+    models = Ash.Query.filter(UsageDay, kind == :model)
+
+    [
+      {:spent, :sum, field: :cost},
+      {:model_cost, :sum, field: :cost, query: models},
+      {:model_calls, :sum, field: :calls, query: models}
+    ] ++
+      Enum.flat_map(Enum.with_index(pairs), fn {{provider, model}, index} ->
+        of_pair = pair(models, provider, model)
+        key = Reads.key(:model, index)
+
+        [
+          {Reads.key(key, :cost), :sum, field: :cost, query: of_pair},
+          {Reads.key(key, :calls), :sum, field: :calls, query: of_pair}
+        ]
+      end) ++
+      Enum.flat_map([:tool, :agent], fn kind ->
+        of_kind = Ash.Query.filter(UsageDay, kind == ^kind)
+        key = Reads.key(:kind, kind)
+
+        [
+          {Reads.key(key, :cost), :sum, field: :cost, query: of_kind},
+          {Reads.key(key, :calls), :sum, field: :calls, query: of_kind}
+        ]
+      end)
+  end
+
+  defp pair(query, nil, nil), do: Ash.Query.filter(query, is_nil(provider) and is_nil(model))
+  defp pair(query, nil, model), do: Ash.Query.filter(query, is_nil(provider) and model == ^model)
+
+  defp pair(query, provider, nil),
+    do: Ash.Query.filter(query, provider == ^provider and is_nil(model))
+
+  defp pair(query, provider, model),
+    do: Ash.Query.filter(query, provider == ^provider and model == ^model)
+
+  defp part(key, sums, prefix, spent),
+    do:
+      part(
+        key,
+        %{
+          cost: decimal(sums[Reads.key(prefix, :cost)]),
+          calls: sums[Reads.key(prefix, :calls)] || 0
+        },
+        spent
+      )
+
+  defp part(key, %{cost: cost, calls: calls}, spent) do
+    {provider, model} = names(key)
+
+    %{
+      key: key,
+      kind: kind_of(key),
+      provider: provider,
+      model: model,
+      cost: cost,
+      calls: calls,
+      share: Spend.Page.pct(cost, (Decimal.compare(spent, 0) == :gt && spent) || nil)
+    }
+  end
+
+  defp names({:model, provider, model}), do: {provider, model}
+  defp names(_kind), do: {nil, nil}
+
+  defp kind_of({:model, _provider, _model}), do: :model
+  defp kind_of(kind), do: kind
+
+  @doc """
+  Where one part of `models/3` (`key`: `{:model, provider, model}`, `:tool`, `:agent` or
+  `:other`) went this month on `site_id` (nil: every site): the projects it spent most on, at
+  most five (`%{id:, name:, cost:}`), and `:rest` for the spend of no project or of the others.
+  Three queries; none for `:other`.
+  """
+  @spec model(String.t() | nil, map() | nil, part_key(), DateTime.t()) :: %{
+          projects: [map()],
+          rest: Decimal.t()
+        }
+  def model(site_id, actor, key, now \\ DateTime.utc_now())
+
+  def model(_site_id, _actor, :other, _now), do: %{projects: [], rest: Decimal.new(0)}
+
+  def model(site_id, actor, key, now) do
+    {first, today} = month_so_far(site_id, now)
+
+    of_key =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(day >= ^first and day <= ^today)
+      |> of_part(key)
+
+    ids =
+      of_key
+      |> Ash.Query.filter(not is_nil(project_id))
+      |> Ash.Query.distinct([:project_id])
+      |> Ash.Query.select([:project_id])
+      |> Ash.Query.limit(@projects * 4)
+      |> Ash.read(opts(site_id, actor))
+      |> case do
+        {:ok, rows} -> Enum.map(rows, & &1.project_id)
+        {:error, _error} -> []
+      end
+
+    sums =
+      of_key
+      |> Ash.aggregate(
+        [{:all, :sum, field: :cost}] ++
+          (ids
+           |> Enum.with_index()
+           |> Enum.map(fn {id, index} ->
+             {Reads.key(:project, index), :sum,
+              field: :cost, query: Ash.Query.filter(UsageDay, project_id == ^id)}
+           end)),
+        opts(site_id, actor)
+      )
+      |> Reads.counted()
+
+    names = project_names(ids)
+
+    projects =
+      ids
+      |> Enum.with_index()
+      |> Enum.map(fn {id, index} ->
+        %{id: id, name: names[id], cost: decimal(sums[Reads.key(:project, index)])}
+      end)
+      |> Enum.sort_by(& &1.cost, {:desc, Decimal})
+      |> Enum.take(@projects)
+
+    %{
+      projects: projects,
+      rest:
+        projects
+        |> Enum.reduce(decimal(sums[:all]), &Decimal.sub(&2, &1.cost))
+        |> Decimal.max(0)
+    }
+  end
+
+  defp of_part(query, {:model, provider, model}),
+    do: query |> Ash.Query.filter(kind == :model) |> pair(provider, model)
+
+  defp of_part(query, kind) when kind in [:tool, :agent],
+    do: Ash.Query.filter(query, kind == ^kind)
+
+  defp project_names([]), do: %{}
+
+  defp project_names(ids) do
+    Project
+    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :name])
+    |> Ash.read(authorize?: false)
+    |> case do
+      {:ok, rows} -> Map.new(rows, &{&1.id, &1.name})
+      {:error, _error} -> %{}
+    end
+  end
+
+  defp month_so_far(site_id, now) do
+    today = Spend.today(site_id, now)
+    {Date.beginning_of_month(today), today}
+  end
+
+  defp left(nil, _spent), do: nil
+  defp left(cap, spent), do: cap |> Decimal.sub(spent) |> Decimal.max(0)
+
+  defp zone(site_id), do: MishkaAutomation.Run.List.zone(site_id)
+
+  defp shift(at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, shifted} -> shifted
+      {:error, _unknown_zone} -> at
+    end
+  end
+
+  defp reader(resource, nil, actor),
+    do:
+      resource
+      |> Ash.Query.for_read(:every_site, %{}, actor: actor, authorize?: false)
+      |> fence(nil, actor)
+
+  defp reader(resource, site_id, actor),
+    do:
+      resource
+      |> Ash.Query.for_read(:read, %{}, tenant: site_id, authorize?: false)
+      |> fence(site_id, actor)
+
+  # The reads run as the system, so who may read which site is checked here, before any query
+  # (as `MishkaAutomation.Spend.Page` does): a master reads every site or any one, anyone else
+  # only their own; a refused read answers zeros.
+  defp fence(query, site_id, actor) do
+    case Helper.master_user?(actor) or own_site?(site_id, actor) do
+      true -> query
+      false -> Ash.Query.add_error(query, Ash.Error.Forbidden.exception([]))
+    end
+  end
+
+  defp own_site?(site_id, %{site_id: site_id}) when is_binary(site_id), do: true
+  defp own_site?(_site_id, _actor), do: false
+
+  defp opts(site_id, actor), do: [tenant: site_id, actor: actor, authorize?: false]
+
+  defp decimal(%Decimal{} = value), do: value
+  defp decimal(nil), do: Decimal.new(0)
+  defp decimal(value) when is_integer(value), do: Decimal.new(value)
+end
