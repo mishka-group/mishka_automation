@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
 
   alias MishkaAutomation.Settings.{JobsForm, Providers, Sample}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -98,8 +98,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   # Heard after the form's own move to its field, whose first row is not always the refused one.
   defp heard(socket, {:form_failed, "site-jobs-" <> _round = form_id, _failure}) do
     target = form_id <> "-form-wrapper"
-    js = JS.focus_first(to: "##{target} [data-refused]")
-    push_event(socket, "gervaz:exec-js", %{target: target, js: JSON.encode!(js.ops)})
+    Helpers.exec_js(socket, target, JS.focus_first(to: "##{target} [data-refused]"))
   end
 
   defp heard(socket, {:form_saved, _mode, %JobsForm{}}) do

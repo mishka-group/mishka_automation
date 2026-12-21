@@ -4,9 +4,11 @@
 
 defmodule MishkaAutomationWeb.Helpers do
   @moduledoc """
-  Small pure functions the pages and their parts of every area share: a sentence made to run on, a
-  site's name and a time of day.
+  Small functions the pages and their parts of every area share: a sentence made to run on, a
+  site's name, a time of day and `Phoenix.LiveView.JS` run from the server.
   """
+
+  alias Phoenix.LiveView.JS
 
   @doc """
   The text with its first letter in lower case, to put it inside a longer sentence.
@@ -57,4 +59,17 @@ defmodule MishkaAutomationWeb.Helpers do
   @spec hour_minute(DateTime.t() | NaiveDateTime.t() | nil) :: String.t()
   def hour_minute(nil), do: ""
   def hour_minute(at), do: Calendar.strftime(at, "%H:%M")
+
+  @doc """
+  Runs `js` in the browser on the element with the id `target`, once this update is drawn, over the
+  `gervaz:exec-js` bridge of the admin script: for a move the server decides, such as the focus on
+  the reason a save was refused, which also scrolls to it.
+  """
+  @spec exec_js(Phoenix.LiveView.Socket.t(), String.t(), JS.t()) :: Phoenix.LiveView.Socket.t()
+  def exec_js(socket, target, %JS{ops: ops}),
+    do:
+      Phoenix.LiveView.push_event(socket, "gervaz:exec-js", %{
+        target: target,
+        js: JSON.encode!(ops)
+      })
 end

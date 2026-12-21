@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomation.{Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.{Design, PageFilters, Pickers, Routes}
+  alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -616,10 +616,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           count: count
         )
 
-  defp unpick(socket) do
-    js = JS.push("clear_selection", target: "##{@table}")
-    push_event(socket, "gervaz:exec-js", %{target: @table, js: Jason.encode!(js.ops)})
-  end
+  defp unpick(socket),
+    do: Helpers.exec_js(socket, @table, JS.push("clear_selection", target: "##{@table}"))
 
   ## What the filters and forms offer
 

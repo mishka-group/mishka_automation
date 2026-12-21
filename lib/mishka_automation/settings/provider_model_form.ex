@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
       (`MishkaAutomation.Settings.Providers.price_model/4`); empty is the plugin's price again.
 
   A refusal is one sentence under its field, and nothing is saved. The row the form answers names
-  the model's id and row id, never more.
+  the model's id and row id, with what was typed, which the page keeps in the form while the
+  model is tested.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -201,7 +202,10 @@ defmodule MishkaAutomation.Settings.ProviderModelForm.Save do
          face: face,
          model: model.model_id,
          model_id: model.model_id,
-         model_key: model.id
+         model_key: model.id,
+         name: typed["name"],
+         price_in: typed["price_in"],
+         price_out: typed["price_out"]
        })}
     else
       {:error, sentence} when is_binary(sentence) ->

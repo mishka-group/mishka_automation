@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   }
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         shown: @page,
         job_model: nil,
         adding: nil,
+        add_kept: %{},
         add_refused: nil,
         face: "key",
         key_defaults: %{},
@@ -544,7 +545,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(adding: nil, add_refused: nil)
+      |> assign(adding: nil, add_kept: %{}, add_refused: nil)
       |> Windows.open(@model_window)
 
     {:noreply, new_socket}
@@ -769,7 +770,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     socket
     |> fresh()
     |> assign(adding: %{key: key, model_id: model_id}, add_refused: nil)
+    |> focus("provider-model-testing")
   end
+
+  # Focuses the line `id` of an open window, which brings it into view and has it read out.
+  defp focus(socket, id), do: Helpers.exec_js(socket, id, JS.focus(to: "##{id}"))
 
   defp model_tested(socket, %{model_id: model_id}, %{outcome: :passed}) do
     name = model_name(socket.assigns.provider, model_id)
@@ -787,7 +792,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     name = model_name(socket.assigns.provider, model_id)
 
     socket
-    |> update(:round, &(&1 + 1))
     |> assign(
       adding: nil,
       add_refused:
@@ -797,6 +801,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           why: sentence
         )
     )
+    |> focus("provider-model-refused")
   end
 
   defp model_name(provider, model_id) do
@@ -940,6 +945,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       key_refused: sentence,
       key_defaults: provider |> key_defaults(face, user.site_id) |> Map.merge(kept)
     )
+    |> focus("provider-key-refused")
   end
 
   defp kept(%ProviderKeyForm{} = saved),
@@ -997,8 +1003,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %ProviderModelForm{} = saved}, socket),
-    do: {:noreply, model_added(socket, %{id: saved.model_key, model_id: saved.model_id})}
+  # A saved form starts over empty: the next one opens with what was typed, for another try when
+  # the model does not pass.
+  def handle_info({:form_saved, :create, %ProviderModelForm{} = saved}, socket) do
+    new_socket =
+      socket
+      |> update(:round, &(&1 + 1))
+      |> assign(:add_kept, Map.take(saved, [:model_id, :name, :price_in, :price_out]))
+      |> model_added(%{id: saved.model_key, model_id: saved.model_id})
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:form_saved, :create, %UseForJobForm{} = saved}, socket) do
     %{job_model: model, jobs: jobs} = socket.assigns
@@ -1832,8 +1847,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       >
         <div
           :if={@key_refused}
+          id="provider-key-refused"
           role="alert"
-          class="mx-6 mt-1 rounded-xl border border-[#f0d5dc] bg-[#fdf6f8] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#a23a52]"
+          tabindex="-1"
+          class="outline-none mx-6 mt-1 rounded-xl border border-[#f0d5dc] bg-[#fdf6f8] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#a23a52]"
           data-testid="provider-key-refused"
         >
           {@key_refused}
@@ -1886,22 +1903,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       >
         <div
           :if={@add_refused}
+          id="provider-model-refused"
           role="alert"
-          class="mx-6 mt-1 rounded-xl border border-[#f0d5dc] bg-[#fdf6f8] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#a23a52]"
+          tabindex="-1"
+          class="outline-none mx-6 mt-1 rounded-xl border border-[#f0d5dc] bg-[#fdf6f8] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#a23a52]"
           data-testid="provider-model-refused"
         >
           {@add_refused}
         </div>
         <div
           :if={@adding}
+          id="provider-model-testing"
           role="status"
-          class="mx-6 mt-1 flex items-center gap-2 rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#4f4bcc]"
+          tabindex="-1"
+          class="outline-none mx-6 mt-1 flex items-center gap-2 rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#4f4bcc]"
           data-testid="provider-model-testing"
         >
           <span class="mk-pulse-i inline-block size-2 rounded-full bg-[#4f4bcc]"></span>
           {gettext("Running the test…")}
         </div>
-        <div :if={@listed?} class="mx-6 mt-2" data-testid="provider-catalog">
+        <div :if={@listed?} class="mx-6 mt-2" data-panel-focus data-testid="provider-catalog">
           <div class="mb-1.5 text-xs font-bold text-[#3a382f]">
             {gettext("The models its plugin lists")}
           </div>
@@ -1923,7 +1944,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           current_user={@current_user}
           submit={:external}
           notify_dirty
-          defaults={%{provider: @provider.id, face: "add", price_in: "", price_out: ""}}
+          defaults={
+            Map.merge(%{provider: @provider.id, face: "add", price_in: "", price_out: ""}, @add_kept)
+          }
         />
         <:footer>
           <span class="flex-auto"></span>
@@ -1990,13 +2013,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       >
         <div :if={@model} class="flex flex-col gap-[18px]" data-testid="provider-model-drawer">
           <Components.drawer_section title={gettext("What it can do")}>
-            <div class="flex flex-wrap gap-1.5">
-              <span
-                :for={can <- model_can(@model)}
-                class="rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-1 text-[11.5px] font-semibold text-[#3a382f]"
-              >
-                {can}
-              </span>
+            <div data-panel-focus>
+              <div tabindex="-1" class="flex flex-wrap gap-1.5 outline-none">
+                <span
+                  :for={can <- model_can(@model)}
+                  class="rounded-lg border border-[#ecebe6] bg-[#faf9f6] px-2.5 py-1 text-[11.5px] font-semibold text-[#3a382f]"
+                >
+                  {can}
+                </span>
+              </div>
             </div>
           </Components.drawer_section>
           <Components.drawer_section title={gettext("On this site")}>

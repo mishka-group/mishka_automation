@@ -72,6 +72,13 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   defp reread(record, site),
     do: Ash.get!(record.__struct__, record.id, authorize?: false, tenant: site.id)
 
+  # The browser is told to focus the line `id`, which is on the page.
+  defp assert_focus(view, id) do
+    assert has_element?(view, "##{id}[tabindex='-1']")
+    assert_push_event(view, "gervaz:exec-js", %{target: ^id, js: js})
+    assert JSON.decode!(js) == [["focus", %{"to" => "##{id}"}]]
+  end
+
   defp run_jobs, do: Oban.drain_queue(queue: :automation)
 
   defp stand_in!(ctx, models \\ ["stand-in-small"]) do
@@ -246,6 +253,50 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       assert added.added_by_hand?
       # The model that was there before was not tested again.
       assert reread(provider, ctx.site).testing_models == nil
+    end
+
+    test "a model that does not pass keeps what was typed, and the reason takes the focus", ctx do
+      %{provider: provider, stand_in: stand_in} = stand_in!(ctx)
+      view = open(ctx.site_conn, provider.slug)
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      typed = %{
+        "model_id" => "stand-in-new",
+        "name" => "Stand-in new",
+        "price_in" => "2",
+        "price_out" => "3"
+      }
+
+      view |> form("#provider-model-1-form") |> render_submit(%{"form" => typed})
+      settled(view)
+      assert_focus(view, "provider-model-testing")
+
+      # The model answers in words where the test asks for typed output and a tool call.
+      AIStandIn.add!(stand_in, List.duplicate("no", 6))
+      run_jobs()
+
+      assert unmarked(settled(view)) =~
+               "&quot;Stand-in new&quot; is added but did not pass the conformance test"
+
+      assert_focus(view, "provider-model-refused")
+
+      for {name, value} <- typed do
+        assert has_element?(
+                 view,
+                 ~s(#provider-model-window input[name="form[#{name}]"][value="#{value}"])
+               )
+      end
+    end
+
+    test "the window opens on the list of models, the drawer on what the model can do", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+      assert has_element?(view, "#provider-model-window-body [data-panel-focus] input[type=text]")
+
+      view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+      top = "#provider-model-drawer-body [data-panel-focus]"
+      assert has_element?(view, top <> " [tabindex='-1']", "Tool calls")
+      refute has_element?(view, top <> " input")
     end
 
     test "edge input: blank, spaces, a duplicate and a price out of range are refused in words",
