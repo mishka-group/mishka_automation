@@ -36,8 +36,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
 
   # Five columns while the field is 780px wide or more, the two selects 190px at least so a model's
   # name is not cut; below that a job is a card of two columns: its name across, then the two
-  # selects, the effort and the calls.
-  @grid "grid-cols-[minmax(150px,1.2fr)_minmax(190px,1.4fr)_108px_minmax(190px,1.4fr)_64px] @max-[779px]:grid-cols-2"
+  # selects, the effort and the calls, each with its label, and on a phone one under the other.
+  @grid "grid-cols-[minmax(150px,1.2fr)_minmax(190px,1.4fr)_108px_minmax(190px,1.4fr)_64px] @max-[779px]:grid-cols-2 @max-[479px]:grid-cols-1"
 
   @impl true
   def render(assigns, _config) do
@@ -107,33 +107,37 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           data-refused={row.errors != []}
           data-testid={"settings-job-" <> row.job.id}
         >
-          <div class="flex min-w-0 items-center gap-[9px] @max-[779px]:col-span-2">
+          <div class="flex min-w-0 items-center gap-[9px] @max-[779px]:col-span-full">
             <Frame.tile tone={row.job.tone} icon={row.job.icon} size={28} radius="rounded-lg" />
             <span class="min-w-0">
               <span class="block text-[12.5px] font-bold text-[#17161a]">{row.job.name}</span>
               <span class="block text-[11px] font-medium text-[#6f6d68]">{row.job.sub}</span>
             </span>
           </div>
-          <select
-            name={"#{@name}[#{row.job.id}][model]"}
-            aria-label={gettext("Model of the job {$job}", job: row.job.name)}
-            disabled={@disabled}
-            class={[
-              "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] font-semibold text-[#17161a] outline-none",
-              Components.mono_font()
-            ]}
-            data-testid={"settings-job-" <> row.job.id <> "-model"}
-          >
-            <option :if={is_nil(row.model)} value="" selected>{gettext("Pick a model")}</option>
-            <option
-              :for={{label, id} <- row.models}
-              value={id}
-              selected={id == row.model}
+          <div class="min-w-0">
+            <.label>{gettext("Model")}</.label>
+            <select
+              name={"#{@name}[#{row.job.id}][model]"}
+              aria-label={gettext("Model of the job {$job}", job: row.job.name)}
+              disabled={@disabled}
+              class={[
+                "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] font-semibold text-[#17161a] outline-none",
+                Components.mono_font()
+              ]}
+              data-testid={"settings-job-" <> row.job.id <> "-model"}
             >
-              {label}
-            </option>
-          </select>
-          <span class="flex items-center gap-1.5">
+              <option :if={is_nil(row.model)} value="" selected>{gettext("Pick a model")}</option>
+              <option
+                :for={{label, id} <- row.models}
+                value={id}
+                selected={id == row.model}
+              >
+                {label}
+              </option>
+            </select>
+          </div>
+          <span class="flex flex-wrap items-center gap-1.5">
+            <.label>{gettext("Effort")}</.label>
             <span class="flex gap-0.5" role="radiogroup" aria-label={gettext("Effort")}>
               <label
                 :for={level <- 1..4}
@@ -157,34 +161,38 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             </span>
             <span class="text-[11px] font-semibold text-[#5c5a54]">{Providers.effort(row.effort)}</span>
           </span>
-          <select
-            name={"#{@name}[#{row.job.id}][fallback]"}
-            aria-label={gettext("Fallback of the job {$job}", job: row.job.name)}
-            disabled={@disabled}
-            class={[
-              "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] text-[#3a382f] outline-none",
-              Components.mono_font()
-            ]}
-            data-testid={"settings-job-" <> row.job.id <> "-fallback"}
-          >
-            <option
-              :for={{label, id} <- row.fallbacks}
-              value={id}
-              selected={id == row.fallback}
+          <div class="min-w-0">
+            <.label>{gettext("If it refuses or fails")}</.label>
+            <select
+              name={"#{@name}[#{row.job.id}][fallback]"}
+              aria-label={gettext("Fallback of the job {$job}", job: row.job.name)}
+              disabled={@disabled}
+              class={[
+                "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] text-[#3a382f] outline-none",
+                Components.mono_font()
+              ]}
+              data-testid={"settings-job-" <> row.job.id <> "-fallback"}
             >
-              {label}
-            </option>
-            <option value="stop" selected={row.fallback == "stop"}>
-              {gettext(~s(stop as "unknown"))}
-            </option>
-          </select>
+              <option
+                :for={{label, id} <- row.fallbacks}
+                value={id}
+                selected={id == row.fallback}
+              >
+                {label}
+              </option>
+              <option value="stop" selected={row.fallback == "stop"}>
+                {gettext(~s(stop as "unknown"))}
+              </option>
+            </select>
+          </div>
           <span
             class={[
-              "text-right text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
+              "text-right text-[13.5px] @max-[779px]:text-left font-semibold tracking-[-0.02em] text-[#17161a]",
               Components.space_font()
             ]}
             data-testid={"settings-job-" <> row.job.id <> "-calls"}
           >
+            <.label>{gettext("Calls today")}</.label>
             {(@calls && Frame.number(Map.get(@calls, row.job.id, 0))) || "—"}
           </span>
         </div>
@@ -211,6 +219,17 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
         </span>
       </p>
     </div>
+    """
+  end
+
+  # A cell's head, shown where the head row is not.
+  slot(:inner_block, required: true)
+
+  defp label(assigns) do
+    ~H"""
+    <span class="mb-1 hidden w-full text-[10.5px] font-bold text-[#6f6d68] @max-[779px]:block">
+      {render_slot(@inner_block)}
+    </span>
     """
   end
 

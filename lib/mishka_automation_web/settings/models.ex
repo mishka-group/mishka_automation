@@ -328,27 +328,25 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </div>
         </div>
 
-        <div :if={@site_id} class="mt-3 overflow-x-auto">
-          <div class="min-w-[640px]">
-            <.live_component
-              module={MishkaGervaz.Form.Web.Live}
-              id={@form_id}
-              resource={JobsForm}
-              current_user={@context.actor}
-              submit={:external}
-              notify_dirty
-              notify_failed
-              defaults={
-                %{
-                  rows: @jobs,
-                  models: @models,
-                  jobs: stored(@jobs),
-                  calls: @numbers && @numbers.job_calls,
-                  test_it: test_it(@providers)
-                }
+        <div :if={@site_id} class="mt-3">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={JobsForm}
+            current_user={@context.actor}
+            submit={:external}
+            notify_dirty
+            notify_failed
+            defaults={
+              %{
+                rows: @jobs,
+                models: @models,
+                jobs: stored(@jobs),
+                calls: @numbers && @numbers.job_calls,
+                test_it: test_it(@providers)
               }
-            />
-          </div>
+            }
+          />
         </div>
 
         <div class="mt-[13px] flex flex-wrap gap-1.5">

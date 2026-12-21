@@ -292,6 +292,24 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert {jobs["judge"].model_id, jobs["judge"].effort} == {haiku.id, :high}
   end
 
+  test "on a phone each job is one column, every choice with its label, in no wider box", ctx do
+    view = open(ctx.site_conn, @path <> "?section=models")
+    writing = "[data-testid=settings-job-writing]"
+
+    [row] =
+      view
+      |> element(writing)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("class")
+
+    assert row =~ "@max-[479px]:grid-cols-1"
+    refute has_element?(view, "[class*='min-w-[640px]']")
+
+    for label <- ["Model", "Effort", "If it refuses or fails", "Calls today"],
+        do: assert(has_element?(view, writing <> " span", words(label)))
+  end
+
   test "a refused save says the job and the model in a toast, and moves to that row", ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]
 
