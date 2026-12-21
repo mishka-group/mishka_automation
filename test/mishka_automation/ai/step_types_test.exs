@@ -56,6 +56,23 @@ defmodule MishkaAutomation.AI.StepTypesTest do
     end
   end
 
+  defmodule Priced do
+    @moduledoc false
+    use GuardedStruct
+
+    guardedstruct do
+      field :number, String.t(), enforce: true, derives: "validate(string)"
+      field :model, String.t(), derives: "validate(string)"
+      field :usage, String.t(), derives: "validate(string)"
+    end
+  end
+
+  defmodule OffersShapes do
+    @moduledoc false
+    @shapes [Invoice, Priced, Enum]
+    def call(data), do: {:reply, Map.update(data, :shapes, @shapes, &(&1 ++ @shapes))}
+  end
+
   setup :automation_site
 
   setup ctx do
@@ -129,6 +146,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
     end
 
     test "extract: fields or a shape, unique names, none its output keeps, a shape Jido can read" do
+      :ok = plug_in(:step_types, OffersShapes)
       fields = [%{"name" => "total", "kind" => "number"}]
 
       assert :ok = Extract.check_settings(built!(Extract, %{"prompt" => "x", "fields" => fields}))
@@ -147,13 +165,32 @@ defmodule MishkaAutomation.AI.StepTypesTest do
       shape = inspect(Invoice)
       assert :ok = Extract.check_settings(built!(Extract, %{"prompt" => "x", "shape" => shape}))
 
-      assert {:error, _} =
+      assert {:error, unknown} =
                Extract.check_settings(
                  built!(Extract, %{"prompt" => "x", "shape" => "No.Such.Module.Here"})
                )
 
-      assert {:error, _} =
+      assert unknown =~ "No.Such.Module.Here"
+
+      assert {:error, _not_a_shape} =
                Extract.check_settings(built!(Extract, %{"prompt" => "x", "shape" => "Enum"}))
+
+      assert {:error, taken} =
+               Extract.check_settings(
+                 built!(Extract, %{"prompt" => "x", "shape" => inspect(Priced)})
+               )
+
+      assert taken =~ "model" and taken =~ "usage"
+      refute taken =~ "number"
+    end
+
+    test "extract: a shape no plugin offers is not found, even when its module is loaded" do
+      settings = built!(Extract, %{"prompt" => "x", "shape" => inspect(Invoice)})
+
+      assert {:error, said} = Extract.check_settings(settings)
+      assert said =~ "No installed extension offers"
+      assert Extract.schema(settings) == :error
+      refute Invoice in Extract.shapes()
     end
 
     test "a label list becomes the step's outcomes, stored or built" do
@@ -341,6 +378,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
     end
 
     test "extract with an extension's shape builds its guarded_struct", ctx do
+      :ok = plug_in(:step_types, OffersShapes)
       AI.expect_call(ctx.stand_in, {:object, %{"number" => "INV-7", "paid" => false}})
       settings = %{"prompt" => "Invoice INV-7, not paid.", "shape" => inspect(Invoice)}
 

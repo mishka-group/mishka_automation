@@ -227,6 +227,18 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert line =~ "The cheaper model was used"
   end
 
+  test "an extract step naming a shape no extension offers is refused when published", ctx do
+    assert_raise Ash.Error.Invalid,
+                 ~r/Step read: No installed extension offers.*No\.Such\.Shape/,
+                 fn ->
+                   workflow!(
+                     ctx,
+                     [step("read", "ai.extract", %{"prompt" => "x", "shape" => "No.Such.Shape"})],
+                     []
+                   )
+                 end
+  end
+
   test "a label of the step that is not one of its pipes' outcomes is refused when published",
        ctx do
     assert_raise Ash.Error.Invalid, ~r/never ends with.*angry.*refund, question, unsure/, fn ->
@@ -291,15 +303,8 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert [_one] = usages(ctx, run)
   end
 
-  test "a slow-down parks the run on a timer wait, and it goes on when the wait ends", ctx do
-    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
-    AI.expect_call(ctx.stand_in, {:text, "After the wait."})
-
-    workflow = workflow!(ctx, [step("draft", "ai.generate", %{"prompt" => "x"})], [])
-    run = run!(ctx, workflow, %{})
-
-    assert run.state == :waiting
-
+  # The run's timer wait ends now, as if its time had come, and the woken run is drained.
+  defp wake!(ctx, run) do
     wait =
       Enum.find(Ash.read!(Wait, tenant: ctx.site.id, authorize?: false), &(&1.run_id == run.id))
 
@@ -311,7 +316,19 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     )
 
     drain(scheduled: true)
-    run = reload(ctx, run)
+    reload(ctx, run)
+  end
+
+  test "a slow-down parks the run on a timer wait, and it goes on when the wait ends", ctx do
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    AI.expect_call(ctx.stand_in, {:text, "After the wait."})
+
+    workflow = workflow!(ctx, [step("draft", "ai.generate", %{"prompt" => "x"})], [])
+    run = run!(ctx, workflow, %{})
+
+    assert run.state == :waiting
+
+    run = wake!(ctx, run)
     assert run.state == :succeeded
     assert run.data["steps"]["draft"]["output"]["text"] == "After the wait."
   end

@@ -10,8 +10,9 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   Its shape is either the `fields` a person adds in the form (each a `name`, a `kind`, whether it
   is `needed`, and a `help` line the model reads), or `shape`, the name of a guarded_struct module
-  an extension ships, which `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`) must read: a plain
-  struct of text, whole-number and yes-or-no fields. The answer is checked with guarded_struct:
+  an extension offers (`shapes/0`), which `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`) must read:
+  a plain struct of text, whole-number and yes-or-no fields. The name is looked up among the
+  offered modules, never made into an atom. The answer is checked with guarded_struct:
   the module's `builder/1`, or each field's own derive (`GuardedStruct.Validate.run/2`, the derive
   strings written here, never from a person). An answer that does not fit is asked once more,
   with what was wrong as a message; a second one that does not fit takes `invalid`, with its
@@ -19,7 +20,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   Its output is the object's fields, each by its name, beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`), so a later step reads `{{steps.<id>.output.<field>}}` and
-  a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names.
+  a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names, a
+  person's field or a shape's.
 
   It changes nothing, spends, sends its key and may wait on a slow-down, as Write with a model
   (`MishkaAutomation.AI.StepType.Generate`) does.
@@ -39,6 +41,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     settings: MishkaAutomation.AI.StepType.Extract.Settings
 
   alias MishkaAutomation.AI.{Prompt, Step}
+  alias MishkaAutomation.Plugins
 
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
   @kinds %{
@@ -81,7 +84,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
       field :shape, String.t(),
         derives:
           "sanitize(trim) validate(optional=[string, max_len=200, regex=^[A-Z][A-Za-z0-9_]*(\\.[A-Z][A-Za-z0-9_]*)*$])",
-        doc: "The name of a guarded_struct module an extension ships, instead of the fields."
+        doc:
+          "The name of a guarded_struct module an extension offers (`shapes/0`), instead of the fields."
     end
   end
 
@@ -136,7 +140,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @impl MishkaAutomation.StepType
   @doc """
   The fields or the shape, one of them: field names are unique and none is a name its output
-  keeps for itself; a shape is a loaded guarded_struct module `Jido.Joi` can read.
+  keeps for itself; a shape is one an extension offers (`shapes/0`), a guarded_struct module
+  `Jido.Joi` can read, and none of its fields takes a name the output keeps either.
   """
   def check_settings(settings) do
     fields = settings.fields || []
@@ -156,18 +161,38 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         {:error, gettext("A field may not be named {$names}.", names: Enum.join(@reserved, ", "))}
 
       true ->
-        shape_check(schema(settings))
+        shape_check(settings)
     end
   end
 
-  defp shape_check({:ok, _schema}), do: :ok
+  defp shape_check(%{shape: name} = settings) when is_binary(name) do
+    with {:ok, _shape} <- shaped(settings), do: :ok
+  end
 
-  defp shape_check(:error),
-    do:
-      {:error,
-       gettext(
-         "The shape is not a guarded_struct module of plain text, whole-number and yes-or-no fields that is installed."
-       )}
+  defp shape_check(_fields), do: :ok
+
+  @doc """
+  The shapes an extract step may name: the guarded_struct modules plugins on
+  `"automation:step_types"` add under `shapes`, beside the step types they hand back
+  (`MishkaAutomation.Plugins.answer/2`), so an extension offers its shapes with its step types
+  and turning its plugin off takes both away:
+
+      def call(%{modules: modules} = data) do
+        new_data =
+          data
+          |> Map.put(:modules, modules ++ [MyExtension.StepType.Invoice])
+          |> Map.update(:shapes, [MyExtension.Invoice], &(&1 ++ [MyExtension.Invoice]))
+
+        {:reply, new_data}
+      end
+  """
+  @spec shapes() :: [module()]
+  def shapes do
+    case Plugins.answer(:step_types, %{shapes: []}) do
+      {_types, %{shapes: shapes}} when is_list(shapes) -> Enum.filter(shapes, &is_atom/1)
+      _none -> []
+    end
+  end
 
   @doc """
   The shape a step with `settings` asks for: `{:ok, {:module, module, json_schema}}` for an
@@ -175,13 +200,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   `:error` when the shape cannot be read.
   """
   @spec schema(struct()) :: {:ok, {:module | :fields, term(), map()}} | :error
-  def schema(%{shape: name}) when is_binary(name) do
-    with {:ok, module} <- module_named(name),
-         true <- Code.ensure_loaded?(module) and function_exported?(module, :builder, 1),
-         {:ok, read} <- Jido.Joi.from(Jido.Joi.GuardedStruct, module) do
-      {:ok, {:module, module, Jido.Joi.to_json_schema(read)}}
-    else
-      _not_a_shape -> :error
+  def schema(%{shape: name} = settings) when is_binary(name) do
+    case shaped(settings) do
+      {:ok, shape} -> {:ok, shape}
+      {:error, _sentence} -> :error
     end
   end
 
@@ -207,12 +229,56 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp described(json, ""), do: json
   defp described(json, help), do: Map.put(json, "description", help)
 
-  # A stored module name is never made into a new atom: only a module already loaded is found.
-  defp module_named(name) do
-    {:ok, String.to_existing_atom("Elixir." <> name)}
-  rescue
-    ArgumentError -> :error
+  # An extension's shape: found by its name among the offered ones (`shapes/0`), read by
+  # `Jido.Joi`, and holding no field named as the output's own; else the sentence that says why.
+  defp shaped(%{shape: name}) do
+    with {:ok, module} <- offered(name),
+         {:ok, json} <- readable(module),
+         :ok <- own_names(json) do
+      {:ok, {:module, module, json}}
+    end
   end
+
+  defp offered(name) do
+    case Enum.find(shapes(), &(inspect(&1) == name)) do
+      nil -> {:error, gettext("No installed extension offers the shape {$name}.", name: name)}
+      module -> {:ok, module}
+    end
+  end
+
+  defp readable(module) do
+    with true <- Code.ensure_loaded?(module) and function_exported?(module, :builder, 1),
+         {:ok, read} <- Jido.Joi.from(Jido.Joi.GuardedStruct, module) do
+      {:ok, Jido.Joi.to_json_schema(read)}
+    else
+      _not_a_shape ->
+        {:error,
+         gettext(
+           "The shape is not a guarded_struct module of plain text, whole-number and yes-or-no fields."
+         )}
+    end
+  end
+
+  defp own_names(json) do
+    case json
+         |> properties()
+         |> Map.keys()
+         |> Enum.map(&to_string/1)
+         |> Enum.filter(&(&1 in @reserved)) do
+      [] ->
+        :ok
+
+      taken ->
+        {:error,
+         gettext("A field of the shape may not be named {$names}: the step's output keeps it.",
+           names: Enum.join(taken, ", ")
+         )}
+    end
+  end
+
+  defp properties(%{properties: properties}) when is_map(properties), do: properties
+  defp properties(%{"properties" => properties}) when is_map(properties), do: properties
+  defp properties(_json), do: %{}
 
   @doc """
   `object` (the model's answer) checked against `schema/1`'s shape: `{:ok, data}` with string
@@ -309,7 +375,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok"),
-         {:ok, {_how, _shape, json} = shape} <- shape(schema(settings)) do
+         {:ok, {_how, _shape, json} = shape} <- settings |> schema() |> shape() do
       request =
         Step.request(settings, data, context, Prompt.system(settings, task()), schema: json)
 
