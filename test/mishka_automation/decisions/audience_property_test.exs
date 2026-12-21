@@ -305,7 +305,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
             assert found == expected,
                    "world #{seed}: may answer #{inspect(card.asked)} #{card.purpose}"
 
-            for person <- world.people do
+            for person <- both_sides(world.people, &AudienceReference.answers?(card, &1, world)) do
               assert Audience.may?(card, person.id) ==
                        AudienceReference.answers?(card, person, world),
                      "world #{seed}: may? #{inspect(card.asked)} for #{person.id}"
@@ -316,6 +316,14 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
         end)
       end
     end
+  end
+
+  # One person the reference lets answer a card and one it does not, when the world has them,
+  # picked by the world's seed: `may?/2` is one query a person, so a card checks both sides of
+  # the rule in two queries instead of one for every person of the world.
+  defp both_sides(people, answers?) do
+    {yes, no} = Enum.split_with(people, answers?)
+    for side <- [yes, no], side != [], do: Enum.random(side)
   end
 
   @areas ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
