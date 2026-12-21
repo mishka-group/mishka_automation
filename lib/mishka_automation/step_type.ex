@@ -57,7 +57,8 @@ defmodule MishkaAutomation.StepType do
       `MishkaAutomation.Workflow.Definition.warnings/1`). A type whose records depend on its
       settings answers `c:writes_for/1` too. `[]` when not given.
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
-      `"error"` is always possible and never listed.
+      `"error"` is always possible and never listed. A type whose outcomes depend on its
+      settings (a classify step's labels) answers `c:outcomes_of/1` too; `outcomes/2` reads them.
     * `:failures`: the outcomes of `:outcomes` that mean it did not go well, such as
       `["rejected"]` for an approval, so the Builder's failure path offers them and its success
       path the others. `"error"` is always a failure and never listed. `[]` when not given.
@@ -152,6 +153,9 @@ defmodule MishkaAutomation.StepType do
 
     * `:run_id`, `:step_id`, `:visit`, and `:key`, the stable `run:step:visit` key a step with an
       outside effect sends so a repeat does nothing;
+    * `:step_run_id`, the step's run row of this attempt, and `:started_by_kind`, how the run
+      started (`:person`, `:schedule`, `:event`, …): what a step that spends names on its usage
+      row;
     * `:site_id`, the run's site: the tenant of every read and write the step makes;
     * `:actor`, the person who started the run, with their permissions, or nil for a run nobody
       started. A step acts as them, never as more: pass `tenant: context.site_id, actor:
@@ -362,6 +366,14 @@ defmodule MishkaAutomation.StepType do
       the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
       """
 
+    callback :outcomes_of, [settings :: struct() | map() | nil], [String.t()],
+      optional: true,
+      doc: """
+      The outcomes of one step of this type, from its settings (built, or stored with string
+      keys), when they depend on them: a classify step has one outcome per label. Its edges may
+      follow each, and the Builder offers a pipe for each. Without it, the type's `:outcomes`.
+      """
+
     callback :memory_of, [settings :: map()], true | {false, String.t()},
       optional: true,
       doc: """
@@ -545,6 +557,20 @@ defmodule MishkaAutomation.StepType do
   @spec harmless?(module() | nil) :: boolean()
   def harmless?(nil), do: false
   def harmless?(module), do: Plugins.values(module).repeat == :harmless
+
+  @doc """
+  Read wherever a step's outcomes are checked or drawn (the Definition's pipes, a try's
+  stand-ins, the sandbox choice, the Builder): for `settings` (built, or stored with string
+  keys) the type's `c:outcomes_of/1` when it has one, else its fixed `:outcomes`; `"error"` is
+  left out.
+  """
+  @spec outcomes(module(), struct() | map() | nil) :: [String.t()]
+  def outcomes(module, settings) do
+    case function_exported?(module, :outcomes_of, 1) do
+      true -> module.outcomes_of(settings)
+      false -> Plugins.values(module).outcomes
+    end
+  end
 
   @doc """
   The CMS records a step of the type `module` with `settings` may change: the type's `:writes`

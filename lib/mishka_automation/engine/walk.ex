@@ -290,7 +290,15 @@ defmodule MishkaAutomation.Engine.Walk do
       record!(state, Map.put(piece, :input, received(piece, state)), place, facts, gated(way))
 
     started(state.run, step, step_run, piece)
-    piece = Map.merge(piece, %{slice: step_run.slices, checkpoint: step_run.checkpoint})
+
+    piece =
+      Map.merge(piece, %{
+        slice: step_run.slices,
+        checkpoint: step_run.checkpoint,
+        step_run_id: step_run.id,
+        started_by_kind: state.run.started_by_kind
+      })
+
     state = state |> Map.put(:place, place) |> Map.put(:stepped, true)
     gate_checked(state, step, facts, way)
 

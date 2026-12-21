@@ -279,7 +279,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp given(answer, key), do: Map.get(answer, Atom.to_string(key), Map.get(answer, key))
 
-  defp outcomes(step), do: {:ok, Definition.step_type_info(step).outcomes ++ ["error"]}
+  defp outcomes(%{type: type, settings: settings}) do
+    {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, type)
+    {:ok, MishkaAutomation.StepType.outcomes(module, settings) ++ ["error"]}
+  end
 
   defp no_step(id),
     do:

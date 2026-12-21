@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Engine.Step do
   The one Jido Action a piece runs (ADR 0004): it builds the step's settings from their stored
   data with the step type's own settings module, and calls the step type's `run/2` with
   `%{settings:, input:}` and the context the engine hands it (`given/2`): `:run_id`, `:step_id`,
-  `:visit`, `:key`, the run's site (`:site_id`), the person who started the run (`:actor`,
-  nil for a run nobody started), where a write of the step comes from (`:origin`,
+  `:visit`, `:key`, the step's run row (`:step_run_id`, nil outside a run), the run's site
+  (`:site_id`), the person who started the run (`:actor`, nil for a run nobody started) and how
+  the run started (`:started_by_kind`: `:person`, `:schedule`, …), where a write of the step comes from (`:origin`,
   `MishkaAutomation.Engine.Origin`), and `:resume` after a wait. Any other key with no value is left
   out, so a step that never waited sees no `:resume`.
 
@@ -113,7 +114,9 @@ defmodule MishkaAutomation.Engine.Step do
               :stand_in,
               :stop,
               :site_id,
-              :actor_id
+              :actor_id,
+              :step_run_id,
+              :started_by_kind
             ],
        do: key
 
@@ -125,6 +128,8 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("stop"), do: :stop
   defp context_key("site_id"), do: :site_id
   defp context_key("actor_id"), do: :actor_id
+  defp context_key("step_run_id"), do: :step_run_id
+  defp context_key("started_by_kind"), do: :started_by_kind
 
   defp context_key("checkpoint"), do: :checkpoint
   defp context_key("run_id"), do: :run_id

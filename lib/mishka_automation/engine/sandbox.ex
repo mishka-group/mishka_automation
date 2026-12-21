@@ -114,19 +114,20 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   @doc """
   Whether a step's sandbox choice (`MishkaAutomation.Workflow.Step.Sandbox`, or nil) fits its step
-  type `module`: an answer names one of its outcomes or `"error"`, and "Run it for real" is only
-  for a type with `sandbox_runs`, or one with no effect that asks no person. The sentence names
-  what to change.
+  type `module` with the step's `settings`: an answer names one of its outcomes
+  (`MishkaAutomation.StepType.outcomes/2`) or `"error"`, and "Run it for real" is only for a type
+  with `sandbox_runs`, or one with no effect that asks no person. The sentence names what to
+  change.
   """
-  @spec check_choice(module(), map() | nil) :: :ok | {:error, String.t()}
-  def check_choice(_module, nil), do: :ok
+  @spec check_choice(module(), map() | nil, struct() | map() | nil) :: :ok | {:error, String.t()}
+  def check_choice(_module, nil, _settings), do: :ok
 
-  def check_choice(module, choice) do
+  def check_choice(module, choice, settings) do
     info = Plugins.values(module)
 
     case {choice_value(choice, :mode), choice_value(choice, :outcome)} do
       {"answer", outcome} ->
-        answers = answers(info)
+        answers = MishkaAutomation.StepType.outcomes(module, settings) ++ ["error"]
 
         case outcome in answers do
           true ->

@@ -274,14 +274,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
     places =
       Map.new(groups, fn group ->
         key = text(group, "key")
-        last = steps |> Enum.filter(&(&1["group"] == key)) |> List.last()
 
-        {key,
-         Map.put(
-           place(text(group, "mode"), last && last["type"]),
-           :name,
-           group["name"] || key
-         )}
+        {key, group |> group_place(steps) |> Map.put(:name, group["name"] || key)}
       end)
 
     %{
@@ -527,7 +521,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # person picked for it or else its kind's tone, its words its name or else its kind's badge.
   defp edge(pipe, id, places) do
     pipe = Value.string_keys(pipe)
-    place = Map.get(places, pipe["from"], place(nil, nil))
+    place = Map.get(places, pipe["from"], place(nil, nil, nil))
     kind = PipeKind.read_kind(pipe, place.failures)
     pipe = Map.put(pipe, "kind", kind)
     target = get_in(places, [pipe["to"], :name])
@@ -554,18 +548,28 @@ defmodule MishkaAutomationWeb.Builder.Document do
     }
   end
 
-  # What a pipe leaving a group can follow: the outcomes of the group's last step (with `error`)
-  # in order; a together or for-each group ends on its join, whose outcome is `ok`; a group
-  # with no step yet has none.
-  defp place(_mode, nil), do: %{outcomes: [], failures: ["error"]}
+  # The place of `group`: what its last stored step in `steps` ends with.
+  defp group_place(group, steps) do
+    key = text(group, "key")
 
-  defp place(mode, type) when mode in [nil, "in_order"] do
+    case steps |> Enum.filter(&(&1["group"] == key)) |> List.last() do
+      nil -> place(text(group, "mode"), nil, nil)
+      last -> place(text(group, "mode"), last["type"], last["settings"])
+    end
+  end
+
+  # What a pipe leaving a group can follow: the outcomes of the group's last step (with `error`)
+  # in order (a classify step's from its labels, `StepType.outcomes/2`); a together or
+  # for-each group ends on its join, whose outcome is `ok`; a group with no step yet has none.
+  defp place(_mode, nil, _settings), do: %{outcomes: [], failures: ["error"]}
+
+  defp place(mode, type, settings) when mode in [nil, "in_order"] do
     case Plugins.fetch(:step_types, type) do
       {:ok, module} ->
         info = module.info()
 
         %{
-          outcomes: info.outcomes ++ ["error"],
+          outcomes: StepType.outcomes(module, settings) ++ ["error"],
           failures: StepType.failures(info),
           expires?:
             info.waits and "rejected" in info.outcomes and "timed_out" not in info.outcomes
@@ -576,7 +580,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp place(_mode, _type), do: %{outcomes: ["ok", "error"], failures: ["error"]}
+  defp place(_mode, _type, _settings), do: %{outcomes: ["ok", "error"], failures: ["error"]}
 
   # A step that waits on a card with no outcome of its own for an expiry (an approval) ends an
   # expired card as `rejected`, so its failure path reads "If rejected or expired".
@@ -729,8 +733,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
       )
       |> List.last()
 
-    place(mode, last && Helpers.field(last, :type))
+    place(mode, last && Helpers.field(last, :type), last && node_settings(last))
   end
+
+  defp node_settings(node), do: stored(Helpers.field(node, :data))["settings"]
 
   defp back?(_document, edge) when edge == %{}, do: false
 

@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     * at least one step, at most 500, ids unique;
     * every step's type is registered, and its settings build with that type's settings module
       and pass its `check_settings/1`; its sandbox choice, if any, is one its type allows
-      (`MishkaAutomation.Engine.Sandbox.check_choice/2`);
+      (`MishkaAutomation.Engine.Sandbox.check_choice/3`);
     * every edge joins two steps that exist, on an outcome its step type has (or `error`), and
       one outcome of one step leads to one place, except from a `fan_out` step, whose edges all
       go on at once;
@@ -541,7 +541,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp sandbox_check(module, step) do
-    case MishkaAutomation.Engine.Sandbox.check_choice(module, step.sandbox) do
+    case MishkaAutomation.Engine.Sandbox.check_choice(module, step.sandbox, step.settings) do
       :ok -> :ok
       {:error, message} -> error(:steps, message, step: step.id, rule: "sandbox")
     end
@@ -673,7 +673,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp outcomes(step) do
     {:ok, module} = Plugins.fetch(:step_types, step.type)
-    Plugins.values(module).outcomes ++ ["error"]
+    StepType.outcomes(module, step.settings) ++ ["error"]
   end
 
   defp check_reachable(steps, edges, entries) do
