@@ -23,9 +23,10 @@ defmodule MishkaAutomation.AI.Skills do
       names is read, never `SKILL.md` itself again, and nothing is run. Each turn keeps its own
       usage row (turn `t`, `t + 1`…, where `t` is the request's turn); the answer handed back is
       the last one, with the tokens and cost of every turn added up.
-    * `ask/3` is the same call for a step that keeps what a slow-down stops (`ai.compare`, #277):
+    * `ask/3` is the same call for a step that keeps what a slow-down stops (`ai.compare`, #277;
+      the one-call steps through `MishkaAutomation.AI.Step.ask/4`, #283):
       a provider that asks to slow down after some files were read answers `{:snooze, seconds,
-      so_far}`, the finished reads as plain data for the step's checkpoint, and `ask/3` with that
+      so_far}`, the finished reads as plain data for the step to keep, and `ask/3` with that
       `so_far` goes on from the turn that was slowed down, its turns counted from there.
     * `read/5` and `record/3` are for a step that runs a conversation of its own (`ai.agent`,
       #275): it offers `tools/1`, reads each file with the same rules and the same fence, and

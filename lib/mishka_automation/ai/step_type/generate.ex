@@ -33,7 +33,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     failures: ["refused"],
     settings: MishkaAutomation.AI.StepType.Generate.Settings
 
-  alias MishkaAutomation.AI.{Prompt, Step}
+  alias MishkaAutomation.AI.{Call, Prompt, Step}
 
   defmodule Settings do
     @moduledoc """
@@ -112,7 +112,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do
       settings
       |> Step.request(data, context, Prompt.system(settings, nil))
-      |> Step.text()
+      |> Step.ask(&Call.text/1, Step.kept(context), [])
       |> written()
       |> Step.finish(context)
     end

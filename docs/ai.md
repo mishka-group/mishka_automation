@@ -298,10 +298,11 @@ the step added up) and `card`.
   tokens, the cache read, the cost and a fallback, in its words and in its `meta`.
 - **A refusal** takes `refused` (a failure outcome). **A slow-down** (`{:snooze, seconds}`) is
   the engine's timer wait, `{:ok, %{wait: %{until: at}}}`; a step that snoozes again when it
-  wakes fails that try and its retry policy decides. Nothing sleeps. A slow-down on the second
-  call of extract or classify keeps the first answer, which the provider billed, in the piece's
-  saved Durable answer (`kept`); the woken piece reads it (`AI.Step.first/3`, two reads, only
-  after a wait) and asks only the second call, so each billed call keeps one usage row.
+  wakes fails that try and its retry policy decides. Nothing sleeps. A slow-down keeps
+  what the provider billed before it, an extract's or classify's first answer and the skill files
+  a call read, in the piece's saved Durable answer (`kept`); the woken piece reads it
+  (`AI.Step.kept/1`, two reads, only after a wait) and goes on from the turn that was slowed down
+  (`AI.Step.ask/4`), so each billed call keeps one usage row.
 - **A shape** is looked up by its name among the offered modules, never made into an atom; a
   name nobody offers, a module `Jido.Joi` cannot read, or a field named as the output's own
   (`model`, `usage`, `card`, …) is refused when the workflow is published, with a sentence.

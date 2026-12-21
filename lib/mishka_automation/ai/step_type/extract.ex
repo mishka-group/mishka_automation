@@ -40,7 +40,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     failures: ["refused", "invalid"],
     settings: MishkaAutomation.AI.StepType.Extract.Settings
 
-  alias MishkaAutomation.AI.{Prompt, Step}
+  alias MishkaAutomation.AI.{Call, Prompt, Step}
   alias MishkaAutomation.Plugins
 
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
@@ -387,9 +387,11 @@ defmodule MishkaAutomation.AI.StepType.Extract do
       request =
         Step.request(settings, data, context, Prompt.system(settings, task()), schema: json)
 
+      kept = Step.kept(context)
+
       request
-      |> Step.first(context, &Step.object/1)
-      |> read(request, shape, [])
+      |> Step.ask(&Call.object/1, kept, [])
+      |> read(request, shape, kept, [])
       |> Step.finish(context)
     end
   end
@@ -399,7 +401,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp shape(:error),
     do: {:error, %{message: gettext("The step's shape can no longer be read."), retryable: false}}
 
-  defp read({:ok, answer}, request, shape, before) do
+  defp read({:ok, answer}, request, shape, kept, before) do
     answers = before ++ [answer]
     object = Step.object_of(answer)
 
@@ -419,9 +421,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
         request
         |> Step.again(object, said)
-        |> Step.object()
-        |> Step.keeping(answers)
-        |> read(request, shape, answers)
+        |> Step.ask(&Call.object/1, kept, answers)
+        |> read(request, shape, kept, answers)
 
       {{:error, sentences}, _again} ->
         output = %{"errors" => sentences, "answer" => object}
@@ -429,7 +430,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     end
   end
 
-  defp read(other, _request, _shape, _before), do: other
+  defp read(other, _request, _shape, _kept, _before), do: other
 
   defp card(answers, object),
     do:

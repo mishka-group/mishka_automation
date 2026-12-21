@@ -14,7 +14,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   once more with what was wrong; a second such answer takes `unsure` when the step allows it, and
   fails the step otherwise. When the provider asks to slow down on that second call, the first
   answer is kept over the wait and the woken step asks only the second
-  (`MishkaAutomation.AI.Step.first/3`).
+  (`MishkaAutomation.AI.Step.ask/4`).
 
   Its output: `label`, `why`, `confidence` (0 to 100), beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`). It changes nothing, spends, sends its key and may wait on
@@ -34,7 +34,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     failures: ["refused"],
     settings: MishkaAutomation.AI.StepType.Classify.Settings
 
-  alias MishkaAutomation.AI.{Prompt, Step}
+  alias MishkaAutomation.AI.{Call, Prompt, Step}
 
   @own ["unsure", "refused", "error"]
 
@@ -273,14 +273,16 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, first(settings)) do
       request = Step.request(settings, data, context, system(settings), schema: schema(settings))
 
+      kept = Step.kept(context)
+
       request
-      |> Step.first(context, &Step.object/1)
-      |> sorted(request, settings, [])
+      |> Step.ask(&Call.object/1, kept, [])
+      |> sorted(request, settings, kept, [])
       |> Step.finish(context)
     end
   end
 
-  defp sorted({:ok, answer}, request, settings, before) do
+  defp sorted({:ok, answer}, request, settings, kept, before) do
     answers = before ++ [answer]
     object = Step.object_of(answer)
 
@@ -293,9 +295,8 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
         request
         |> Step.again(object, said)
-        |> Step.object()
-        |> Step.keeping(answers)
-        |> sorted(request, settings, answers)
+        |> Step.ask(&Call.object/1, kept, answers)
+        |> sorted(request, settings, kept, answers)
 
       {{:error, sentences}, _again, true} ->
         picked = %{"label" => "unsure", "why" => Enum.join(sentences, "; "), "confidence" => 0}
@@ -309,7 +310,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     end
   end
 
-  defp sorted(other, _request, _settings, _before), do: other
+  defp sorted(other, _request, _settings, _kept, _before), do: other
 
   defp card(answers, picked) do
     sure = gettext("{$n}% sure", n: picked["confidence"])

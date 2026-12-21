@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
       saved answer: the model is asked once;
     * a slow-down parks the run on a timer wait, and the run goes on when it wakes; one on the
       second call of classify or extract keeps the first, billed answer over the wait, so the
-      woken step asks only the second call and each billed call keeps one usage row;
+      woken step asks only the second call and each billed call keeps one usage row; one after a
+      skill's file was read keeps the read the same way (#283);
     * an Approval after an AI step shows the AI step's chips and evidence on its card;
     * a sandbox try writes the steps down with their samples, asking no model.
 
@@ -407,6 +408,118 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
 
     assert ["#{run.id}:read:1:1:0:0", "#{run.id}:read:1:1:1:0"] ==
              Enum.map(usages(ctx, run), & &1.key)
+  end
+
+  describe "a slow-down after a skill's file was read" do
+    setup ctx do
+      skill_md =
+        "---\nname: desk-rules\ndescription: How the desk answers.\n---\nBe short. See examples/good.md."
+
+      %{
+        files: [
+          %{path: "SKILL.md", text: skill_md},
+          %{path: "examples/good.md", text: "Your order is on its way."}
+        ]
+      }
+      |> MishkaAutomation.create_skill!(opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+
+      :ok
+    end
+
+    # Runs one step over a slow-down's wait; `turns` are what the provider answers, the 429 among
+    # them. Answers the finished run and the messages of every request.
+    defp over_a_wait!(ctx, step, turns) do
+      for turn <- turns, do: AI.expect_call(ctx.stand_in, turn)
+      step = put_in(step, ["settings", "skills"], ["desk-rules"])
+
+      run = run!(ctx, workflow!(ctx, [step], []), %{"message" => "I want my money back."})
+      assert run.state == :waiting
+      run = wake!(ctx, run)
+      assert run.state == :succeeded, inspect(run.error)
+
+      asked = for _turn <- turns, do: AI.assert_asked(ctx.stand_in).body["messages"]
+      port = ctx.stand_in.port
+      refute_received {:ai_stand_in, ^port, _more}
+
+      assert [%{files_read: ["examples/good.md"]}] =
+               MishkaAutomation.SkillUse
+               |> Ash.Query.filter(run_id == ^run.id)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      {run, asked}
+    end
+
+    defp good,
+      do:
+        {:tool_call, "read_skill_file", %{"skill" => "desk-rules", "path" => "examples/good.md"}}
+
+    defp slow, do: {:status, 429, [{"retry-after", "7"}]}
+
+    # The step's `usage` is every billed turn's, each kept once.
+    defp assert_billed(ctx, run, id, keys) do
+      rows = usages(ctx, run)
+      assert keys == Enum.map(rows, & &1.key)
+      usage = run.data["steps"][id]["output"]["usage"]
+      assert usage["tokens_in"] == Enum.sum_by(rows, & &1.tokens_in)
+      assert usage["tokens_out"] == Enum.sum_by(rows, & &1.tokens_out)
+    end
+
+    test "Write with a model goes on after the read: three asks, two rows", ctx do
+      draft = step("draft", "ai.generate", %{"prompt" => "{{input.message}}"})
+      {run, [_read, slowed, woken]} = over_a_wait!(ctx, draft, [good(), slow(), {:text, "Yes."}])
+
+      assert run.data["steps"]["draft"]["output"]["text"] == "Yes."
+      assert woken == slowed
+      assert inspect(woken) =~ "Your order is on its way."
+      assert_billed(ctx, run, "draft", ["#{run.id}:draft:1:1:0:0", "#{run.id}:draft:1:1:1:0"])
+    end
+
+    test "Read fields' second ask goes on after its read, the first answer kept", ctx do
+      read =
+        step("read", "ai.extract", %{
+          "prompt" => "{{input.message}}",
+          "fields" => [%{"name" => "total", "kind" => "number"}]
+        })
+
+      {run, [_first, _read, slowed, woken]} =
+        over_a_wait!(ctx, read, [
+          {:object, %{"total" => "a lot"}},
+          good(),
+          slow(),
+          {:object, %{"total" => 42.5}}
+        ])
+
+      assert run.data["steps"]["read"]["output"]["total"] == 42.5
+      assert woken == slowed
+      again = 1 + MishkaAutomation.AI.Skills.most_reads()
+
+      assert_billed(
+        ctx,
+        run,
+        "read",
+        Enum.map([0, again, again + 1], &"#{run.id}:read:1:1:#{&1}:0")
+      )
+    end
+
+    test "Sort with a model keeps a first answer that read a file, and asks only the second",
+         ctx do
+      sort = step("sort", "ai.classify", %{"prompt" => "{{input.message}}", "labels" => @labels})
+
+      {run, [_read, _first, slowed, woken]} =
+        over_a_wait!(ctx, sort, [good(), miss(), slow(), refund()])
+
+      assert run.data["steps"]["sort"]["outcome"] == "refund"
+      assert woken == slowed
+      again = 1 + MishkaAutomation.AI.Skills.most_reads()
+
+      assert_billed(
+        ctx,
+        run,
+        "sort",
+        Enum.map([0, 1, again], &"#{run.id}:sort:1:1:#{&1}:0")
+      )
+    end
   end
 
   defp keys(ctx, run), do: Enum.map(usages(ctx, run), & &1.key)

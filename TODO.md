@@ -191,7 +191,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
 - [ ] **My own agent and Server agent** under "Who does the work" are drawn and cannot be picked until coding agents exist. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `ai/inspector/work_field.ex`
 - [ ] **The library's Tools and Skills tabs in the Builder:** a pressed entry cannot add to the chosen step, so an AI step picks them in its own chips. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `ai/inspector/picks.ex`
-- [ ] **A slowed-down one-call AI step reads its skill files again:** Write text, Read fields and Classify ask from their first turn after the wake, so a `read_skill_file` turn made before the slow-down is billed twice and its second usage row is dropped as a duplicate; Compare models goes on from it (`AI.Skills.ask/3`). Issue: [#283](https://github.com/mishka-group/mishka_automation/issues/283). `ai/step.ex` `first/3`
 
 ## Knowledge
 
