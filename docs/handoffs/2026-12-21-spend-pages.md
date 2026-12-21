@@ -8,8 +8,9 @@ Next: the budget gate (#258), the Budgets page (#267), the AI step and its costs
 - `MishkaAutomation.Spend.Page`: every number below, read from `UsageDay` (never a sum over
   `Usage`, except the last two minutes) and `Budget`. `site_id` nil is a master on All sites
   (the new `:every_site` reads of `Usage`, `UsageDay` and `Budget`, skipped as hub tools);
-  `reads?/1` is the role gate (`Usage.readers/0`). Money is `money/2` ("$412.60") and
-  `dollars/1` ("$412").
+  `reads?/1` is the role gate (`Usage.readers/0`); `reader/3` is the site gate: `site_id` nil or
+  another site only for a master (`Helper.master_user?`), refused before any query otherwise.
+  Money is `money/2` ("$412.60") and `dollars/1` ("$412").
 - **People**: the Spend column ("$12.40 of $40", "$0.00 · no limit set", "—" for a reader who
   may not read usage). Two aggregates in the roster's one people read (`:spent`, `:cap`), so the
   table costs no extra query.

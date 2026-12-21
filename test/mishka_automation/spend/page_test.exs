@@ -147,6 +147,68 @@ defmodule MishkaAutomation.Spend.PageTest do
     end
   end
 
+  describe "who reads which site" do
+    setup ctx do
+      run_id = Ecto.UUID.generate()
+
+      for {site, cost} <- [{ctx.site, "3"}, {ctx.other, "12"}] do
+        usage!(site, person_id: ctx.admin.id, run_id: run_id, cost: cost)
+        budget!(site, cap: 100)
+      end
+
+      %{run_id: run_id}
+    end
+
+    test "a site admin asking for every site is refused before any query", ctx do
+      {reads, sources} = queries(fn -> every_read(nil, ctx, ctx.admin) end)
+
+      assert zeros?(reads)
+      assert sources == []
+    end
+
+    test "a site admin asking for another site is refused before any query", ctx do
+      {reads, sources} = queries(fn -> every_read(ctx.other.id, ctx, ctx.admin) end)
+
+      assert zeros?(reads)
+      assert sources == []
+    end
+
+    test "a master on All sites reads every site", ctx do
+      %{month: month, days: days, live: live, run: run} = every_read(nil, ctx, ctx.master)
+
+      assert Decimal.compare(month.spent, 15) != :lt
+      assert Decimal.compare(month.cap, 200) != :lt
+      assert days.costs |> Enum.reduce(&Decimal.add/2) |> equal?(15)
+      assert live.count >= 2
+      assert run.calls == 2 and equal?(run.cost, 15)
+    end
+
+    test "a master on a picked site reads that site alone", ctx do
+      %{month: month, days: days, live: live, run: run} =
+        every_read(ctx.other.id, ctx, ctx.master)
+
+      assert equal?(month.spent, 12) and equal?(month.cap, 100)
+      assert days.costs |> Enum.reduce(&Decimal.add/2) |> equal?(12)
+      assert live.count == 1
+      assert run.calls == 1 and equal?(run.cost, 12)
+    end
+  end
+
+  defp every_read(site_id, ctx, actor) do
+    %{
+      month: Page.month(site_id, actor),
+      days: Page.days(site_id, ctx.admin.id, actor),
+      live: Page.live(site_id, actor),
+      run: Page.run(site_id, ctx.run_id, actor)
+    }
+  end
+
+  defp zeros?(%{month: month, days: days, live: live, run: run}) do
+    equal?(month.spent, 0) and month.cap == nil and Enum.all?(month.parts, &(&1.calls == 0)) and
+      Enum.all?(days.costs, &equal?(&1, 0)) and live.count == 0 and Enum.sum(live.spans) == 0 and
+      run.calls == 0 and equal?(run.cost, 0)
+  end
+
   test "reads?/1 is a reader of usage alone", ctx do
     assert Page.reads?(ctx.admin)
     assert Page.reads?(ctx.master)

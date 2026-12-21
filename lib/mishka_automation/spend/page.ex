@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Spend.Page do
 
   The reads run as the system on the site they are given: a page asks `reads?/1` first, and
   shows no number of spend to a person who may not read usage (`MishkaAutomation.Usage.readers/0`).
+  Only a master (`MishkaCmsCore.Accounts.Helper.master_user?/1`) reads every site or a site of
+  its choosing; anyone else reads only their own site, and a read of another site, or of every
+  site, is refused before it queries: its numbers are zeros.
 
   | Read | Queries |
   |---|---|
@@ -33,6 +36,7 @@ defmodule MishkaAutomation.Spend.Page do
   alias MishkaAutomation.{Budget, Spend, Usage, UsageDay}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.Helper
 
   @kinds Usage.kinds()
   @days 14
@@ -199,10 +203,10 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @doc """
-  What the run `run_id` of `site_id` spent: its calls, their tokens and their cost. One query, on
-  the usage rows' `run_id` index.
+  What the run `run_id` of `site_id` (nil: every site) spent: its calls, their tokens and their
+  cost. One query, on the usage rows' `run_id` index.
   """
-  @spec run(String.t(), String.t(), map() | nil) ::
+  @spec run(String.t() | nil, String.t(), map() | nil) ::
           %{calls: non_neg_integer(), tokens: non_neg_integer(), cost: Decimal.t()}
   def run(site_id, run_id, actor) do
     sums =
@@ -264,11 +268,20 @@ defmodule MishkaAutomation.Spend.Page do
   def dollars(%Decimal{} = value),
     do: "$" <> (value |> Decimal.round(0, :down) |> Decimal.to_string(:normal))
 
-  defp reader(resource, nil, actor),
-    do: Ash.Query.for_read(resource, :every_site, %{}, actor: actor, authorize?: false)
+  defp reader(resource, site_id, actor) do
+    resource
+    |> Ash.Query.for_read(action(site_id), %{}, tenant: site_id, actor: actor, authorize?: false)
+    |> held(Helper.master_user?(actor) or own_site?(site_id, actor))
+  end
 
-  defp reader(resource, site_id, _actor),
-    do: Ash.Query.for_read(resource, :read, %{}, tenant: site_id, authorize?: false)
+  defp action(nil), do: :every_site
+  defp action(_site_id), do: :read
+
+  defp own_site?(site_id, %{site_id: site_id}) when is_binary(site_id), do: true
+  defp own_site?(_site_id, _actor), do: false
+
+  defp held(query, true), do: query
+  defp held(query, false), do: Ash.Query.add_error(query, Ash.Error.Forbidden.exception([]))
 
   defp opts(site_id, actor), do: [tenant: site_id, actor: actor, authorize?: false]
 
