@@ -176,6 +176,22 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     refute "gemini fake model" in ids
   end
 
+  test "a refused model is said in a whole sentence, its numbers filled in", ctx do
+    values = %{"model_id" => "claude-new-5-5", "good_at" => String.duplicate("a", 121)}
+
+    assert {:error, sentence} =
+             Providers.add_model(ctx.admin, ctx.site.id, "anthropic", values)
+
+    assert unmarked(sentence) == "Good at length must be less than or equal to 120."
+
+    assert {:error, sentence} =
+             Providers.add_model(ctx.admin, ctx.site.id, "anthropic", %{
+               "model_id" => String.duplicate("a", 201)
+             })
+
+    assert unmarked(sentence) == "The model id length must be less than or equal to 200."
+  end
+
   test "a key over 4096 characters is refused and nothing is saved", ctx do
     long = String.duplicate("k", 4097)
 

@@ -608,6 +608,27 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=provider-model]", "gemini fake model")
     end
 
+    test "a refused model says a whole sentence with its limit filled in", ctx do
+      path = MishkaAutomationWeb.Routes.provider_path("anthropic", "models")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+
+      html =
+        view
+        |> form("#provider-model-1-form")
+        |> render_submit(%{
+          "form" => %{
+            "values" => %{"model_id" => "claude-new-5-5", "good_at" => String.duplicate("a", 121)}
+          }
+        })
+        |> unmarked()
+
+      refute html =~ "%{max}"
+      refute html =~ "Choose length"
+      assert html =~ "Good at length must be less than or equal to 120."
+      refute has_element?(view, "[data-testid=provider-model-open-claude-new-5-5]")
+    end
+
     test "a key over 4096 characters is refused under its field and nothing is saved", ctx do
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("google"))
       view |> element("[data-testid=provider-add]") |> render_click()

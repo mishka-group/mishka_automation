@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Settings.Providers do
 
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
   alias MishkaAutomation.Settings.{Sample, StandIns}
+  alias MishkaGervaz.Errors
 
   @efforts [low: 1, medium: 2, high: 3, max: 4]
 
@@ -809,16 +810,36 @@ defmodule MishkaAutomation.Settings.Providers do
   defp refusal({:ok, _row} = ok), do: ok
   defp refusal({:error, error}), do: {:error, sentence(error)}
 
-  # The first sentence of an Ash error, for a toast or a form; a policy's refusal stays itself.
+  # The first error of an Ash refusal as one whole sentence, for a toast or a form: its vars
+  # filled in, a phrase led by its field's name and ended with a period. A policy's refusal stays
+  # itself.
   defp sentence(%Ash.Error.Forbidden{} = error), do: error
 
-  defp sentence(%{errors: [_ | _] = errors}) do
-    Enum.find_value(errors, gettext("This was not saved."), fn
-      %{message: message} when is_binary(message) -> message
-      _other -> nil
-    end)
-  end
+  defp sentence(%{errors: [_ | _] = errors}),
+    do: Enum.find_value(errors, gettext("This was not saved."), &said/1)
 
   defp sentence(sentence) when is_binary(sentence), do: sentence
   defp sentence(_error), do: gettext("This was not saved.")
+
+  defp said(%{message: message, field: :model_id} = error) when is_binary(message) do
+    message
+    |> Errors.translate_error(Map.get(error, :vars))
+    |> Errors.label_message(gettext("The model id"))
+    |> ended()
+  end
+
+  defp said(%{message: message} = error) when is_binary(message) do
+    message
+    |> Errors.field_message(Map.get(error, :vars), Map.get(error, :field), nil)
+    |> ended()
+  end
+
+  defp said(_error), do: nil
+
+  defp ended(said) do
+    case Errors.sentence?(said) do
+      true -> said
+      false -> said <> "."
+    end
+  end
 end
