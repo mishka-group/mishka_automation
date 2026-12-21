@@ -158,6 +158,26 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       assert picture.failure == "The address answered a kind of file that is not accepted here."
     end
 
+    test "a feed says to add it as a source, after one request, and keeps nothing", ctx do
+      rss =
+        ~s(<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title><item><guid>1</guid><title>Hello</title></item></channel></rss>)
+
+      atom =
+        ~s(<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>1</id><title>Hello</title></entry></feed>)
+
+      serve_site(%{"/feed" => {"application/rss+xml", rss}, "/atom" => {"application/xml", atom}})
+
+      for path <- ["/feed", "/atom"] do
+        capture = capture!("link", %{url: "https://docs.example.com" <> path}, ctx.admin)
+        assert capture.state == :failed
+        assert capture.failure =~ "This address is a feed."
+        assert capture.failure =~ "Sources that capture by themselves"
+        assert capture.note_id == nil
+        assert_received {:served, ^path}
+        refute_received {:served, _again}
+      end
+    end
+
     test "a PDF is read through pdftotext", ctx do
       serve_page("%PDF-1.7\n\nRefunds take 14 days in full.", "application/pdf")
       capture = capture!("link", %{url: "https://docs.example.com/refunds.pdf"}, ctx.admin)

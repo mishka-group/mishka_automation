@@ -185,6 +185,8 @@ follows at most three redirects and checks every hop as the first, rather than r
 redirect, since most public pages answer one (FRICTION, 2026-12-20). The same check runs when a
 link, a feed or a crawl is added, so an address inside a private network (the name resolved too)
 is refused then with "The address points inside a private network.", and again at each fetch. A
+link that answers an RSS or Atom feed (read by `Source.Feed.parse/1`, from the one request) keeps
+nothing and says to add it under Sources that capture by themselves. A
 link that a note the person reads keeps already is said with that note, Open it and Keep another
 copy (`Capture.kept_link/4`; Add a note's `again`), never kept twice in silence. A file is read from
 the site's media library through the core's storage, up to 20 MB; a person who may add media

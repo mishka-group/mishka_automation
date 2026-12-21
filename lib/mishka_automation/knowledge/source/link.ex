@@ -11,8 +11,10 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   only `https`, never an address inside this network (the name is resolved once and the
   connection goes to the address that was checked, so a name that turns inward later reaches
   nothing), each redirect checked again before it is followed (at most 3), at most 5 MB,
-  15 seconds in all, and only a web page, a text or a PDF. What it is read as comes from its
-  bytes: a PDF, a web page, or a plain or Markdown text.
+  15 seconds in all, and only a web page, a text, a PDF or a feed. What it is read as comes from
+  its bytes: a PDF, a web page, or a plain or Markdown text. A feed (RSS or Atom, as
+  `MishkaAutomation.Knowledge.Source.Feed.parse/1` reads it) is not kept as one page: the fetch
+  answers that it belongs under the sources that capture by themselves, with no second request.
 
       config :mishka_automation, MishkaAutomation.Knowledge.Source.Link,
         fetch: [max_bytes: 5_000_000, timeout: 15_000, max_redirects: 3]
@@ -41,13 +43,22 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Knowledge.Source.Feed
   alias MishkaCmsCore.Runtime.SafeFetch
 
   @defaults [
     max_bytes: 5_000_000,
     timeout: 15_000,
     max_redirects: 3,
-    content_types: ["text/*", "application/xhtml+xml", "application/pdf"]
+    content_types: [
+      "text/*",
+      "application/xhtml+xml",
+      "application/pdf",
+      "application/rss+xml",
+      "application/atom+xml",
+      "application/rdf+xml",
+      "application/xml"
+    ]
   ]
 
   @impl true
@@ -93,8 +104,9 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
     url = String.trim(url)
 
     with {:ok, path} <- SafeFetch.download(url, options()),
-         {:ok, bytes} <- File.read(path) do
-      File.rm(path)
+         {:ok, bytes} <- File.read(path),
+         File.rm(path),
+         :ok <- not_a_feed(bytes) do
       uri = URI.parse(url)
 
       {:ok,
@@ -108,6 +120,18 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
     else
       {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _posix} -> {:error, gettext("The page could not be read.")}
+    end
+  end
+
+  defp not_a_feed(bytes) do
+    with "<" <> _rest <- String.trim_leading(bytes),
+         {:ok, [_entry | _more]} <- Feed.parse(bytes) do
+      {:error,
+       gettext(
+         "This address is a feed. Add it under Sources that capture by themselves to read its entries on a schedule."
+       )}
+    else
+      _page -> :ok
     end
   end
 
