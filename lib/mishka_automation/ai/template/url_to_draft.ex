@@ -186,26 +186,26 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
       },
       "groups" => [
         %{"key" => "read", "name" => gettext("Read the page"), "x" => 0, "y" => 0},
-        %{"key" => "facts", "name" => gettext("Take its points"), "x" => 360, "y" => 0},
+        %{"key" => "points", "name" => gettext("Take its points"), "x" => 360, "y" => 0},
         %{"key" => "compose", "name" => gettext("Write the draft"), "x" => 720, "y" => 0},
         %{"key" => "ask", "name" => gettext("Ask a person"), "x" => 1080, "y" => 0},
         %{"key" => "make", "name" => gettext("Make the draft post"), "x" => 1440, "y" => 0},
         %{"key" => "empty", "name" => gettext("Nothing to read"), "x" => 360, "y" => 300},
-        %{"key" => "no_draft", "name" => gettext("No draft"), "x" => 1080, "y" => 300}
+        %{"key" => "nothing", "name" => gettext("No draft"), "x" => 1080, "y" => 300}
       ],
       "steps" => read_steps() ++ compose_steps(answers) ++ last_steps(answers),
       "pipes" => [
         %{
           "from" => "read",
-          "to" => "facts",
+          "to" => "points",
           "kind" => "condition",
           "label" => gettext("It has words"),
           "condition" => %{"value" => "steps.page.output.words", "is" => "not_empty"}
         },
         %{"from" => "read", "to" => "empty", "label" => gettext("It has none")},
-        %{"from" => "facts", "to" => "compose"},
-        no_draft("facts", "refused", gettext("The model refused")),
-        no_draft("facts", "invalid", gettext("Its answer did not fit")),
+        %{"from" => "points", "to" => "compose"},
+        no_draft("points", "refused", gettext("The model refused")),
+        no_draft("points", "invalid", gettext("Its answer did not fit")),
         %{"from" => "compose", "to" => "ask"},
         no_draft("compose", "refused", gettext("The model refused")),
         %{
@@ -221,7 +221,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
   # A model that gives nothing to approve ends the run on a line that says why. A pipe follows its
   # group's last step only, so each AI step is the last of its own group.
   defp no_draft(from, outcome, label),
-    do: %{"from" => from, "to" => "no_draft", "on" => outcome, "label" => label}
+    do: %{"from" => from, "to" => "nothing", "on" => outcome, "label" => label}
 
   defp read_steps do
     [
@@ -254,7 +254,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
       },
       %{
         "id" => "no_draft",
-        "group" => "no_draft",
+        "group" => "nothing",
         "type" => "flow.log",
         "name" => gettext("Say why there is no draft"),
         "settings" => %{
@@ -271,7 +271,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     [
       %{
         "id" => "facts",
-        "group" => "facts",
+        "group" => "points",
         "type" => "ai.extract",
         "name" => gettext("Take its main points"),
         "settings" => %{

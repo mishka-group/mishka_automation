@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
+  alias MishkaAutomationWeb.Builder.Document
 
   @key "url_to_draft"
   @url UrlToDraft.url()
@@ -479,6 +480,10 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       assert error |> Exception.message() |> unmarked() =~
                "It needs Mishka Blog, which is not installed."
     end
+  end
+
+  test "the editor opens it as it was made, with no group renamed", ctx do
+    assert Document.renamed_groups(made!(ctx).draft) == []
   end
 
   test "a master makes it on the site they pick, with its budgets there", ctx do
