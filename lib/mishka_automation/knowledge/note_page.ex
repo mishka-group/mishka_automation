@@ -140,7 +140,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     place =
       KnowledgeRead
       |> Ash.Query.filter(note_id == ^note.id and outcome == :read and not is_nil(rank))
-      |> Ash.avg!(:rank, actor: actor, tenant: note.site_id)
+      |> Ash.aggregate!({:avg, :avg, field: :rank}, actor: actor, tenant: note.site_id)
+      |> Map.fetch!(:avg)
 
     {:ok,
      %{

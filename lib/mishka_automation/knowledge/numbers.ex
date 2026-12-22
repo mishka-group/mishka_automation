@@ -106,8 +106,10 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   """
   @spec size(map(), String.t(), non_neg_integer() | nil) :: non_neg_integer()
   def size(actor, site_id, embedded) do
-    text = Ash.sum!(KnowledgePiece, :bytes, actor: actor, tenant: site_id) || 0
-    text + vectors(Spaces.live(site_id), embedded)
+    %{sum: text} =
+      Ash.aggregate!(KnowledgePiece, {:sum, :sum, field: :bytes}, actor: actor, tenant: site_id)
+
+    (text || 0) + vectors(Spaces.live(site_id), embedded)
   end
 
   defp vectors(%{dimensions: dimensions}, embedded)

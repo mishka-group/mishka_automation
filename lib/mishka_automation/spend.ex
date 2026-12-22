@@ -344,10 +344,10 @@ defmodule MishkaAutomation.Spend do
     UsageDay
     |> Ash.Query.filter(day >= ^first and day <= ^last)
     |> of_scope(scope)
-    |> Ash.sum!(:cost, tenant: site_id, authorize?: false)
+    |> Ash.aggregate!({:sum, :sum, field: :cost}, tenant: site_id, authorize?: false)
     |> case do
-      nil -> Decimal.new(0)
-      sum -> sum
+      %{sum: nil} -> Decimal.new(0)
+      %{sum: sum} -> sum
     end
   end
 
@@ -399,7 +399,8 @@ defmodule MishkaAutomation.Spend do
   def spent_by_run(site_id, run_id) do
     Usage
     |> Ash.Query.filter(run_id == ^run_id)
-    |> Ash.sum!(:cost, tenant: site_id, authorize?: false)
+    |> Ash.aggregate!({:sum, :sum, field: :cost}, tenant: site_id, authorize?: false)
+    |> Map.fetch!(:sum)
     |> Kernel.||(Decimal.new(0))
   end
 

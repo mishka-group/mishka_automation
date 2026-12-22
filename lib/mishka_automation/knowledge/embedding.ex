@@ -573,7 +573,14 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     with {:ok, embedder} <- installed(%{embedder: embedder_key}),
          {:ok, model} <- model(embedder, %{site_id: site_id, settings: settings, model: model_id}) do
       pieces = Ash.count!(KnowledgePiece, tenant: site_id, authorize?: false)
-      tokens = Ash.sum!(KnowledgePiece, :tokens, tenant: site_id, authorize?: false) || 0
+
+      %{sum: summed} =
+        Ash.aggregate!(KnowledgePiece, {:sum, :sum, field: :tokens},
+          tenant: site_id,
+          authorize?: false
+        )
+
+      tokens = summed || 0
       price = model[:price]
 
       {:ok,
