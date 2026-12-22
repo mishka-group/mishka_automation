@@ -254,10 +254,54 @@ defmodule MishkaAutomation.AI.CallTest do
         prices: %{"stand-in-small" => {Decimal.new(1), Decimal.new(4)}}
       )
 
+      # A write has no price anywhere; a read costs what a token in does.
       assert {:ok, %{usage: %{cache_read: 1_000_000} = usage}} = Call.text(ask(ctx))
       assert usage.cost_from == :partial
-      assert_in_delta usage.cost, (usage.tokens_in + usage.tokens_out * 4) / 1_000_000, 1.0e-9
+      assert_in_delta usage.cost, (usage.tokens_in + usage.tokens_out * 4) / 1_000_000 + 1, 1.0e-9
       assert [%{cost_from: :partial}] = usages(ctx.site.id)
+    end
+
+    # One call on a model llm_db does not know: a million tokens of each kind at these prices.
+    defp million_at(ctx, prices) do
+      million = %{in: 1_000_000, out: 1_000_000, cache_read: 1_000_000, cache_write: 1_000_000}
+      stand_in = AI.stand_in!([{:text, "Hi", usage: Map.drop(million, [prices[:without]])}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        prices: %{"stand-in-small" => Map.delete(prices, :without)}
+      )
+
+      assert {:ok, %{usage: usage}} = Call.text(ask(ctx))
+      usage
+    end
+
+    test "cached tokens at the row's own prices, with nothing left unpriced", ctx do
+      usage =
+        million_at(ctx, %{
+          price_in: 1,
+          price_out: 4,
+          price_cache_read: "0.1",
+          price_cache_write: "1.25"
+        })
+
+      assert %{cache_read: 1_000_000, cache_write: 1_000_000, cost_from: :price_list} = usage
+      expected = (usage.tokens_in + usage.tokens_out * 4) / 1_000_000 + 0.1 + 1.25
+      assert_in_delta usage.cost, expected, 1.0e-9
+    end
+
+    test "cached tokens read cost the price for tokens in when neither the row nor the list says",
+         ctx do
+      usage = million_at(ctx, %{price_in: 2, price_out: 4, without: :cache_write})
+      assert %{cache_read: 1_000_000, cost_from: :price_list} = usage
+      expected = (usage.tokens_in * 2 + usage.tokens_out * 4) / 1_000_000 + 2
+      assert_in_delta usage.cost, expected, 1.0e-9
+    end
+
+    test "a row with only a price for cached tokens is priced by it, and the rest is not", ctx do
+      usage = million_at(ctx, %{price_cache_write: 3})
+      assert usage.cost_from == :partial
+      assert_in_delta usage.cost, 3.0, 1.0e-9
     end
 
     test "typed output into a guarded_struct, through the output format", ctx do
@@ -844,7 +888,14 @@ defmodule MishkaAutomation.AI.CallTest do
         opus!(
           ctx,
           [{:served_by, "claude-opus-4-8", {:text, "Fine", usage: %{in: 1000, out: 500}}}],
-          prices: %{"claude-opus-5-5" => {Decimal.new(1), Decimal.new(1)}}
+          prices: %{
+            "claude-opus-5-5" => %{
+              price_in: 1,
+              price_out: 1,
+              price_cache_read: 1,
+              price_cache_write: 1
+            }
+          }
         )
 
       ref =

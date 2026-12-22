@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Settings.Providers do
 
   @efforts [low: 1, medium: 2, high: 3, max: 4]
   @long_input 200_000
+  @prices [:price_in, :price_out, :price_cache_read, :price_cache_write]
 
   @typedoc """
   A provider as the pages draw it: `id` (its slug, or the kind's key with no row), `row`, `kind`,
@@ -58,7 +59,8 @@ defmodule MishkaAutomation.Settings.Providers do
 
   @typedoc """
   A model as the pages draw it: `id` (the provider's id of it), `key` (its row's id), `row`,
-  `name`, `good`, `price_in` and `price_out` (its own, else the price its plugin lists),
+  `name`, `good`, `price_in`, `price_out`, `price_cache_read` and `price_cache_write` (its
+  own, else the price its plugin lists; a cache read with neither costs its own price in),
   `listed_in` and `listed_out` (the plugin's), `off?`, `conformed?`, `abilities` (the plugin's,
   `long_input` when its context window holds 200,000 tokens), `checks` (what each check of its
   last conformance test answered) and `added_by_hand?`. Its calls today are the usage rows'
@@ -234,6 +236,8 @@ defmodule MishkaAutomation.Settings.Providers do
       good: good(row, plugin),
       price_in: row.price_in || plugin[:price_in],
       price_out: row.price_out || plugin[:price_out],
+      price_cache_read: row.price_cache_read || plugin[:price_cache_read] || row.price_in,
+      price_cache_write: row.price_cache_write || plugin[:price_cache_write],
       listed_in: plugin[:price_in],
       listed_out: plugin[:price_out],
       off?: not is_nil(row.off_at),
@@ -826,7 +830,7 @@ defmodule MishkaAutomation.Settings.Providers do
   @doc """
   Adds the model `values["model_id"]` to the provider `id` of `site_id` as `actor`, and starts its
   conformance test on that model alone (`test/3`): one its plugin lists takes the plugin's name
-  and prices unless `values` gives them (`name`, `price_in`, `price_out`); one it does not list is
+  and prices unless `values` gives them (`name` and the `price_*` fields); one it does not list is
   added by hand. Answers the model's row; it cannot take a job until its test passes (#263).
 
   A model that is on and has not passed its test yet, such as one just added whose test failed, is
@@ -858,10 +862,9 @@ defmodule MishkaAutomation.Settings.Providers do
         model_id: model_id,
         name: blank(values["name"]),
         good_at: blank(values["good_at"]),
-        price_in: blank(values["price_in"]),
-        price_out: blank(values["price_out"]),
         added_by_hand?: is_nil(listed)
       }
+      |> Map.merge(prices(values))
       |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
     case Enum.find(provider.models, &(&1.id == model_id)) do
@@ -875,7 +878,7 @@ defmodule MishkaAutomation.Settings.Providers do
   # plugin's again, an empty name changes nothing.
   defp typed_again(actor, model, values) do
     params =
-      for field <- [:name, :price_in, :price_out],
+      for field <- [:name | @prices],
           typed = to_string(field),
           Map.has_key?(values, typed),
           value = {field, blank(values[typed])},
@@ -899,8 +902,9 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
-  Corrects the prices of the model `model_id` of `provider` as `actor` (`values`: `price_in` and
-  `price_out`, dollars for 1M tokens; empty: the price its plugin lists).
+  Corrects the prices of the model `model_id` of `provider` as `actor` (`values`: `price_in`,
+  `price_out`, `price_cache_read` and `price_cache_write`, dollars for 1M tokens; empty: the price
+  its plugin lists).
   """
   @spec price_model(map(), provider(), String.t(), map()) :: {:ok, Model.t()} | {:error, term()}
   def price_model(actor, provider, model_id, values) do
@@ -910,14 +914,13 @@ defmodule MishkaAutomation.Settings.Providers do
 
       model ->
         model.row
-        |> Scope.update(
-          :update,
-          %{price_in: blank(values["price_in"]), price_out: blank(values["price_out"])},
-          actor
-        )
+        |> Scope.update(:update, prices(values), actor)
         |> refusal()
     end
   end
+
+  # Every price of a model as it was typed; an empty one is nil, the plugin's price.
+  defp prices(values), do: Map.new(@prices, &{&1, blank(values[to_string(&1)])})
 
   @doc """
   Whether a price is known for `model` of `provider`, so its calls count against a budget and an

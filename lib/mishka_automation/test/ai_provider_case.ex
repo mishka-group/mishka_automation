@@ -89,7 +89,10 @@ defmodule MishkaAutomation.Test.AIProviderCase do
     for model <- module.models(row) do
       assert is_binary(model.id) and model.id != ""
       assert is_binary(model.name) and model.name != ""
-      assert number_or_nil?(model[:price_in]) and number_or_nil?(model[:price_out])
+
+      for price <- [:price_in, :price_out, :price_cache_read, :price_cache_write],
+          do: assert(number_or_nil?(model[price]), "#{inspect(model.id)}: #{price} is a number")
+
       assert context?(model[:context]), "#{inspect(model.id)}: a context is a positive integer"
 
       abilities = Map.get(model, :abilities, %{})

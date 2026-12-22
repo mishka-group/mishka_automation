@@ -8,7 +8,7 @@ defmodule MishkaAutomation.AI.WorstCase do
   what the budget gate (`MishkaAutomation.AI.Hooks.BudgetGate`) holds for it.
 
     * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
-      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
+      definitions, at the model's input price, or at its cache-write price when that is
       higher (a call with the prompt cache writes its prompt at it);
     * its `max_tokens` at the model's output price, with the room a model that thinks gets
       (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the model's
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.AI.WorstCase do
     prices = %{
       input: model.price_in || cost[:input],
       output: model.price_out || cost[:output],
-      cache_write: cost[:cache_write]
+      cache_write: model.price_cache_write || cost[:cache_write]
     }
 
     out = out(most, limits, provider.wire)

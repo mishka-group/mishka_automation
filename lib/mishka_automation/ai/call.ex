@@ -966,7 +966,14 @@ defmodule MishkaAutomation.AI.Call do
   defp taken_over(%{model: model} = chosen, served),
     do:
       Map.merge(chosen, %{
-        model: %{model | model_id: served, price_in: nil, price_out: nil},
+        model: %{
+          model
+          | model_id: served,
+            price_in: nil,
+            price_out: nil,
+            price_cache_read: nil,
+            price_cache_write: nil
+        },
         fell_back: :refusal,
         from: model.model_id
       })
@@ -1128,7 +1135,17 @@ defmodule MishkaAutomation.AI.Call do
 
   # A model row with no price of its own is priced by `Spend.record/1` from `llm_db`; one on a
   # server the site runs costs nothing.
-  defp cost(_usage, %{chosen: %{model: %{price_in: nil, price_out: nil}, provider: provider}}) do
+  defp cost(_usage, %{
+         chosen: %{
+           model: %{
+             price_in: nil,
+             price_out: nil,
+             price_cache_read: nil,
+             price_cache_write: nil
+           },
+           provider: provider
+         }
+       }) do
     case Models.free?(provider) do
       true -> %{cost: 0, cost_from: :price_list}
       false -> %{}
@@ -1136,7 +1153,8 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   # A kind of token used with no price anywhere counts 0 and marks the row `:partial`, as
-  # `Spend.record/1` marks one it prices from `llm_db`.
+  # `Spend.record/1` marks one it prices from `llm_db`. A read from the cache costs no more than
+  # the token would, so it falls back to the row's price in; a write may cost more, so it does not.
   defp cost(usage, %{chosen: %{model: model}, spec: spec}) do
     %{cost: listed} = Spend.listing(spec)
 
@@ -1145,8 +1163,8 @@ defmodule MishkaAutomation.AI.Call do
         [
           {usage.tokens_in, model.price_in || listed[:input]},
           {usage.tokens_out, model.price_out || listed[:output]},
-          {usage.cache_read, listed[:cache_read]},
-          {usage.cache_write, listed[:cache_write]}
+          {usage.cache_read, model.price_cache_read || listed[:cache_read] || model.price_in},
+          {usage.cache_write, model.price_cache_write || listed[:cache_write]}
         ],
         {Decimal.new(0), :price_list},
         fn

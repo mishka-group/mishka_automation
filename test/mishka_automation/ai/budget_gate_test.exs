@@ -467,6 +467,27 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert with_tool > worst
     end
 
+    test "a typed price for tokens written to the cache is what the prompt may cost", ctx do
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        job: "writing",
+        models: ["claude-haiku-5-5"],
+        prices: %{
+          "claude-haiku-5-5" => %{price_in: 100, price_out: 0, price_cache_write: 900}
+        },
+        fallback: false
+      )
+
+      budget!(ctx.site, cap: 100)
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(ask(ctx, %{job: "writing"}))
+
+      {%{worst: worst}, _meta} = checked(ctx)
+      prompt = Spend.Gate.tokens(byte_size("Two words for hello."))
+      assert_in_delta worst, prompt * 900 / 1_000_000, 1.0e-9
+    end
+
     test "a model that thinks on the OpenAI chat wire counts the room for its thinking", ctx do
       :ok = AI.plug_stand_in()
 

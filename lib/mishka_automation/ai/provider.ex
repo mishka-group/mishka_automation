@@ -77,7 +77,7 @@ defmodule MishkaAutomation.AI.Provider do
 
   @typedoc """
   A model a provider offers: its id, its name, its prices in dollars for a million tokens in and
-  out (nil when not known), its context window in tokens (nil when not known), its abilities and
+  out, cached tokens read and tokens written to the cache (nil when not known), its context window in tokens (nil when not known), its abilities and
   what it is good at in a few words, shown beside its id (`good_at`, none when left out) and
   whether it is one of the provider's current models (`current?`, true when left out): a
   provider's first key adds only its current models, and the rest wait in "Add a model".
@@ -87,6 +87,8 @@ defmodule MishkaAutomation.AI.Provider do
           required(:name) => String.t(),
           optional(:price_in) => number() | nil,
           optional(:price_out) => number() | nil,
+          optional(:price_cache_read) => number() | nil,
+          optional(:price_cache_write) => number() | nil,
           optional(:context) => pos_integer() | nil,
           optional(:abilities) => abilities(),
           optional(:good_at) => String.t(),
@@ -466,6 +468,8 @@ defmodule MishkaAutomation.AI.Provider do
       name: found.name || found.id,
       price_in: found.cost && found.cost[:input],
       price_out: found.cost && found.cost[:output],
+      price_cache_read: found.cost && found.cost[:cache_read],
+      price_cache_write: found.cost && found.cost[:cache_write],
       context: found.limits && found.limits[:context],
       abilities: found_abilities(found)
     }

@@ -915,6 +915,8 @@ defmodule MishkaAutomation.Dev.Generator do
         good_at: nil,
         price_in: nil,
         price_out: nil,
+        price_cache_read: nil,
+        price_cache_write: nil,
         site_id: nil
       )
     )

@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Model do
       `added_by_hand?` false and must be one it lists; its `name` is the plugin's unless given. A
       model the plugin does not list (a local model, a gateway's) is added by hand.
     * `price_in` and `price_out` are dollars for a million tokens; nil is the price the plugin
-      lists (`llm_db`'s), read where it is shown or spent.
+      lists (`llm_db`'s), read where it is shown or spent. `price_cache_read` and
+      `price_cache_write` are those of cached tokens read and of tokens written to the prompt
+      cache, nil the same way; a read with no price listed either costs `price_in`.
     * `good_at` is the few words a page shows under its name.
     * `off_at` turns it off (`:update` with `off`): no job may take it, and a job that uses it uses
       its fallback.
@@ -49,7 +51,7 @@ defmodule MishkaAutomation.Model do
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
-  @setup [:name, :good_at, :price_in, :price_out]
+  @setup [:name, :good_at, :price_in, :price_out, :price_cache_read, :price_cache_write]
   @provider [
     field: :provider_id,
     resource: MishkaAutomation.ModelProvider,
@@ -262,6 +264,20 @@ defmodule MishkaAutomation.Model do
       public? true
       constraints min: 0
       description "Dollars for a million tokens out; nil: the price its provider lists."
+    end
+
+    attribute :price_cache_read, :decimal do
+      public? true
+      constraints min: 0, max: 1000
+
+      description "Dollars for a million cached tokens in; nil: the price its provider lists, else the price for tokens in."
+    end
+
+    attribute :price_cache_write, :decimal do
+      public? true
+      constraints min: 0, max: 1000
+
+      description "Dollars for a million tokens written to the cache; nil: the price its provider lists."
     end
 
     attribute :off_at, :utc_datetime_usec do

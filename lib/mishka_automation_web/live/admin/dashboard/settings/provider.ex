@@ -102,6 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   @tabs ~w(overview models keys limits)
   @key_window "provider-key-window"
   @kept [:name, :address, :model, :why, :use, :unattended, :wire, :headers, :session_header]
+  @added [:model_id, :name, :price_in, :price_out, :price_cache_read, :price_cache_write]
   @model_drawer "provider-model-drawer"
   @limits "provider-limits"
   @model_window "provider-model-window"
@@ -741,7 +742,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       face: "price",
       model: model.id,
       price_in: to_string(model.row.price_in || ""),
-      price_out: to_string(model.row.price_out || "")
+      price_out: to_string(model.row.price_out || ""),
+      price_cache_read: to_string(model.row.price_cache_read || ""),
+      price_cache_write: to_string(model.row.price_cache_write || "")
     }
 
   defp conformance_text(_provider, %{state: :ended, outcome: :passed}),
@@ -874,7 +877,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       model_id: model.model_id,
       name: model.name,
       price_in: to_string(model.price_in || ""),
-      price_out: to_string(model.price_out || "")
+      price_out: to_string(model.price_out || ""),
+      price_cache_read: to_string(model.price_cache_read || ""),
+      price_cache_write: to_string(model.price_cache_write || "")
     }
 
   defp model_tested(socket, %{model_id: model_id}, %{outcome: :passed}) do
@@ -1117,7 +1122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     new_socket =
       socket
       |> update(:round, &(&1 + 1))
-      |> assign(:add_kept, Map.take(saved, [:model_id, :name, :price_in, :price_out]))
+      |> assign(:add_kept, Map.take(saved, @added))
       |> model_added(%{id: saved.model_key, model_id: saved.model_id})
 
     {:noreply, new_socket}
@@ -2099,7 +2104,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           submit={:external}
           notify_dirty
           defaults={
-            Map.merge(%{provider: @provider.id, face: "add", price_in: "", price_out: ""}, @add_kept)
+            Map.merge(
+              %{
+                provider: @provider.id,
+                face: "add",
+                price_in: "",
+                price_out: "",
+                price_cache_read: "",
+                price_cache_write: ""
+              },
+              @add_kept
+            )
           }
         >
           <:body :if={@listed?}><.focus_elsewhere /></:body>
@@ -2187,6 +2202,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                (@reads? && Frame.number(Map.get(@model_calls, @model.id, 0))) || "—"},
               {gettext("Price for 1M tokens in"), price_row(@model.price_in, @own_hardware?)},
               {gettext("Price for 1M tokens out"), price_row(@model.price_out, @own_hardware?)},
+              {gettext("Price for 1M cached tokens in"),
+               price_row(@model.price_cache_read, @own_hardware?)},
+              {gettext("Price for 1M tokens written to the cache"),
+               price_row(@model.price_cache_write, @own_hardware?)},
               {gettext("Conformance test"), model_test_text(@model)}
             ]} />
           </Components.drawer_section>

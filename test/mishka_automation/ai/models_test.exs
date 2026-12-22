@@ -344,6 +344,29 @@ defmodule MishkaAutomation.AI.ModelsTest do
       end
     end
 
+    test "a model's prices for cached tokens are 0 to 1,000 dollars, for an admin and a master",
+         ctx do
+      provider =
+        generate(model_provider(kind: "anthropic", actor: ctx.admin, tenant: ctx.site.id))
+
+      model = model!(ctx, provider, "claude-opus-5-5")
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      assert {nil, nil} == {model.price_cache_read, model.price_cache_write}
+
+      for actor <- [ctx.admin, master] do
+        change = &Scope.update(model, :update, &1, actor)
+
+        assert {:ok, saved} = change.(%{price_cache_read: 0, price_cache_write: 1000})
+        assert Decimal.equal?(saved.price_cache_read, 0)
+        assert Decimal.equal?(saved.price_cache_write, 1000)
+
+        for {field, wrong} <- [price_cache_read: -1, price_cache_write: 1001] do
+          assert {:error, error} = change.(%{field => wrong})
+          assert message(error, field)
+        end
+      end
+    end
+
     test "a model the provider does not list is added by hand", ctx do
       provider = anthropic!(ctx)
 

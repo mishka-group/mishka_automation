@@ -51,7 +51,12 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
       site_id: site.id,
       job: "default",
       provider: %ModelProvider{id: Ecto.UUID.generate(), kind: "none", wire: :anthropic},
-      model: %{model_id: "one", price_in: Decimal.new(0), price_out: Decimal.new(10_000)},
+      model: %{
+        model_id: "one",
+        price_in: Decimal.new(0),
+        price_out: Decimal.new(10_000),
+        price_cache_write: nil
+      },
       effort: nil,
       fallback: nil,
       fall_back: nil,

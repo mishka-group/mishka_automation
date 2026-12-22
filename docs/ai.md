@@ -178,12 +178,14 @@ sent.
   a call that names its model (a compared model, "Test it") or a job that must not share a model
   with another (writing and the judge).
 - **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
-  provider's own when it sends one, else the model's prices: a model row's own price in and out,
-  and every kind of token the row has no price for (cache reads and writes always, since a row
-  keeps no cache price) at the price `llm_db` lists for the model. A kind used that neither
-  prices counts 0 and the row says `cost_from: :partial` (a model added by hand that `llm_db`
-  does not know, with cache tokens); a row with no price of its own is priced by
-  `Spend.record/1` from `llm_db` the same way.
+  provider's own when it sends one, else the model's prices: a model row's own four (`price_in`,
+  `price_out`, `price_cache_read`, `price_cache_write`), and every kind of token the row has no
+  price for at the price `llm_db` lists for the model. Cached tokens read, with neither, cost the
+  row's price in, which they never pass. Tokens written to the cache, with neither, are not
+  guessed: a provider may bill them above its price in, so they count 0 and the row says
+  `cost_from: :partial`, the "+" beside an amount, until a price is typed or listed. So does any
+  other kind used that neither prices. A row with all four empty is priced by `Spend.record/1`
+  from `llm_db` alone. A row already written keeps its cost when a price changes.
 - **Plugin points.** `"automation:ai:before_call"` may stop or change a call, or send it to the
   job's fallback (`fall_back: %{why:, said:}`; the budget gate below); the changed request is what
   is sent, and when the plugin changed its site, job, model, `attended?` or effort, the model, its
@@ -218,7 +220,7 @@ model call, Knowledge's embeds and reranks among them, is checked before it is s
    call's own hold.
 2. What the call holds is its worst case:
    - its prompt, a token for every four bytes of its system prompt, its messages and its tools'
-     definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
+     definitions, at the model's input price, or at its cache-write price when that is
      higher (a call with the prompt cache writes its prompt at it);
    - its `max_tokens` at its output price, with the room a model that thinks gets
      (`AI.Provider.most_tokens/4`, the number the call sends); with no `max_tokens`, the model's own output limit in

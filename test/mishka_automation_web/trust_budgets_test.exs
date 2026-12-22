@@ -20,10 +20,12 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Request
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Budget, ModelProvider, Spend}
   alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Trust.Budgets.{Form, Parts}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -126,7 +128,8 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       model: %{
         model_id: "one",
         price_in: Decimal.new(0),
-        price_out: Decimal.new(dollars * 10_000)
+        price_out: Decimal.new(dollars * 10_000),
+        price_cache_write: nil
       },
       effort: nil,
       fallback: nil,
@@ -399,6 +402,57 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert text(view, "[data-testid=trust-budget-amount]") == "$3.00+ / $60"
       assert text(view, "[data-testid=trust-budget-spent]") == "$3.00+"
       assert text(view, "[data-testid=trust-budget-uncounted]") =~ "1 call used a model"
+    end
+  end
+
+  describe "a model with every price typed" do
+    test "counts a call's cached tokens in full: its amounts, its budget and By model agree",
+         ctx do
+      usage = %{in: 100_000, out: 100_000, cache_read: 400_000, cache_write: 200_000}
+      stand_in = AI.stand_in!([{:text, "Hi", usage: usage}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        models: ["stand-in-small"],
+        prices: %{
+          "stand-in-small" => %{
+            price_in: 5,
+            price_out: 20,
+            price_cache_read: "0.5",
+            price_cache_write: 10
+          }
+        }
+      )
+
+      # 0.50 in, 2.00 out, 0.20 read from the cache and 2.00 written to it.
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 60)
+
+      assert {:ok, %{usage: %{cost_from: :price_list} = said}} =
+               Call.text(%{
+                 site_id: ctx.site.id,
+                 workflow_id: ctx.workflow.id,
+                 job: "default",
+                 messages: [%{role: "user", content: "Two words for hello."}],
+                 max_tokens: 100
+               })
+
+      assert_in_delta said.cost, 4.7, 1.0e-9
+      assert %{tokens_in: 100_000, cache_read: 400_000, cache_write: 200_000} = said
+
+      for user <- [ctx.admin, ctx.master] do
+        if is_nil(user.site_id), do: MishkaCmsCore.Accounts.AdminSite.keep(user, ctx.site.id)
+        view = open(user, @path <> "?tab=budgets")
+        assert text(view, "[data-testid=trust-budget-spent]") == "$4.70"
+        assert text(view, "[data-testid=trust-budget-amount]") == "$4.70 / $60"
+        refute has_element?(view, "[data-testid=trust-budget-uncounted]")
+
+        view |> element("[data-testid=trust-budget-view-model]") |> render_click()
+        drawn(view)
+        [row | _rest] = texts(view, "[data-testid=trust-model]")
+        assert row =~ "stand-in-small" and row =~ "1 call" and row =~ "$4.70" and row =~ "100%"
+        refute row =~ "+"
+      end
     end
   end
 
