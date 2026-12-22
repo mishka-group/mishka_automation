@@ -564,6 +564,17 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert no_path(ctx, [agent, say], groups, [failure]) == []
     end
 
+    test "is none on the last step of a branch, and one on a step before it", ctx do
+      group = &Map.merge(hd(@draft["groups"]), %{"mode" => &1, "rules" => &2})
+      agent = typed("agent", "ai.agent", %{"prompt" => "Look"})
+      say = typed("say", "flow.log", %{"message" => "Done"})
+      each = group.("for_each", %{"items" => "input.items"})
+
+      assert no_path(ctx, [agent, say], [group.("together", %{})], []) == []
+      assert no_path(ctx, [agent], [each], []) == []
+      assert [%{node: "agent"}] = no_path(ctx, [agent, say], [each], [])
+    end
+
     test "is said of a person's draft and stops no publish", ctx do
       steps = [
         typed("agent", "ai.agent", %{"prompt" => "Look"}),

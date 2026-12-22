@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
     * `ended_on`, the outcome it ended on when that did not go well or left steps after it not run
       (`MishkaAutomation.Engine.Walk`), such as an agent's `capped`, else nil;
     * `ended_on_warning`, whether its last step wrote a line at `warn` or `error`
-      (`MishkaAutomation.StepType.Log`) or it has an `ended_on`, read in the same query: a run that
+      (`MishkaAutomation.StepType.Log`) or it, or a branch of one of its groups
+      (`MishkaAutomation.Engine.EndedOn`), has an `ended_on`, read in the same query: a run that
       ended well there reads "Finished with a warning" (`MishkaAutomationWeb.Run.Words.shown/1`), while its
       `shown_state`, what the filters and the tiles count, stays how it ended;
     * `started_by_text`, who or what started it, as one phrase: "you, by hand", "lena@site.test,
@@ -104,7 +105,10 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
 
     calculate :ended_on_warning,
               :boolean,
-              expr(last_step_warned == true or not is_nil(ended_on)) do
+              expr(
+                last_step_warned == true or not is_nil(ended_on) or
+                  not is_nil(data["branches_ended_on"])
+              ) do
       public? true
       description "Whether a run that ended well finished with a warning."
     end

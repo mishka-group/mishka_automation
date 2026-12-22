@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Engine.Branches do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Branch
-  alias MishkaAutomation.Engine.{Advance, Chunks, Data, Lines, Piece, Walk}
+  alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Lines, Piece, Walk}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.Settings.Defaults
@@ -479,7 +479,13 @@ defmodule MishkaAutomation.Engine.Branches do
   defp keep(row, nil), do: row
 
   defp keep(row, branch),
-    do: Map.merge(row, %{state: :succeeded, output: branch.output, steps_done: 0})
+    do:
+      Map.merge(row, %{
+        state: :succeeded,
+        output: branch.output,
+        steps_done: 0,
+        data: Map.take(branch.data, ["branch_ended_on"])
+      })
 
   defp opened_rows(%Ash.BulkResult{status: :success, records: records}), do: records
 
@@ -501,8 +507,7 @@ defmodule MishkaAutomation.Engine.Branches do
   """
   @spec join(Walk.state(), String.t()) :: term()
   def join(state, gate_id) do
-    gate = Ash.get!(StepRun, gate_id, state.opts)
-    {branch_steps, answered} = ran(gate, state)
+    gate = Ash.get!(StepRun, gate_id, [load: [:branch_steps, :branch_ends]] ++ state.opts)
 
     skipped = gate.branches_total - gate.branches_ok - gate.branches_failed
 
@@ -516,33 +521,33 @@ defmodule MishkaAutomation.Engine.Branches do
       "skipped" => skipped
     }
 
-    state = %{state | steps_done: state.steps_done + branch_steps}
+    answered = answered(gate, state)
     data = Map.update(state.data, "steps", answered, &Map.merge(&1, answered))
-    joined(gate.closed_as, gate, output, %{state | data: data})
+    state = %{state | steps_done: state.steps_done + gate.branch_steps, data: data}
+    joined(gate.closed_as, gate, output, marked(state, gate))
   end
 
-  # How many steps the branches ran, and what the steps of a together group's branches answered:
-  # one read of the rows the count needs. Each branch ran other steps, so their ids never clash. A
-  # for-each's branches ran the same steps, one row per item: only their sum is read.
-  defp ran(%{type: "fan_out", id: gate_id}, state) do
-    rows =
-      Branch
-      |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
-      |> Ash.Query.select([:steps_done, :data])
-      |> Ash.read!()
-
-    answered = Enum.reduce(rows, %{}, &Map.merge(&2, &1.data["steps"] || %{}))
-    {Enum.sum_by(rows, & &1.steps_done), answered}
+  # The group's mark, when it closed well and a branch of it ended on what nothing followed.
+  defp marked(state, %{closed_as: :succeeded, type: type} = gate) do
+    kept = if type == "for_each", do: :first, else: :all
+    data = EndedOn.group(state.data, state.current, gate.branch_ends, gate.branches_total, kept)
+    %{state | data: data}
   end
 
-  defp ran(%{id: gate_id}, state) do
-    done =
-      Branch
-      |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
-      |> Ash.sum!(:steps_done)
+  defp marked(state, _failed),
+    do: %{state | data: EndedOn.clear(state.data, state.current)}
 
-    {done, %{}}
+  # What the steps of a together group's branches answered. Each branch ran other steps, so their ids
+  # never clash; a for-each's branches ran the same steps, so theirs stay behind the gate.
+  defp answered(%{type: "fan_out", id: gate_id}, state) do
+    Branch
+    |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
+    |> Ash.Query.select([:data])
+    |> Ash.read!()
+    |> Enum.reduce(%{}, &Map.merge(&2, &1.data["steps"] || %{}))
   end
+
+  defp answered(_for_each, _state), do: %{}
 
   defp joined(:succeeded, gate, output, %{current: id} = state) do
     joined = Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
@@ -665,8 +670,13 @@ defmodule MishkaAutomation.Engine.Branches do
       :skipped ->
         :skipped
 
-      {final, output, done} ->
-        finish(%{state | steps_done: state.steps_done + done}, final, output, nil)
+      {final, output, done, ends} ->
+        finish(
+          %{state | steps_done: state.steps_done + done, data: EndedOn.items(state.data, ends)},
+          final,
+          output,
+          nil
+        )
     end
   end
 
@@ -723,11 +733,11 @@ defmodule MishkaAutomation.Engine.Branches do
   def own("join", %{current: id, data: %{"resume" => %{"step_id" => id} = resume}} = state) do
     case resume["payload"] do
       %{"gate_id" => gate_id} -> {:done, join(state, gate_id)}
-      _other -> {:done, finish(state, :succeeded, state.last, nil)}
+      _other -> {:done, finish(marked(state), :succeeded, state.last, nil)}
     end
   end
 
-  def own("join", state), do: {:done, finish(state, :succeeded, state.last, nil)}
+  def own("join", state), do: {:done, finish(marked(state), :succeeded, state.last, nil)}
   def own(type, state) when type in @groups, do: {:done, open(state)}
 
   def own(_type, _state), do: :walk
@@ -829,7 +839,7 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   @impl Walk
-  def ended(state, nil), do: finish(state, :succeeded, state.last, nil)
+  def ended(state, nil), do: finish(marked(state), :succeeded, state.last, nil)
   def ended(state, message), do: finish(state, :failed, nil, message)
 
   @doc """
@@ -840,6 +850,9 @@ defmodule MishkaAutomation.Engine.Branches do
   @impl Walk
   def stopped(state, _reason),
     do: finish(Map.put(state, :refused, true), :succeeded, state.last, nil)
+
+  defp marked(%{branch: branch} = state),
+    do: %{state | data: EndedOn.branch(state.data, branch.key, state.current)}
 
   defp finish(state, final, output, error) do
     attributes =

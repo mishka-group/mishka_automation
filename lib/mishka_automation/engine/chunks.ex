@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Engine.{Data, Hooks, Lines, Piece, Walk}
+  alias MishkaAutomation.Engine.{Data, EndedOn, Hooks, Lines, Piece, Walk}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 2]
 
@@ -140,11 +140,12 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   @doc """
   Walks every item of a chunk's branch to the join, a step at a time, each step one Durable map.
-  Answers the branch's end: `{state, output, steps_done}`, or `:skipped` when its gate or run went
-  away between two steps.
+  Answers the branch's end: `{state, output, steps_done, ends}`, `ends` the items that ended on an
+  outcome nothing follows (`MishkaAutomation.Engine.EndedOn`), or `:skipped` when its gate or run
+  went away between two steps.
   """
   @spec run(map(), (map() -> :go | {:stop, term()})) ::
-          {:succeeded | :failed, map(), non_neg_integer()} | :skipped
+          {:succeeded | :failed, map(), non_neg_integer(), [map()]} | :skipped
   def run(state, check) do
     %{"values" => values, "from" => from} = state.branch.item
 
@@ -160,6 +161,7 @@ defmodule MishkaAutomation.Engine.Chunks do
           last: nil,
           status: :open,
           error: nil,
+          ended_on: nil,
           done: 0
         }
       end)
@@ -352,7 +354,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
     case Walk.edge(state, id, outcome) do
       nil ->
-        %{cursor | status: :ok}
+        %{cursor | status: :ok, ended_on: ended_on(state, cursor, id, outcome)}
 
       %{to: to} ->
         if(state.steps[to]["type"] == "join",
@@ -383,6 +385,12 @@ defmodule MishkaAutomation.Engine.Chunks do
           )
     }
 
+  # The item's end when it ended on an outcome nothing follows, or nil when nothing was lost.
+  defp ended_on(state, %{index: index}, id, outcome) do
+    if EndedOn.unseen?(state, id, outcome),
+      do: %{"key" => Integer.to_string(index), "step" => id, "outcome" => outcome}
+  end
+
   defp finish(cursors) do
     entries =
       Enum.map(cursors, fn cursor ->
@@ -395,6 +403,7 @@ defmodule MishkaAutomation.Engine.Chunks do
       end)
 
     final = if Enum.any?(cursors, &(&1.status == :failed)), do: :failed, else: :succeeded
-    {final, %{"items" => entries}, Enum.reduce(cursors, 0, &(&1.done + &2))}
+    ends = for %{ended_on: %{} = ended} <- cursors, do: ended
+    {final, %{"items" => entries}, Enum.sum_by(cursors, & &1.done), ends}
   end
 end

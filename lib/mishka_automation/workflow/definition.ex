@@ -874,7 +874,10 @@ defmodule MishkaAutomation.Workflow.Definition do
         trigger_loops(definition, site_id) ++ dead_ends(definition)
 
   defp dead_ends(%{steps: steps, edges: edges}) do
-    followed = Enum.group_by(edges, & &1.from, & &1.on)
+    joins = for %{type: "join", id: id} <- steps, do: id
+
+    followed =
+      edges |> Enum.reject(&(&1.to in joins)) |> Enum.group_by(& &1.from, & &1.on)
 
     for step <- steps,
         {:ok, module} <- [Plugins.fetch(:step_types, step.type)],

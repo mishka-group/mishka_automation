@@ -190,7 +190,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **A saved cap out of its bounds is said by the Prompt form's own hook.** gervaz's `put_values/2` checks no `min` or `max` of the value it puts, so the form that opens on one said nothing. Once it does: `on_validate &Typed.changed/2` again. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/builder/prompt_setup.ex` `changed/2`
 - [ ] **The Inspector's head of a step** (its icon, its name and "AI agent · in group") shows with mishka_cms_builder 0.0.6, which lets a rail draw it; until its release the head is the builder's own "Step" and the line stands under it. After it: ask for it in mix.exs and drop `draws_heads?/0`. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `builder/step_rail.ex` `head/1`
 - [ ] **The Library's Tools and Skills tabs** show only with mishka_cms_builder 0.0.6, which lets a tab draw its own body; until its release an AI step picks in its own chips. After it: ask for it in mix.exs and drop `draws_tabs?/0`. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `builder/library.ex`
-- [ ] **A branch of a group that ends on an outcome no path follows** (an agent's `capped` inside a for-each or a together group) counts as finished well on One run, and its page does not say so; the Audit's `no_path` warns of it before. Issue: [#266](https://github.com/mishka-group/mishka_automation/issues/266)
 
 ## Knowledge
 

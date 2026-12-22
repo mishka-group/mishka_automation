@@ -675,7 +675,10 @@ the design; the parts:
   (`StepType.unfollowed/3`), the run's `ended_on` keeps it: its pill and its banner say "Finished
   with a warning", the banner why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
   its cap on rounds.", "The model's answer did not fit: city is needed.") and how many steps did not run. The Audit warns of it before (`no_path`, on
-  any step type but one that chooses a path or asks a person); a last step needs no path.
+  any step type but one that chooses a path or asks a person); a last step, of a run or of a
+  branch, needs no path. A branch of a group that ends so warns the run too (`Engine.EndedOn`): the
+  banner names each branch of a together group, or of a loop's items a count and the first three,
+  and the group's steps in the lane say it.
 - **A prompt with nothing from the run in it** (`ai_not_given`): the Audit warns on a step that reads
   fields, sorts or compares when its prompt holds no `{{path}}` of the run. The instructions do not
   count, as they are sent as written. A step that writes and an agent are left out: their prompt may

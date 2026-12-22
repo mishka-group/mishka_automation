@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.{Branches, Data, Lines, Walk}
+  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Lines, Walk}
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Engine.Advance do
   end
 
   defp finished(final, error, state) do
-    :ok = Lines.run_ended(state.run, error)
+    :ok = Lines.run_ended(state.run, error, EndedOn.any?(state.data))
     attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
   end
 

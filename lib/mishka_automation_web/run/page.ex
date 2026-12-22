@@ -125,6 +125,7 @@ defmodule MishkaAutomationWeb.Run.Page do
     gates = gates(run)
     unreached = unreached(run)
     ordered = in_order(run, &reached_at(&1, attempts, gates))
+    ends = ends(run)
 
     for {step, index} <- Enum.with_index(ordered, 1) do
       tries = Map.get(attempts, step["id"], [])
@@ -149,10 +150,76 @@ defmodule MishkaAutomationWeb.Run.Page do
         held?: state == :wait and held?(last, run),
         meta:
           waited(answer, last, tries) || skipped(state, last, step["id"], unreached) ||
-            meta(state, last, run)
+            ended_there(state, step, ends) || meta(state, last, run)
       }
     end
   end
+
+  # What a step of a group says of the branches that ended on an outcome nothing follows: its own
+  # outcome in a together group, how many of the items in a for-each.
+  defp ended_there(:done, %{"id" => id, "group" => group}, ends) do
+    case Enum.find(
+           ends,
+           &(&1.group == group or Enum.any?(&1.first, fn end_ -> end_.step_id == id end))
+         ) do
+      %{each?: true, group: ^group} = mark ->
+        gettext("{$count} of {$total} items with a warning", count: mark.count, total: mark.total)
+
+      %{each?: false, first: first} ->
+        Enum.find_value(first, fn
+          %{step_id: ^id, outcome: outcome} ->
+            gettext("ended with \"{$outcome}\"", outcome: outcome)
+
+          _other ->
+            nil
+        end)
+
+      _none ->
+        nil
+    end
+  end
+
+  defp ended_there(_state, _step, _ends), do: nil
+
+  # The marks the run keeps of its groups (`MishkaAutomation.Engine.EndedOn`), in the steps' order.
+  defp ends(%{data: %{"branches_ended_on" => %{} = marks}} = run) do
+    steps = steps(run)
+    names = Map.new(steps, &{&1["id"], &1["name"] || &1["id"]})
+    each = for %{"type" => "for_each", "group" => group} <- steps, do: group
+
+    for %{"id" => id, "group" => group} <- steps, %{} = mark <- [marks[id]] do
+      %{
+        group: group,
+        name: group_name(run, group),
+        each?: group in each,
+        count: mark["count"],
+        total: mark["total"],
+        first:
+          for(
+            ended <- mark["first"],
+            do: %{
+              key: ended["key"],
+              step_id: ended["step"],
+              step: names[ended["step"]] || ended["step"],
+              outcome: ended["outcome"]
+            }
+          )
+      }
+    end
+  end
+
+  defp ends(_run), do: []
+
+  defp group_name(%{definition: %{"groups" => groups}}, key) when is_list(groups),
+    do: name_of(groups, key)
+
+  defp group_name(%{version: %{definition: %{"groups" => groups}}}, key) when is_list(groups),
+    do: name_of(groups, key)
+
+  defp group_name(_run, key), do: key
+
+  defp name_of(groups, key),
+    do: Enum.find_value(groups, key, &(&1["key"] == key && &1["name"]))
 
   # Why a finished run did not take a step: the outcome it ended on had no path to it, a condition
   # it passed was false, or it went another way (a failure path of a step that went well).
@@ -453,18 +520,27 @@ defmodule MishkaAutomationWeb.Run.Page do
   could not. One that ended on an outcome that did not go well, or that no path follows
   (`ended_on`), names the step and the outcome, says why (its type's
   `c:MishkaAutomation.StepType.ended_text/2`, or a refusal's own sentence) and how many steps after
-  it did not run. Nil for any other end.
+  it did not run. Then each group with branches that ended so: which ones, or how many items and the
+  first few. Nil for any other end.
   """
   @spec ended_on(Run.t()) :: String.t() | nil
   def ended_on(%{ended_on: outcome, current_step_id: id} = run) when is_binary(outcome) do
     last = run |> own_step_runs() |> Enum.reverse() |> Enum.find(&(&1.step_id == id))
 
-    [named_end(run, outcome), why_ended(last, outcome), not_run(run)]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join(" ")
+    said([named_end(run, outcome), why_ended(last, outcome), not_run(run) | groups_ended(run)])
   end
 
-  def ended_on(run) do
+  def ended_on(run), do: said([warned(run) | groups_ended(run)])
+
+  defp said(sentences) do
+    case Enum.reject(sentences, &is_nil/1) do
+      [] -> nil
+      said -> Enum.join(said, " ")
+    end
+  end
+
+  # What its last step wrote at `warn` or `error`.
+  defp warned(run) do
     case run |> own_step_runs() |> List.last() do
       %{type: "flow.log", output: %{"level" => level, "message" => message}}
       when level in ["warn", "error"] and is_binary(message) ->
@@ -474,6 +550,46 @@ defmodule MishkaAutomationWeb.Run.Page do
         nil
     end
   end
+
+  defp groups_ended(run), do: run |> ends() |> Enum.map(&group_ended/1)
+
+  defp group_ended(%{each?: true, count: count, first: first} = mark) do
+    items = Enum.map(first, &item_ended/1)
+
+    ends =
+      case count - length(first) do
+        0 -> items
+        left -> items ++ [gettext("and {$count} more", count: left)]
+      end
+
+    gettext(
+      ~s(In "{$group}", {$count} of {$total} items ended with a warning: {$ends}.),
+      group: mark.name,
+      count: count,
+      total: mark.total,
+      ends: Enum.join(ends, ", ")
+    )
+  end
+
+  defp group_ended(%{first: first, name: name}) do
+    ends =
+      Enum.map_join(
+        first,
+        ", ",
+        &gettext(~s("{$step}" ended with "{$outcome}"), step: &1.step, outcome: &1.outcome)
+      )
+
+    gettext(~s(In "{$group}", {$ends}.), group: name, ends: ends)
+  end
+
+  # Its place in the list as a person counts it, from 1.
+  defp item_ended(%{key: key, step: step, outcome: outcome}),
+    do:
+      gettext(~s(item {$place} at "{$step}" with "{$outcome}"),
+        place: String.to_integer(key) + 1,
+        step: step,
+        outcome: outcome
+      )
 
   defp why_ended(%{output: %{"refused" => true, "why" => why}}, _outcome) when is_binary(why),
     do: why

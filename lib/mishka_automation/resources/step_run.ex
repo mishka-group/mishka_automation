@@ -616,6 +616,25 @@ defmodule MishkaAutomation.StepRun do
     end
   end
 
+  aggregates do
+    sum :branch_steps, :branches, :steps_done do
+      default 0
+      multitenancy :bypass
+      authorize? false
+      description "How many steps the branches of this gate ran, for its join."
+    end
+
+    list :branch_ends, :branches, :ended_on do
+      filter expr(not is_nil(ended_on))
+      sort index: :asc
+      default []
+      multitenancy :bypass
+      authorize? false
+
+      description "What its branches ended on that nothing follows, in their order (`MishkaAutomation.Engine.EndedOn`), read with it."
+    end
+  end
+
   identities do
     identity :one_per_execution, [:execution_id]
   end

@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Engine.Walk do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Card
-  alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece, Subflow}
+  alias MishkaAutomation.Engine.{EndedOn, Hooks, Limits, Lines, Piece, Subflow}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1, step_name: 2]
   alias MishkaAutomation.{People, Shapes, StepType}
@@ -1120,31 +1120,18 @@ defmodule MishkaAutomation.Engine.Walk do
 
     case human?(step["type"]) do
       true -> state.owner.stopped(state, refused(step, outcome, Map.get(state, :last)))
-      false -> ended_on(state, step, outcome)
+      false -> ended_on(state, outcome)
     end
   end
 
-  defp no_edge(%{current: id} = state, outcome), do: ended_on(state, state.steps[id], outcome)
+  defp no_edge(state, outcome), do: ended_on(state, outcome)
 
   # An outcome that did not go well, or one that leaves the steps after it not run, is kept in the
   # cursor's data, so a run that ends there never reads as one that finished well.
-  defp ended_on(state, step, outcome) do
-    case unseen?(state, step, outcome) do
+  defp ended_on(state, outcome) do
+    case EndedOn.unseen?(state, state.current, outcome) do
       true -> %{state | data: Map.put(state.data, "ended_on", outcome)} |> state.owner.ended(nil)
       false -> state.owner.ended(state, nil)
-    end
-  end
-
-  defp unseen?(state, %{"id" => id, "type" => type} = step, outcome) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} ->
-        followed = for edge <- state.edges, edge.from == id, do: edge.on
-
-        outcome in StepType.failures(Plugins.values(module)) or
-          outcome in StepType.unfollowed(module, step["settings"], followed)
-
-      :error ->
-        false
     end
   end
 

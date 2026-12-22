@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
   counts what its people did in every branch, the lane's pill of each approval step says its own
   answer in the answer's tone (never "Done") with its time under it (not its group's branch
   count), and "What each step did" lists each step of the group with the same words and tone. A
-  group that got too few approvals says how many were approved, needed and refused.
+  group that got too few approvals says how many were approved, needed and refused. A group with
+  branches that ended on an outcome nothing follows says which, or how many items and the first few.
   """
 
   # serve_localhost!/1 caches the master site for the node.
@@ -187,6 +188,87 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
              "[data-testid=run-journal-line]",
              sentence <> ". The run stopped."
            )
+  end
+
+  describe "branches that ended on an outcome nothing follows (#266)" do
+    setup ctx do
+      :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.LookSteps)
+      MishkaAutomation.Test.Work.reset()
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      %{people: [ctx.admin, master]}
+    end
+
+    defp looked!(ctx, group, steps, input) do
+      draft = %{
+        "meta" => %{"name" => "Looks"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [Map.put(group, "key", "looks")],
+        "steps" => for({id, type} <- steps, do: look(id, type)),
+        "pipes" => []
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+      run = start_run!(%{workflow_id: workflow.id, input: input}, ctx.opts)
+      drain()
+      run
+    end
+
+    defp look(id, type),
+      do: %{"id" => id, "group" => "looks", "type" => type, "name" => String.capitalize(id)}
+
+    defp words_of(view, selector),
+      do: view |> text(selector) |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked()
+
+    defp seen(ctx, run) do
+      for user <- ctx.people do
+        {:ok, view, _html} = build_conn_for_host() |> log_in(user) |> live(@root <> run.id)
+        assert words_of(view, "[data-testid=run-panel-title]") =~ "Finished with a warning"
+        assert has_element?(view, "[data-testid=run-journal-line]", "Run finished with a warning")
+        view
+      end
+    end
+
+    test "a loop over 200 items says a count and the first three, never a line for each", ctx do
+      items = for n <- 1..200, do: %{"outcome" => if(rem(n, 10) == 3, do: "capped", else: "ok")}
+      group = %{"name" => "Mails", "mode" => "for_each", "rules" => %{"items" => "input.items"}}
+      steps = [{"look", "test.look"}, {"save", "test.work"}]
+      run = looked!(ctx, group, steps, %{"items" => items})
+
+      for view <- seen(ctx, run) do
+        assert view |> words_of("[data-testid=run-ended-on]") |> String.trim() ==
+                 ~s(In "Mails", 20 of 200 items ended with a warning: item 3 at "Look" with ) <>
+                   ~s("capped", item 13 at "Look" with "capped", item 23 at "Look" with "capped", ) <>
+                   "and 17 more."
+
+        for {id, _type} <- steps,
+            do:
+              assert(
+                words_of(view, "[data-testid=run-lane-meta-#{id}]") =~
+                  "20 of 200 items with a warning"
+              )
+      end
+    end
+
+    test "a together group names each branch, on its own step too", ctx do
+      group = %{"name" => "Checks", "mode" => "together"}
+      steps = for id <- ~w(one two three), do: {id, "test.look"}
+      outcomes = %{"one" => "capped", "three" => "capped", "two" => "empty"}
+      run = looked!(ctx, group, steps, %{"outcomes" => outcomes})
+
+      for view <- seen(ctx, run) do
+        assert view |> words_of("[data-testid=run-ended-on]") |> String.trim() ==
+                 ~s(In "Checks", "One" ended with "capped", "Three" ended with "capped".)
+
+        for id <- ~w(one three),
+            do:
+              assert(
+                words_of(view, "[data-testid=run-lane-meta-#{id}]") =~ ~s(ended with "capped")
+              )
+
+        refute words_of(view, "[data-testid=run-lane-meta-two]") =~ "ended with"
+      end
+    end
   end
 
   # A step, a person's approval of it, then a last line written at `level`.

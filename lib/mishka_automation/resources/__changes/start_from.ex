@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Advance
+  alias MishkaAutomation.Engine.EndedOn
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.StepRun
 
@@ -88,10 +89,11 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
     ids = Enum.map(kept, & &1.step_id)
     data = old.data || %{}
 
-    new_data = %{
-      "steps" => Map.take(data["steps"] || %{}, ids),
-      "visits" => Map.take(data["visits"] || %{}, ids)
-    }
+    new_data =
+      Map.merge(EndedOn.kept(data, ids), %{
+        "steps" => Map.take(data["steps"] || %{}, ids),
+        "visits" => Map.take(data["visits"] || %{}, ids)
+      })
 
     changeset
     |> Changeset.force_change_attributes(%{

@@ -158,6 +158,7 @@ defmodule MishkaAutomation.Branch do
         :current_step_id,
         :state,
         :output,
+        :data,
         :steps_done,
         :chunk
       ]
@@ -404,6 +405,12 @@ defmodule MishkaAutomation.Branch do
       on :branch_wait_ended, :wake,
         get_by: [id: :branch_id],
         inputs: [:step_id, :visit, :payload]
+    end
+  end
+
+  calculations do
+    calculate :ended_on, :map, expr(data["branch_ended_on"]) do
+      description "What of it ended on an outcome nothing follows (`MishkaAutomation.Engine.EndedOn`)."
     end
   end
 
