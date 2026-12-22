@@ -65,13 +65,13 @@ defmodule MishkaAutomation.Resources.Calculations.Evidence do
              count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at > COALESCE(
                (SELECT max(w2.answered_at) FROM mishka_automation_waits AS w2
                 JOIN mishka_automation_runs AS r2 ON r2.id = w2.run_id
-                WHERE r2.workflow_id = ? AND r2.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'
+                WHERE r2.workflow_id = ? AND NOT r2.sandbox AND r2.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'
                   AND w2.kind = 'decision' AND w2.answer_kind IN ('changes', 'rejected')
                   AND w2.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'),
                '-infinity'::timestamp)) AS streak
            FROM mishka_automation_waits AS w
            JOIN mishka_automation_runs AS rw ON rw.id = w.run_id
-           WHERE rw.workflow_id = ? AND rw.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'
+           WHERE rw.workflow_id = ? AND NOT rw.sandbox AND rw.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'
              AND w.kind = 'decision' AND w.state = 'answered'
              AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS c
          LEFT JOIN mishka_automation_runs AS r

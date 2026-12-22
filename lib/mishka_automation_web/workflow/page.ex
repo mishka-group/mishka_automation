@@ -104,6 +104,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :shown_state,
       :actor_role,
       :run_count,
+      :live_run_count,
       :open_run_count,
       :runs_today,
       :well_share,
@@ -188,8 +189,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   @doc """
-  The runs the lane can show, for the choice above it: the newest run and every run that has not
-  ended (the newest 5), each once and newest first, with the one shown marked, and `more`, how many
+  The runs the lane can show, for the choice above it, tries in the sandbox aside: the newest run and
+  every run that has not ended (the newest 5), each once and newest first, with the one shown marked, and `more`, how many
   other runs have not ended. There is nothing to choose when it holds one run.
   """
   @spec lane_runs(Workflow.t()) :: %{choices: [map()], more: non_neg_integer()}
@@ -893,7 +894,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp error_line(nil, nil), do: nil
   defp error_line(nil, error), do: error
   defp error_line(step, nil), do: gettext("{$step}: The step reported an error", step: step)
-  defp error_line(step, error), do: "#{step}: #{error}"
+
+  # A run's own error begins with the step it stopped at ("Fetch failed: no answer").
+  defp error_line(step, error),
+    do: if(String.starts_with?(error, step), do: error, else: "#{step}: #{error}")
 
   defp card_text(%{decision: %{"prompt" => prompt} = decision}, step) when is_binary(prompt) do
     asked = sentence(prompt) <> " " <> asked_by(decision, step)

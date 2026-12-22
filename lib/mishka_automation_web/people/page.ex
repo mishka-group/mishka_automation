@@ -628,7 +628,7 @@ defmodule MishkaAutomationWeb.People.Page do
       :shown_state,
       :trigger,
       :start_count,
-      :run_count,
+      :live_run_count,
       :runs_today,
       project: [:name],
       latest_run: [:current_step_name]
@@ -660,7 +660,7 @@ defmodule MishkaAutomationWeb.People.Page do
       level: workflow.level,
       state: workflow.shown_state,
       now: WorkflowParts.latest_line(workflow, user, now),
-      runs: workflow.run_count || 0
+      runs: workflow.live_run_count || 0
     }
   end
 

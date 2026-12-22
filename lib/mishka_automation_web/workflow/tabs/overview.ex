@@ -299,7 +299,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <.tile
                 label={gettext("Runs today")}
                 value={@workflow.runs_today || 0}
-                note={gettext("{$n} in all", n: @workflow.run_count || 0)}
+                note={gettext("{$n} in all", n: @workflow.live_run_count || 0)}
                 testid="activity-today"
               />
               <.tile

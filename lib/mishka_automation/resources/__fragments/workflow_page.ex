@@ -297,7 +297,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
                    LEFT JOIN (SELECT inserted_at::date AS day, count(*) AS runs,
                                      count(*) FILTER (WHERE state = 'failed') AS failed
                               FROM mishka_automation_runs
-                              WHERE workflow_id = ? AND inserted_at >= CURRENT_DATE - 13
+                              WHERE workflow_id = ? AND NOT sandbox AND inserted_at >= CURRENT_DATE - 13
                               GROUP BY 1) AS c ON c.day = d.day)
                   """,
                   id
@@ -305,7 +305,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
               ) do
       public? true
 
-      description "Its runs on each of the last 14 days (UTC), with the failed ones apart, in one grouped read."
+      description "Its runs outside the sandbox on each of the last 14 days (UTC), with the failed ones apart, in one grouped read."
     end
 
     calculate :step_numbers,
@@ -316,7 +316,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
                   (WITH s AS (SELECT sr.id, sr.run_id, sr.state, sr.attempt, sr.run_ms
                               FROM mishka_automation_step_runs AS sr
                               JOIN mishka_automation_runs AS run ON run.id = sr.run_id
-                              WHERE run.workflow_id = ? AND sr.step_id = ?
+                              WHERE run.workflow_id = ? AND NOT run.sandbox AND sr.step_id = ?
                               ORDER BY sr.inserted_at DESC LIMIT 20)
                    SELECT jsonb_build_object(
                      'runs', count(*),
@@ -338,7 +338,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       argument :step_id, :string, allow_nil?: false
 
-      description "One of its steps over its last 20 records: `runs`, `well`, `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
+      description "One of its steps over its last 20 records outside the sandbox: `runs`, `well`, `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
     end
   end
 

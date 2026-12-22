@@ -901,30 +901,41 @@ defmodule MishkaAutomation.Workflow do
       read_action :read_any
     end
 
+    has_many :live_runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      filter expr(not sandbox)
+
+      description "Its runs outside the sandbox: the only ones its state, its shares and today's count read, as a try says nothing about how the live workflow does."
+    end
+
     has_one :latest_run, MishkaAutomation.Run do
       public? true
       read_action :read_any
       from_many? true
+      filter expr(not sandbox or parent(state) == :draft)
       sort inserted_at: :desc
-      description "Its newest run, the one the Workflows list draws."
+
+      description "Its newest run outside the sandbox, the one the Workflows list draws; a draft's newest try, as a draft runs nowhere else."
     end
 
     has_many :open_runs, MishkaAutomation.Run do
       public? true
       read_action :read_any
-      filter expr(state in [:held, :queued, :running, :waiting])
+      filter expr(not sandbox and state in [:held, :queued, :running, :waiting])
       sort inserted_at: :desc
       limit 5
 
-      description "Its newest 5 runs that have not ended, newest first: the runs One workflow's lane may show."
+      description "Its newest 5 runs outside the sandbox that have not ended, newest first: the runs One workflow's lane may show."
     end
 
     has_many :recent_runs, MishkaAutomation.Run do
       public? true
       read_action :read_any
+      filter expr(not sandbox)
       sort inserted_at: :desc
       limit 20
-      description "Its last 20 runs, newest first."
+      description "Its last 20 runs outside the sandbox, newest first."
     end
 
     has_many :versions, MishkaAutomation.Version do
@@ -972,7 +983,7 @@ defmodule MishkaAutomation.Workflow do
       public? true
       constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
 
-      description "The state the pages show (#75): its own state; for one that runs, its newest run's, except that a card any of its runs waits on shows it waiting, and one that skips its runs while a connection is refused (ADR 0020) is failing."
+      description "The state the pages show (#75): its own state; for one that runs, its newest run's outside the sandbox, except that a card any of those runs waits on shows it waiting, and one that skips its runs while a connection is refused (ADR 0020) is failing."
     end
 
     calculate :urgency,
@@ -1056,7 +1067,7 @@ defmodule MishkaAutomation.Workflow do
               ) do
       public? true
 
-      description "The share of its finished runs that finished well, with no warning; `nil` before the first."
+      description "The share of its finished runs outside the sandbox that finished well, with no warning; `nil` before the first."
     end
   end
 
@@ -1071,20 +1082,20 @@ defmodule MishkaAutomation.Workflow do
       description "The role the reader holds in its project, `nil` for none."
     end
 
-    first :latest_run_state, :runs, :state do
+    first :latest_run_state, :live_runs, :state do
       public? true
       sort inserted_at: :desc
       multitenancy :bypass
       authorize? false
     end
 
-    exists :asks_now, [:runs, :waits] do
+    exists :asks_now, [:live_runs, :waits] do
       public? true
       filter expr(kind == :decision and state == :open)
       multitenancy :bypass
       authorize? false
 
-      description "Whether a run of it waits for a person: an open decision card, not a timer or its branches."
+      description "Whether a run of it outside the sandbox waits for a person: an open decision card, not a timer or its branches."
     end
 
     count :run_count, :runs do
@@ -1093,29 +1104,37 @@ defmodule MishkaAutomation.Workflow do
       authorize? false
     end
 
-    count :open_run_count, :runs do
+    count :live_run_count, :live_runs do
+      public? true
+      multitenancy :bypass
+      authorize? false
+      description "How many runs it had outside the sandbox."
+    end
+
+    count :open_run_count, :live_runs do
       public? true
       filter expr(state in [:held, :queued, :running, :waiting])
       multitenancy :bypass
       authorize? false
-      description "How many of its runs have not ended: held, queued, running or waiting."
+
+      description "How many of its runs outside the sandbox have not ended: held, queued, running or waiting."
     end
 
-    count :finished_run_count, :runs do
+    count :finished_run_count, :live_runs do
       public? true
       filter expr(state in [:succeeded, :failed])
       multitenancy :bypass
       authorize? false
     end
 
-    count :well_run_count, :runs do
+    count :well_run_count, :live_runs do
       public? true
       filter expr(state == :succeeded and not warned)
       multitenancy :bypass
       authorize? false
     end
 
-    count :runs_today, :runs do
+    count :runs_today, :live_runs do
       public? true
       filter expr(inserted_at >= fragment("date_trunc('day', timezone('UTC', now()))"))
       multitenancy :bypass
