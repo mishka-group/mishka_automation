@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Settings.Defaults do
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64,
                    event_depth: 10, memory_at_once_node: 10_000, memory_share: 30,
-                   memory_per_second: 20_000],
+                   memory_per_second: 20_000, answer_mb: 5],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
         runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4,
                signal_depth: 5, event_depth: 3, refused_before_skip: 3],
@@ -73,6 +73,9 @@ defmodule MishkaAutomation.Settings.Defaults do
   every server lower in Settings, Memory runs (`MishkaAutomation.Memory.NodeCap`), nor its starts
   a second `memory_per_second` (20,000), so one site never holds the whole node (`memory/1`).
 
+  `ceilings.answer_mb` is the largest answer, in MB, a step or a connection's test reads from
+  another server (`MishkaAutomation.StepType.Net`, `answer_bytes/1`): 5.
+
   `workflows.delete_after_days` is how many days an archived workflow with runs waits before a
   site's admin may delete it (`MishkaAutomation.Resources.Validations.MayDelete`, #56): 90 unless
   a site sets `automation.workflows.delete_after_days` on the Settings page (0: at once, once it is
@@ -127,7 +130,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     event_depth: 10,
     memory_at_once_node: 10_000,
     memory_share: 30,
-    memory_per_second: 20_000
+    memory_per_second: 20_000,
+    answer_mb: 5
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
   @runs %{
@@ -321,6 +325,10 @@ defmodule MishkaAutomation.Settings.Defaults do
       mb: min(scripts.max_mb, Map.get(ceilings, :script_mb, 64))
     }
   end
+
+  @doc "The most bytes `site_id` reads of another server's answer: the `answer_mb` ceiling."
+  @spec answer_bytes(String.t() | nil) :: pos_integer()
+  def answer_bytes(site_id), do: max(get(site_id).ceilings.answer_mb, 1) * 1_000_000
 
   @doc """
   How many runs `site_id` keeps queued or running at once (sandbox and waiting runs aside):

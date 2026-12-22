@@ -664,7 +664,7 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 
 | Step | Type | What it does |
 |---|---|---|
-| Get the page | `http` | asks `{{input.url}}`; an address inside the network is refused (`StepType.Net`) |
+| Get the page | `http` | asks `{{input.url}}`, and where it moved to; an address inside the network is refused, and an answer over 5 MB (`StepType.Net`) |
 | Keep its words | `data.transform` | the page's headings, paragraphs and lists (the rule `words`), at most 20,000 letters |
 | Take its main points | `ai.extract`, job `fast_cheap` | title, main points, language |
 | Write the draft | `ai.generate`, job `default` | the skill `writing-a-blog-post`, the editor's note and the last draft |

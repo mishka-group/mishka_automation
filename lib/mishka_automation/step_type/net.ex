@@ -7,41 +7,66 @@ defmodule MishkaAutomation.StepType.Net do
   The one way a step type reaches another server: a checked address and one Req request.
 
     * Only `http` and `https`, and never an address inside this network (loopback, private,
-      link-local, carrier NAT), checked on the addresses the name resolves to at the moment of the
-      request, so a name that later points inward is refused too. A host that runs its own
-      services on purpose sets `config :mishka_automation, allow_private_hosts: true`.
+      link-local, carrier NAT). A host that runs its own services on purpose sets
+      `config :mishka_automation, allow_private_hosts: true`.
+    * The name is resolved once and the connection made to the address that was checked, never
+      resolved again, so a name that answers a public address to the check and a private one to the
+      connection (DNS rebinding) reaches nothing. The name still names the server for TLS (SNI and
+      the certificate check) and in `Host`. The core's `MishkaCmsCore.Runtime.SafeFetch.request/2`
+      connects, on a pool of its own that ends with the request; its `check/2` takes `https` only
+      and no private host, so the check is this module's.
     * An international host (`https://bücher.de/x`) is read in its ACE form
       (`MishkaCmsCore.Runtime.Idna.url/1`): that is the name resolved, requested and shown in the
       telemetry `:host`; an address with no byte over 127 is read as written. A Unicode host that
       is not a valid name is refused with the sentence of its reason.
-    * Redirects are not followed, since the next address would not be checked; a 3xx is the answer.
+    * A GET or HEAD follows at most three redirects, each address checked and connected to as the
+      first. On another scheme, host or port it carries no sign-in (`:attach`) and only the headers
+      `accept`, `accept-language` and `user-agent`, for that request and the ones after it. Any
+      other method follows none, and neither does a request with `follow: false`: the 3xx is the
+      answer.
+    * An answer larger than the site's ceiling (`MishkaAutomation.Settings.Defaults.answer_bytes/1`,
+      5 MB) is not read to its end: the connection closes and the request fails with a sentence.
     * Req never retries on its own: retries belong to the step's policy, which the engine keeps.
 
   `config :mishka_automation, :req_options` is merged into every request; the suite sets a
-  `Req.Test` plug there. A request that names a connection carries its kind's `:attach`, which
-  signs the `Req.Request` last, after the address is checked.
+  `Req.Test` plug there. `config :mishka_automation, :resolver` is a function of a host name (a
+  charlist) and `:inet` or `:inet6` that answers as `:inet.getaddrs/2`, which it replaces in a
+  test. A request that names a connection carries its kind's `:attach`, which signs the
+  `Req.Request` last, after the address is checked, and sees the address by its name.
 
   ## Telemetry
 
-  `[:mishka_cms, :automation_request, :start | :stop | :exception]` around each request, with
-  `:method` and `:host` (never the path, query, headers or body). `:stop` adds `:outcome`
-  (`:answered` with its `:status`, or `:failed` with its `:reason`, a refused address included).
+  `[:mishka_cms, :automation_request, :start | :stop | :exception]` around each request and its
+  redirects, with `:method` and the first `:host` (never the path, query, headers or body).
+  `:stop` adds `:outcome` (`:answered` with its `:status`, or `:failed` with its `:reason`, a
+  refused address included).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.Net.Pinned
   alias MishkaCmsCore.Runtime.Idna
 
-  @typedoc "What `request/1` asks."
+  @redirects [301, 302, 303, 307, 308]
+  @hops 3
+  @kept_headers ~w(accept accept-language user-agent)
+
+  @typedoc """
+  What `request/1` asks. `site_id` is whose ceiling on an answer's size holds; `follow: false`
+  answers a redirect as it is.
+  """
   @type request :: %{
           required(:method) => String.t(),
           required(:url) => String.t(),
           optional(:headers) => %{optional(String.t()) => String.t()},
           optional(:body) => String.t() | nil,
           optional(:timeout_ms) => pos_integer(),
-          optional(:attach) => (Req.Request.t() -> Req.Request.t())
+          optional(:attach) => (Req.Request.t() -> Req.Request.t()),
+          optional(:site_id) => String.t() | nil,
+          optional(:follow) => boolean()
         }
 
   @doc """
@@ -70,6 +95,18 @@ defmodule MishkaAutomation.StepType.Net do
   defp refusal(:not_web), do: gettext("The address must start with http:// or https://.")
   defp refusal(reason), do: plain("errors", Idna.message(reason), [])
 
+  @doc """
+  Whether a step that expects these statuses (`expect_status`) wants a redirect followed: not when
+  it asks for the redirect itself.
+
+      iex> MishkaAutomation.StepType.Net.follow?([200])
+      true
+      iex> MishkaAutomation.StepType.Net.follow?([301, 308])
+      false
+  """
+  @spec follow?([pos_integer()] | nil) :: boolean()
+  def follow?(expected), do: not Enum.any?(expected || [], &(&1 in @redirects))
+
   @doc "Sends one request after checking where it goes, inside a telemetry span."
   @spec request(request()) :: {:ok, Req.Response.t()} | {:error, String.t()}
   def request(%{method: method, url: url} = request) do
@@ -84,42 +121,134 @@ defmodule MishkaAutomation.StepType.Net do
 
   defp checked_request(_request, {:error, reason}), do: {:error, refusal(reason)}
 
-  defp checked_request(request, {:ok, ascii} = address) do
-    with :ok <- resolved_address(address) do
-      request
-      |> Map.put(:url, ascii)
-      |> req_options()
-      |> Req.new()
-      |> attached(request)
-      |> Req.request()
-      |> message()
+  defp checked_request(request, {:ok, ascii}) do
+    most = Defaults.answer_bytes(request[:site_id])
+    deadline = System.monotonic_time(:millisecond) + Map.get(request, :timeout_ms, 10_000)
+    hops = if follows?(request), do: @hops, else: :none
+
+    request
+    |> Map.merge(%{url: ascii, deadline: deadline, most: most})
+    |> sent(hops)
+  end
+
+  defp follows?(%{method: method} = request),
+    do: String.upcase(method) in ["GET", "HEAD"] and Map.get(request, :follow, true)
+
+  defp sent(%{url: url} = request, hops) do
+    with {:ok, address} <- resolved_address({:ok, url}),
+         {:ok, response} <- asked(request, address) do
+      followed(response, request, hops)
     end
+  end
+
+  defp asked(request, address) do
+    request
+    |> req_options()
+    |> Req.new()
+    |> Req.Request.put_private(:net_address, address)
+    |> Req.Request.prepend_response_steps(net_answer: &whole/1)
+    |> attached(request)
+    |> Req.request()
+    |> message(request.most)
   end
 
   defp attached(req, %{attach: attach}) when is_function(attach, 1), do: attach.(req)
   defp attached(req, _request), do: req
 
+  defp followed(%{status: status} = response, request, hops)
+       when status in @redirects and hops != :none do
+    case {Req.Response.get_header(response, "location"), hops} do
+      {[], _hops} ->
+        {:ok, response}
+
+      {_location, 0} ->
+        {:error, gettext("The address sends the request on too many times.")}
+
+      {[location | _more], hops} ->
+        with {:ok, next} <- next(request, location), do: sent(next, hops - 1)
+    end
+  end
+
+  defp followed(response, _request, _hops), do: {:ok, response}
+
+  # Where a redirect goes. What signs a request, and any header a value of the run may fill, is
+  # for the server the person named.
+  defp next(%{url: url} = request, location) do
+    case url |> URI.merge(location) |> URI.to_string() |> web() do
+      {:ok, next} ->
+        {:ok, moved(origin(next) == origin(url), %{request | url: next})}
+
+      {:error, reason} ->
+        {:error, refusal(reason)}
+    end
+  end
+
+  defp moved(true, request), do: request
+
+  defp moved(false, request) do
+    kept =
+      Map.filter(request[:headers] || %{}, fn {name, _value} ->
+        String.downcase(name) in @kept_headers
+      end)
+
+    request |> Map.delete(:attach) |> Map.put(:headers, kept)
+  end
+
+  defp origin(url) do
+    %URI{scheme: scheme, host: host, port: port} = URI.parse(url)
+    {scheme, String.downcase(host), port}
+  end
+
   defp req_options(%{method: method, url: url} = request) do
-    timeout = Map.get(request, :timeout_ms, 10_000)
+    left = max(request.deadline - System.monotonic_time(:millisecond), 1)
 
     options = [
       method: method |> String.downcase() |> String.to_existing_atom(),
       url: url,
       headers: Map.to_list(Map.get(request, :headers) || %{}),
       body: Map.get(request, :body),
-      receive_timeout: timeout,
-      connect_options: [timeout: timeout],
+      receive_timeout: left,
+      connect_options: [timeout: left],
       retry: false,
       redirect: false,
-      decode_body: true
+      decode_body: true,
+      adapter: Pinned,
+      into: &read(&1, &2, request.most)
     ]
 
     Keyword.merge(options, Application.get_env(:mishka_automation, :req_options, []))
   end
 
-  defp message({:ok, response}), do: {:ok, response}
+  # The answer piece by piece, until it is larger than the site takes.
+  defp read({:data, data}, {req, response}, most) do
+    {size, pieces} = Req.Response.get_private(response, :net_read, {0, []})
+    size = size + byte_size(data)
+    read = Req.Response.put_private(response, :net_read, {size, [pieces | data]})
+    if size > most, do: {:halt, {req, read}}, else: {:cont, {req, read}}
+  end
 
-  defp message({:error, exception}) do
+  # The body read by `read/3` put back where Req's own steps (JSON) look for it.
+  defp whole({req, response}) do
+    {_size, pieces} = Req.Response.get_private(response, :net_read, {0, []})
+    {%{req | into: nil}, %{response | body: IO.iodata_to_binary(pieces)}}
+  end
+
+  defp message({:ok, response}, most) do
+    case Req.Response.get_private(response, :net_read, {0, []}) do
+      {size, _pieces} when size > most ->
+        {:error,
+         plain(
+           "default",
+           gettext_noop("The answer is larger than {$most} MB, the most a step reads."),
+           most: div(most, 1_000_000)
+         )}
+
+      _whole ->
+        {:ok, response}
+    end
+  end
+
+  defp message({:error, exception}, _most) do
     reason = Exception.message(exception)
     {:error, reason}
   end
@@ -135,13 +264,20 @@ defmodule MishkaAutomation.StepType.Net do
   network, unless the host allows private hosts.
   """
   @spec check_address(String.t()) :: :ok | {:error, String.t()}
-  def check_address(url), do: url |> web() |> resolved_address()
+  def check_address(url),
+    do: with({:ok, _address} <- url |> web() |> resolved_address(), do: :ok)
 
+  # The address to connect to: every address of the name is checked, the first is used.
   defp resolved_address({:ok, ascii}) do
     %URI{host: host} = URI.parse(ascii)
 
-    with {:ok, addresses} <- resolve(host) do
-      allowed(Application.get_env(:mishka_automation, :allow_private_hosts, false), addresses)
+    with {:ok, [first | _others] = addresses} <- resolve(host),
+         :ok <-
+           allowed(
+             Application.get_env(:mishka_automation, :allow_private_hosts, false),
+             addresses
+           ) do
+      {:ok, first}
     end
   end
 
@@ -174,9 +310,11 @@ defmodule MishkaAutomation.StepType.Net do
   defp resolve(host) do
     name = host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.to_charlist()
 
+    getaddrs = Application.get_env(:mishka_automation, :resolver, &:inet.getaddrs/2)
+
     addresses =
       for family <- [:inet, :inet6],
-          {:ok, found} <- [:inet.getaddrs(name, family)],
+          {:ok, found} <- [getaddrs.(name, family)],
           address <- found,
           do: address
 
@@ -206,6 +344,8 @@ defmodule MishkaAutomation.StepType.Net do
   def private?({169, 254, _, _}), do: true
   def private?({172, b, _, _}) when b in 16..31, do: true
   def private?({192, 168, _, _}), do: true
+  def private?({192, 0, 0, _}), do: true
+  def private?({198, b, _, _}) when b in 18..19, do: true
   def private?({100, b, _, _}) when b in 64..127, do: true
   def private?({a, _, _, _}) when a >= 224, do: true
   def private?({0, 0, 0, 0, 0, 0, 0, 0}), do: true
@@ -217,6 +357,7 @@ defmodule MishkaAutomation.StepType.Net do
   def private?({0x2002, a, b, _, _, _, _, _}), do: private?(from_mapped(a, b))
   def private?({a, _, _, _, _, _, _, _}) when a in 0xFC00..0xFDFF, do: true
   def private?({a, _, _, _, _, _, _, _}) when a in 0xFE80..0xFEBF, do: true
+  def private?({a, _, _, _, _, _, _, _}) when a in 0xFEC0..0xFEFF, do: true
   def private?({a, _, _, _, _, _, _, _}) when a in 0xFF00..0xFFFF, do: true
   def private?(_address), do: false
 

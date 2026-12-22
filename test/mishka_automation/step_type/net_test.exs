@@ -20,7 +20,8 @@ defmodule MishkaAutomation.StepType.NetTest do
           {"64:ff9b:1::808:808", true},
           {"2002:c0a8:1::1", true},
           {"2002:808:808::1", false},
-          {"2606:2800:21f::1", false}
+          {"2606:2800:21f::1", false},
+          {"fec0::1", true}
         ] do
       {:ok, ip} = address |> String.to_charlist() |> :inet.parse_address()
       assert Net.private?(ip) == private?, address

@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.StepTypesTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.{Plugins, StepType}
 
   alias MishkaAutomation.StepType.{
@@ -372,8 +374,12 @@ defmodule MishkaAutomation.StepTypesTest do
       assert_received {:reached, "93.184.215.14"}
     end
 
-    test "a page that sends the reader on is not followed, so an address behind it is never asked" do
+    test "a page that moved is read where it went, and an address inside the network never is" do
+      test = self()
+
       Req.Test.stub(Net, fn conn ->
+        send(test, {:reached, conn.host})
+
         conn
         |> Plug.Conn.put_resp_header("location", "http://169.254.169.254/latest/")
         |> Plug.Conn.send_resp(302, "")
@@ -384,7 +390,40 @@ defmodule MishkaAutomation.StepTypesTest do
                  input: %{"input" => %{"url" => @public}}
                })
 
-      assert Exception.message(error) =~ "302"
+      assert Exception.message(error) =~ "inside this network"
+      assert_received {:reached, "93.184.215.14"}
+      refute_received {:reached, _inside}
+
+      moved!()
+      step = %{"url" => @public <> "/old"}
+
+      assert {:ok, %{output: %{"status" => 200, "body" => "moved"}}} =
+               exec(Http, settings(Http, step))
+
+      asks = Map.put(step, "expect_status", [301])
+      assert {:ok, %{output: %{"status" => 301}}} = exec(Http, settings(Http, asks))
+    end
+
+    # `/old` moved to `/new`.
+    defp moved! do
+      Req.Test.stub(Net, fn
+        %{request_path: "/new"} = conn ->
+          Plug.Conn.send_resp(conn, 200, "moved")
+
+        conn ->
+          conn |> Plug.Conn.put_resp_header("location", "/new") |> Plug.Conn.send_resp(301, "")
+      end)
+    end
+
+    test "an answer larger than the site reads fails the step with a sentence" do
+      Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 200, String.duplicate("a", 5_000_001)))
+      assert {:error, error} = exec(Http, settings(Http, %{"url" => @public}))
+      assert error |> Exception.message() |> unmarked() =~ "larger than 5 MB"
+
+      assert {:ok, %{outcome: "unhealthy", output: %{"reason" => reason}}} =
+               exec(HealthCheck, settings(HealthCheck, %{"url" => @public}))
+
+      assert unmarked(reason) =~ "larger than 5 MB"
     end
 
     test "a filled address that points inside the network is refused, and never sent" do
@@ -473,6 +512,17 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert {:ok, %{outcome: "healthy", output: %{"status" => 200, "latency_ms" => _}}} =
                exec(HealthCheck, check)
+    end
+
+    test "a site that moved is as well as the page it moved to, unless the redirect is expected" do
+      moved!()
+      check = %{"url" => @public <> "/old", "contains" => "moved"}
+      assert {:ok, %{outcome: "healthy"}} = exec(HealthCheck, settings(HealthCheck, check))
+
+      asks = %{"url" => @public <> "/old", "expect_status" => [301]}
+
+      assert {:ok, %{outcome: "healthy", output: %{"status" => 301}}} =
+               exec(HealthCheck, settings(HealthCheck, asks))
     end
 
     test "is unhealthy on a bad status, missing text or no server" do

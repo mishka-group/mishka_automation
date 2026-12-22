@@ -34,6 +34,5 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 
 - `docs/ai-security-review.md`, the illustrated guide, the check in Chrome with the real blog, and
   the stage's close (#269 stays open).
-- #285: the HTTP step resolves a name twice, reads an answer of any size and follows no redirect.
 - #286: a page drafted twice gives the same slug, which the blog refuses after the approval.
 - The template starts by hand; a webhook start is added in the builder.

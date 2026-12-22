@@ -7,8 +7,9 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   Asks a web address whether it is well: one GET, timed. The step follows `healthy` when the
   status is expected (200–399 when `expect_status` is empty), the answer came within
   `max_latency_ms`, and the body holds `contains` when it is set; otherwise `unhealthy`. A server
-  that cannot be reached is `unhealthy` too: an unhealthy answer is what this step is for, not a
-  failure of the step.
+  that cannot be reached, or whose answer is larger than the site reads, is `unhealthy` too: an unhealthy answer is what this step is for, not a
+  failure of the step. An address that moved is asked where it went
+  (`MishkaAutomation.StepType.Net`), unless `expect_status` names a redirect's own status.
 
   `url_from` reads the address from the step's data instead, as a dotted path: `item` for the
   item of a group that runs for each item, `input.site` for a run's input. An address the path
@@ -108,9 +109,9 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     }
 
   @impl Jido.Action
-  def run(%{settings: settings} = params, _context) do
+  def run(%{settings: settings} = params, context) do
     started = System.monotonic_time(:millisecond)
-    result = settings |> address(Map.get(params, :input) || %{}) |> asked(settings)
+    result = settings |> address(Map.get(params, :input) || %{}) |> asked(settings, context)
     latency = System.monotonic_time(:millisecond) - started
     {outcome, output} = judge(result, latency, settings)
     answer = %{outcome: outcome, output: Map.put(output, "latency_ms", latency)}
@@ -129,10 +130,17 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp address(%{url: url}, _input), do: {:ok, url}
 
-  defp asked({:ok, url}, settings),
-    do: Net.request(%{method: "GET", url: url, timeout_ms: settings.timeout_ms})
+  defp asked({:ok, url}, settings, context) do
+    Net.request(%{
+      method: "GET",
+      url: url,
+      timeout_ms: settings.timeout_ms,
+      site_id: context[:site_id],
+      follow: Net.follow?(settings.expect_status)
+    })
+  end
 
-  defp asked({:error, reason}, _settings), do: {:error, reason}
+  defp asked({:error, reason}, _settings, _context), do: {:error, reason}
 
   defp judge({:error, reason}, _latency, _settings), do: {"unhealthy", %{"reason" => reason}}
 

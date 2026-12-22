@@ -11,6 +11,10 @@ defmodule MishkaAutomation.StepType.Http do
   reads (`reads_when`), so the level gate treats it as a read; any other method is an outside
   action (`MishkaAutomation.Trust.Gate`).
 
+  A GET or HEAD to an address that moved goes on to where it went, at most three times, and an
+  answer larger than the site reads (5 MB) fails the step (`MishkaAutomation.StepType.Net`). A step
+  whose `expect_status` names a redirect's own status (301) gets that answer instead.
+
   `receiver` says what the receiver does with that key: `"unknown"` (the default), `"honours"` (it
   answers a second call with the first one's result) or `"ignores"`. A step whose receiver ignores
   it is `repeat: :unsafe` (`repeat_of/1`), so the engine tries it once: a failure follows its
@@ -327,7 +331,9 @@ defmodule MishkaAutomation.StepType.Http do
       url: settings.url |> Helpers.written(data) |> String.trim(),
       headers: idempotency(%{settings | headers: headers}, context),
       body: Helpers.written_body(settings.body, data),
-      timeout_ms: settings.timeout_ms
+      timeout_ms: settings.timeout_ms,
+      site_id: context[:site_id],
+      follow: Net.follow?(settings.expect_status)
     }
   end
 

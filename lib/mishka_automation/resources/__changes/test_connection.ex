@@ -208,7 +208,16 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
       {:ok, %{url: url, attach: attach}} ->
         started = System.monotonic_time(:millisecond)
-        answer = Net.request(%{method: "GET", url: url, attach: attach, timeout_ms: 10_000})
+
+        answer =
+          Net.request(%{
+            method: "GET",
+            url: url,
+            attach: attach,
+            timeout_ms: 10_000,
+            site_id: connection.site_id
+          })
+
         ms = System.monotonic_time(:millisecond) - started
         {:ok, result(answer, ms)}
 
