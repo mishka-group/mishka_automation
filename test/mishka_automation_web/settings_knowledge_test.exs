@@ -16,9 +16,11 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
   import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
+  import MishkaAutomation.Test.Spend, only: [usage!: 2]
 
   alias MishkaAutomation.Knowledge.{Reranker, Spaces}
   alias MishkaAutomation.KnowledgeSpace
+  alias MishkaAutomation.Spend.Budgets
   alias MishkaCmsCore.Test.Factory
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
@@ -123,6 +125,35 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       assert Spaces.live(ctx.site.id) == nil
       assert text(view, "[data-testid=settings-knowledge-state]") == ["Off: search by words"]
       Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
+    end
+  end
+
+  test "Knowledge's spend is this month's, the number By model shows, never the model's total",
+       ctx do
+    space = MishkaAutomation.Test.Knowledge.stub_embedder(ctx.site, [["refund"]])
+    Ash.Seed.update!(space, %{tokens: 49_379, cost: Decimal.new("0.0074")})
+    Spaces.forget(ctx.site.id)
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      assert [live] = conn |> open() |> text("[data-testid=settings-knowledge-live]")
+      assert live =~ "Knowledge this month $0.00, 0 calls"
+      refute live =~ "so far" or live =~ "49,379"
+    end
+
+    usage!(ctx.site, kind: :knowledge, job: "knowledge.embed", cost: "1.25")
+    usage!(ctx.site, kind: :knowledge, job: "knowledge.rerank", cost: "0.50")
+    usage!(ctx.site, cost: "3")
+
+    for {conn, person} <- [{ctx.master_conn, ctx.master}, {ctx.keeper_conn, ctx.keeper}] do
+      assert %{cost: cost, calls: 2} =
+               ctx.site.id
+               |> Budgets.models(person)
+               |> Map.fetch!(:parts)
+               |> Enum.find(&(&1.kind == :knowledge))
+
+      assert Decimal.equal?(cost, "1.75")
+      assert [live] = conn |> open() |> text("[data-testid=settings-knowledge-live]")
+      assert live =~ "Knowledge this month $1.75, 2 calls"
     end
   end
 

@@ -307,8 +307,9 @@ defmodule MishkaAutomation.Spend.Budgets do
   `%{key:, kind:, provider:, model:, name:, cost:, calls:, unpriced_calls:, share:}` (`share` in
   percent of the spend), a model's also with `:jobs` and `:fallback_of`, the keys of the jobs of the
   site it does now and of those that fall back to it (`MishkaAutomation.ModelJob`), the models that
-  spent most first (at most eight; the rest in one part, `:other`), then what Knowledge spent (its embeds and reranks, never mixed with the models' answers), the tools
-  that cost money and the coding agents. Three queries.
+  spent most first (at most eight; the rest in one part, `:other`), then what Knowledge spent (its
+  embeds and reranks, never mixed with the models' answers), the tools that cost money and the
+  coding agents. Three queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
           spent: Decimal.t(),
@@ -388,6 +389,40 @@ defmodule MishkaAutomation.Spend.Budgets do
         shown ++
           other ++
           Enum.map(@others, &part(&1, sums, Reads.key(:kind, &1), spent))
+    }
+  end
+
+  @doc """
+  What Knowledge spent this month on `site_id`, its embeds and reranks: `:cost`, `:calls` and
+  `:unpriced_calls`, the same numbers as its part of `models/3`. One query.
+  """
+  @spec knowledge(String.t(), map() | nil, DateTime.t()) :: %{
+          cost: Decimal.t(),
+          calls: non_neg_integer(),
+          unpriced_calls: non_neg_integer()
+        }
+  def knowledge(site_id, actor, now \\ DateTime.utc_now()) do
+    {first, today} = month_so_far(site_id, now)
+
+    sums =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(day >= ^first and day <= ^today)
+      |> of_part(:knowledge)
+      |> Ash.aggregate(
+        [
+          {:cost, :sum, field: :cost},
+          {:calls, :sum, field: :calls},
+          {:unpriced_calls, :sum, field: :unpriced_calls}
+        ],
+        Spend.as_system(site_id, actor)
+      )
+      |> Reads.counted()
+
+    %{
+      cost: Spend.or_zero(sums[:cost]),
+      calls: sums[:calls] || 0,
+      unpriced_calls: sums[:unpriced_calls] || 0
     }
   end
 

@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   **Model for embeddings.** Whether search finds notes by meaning as well as by their words: the
   site's live space (`MishkaAutomation.KnowledgeSpace`), its embedder and model, how much of the
-  site it embedded, its tokens and cost so far, and why its last batch failed. A model that builds
+  site it embedded, what Knowledge spent this month (its embeds and reranks, the number By model of
+  Trust > Budgets shows, `MishkaAutomation.Spend.Budgets.knowledge/3`), and why its last batch failed. A model that builds
   beside the live one shows how far it got, and why it waits to go live when a plugin holds it.
   The form (`MishkaAutomation.Knowledge.Page.EmbeddingForm`) picks an installed embedder, one of
   the site's model providers that can embed and one of its models, and answers what a start would
@@ -61,6 +62,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   alias MishkaAutomation.Knowledge.{Embedder, Embedding, Parser, Reranker, Spaces}
   alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, Picks, RerankerForm}
   alias MishkaAutomation.KnowledgeSpace
+  alias MishkaAutomation.Spend.{Budgets, Words}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Errors
@@ -121,7 +123,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
        )
        when is_binary(site_id) do
     status = Embedding.status(site_id)
-    if spaces(status) == spaces(before), do: assign(socket, status: status), else: read(socket)
+
+    if spaces(status) == spaces(before),
+      do: assign(socket, status: status, month: month(socket)),
+      else: read(socket)
   end
 
   defp heard(socket, {:settings_moved, kinds}) do
@@ -139,6 +144,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
     assign(socket,
       status: status,
+      month: month(socket),
       reranker: reranker,
       models: %{
         live: status.live && space_model(status.live.space),
@@ -153,7 +159,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     )
   end
 
-  defp read(socket), do: assign(socket, status: nil, reranker: nil, parsers: Parser.states())
+  defp read(socket),
+    do: assign(socket, status: nil, month: nil, reranker: nil, parsers: Parser.states())
+
+  defp month(%{assigns: %{context: context}}),
+    do: Budgets.knowledge(context.site_id, context.actor)
 
   defp spaces(%{live: live, building: building}),
     do: {live && live.space.id, building && building.space.id}
@@ -417,7 +427,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               {gettext("Turn off")}
             </Components.action_button>
           </div>
-          <Frame.facts rows={space_rows(@status.live, @status.pieces, @models.live, @offers)} />
+          <Frame.facts rows={
+            space_rows(@status.live, @status.pieces, @models.live, @offers) ++ [month_row(@month)]
+          } />
           <Frame.note :if={why = unusable(@models.live)} testid="settings-knowledge-pick">
             {why}
           </Frame.note>
@@ -674,11 +686,19 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          embedded: Frame.number(embedded),
          pieces: Frame.number(pieces),
          share: share
-       )},
-      {gettext("Tokens so far"), Frame.number(space.tokens)},
-      {gettext("Cost so far"), spent(space, model)}
+       )}
     ]
   end
+
+  # The site's Knowledge as By model counts it, so the two pages say one number.
+  defp month_row(month),
+    do:
+      {gettext("Knowledge this month"),
+       gettext(
+         ".input {$count :number}\n.match $count\none {{{$cost}, 1 call}}\n* {{{$cost}, {$count} calls}}",
+         cost: Words.cost(month.cost, month.unpriced_calls),
+         count: month.calls
+       )}
 
   # Who embeds now; a model that cannot be called embeds nothing, so the row names the model the
   # pieces kept so far were embedded with.
@@ -686,16 +706,6 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     case unusable(model) do
       nil -> {gettext("Embeds with"), embedder_label(space, offers)}
       _why -> {gettext("Embedded with"), space.model}
-    end
-  end
-
-  # Words a model with no known price embedded cost something nobody knows; a local model's cost 0.
-  defp spent(space, model) do
-    unpriced? = not match?({:ok, %{price: price}} when is_number(price), model)
-
-    case not Decimal.gt?(space.cost, 0) and space.tokens > 0 and unpriced? do
-      true -> gettext("not known for this model")
-      false -> dollars(space.cost)
     end
   end
 

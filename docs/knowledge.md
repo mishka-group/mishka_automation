@@ -398,7 +398,8 @@ a person confirms; whether the size has an index) and `Embedding.piece_states/2`
 
 **Settings, Knowledge** (`MishkaAutomationWeb.Settings.Knowledge`, the part the built-in drawer's
 Open its settings opens; no board draws it, so it takes the Settings parts' look). Model for
-embeddings: the live space (embedder, share embedded, tokens and cost so far, the last failure)
+embeddings: the live space (embedder, share embedded, what Knowledge spent this
+month as Trust > Budgets > By model counts it, the last failure)
 and the one building beside it (its share, why a plugin holds it), each with Turn off or Stop
 building after a question; the form `Knowledge.Page.EmbeddingForm` (an installed embedder, one of
 the site's model providers that can embed, or why there is none, then one of its models, searched or
