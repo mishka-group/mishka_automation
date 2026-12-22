@@ -29,17 +29,22 @@ defmodule MishkaAutomation.AI.Ask do
     * `job`: what it is for, one of the site's jobs (`MishkaAutomation.ModelJob`). A job the site
       set no model for uses `default`.
     * `actor`: the person who asks, of the site or a master; the usage counts for them. Nil when
-      no person asked. Whether this person may press the extension's button is the extension's to
-      check: no Automation permission is asked for.
+      no person asked. Only their site is checked, see "Who may ask".
     * `instructions`, `max_tokens` (1024), `timeout_ms` (a minute, ten at most) and `name`, what
       its run is called.
+
+  ## Who may ask
+
+  The extension that calls must check that. A question asks no Automation permission, because the
+  people who press an extension's button often have none, so an unchecked call lets anyone who
+  reaches it spend the site's budget.
 
   ## What it is
 
   A run with one step, `ai.generate` or `ai.extract`, so the site's provider and keys, the budget
   gate, the usage row, the log and the tries are the ones of every AI step. The run belongs to a
-  hidden draft (`MishkaAutomation.Workflow :create_ask`) in the site's first project, whose budget
-  counts it too; both are gone a day later, and the usage row stays. It runs in the sandbox with
+  hidden draft (`MishkaAutomation.Workflow :create_ask`) in the site's oldest project, and its cost
+  counts in that project's budget as well as the site's; both are gone a day later, and the usage row stays. It runs in the sandbox with
   its step "Run it for real": no level asks a person before it.
 
   The caller waits for the answer, up to `timeout_ms`. It follows the run's topic in a task of its

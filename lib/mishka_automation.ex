@@ -569,6 +569,10 @@ defmodule MishkaAutomation do
           schema: [%{name: "tag"}]
         })
 
+  The extension must check itself that the person may ask: no Automation permission is asked of
+  them. The question's hidden draft lives in the site's oldest project, so its cost counts in that
+  project's budget too.
+
   `{:error, :not_available}` when Automation or its AI part is off on the site, or has no model
   there; `{:error, :timeout}`; else `{:error, reason}` with a sentence for a person, or the errors
   of a question that is not right. `MishkaAutomation.Ask.available?/2` says beforehand whether to

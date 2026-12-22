@@ -20,6 +20,10 @@ defmodule MishkaAutomation.Ask do
         {:error, reason} -> show(reason)
       end
 
+  The extension must check itself that the person may ask, before it calls: `ask/1` asks no
+  Automation permission of them. What a question costs counts in the budget of the site's oldest
+  project too, where its hidden draft lives.
+
   `MishkaAutomation.AI.Ask` says what a question holds and what its answers are.
   """
 
