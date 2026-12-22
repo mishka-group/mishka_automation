@@ -60,7 +60,7 @@ defmodule MishkaAutomation.AI.Call.Request do
 
     field :context, list(), default: [], derives: "validate(list, max_len=5000)"
 
-    field :schema, module()
+    field :schema, module() | map()
     field :tools, list(), default: [], derives: "validate(list, max_len=500)"
 
     field :tool_search_after, integer(),

@@ -174,7 +174,7 @@ defmodule MishkaAutomationWeb.Run.Table do
   draws: loading until the table's first count lands. `table` is what the `filters` and `head`
   slots are handed.
   """
-  @spec counts_async(map()) :: Phoenix.LiveView.AsyncResult.t()
+  @spec counts_async(map()) :: struct()
   def counts_async(%{state: %{filter_counts: %{state: %{} = counts}}}),
     do: Phoenix.LiveView.AsyncResult.ok(counts)
 

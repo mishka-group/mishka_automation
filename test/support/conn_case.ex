@@ -40,7 +40,7 @@ defmodule MishkaAutomation.ConnCase do
 
       assert attribute_words(view, "[data-testid=trust-raise]", "title") == ["It can't ask yet."]
   """
-  @spec attribute_words(Phoenix.LiveViewTest.View.t() | String.t(), String.t(), String.t()) ::
+  @spec attribute_words(struct() | String.t(), String.t(), String.t()) ::
           [String.t()]
   def attribute_words(page, selector, name) when is_binary(selector) and is_binary(name) do
     page

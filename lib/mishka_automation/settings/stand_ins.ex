@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Settings.StandIns do
   its options (else its default), a whole number in its range, or `{:error, sentence}` naming the
   first one that is not.
   """
-  @spec checked_values([map()], map()) :: {:ok, map()} | {:error, String.t()}
+  @spec checked_values([map() | keyword()], map()) :: {:ok, map()} | {:error, String.t()}
   def checked_values(keys, values) do
     Enum.reduce_while(keys, {:ok, %{}}, fn key, {:ok, acc} ->
       key = Map.new(key)

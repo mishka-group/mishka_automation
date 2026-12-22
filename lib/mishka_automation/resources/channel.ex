@@ -273,7 +273,7 @@ defmodule MishkaAutomation.Channel do
       iex> MishkaAutomation.Channel.key(%{slug: "team-pager"})
       "custom.team-pager"
   """
-  @spec key(%{slug: String.t()}) :: String.t()
+  @spec key(%{required(:slug) => String.t(), optional(atom()) => any()}) :: String.t()
   def key(%{slug: slug}), do: @prefix <> slug
 
   @doc """
@@ -282,7 +282,11 @@ defmodule MishkaAutomation.Channel do
       iex> MishkaAutomation.Channel.sent_as(%{method: :post, path: "/v2/messages"})
       "POST /v2/messages"
   """
-  @spec sent_as(%{method: atom(), path: String.t()}) :: String.t()
+  @spec sent_as(%{
+          required(:method) => atom(),
+          required(:path) => String.t(),
+          optional(atom()) => any()
+        }) :: String.t()
   def sent_as(%{method: method, path: path}),
     do: "#{method |> Atom.to_string() |> String.upcase()} #{path}"
 

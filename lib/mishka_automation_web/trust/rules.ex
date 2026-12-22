@@ -148,7 +148,11 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   lists them: `{title, note}`, the workflow and the step, then the run's number and when, in the
   site's time zone.
   """
-  @spec last_hits(%{site_id: String.t(), pattern: String.t()}) :: [{String.t(), String.t()}]
+  @spec last_hits(%{
+          required(:site_id) => String.t(),
+          required(:pattern) => String.t(),
+          optional(atom()) => any()
+        }) :: [{String.t(), String.t()}]
   def last_hits(%{site_id: site_id, pattern: pattern}) do
     StepRun
     |> Ash.Query.filter(level_gate == :blocked and blocked_by == ^pattern)

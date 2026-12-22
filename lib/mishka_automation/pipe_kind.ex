@@ -107,6 +107,7 @@ defmodule MishkaAutomation.PipeKind do
           optional(:labels) => %{String.t() => String.t()},
           optional(:step_ids) => [String.t()],
           optional(:document) => map(),
+          optional(:paths) => term(),
           optional(:site_id) => String.t() | nil,
           optional(:actor) => map() | nil
         }

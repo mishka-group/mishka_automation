@@ -168,7 +168,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
   agent may do" until it shows every row, and answers the page's HTML: a list shows its first
   rows only (`MishkaAutomationWeb.Hub.Sections.workflows/1`).
   """
-  @spec show_all(Phoenix.LiveViewTest.View.t(), String.t()) :: String.t()
+  @spec show_all(struct(), String.t()) :: String.t()
   def show_all(view, box) do
     more = "[data-testid=hub-agent-shown][data-box=#{box}] [data-testid=hub-agent-more]"
 

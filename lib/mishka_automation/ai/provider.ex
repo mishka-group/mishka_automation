@@ -71,7 +71,8 @@ defmodule MishkaAutomation.AI.Provider do
           optional(:typed_output) => boolean(),
           optional(:thinking) => boolean(),
           optional(:prompt_cache) => boolean(),
-          optional(:tool_search) => boolean()
+          optional(:tool_search) => boolean(),
+          optional(:refusal_probe) => boolean()
         }
 
   @typedoc """

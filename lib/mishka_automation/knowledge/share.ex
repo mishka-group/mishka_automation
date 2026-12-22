@@ -68,7 +68,11 @@ defmodule MishkaAutomation.Knowledge.Share do
   ]
 
   @typedoc "A place a note may reach: its scope and the memory that holds it there."
-  @type target :: %{scope: atom(), memory_id: String.t()}
+  @type target :: %{
+          required(:scope) => atom(),
+          required(:memory_id) => String.t(),
+          optional(:name) => String.t()
+        }
 
   @doc "The permissions that decide a share request."
   @spec sharers() :: [String.t()]

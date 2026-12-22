@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
   @spec build_export(
           Changeset.t(),
           (Changeset.t(), struct() -> Changeset.t()),
-          (Ash.Resource.record() -> term())
+          (struct() -> term())
         ) :: Changeset.t()
   def build_export(changeset, written, tell) do
     changeset

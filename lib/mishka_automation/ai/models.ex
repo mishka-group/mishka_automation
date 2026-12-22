@@ -239,7 +239,7 @@ defmodule MishkaAutomation.AI.Models do
   Whether a call to a model of `provider` costs nothing: a server the site runs, whose kind takes
   an address and no key. Its models still cost what their rows say when a price is typed there.
   """
-  @spec free?(%{kind: String.t()}) :: boolean()
+  @spec free?(%{required(:kind) => String.t(), optional(atom()) => any()}) :: boolean()
   def free?(%{kind: kind}) do
     case Plugins.fetch(:model_providers, kind) do
       {:ok, module} -> Plugins.values(module).needs == :address

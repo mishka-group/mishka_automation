@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Changes.HubLeaveEditors do
   Revokes every live key and agent sign-in of `mcp`'s address with `reason`, through the client's
   own `:revoke`; the caller takes their agents off the editors (`after_commit/1`).
   """
-  @spec revoke_clients(Ash.Resource.record(), String.t()) :: Ash.BulkResult.t()
+  @spec revoke_clients(struct(), String.t()) :: Ash.BulkResult.t()
   def revoke_clients(mcp, reason) do
     HubClient
     |> Ash.Query.filter(group == ^mcp.key and is_nil(revoked_at))
@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Resources.Changes.HubLeaveEditors do
   Puts the revoked clients' ids `ids` on `record`, for `after_commit/1` to read once the caller
   is kept.
   """
-  @spec revoked(Ash.Resource.record(), [String.t()]) :: Ash.Resource.record()
+  @spec revoked(struct(), [String.t()]) :: struct()
   def revoked(record, ids), do: Ash.Resource.put_metadata(record, :revoked_clients, ids)
 
   @doc """
