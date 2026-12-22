@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "The run's first job: who started it, and whether in the sandbox."
   @spec run_started(MishkaAutomation.Run.t()) :: :ok
   def run_started(run) do
-    who = started_by(run)
+    {who, unnamed} = started_by(run)
 
     message =
       case run.sandbox do
@@ -75,14 +75,8 @@ defmodule MishkaAutomation.Engine.Lines do
         false -> plain("default", gettext_noop("Run started by {$who}"), who: who)
       end
 
-    write(
-      run,
-      "run_started",
-      message,
-      nil,
-      %{"sandbox" => run.sandbox, "started_by_kind" => to_string(run.started_by_kind)},
-      "run_started"
-    )
+    meta = %{"sandbox" => run.sandbox, "started_by_kind" => to_string(run.started_by_kind)}
+    write(run, "run_started", message, nil, Map.merge(meta, unnamed), "run_started")
   end
 
   @doc "A piece of `step` is about to run as `step_run`."
@@ -659,22 +653,26 @@ defmodule MishkaAutomation.Engine.Lines do
   defp cut(message) when byte_size(message) <= @max, do: message
   defp cut(message), do: String.slice(message, 0, @max) <> "…"
 
-  # The person's email is read without a site: a master who started it belongs to none, so the
-  # run's site would never find them.
+  # Who started it, and what the line keeps of a master. The person is read without a site: a master
+  # belongs to none, and every reader of the run reads the line, so it says "A master".
   defp started_by(%{started_by_kind: :person, started_by_id: id}) when is_binary(id) do
-    case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false) do
-      {:ok, %{email: _email} = person} ->
-        plain("default", gettext_noop("{$who}, by hand"), who: People.display(person))
+    case People.by_id([id], nil) do
+      %{^id => %{name: name}} ->
+        meta = name |> unnamed(People.a_master()) |> kept_id("started_by", id)
+        {plain("default", gettext_noop("{$who}, by hand"), who: name), meta}
 
       _gone ->
-        gettext("someone, by hand")
+        {gettext("someone, by hand"), %{}}
     end
   end
 
   defp started_by(run) do
     case Ash.load(run, :started_by_text, authorize?: false, tenant: run.site_id) do
-      {:ok, %{started_by_text: text}} when is_binary(text) -> text
-      _unknown -> gettext("a trigger")
+      {:ok, %{started_by_text: text}} when is_binary(text) -> {text, %{}}
+      _unknown -> {gettext("a trigger"), %{}}
     end
   end
+
+  defp kept_id(meta, _key, _id) when meta == %{}, do: meta
+  defp kept_id(meta, key, id), do: Map.put(meta, key, id)
 end

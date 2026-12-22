@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Run.Export do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.{Project, Run, Workflow}
+  alias MishkaAutomation.{People, Project, Run, Workflow}
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.Run.Words
@@ -176,7 +176,7 @@ defmodule MishkaAutomation.Run.Export do
   def steps(run), do: [run.steps_done, run.steps_total, run.current_step_name]
 
   @doc false
-  def started_by(run), do: [StartedByText.text(run, nil), run.started_by_kind]
+  def started_by(run), do: [run.started_by_text, run.started_by_kind]
 
   @doc false
   def io(run), do: Enum.map([run.input, run.data], &(&1 |> shown() |> Jason.encode!()))
@@ -195,7 +195,7 @@ defmodule MishkaAutomation.Run.Export do
   time, each page with what the file shows and nothing else: the run's own columns (its heavy
   `definition`, `input`, `data` and `error` only when a group names them in its `loads`), its
   workflow with its project, its step and who started it. So a page is four queries, whatever
-  its size.
+  its size, and a fifth when a master started one of its runs and the file says who started them.
   """
   @spec make(MishkaAutomation.RunExport.t(), map()) :: {binary(), non_neg_integer()}
   def make(export, actor) do
@@ -213,10 +213,26 @@ defmodule MishkaAutomation.Run.Export do
       |> Ash.Query.deselect(@heavy)
       |> Ash.Query.load(loads(actor) ++ Enum.flat_map(groups, & &1.loads))
       |> Ash.stream!(batch_size: @batch)
+      |> Stream.chunk_every(@batch)
+      |> Stream.flat_map(&named(&1, export, actor))
       |> Enum.map(&(own(&1) ++ Enum.flat_map(groups, fn group -> values(group, &1) end)))
 
     body = encode(export.format, header, lines)
     {body, length(lines)}
+  end
+
+  # Who started each run, as the maker may read them (`MishkaAutomation.People.names/3`): a master's
+  # account is in no site, so the runs' own load finds none. One more query for a page that holds such
+  # a run, none when the file does not say who started it.
+  defp named(runs, export, actor) do
+    case "started_by" in export.columns do
+      true ->
+        names = People.names(runs, :started_by, actor)
+        Enum.zip_with(runs, names, &%{&1 | started_by_text: StartedByText.text(&1, nil, &2)})
+
+      false ->
+        runs
+    end
   end
 
   defp loads(actor) do

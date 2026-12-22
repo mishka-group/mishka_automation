@@ -161,8 +161,8 @@ defmodule MishkaAutomation.People do
   def shown(person, _actor), do: display(person)
 
   @doc """
-  `lines` of a run (`MishkaAutomation.RunEvent`) as `actor` reads them. The line of an answered card
-  keeps "A master" for a master, as any reader of the run may read it: here it names them for the
+  `lines` of a run (`MishkaAutomation.RunEvent`) as `actor` reads them. The lines of the run's
+  start and of an answered card keep "A master" for a master, as any reader of the run may read it: here it names them for the
   reader themselves and for a master holding the user area, as `by_id/2` does. One read of the
   masters at most, only when such a line is there and the reader may read who it was.
   """
@@ -179,16 +179,27 @@ defmodule MishkaAutomation.People do
   end
 
   # The master a line leaves unnamed and `actor` may read: nil for any other line.
-  defp master_of(%{kind: "card_answered", meta: %{"answered_by" => "" <> id}} = line, actor) do
-    unnamed? = String.contains?(line.message, unnamed(line))
-    if unnamed? and (own?(actor, id) or may_read_masters?(actor)), do: id
-  end
+  defp master_of(%{kind: "card_answered", meta: %{"answered_by" => "" <> id}} = line, actor),
+    do: may_name(line, id, actor)
+
+  defp master_of(%{kind: "run_started", meta: %{"started_by" => "" <> id}} = line, actor),
+    do: may_name(line, id, actor)
 
   defp master_of(_line, _actor), do: nil
 
-  # As the engine wrote it, after the step's name, in the language it wrote in
-  # (`MishkaAutomation.Engine.Lines.card_answered/5`); a line kept before that says the plain words.
-  defp unnamed(%{meta: meta}), do: ": " <> (meta["unnamed"] || a_master()) <> " "
+  defp may_name(line, id, actor) do
+    {before, words, then} = unnamed(line)
+    unnamed? = String.contains?(line.message, before <> words <> then)
+    if unnamed? and (own?(actor, id) or may_read_masters?(actor)), do: id
+  end
+
+  # The words that stand for the master, in the language the engine wrote them in
+  # (`MishkaAutomation.Engine.Lines`; a line kept before that says the plain words), with what stands
+  # around them: an answered card's come after its step's name, which a person wrote.
+  defp unnamed(%{kind: "card_answered", meta: meta}),
+    do: {": ", meta["unnamed"] || a_master(), " "}
+
+  defp unnamed(%{meta: meta}), do: {"", meta["unnamed"] || a_master(), ""}
 
   defp own?(%{id: id, email: email}, id) when not is_nil(email), do: true
   defp own?(_actor, _id), do: false
@@ -200,11 +211,11 @@ defmodule MishkaAutomation.People do
 
   defp named(line, nil), do: line
 
-  defp named(line, name),
-    do: %{
-      line
-      | message: String.replace(line.message, unnamed(line), ": #{name} ", global: false)
-    }
+  defp named(line, name) do
+    {before, words, then} = unnamed(line)
+    masked = before <> words <> then
+    %{line | message: String.replace(line.message, masked, before <> name <> then, global: false)}
+  end
 
   @doc """
   The masters among `ids`, by id, each `%{email:, name:}` (the address as text): one query with no

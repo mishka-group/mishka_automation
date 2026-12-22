@@ -846,11 +846,11 @@ defmodule MishkaAutomationWeb.Run.Page do
     may? = Audience.may?(card, person && person.id)
     approval? = (card.decision || %{})["kind"] == "approval"
 
-    %{may?: may?, approval?: approval?, who: if(may?, do: nil, else: who(card))}
+    %{may?: may?, approval?: approval?, who: if(may?, do: nil, else: who(card, person))}
   end
 
-  defp who(card) do
-    names = card |> People.shown() |> Enum.map(&MishkaAutomation.People.display/1)
+  defp who(card, person) do
+    names = card |> People.shown() |> Enum.map(&MishkaAutomation.People.shown(&1, person))
 
     case names do
       [] ->
