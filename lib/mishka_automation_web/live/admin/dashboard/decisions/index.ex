@@ -2191,7 +2191,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {MishkaAutomation.People.initials(person.name)}
               </.link>
             </div>
-            <div class="mt-1.5 text-[12.5px] font-semibold text-[#3a382f]" data-testid="chosen-who">
+            <div
+              class="mt-1.5 text-[12.5px] font-semibold text-[#3a382f] [overflow-wrap:anywhere]"
+              data-testid="chosen-who"
+            >
               {People.who(@card)}
             </div>
             <div :if={@d["workflow_name"]} class="mt-[3px] text-[11.5px] font-medium text-[#6f6d68]">

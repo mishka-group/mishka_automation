@@ -1057,6 +1057,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       Map.merge(ctx, Map.put(other, :opts, actor: other.admin, tenant: other.site.id))
     end
 
+    test "a long permission name wraps under Who may answer", ctx do
+      name = "admin:dashboard:automation:knowledge:share"
+      run!(ctx, "Shared", [asked("one", "For the sharers", ["permission:" <> name])])
+      wrapped = "[data-testid=chosen-who].\\[overflow-wrap\\:anywhere\\]"
+      assert ctx.conn |> open() |> has_element?(wrapped, name)
+    end
+
     test "a person named by user:, role: or permission: sees and answers only their own card",
          ctx do
       by_user = person!(ctx.site.id, ["admin:dashboard:automation:decision"])
