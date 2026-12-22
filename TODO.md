@@ -79,6 +79,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **"Your words" on a card someone else answered:** the answered card writes `Your words: "…"` over the note of whoever answered it, so a master reads another person's words as their own. Name whose words they are. `decisions/parts.ex:506` (#266)
 - [ ] **The answered card of a capped run leaves steps out:** it names the step and the outcome, but lists only the steps kept in the card's "next", so a later one that did not run is missing. List every step that did not run without a query per card, or give their number as One run does. `decisions/parts.ex:565` (#266)
 - [ ] **A stale Reject form says "This card is not here any more."** for a card someone else answered. Say that it was answered, and by whom where the viewer may see it (a master's name is never told to a site). `../mishka_automation/decisions/card_form.ex:79`, `../mishka_automation/decisions/answer_form.ex:154`, `live/admin/dashboard/decisions/index.ex:1068` (#266)
+- [ ] **Nine small faults of the AI steps' pages** seen while writing the guide: a real run in the sandbox still says nothing left the site, the value picker misses Extract's fields, a second line moves the first, and six more. The list is on the issue. ([#295](https://github.com/mishka-group/mishka_automation/issues/295))
 
 ## Autonomy levels
 
