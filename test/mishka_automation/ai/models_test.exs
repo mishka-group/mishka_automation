@@ -193,21 +193,25 @@ defmodule MishkaAutomation.AI.ModelsTest do
       assert {:error, error} = create.(%{wire: :openai_chat})
       assert message(error, :wire) == "This provider does not speak that wire."
 
-      assert {:error, error} = create.(%{headers: %{"Authorization" => "Bearer x"}})
+      for name <- ~w(Authorization x-goog-api-key X-Auth-Token apikey cf-access-client-secret),
+          field <- [:headers, :session_header] do
+        value = if field == :headers, do: %{name => "x"}, else: name
+        assert {:error, error} = create.(%{field => value})
 
-      assert message(error, :headers) ==
-               "A key never goes in a header here: it is a connection of the site."
+        assert message(error, field) ==
+                 "A key never goes in a header here: it is a connection of the site."
+      end
 
       assert {:ok, gateway} =
                create.(%{
                  kind: "openai_compatible",
                  wire: :anthropic,
                  base_url: "https://gateway.example/v1/",
-                 headers: %{"X-Region" => "eu"}
+                 headers: %{"X-Region" => "eu", "X-Max-Tokens" => "9"}
                })
 
       assert gateway.base_url == "https://gateway.example/v1"
-      assert gateway.headers == %{"x-region" => "eu"}
+      assert gateway.headers == %{"x-region" => "eu", "x-max-tokens" => "9"}
     end
 
     test "is connected once it has what its kind needs, and off when turned off", ctx do

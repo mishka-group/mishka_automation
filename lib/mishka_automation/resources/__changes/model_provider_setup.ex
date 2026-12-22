@@ -12,9 +12,10 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
     * `base_url`, when given, is an http or https address with a host, kept without its trailing
       `/`;
     * `headers` are at most 20, each a header name (letters, digits and `-`) with a text value of at
-      most 500 characters, and never one that carries a secret (`authorization`, `x-api-key`,
-      `api-key`, `cookie`, `proxy-authorization`): a key is a connection. `session_header` is not
-      one of those either. Names are kept in lower case;
+      most 500 characters, and never one whose name says it carries a secret (an
+      `authorization`, an `api-key`, a `token`, a `secret`, a `password` or a `cookie` in it, such
+      as `x-goog-api-key`): a key is a connection. `session_header` is not one of those either.
+      Names are kept in lower case;
     * changed `limits` clear `cap_told_for`, so people hear of the new monthly cap too;
     * the `turned_off` argument turns it off now with its `reason`, or on again (the reason goes).
 
@@ -29,7 +30,6 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Net
 
-  @secret_names ~w(authorization proxy-authorization x-api-key api-key cookie)
   @most_headers 20
 
   @impl true
@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
       map_size(kept) > @most_headers ->
         refuse(changeset, :headers, gettext("At most 20 extra headers."))
 
-      Enum.any?(kept, fn {name, _value} -> name in @secret_names end) ->
+      Enum.any?(kept, fn {name, _value} -> secret?(name) end) ->
         refuse(
           changeset,
           :headers,
@@ -122,13 +122,22 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
     end
   end
 
+  defp secret?(nil), do: false
+
+  defp secret?(name),
+    do:
+      Regex.match?(
+        ~r/authorization|api-?key|token(?!s)|secret|password|cookie/,
+        String.downcase(name)
+      )
+
   defp header?({name, value}),
     do:
       Regex.match?(~r/^[a-z0-9][a-z0-9-]{0,79}$/, name) and is_binary(value) and
         String.length(value) <= 500
 
   defp session_header(changeset) do
-    case Changeset.get_attribute(changeset, :session_header) in @secret_names do
+    case changeset |> Changeset.get_attribute(:session_header) |> secret?() do
       true ->
         refuse(
           changeset,
