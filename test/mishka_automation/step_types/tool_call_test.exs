@@ -19,6 +19,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Knowledge.Words
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
@@ -289,6 +290,9 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
       assert {note.title, note.tags, hd(note.versions).text} ==
                {"Check note From a run", ["From a run", "orders"], said}
+
+      assert {note.added_through, note.added_in_run_id} == {:workflow, run.id}
+      assert Words.source(note) == "Kept by a workflow's step"
     end
 
     test "keeps what the tool fixes: a try of a draft never starts a real run", ctx do

@@ -122,6 +122,7 @@ defmodule MishkaAutomation.Knowledge.BeforeSaveTest do
 
     {:ok, note} = add(ctx, %{text: "From an agent."}, hub)
     assert %{state: :needs_approval, added_through: :agent} = note
+    assert note.held_reason == "A note from an agent waits for a person."
 
     assert_received {[:mishka_cms, :automation_knowledge, :note, :held], _ref, _m,
                      %{reason: :bot_notes_wait}}
