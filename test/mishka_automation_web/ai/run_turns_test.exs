@@ -136,6 +136,38 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
     end
   end
 
+  test "a person of the site reads the turns of the runs of their projects only", ctx do
+    AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+    run = run!(ctx)
+
+    person =
+      create_admin("person#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+        "admin:dashboard:automation:workflow",
+        "admin:dashboard:automation:run"
+      ])
+
+    of_step = %{run_id: run.id, step_id: "agent"}
+
+    read = fn ->
+      person_opts = [actor: person, tenant: ctx.site.id]
+
+      {Ash.read!(MishkaAutomation.AgentTurn, person_opts),
+       MishkaAutomation.AgentTurn
+       |> Ash.Query.for_read(:of_step, of_step, person_opts)
+       |> Ash.read!()}
+    end
+
+    assert read.() == {[], []}
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: person.id, role: :viewer},
+      opts(ctx)
+    )
+
+    assert {[%{text: "Nothing to do."}], [%{text: "Nothing to do."}]} = read.()
+    assert [_turn] = Ash.read!(MishkaAutomation.AgentTurn, opts(ctx))
+  end
+
   test "a step that is not an agent says its turns show on an agent step", ctx do
     AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
     run = run!(ctx)

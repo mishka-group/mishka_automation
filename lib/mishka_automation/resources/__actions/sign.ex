@@ -153,7 +153,9 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   `url` is the address the call goes to, when it is not the connection's own: a secret is opened
   only for its connection's host, so one that goes elsewhere is refused (`:other_host`,
-  `address_of/2`) before the secret is opened.
+  `address_of/2`) before the secret is opened. Nor is one opened that is not for the whole site
+  (`:not_here`): a model call is made for whoever runs a step of the site, and asks nothing more
+  of "Who may use it" (ADR 0042).
   """
   @spec for_model(String.t(), String.t(), String.t() | nil) ::
           {:ok, %{connection: Connection.t(), secret: String.t()}}
@@ -161,6 +163,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   def for_model(site_id, name, url \\ nil) do
     with {:ok, connection} <- found(site_id, name),
          {:ok, _kind} <- usable(connection),
+         :ok <- for_site(connection),
          {:ok, _address} <- address(connection, url),
          {:ok, secret} <- opened(connection) do
       meta = %{site_id: site_id, run_id: nil, connection: name}
@@ -168,6 +171,19 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       {:ok, %{connection: %{connection | sealed_secret: nil}, secret: secret}}
     end
   end
+
+  defp for_site(%Connection{who: :site}), do: :ok
+
+  defp for_site(connection),
+    do:
+      {:error, :not_here,
+       plain(
+         "default",
+         gettext_noop(
+           "The connection \"{$name}\" is not for the whole site, so no model call uses it. Set Who may use it to Everyone on the site in its settings, or give the provider another key."
+         ),
+         name: to_string(connection.name)
+       )}
 
   @doc """
   The address a request of `connection` to `url` goes to: `{:ok, address}`, `url` put under the

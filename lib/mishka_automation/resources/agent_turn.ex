@@ -34,9 +34,11 @@ defmodule MishkaAutomation.AgentTurn do
 
   Only the agent step writes one (`:save`, in AshOban's private context, as the engine's other
   writes): an upsert on the key, so a slice run again after a crash writes the same row. A turn
-  that waited for a person is saved again once the calls it held are answered. A person who
-  holds the workflow or the run area of Automation reads the turns of their own site (`:read`,
-  `:of_step`); a master reads any site by its tenant.
+  that waited for a person is saved again once the calls it held are answered. A person reads the
+  turns of the runs they may read (`:read`, `:of_step`): the workflow or the run area of
+  Automation opens it, on their own site, with the `viewer` role in the run's project, as a
+  `MishkaAutomation.StepRun` asks. A person holding all of Automation reads every one of their
+  site, and a master any site's by its tenant.
 
   ## Real time
 
@@ -52,8 +54,10 @@ defmodule MishkaAutomation.AgentTurn do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @states [:tools, :asking, :answered]
   @readers MishkaAutomation.Usage.readers()
 
@@ -71,6 +75,7 @@ defmodule MishkaAutomation.AgentTurn do
 
     references do
       reference :site, on_delete: :delete
+      reference :run, ignore?: true
     end
 
     custom_indexes do
@@ -168,6 +173,12 @@ defmodule MishkaAutomation.AgentTurn do
     policy action_type(:read) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:run, :workflow]}
     end
   end
 
@@ -305,6 +316,12 @@ defmodule MishkaAutomation.AgentTurn do
       allow_nil? false
       attribute_public? false
       public? true
+    end
+
+    belongs_to :run, MishkaAutomation.Run do
+      define_attribute? false
+      public? true
+      description "The run it is a turn of."
     end
   end
 

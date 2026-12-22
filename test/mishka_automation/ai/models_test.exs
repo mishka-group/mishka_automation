@@ -267,6 +267,42 @@ defmodule MishkaAutomation.AI.ModelsTest do
                )
     end
 
+    test "a key is a connection everyone on the site may use, or it is refused with the way out",
+         ctx do
+      provider = anthropic!(ctx)
+
+      keeper =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      project = create_project!(actor: keeper, tenant: ctx.site.id)
+      narrow = [%{who: :owner}, %{who: :projects, project_ids: [project.id]}]
+
+      for who <- narrow do
+        connection =
+          [kind: "api_key", base_url: "https://api.anthropic.com"]
+          |> Kernel.++(ctx.opts)
+          |> connection()
+          |> generate()
+          |> MishkaAutomation.update_connection!(who, ctx.opts)
+
+        link = %{provider_id: provider.id, connection_id: connection.id}
+        assert {:error, error} = MishkaAutomation.add_model_provider_key(link, ctx.opts)
+        assert message(error, :connection_id) =~ "Set Who may use it to Everyone on the site"
+
+        assert {:error, error} =
+                 MishkaAutomation.ModelProviderKey
+                 |> Ash.Changeset.for_create(:master_add, Map.put(link, :site_id, ctx.site.id),
+                   actor: create_user_with_permissions!(["admin:dashboard:*"])
+                 )
+                 |> Ash.create()
+
+        assert message(error, :connection_id) =~ "is not for the whole site"
+
+        MishkaAutomation.update_connection!(connection, %{who: :site}, ctx.opts)
+        assert {:ok, _key} = MishkaAutomation.add_model_provider_key(link, ctx.opts)
+      end
+    end
+
     test "a model the provider does not list is added by hand", ctx do
       provider = anthropic!(ctx)
 

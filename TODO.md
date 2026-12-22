@@ -181,7 +181,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The AI steps
 
 - [ ] **A model call resolves its provider's name twice,** once to check it and once to connect. Issue: [#291](https://github.com/mishka-group/mishka_automation/issues/291). `ai/auth.ex`
-- [ ] **An agent's turns ask for no role in the run's project, and a provider's key does not ask who may use its connection:** no page or tool reaches either. Issue: [#292](https://github.com/mishka-group/mishka_automation/issues/292). `resources/agent_turn.ex`, `resources/model_provider_key.ex`
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`

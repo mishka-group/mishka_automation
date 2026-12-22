@@ -21,6 +21,10 @@ a judge grading its own writer), read in one query, or reached by the MCP hub as
    secret stays in the connection, sealed as every connection's is, and never in a provider's
    headers (the secret header names are refused). Each link says when it is used (always, when a
    person started the run, when nobody did, or as a spare).
+   Every AI step of the site pays with it, whoever runs it, so it is a connection for the whole
+   site (Who may use it: Everyone on the site): another one is refused when the link is saved, and
+   at the call when it changed since. A model call asks nothing more of the connection's own rules:
+   whether it may work with nobody there is the link's `use` and the provider's `unattended`.
 3. **A model is a row of its provider** (`MishkaAutomation.Model`): one the plugin lists, or one
    added by hand by its id. It takes a job only once its conformance test passed
    (`conformance_at`, set by the test's own action, which no person may call; #263).

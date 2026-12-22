@@ -19,7 +19,8 @@ defmodule MishkaAutomation.AI.SecurityReviewTest do
 
   And what holds for every AI step, whatever a model was told (`docs/ai-security-review.md`):
 
-    * A key is sent to the host it was typed for, and to no other.
+    * A key is sent to the host it was typed for, and to no other, and only while its connection
+      is for the whole site.
     * An agent step's goal is fenced as every prompt is. An agent that follows a hidden order
       meets the tools its step names, the person who answers its card, and the hub's rules: it
       never points a provider elsewhere.
@@ -186,6 +187,27 @@ defmodule MishkaAutomation.AI.SecurityReviewTest do
     assert Enum.any?(lines, &(&1.kind == "model_call"))
     kept = inspect({run, lines, card!(ctx, run)}, limit: :infinity, printable_limit: :infinity)
     refute kept =~ key
+  end
+
+  test "a provider's key kept for one person since pays for no call, and is sent nowhere", ctx do
+    request = %{
+      site_id: ctx.site.id,
+      job: "default",
+      messages: [%{role: "user", content: "Hello"}],
+      max_tokens: 64
+    }
+
+    writes!(ctx, "Hello there")
+    assert {:ok, _answer} = Call.text(request)
+    _asked = AI.assert_asked(ctx.stand_in)
+
+    MishkaAutomation.Connection
+    |> Ash.read!(opts(ctx))
+    |> Enum.each(&MishkaAutomation.update_connection!(&1, %{who: :owner}, opts(ctx)))
+
+    assert {:error, sentence} = Call.text(request)
+    assert unmarked(sentence) =~ "is not for the whole site"
+    refute_received {:ai_stand_in, _port, _seen}
   end
 
   describe "a provider moved to another address" do

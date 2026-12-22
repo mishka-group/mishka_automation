@@ -13,6 +13,10 @@ defmodule MishkaAutomation.ModelProviderKey do
   (`:one_link`); both sides are of the row's site (`MishkaAutomation.Resources.Validations.OnSite`),
   and the row goes with either side.
 
+  Every AI step of the site pays with it, so the connection must be one everyone on the site may
+  use (`who: :site`): one for a few projects or for one person is refused here, and at the call
+  when its "Who may use it" changed since (`MishkaAutomation.Resources.Actions.Sign.for_model/3`).
+
   A person holding the Automation settings area adds (`:add`), changes (`:update`) and removes
   (`:remove`) the keys of their site's providers; a master those of any site (`:master_add` with
   its `site_id`, `:master_update`, `:master_remove`). A person who may build workflows reads them.
@@ -47,6 +51,16 @@ defmodule MishkaAutomation.ModelProviderKey do
     resource: MishkaAutomation.Connection,
     where: [kind: ["api_key", "bearer"]],
     message: gettext_noop("Pick a connection of this site that holds an API key or a token.")
+  ]
+
+  @for_the_site [
+    field: :connection_id,
+    resource: MishkaAutomation.Connection,
+    where: [who: :site],
+    message:
+      gettext_noop(
+        "This connection is not for the whole site, and every AI step of the site would use it. Set Who may use it to Everyone on the site in the connection's settings, or pick another one."
+      )
   ]
 
   postgres do
@@ -87,6 +101,7 @@ defmodule MishkaAutomation.ModelProviderKey do
       validate {TenantContext, require_master: false}
       validate {OnSite, @provider}
       validate {OnSite, @connection}
+      validate {OnSite, @for_the_site}, only_when_valid?: true
     end
 
     create :master_add do
@@ -97,6 +112,7 @@ defmodule MishkaAutomation.ModelProviderKey do
       change TenantFromSite
       validate {OnSite, @provider}
       validate {OnSite, @connection}
+      validate {OnSite, @for_the_site}, only_when_valid?: true
     end
 
     update :update do
