@@ -262,7 +262,8 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
     AI.expect_call(ctx.stand_in, {:text, "A post."})
     run!(ctx, draft!(ctx), %{"topic" => "tea"})
 
-    assert [card] = Skills.library(ctx.site.id)
+    # Beside the skills an extension brings, such as the URL template's.
+    assert [card] = ctx.site.id |> Skills.library() |> Enum.filter(&(&1.source == :site))
 
     assert %{id: "house-style", title: "House style", cat: "writing", steps: 1, pct: 100} = card
     assert card.files == 3

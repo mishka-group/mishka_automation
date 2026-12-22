@@ -26,6 +26,7 @@ defmodule MishkaAutomation.AI.BoundaryTest do
     MishkaAutomation.Test.AIProviderCase,
     MishkaAutomation.Test.AI,
     MishkaAutomation.Test.AI.Provider,
+    MishkaAutomation.Test.GoGateway,
     MishkaAutomation.Knowledge.Embedder.ReqLlm,
     MishkaAutomation.Knowledge.Reranker.ReqLlm
   ]
