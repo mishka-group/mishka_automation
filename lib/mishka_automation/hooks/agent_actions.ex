@@ -160,7 +160,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       moved or set to run another way, its memory runs controlled, a try dropped; a trigger
       added, changed, switched, removed or brought back; a run stopped; an alert muted; a site's
       or a server's memory runs controlled; a step type turned off; an MCP or a server paused;
-      the models of the jobs (`ModelJob :set` too), a model added or changed, whose
+      the models of the jobs (`ModelJob :set` and `:clear` too), a model added or changed, whose
       price is what the budgets count (`Model :add`, `:update`), and the cards' reminders; a chat channel made
       or changed (`Channel :create`, `:update`), which says where a connection's signed messages
       go; the
@@ -745,7 +745,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {HubMcp, [:pause]},
     {HubServer, [:pause]},
     {MishkaAutomation.Settings.JobsForm, [:save]},
-    {MishkaAutomation.ModelJob, [:set]},
+    {MishkaAutomation.ModelJob, [:set, :clear]},
     {MishkaAutomation.Model, [:add, :update]},
     {MishkaAutomation.Decisions.RulesForm, [:save]},
     {MishkaAutomation.Settings.Switches, [:automation, :plugin, :provider, :model, :pipeline]}

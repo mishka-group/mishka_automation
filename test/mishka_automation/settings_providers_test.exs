@@ -108,6 +108,48 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert jobs["writing"].model == sonnet.id
   end
 
+  test "a job saved with no model has none; a site admin and a master clear it, others may not",
+       ctx do
+    opus = ctx.models["claude-opus-5-5"]
+    sonnet = ctx.models["claude-sonnet-5-5"]
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+
+    reader =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    jobs = fn ->
+      ctx.site.id |> Providers.jobs(Providers.list(ctx.site.id)) |> Map.new(&{&1.id, &1.model})
+    end
+
+    for person <- [ctx.admin, master] do
+      assert {:ok, 2} =
+               Providers.save_jobs(person, ctx.site.id, %{
+                 "writing" => %{"model" => opus.id, "effort" => "2"},
+                 "default" => %{"model" => sonnet.id, "effort" => "2"}
+               })
+
+      assert {:error, _refused} =
+               Providers.save_jobs(reader, ctx.site.id, %{"writing" => %{"model" => ""}})
+
+      # The judge may take the model the writer leaves in the same save.
+      assert {:ok, 2} =
+               Providers.save_jobs(person, ctx.site.id, %{
+                 "writing" => %{"model" => ""},
+                 "judge" => %{"model" => opus.id, "effort" => "2"}
+               })
+
+      assert %{"writing" => nil, "judge" => model, "default" => kept} = jobs.()
+      assert {model, kept} == {opus.id, sonnet.id}
+      assert {:ok, 0} = Providers.save_jobs(person, ctx.site.id, %{"writing" => %{"model" => ""}})
+
+      assert {:ok, 2} =
+               Providers.save_jobs(person, ctx.site.id, %{
+                 "judge" => %{"model" => ""},
+                 "default" => %{"model" => ""}
+               })
+    end
+  end
+
   test "a provider is turned off and on again for one site", ctx do
     provider = Providers.find(ctx.site.id, "anthropic")
     assert {:ok, _off} = Providers.switch(ctx.admin, provider, false, "budget")

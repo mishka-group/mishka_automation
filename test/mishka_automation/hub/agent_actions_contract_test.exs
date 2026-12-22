@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
                    trigger:add trigger:switch settings_jobs_form:save decisions_rules_form:save
                    settings_switches:automation settings_switches:plugin
                    settings_switches:provider settings_switches:model settings_switches:pipeline
-                   model_job:set model:add model:update),
+                   model_job:set model_job:clear model:add model:update),
         do: assert(rule("automation:" <> name) == :ask, name)
 
     assert %{type: :read, rule: nil} = served()["automation:settings_switches:state"]

@@ -252,7 +252,7 @@ defmodule MishkaAutomation.Topics do
   def models(site_id) do
     ~w(automation:model_provider automation:model_provider_key automation:model)
     |> Enum.flat_map(&site(site_id, &1, ~w(created updated destroyed)))
-    |> Kernel.++(site(site_id, "automation:model_job", ~w(created)))
+    |> Kernel.++(site(site_id, "automation:model_job", ~w(created destroyed)))
   end
 
   @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."

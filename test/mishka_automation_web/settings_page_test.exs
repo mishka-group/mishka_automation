@@ -292,6 +292,34 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert {jobs["judge"].model_id, jobs["judge"].effort} == {haiku.id, :high}
   end
 
+  test "a job is cleared with No model, which says that its steps stop until then", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    %{models: %{"claude-opus-5-5" => opus}} =
+      model_provider!("anthropic", ~w(claude-opus-5-5), opts)
+
+    default = "[data-testid=settings-job-default-model]"
+    cleared = "[data-testid=settings-job-default-cleared]"
+
+    {:ok, 1} =
+      MishkaAutomation.Settings.Providers.save_jobs(ctx.admin, ctx.site.id, %{
+        "default" => %{"model" => opus.id, "effort" => "2", "fallback" => "stop"}
+      })
+
+    view = open(ctx.site_conn, @path <> "?section=models")
+    assert has_element?(view, default <> " option[value='']", "No model")
+    refute has_element?(view, cleared)
+
+    typed = %{"form" => %{"jobs" => %{"default" => %{"model" => ""}}}}
+    view |> form("#site-jobs-0-form") |> render_change(typed)
+    assert has_element?(view, cleared, "steps with this job stop until it has a model again")
+
+    view |> form("#site-jobs-0-form") |> render_submit(typed)
+    assert unmarked(settled(view)) =~ "The jobs are saved."
+    assert has_element?(view, default <> " option[value=''][selected]", "Pick a model")
+    assert MishkaAutomation.list_model_jobs!(opts) == []
+  end
+
   test "on a phone each job is one column, every choice with its label, in no wider box", ctx do
     view = open(ctx.site_conn, @path <> "?section=models")
     writing = "[data-testid=settings-job-writing]"
@@ -565,6 +593,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
         view |> element(card <> " [data-testid$=-switch]") |> render_click()
         html = unmarked(settled(view))
         assert html =~ "Turn off &quot;Budget&quot; " <> whose
+        assert html =~ asks
         assert html =~ "What each call costs is still counted."
         refute html =~ "They show &quot;missing step type&quot;"
 
@@ -593,7 +622,6 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view
       |> element(picker)
-        assert html =~ asks
       |> render_hook("relation_select", %{
         "filter" => "site_id",
         "id" => ctx.site.id,

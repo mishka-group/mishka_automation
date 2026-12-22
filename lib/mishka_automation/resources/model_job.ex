@@ -18,12 +18,13 @@ defmodule MishkaAutomation.ModelJob do
   `MishkaAutomation.Resources.Validations.ModelJobRules`: the job is installed, both models are
   of the site, on and passed their conformance test, a job never falls back to its own model, and
   a job that differs from another (the judge from the writer, `apart/1`) never shares a model
-  with it, as its model or its fallback. A person
+  with it, as its model or its fallback. `:clear` deletes a job's row, so the job has no model until
+  one is picked again. A person
   holding the Automation settings area sets their site's jobs; a master any site's
-  (`:master_set` with its `site_id`). A person who may build workflows reads them.
+  (`:master_set` with its `site_id`, `:master_clear`). A person who may build workflows reads them.
   `MishkaAutomation.AI.Models.for_job/2` reads one in one read.
 
-  Every write is announced on `automation:model_job:[<site_id>:]created|updated`.
+  Every write is announced on `automation:model_job:[<site_id>:]created|updated|destroyed`.
   """
 
   use Ash.Resource,
@@ -95,6 +96,21 @@ defmodule MishkaAutomation.ModelJob do
       change TenantFromSite
       validate ModelJobRules
     end
+
+    destroy :clear do
+      description "Takes a job of the site from its model: its steps stop until it has one again."
+      primary? true
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+    end
+
+    destroy :master_clear do
+      description "Takes a job of any site from its model: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+    end
   end
 
   policies do
@@ -102,7 +118,7 @@ defmodule MishkaAutomation.ModelJob do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy action_type(:create) do
+    policy action_type([:create, :destroy]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
@@ -117,6 +133,7 @@ defmodule MishkaAutomation.ModelJob do
     prefix "automation:model_job"
 
     publish_all :create, [[nil, :site_id], "created"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
   end
 
   multitenancy do

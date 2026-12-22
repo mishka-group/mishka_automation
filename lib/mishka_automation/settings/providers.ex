@@ -449,9 +449,10 @@ defmodule MishkaAutomation.Settings.Providers do
   Saves the jobs `typed` (`%{job => %{"model", "effort", "fallback"}}`, a model's row id, 1 to 4,
   a model's row id or `"stop"`) for `site_id` as `actor`, every job in one transaction: the rows'
   rules hold against the jobs as typed, so swapping the writer's and the judge's models is one
-  save. A job with no model typed, or typed as it is saved, is left as it is, so saving one job
-  never refuses on another's untouched values (a fallback turned off since). Answers
-  `{:ok, count}` (the jobs written), or an error with nothing saved: `{:error, refusal}` for the
+  save. A job typed with an empty model (`""`) loses its row, before the others are set; one with
+  none typed, or typed as it is saved, is left as it is, so saving one job never refuses on
+  another's untouched values (a fallback turned off since). Answers `{:ok, count}` (the jobs
+  written), or an error with nothing saved: `{:error, refusal}` for the
   first job refused, in the order the jobs are drawn (`t:refusal/0`), `{:error, sentence}` with no
   site picked, or `{:error, %Ash.Error.Forbidden{}}`.
   """
@@ -485,19 +486,32 @@ defmodule MishkaAutomation.Settings.Providers do
       |> Enum.reject(fn {job, params} -> as_saved?(saved[job], params) end)
       |> Enum.sort_by(fn {job, _params} -> Enum.find_index(order, &(&1 == job)) end)
 
+    cleared = for {job, %{"model" => ""}} <- typed, row = saved[job], do: row
+
     ModelJob
     |> Ash.DataLayer.transaction(
-      fn -> Enum.flat_map(changed, &saved_job(actor, site_id, &1, models)) end,
+      fn ->
+        Enum.flat_map(cleared, &cleared_job(actor, &1)) ++
+          Enum.flat_map(changed, &saved_job(actor, site_id, &1, models))
+      end,
       nil,
       %{type: :custom, metadata: %{saves: :model_jobs}}
     )
     |> case do
       {:ok, notifications} ->
         Ash.Notifier.notify(notifications)
-        {:ok, length(changed)}
+        {:ok, length(cleared) + length(changed)}
 
       {:error, _refusal} = refused ->
         refused
+    end
+  end
+
+  # One job's row, deleted in the transaction: its notifications, sent once it commits.
+  defp cleared_job(actor, row) do
+    case Scope.destroy(row, :clear, actor, %{}, return_notifications?: true) do
+      {:ok, notifications} -> notifications
+      {:error, error} -> Ash.DataLayer.rollback(ModelJob, error)
     end
   end
 

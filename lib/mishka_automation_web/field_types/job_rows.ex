@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   The rows come from the form's `defaults` (`rows`, `MishkaAutomation.Settings.Providers.jobs/2`),
   the models a job may take from `models` (`{label, id}`, `MishkaAutomation.Settings.Providers.job_models/1`),
   and the value is `%{job_id => %{"model", "effort", "fallback"}}`, each model a model row's id. A
-  job with no model yet offers "Pick a model" first; a job whose model or fallback may no longer
+  job with no model yet offers "Pick a model" first, one that has a model "No model", and says under
+  its row that its steps stop once it is saved so; a job whose model or fallback may no longer
   take a job (turned off, or not tested) still shows it as chosen, marked "(off)" or "(not
   tested)", so the row says what it uses and a save of another job posts it unchanged. The effort
   bars are radios, so a press is a change of the form like any other; a row that differs from
@@ -49,7 +50,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     rows =
       for job <- saved do
         given = Map.get(held, job.id, %{})
-        model = given_model(given["model"]) || job.model
+        model = model(given, job)
         fallback = given["fallback"] || job.fallback
         effort = effort(given["effort"], job.effort)
 
@@ -60,6 +61,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           effort: effort,
           changed?: {model, fallback, effort} != {job.model, job.fallback, job.effort},
           errors: Map.get(key_errors, job.id, []),
+          cleared?: is_nil(model) and is_binary(job.model),
           models: with_own(models, job, job.model),
           fallbacks: with_own(models, job, job.fallback)
         }
@@ -126,7 +128,12 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
               ]}
               data-testid={"settings-job-" <> row.job.id <> "-model"}
             >
-              <option :if={is_nil(row.model)} value="" selected>{gettext("Pick a model")}</option>
+              <option :if={is_nil(row.job.model)} value="" selected={is_nil(row.model)}>
+                {gettext("Pick a model")}
+              </option>
+              <option :if={row.job.model} value="" selected={row.cleared?}>
+                {gettext("No model")}
+              </option>
               <option
                 :for={{label, id} <- row.models}
                 value={id}
@@ -195,6 +202,13 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             <.label>{gettext("Calls today")}</.label>
             {(@calls && Frame.number(Map.get(@calls, row.job.id, 0))) || "—"}
           </span>
+          <p
+            :if={row.cleared?}
+            class="col-span-full m-0 text-[11.5px] font-semibold text-[#8a5a00]"
+            data-testid={"settings-job-" <> row.job.id <> "-cleared"}
+          >
+            {gettext("Once saved, steps with this job stop until it has a model again.")}
+          </p>
         </div>
       </div>
       <p
@@ -233,8 +247,10 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     """
   end
 
-  defp given_model(id) when is_binary(id) and id != "", do: id
-  defp given_model(_id), do: nil
+  # An empty model posted for a job clears it; a job not posted keeps its saved one.
+  defp model(%{"model" => ""}, _job), do: nil
+  defp model(%{"model" => id}, _job) when is_binary(id), do: id
+  defp model(_given, job), do: job.model
 
   # The models a job may take, with the saved one (`id`, its model or its fallback) first when it
   # may no longer take a job, marked as such, so the select still shows it and posts it unchanged.

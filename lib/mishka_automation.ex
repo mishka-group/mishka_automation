@@ -334,6 +334,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.ModelJob do
       define :set_model_job, action: :set
+      define :clear_model_job, action: :clear
       define :list_model_jobs, action: :read
     end
 

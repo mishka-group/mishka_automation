@@ -58,13 +58,17 @@ defmodule MishkaAutomation.Scope do
     |> Ash.update()
   end
 
-  @doc "Runs the twin of the destroy `action` on `record` as `actor`."
-  @spec destroy(Ash.Resource.Record.t(), atom(), map() | nil, map()) :: :ok | {:error, term()}
-  def destroy(record, action, actor, params \\ %{}) do
+  @doc """
+  Runs the twin of the destroy `action` on `record` as `actor`; `opts` are `Ash.destroy/2`'s, as
+  `return_notifications?: true` inside a transaction, which then answers `{:ok, notifications}`.
+  """
+  @spec destroy(Ash.Resource.Record.t(), atom(), map() | nil, map(), keyword()) ::
+          :ok | {:ok, [Ash.Notifier.Notification.t()]} | {:error, term()}
+  def destroy(record, action, actor, params \\ %{}, opts \\ []) do
     record
     |> data(actor)
     |> Ash.Changeset.for_destroy(action(actor, action), params, opts(actor, record.site_id))
-    |> Ash.destroy()
+    |> Ash.destroy(opts)
   end
 
   @doc """
