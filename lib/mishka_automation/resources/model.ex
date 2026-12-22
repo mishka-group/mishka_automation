@@ -24,7 +24,8 @@ defmodule MishkaAutomation.Model do
 
   A person holding the Automation settings area adds (`:add`), changes (`:update`) and removes
   (`:remove`) the models of their site's providers; a master those of any site. A model a job uses
-  or falls back to is not removed, and the refusal names the job (`Validations.ModelUnused`). A
+  or falls back to is not removed, and the refusal names the job (`Validations.ModelUnused`); nor is
+  one Knowledge embeds or reranks with (`Validations.KnowledgeUnused`, which names the space). A
   person who may build workflows reads them.
 
   Every write is announced on `automation:model:[<site_id>:]created|updated|destroyed`.
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Model do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Validations.{ModelUnused, OnSite}
+  alias MishkaAutomation.Resources.Validations.{KnowledgeUnused, ModelUnused, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -175,20 +176,22 @@ defmodule MishkaAutomation.Model do
     end
 
     destroy :remove do
-      description "Removes a model of the site that no job uses or falls back to."
+      description "Removes a model of the site that no job uses or falls back to, and Knowledge does not use."
       primary? true
       require_atomic? false
       validate {TenantContext, require_master: false}
       validate ModelUnused
+      validate KnowledgeUnused
     end
 
     destroy :master_remove do
-      description "Removes a model of any site that no job uses or falls back to: a master."
+      description "Removes a model of any site that no job uses or falls back to, and Knowledge does not use: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate ModelUnused
+      validate KnowledgeUnused
     end
   end
 

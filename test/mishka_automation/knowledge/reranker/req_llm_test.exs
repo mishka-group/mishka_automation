@@ -4,66 +4,82 @@
 
 defmodule MishkaAutomation.Knowledge.Reranker.ReqLlmTest do
   @moduledoc """
-  The core reranker `req_llm` (#243): its models from llm_db, `ReqLLM.rerank/2` with the key of a
-  site connection, sent only to the connection's address, and a refused key or a failure as a
-  sentence. Every call goes to a `Req.Test` stub (config/test.exs), the answers in the shape
-  Cohere's rerank API answers.
+  The core reranker `req_llm` (#243, #271) on a site's model provider: a provider at Cohere's
+  address offers Cohere's rerank models from `llm_db`; `ReqLLM.rerank/2` goes to the root of that
+  address with the provider's keys in order; and a refused key or a failure is a sentence. Every
+  call goes to a `Req.Test` stub (config/test.exs), the answers in the shape Cohere's rerank API
+  answers.
   """
 
   use MishkaAutomation.Test.Case, async: true
+
+  import MishkaAutomation.Test.Knowledge, only: [on_provider!: 2]
 
   alias MishkaAutomation.Knowledge.Reranker
   alias MishkaAutomation.Knowledge.Reranker.ReqLlm
 
   @stub ReqLlm
-  # The connection's address: a documentation address (RFC 5737), so its check needs no DNS.
-  @provider "https://203.0.113.11"
+  @address "https://api.cohere.ai/compatibility/v1"
 
   setup :automation_site
 
   setup %{site: site, admin: admin} do
-    MishkaAutomation.create_connection!(
-      %{name: "Cohere", kind: "api_key", base_url: @provider, secret: "co-test-rerank"},
+    on_provider!(site,
       actor: admin,
-      tenant: site.id
+      kind: "openai_compatible",
+      name: "Cohere",
+      base_url: @address,
+      keys: ["co-test-refused", {"co-test-rerank", :spare}]
     )
 
-    [model | _rest] = ReqLlm.models(%{})
+    [model | _rest] = ReqLlm.models(context(site))
     %{model: model.id}
   end
 
-  defp context(site), do: %{site_id: site.id, settings: %{"connection" => "Cohere"}}
+  defp context(site), do: %{site_id: site.id, settings: %{"provider" => "cohere"}}
 
-  test "lists rerank models from llm_db, and meets the reranker contract", %{model: model} do
-    models = ReqLlm.models(%{})
-    assert models != [] and Enum.all?(models, &String.contains?(&1.id, ":"))
-    MishkaAutomation.Test.KnowledgeRerankerCase.assert_named(ReqLlm, model, %{})
+  test "a provider at Cohere's address offers its rerank models, and no other does", ctx do
+    on_provider!(ctx.site, actor: ctx.admin, kind: "openai", keys: ["sk-test-openai"])
+    assert [%{key: "cohere", label: "Cohere", any?: false}] = ReqLlm.offers(ctx.site.id)
+
+    models = ReqLlm.models(context(ctx.site))
+    assert models != [] and Enum.all?(models, &(&1.id =~ "rerank"))
+    assert {:ok, %{id: id}} = Reranker.model(ReqLlm, context(ctx.site), ctx.model)
+    assert id == ctx.model
+    assert ReqLlm.models(%{site_id: ctx.site.id, settings: %{}}) == []
   end
 
-  test "reranks with the connection's key at its address, best first", ctx do
+  test "reranks at the root of the provider's address with its next key when one is refused",
+       ctx do
     Req.Test.stub(@stub, fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
 
-      send(
-        self(),
-        {:asked, conn.host, Plug.Conn.get_req_header(conn, "authorization"), JSON.decode!(body)}
-      )
+      [key] = Plug.Conn.get_req_header(conn, "authorization")
+      send(self(), {:asked, conn.host, conn.request_path, key, JSON.decode!(body)})
 
-      Req.Test.json(conn, %{
-        "id" => "rerank-1",
-        "results" => [
-          %{"index" => 2, "relevance_score" => 0.9},
-          %{"index" => 0, "relevance_score" => 0.4},
-          %{"index" => 1, "relevance_score" => 0.1}
-        ],
-        "meta" => %{"billed_units" => %{"search_units" => 1}}
-      })
+      case key do
+        "Bearer co-test-refused" ->
+          conn |> Plug.Conn.put_status(401) |> Req.Test.json(%{"message" => "invalid api token"})
+
+        "Bearer co-test-rerank" ->
+          Req.Test.json(conn, %{
+            "id" => "rerank-1",
+            "results" => [
+              %{"index" => 2, "relevance_score" => 0.9},
+              %{"index" => 0, "relevance_score" => 0.4},
+              %{"index" => 1, "relevance_score" => 0.1}
+            ],
+            "meta" => %{"billed_units" => %{"search_units" => 1}}
+          })
+      end
     end)
 
     assert {:ok, [%{index: 2, score: 0.9}, %{index: 0}, %{index: 1}]} =
              ReqLlm.rerank("how long", ["a", "b", "c"], %{model: ctx.model}, context(ctx.site))
 
-    assert_received {:asked, "203.0.113.11", ["Bearer co-test-rerank"],
+    assert_received {:asked, "api.cohere.ai", "/v2/rerank", "Bearer co-test-refused", _body}
+
+    assert_received {:asked, "api.cohere.ai", "/v2/rerank", "Bearer co-test-rerank",
                      %{"query" => "how long", "documents" => ["a", "b", "c"]}}
 
     picked = %{
@@ -76,7 +92,7 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlmTest do
     assert {[2, 0, 1], :ok} = Reranker.order(picked, "how long", ["a", "b", "c"], ctx.site.id)
   end
 
-  test "a refused key and a missing connection are sentences, and keep the fused order", ctx do
+  test "refused keys, a slow down and no provider are sentences, and keep the fused order", ctx do
     Req.Test.stub(
       @stub,
       &(&1 |> Plug.Conn.put_status(401) |> Req.Test.json(%{"message" => "invalid api token"}))
@@ -85,8 +101,17 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlmTest do
     assert {:error, "The provider refused the key."} =
              ReqLlm.rerank("q", ["a", "b"], %{model: ctx.model}, context(ctx.site))
 
-    assert {:error, _sentence} =
+    assert {:error,
+            "No model provider of this site is picked for it yet. Pick one, and its model, in Settings, Knowledge."} =
              ReqLlm.rerank("q", ["a"], %{model: ctx.model}, %{site_id: ctx.site.id, settings: %{}})
+
+    Req.Test.stub(
+      @stub,
+      &(&1 |> Plug.Conn.put_status(429) |> Req.Test.json(%{"message" => "slow down"}))
+    )
+
+    assert {:error, "The provider asked to slow down."} =
+             ReqLlm.rerank("q", ["a", "b"], %{model: ctx.model}, context(ctx.site))
 
     picked = %{
       module: ReqLlm,

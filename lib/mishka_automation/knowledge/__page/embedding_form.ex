@@ -6,9 +6,10 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
   @moduledoc """
   "Model for embeddings" in Settings, Knowledge (#236, the drawer of the built-in system on the
   design board Knowledge opens it): which installed embedder
-  (`MishkaAutomation.Knowledge.Embedder`, `"knowledge:embedders"`), which of its models, and the
-  site connection that holds the provider's key (the embedder's own settings, a name, never a
-  secret).
+  (`MishkaAutomation.Knowledge.Embedder`, `"knowledge:embedders"`), and what its settings hold
+  (`MishkaAutomation.Knowledge.Page.Picks`): one of the site's model providers that can embed, then
+  one of its models; or a model of its own, with a site connection when it takes one (a name, never
+  a secret). When no provider of the site can embed, Provider says so and what to connect.
 
   Saving it starts nothing: it answers what a start would embed and cost
   (`MishkaAutomation.Knowledge.Embedding.estimate/4`, as `estimate`: the site's pieces, their
@@ -17,19 +18,18 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
   (`MishkaAutomation.KnowledgeSpace :start`). Only a person who keeps Automation's settings of the
   site may ask; anyone else is refused and nothing is read.
 
-  The models are the embedder's own (`models/1`), searched by name, a page at a time. A model may
-  also be typed as its exact id (`openai:text-embedding-3-small`, or a local model such as
-  `ollama:<name>`, which no list holds): the form's `on_validate` and `before_save` hooks
-  (`typed/2`) put a typed id the embedder knows (`MishkaAutomation.Knowledge.Embedder.model/3`)
-  into Model, so it counts as the pick and See what it costs may ask. Typed text that is not an
-  id only narrows the list.
+  The page hands the form the providers and their models in `defaults.offers`, so typing in it makes
+  no query. The models are searched by name, a page at a time. One may also be typed as its exact id
+  (`text-embedding-3-small`, or on a server of the site any name it serves, `nomic-embed-text`, which
+  no list holds): the form's `on_validate` and `before_save` hooks (`typed/2`) put a typed id the
+  picked provider takes into Model, so it counts as the pick and See what it costs may ask. Typed
+  text that is not an id only narrows the list.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Embedder
-  alias MishkaAutomation.Knowledge.Page.EmbeddingForm
+  alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, Picks}
 
   mishka_gervaz do
     form do
@@ -56,8 +56,23 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
           end
         end
 
+        field :provider, :select do
+          mode :search
+          page_size 15
+          visible &EmbeddingForm.provides?/1
+          options &EmbeddingForm.provider_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Provider") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the providers by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No provider of this site can embed") end
+            description &EmbeddingForm.provider_text/1
+          end
+        end
+
         field :model, :select do
           required true
+          depends_on :provider
           mode :search
           page_size 20
           options &EmbeddingForm.model_options/1
@@ -65,7 +80,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Model") end
             placeholder fn -> dgettext("mishka_gervaz", "Search the models by name") end
-            empty_text fn -> dgettext("mishka_gervaz", "No model of this embedder matches") end
+            empty_text fn -> dgettext("mishka_gervaz", "No model matches. Type its exact id.") end
 
             description fn ->
               dgettext(
@@ -79,6 +94,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
         field :connection, :select do
           mode :search
           page_size 15
+          visible &EmbeddingForm.connects?/1
           options &EmbeddingForm.connection_options/1
 
           ui do
@@ -89,7 +105,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Its secret is the provider's key; it stays in the connection. A local model needs none."
+                "Its secret is the service's key; it stays in the connection."
               )
             end
           end
@@ -103,7 +119,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
       groups do
         group :model do
-          fields [:embedder, :model, :connection]
+          fields [:embedder, :provider, :model, :connection]
         end
       end
 
@@ -118,7 +134,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
     create :estimate do
       description "What starting the site's embeddings on this model would embed and cost; nothing is kept."
-      accept [:site_id, :embedder, :model, :connection]
+      accept [:site_id, :embedder, :provider, :model, :connection]
       manual EmbeddingForm.Estimate
     end
   end
@@ -137,6 +153,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
       public?: true,
       constraints: [max_length: 200]
 
+    attribute :provider, :string, public?: true, constraints: [max_length: 80]
     attribute :connection, :string, public?: true, constraints: [max_length: 80]
     attribute :settings, :map, public?: true
     attribute :estimate, :map, public?: true
@@ -144,63 +161,77 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
 
   @doc "The installed embedders, by their label."
   @spec embedder_options(map()) :: [{String.t(), String.t()}]
-  def embedder_options(_state),
-    do:
-      for(
-        module <- MishkaAutomation.Plugins.all(:knowledge_embedders),
-        do: {module.info().label, module.info().key}
-      )
+  def embedder_options(_state), do: Picks.plugins(:knowledge_embedders)
 
-  @doc """
-  The models the embedder picked in the form offers (the first embedder's before one is picked),
-  by their label and id; read from the embedder's own list, no query.
-  """
-  @spec model_options(map()) :: [{String.t(), String.t()}]
-  def model_options(state) do
-    first = state |> embedder_options() |> List.first({nil, nil}) |> elem(1)
+  @doc "Whether the picked embedder works through the site's model providers."
+  @spec provides?(map()) :: boolean()
+  def provides?(state), do: state |> embedder() |> then(&(&1 != nil and Picks.provides?(&1)))
 
-    with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :embedder, first),
-         {:ok, module} <- Embedder.fetch(key) do
-      module.models(%{}) |> Enum.map(&{model_label(&1), &1.id})
-    else
-      _none -> []
+  @doc "Whether the picked embedder's settings name a connection."
+  @spec connects?(map()) :: boolean()
+  def connects?(state), do: state |> embedder() |> then(&(&1 != nil and Picks.connects?(&1)))
+
+  @doc "The site's model providers the picked embedder can embed with, by name; no query."
+  @spec provider_options(map()) :: [{String.t(), String.t()}]
+  def provider_options(state), do: Picks.providers(state, embedder(state))
+
+  @doc "The line under Provider: what it is for, or why there is none to pick."
+  @spec provider_text(map()) :: String.t()
+  def provider_text(state) do
+    case provider_options(state) do
+      [] ->
+        dgettext(
+          "mishka_gervaz",
+          "No model provider of this site can embed. In Models and providers, connect one that can: OpenAI, Google or a model on your server."
+        )
+
+      _some ->
+        dgettext("mishka_gervaz", "Its keys, its address and its limits a minute are used.")
     end
   end
 
   @doc """
+  The models of the provider picked in the form, or the embedder's own when it works through none,
+  by their label and id; no query.
+  """
+  @spec model_options(map()) :: [{String.t(), String.t()}]
+  def model_options(state), do: Picks.models(state, embedder(state))
+
+  @doc """
   The form's `on_validate` and `before_save` hook: the text typed in Model's search box
-  (`_search_model`) becomes Model when the picked embedder knows it as a model id, so an exact id
-  counts as the pick; anything else leaves the params as they came. No query.
+  (`_search_model`) becomes Model when it names a model of the picked provider or embedder
+  (`MishkaAutomation.Knowledge.Page.Picks.names?/4`), so an exact id counts as the pick; anything
+  else leaves the params as they came. No query.
   """
   @spec typed(map(), map()) :: map()
   def typed(%{"_search_model" => typed} = params, state) when is_binary(typed) do
     values = Map.get(params, "form", %{})
     id = String.trim(typed)
-    first = state |> embedder_options() |> List.first({nil, nil}) |> elem(1)
-    key = values["embedder"] || MishkaAutomationWeb.FormState.value(state, :embedder, first)
 
-    with true <- id != "",
-         {:ok, module} <- Embedder.fetch(key),
-         {:ok, _model} <- Embedder.model(module, %{}, id) do
-      Map.put(params, "form", Map.put(values, "model", id))
-    else
-      _not_an_id -> params
+    module = posted(values, state)
+
+    case id != "" and module != nil and Picks.names?(state, module, values, id) do
+      true -> Map.put(params, "form", Map.put(values, "model", id))
+      false -> params
     end
   end
 
   def typed(params, _state), do: params
 
-  @doc "A model's choice: its label and its id, as two providers may offer one label."
-  @spec model_label(map()) :: String.t()
-  def model_label(%{label: label, id: id}) when is_binary(label) and label != id,
-    do: "#{label} (#{id})"
+  defp posted(%{"embedder" => key}, _state) when is_binary(key) and key != "" do
+    case MishkaAutomation.Knowledge.Embedder.fetch(key) do
+      {:ok, module} -> module
+      :error -> nil
+    end
+  end
 
-  def model_label(%{id: id}), do: id
+  defp posted(_values, state), do: embedder(state)
+
+  defp embedder(state), do: Picks.picked(state, :embedder, :knowledge_embedders)
 
   @doc "The site's connections that send a key, by name."
   @spec connection_options(map()) :: [{String.t(), String.t()}]
-  def connection_options(state),
-    do: MishkaAutomationWeb.Settings.ChannelCells.connection_options(state)
+  def connection_options(state), do: Picks.connections(state)
 end
 
 defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm.Estimate do
@@ -217,6 +248,7 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm.Estimate do
   alias Ash.Changeset
   alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Knowledge.{Embedder, Embedding}
+  alias MishkaAutomation.Knowledge.Page.Picks
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
@@ -240,11 +272,13 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm.Estimate do
          site_id: site_id,
          embedder: Changeset.get_attribute(changeset, :embedder),
          model: Changeset.get_attribute(changeset, :model),
+         provider: Changeset.get_attribute(changeset, :provider),
          connection: Changeset.get_attribute(changeset, :connection),
          settings: settings,
          estimate: estimate
        })}
     else
+      {:error, field, sentence} -> refused(field, sentence)
       {:error, sentence} when is_binary(sentence) -> refused(:model, sentence)
       _refused -> {:error, Ash.Error.Forbidden.exception([])}
     end
@@ -253,8 +287,21 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm.Estimate do
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
   defp settings(changeset) do
-    with {:ok, embedder} <- fetch(Changeset.get_attribute(changeset, :embedder)) do
-      Embedder.settings(embedder, connection(Changeset.get_attribute(changeset, :connection)))
+    provider = Changeset.get_attribute(changeset, :provider)
+
+    with {:ok, embedder} <- fetch(Changeset.get_attribute(changeset, :embedder)),
+         :ok <- provided(embedder, provider) do
+      Embedder.settings(
+        embedder,
+        Picks.settings(embedder, provider, Changeset.get_attribute(changeset, :connection))
+      )
+    end
+  end
+
+  defp provided(embedder, provider) do
+    case Picks.provides?(embedder) and provider in [nil, ""] do
+      true -> {:error, :provider, gettext("Pick one of this site's model providers.")}
+      false -> :ok
     end
   end
 
@@ -264,10 +311,6 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm.Estimate do
       :error -> {:error, gettext("No installed plugin embeds this way.")}
     end
   end
-
-  defp connection(nil), do: %{}
-  defp connection(""), do: %{}
-  defp connection(name), do: %{"connection" => name}
 
   defp refused(field, sentence),
     do: {:error, Ash.Error.Changes.InvalidAttribute.exception(field: field, message: sentence)}

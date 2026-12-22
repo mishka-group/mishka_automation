@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
   @moduledoc """
   "Reranker" in Settings, Knowledge (#243): which installed reranker
   (`MishkaAutomation.Knowledge.Reranker`, `"knowledge:rerankers"`) orders the best hits of a
-  search again, which of its models, and the site connection that holds the provider's key.
+  search again, on which of the site's model providers, with which of its models; or a model of
+  its own, with a site connection when it takes one (`MishkaAutomation.Knowledge.Page.Picks`).
 
   Saving it turns the reranker on for the site (`MishkaAutomation.Knowledge.Reranker.pick/3`,
   kept in the site's settings), and the site's eval suite runs again so its numbers show what it
@@ -17,7 +18,7 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Page.RerankerForm
+  alias MishkaAutomation.Knowledge.Page.{Picks, RerankerForm}
 
   mishka_gervaz do
     form do
@@ -44,8 +45,23 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
           end
         end
 
+        field :provider, :select do
+          mode :search
+          page_size 15
+          visible &RerankerForm.provides?/1
+          options &RerankerForm.provider_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Provider") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the providers by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No provider of this site can rerank") end
+            description &RerankerForm.provider_text/1
+          end
+        end
+
         field :model, :select do
           required true
+          depends_on :provider
           mode :search
           page_size 20
           options &RerankerForm.model_options/1
@@ -60,7 +76,8 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
         field :connection, :select do
           mode :search
           page_size 15
-          options &MishkaAutomation.Knowledge.Page.EmbeddingForm.connection_options/1
+          visible &RerankerForm.connects?/1
+          options &Picks.connections/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Connection") end
@@ -81,7 +98,7 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
 
     create :pick do
       description "Turns the site's reranker on with this model; the eval suite runs again."
-      accept [:site_id, :reranker, :model, :connection]
+      accept [:site_id, :reranker, :provider, :model, :connection]
       manual RerankerForm.Pick
     end
   end
@@ -100,31 +117,49 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm do
       public?: true,
       constraints: [max_length: 200]
 
+    attribute :provider, :string, public?: true, constraints: [max_length: 80]
     attribute :connection, :string, public?: true, constraints: [max_length: 80]
   end
 
   @doc "The installed rerankers, by their label."
   @spec reranker_options(map()) :: [{String.t(), String.t()}]
-  def reranker_options(_state),
-    do:
-      for(
-        module <- MishkaAutomation.Plugins.all(:knowledge_rerankers),
-        do: {module.info().label, module.info().key}
-      )
+  def reranker_options(_state), do: Picks.plugins(:knowledge_rerankers)
 
-  @doc "The models the reranker picked in the form offers, by their label and id; no query."
-  @spec model_options(map()) :: [{String.t(), String.t()}]
-  def model_options(state) do
-    first = state |> reranker_options() |> List.first({nil, nil}) |> elem(1)
+  @doc "Whether the picked reranker works through the site's model providers."
+  @spec provides?(map()) :: boolean()
+  def provides?(state), do: state |> reranker() |> then(&(&1 != nil and Picks.provides?(&1)))
 
-    with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :reranker, first),
-         {:ok, module} <- MishkaAutomation.Knowledge.Reranker.fetch(key) do
-      module.models(%{})
-      |> Enum.map(&{MishkaAutomation.Knowledge.Page.EmbeddingForm.model_label(&1), &1.id})
-    else
-      _none -> []
+  @doc "Whether the picked reranker's settings name a connection."
+  @spec connects?(map()) :: boolean()
+  def connects?(state), do: state |> reranker() |> then(&(&1 != nil and Picks.connects?(&1)))
+
+  @doc "The site's model providers the picked reranker can rerank with, by name; no query."
+  @spec provider_options(map()) :: [{String.t(), String.t()}]
+  def provider_options(state), do: Picks.providers(state, reranker(state))
+
+  @doc "The line under Provider: what it is for, or why there is none to pick."
+  @spec provider_text(map()) :: String.t()
+  def provider_text(state) do
+    case provider_options(state) do
+      [] ->
+        dgettext(
+          "mishka_gervaz",
+          "No model provider of this site can rerank. In Models and providers, add Cohere as another provider at https://api.cohere.ai/compatibility/v1."
+        )
+
+      _some ->
+        dgettext("mishka_gervaz", "Its keys, its address and its limits a minute are used.")
     end
   end
+
+  @doc """
+  The models of the provider picked in the form, or the reranker's own when it works through none,
+  by their label and id; no query.
+  """
+  @spec model_options(map()) :: [{String.t(), String.t()}]
+  def model_options(state), do: Picks.models(state, reranker(state))
+
+  defp reranker(state), do: Picks.picked(state, :reranker, :knowledge_rerankers)
 end
 
 defmodule MishkaAutomation.Knowledge.Page.RerankerForm.Pick do
@@ -138,6 +173,7 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm.Pick do
 
   alias Ash.Changeset
   alias MishkaAutomation.Helpers.FormSite
+  alias MishkaAutomation.Knowledge.Page.Picks
   alias MishkaAutomation.Knowledge.Reranker
 
   @impl true
@@ -145,7 +181,7 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm.Pick do
     attrs = %{
       "reranker" => Changeset.get_attribute(changeset, :reranker),
       "model" => Changeset.get_attribute(changeset, :model),
-      "settings" => connection(Changeset.get_attribute(changeset, :connection))
+      "settings" => settings(changeset)
     }
 
     with {:ok, site_id} when is_binary(site_id) <-
@@ -157,6 +193,7 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm.Pick do
          site_id: site_id,
          reranker: attrs["reranker"],
          model: attrs["model"],
+         provider: Changeset.get_attribute(changeset, :provider),
          connection: Changeset.get_attribute(changeset, :connection)
        })}
     else
@@ -170,7 +207,17 @@ defmodule MishkaAutomation.Knowledge.Page.RerankerForm.Pick do
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp connection(nil), do: %{}
-  defp connection(""), do: %{}
-  defp connection(name), do: %{"connection" => name}
+  defp settings(changeset) do
+    case Reranker.fetch(Changeset.get_attribute(changeset, :reranker)) do
+      {:ok, module} ->
+        Picks.settings(
+          module,
+          Changeset.get_attribute(changeset, :provider),
+          Changeset.get_attribute(changeset, :connection)
+        )
+
+      :error ->
+        %{}
+    end
+  end
 end

@@ -4,33 +4,38 @@
 
 defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   @moduledoc """
-  The core embedder `req_llm`: `ReqLLM.embed/3` with the key of a site connection, for every
-  provider ReqLLM embeds with (OpenAI, Google, Mistral, Bedrock, Azure, OpenRouter and more).
-  Its models, their sizes and their prices come from `llm_db` (`models/1`), so no price is typed
-  here; tokens and cost come back with each answer (`return_usage: true`). A provider that counts
-  no tokens for embeddings (Google's Gemini API) answers 0 tokens and no cost, and Knowledge counts
-  the batch's pieces instead (`MishkaAutomation.Knowledge.Embedding`).
+  The core embedder `req_llm`: `ReqLLM.embed/3` on one of the site's model providers
+  (`MishkaAutomation.ModelProvider`), for every kind of provider that says it embeds
+  (`c:MishkaAutomation.AI.Provider.embeds/1`: OpenAI, Google, a model on the site's own server, and
+  any address that speaks the OpenAI wire).
 
-  Its one setting is `connection`, the name of the site's connection whose secret is the
-  provider's key (`MishkaAutomation.AI.Auth.connection/2`, opened for the one call and kept
-  nowhere). The key goes only where the connection says: to its address when it has
-  one (a proxy, an Azure resource, a local server), else to the provider's own.
+      %{embedder: "req_llm", model: "text-embedding-3-small", settings: %{"provider" => "openai"}}
 
-  **A local model** is the same embedder: a model id of a local provider (`ollama:<name>`,
-  `lmstudio:<name>`, `vllm:<name>`), with a connection whose address is the server's
-  (`http://gpu-box:11434/v1`), or none on a host that allows private hosts, for the address the
-  host set for that provider (`config :req_llm, :ollama, base_url: ...`). Its size is learned from its first answer. An
-  address inside the network is refused as a step's is (`MishkaAutomation.StepType.Net`) unless
-  the host allows private hosts (`config :mishka_automation, allow_private_hosts: true`), and
-  nothing runs inside the CMS node.
+  Its one setting is `provider`, the slug of a provider of the site; the model is the provider's
+  own id. A call goes the way a model call does (`MishkaAutomation.AI.OnProvider`): to the
+  provider's address, with its keys in order (a refused key tries the next, the spare ones last),
+  inside its requests and tokens a minute, with its headers. A provider that is gone, turned off or
+  not connected, one with no key for runs that start by themselves, and a model it does not embed
+  with are each a sentence, and no call is made.
+
+  The models, their sizes and their prices are the provider kind's, from `llm_db`, so no price is
+  typed here; tokens come back with each answer (`return_usage: true`). A provider that counts no
+  tokens for embeddings (Google's Gemini API) answers 0 tokens and no cost, and Knowledge counts the
+  batch's pieces instead (`MishkaAutomation.Knowledge.Embedding`). A model the provider does not
+  list (a local one, `nomic-embed-text`) is named by its id, and its size is learned from its first
+  answer. A server inside the network is refused as a step's address is
+  (`MishkaAutomation.StepType.Net`) unless the host allows private hosts
+  (`config :mishka_automation, allow_private_hosts: true`), and nothing runs inside the CMS node.
 
   `purpose` is sent where the provider has a word for it (Google's `task_type`); a provider's
-  "slow down" (429, 503 or 529) snoozes the batch for `slow_down_seconds` (30 unless the app env
-  names another), with no retry inside the call (`max_retries: 0`), so a batch never holds its
-  job's lock while it waits: the embed job retries. A provider that answers nothing within
-  `receive_timeout` (30 seconds unless the app env names another) fails the call. Its cost is the
-  tokens the provider counted at the model's price in `llm_db` (ReqLLM's own `total_cost` rounds a
-  small batch to 0).
+  "slow down" (429, 503 or 529), and a provider over its own limit a minute, snoozes the batch (for
+  `slow_down_seconds`, 30 unless the app env names another, when the provider names no time), with
+  no retry inside the call (`max_retries: 0`), so a batch never holds its job's lock while it
+  waits: the embed job retries. A provider that answers nothing within `receive_timeout` (30 seconds
+  unless the app env names another, or the provider's own time when that is shorter) fails the
+  call. Its cost is the tokens the provider counted at the model's price (ReqLLM's own `total_cost`
+  rounds a small batch to 0): the site's own price of the model when it typed one, else the listed
+  one.
 
   Any other refusal is a sentence with the provider's own reason: its HTTP status and the message
   of its answer ("The provider answered 400: API key not valid."), or what kept it from answering.
@@ -45,11 +50,11 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   """
 
   defmodule Settings do
-    @moduledoc "What the `req_llm` embedder keeps: the name of the connection that holds the key."
+    @moduledoc "What the `req_llm` embedder keeps: the slug of the site's model provider it calls."
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
-      field :connection, String.t(),
+      field :provider, String.t(),
         derives: "sanitize(trim) validate(optional=[string, not_empty, max_len=80])"
     end
   end
@@ -57,156 +62,92 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   use MishkaAutomation.Knowledge.Embedder,
     key: "req_llm",
     label: "A model provider",
-    summary:
-      "Embeds through a provider's API or a local model server, with a site connection's key.",
+    summary: "Embeds with one of the site's model providers: an API or a server of your own.",
     settings: Settings
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.AI.{Auth, Said}
+  alias MishkaAutomation.AI.OnProvider
 
-  @local ~w(ollama lmstudio vllm)
   @purposes %{document: "RETRIEVAL_DOCUMENT", query: "RETRIEVAL_QUERY"}
-  @task_type ~w(google google_vertex)
 
   @impl true
-  def models(_settings) do
-    providers = MapSet.new(ReqLLM.Providers.list())
-
-    LLMDB.models()
-    |> Enum.filter(&(&1.provider in providers and embeds?(&1)))
-    |> Enum.map(&model/1)
-    |> Enum.sort_by(& &1.id)
-  end
+  def offers(site_id), do: OnProvider.offers(site_id, :embeds)
 
   @impl true
-  def model(_settings, id) when is_binary(id) do
-    case String.split(id, ":", parts: 2) do
-      [provider, name] when provider in @local and name != "" ->
-        {:ok, %{id: id, label: name, dimensions: nil, max_batch: 32, max_tokens: 512, price: 0}}
-
-      _catalog ->
-        with {:ok, found} <- LLMDB.model(id),
-             true <- embeds?(found) do
-          {:ok, model(found)}
-        else
-          _not_embedding -> :error
-        end
-    end
+  def models(%{site_id: site_id, settings: %{"provider" => slug}})
+      when is_binary(site_id) and is_binary(slug) do
+    for %{key: ^slug, models: models} <- offers(site_id), model <- models, do: shaped(model, true)
   end
 
-  def model(_settings, _id), do: :error
+  def models(_no_provider), do: []
 
-  defp embeds?(%{capabilities: %{embeddings: embeddings}}),
-    do: embeddings == true or is_map(embeddings)
+  @impl true
+  def model(%{site_id: site_id, settings: settings}, id) do
+    with {:ok, found} <- OnProvider.find(site_id, settings["provider"], id, :embeds),
+         do: {:ok, found.model |> shaped(found.listed?) |> Map.put(:found, found)}
+  end
 
-  defp embeds?(_model), do: false
-
-  defp model(found) do
-    embeddings = if is_map(found.capabilities.embeddings), do: found.capabilities.embeddings
-
+  # A model its provider does not list says neither its batch nor its context: both are kept small.
+  defp shaped(model, listed?) do
     %{
-      id: LLMDB.Model.spec(found),
-      label: found.name || found.id,
-      dimensions: embeddings && embeddings[:default_dimensions],
-      max_batch: 64,
-      max_tokens: (found.limits && found.limits[:context]) || 512,
-      price: found.cost && found.cost[:input]
+      id: model.id,
+      label: model.name,
+      dimensions: model[:dimensions],
+      max_batch: if(listed?, do: 64, else: 32),
+      max_tokens: model[:context] || 512,
+      price: model[:price_in]
     }
   end
 
   @impl true
-  def embed(texts, %{model: id, purpose: purpose}, %{site_id: site_id, settings: settings}) do
-    [provider | _name] = String.split(id, ":", parts: 2)
-
-    case auth(site_id, settings["connection"], provider) do
-      {:ok, auth} ->
-        id
-        |> spec(provider)
-        |> ReqLLM.embed(texts, options(auth, provider, purpose))
-        |> answered(id, auth[:api_key])
-
-      {:error, sentence} ->
-        {:error, sentence}
+  def embed(texts, %{model: id, purpose: purpose}, %{site_id: site_id} = context) do
+    with {:ok, found} <- found(context, id),
+         {:ok, %{embedding: vectors, usage: usage}} <-
+           OnProvider.call(
+             site_id,
+             found,
+             opts(),
+             &ReqLLM.embed(found.model.spec, texts, asked(&1, found, purpose))
+           ) do
+      tokens = counted(usage[:input_tokens])
+      :ok = OnProvider.spent(site_id, found, tokens)
+      {:ok, %{vectors: vectors, tokens: tokens, cost: cost(tokens, found.model[:price_in])}}
     end
   end
 
-  defp answered({:ok, %{embedding: vectors, usage: usage}}, id, _secret) do
-    case usage[:input_tokens] do
-      tokens when is_integer(tokens) and tokens > 0 ->
-        {:ok, %{vectors: vectors, tokens: tokens, cost: cost(id, tokens)}}
+  defp found(%{found: %{model: %{id: id}} = found}, id), do: {:ok, found}
 
-      _uncounted ->
-        {:ok, %{vectors: vectors, tokens: 0, cost: nil}}
-    end
-  end
+  defp found(%{site_id: site_id, settings: settings}, id),
+    do: OnProvider.find(site_id, settings["provider"], id, :embeds)
 
-  defp answered({:error, error}, _id, secret) do
-    case Said.heard(error,
-           secret: secret,
-           slow_down: slow_down_seconds(),
-           timeout: receive_timeout(),
-           could_not: fn why ->
-             gettext("The provider could not embed these texts: {$why}", why: why)
-           end
-         ) do
-      {:key_refused, sentence} -> {:error, sentence}
-      heard -> heard
-    end
-  end
+  defp asked(options, %{provider: %{wire: :google}}, purpose),
+    do: [return_usage: true, provider_options: [task_type: @purposes[purpose]]] ++ options
 
-  # ReqLLM rounds a small batch's `total_cost` to 0.0, so the cost is the tokens at the model's
-  # price in llm_db; nil when llm_db has no price (a local model's is 0).
-  defp cost(id, tokens) do
-    case model(nil, id) do
-      {:ok, %{price: price}} when is_number(price) -> tokens * price / 1_000_000
-      _unknown -> nil
-    end
-  end
+  defp asked(options, _found, _purpose), do: [return_usage: true] ++ options
+
+  defp counted(tokens) when is_integer(tokens) and tokens > 0, do: tokens
+  defp counted(_uncounted), do: 0
+
+  # The tokens at the model's price: nil when nothing counted them, or no price is known.
+  defp cost(tokens, price) when tokens > 0 and is_number(price), do: tokens * price / 1_000_000
+  defp cost(_tokens, _price), do: nil
+
+  defp opts,
+    do: [
+      receive_timeout: receive_timeout(),
+      slow_down: slow_down_seconds(),
+      could_not: &gettext("The provider could not embed these texts: {$why}", why: &1),
+      req_http_options: Keyword.get(env(), :req_http_options, [])
+    ]
 
   @doc "How long a batch waits after the provider asked to slow down, in seconds."
   @spec slow_down_seconds() :: pos_integer()
-  def slow_down_seconds,
-    do: Keyword.get(env(), :slow_down_seconds, 30)
+  def slow_down_seconds, do: Keyword.get(env(), :slow_down_seconds, 30)
 
   @doc "How long a call waits for the provider's answer, in milliseconds."
   @spec receive_timeout() :: pos_integer()
   def receive_timeout, do: Keyword.get(env(), :receive_timeout, 30_000)
 
   defp env, do: Application.get_env(:mishka_automation, __MODULE__, [])
-
-  defp auth(_site_id, nil, provider) when provider in @local do
-    case Application.get_env(:mishka_automation, :allow_private_hosts, false) do
-      true -> {:ok, []}
-      false -> {:error, gettext("A local model needs a connection with its server's address.")}
-    end
-  end
-
-  defp auth(_site_id, nil, _provider),
-    do: {:error, gettext("Pick the connection that holds the provider's key.")}
-
-  defp auth(site_id, name, _provider), do: Auth.connection(site_id, name)
-
-  defp spec(id, provider) when provider in @local do
-    [_provider, name] = String.split(id, ":", parts: 2)
-    %{provider: String.to_existing_atom(provider), id: name, capabilities: %{embeddings: true}}
-  end
-
-  defp spec(id, _provider), do: id
-
-  defp options(auth, provider, purpose) do
-    auth ++
-      [
-        return_usage: true,
-        req_http_options:
-          [max_retries: 0, receive_timeout: receive_timeout()] ++
-            Keyword.get(env(), :req_http_options, [])
-      ] ++
-      purpose(provider, purpose)
-  end
-
-  defp purpose(provider, purpose) when provider in @task_type,
-    do: [provider_options: [task_type: @purposes[purpose]]]
-
-  defp purpose(_provider, _purpose), do: []
 end

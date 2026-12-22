@@ -14,6 +14,10 @@ defmodule MishkaAutomation.AI.Provider.OpenAiCompatible do
   Its models are added by hand. A gateway that needs a stable id per conversation names its header
   in the row's `session_header`, and any other header it asks for (none secret) goes in the row's
   `headers`.
+
+  On the OpenAI wire any model may embed, by its id (`POST /embeddings` at the row's address); the
+  ones `llm_db` lists at that address are offered by name. A row at Cohere's address
+  (`https://api.cohere.ai/compatibility/v1`) reranks with Cohere's rerank models.
   """
 
   use MishkaAutomation.AI.Provider,
@@ -36,4 +40,39 @@ defmodule MishkaAutomation.AI.Provider.OpenAiCompatible do
 
   @impl true
   def abilities(_id), do: %{}
+
+  @impl true
+  def embeds(%{wire: :anthropic}), do: []
+
+  def embeds(%{base_url: url}) do
+    case Provider.listed_at(url) do
+      nil -> {:any, []}
+      listed -> {:any, Provider.embedding_catalog(listed, &Provider.embedding_spec/1)}
+    end
+  end
+
+  @impl true
+  def reranks(%{base_url: url}) do
+    case cohere(url) do
+      nil ->
+        []
+
+      address ->
+        for model <- Provider.rerank_catalog(:cohere, &("cohere:" <> &1)),
+            do: Map.put(model, :base_url, address)
+    end
+  end
+
+  # Cohere reranks at the root of its host, whatever path its chat address has.
+  defp cohere(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{host: host} = uri when host in ["api.cohere.com", "api.cohere.ai"] ->
+        URI.to_string(%{uri | path: nil, query: nil, fragment: nil})
+
+      _other ->
+        nil
+    end
+  end
+
+  defp cohere(_none), do: nil
 end

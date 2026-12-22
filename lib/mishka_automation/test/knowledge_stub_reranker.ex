@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Test.KnowledgeStubReranker do
   @watch {__MODULE__, :watch}
 
   @impl true
-  def models(_settings),
+  def models(_context),
     do: [%{id: "prefer", label: "prefer"}, %{id: "reverse", label: "reverse"}]
 
   @impl true

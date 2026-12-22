@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Test.KnowledgeStubEmbedder do
   @script {__MODULE__, :script}
 
   @impl true
-  def models(settings) do
+  def models(%{settings: settings}) do
     size = length(concepts(settings)) + 1
 
     for id <- ["concepts", "concepts.v2"],

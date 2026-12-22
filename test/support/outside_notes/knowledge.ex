@@ -75,7 +75,7 @@ defmodule OutsideNotes.Knowledge.Embedder do
   @dimensions 64
 
   @impl true
-  def models(_settings) do
+  def models(_context) do
     [
       %{
         id: "hashed-64",
@@ -130,7 +130,7 @@ defmodule OutsideNotes.Knowledge.Reranker do
     summary: "Puts first the hits that share the most words with the question."
 
   @impl true
-  def models(_settings), do: [%{id: "overlap", label: "Shared words"}]
+  def models(_context), do: [%{id: "overlap", label: "Shared words"}]
 
   @impl true
   def rerank(question, documents, %{model: "overlap"}, _context) do

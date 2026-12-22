@@ -39,7 +39,9 @@ defmodule MishkaAutomation.ModelProvider do
   A person holding the Automation settings area of the site makes, changes and removes one
   (`:create`, `:update` with `turned_off` and a `reason`, `:destroy`); a master on any site
   (`:master_create` with the site in `site_id`, `:master_update`, `:master_destroy`, and
-  `:master_read`, `:master_by_slug` across sites). A person who may build workflows reads them.
+  `:master_read`, `:master_by_slug` across sites). A person who may build workflows reads them. One
+  that Knowledge embeds or reranks with is not removed until Knowledge has another
+  (`Validations.KnowledgeUnused`, which names the space).
 
   ## Real time
 
@@ -59,6 +61,7 @@ defmodule MishkaAutomation.ModelProvider do
   require Ash.Query
 
   alias MishkaAutomation.Resources.{Calculations, Changes}
+  alias MishkaAutomation.Resources.Validations.KnowledgeUnused
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -338,7 +341,9 @@ defmodule MishkaAutomation.ModelProvider do
     destroy :destroy do
       description "Removes a model provider of the person's own site, with its models, its jobs' links and its keys' links (the connections stay)."
       primary? true
+      require_atomic? false
       validate {TenantContext, require_master: false}
+      validate KnowledgeUnused
     end
 
     destroy :master_destroy do
@@ -347,6 +352,7 @@ defmodule MishkaAutomation.ModelProvider do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate KnowledgeUnused
     end
   end
 

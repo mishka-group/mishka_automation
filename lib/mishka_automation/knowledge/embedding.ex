@@ -155,8 +155,9 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   end
 
   defp model(embedder, space) do
-    case Embedder.model(embedder, space.settings, space.model) do
+    case Embedder.model(embedder, space, space.model) do
       {:ok, model} -> {:ok, model}
+      {:error, sentence} -> {:error, sentence}
       :error -> {:error, gettext("Its embedder does not offer this model now.")}
     end
   end
@@ -188,7 +189,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   defp embedded(pieces, embedder, model, space) do
     texts = Enum.map(pieces, &text(&1, model.max_tokens))
 
-    case Embedder.embed(embedder, texts, :document, space) do
+    case Embedder.embed(embedder, texts, :document, space, model) do
       {:ok, answer} -> {:ok, pieces, answer}
       {:snooze, seconds} -> {:snooze, seconds}
       {:error, sentence} -> {:error, sentence}
@@ -491,7 +492,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   @spec estimate(String.t(), String.t(), String.t(), map()) :: {:ok, map()} | {:error, String.t()}
   def estimate(site_id, embedder_key, model_id, settings \\ %{}) do
     with {:ok, embedder} <- installed(%{embedder: embedder_key}),
-         {:ok, model} <- model(embedder, %{settings: settings, model: model_id}) do
+         {:ok, model} <- model(embedder, %{site_id: site_id, settings: settings, model: model_id}) do
       pieces = Ash.count!(KnowledgePiece, tenant: site_id, authorize?: false)
       tokens = Ash.sum!(KnowledgePiece, :tokens, tenant: site_id, authorize?: false) || 0
       price = model[:price]

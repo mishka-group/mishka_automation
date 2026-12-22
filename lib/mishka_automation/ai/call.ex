@@ -342,7 +342,7 @@ defmodule MishkaAutomation.AI.Call do
     end
     |> case do
       {:ok, chosen} -> {:ok, Map.update!(chosen, :effort, &(request.effort || &1))}
-      {:error, why} -> {:error, unusable(why)}
+      {:error, why} -> {:error, Models.unusable(why)}
     end
   end
 
@@ -356,31 +356,6 @@ defmodule MishkaAutomation.AI.Call do
       false -> with {:ok, chosen} <- chosen(changed), do: {:ok, changed, chosen}
     end
   end
-
-  defp unusable(:no_job), do: plain("default", gettext_noop("No model is set for this job."), [])
-
-  defp unusable(:no_model),
-    do: plain("default", gettext_noop("This model is not on this site."), [])
-
-  defp unusable(:model_off), do: plain("default", gettext_noop("The model is turned off."), [])
-
-  defp unusable(:provider_off),
-    do: plain("default", gettext_noop("The model's provider is turned off."), [])
-
-  defp unusable(:not_connected),
-    do: plain("default", gettext_noop("The model's provider is not connected."), [])
-
-  defp unusable(:no_key),
-    do:
-      plain("default", gettext_noop("The model's provider has no key for this kind of run."), [])
-
-  defp unusable(:unattended),
-    do:
-      plain(
-        "default",
-        gettext_noop("The model's provider may not be used by a run that started by itself."),
-        []
-      )
 
   ## The plugins
 

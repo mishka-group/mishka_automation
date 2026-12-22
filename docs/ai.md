@@ -170,8 +170,10 @@ sent.
 - **Telemetry.** The span `[:mishka_cms, :automation_ai, :call]`, and `:refused`, `:fell_back`,
   `:key_refused`. Never a prompt, an answer or a key.
 
-Knowledge's `req_llm` embedder and reranker sign with the same `AI.Auth` and word a provider's
-failure with the same `MishkaAutomation.AI.Said`.
+Knowledge's `req_llm` embedder and reranker call the site's providers through
+`MishkaAutomation.AI.OnProvider` (#271): the same keys in order, address, limits a minute and
+sentences, but no usage row and no budget gate yet (#294). See [knowledge.md](knowledge.md),
+"Embedding".
 
 A provider with no key (a model on your server) is called with ReqLLM's `auth_mode: :none`, so no
 authorization is sent.

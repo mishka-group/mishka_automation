@@ -61,8 +61,10 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
     assert is_binary(info.key) and is_binary(info.label) and is_binary(info.summary)
     assert {:ok, kept} = Embedder.settings(embedder, settings)
 
-    for model <- embedder.models(kept) do
-      assert {:ok, found} = Embedder.model(embedder, kept, model.id),
+    context = %{site_id: nil, settings: kept}
+
+    for model <- embedder.models(context) do
+      assert {:ok, found} = Embedder.model(embedder, context, model.id),
              "#{inspect(model.id)} is listed but not found by its id"
 
       assert found.max_batch >= 1 and found.max_tokens >= 1
@@ -76,8 +78,9 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
   @doc false
   def embeds!(embedder, settings, model_id) do
     {:ok, kept} = Embedder.settings(embedder, settings)
-    model_id = model_id || hd(embedder.models(kept)).id
-    {:ok, model} = Embedder.model(embedder, kept, model_id)
+    context = %{site_id: nil, settings: kept}
+    model_id = model_id || hd(embedder.models(context)).id
+    {:ok, model} = Embedder.model(embedder, context, model_id)
 
     space = %{
       site_id: Ecto.UUID.generate(),

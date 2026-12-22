@@ -34,4 +34,7 @@ defmodule MishkaAutomation.AI.Provider.OpenAi do
 
   @impl true
   def abilities(id), do: Provider.catalog_abilities(:openai, id)
+
+  @impl true
+  def embeds(_provider), do: Provider.embedding_catalog(:openai, &("openai:" <> &1))
 end

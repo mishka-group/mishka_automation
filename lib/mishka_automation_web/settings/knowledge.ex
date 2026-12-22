@@ -13,12 +13,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   site it embedded, its tokens and cost so far, and why its last batch failed. A model that builds
   beside the live one shows how far it got, and why it waits to go live when a plugin holds it.
   The form (`MishkaAutomation.Knowledge.Page.EmbeddingForm`) picks an installed embedder, one of
-  its models and the connection with its key, and answers what a start would embed and cost (See
+  the site's model providers that can embed and one of its models, and answers what a start would
+  embed and cost (See
   what it costs waits until a model is picked, and the form opens on the live model, Cancel of a
   price too); Start
   asks first, then starts the space (`KnowledgeSpace :start`): live at once on a site with none,
   else built beside the live one and swapped in when whole. Turn off and Stop building ask first
-  (`KnowledgeSpace :turn_off`); search is by words again.
+  (`KnowledgeSpace :turn_off`); search is by words again. A live or building model that cannot be
+  called as it is kept (its provider is gone, turned off or was never named) says why, and what to
+  pick; the same for the reranker.
 
   **Reading files.** Every installed parser (`MishkaAutomation.Knowledge.Parser.states/0`) with
   Read or Off, and for one that is off its sentence, which names what to install (the core's PDF
@@ -34,17 +37,18 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   Live: the page follows the site's spaces (`MishkaAutomation.MishkaAutomation.Topics.knowledge_spaces/1`) and hands
   each broadcast here, so the numbers move while a model embeds; a reranker changed elsewhere
-  arrives as the site's setting.
+  arrives as the site's setting, and a model provider connected, changed or removed changes what the
+  forms offer.
 
   ## Test ids
 
   `settings-knowledge`, `settings-knowledge-pick-site`, `settings-knowledge-embeddings`,
-  `settings-knowledge-state`, `settings-knowledge-live`, `settings-knowledge-building`,
+  `settings-knowledge-pick`, `settings-knowledge-state`, `settings-knowledge-live`, `settings-knowledge-building`,
   `settings-knowledge-failure`, `settings-knowledge-held`, `settings-knowledge-turn-off`,
   `settings-knowledge-stop`, `settings-knowledge-estimate-form`, `settings-knowledge-see-cost`,
   `settings-knowledge-estimate`, `settings-knowledge-start`, `settings-knowledge-estimate-cancel`,
   `settings-knowledge-reranker`, `settings-knowledge-reranker-state`,
-  `settings-knowledge-reranker-turn-on`, `settings-knowledge-reranker-cancel`,
+  `settings-knowledge-reranker-pick`, `settings-knowledge-reranker-turn-on`, `settings-knowledge-reranker-cancel`,
   `settings-knowledge-reranker-save`, `settings-knowledge-reranker-off`,
   `settings-knowledge-reading-part`, `settings-knowledge-reading-state`,
   `settings-knowledge-reading`, `settings-knowledge-reading-off`.
@@ -54,7 +58,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{Embedder, Embedding, Parser, Reranker, Spaces}
-  alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, RerankerForm}
+  alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, Picks, RerankerForm}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
@@ -69,6 +73,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          round: 0,
          reranker_round: 0,
          reranker_open: false,
+         offers: %{knowledge_embedders: %{}, knowledge_rerankers: %{}},
+         models: %{},
          estimate: nil,
          status: nil
        )}
@@ -107,22 +113,56 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp heard(socket, {:settings_changed, "automation.knowledge.reranker"}), do: read(socket)
   defp heard(socket, :knowledge_read), do: read(socket)
 
-  defp heard(socket, %Phoenix.Socket.Broadcast{topic: "automation:knowledge_space:" <> _rest}),
-    do: read(socket)
+  # A batch that ended moves the numbers alone; a space that started, swapped or ended is read whole.
+  defp heard(
+         %{assigns: %{context: %{site_id: site_id}, status: %{} = before}} = socket,
+         %Phoenix.Socket.Broadcast{topic: "automation:knowledge_space:" <> _rest}
+       )
+       when is_binary(site_id) do
+    status = Embedding.status(site_id)
+    if spaces(status) == spaces(before), do: assign(socket, status: status), else: read(socket)
+  end
+
+  defp heard(socket, {:settings_moved, kinds}) do
+    if :models in kinds, do: read(socket), else: socket
+  end
 
   defp heard(socket, _message), do: socket
 
   # The site's spaces with their progress and its reranker: three counts and the node's settings;
-  # and the parsers this server can run, with no query.
-  defp read(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id),
-    do:
-      assign(socket,
-        status: Embedding.status(site_id),
-        reranker: Reranker.site(site_id),
-        parsers: Parser.states()
-      )
+  # the model each of them names, found as a call finds it; what the site's model providers offer the
+  # two forms (two queries each); and the parsers this server can run, with no query.
+  defp read(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id) do
+    status = Embedding.status(site_id)
+    reranker = Reranker.site(site_id)
+
+    assign(socket,
+      status: status,
+      reranker: reranker,
+      models: %{
+        live: status.live && space_model(status.live.space),
+        building: status.building && space_model(status.building.space),
+        reranker:
+          reranker &&
+            Reranker.model(reranker.module, Map.put(reranker, :site_id, site_id), reranker.model)
+      },
+      offers:
+        Map.new([:knowledge_embedders, :knowledge_rerankers], &{&1, Picks.offers(&1, site_id)}),
+      parsers: Parser.states()
+    )
+  end
 
   defp read(socket), do: assign(socket, status: nil, reranker: nil, parsers: Parser.states())
+
+  defp spaces(%{live: live, building: building}),
+    do: {live && live.space.id, building && building.space.id}
+
+  defp space_model(space) do
+    case Embedder.fetch(space.embedder) do
+      {:ok, embedder} -> Embedder.model(embedder, space, space.model)
+      :error -> {:error, gettext("Its embedder is not installed now.")}
+    end
+  end
 
   # A fresh reranker form on the next opening, so a refusal or a half-filled pick does not stay.
   defp closed_reranker(socket),
@@ -376,7 +416,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               {gettext("Turn off")}
             </Components.action_button>
           </div>
-          <Frame.facts rows={space_rows(@status.live, @status.pieces)} />
+          <Frame.facts rows={space_rows(@status.live, @status.pieces, @models.live, @offers)} />
+          <Frame.note :if={why = unusable(@models.live)} testid="settings-knowledge-pick">
+            {why}
+          </Frame.note>
           <Frame.note :if={@status.live.space.failure} testid="settings-knowledge-failure">
             {gettext("The last batch failed: {$why} It is tried again within the hour.",
               why: @status.live.space.failure
@@ -407,7 +450,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               {gettext("Stop building")}
             </Components.action_button>
           </div>
-          <Frame.facts rows={space_rows(@status.building, @status.pieces)} />
+          <Frame.facts rows={space_rows(@status.building, @status.pieces, @models.building, @offers)} />
+          <Frame.note :if={why = unusable(@models.building)} testid="settings-knowledge-pick">
+            {why}
+          </Frame.note>
           <Frame.note :if={@status.building.space.held} testid="settings-knowledge-held">
             {gettext("It waits to go live: {$why}", why: @status.building.space.held)}
           </Frame.note>
@@ -430,7 +476,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
               resource={EmbeddingForm}
               current_user={@context.actor}
               submit={:external}
-              defaults={embedding_defaults(@estimate, @status, @site_id)}
+              defaults={
+                @estimate
+                |> embedding_defaults(@status, @site_id)
+                |> with_offers(:embedder, @offers.knowledge_embedders)
+              }
             >
               <:body :let={form}>
                 <MishkaGervaz.Form.Web.Live.group form={form} name={:model} />
@@ -512,6 +562,12 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
             {gettext("Turn off")}
           </Components.action_button>
         </:tools>
+        <Frame.note
+          :if={why = @reranker && unusable(@models.reranker)}
+          testid="settings-knowledge-reranker-pick"
+        >
+          {why}
+        </Frame.note>
         <div :if={is_nil(@reranker) and not @reranker_open} class="mt-3 flex justify-end">
           <Components.action_button
             phx-click="knowledge_reranker_open"
@@ -529,7 +585,11 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
             resource={RerankerForm}
             current_user={@context.actor}
             submit={:external}
-            defaults={reranker_defaults(@reranker, @site_id)}
+            defaults={
+              @reranker
+              |> reranker_defaults(@site_id)
+              |> with_offers(:reranker, @offers.knowledge_rerankers)
+            }
           />
         </div>
         <div :if={@reranker || @reranker_open} class="mt-2 flex flex-wrap justify-end gap-2">
@@ -576,9 +636,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp state_label(%{live: %{space: %{model: model}}}), do: gettext("On: {$model}", model: model)
   defp state_label(_status), do: gettext("Off: search by words")
 
-  defp space_rows(%{space: space, embedded: embedded, share: share}, pieces) do
+  defp space_rows(%{space: space, embedded: embedded, share: share}, pieces, model, offers) do
     [
-      {gettext("Embeds with"), embedder_label(space.embedder)},
+      {gettext("Embeds with"), embedder_label(space, offers.knowledge_embedders)},
       {gettext("Embedded"),
        gettext("{$embedded} of {$pieces} pieces ({$share}%)",
          embedded: Frame.number(embedded),
@@ -586,26 +646,24 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          share: share
        )},
       {gettext("Tokens so far"), Frame.number(space.tokens)},
-      {gettext("Cost so far"), spent(space)}
+      {gettext("Cost so far"), spent(space, model)}
     ]
   end
 
   # Words a model with no known price embedded cost something nobody knows; a local model's cost 0.
-  defp spent(space) do
-    case not Decimal.gt?(space.cost, 0) and space.tokens > 0 and is_nil(price(space)) do
+  defp spent(space, model) do
+    unpriced? = not match?({:ok, %{price: price}} when is_number(price), model)
+
+    case not Decimal.gt?(space.cost, 0) and space.tokens > 0 and unpriced? do
       true -> gettext("not known for this model")
       false -> dollars(space.cost)
     end
   end
 
-  defp price(space) do
-    with {:ok, embedder} <- Embedder.fetch(space.embedder),
-         {:ok, model} <- Embedder.model(embedder, space.settings || %{}, space.model) do
-      model[:price]
-    else
-      :error -> nil
-    end
-  end
+  # Why a model kept earlier cannot be called now, in its plugin's words; nil when it can.
+  defp unusable({:ok, _model}), do: nil
+  defp unusable({:error, sentence}), do: sentence
+  defp unusable(_none), do: gettext("This model is not offered any more.")
 
   defp estimate_rows(estimate) do
     [
@@ -633,6 +691,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do: %{
       site_id: site_id,
       embedder: asked.embedder,
+      provider: asked.provider,
       model: asked.model,
       connection: asked.connection
     }
@@ -641,6 +700,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     do: %{
       site_id: site_id,
       embedder: space.embedder,
+      provider: (space.settings || %{})["provider"],
       model: space.model,
       connection: (space.settings || %{})["connection"]
     }
@@ -648,14 +708,36 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp embedding_defaults(_none, _status, site_id), do: %{site_id: site_id}
 
   defp reranker_defaults(%{key: key, model: model, settings: settings}, site_id),
-    do: %{site_id: site_id, reranker: key, model: model, connection: settings["connection"]}
+    do: %{
+      site_id: site_id,
+      reranker: key,
+      provider: settings["provider"],
+      model: model,
+      connection: settings["connection"]
+    }
 
   defp reranker_defaults(_off, site_id), do: %{site_id: site_id}
 
-  defp embedder_label(key) do
-    case Embedder.fetch(key) do
-      {:ok, module} -> module.info().label
-      :error -> key
+  # What the form offers, read with the part. A pick kept on a provider that is not offered now (or
+  # on none, as a space kept before spaces named one) starts empty, so nothing hidden is priced.
+  defp with_offers(defaults, field, offers) do
+    defaults = Map.put(defaults, :offers, offers)
+    offered = offers[defaults[field]]
+
+    case is_nil(offered) or Enum.any?(offered, &(&1.key == defaults[:provider])) do
+      true -> defaults
+      false -> Map.merge(defaults, %{provider: nil, model: nil})
+    end
+  end
+
+  # The provider's name when the space works through one, else the embedder's.
+  defp embedder_label(%{embedder: key, settings: settings}, offers) do
+    slug = (settings || %{})["provider"]
+
+    case {offers |> Map.get(key, []) |> Enum.find(&(&1.key == slug)), Embedder.fetch(key)} do
+      {%{label: label}, _embedder} -> label
+      {nil, {:ok, module}} -> slug || module.info().label
+      {nil, :error} -> key
     end
   end
 

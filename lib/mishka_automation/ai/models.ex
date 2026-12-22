@@ -44,6 +44,10 @@ defmodule MishkaAutomation.AI.Models do
   answered) and `why`. Never a key.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.{Model, ModelJob, Plugins}
@@ -139,6 +143,42 @@ defmodule MishkaAutomation.AI.Models do
   @spec usable?(Model.t(), attended: boolean()) :: boolean()
   def usable?(%Model{} = model, attended: attended?),
     do: match?({:ok, _keys}, usable(model, if(attended?, do: :person, else: :itself)))
+
+  @doc """
+  The names of the connections that hold `provider`'s keys for a run of `started_by` (`:person`
+  or `:itself`), in the order a call tries them (the `spare` ones last; none for a provider that
+  needs none), or why it cannot be used, as `for_job/3` answers. `provider` has its `key_count`
+  and its `keys` with their `connection_name` read. No query.
+  """
+  @spec keys(map(), :person | :itself) :: {:ok, [String.t()]} | {:error, atom()}
+  def keys(provider, started_by), do: usable(%{provider: provider}, started_by)
+
+  @doc "The sentence of `why` a job, a model or a provider cannot be used (`for_job/3`'s reasons)."
+  @spec unusable(atom()) :: String.t()
+  def unusable(:no_job), do: plain("default", gettext_noop("No model is set for this job."), [])
+
+  def unusable(:no_model),
+    do: plain("default", gettext_noop("This model is not on this site."), [])
+
+  def unusable(:model_off), do: plain("default", gettext_noop("The model is turned off."), [])
+
+  def unusable(:provider_off),
+    do: plain("default", gettext_noop("The model's provider is turned off."), [])
+
+  def unusable(:not_connected),
+    do: plain("default", gettext_noop("The model's provider is not connected."), [])
+
+  def unusable(:no_key),
+    do:
+      plain("default", gettext_noop("The model's provider has no key for this kind of run."), [])
+
+  def unusable(:unattended),
+    do:
+      plain(
+        "default",
+        gettext_noop("The model's provider may not be used by a run that started by itself."),
+        []
+      )
 
   @doc """
   Whether a call to a model of `provider` costs nothing: a server the site runs, whose kind takes

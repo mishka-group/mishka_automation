@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Knowledge.Reranker do
           summary: "Orders the hits on our own server."
 
         @impl true
-        def models(_settings), do: [%{id: "rank-v1", label: "Rank v1"}]
+        def models(_context), do: [%{id: "rank-v1", label: "Rank v1"}]
 
         @impl true
         def rerank(question, documents, %{model: model}, _context) do
@@ -31,7 +31,10 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   `rerank/4` is handed the question, the documents (each hit's title and passages, in the fused
   order), `%{model:}` and `%{site_id:, settings:}`, and answers `{:ok, [%{index:, score:}]}` best
   first, `index` being a document's place in the list it was handed (from 0), or
-  `{:error, sentence}`. It calls its service and nothing else.
+  `{:error, sentence}`. It calls its service and nothing else. `models/1`, `model/2` and `offers/1`
+  (the last two optional) are what an embedder's are (`MishkaAutomation.Knowledge.Embedder`): the
+  models it offers for `%{site_id:, settings:}`, one of them by its id, and the site's model
+  providers it reranks with.
 
   ## Only what the reader may read
 
@@ -81,8 +84,18 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   @type picked :: %{module: module(), key: String.t(), model: String.t(), settings: map()}
 
   guardedstruct do
-    callback :models, [settings :: map()], [model()],
-      doc: "The models it offers with these settings."
+    callback :models, [context :: map()], [model()],
+      doc: "The models it offers a site with these settings."
+
+    callback :model,
+             [context :: map(), id :: String.t()],
+             {:ok, model()} | {:error, String.t()} | :error,
+             doc: "Finds a model by id, or says why it cannot be used now.",
+             optional: true
+
+    callback :offers, [site_id :: String.t()], [MishkaAutomation.Knowledge.Embedder.offer()],
+      doc: "The site's model providers it can rerank with, and their models.",
+      optional: true
 
     callback :rerank,
              [
@@ -133,8 +146,8 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   def pick(actor, site_id, %{"reranker" => key, "model" => model} = attrs) do
     settings = attrs["settings"] || %{}
 
-    with {:ok, module} <- fetch(key),
-         true <- Enum.any?(module.models(settings), &(&1.id == model)),
+    with {:ok, module} <- installed(key),
+         {:ok, _model} <- model(module, %{site_id: site_id, settings: settings}, model),
          {:ok, _kept} <-
            Store.put(actor, site_id, @key, %{
              "reranker" => key,
@@ -143,13 +156,36 @@ defmodule MishkaAutomation.Knowledge.Reranker do
            }) do
       Eval.ask(site_id, :settings)
     else
-      :error -> {:error, gettext("No installed plugin reranks this way.")}
-      false -> {:error, gettext("The reranker does not offer this model.")}
+      :error -> {:error, gettext("The reranker does not offer this model.")}
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _refused} -> {:error, gettext("You may not change the search settings.")}
     end
   end
 
   def pick(_actor, _site_id, _attrs), do: {:error, gettext("Pick a reranker and its model.")}
+
+  defp installed(key) do
+    with :error <- fetch(key), do: {:error, gettext("No installed plugin reranks this way.")}
+  end
+
+  @doc """
+  The model `id` of `reranker` for `context` (a map with `site_id` and `settings`): found by its
+  own `model/2` when it has one, else among `models/1`. `{:error, sentence}` is the reranker's own
+  reason, `:error` that it does not offer the model.
+  """
+  @spec model(module(), map(), String.t()) :: {:ok, model()} | {:error, String.t()} | :error
+  def model(reranker, context, id) do
+    case function_exported?(reranker, :model, 2) do
+      true ->
+        reranker.model(context, id)
+
+      false ->
+        case Enum.find(reranker.models(context), &(&1.id == id)) do
+          nil -> :error
+          model -> {:ok, model}
+        end
+    end
+  end
 
   @doc "Turns `site_id`'s reranker off as `actor`: search answers the fused order again."
   @spec off(map(), String.t()) :: :ok | {:error, String.t()}

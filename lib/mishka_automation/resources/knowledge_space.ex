@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.KnowledgeSpace do
   @moduledoc """
   The vectors of one embedder's model on one site (`docs/knowledge.md`, "The words"): which
-  embedder (`MishkaAutomation.Knowledge.Embedder`) and model, its settings (a connection's name,
-  never a secret), its size, how far it got, and what it cost.
+  embedder (`MishkaAutomation.Knowledge.Embedder`) and model, its settings (the slug of the site's model
+  provider it calls, or a connection's name, never a secret), its size, how far it got, and what it cost.
 
   A site has at most one `:live` space, the one search's `meaning` arm reads, and while a model
   changes one more that is `:building` beside it. A site's first space goes live at once and
@@ -292,14 +292,15 @@ defmodule MishkaAutomation.KnowledgeSpace do
       allow_nil? false
       public? true
       constraints max_length: 200
-      description "The model's id, as its embedder names it (`openai:text-embedding-3-small`)."
+      description "The model's id, as its embedder names it (`text-embedding-3-small`)."
     end
 
     attribute :settings, :map do
       allow_nil? false
       public? true
       default %{}
-      description "The embedder's own settings: a connection's name, never a secret."
+
+      description "The embedder's own settings: the slug of a model provider of the site (`provider`) or a connection's name, never a secret."
     end
 
     attribute :dimensions, :integer do

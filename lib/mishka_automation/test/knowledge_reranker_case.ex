@@ -62,10 +62,11 @@ defmodule MishkaAutomation.Test.KnowledgeRerankerCase do
     info = module.info()
     assert is_binary(info.key) and is_binary(info.label) and is_binary(info.summary)
 
-    models = module.models(settings)
+    models = module.models(%{site_id: nil, settings: settings})
     assert is_list(models) and Enum.all?(models, &is_binary(&1[:id])), "every model has an id"
 
-    assert Enum.any?(models, &(&1.id == model)),
+    assert {:ok, %{id: ^model}} =
+             Reranker.model(module, %{site_id: nil, settings: settings}, model),
            "#{inspect(module)} does not offer the model #{model}"
 
     :ok

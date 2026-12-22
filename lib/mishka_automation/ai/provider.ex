@@ -92,6 +92,23 @@ defmodule MishkaAutomation.AI.Provider do
           optional(:current?) => boolean()
         }
 
+  @typedoc """
+  A model a provider embeds or reranks with (`c:embeds/1`, `c:reranks/1`), for Knowledge: its id at
+  the provider and its name, `spec` (its ReqLLM model), the size of its vectors (`dimensions`, nil
+  when not known: its first answer decides), its price in dollars for a million tokens (nil when
+  not known), its context window in tokens, and `base_url` when the call goes to another address
+  than the provider's.
+  """
+  @type knowledge_model :: %{
+          required(:id) => String.t(),
+          required(:name) => String.t(),
+          required(:spec) => ReqLLM.model_input(),
+          optional(:dimensions) => pos_integer() | nil,
+          optional(:price_in) => number() | nil,
+          optional(:context) => pos_integer() | nil,
+          optional(:base_url) => String.t()
+        }
+
   @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search]
 
   guardedstruct do
@@ -140,6 +157,15 @@ defmodule MishkaAutomation.AI.Provider do
     callback :server_fallback, [id :: String.t()], [String.t()],
       optional: true,
       doc: "The models the provider itself may ask when the model `id` refuses (Messages wire)."
+
+    callback :embeds, [provider :: map()], [knowledge_model()] | {:any, [knowledge_model()]},
+      optional: true,
+      doc:
+        "The models the row embeds with; `{:any, listed}` when a model it does not list may embed too, by its id. Left out: it does not embed."
+
+    callback :reranks, [provider :: map()], [knowledge_model()],
+      optional: true,
+      doc: "The models the row reranks with. Left out: it does not rerank."
   end
 
   @doc "Every ability a model may have, in the order a page shows them."
@@ -204,7 +230,7 @@ defmodule MishkaAutomation.AI.Provider do
   defp catalog_thinking(%{thinking: _said} = own, _provider, _id), do: own
 
   defp catalog_thinking(own, %{base_url: url}, id) when is_binary(url) do
-    case listed_at(URI.parse(url)) do
+    case listed_at(url) do
       nil -> own
       catalog -> Map.put(own, :thinking, catalog |> LLMDB.model(id) |> thinks?())
     end
@@ -215,7 +241,7 @@ defmodule MishkaAutomation.AI.Provider do
   # The provider `llm_db` lists at the same host whose address shares the most of the row's path:
   # OpenCode Go's Anthropic wire (`/inference/go/anthropic`) is the provider listed at its OpenAI
   # wire (`/inference/go/openai/v1`), not OpenCode Zen (`/zen/v1`).
-  defp listed_at(%URI{host: host, path: path}) when is_binary(host) do
+  defp at_uri(%URI{host: host, path: path}) when is_binary(host) do
     LLMDB.providers()
     |> Enum.flat_map(fn
       %{id: id, base_url: listed} when is_binary(listed) ->
@@ -231,7 +257,7 @@ defmodule MishkaAutomation.AI.Provider do
     |> elem(1)
   end
 
-  defp listed_at(_uri), do: nil
+  defp at_uri(_uri), do: nil
 
   defp shared(path, at) do
     [path, at]
@@ -259,6 +285,82 @@ defmodule MishkaAutomation.AI.Provider do
       false -> []
     end
   end
+
+  @doc """
+  What the provider row `provider` of the kind `module` offers Knowledge (`what`: `:embeds` or
+  `:reranks`): `%{models: [knowledge_model], any?: boolean}`, no model when the kind does not say.
+  `any?` says a model it does not list may be named by its id.
+  """
+  @spec offers(module(), map(), :embeds | :reranks) :: %{
+          models: [knowledge_model()],
+          any?: boolean()
+        }
+  def offers(module, provider, what) when what in [:embeds, :reranks] do
+    case Code.ensure_loaded?(module) and function_exported?(module, what, 1) and
+           apply(module, what, [provider]) do
+      false -> %{models: [], any?: false}
+      {:any, models} -> %{models: models, any?: true}
+      models -> %{models: models, any?: false}
+    end
+  end
+
+  @doc """
+  The models of the ReqLLM provider `provider` that embed, from `llm_db`, sorted by id, each with
+  its size and its price; `spec` answers a model's ReqLLM model from its id. No retired or
+  deprecated one.
+  """
+  @spec embedding_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
+  def embedding_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1),
+    do: provider |> LLMDB.models() |> Enum.filter(&embeds?/1) |> knowledge_models(spec)
+
+  @doc "The models of the ReqLLM provider `provider` that rerank, as `embedding_catalog/2` answers."
+  @spec rerank_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
+  def rerank_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1),
+    do: provider |> LLMDB.models() |> Enum.filter(&reranks?/1) |> knowledge_models(spec)
+
+  defp knowledge_models(found, spec) do
+    found
+    |> Enum.map(fn model ->
+      embeddings = is_map(model.capabilities) && model.capabilities[:embeddings]
+
+      %{
+        id: model.id,
+        name: model.name || model.id,
+        spec: spec.(model.id),
+        dimensions: if(is_map(embeddings), do: embeddings[:default_dimensions]),
+        price_in: model.cost && model.cost[:input],
+        context: model.limits && model.limits[:context]
+      }
+    end)
+    |> Enum.sort_by(& &1.id)
+  end
+
+  defp embeds?(%{retired: true}), do: false
+  defp embeds?(%{deprecated: true}), do: false
+
+  defp embeds?(%{capabilities: %{embeddings: embeddings}}),
+    do: embeddings == true or is_map(embeddings)
+
+  defp embeds?(_model), do: false
+
+  defp reranks?(%{retired: true}), do: false
+  defp reranks?(%{deprecated: true}), do: false
+  defp reranks?(%{provider: :cohere, id: id}), do: String.contains?(id, "rerank")
+  defp reranks?(%{capabilities: %{rerank: rerank}}), do: rerank == true or is_map(rerank)
+  defp reranks?(_model), do: false
+
+  @doc """
+  The ReqLLM model of `id` embedded with on the OpenAI wire (`POST /embeddings`), given as a map
+  so a model the catalog does not know is sent as it is. The address is the call's `base_url`.
+  """
+  @spec embedding_spec(String.t()) :: map()
+  def embedding_spec(id) when is_binary(id),
+    do: %{provider: :openai, id: id, capabilities: %{embeddings: true}}
+
+  @doc "The provider `llm_db` lists at the address `url` (the same host, the closest path), or nil."
+  @spec listed_at(String.t() | nil) :: atom() | nil
+  def listed_at(url) when is_binary(url), do: url |> URI.parse() |> at_uri()
+  def listed_at(_none), do: nil
 
   @thinking_room %{low: 1024, medium: 4096, high: 8192, max: 16_384}
   @above_budget 201

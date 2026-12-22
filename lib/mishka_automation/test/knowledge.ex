@@ -7,6 +7,7 @@ defmodule MishkaAutomation.Test.Knowledge do
   Knowledge's rows for a test of Automation, or of an extension that plugs into Knowledge: a
   memory, a note, a person who reads them, the index job run at once (`index!/1`), an
   embedder's space and its jobs (`space!/3`, the test embedder's `stub_embedder/3`, `embed!/1`),
+  a model provider of the site to embed or rerank on (`on_provider!/2`),
   a site's reranker (`reranker!/3`, `stub_reranker/2`), a capture and its job (`capture!/4`,
   `serve_page/2`, `resolve/1`), a note's share request and its answer (`share_request/1`,
   `decide_share/4`), and search
@@ -180,7 +181,7 @@ defmodule MishkaAutomation.Test.Knowledge do
       Keyword.get_lazy(opts, :model, fn ->
         {:ok, embedder} = MishkaAutomation.Knowledge.Embedder.fetch(key)
         {:ok, kept} = MishkaAutomation.Knowledge.Embedder.settings(embedder, settings)
-        hd(embedder.models(kept)).id
+        hd(embedder.models(%{site_id: site.id, settings: kept})).id
       end)
 
     MishkaAutomation.KnowledgeSpace
@@ -190,6 +191,64 @@ defmodule MishkaAutomation.Test.Knowledge do
     )
     |> Ash.create!()
   end
+
+  @doc """
+  A model provider of `site` with its keys (`MishkaAutomation.ModelProvider`), for the core's
+  `req_llm` embedder and reranker, whose settings name it by its slug. `opts`:
+
+    * `:actor` (needed): a person who keeps the site's Automation settings;
+    * `:kind` (`"openai"`), `:name`, `:base_url`, `:wire` and `:limits` of the row;
+    * `:keys`: the secrets of its keys in order, each `secret` or `{secret, use}` (`:everything`,
+      `:attended`, `:unattended` or `:spare`), each kept in a connection of its own; none unless
+      given.
+
+  Answers the provider's row.
+
+      openai = on_provider!(site, actor: admin, base_url: "https://203.0.113.10/v1", keys: ["sk-test"])
+      space!(site, "req_llm", model: "text-embedding-3-small", settings: %{"provider" => openai.slug})
+  """
+  @spec on_provider!(map(), keyword()) :: Ash.Resource.Record.t()
+  def on_provider!(site, opts) do
+    base = [actor: Keyword.fetch!(opts, :actor), tenant: site.id]
+    {keys, row} = opts |> Keyword.delete(:actor) |> Keyword.pop(:keys, [])
+
+    provider =
+      [kind: "openai"]
+      |> Keyword.merge(row)
+      |> Keyword.merge(base)
+      |> Generator.model_provider()
+      |> Generator.generate()
+
+    keys
+    |> Enum.with_index()
+    |> Enum.each(&provider_key!(&1, provider, base))
+
+    provider
+  end
+
+  defp provider_key!({{secret, use}, order}, provider, base) do
+    connection =
+      [kind: "api_key", secret: secret, base_url: address(provider)]
+      |> Keyword.merge(base)
+      |> Generator.connection()
+      |> Generator.generate()
+
+    [provider_id: provider.id, connection_id: connection.id, use: use, order: order]
+    |> Keyword.merge(base)
+    |> Generator.model_provider_key()
+    |> Generator.generate()
+  end
+
+  defp provider_key!({secret, order}, provider, base),
+    do: provider_key!({{secret, :everything}, order}, provider, base)
+
+  # A key goes only to the host its connection names, so to the provider's own.
+  defp address(%{base_url: nil, kind: kind}) do
+    {:ok, plugin} = MishkaAutomation.Plugins.fetch(:model_providers, kind)
+    MishkaAutomation.Plugins.values(plugin).base_url
+  end
+
+  defp address(%{base_url: url}), do: url
 
   @doc """
   Turns `site`'s reranker on: the test reranker (`MishkaAutomation.Test.KnowledgeStubReranker`)
@@ -232,7 +291,7 @@ defmodule MishkaAutomation.Test.Knowledge do
     model =
       Keyword.get_lazy(opts, :model, fn ->
         {:ok, reranker} = MishkaAutomation.Knowledge.Reranker.fetch(key)
-        hd(reranker.models(settings)).id
+        hd(reranker.models(%{site_id: site.id, settings: settings})).id
       end)
 
     put_reranker(site, %{"reranker" => key, "model" => model, "settings" => settings})

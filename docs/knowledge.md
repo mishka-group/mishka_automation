@@ -292,7 +292,7 @@ defmodule MyExtension.Knowledge.Embedder do
     settings: MyExtension.Knowledge.Embedder.Settings
 
   @impl true
-  def models(_settings), do: [%{id: "small-v2", dimensions: 768, max_batch: 64, max_tokens: 512}]
+  def models(_context), do: [%{id: "small-v2", dimensions: 768, max_batch: 64, max_tokens: 512}]
 
   @impl true
   def embed(texts, %{model: model, purpose: purpose}, context), do: {:ok, %{vectors: …, tokens: …, cost: …}}
@@ -304,16 +304,39 @@ end
 As built (#236). `MishkaAutomation.Knowledge.Embedder` is the contract; `embed/4` there calls an
 embedder inside the span `[:mishka_cms, :automation_knowledge, :embed]` and checks its answer (a
 vector per text, one size, the space's size), so a broken plugin is a sentence under the space and
-a `[:plugin, :dropped]` moment, never a bad row. The built-in `req_llm`
-(`MishkaAutomation.Knowledge.Embedder.ReqLlm`) lists every `llm_db` model with embeddings of a
-provider ReqLLM has, with its size (`default_dimensions`, nil when `llm_db` does not say: the
-first answer decides) and its price per million tokens; a local model is any `ollama:`,
-`lmstudio:` or `vllm:` id. Its one setting is the name of a site connection: the key is opened
-for the one call (`Sign.for_model/2`) and sent only to the connection's address when it has one,
-checked as a step's address is (no private address unless the host allows it); with none, the
-provider's own. ReqLLM's own retries are off (`max_retries: 0`): a 429, 503 or 529 snoozes the
-batch, a 401 or 403 is "The provider refused the key.", anything else fails the batch and the job
-retries. Google gets the purpose as its `task_type`.
+a `[:plugin, :dropped]` moment, never a bad row. An embedder's `models/1` and `model/2` are handed
+the site and the settings (`%{site_id:, settings:}`), and `model/2` may answer a sentence.
+
+The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on one of the site's
+**model providers** (#271, [ai.md](ai.md)). Its one setting is the provider's slug:
+
+```elixir
+%{embedder: "req_llm", model: "text-embedding-3-small", settings: %{"provider" => "openai"}}
+```
+
+- **Which providers.** A provider plugin says what embeds (`embeds/1`) and what reranks
+  (`reranks/1`) on its row, from `llm_db` with the size and the price per million tokens. OpenAI and
+  Google embed; a model on your server embeds with any id its server knows; another provider embeds
+  with any id on the OpenAI wire and with none on the Anthropic one. Anthropic has no embeddings.
+  `offers/1` lists the site's providers that can, with two queries: one that is off, not connected
+  or with no key for work that starts by itself is left out.
+- **The call** (`MishkaAutomation.AI.OnProvider`) goes to the provider's address, inside its
+  requests and tokens a minute, with its headers and its keys in order, each only to the host it was typed for: a refused key, or one over
+  its limit, tells `[:mishka_cms, :automation_ai, :key_refused]` and the next is tried, the spare
+  last. ReqLLM's own retries are off. The provider's own shorter `timeout` counts. A server with no
+  key is called without one.
+- **What goes wrong** is a sentence: the provider is gone, off or without a key, or lacks the model;
+  the last refused key; anything else fails the batch and the job retries. A 429, 503, 529 or the
+  provider's own limit snoozes the batch. A space whose settings name no provider (as rows did
+  before #271) opens in Settings, says so and is picked again there; search goes on by words.
+- **The price** is the site's own row of the model when it has one, else `llm_db`'s, 0 on a free
+  provider, and unknown otherwise.
+- **In use.** A provider or a model that a live or building space, or the site's reranker, works
+  with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
+- **Not yet** (#294): these calls keep no usage row and pass no budget gate, hold or monthly cap;
+  a space's own `tokens` and `cost` are what an embed cost.
+
+Google gets the purpose as its `task_type`.
 
 **Spaces.** A space (`MishkaAutomation.KnowledgeSpace`) is one model with its settings on one
 site. A site's first space is live at once and fills while search uses what is embedded ("99.6%
@@ -348,7 +371,8 @@ Open its settings opens; no board draws it, so it takes the Settings parts' look
 embeddings: the live space (embedder, share embedded, tokens and cost so far, the last failure)
 and the one building beside it (its share, why a plugin holds it), each with Turn off or Stop
 building after a question; the form `Knowledge.Page.EmbeddingForm` (an installed embedder, one of
-its models, the connection with the key) answers `estimate/4` without keeping anything, and
+the site's model providers that can embed, or why there is none, then one of its models, searched or
+typed by its id) answers `estimate/4` without keeping anything, and
 Start asks first, then runs `KnowledgeSpace :start` (`:master_start` for a master of no site). The
 page follows `Topics.knowledge_spaces/1`, so the share moves batch by batch. Reranker:
 `Knowledge.Page.RerankerForm` keeps the pick through `Reranker.pick/3`, Turn off is `off/2`; each
@@ -468,7 +492,8 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    settings (`automation.knowledge.reranker`), read from memory with no query. Only the best 30
    verified hits the reader may read are handed over, the limit is taken after, and a failed or
    malformed answer keeps the fused order (`:rerank` span, `outcome: :failed`). Built in:
-   `Reranker.ReqLlm` through `ReqLLM.rerank/2` with a connection's key (Cohere today). An eval run
+   `Reranker.ReqLlm` through `ReqLLM.rerank/2` on a model provider of the site at Cohere's address
+   (`https://api.cohere.ai/compatibility/v1`), called as an embed is (#271). An eval run
    with a reranker keeps the same numbers without it (`EvalRun.unranked`) and the run drawer
    shows them side by side. `search(…, rerank: false)` skips it.
 8. **Hits.** Pieces of one item are folded into one hit with its best passages, and each hit

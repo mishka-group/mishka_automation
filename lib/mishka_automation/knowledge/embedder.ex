@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
           summary: "Embeds text on our own server."
 
         @impl true
-        def models(_settings), do: [%{id: "small-v2", dimensions: 768, max_batch: 64, max_tokens: 512}]
+        def models(_context), do: [%{id: "small-v2", dimensions: 768, max_batch: 64, max_tokens: 512}]
 
         @impl true
         def embed(texts, %{model: model, purpose: purpose}, _context) do
@@ -26,15 +26,26 @@ defmodule MishkaAutomation.Knowledge.Embedder do
         end
       end
 
-  `models/1` is handed the space's settings (a map with string keys, as `settings/2` kept them) and
-  answers the models it offers: `id`, `dimensions` (nil when the model does not say: the first
-  answer decides), `max_batch` (the texts one call takes), `max_tokens` (the tokens of one text)
-  and, when known, `price` (the cost of a million tokens, in dollars). `model/2` (optional) finds
-  a model by id among more than `models/1` lists, as a local model with any name.
+  `models/1` is handed the context, `%{site_id:, settings:}` (the site, and the space's settings: a
+  map with string keys, as `settings/2` kept them) and answers the models it offers: `id`,
+  `dimensions` (nil when the model does not say: the first answer decides), `max_batch` (the texts
+  one call takes), `max_tokens` (the tokens of one text) and, when known, `price` (the cost of a
+  million tokens, in dollars). `model/2` (optional) finds a model by id among more than `models/1`
+  lists, as a local model with any name, and may say in a sentence why it cannot be used now. What
+  it read to find it may go in the model's `found`, which `embed/3` is handed back in its context,
+  so a batch reads it once.
+
+  `offers/1` (optional) is for an embedder that works through the site's model providers
+  (`MishkaAutomation.ModelProvider`): handed a site's id, it answers the providers that can embed,
+  `[%{key: slug, label: name, models: [%{id:, name:}], any?: boolean}]` (`any?` when a model it
+  does not list may be named by its id). Settings then asks for a provider first and offers its
+  models, and keeps the pick as `"provider"` in the space's settings, so its settings module needs
+  a `provider` field. Its settings may have a `connection` field instead: Settings asks for one of
+  the site's connections.
 
   `embed/3` is handed the texts, `%{model:, purpose:, dimensions:}` (`purpose` is `:document`
   for a piece and `:query` for a question, since several providers embed the two differently)
-  and `%{site_id:, settings:}`, and answers one of:
+  and the context, `%{site_id:, settings:, found:}`, and answers one of:
 
     * `{:ok, %{vectors: [[float]], tokens: integer, cost: number | nil}}`, a vector per text in
       their order;
@@ -43,7 +54,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
     * `{:error, sentence}`, a sentence a person reads under the space.
 
   It calls its service and nothing else: no row, no cache, no retry (the embed job retries).
-  `embed/4` here is how Knowledge calls it, inside the span below, and checks the answer: a
+  `embed/5` here is how Knowledge calls it, inside the span below, and checks the answer: a
   vector count or size that does not match, or a number that is not one, is refused and told on
   `[:mishka_cms, :automation_knowledge, :plugin, :dropped]`. The test kit is
   `MishkaAutomation.Test.KnowledgeEmbedderCase`; `MishkaAutomation.Test.Knowledge.stub_embedder/2`
@@ -70,8 +81,19 @@ defmodule MishkaAutomation.Knowledge.Embedder do
           required(:max_batch) => pos_integer(),
           required(:max_tokens) => pos_integer(),
           optional(:price) => number() | nil,
-          optional(:label) => String.t()
+          optional(:label) => String.t(),
+          optional(:found) => term()
         }
+
+  @typedoc "The site a call is for and the settings kept for it."
+  @type context :: %{
+          required(:site_id) => String.t() | nil,
+          required(:settings) => map(),
+          optional(:found) => term()
+        }
+
+  @typedoc "A model provider of the site an embedder or a reranker works through (`offers/1`)."
+  @type offer :: %{key: String.t(), label: String.t(), models: [map()], any?: boolean()}
 
   @typedoc "What one call is asked."
   @type ask :: %{
@@ -87,14 +109,20 @@ defmodule MishkaAutomation.Knowledge.Embedder do
           | {:error, String.t()}
 
   guardedstruct do
-    callback :models, [settings :: map()], [model()],
-      doc: "The models it offers with these settings."
+    callback :models, [context :: context()], [model()],
+      doc: "The models it offers a site with these settings."
 
-    callback :model, [settings :: map(), id :: String.t()], {:ok, model()} | :error,
-      doc: "Finds a model by id, among more than `models/1` lists.",
+    callback :model,
+             [context :: context(), id :: String.t()],
+             {:ok, model()} | {:error, String.t()} | :error,
+             doc: "Finds a model by id, among more than `models/1` lists.",
+             optional: true
+
+    callback :offers, [site_id :: String.t()], [offer()],
+      doc: "The site's model providers it can embed with, and their models.",
       optional: true
 
-    callback :embed, [texts :: [String.t()], ask :: ask(), context :: map()], answer(),
+    callback :embed, [texts :: [String.t()], ask :: ask(), context :: context()], answer(),
       doc: "Embeds `texts`, in their order."
   end
 
@@ -107,19 +135,27 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   def fetch(key), do: MishkaAutomation.Plugins.fetch(:knowledge_embedders, key)
 
   @doc """
-  The model `id` of `embedder` with `settings`: found by its own `model/2` when it has one, else
-  among `models/1`, with its `max_batch` and `max_tokens` at least 1.
+  The model `id` of `embedder` for `context` (a map with `site_id` and `settings`, as a space is):
+  found by its own `model/2` when it has one, else among `models/1`, with its `max_batch` and
+  `max_tokens` at least 1. `{:error, sentence}` is the embedder's own reason, `:error` that it does
+  not offer the model.
   """
-  @spec model(module(), map(), String.t()) :: {:ok, model()} | :error
-  def model(embedder, settings, id) do
+  @spec model(module(), map(), String.t()) ::
+          {:ok, model()} | {:error, String.t()} | :error
+  def model(embedder, context, id) do
+    context = %{site_id: context.site_id, settings: context.settings || %{}}
+
     case function_exported?(embedder, :model, 2) do
-      true -> embedder.model(settings, id)
-      false -> embedder.models(settings) |> Enum.find(&(&1.id == id)) |> found()
+      true -> embedder.model(context, id)
+      false -> embedder.models(context) |> Enum.find(&(&1.id == id)) |> found()
     end
     |> case do
       {:ok, %{id: id, max_batch: batch, max_tokens: tokens} = model}
       when is_binary(id) and is_integer(batch) and is_integer(tokens) ->
         {:ok, %{model | max_batch: max(batch, 1), max_tokens: max(tokens, 1)}}
+
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, sentence}
 
       _none ->
         :error
@@ -152,10 +188,11 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
   @doc """
   Embeds `texts` with `embedder` (see the moduledoc), inside the span, and checks the answer.
-  `space` names the model, the settings, the site and the size the vectors must have.
+  `space` names the model, the settings, the site and the size the vectors must have; `model` is
+  the space's model when the caller found it already (`model/3`).
   """
-  @spec embed(module(), [String.t()], :document | :query, map()) :: answer()
-  def embed(embedder, texts, purpose, space) do
+  @spec embed(module(), [String.t()], :document | :query, map(), model() | nil) :: answer()
+  def embed(embedder, texts, purpose, space, model \\ nil) do
     count = length(texts)
 
     start = %{
@@ -168,7 +205,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
     :telemetry.span(@span, start, fn ->
       ask = %{model: space.model, purpose: purpose, dimensions: space.dimensions}
-      context = %{site_id: space.site_id, settings: space.settings}
+      context = %{site_id: space.site_id, settings: space.settings, found: model && model[:found]}
 
       embedder.embed(texts, ask, context)
       |> checked(embedder, count, space.dimensions)

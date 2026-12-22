@@ -421,7 +421,7 @@ defmodule OutsideNotes.Knowledge.Embedder do
   @dimensions 64
 
   @impl true
-  def models(_settings) do
+  def models(_context) do
     [
       %{
         id: "hashed-64",
@@ -458,7 +458,8 @@ end
 piece, `:query` for a question) and `%{site_id:, settings:}`, and answers
 `{:ok, %{vectors:, tokens:, cost:}}`, `{:snooze, seconds}` when the provider asks to slow down, or
 `{:error, sentence}`. A `settings:` guarded_struct module gives the space its own options (a
-connection's name, a region). A site picks a model in Settings; a change of model builds a new
+connection's name, a region); `models/1`, and an optional `model/2` for one that is not listed, are
+handed `%{site_id:, settings:}` too. A site picks a model in Settings; a change of model builds a new
 space beside the live one, and it goes live only when it is whole, the eval suite passed on it and
 no `"knowledge:space:before_swap"` plugin held it.
 
@@ -492,7 +493,7 @@ defmodule MyExtension.Knowledge.LocalEmbedder do
     summary: "Embeds with a small model that runs inside the server."
 
   @impl true
-  def models(_settings),
+  def models(_context),
     do: [%{id: "bge-small-en-v1.5", dimensions: 384, max_batch: 32, max_tokens: 512, price: 0.0}]
 
   @impl true
@@ -579,7 +580,7 @@ defmodule OutsideNotes.Knowledge.Reranker do
     summary: "Puts first the hits that share the most words with the question."
 
   @impl true
-  def models(_settings), do: [%{id: "overlap", label: "Shared words"}]
+  def models(_context), do: [%{id: "overlap", label: "Shared words"}]
 
   @impl true
   def rerank(question, documents, %{model: "overlap"}, _context) do

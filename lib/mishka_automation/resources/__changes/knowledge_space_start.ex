@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSpaceStart do
 
     with {:ok, embedder} <- embedder(key),
          {:ok, settings} <- settings(embedder, Ash.Changeset.get_attribute(changeset, :settings)),
-         {:ok, model} <- model(embedder, settings, id),
+         {:ok, model} <- model(embedder, %{site_id: site_id, settings: settings}, id),
          {:ok, live} <- replaced(site_id, key, id, settings) do
       changeset
       |> Ash.Changeset.force_change_attributes(%{
@@ -80,9 +80,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeSpaceStart do
     end
   end
 
-  defp model(embedder, settings, id) do
-    case Embedder.model(embedder, settings, id) do
+  defp model(embedder, context, id) do
+    case Embedder.model(embedder, context, id) do
       {:ok, model} -> {:ok, model}
+      {:error, sentence} -> {:error, :model, sentence}
       :error -> {:error, :model, gettext("The embedder does not offer this model.")}
     end
   end

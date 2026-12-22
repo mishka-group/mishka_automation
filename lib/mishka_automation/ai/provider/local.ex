@@ -10,7 +10,8 @@ defmodule MishkaAutomation.AI.Provider.Local do
   OpenAI chat-completions wire they all speak, at the address its row must give (Ollama's own is
   `http://localhost:11434/v1`) and with no key. Its models are added by hand with the names the
   server serves; what one can do is learned by its conformance test (#263), so none is claimed
-  here.
+  here. Any of them may embed, named by its id (`nomic-embed-text`): its first answer says the size
+  of its vectors.
   """
 
   use MishkaAutomation.AI.Provider,
@@ -32,4 +33,7 @@ defmodule MishkaAutomation.AI.Provider.Local do
 
   @impl true
   def abilities(_id), do: %{}
+
+  @impl true
+  def embeds(_provider), do: {:any, []}
 end

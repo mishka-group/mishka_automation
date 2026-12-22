@@ -7,12 +7,15 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   The Knowledge part of the Settings page (#236, #243), where the built-in system's drawer on
   Knowledge sends a person: a model for embeddings is picked, its cost read, started after a
   question, followed live while it embeds and turned off again; a reranker is picked and turned
-  off. As a master with the site picked and as a site admin who keeps Automation's settings.
+  off; and the site's model providers that can embed are offered with their models (#271), with the
+  reason when there is none. As a master with the site picked and as a site admin who keeps
+  Automation's settings.
   """
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1]
+  import MishkaAutomation.Test.Case, only: [plug_in: 2, queries: 1]
+  import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
 
   alias MishkaAutomation.Knowledge.{Reranker, Spaces}
   alias MishkaCmsCore.Test.Factory
@@ -47,7 +50,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       )
 
     on_exit(fn -> MishkaCmsCore.Settings.put(Reranker.key(), %{}, site_id: ctx.site.id) end)
-    %{keeper_conn: log_in(build_conn_for_host(), keeper)}
+    %{keeper: keeper, keeper_conn: log_in(build_conn_for_host(), keeper)}
   end
 
   defp open(conn) do
@@ -175,6 +178,13 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
     index!(ctx.site)
 
+    on_provider!(ctx.site,
+      actor: ctx.keeper,
+      kind: "local",
+      name: "Our box",
+      base_url: "http://203.0.113.20:11434/v1"
+    )
+
     for conn <- [ctx.master_conn, ctx.keeper_conn] do
       view = open(conn)
       picker = "#search-select-knowledge-embedding-0-model"
@@ -211,14 +221,19 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
         |> LazyHTML.attribute("value")
       end
 
+      provider = "#search-select-knowledge-embedding-0-provider"
+      render_change(form, %{"form" => %{"embedder" => "req_llm"}})
+      view |> element(provider) |> render_hook("relation_focus", %{"filter" => "provider"})
+      view |> element("#{provider} [role=option][phx-value-id=our-box]") |> render_click()
+
       render_change(form, %{
         "_target" => ["_search_model"],
-        "_search_model" => "ollama:nomic-embed-text",
-        "form" => %{"embedder" => "req_llm", "model" => ""}
+        "_search_model" => "nomic-embed-text",
+        "form" => %{"embedder" => "req_llm", "provider" => "our-box", "model" => ""}
       })
 
       away.()
-      assert picked.() == ["ollama:nomic-embed-text"]
+      assert picked.() == ["nomic-embed-text"]
       refute has_element?(view, button <> "[disabled]")
 
       render_change(form, %{"form" => %{"embedder" => "test.stub"}})
@@ -317,6 +332,142 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     refute has_element?(view, "[data-testid=settings-knowledge-estimate]")
     assert render(view) =~ "Its embedder does not offer this model now."
     assert Spaces.live(ctx.site.id) == nil
+  end
+
+  test "the site's own providers that can embed are offered, each with its models", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+    other = Factory.create_site!()
+
+    stranger =
+      Factory.create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    on_provider!(other,
+      actor: stranger,
+      kind: "openai",
+      name: "Not ours",
+      keys: ["sk-test-other"]
+    )
+
+    on_provider!(ctx.site, actor: ctx.keeper, kind: "openai", keys: ["sk-test-ours"])
+    on_provider!(ctx.site, actor: ctx.keeper, kind: "anthropic", keys: ["sk-test-chat"])
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+      form = element(view, "#knowledge-embedding-0-form")
+      provider = "#search-select-knowledge-embedding-0-provider"
+      model = "#search-select-knowledge-embedding-0-model"
+      render_change(form, %{"form" => %{"embedder" => "req_llm"}})
+
+      view |> element(provider) |> render_hook("relation_focus", %{"filter" => "provider"})
+      assert text(view, "#{provider} [role=option]") == ["OpenAI"]
+      view |> element("#{provider} [role=option][phx-value-id=openai]") |> render_click()
+
+      view |> element(model) |> render_hook("relation_focus", %{"filter" => "model"})
+      small = "#{model} [role=option][phx-value-id=text-embedding-3-small]"
+      assert has_element?(view, small)
+      refute has_element?(view, "#{model} [role=option][phx-value-id=gpt-4o]")
+      view |> element(small) |> render_click()
+
+      {_html, sources} =
+        queries(fn ->
+          render_change(form, %{
+            "_target" => ["_search_model"],
+            "_search_model" => "large",
+            "form" => %{
+              "embedder" => "req_llm",
+              "provider" => "openai",
+              "model" => "text-embedding-3-small"
+            }
+          })
+        end)
+
+      assert sources == []
+
+      render_submit(form, %{
+        "form" => %{
+          "embedder" => "req_llm",
+          "provider" => "openai",
+          "model" => "text-embedding-3-small"
+        }
+      })
+
+      settled(view)
+      assert [estimate] = text(view, "[data-testid=settings-knowledge-estimate]")
+      assert estimate =~ "text-embedding-3-small would embed 1 piece"
+      assert estimate =~ "Cost under $0.0001"
+    end
+
+    for {params, sentence} <- [
+          {%{"provider" => "not-ours", "model" => "text-embedding-3-small"},
+           ~s(This site has no model provider "not-ours" now.)},
+          {%{"provider" => "", "model" => "text-embedding-3-small"},
+           "Pick one of this site's model providers."}
+        ] do
+      view = open(ctx.keeper_conn)
+
+      view
+      |> element("#knowledge-embedding-0-form")
+      |> render_submit(%{"form" => Map.put(params, "embedder", "req_llm")})
+
+      settled(view)
+      assert text(view, "#knowledge-embedding-0-form") |> Enum.join() =~ sentence
+      refute has_element?(view, "[data-testid=settings-knowledge-estimate]")
+    end
+  end
+
+  test "with no provider that can embed the form says why, and hears one that is connected",
+       ctx do
+    on_provider!(ctx.site, actor: ctx.keeper, kind: "anthropic", keys: ["sk-test-chat"])
+    views = for conn <- [ctx.master_conn, ctx.keeper_conn], do: open(conn)
+
+    for view <- views do
+      view
+      |> element("#knowledge-embedding-0-form")
+      |> render_change(%{"form" => %{"embedder" => "req_llm"}})
+
+      assert [form] = text(view, "#knowledge-embedding-0-form")
+      assert form =~ "No model provider of this site can embed."
+      assert has_element?(view, "[data-testid=settings-knowledge-see-cost][disabled]")
+    end
+
+    on_provider!(ctx.site, actor: ctx.keeper, kind: "openai", keys: ["sk-test-ours"])
+
+    for view <- views do
+      settled(view)
+      assert [form] = text(view, "#knowledge-embedding-0-form")
+      refute form =~ "No model provider of this site can embed."
+    end
+  end
+
+  test "a space kept with a connection's name opens, and says what to pick", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+    space = MishkaAutomation.Test.Knowledge.space!(ctx.site, "test.stub", model: "concepts")
+
+    # The row as it was written before a space named a provider; no action writes it now.
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_knowledge_spaces SET embedder = 'req_llm', model = $2, settings = $3 WHERE id = $1",
+      [
+        Ecto.UUID.dump!(space.id),
+        "openai:text-embedding-3-small",
+        %{"connection" => "OpenAI"}
+      ]
+    )
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      view = open(conn)
+
+      assert text(view, "[data-testid=settings-knowledge-state]") == [
+               "On: openai:text-embedding-3-small"
+             ]
+
+      assert text(view, "[data-testid=settings-knowledge-pick]") == [
+               "No model provider of this site is picked for it yet. Pick one, and its model, in Settings, Knowledge."
+             ]
+
+      assert has_element?(view, "[data-testid=settings-knowledge-see-cost][disabled]")
+    end
   end
 
   test "with the reranker off, its form waits for Turn on and never blocks the embeddings", ctx do

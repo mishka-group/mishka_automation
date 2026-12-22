@@ -180,7 +180,9 @@ config :mishka_automation, MishkaAutomation.Memory.Keeper, flush: false, warm: f
 # the network stays refused, as in production.
 config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
 
-config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost"]
+# The model call's stand-in provider runs on this machine; Cohere's address is only named by the
+# reranker's test, whose calls go to a stub, so its name is not looked up.
+config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost", "api.cohere.ai"]
 
 # The one listing call that checks a typed key before it is sealed goes to a `Req.Test` stub of
 # that name (`MishkaAutomation.Test.AI.key_check/1`), never to a provider.

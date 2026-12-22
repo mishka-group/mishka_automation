@@ -27,4 +27,7 @@ defmodule MishkaAutomation.AI.Provider.Google do
 
   @impl true
   def abilities(id), do: Provider.catalog_abilities(:google, id)
+
+  @impl true
+  def embeds(_provider), do: Provider.embedding_catalog(:google, &("google:" <> &1))
 end

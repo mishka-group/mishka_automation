@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.AI.Auth do
   @moduledoc """
   The key and the address of one call to a model provider: the one place the model call
-  (`MishkaAutomation.AI.Call`), Knowledge's embedder and its reranker open a site's key and check
-  where it goes.
+  (`MishkaAutomation.AI.Call`) and Knowledge's embedder and reranker
+  (`MishkaAutomation.AI.OnProvider`) open a site's key and check where it goes.
 
     * `key/3` opens the secret of the site's connection `name` for this one call
       (`MishkaAutomation.Resources.Actions.Sign.for_model/3`, one read), and only when the call
@@ -20,8 +20,6 @@ defmodule MishkaAutomation.AI.Auth do
       (`config :mishka_automation, allow_private_hosts: true`), or the address's host is one the
       host names (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost"]`,
       plain http allowed, as the suite's stand-in needs).
-    * `connection/2` is both for a caller whose address is its connection's own (Knowledge): the
-      key and, when the connection has an address, `base_url:` checked.
     * `unlogged/2` sends a call with its key kept out of every provider log line (below).
 
   Every answer is a keyword list for ReqLLM, or `{:error, sentence}`.
@@ -97,19 +95,6 @@ defmodule MishkaAutomation.AI.Auth do
   end
 
   def address(_url), do: {:ok, []}
-
-  @doc """
-  The ReqLLM options of a call signed with the connection `name` of `site_id`: its key, and its
-  address when it has one. `{:error, sentence}` when the connection cannot be used or its address
-  may not be reached.
-  """
-  @spec connection(String.t(), String.t()) :: {:ok, keyword()} | {:error, String.t()}
-  def connection(site_id, name) do
-    with {:ok, secret, connection} <- key(site_id, name),
-         {:ok, base} <- address(connection.base_url) do
-      {:ok, [api_key: secret] ++ base}
-    end
-  end
 
   @doc "The hosts the host lets a model call reach inside the network (none unless set)."
   @spec private_hosts() :: [String.t()]

@@ -39,10 +39,9 @@ The plan is #228 (`docs/knowledge.md`, "Embedding", rewritten as built; ADR 0037
 
 - **#236 stays open** for its two hand checks: a real provider and a local model, with numbers
   here. Neither was possible on this Mac (no provider key in a site connection, no Ollama or LM
-  Studio). To do one: make an `api_key` connection with the provider's key (its address the
-  provider's base, e.g. `https://api.openai.com/v1`), then
-  `KnowledgeSpace :start` with `embedder: "req_llm"`, `model: "openai:text-embedding-3-small"`,
-  `settings: %{"connection" => "<name>"}`, and read the space's `embedded`, `tokens`, `cost`.
+  Studio). To do one: connect the provider in Settings, Models and providers, then
+  `KnowledgeSpace :start` with `embedder: "req_llm"`, `model: "text-embedding-3-small"`,
+  `settings: %{"provider" => "openai"}` (its slug, #271), and read the space's `embedded`, `tokens`, `cost`.
 - Settings has no board for the embedding part; the memory form's model needs per-memory
   spaces; the eval gate before a swap is #242; a large site's HNSW scan under a strict filter
   (iterative scans) is #245. All in TODO.md.
