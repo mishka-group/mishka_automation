@@ -349,7 +349,7 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
 
     assert reload(ctx, run).state == :succeeded
     keys = keys(ctx, run)
-    assert length(keys) == 3
+    assert [_, _, _] = keys
     assert keys == Enum.uniq(keys)
     assert_spent(ctx.site, :site, :month, "10.10")
   end

@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Knowledge.ScaleTest do
 
       for plan <- plans do
         partitions = plan.scans |> Enum.map(& &1.relation) |> Enum.filter(&partitioned?/1)
-        assert partitions |> Enum.map(&partition/1) |> Enum.uniq() |> length() <= 1, shape(plan)
+        assert partitions |> MapSet.new(&partition/1) |> MapSet.size() <= 1, shape(plan)
 
         # On a smaller run (`KNOWLEDGE_SCALE_PIECES`) a partition can be cheaper read whole.
         refute (kind == :large or @pieces >= 1_000_000) and

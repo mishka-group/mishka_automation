@@ -342,11 +342,11 @@ defmodule MishkaAutomationWeb.RunCostsPageTest do
     {{:ok, _agent}, turns} =
       queries(fn -> SpendPage.step(run, "a", "ai.agent", ctx.admin, 20) end)
 
-    assert length(turns) == 3
+    assert [_, _, _] = turns
 
     budget!(ctx.site, cap: 10)
     {{:ok, %{cap: _cap}}, budget} = queries(fn -> SpendPage.run_budget(run, ctx.admin) end)
-    assert length(budget) == 2
+    assert [_, _] = budget
   end
 
   defp with_queries(fun) do

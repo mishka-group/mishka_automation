@@ -91,7 +91,7 @@ defmodule OutsideNotes.Knowledge.Embedder do
   @impl true
   def embed(texts, %{model: "hashed-64"}, _context) do
     words = Enum.map(texts, &OutsideNotes.words/1)
-    tokens = words |> Enum.map(&length/1) |> Enum.sum()
+    tokens = Enum.sum_by(words, &length/1)
 
     {:ok, %{vectors: Enum.map(words, &vector/1), tokens: tokens, cost: 0}}
   end
@@ -102,14 +102,13 @@ defmodule OutsideNotes.Knowledge.Embedder do
     counts = Enum.frequencies_by(words, &:erlang.phash2(&1, @dimensions))
 
     0..(@dimensions - 1)
-    |> Enum.map(&(Map.get(counts, &1, 0) * 1.0))
+    |> Enum.map(&:erlang.float(Map.get(counts, &1, 0)))
     |> normal()
   end
 
   defp normal(numbers) do
     numbers
-    |> Enum.map(&(&1 * &1))
-    |> Enum.sum()
+    |> Enum.sum_by(&(&1 * &1))
     |> :math.sqrt()
     |> normal(numbers)
   end

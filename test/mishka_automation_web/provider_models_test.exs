@@ -262,7 +262,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
           Providers.catalog_of(ctx.site.id, "anthropic", "haiku")
         end)
 
-      assert length(sources) <= 2
+      assert Enum.count_until(sources, 3) <= 2
       assert rows != [] and Enum.all?(rows, &(&1.id =~ "haiku"))
       assert [%{current?: true} | _rest] = Providers.catalog_of(ctx.site.id, "anthropic", nil)
       assert Providers.catalog_of(ctx.site.id, "anthropic", "no-such-model") == []

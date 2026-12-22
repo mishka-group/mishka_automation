@@ -221,8 +221,8 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
       assert counts.dropped_alone_month == 1
       assert length(days) == 30
       assert %{raised: 2, dropped: 2, refused: 0} = List.last(days)
-      assert Enum.sum(Enum.map(days, & &1.refused)) == 1
-      assert Enum.sum(Enum.map(days, & &1.raised)) == 2
+      assert Enum.sum_by(days, & &1.refused) == 1
+      assert Enum.sum_by(days, & &1.raised) == 2
       assert Enum.map(days, & &1.day) == Enum.sort(Enum.map(days, & &1.day), Date)
     end
   end

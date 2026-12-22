@@ -131,7 +131,7 @@ defmodule MishkaAutomation.Engine.BudgetWaitTest do
     run = reload(ctx, run)
     assert run.state == :succeeded
     assert run.data["steps"]["ask"]["output"]["resume"] == %{"budget" => "room"}
-    assert Work.effects() |> Map.values() |> Enum.all?(&(&1 == 1))
+    assert Enum.all?(Work.effects(), fn {_key, times} -> times == 1 end)
 
     assert [{"before", 1, 1}, {"ask", 1, 1}, {"ask", 1, 1}, {"after", 1, 1}] =
              run |> step_runs(opts(ctx)) |> Enum.map(&{&1.step_id, &1.visit, &1.attempt})
@@ -242,7 +242,7 @@ defmodule MishkaAutomation.Engine.BudgetWaitTest do
         |> Map.new(&{&1.id, &1.state})
 
       assert states[branch_id] == :waiting
-      assert states |> Map.values() |> Enum.count(&(&1 == :succeeded)) == 2
+      assert Enum.count(states, fn {_key, state} -> state == :succeeded end) == 2
 
       {:ok, _ended} = release(ctx, wait)
       drain()

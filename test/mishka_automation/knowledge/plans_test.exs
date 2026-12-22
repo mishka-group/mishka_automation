@@ -177,7 +177,7 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
             uniq: true,
             do: relation |> String.split("_p") |> List.last()
 
-      assert length(partitions) == 1, plan.sql
+      assert match?([_], partitions), plan.sql
 
       refute whole? and
                Enum.any?(scans, &(&1.node == "Seq Scan" and named?(&1.relation, "knowledge_"))),
@@ -189,7 +189,7 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
 
   test "by words: five queries, each on one partition", ctx do
     {queries, plans} = searched(ctx.admin, [arms: ["words"]], @no_scans)
-    assert length(queries) == 5
+    assert [_, _, _, _, _] = queries
     one_partition!(plans, true)
   end
 

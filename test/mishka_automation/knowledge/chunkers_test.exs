@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
 
     [intro | tables] = pieces
     assert intro.text == "The plans:"
-    assert length(tables) > 1
+    assert [_, _ | _] = tables
     assert Enum.all?(tables, &String.starts_with?(&1.text, "Plan | Price | Seats\n"))
     assert Enum.all?(tables, &(&1.tokens <= 512 and &1.overlap == 0))
 
@@ -99,7 +99,7 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
     lines = for n <- 1..400, do: "IO.puts(\"line #{n} of the script\")"
     pieces = cut([%{type: :code, text: Enum.join(lines, "\n"), language: "elixir"}])
 
-    assert length(pieces) > 1
+    assert [_, _ | _] = pieces
     assert Enum.all?(pieces, &(&1.tokens <= 512))
     assert Enum.flat_map(pieces, &String.split(&1.text, "\n")) == lines
   end
@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
         @settings
       )
 
-    assert length(fixed) > 1
+    assert [_, _ | _] = fixed
     assert Enum.all?(fixed, &(&1.heading_path == [] and &1.tokens <= 512))
   end
 

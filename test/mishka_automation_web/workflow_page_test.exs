@@ -894,7 +894,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
           MishkaAutomationWeb.Workflow.Page.ai_models(lane, ctx.site.id)
         end)
 
-      assert length(asked) == 2
+      assert [_, _] = asked
     end
 
     test "activity: 14 days from one grouped read, today's runs and failures apart", ctx do
@@ -1035,9 +1035,9 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=runs-result-fail]", "1")
 
       tags = all_attr(view, "[data-testid=run-row] [data-testid=run-sandbox]", "title")
-      assert length(tags) == 2
+      assert [_, _] = tags
       states = all_attr(view, "[data-testid=run-row] [data-testid=run-state]", "data-testid")
-      assert length(states) == 3
+      assert [_, _, _] = states
       refute render(view) =~ ~r/data-testid="run-state"[^>]*>\s*<span[^>]*><\/span>\s*Sandbox/
 
       view |> element("[data-testid=runs-result-sandbox]") |> render_click()

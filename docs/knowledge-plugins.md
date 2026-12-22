@@ -437,7 +437,7 @@ defmodule OutsideNotes.Knowledge.Embedder do
   @impl true
   def embed(texts, %{model: "hashed-64"}, _context) do
     words = Enum.map(texts, &OutsideNotes.words/1)
-    tokens = words |> Enum.map(&length/1) |> Enum.sum()
+    tokens = Enum.sum_by(words, &length/1)
 
     {:ok, %{vectors: Enum.map(words, &vector/1), tokens: tokens, cost: 0}}
   end
@@ -503,7 +503,7 @@ defmodule MyExtension.Knowledge.LocalEmbedder do
       |> Nx.Serving.batched_run(texts)
       |> Enum.map(&Nx.to_flat_list(&1.embedding))
 
-    {:ok, %{vectors: vectors, tokens: Enum.sum(Enum.map(texts, &length(String.split(&1)))), cost: 0}}
+    {:ok, %{vectors: vectors, tokens: Enum.sum_by(texts, &length(String.split(&1))), cost: 0}}
   end
 end
 ```

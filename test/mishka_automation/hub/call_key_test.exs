@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Hub.CallKeyTest do
       refute sentence =~ "Launch"
     end
 
-    assert length(others) == 3
+    assert [_, _, _] = others
     assert [%{id: ^id}] = projects(ctx.site)
     assert [{:ok, nil} | refused] = rows(ctx.site)
     assert refused == List.duplicate({:refused, "key_reused"}, 3)

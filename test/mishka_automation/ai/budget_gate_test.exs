@@ -751,7 +751,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
         end
 
       assert Enum.frequencies(decisions) == %{near: 3, stop: 3}
-      assert length(held) == 3
+      assert [_, _, _] = held
       assert [{:error, "Held: " <> _}, {:error, "Held: " <> _}, {:error, "Held: " <> _}] = stopped
 
       assert [{:ok, _one}, {:ok, _two}, {:ok, _three}] = released(tasks, held, stopped)
@@ -779,7 +779,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
         end
 
       assert Enum.frequencies(checked) == %{{10.24, :near} => 2, {10.24, :stop} => 3}
-      assert length(held) == 2
+      assert [_, _] = held
       assert [{:error, "Held: " <> _}, {:error, "Held: " <> _}, {:error, "Held: " <> _}] = stopped
 
       assert [{:ok, _one}, {:ok, _two}] = released(tasks, held, stopped)

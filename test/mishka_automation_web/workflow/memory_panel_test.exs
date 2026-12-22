@@ -196,7 +196,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
       end
 
       lines = limits_lines(ctx.site.id)
-      assert length(lines) == 4
+      assert [_, _, _, _] = lines
       assert Enum.all?(lines, &(unmarked(&1.badge_label) == "LIMITS"))
       assert Enum.all?(lines, &(&1.site_id == ctx.site.id))
       assert Enum.all?(lines, &(&1.source_id == ctx.workflow.id))

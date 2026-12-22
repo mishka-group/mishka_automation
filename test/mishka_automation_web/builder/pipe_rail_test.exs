@@ -594,7 +594,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
       labels = for %{kind: "item", label: label} <- items, do: label
 
-      assert Enum.take(labels, -4) == [
+      assert Enum.slice(labels, -4, 4) == [
                "Make it a loop",
                "Add a step here",
                "Edit settings",
@@ -665,7 +665,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       before = length(session(lines).past)
       press.("work")
       assert length(session(lines).past) == before
-      assert length(Enum.filter(session(lines).document.edges, &(&1.from == "done"))) == 1
+      assert Enum.count(session(lines).document.edges, &(&1.from == "done")) == 1
     end
 
     test "a kind the line's block cannot give is not offered, and a press made up for it changes nothing",

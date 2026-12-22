@@ -182,9 +182,9 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     view |> open_new() |> choose_open()
 
     before = pick_rows(view)
-    assert length(before) == 2
+    assert [_, _] = before
     assert Enum.all?(before, fn {id, _tool, _checked} -> is_binary(id) end)
-    assert before |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> length() == 2
+    assert before |> MapSet.new(&elem(&1, 0)) |> MapSet.size() == 2
     assert has_element?(view, "[data-testid=tools-pick-source][data-source='']", "2")
 
     [{first_id, first, _}, {second_id, second, _}] = before

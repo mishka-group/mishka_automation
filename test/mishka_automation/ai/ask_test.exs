@@ -262,7 +262,7 @@ defmodule MishkaAutomation.AI.AskTest do
              ~w(step_type_switches model_jobs projects workflows workflows versions runs runs oban_jobs oban_jobs)
 
     {true, available} = queries(fn -> Ask.available?(ctx.site.id) end)
-    assert length(available) == 2
+    assert [_, _] = available
     {{:error, _errors}, refused} = queries(fn -> ask(ctx, %{prompt: ""}) end)
     assert refused == []
   end

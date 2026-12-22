@@ -168,7 +168,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
       |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-    assert length(lines) == 4
+    assert [_, _, _, _] = lines
     assert Enum.any?(lines, &(&1.meta["model"] == "judge-model"))
   end
 

@@ -91,7 +91,7 @@ defmodule MishkaAutomationWeb.LibraryShelvesTest do
       assert %{more: 0, shelves: six} = Page.paged(shelves.(6), 1, %{})
       assert length(six) == 6
       assert %{more: 3, shelves: four} = Page.paged(shelves.(7), 1, %{})
-      assert length(four) == 4
+      assert [_, _, _, _] = four
       assert %{more: 5, shelves: eight} = Page.paged(shelves.(13), 2, %{})
       assert length(eight) == 8
       assert %{more: 0} = Page.paged(shelves.(13), 3, %{})

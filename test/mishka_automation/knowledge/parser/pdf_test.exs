@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Knowledge.Parser.PdfTest do
 
     {body, offsets} =
       objects
-      |> Enum.with_index(1)
+      |> Stream.with_index(1)
       |> Enum.reduce({"%PDF-1.4\n", []}, fn {object, n}, {body, offsets} ->
         {body <> "#{n} 0 obj\n#{object}\nendobj\n", [byte_size(body) | offsets]}
       end)

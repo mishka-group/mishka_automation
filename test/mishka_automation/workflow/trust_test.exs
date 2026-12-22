@@ -890,7 +890,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
         |> Ash.Query.filter(workflow_name == "Nightly check")
         |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-      assert length(kept) == 2
+      assert [_, _] = kept
       assert Enum.all?(kept, &is_nil(&1.workflow_id))
 
       assert [%{kind: :dropped, workflow_id: nil}] =

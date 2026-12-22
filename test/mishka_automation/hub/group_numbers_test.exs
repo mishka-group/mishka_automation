@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Hub.GroupNumbersTest do
     {{:ok, _many}, many} =
       queries(fn -> Numbers.by_group(ctx.site.id, ~w(read dev content all account), @now) end)
 
-    assert length(one) == 2 and length(many) == 2
+    assert {[_, _], [_, _]} = {one, many}
 
     assert {{:ok, nothing}, []} = queries(fn -> Numbers.by_group(nil, ["read"], @now) end)
     assert nothing == %{}

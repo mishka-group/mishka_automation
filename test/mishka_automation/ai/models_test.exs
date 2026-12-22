@@ -376,7 +376,7 @@ defmodule MishkaAutomation.AI.ModelsTest do
 
         assert found.provider.id == ctx.provider.id
         assert found.key == to_string(ctx.key.name)
-        assert length(tables) == 4, "#{job} read #{inspect(tables)}"
+        assert match?([_, _, _, _], tables), "#{job} read #{inspect(tables)}"
       end
     end
 

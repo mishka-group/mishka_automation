@@ -173,7 +173,7 @@ defmodule MishkaAutomation.Decisions.DeckTest do
 
       assert ctx.people.editor.id in Enum.map(people, & &1.id)
       refute ctx.people.runner.id in Enum.map(people, & &1.id)
-      assert length(sources) == 1
+      assert [_] = sources
 
       for _ <- 1..5, do: create_user_with_permissions!([@decision], site_id: ctx.site.id)
       {_people, more} = queries(fn -> MishkaAutomation.Decisions.People.may_answer(card) end)

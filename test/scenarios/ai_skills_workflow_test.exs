@@ -112,7 +112,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
   defp system(%{"system" => system}) when is_binary(system), do: system
 
   defp system(%{"system" => blocks}) when is_list(blocks),
-    do: Enum.map_join(blocks, "", &Map.get(&1, "text", ""))
+    do: Enum.map_join(blocks, &Map.get(&1, "text", ""))
 
   test "a step with a skill sends its SKILL.md in the stable prefix and keeps one use a run",
        ctx do

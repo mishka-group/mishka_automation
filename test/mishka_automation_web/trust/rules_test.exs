@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
 
     {{:ok, month}, tables} = queries(fn -> Rules.month(ctx.admin, since(ctx)) end)
 
-    assert length(tables) == 2
+    assert [_, _] = tables
 
     assert unmarked(month.kinds["outside"]) ==
              "3 calls this month, 1 asked a person first, 1 refused"
@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
 
     other = automation_site(%{})
     {:ok, %{risks: none}} = Rules.month(other.admin, since(other))
-    assert Enum.all?(Map.values(none), &(&1 == 0))
+    assert Enum.all?(none, fn {_key, count} -> count == 0 end)
   end
 
   test "the blocklist rows count each rule's refusals this month; its drawer the last three",

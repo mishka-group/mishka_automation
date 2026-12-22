@@ -436,7 +436,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {header, sources} = source_pick(view)
 
       assert Enum.count(sources, &(elem(&1, 1) > 0)) == header.sources
-      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert Enum.sum_by(sources, &elem(&1, 1)) == header.tools
       refute "Mishka Automation" in (Tools.all() |> Tools.sources() |> Enum.map(&elem(&1, 0)))
 
       assert {"Mishka Automation", derived, _listed} =
@@ -474,7 +474,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {header, sources} = source_pick(view)
 
       assert Enum.count(sources, &(elem(&1, 1) > 0)) == header.sources
-      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert Enum.sum_by(sources, &elem(&1, 1)) == header.tools
 
       [server] =
         for tool <- MishkaAutomation.Hub.Servers.library(ctx.site.id), uniq: true, do: tool.source
@@ -490,8 +490,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       assert header.listed == listed(view)
       assert header.tools < header.listed
-      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
-      assert sources |> Enum.map(&elem(&1, 2)) |> Enum.sum() == header.listed
+      assert Enum.sum_by(sources, &elem(&1, 1)) == header.tools
+      assert Enum.sum_by(sources, &elem(&1, 2)) == header.listed
 
       assert header.tools + line_count(view, "library-tools-held") +
                line_count(view, "library-tools-persons") == header.listed
@@ -757,7 +757,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {header, sources} = source_pick(view)
 
       assert length(sources) == header.sources
-      assert sources |> Enum.map(&elem(&1, 1)) |> Enum.sum() == header.tools
+      assert Enum.sum_by(sources, &elem(&1, 1)) == header.tools
       assert header.tools == header.listed
       assert Enum.all?(sources, fn {_source, offered, listed} -> offered == listed end)
     end

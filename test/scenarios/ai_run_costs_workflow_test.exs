@@ -211,7 +211,7 @@ defmodule MishkaAutomation.Scenarios.AIRunCostsWorkflowTest do
       |> Ash.Query.filter(run_id == ^run.id and kind == "model_call")
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-    assert length(lines) == 2
+    assert [_, _] = lines
     assert Enum.all?(lines, &(&1.message =~ said))
 
     for user <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do

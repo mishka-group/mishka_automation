@@ -652,9 +652,9 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
 
     assert run.state == :succeeded, inspect(run.error)
     keys = ctx |> keys(run) |> Enum.sort()
-    assert length(keys) == 2
+    assert [_, _] = keys
     assert Enum.all?(keys, &String.starts_with?(&1, "#{run.id}:g1:"))
-    assert keys |> Enum.uniq() |> length() == 2
+    assert keys |> MapSet.new() |> MapSet.size() == 2
   end
 
   test "extract reads the order's fields, which a Log step and a Lua script read after it", ctx do

@@ -316,15 +316,14 @@ defmodule MishkaAutomationWeb.HubRealTest do
         |> render()
         |> LazyHTML.from_fragment()
         |> LazyHTML.query("[data-testid=hub-server-row] [data-testid=hub-server-tools]")
-        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim() |> String.to_integer()))
-        |> Enum.sum()
+        |> Enum.sum_by(&(&1 |> LazyHTML.text() |> String.trim() |> String.to_integer()))
 
-      assert shown == Enum.sum(Enum.map(facts.server_rows, & &1.tools))
+      assert shown == Enum.sum_by(facts.server_rows, & &1.tools)
 
       {:ok, library, _html} = live(ctx.site_admin_conn, "/admin/dashboard/automation/library")
       render_async(library)
       assert text(library, "[data-testid=library-tools-sub]") =~ "#{facts.tools} tools from"
-      held = Enum.sum(Enum.map(every.server_rows, & &1.off)) + 2
+      held = Enum.sum_by(every.server_rows, & &1.off) + 2
       assert text(library, "[data-testid=library-tools-held]") =~ ~r/\b#{held} more are listed/
     end
 
@@ -502,7 +501,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
     test "Long results says the call's limit and each server's own, read in two queries", ctx do
       {_ways, read} = queries(fn -> Facts.ways_in(ctx.site_admin, ctx.site.id) end)
-      assert length(read) <= 2, inspect(read)
+      assert Enum.count_until(read, 3) <= 2, inspect(read)
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       view |> element("[data-testid=hub-more-long]") |> render_click()
@@ -718,7 +717,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
         |> LazyHTML.query("[data-testid=hub-section-unread]")
         |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked()))
 
-      assert length(unread) == 5
+      assert [_, _, _, _, _] = unread
       assert Enum.all?(unread, &(&1 =~ ~r/could not be read\.\s+Try again/)), inspect(unread)
 
       assert has_element?(

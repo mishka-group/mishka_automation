@@ -1570,7 +1570,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert drafts_on_board(view) == 24
     assert has_element?(view, "[data-testid=workflows-board]")
     assert has_element?(view, "[data-testid=board-more-paused]", words("3 more"))
-    assert names_on_board(view) |> Enum.uniq() |> length() == 25
+    assert names_on_board(view) |> MapSet.new() |> MapSet.size() == 25
     assert "Live" in names_on_board(view)
 
     more(view, :paused)

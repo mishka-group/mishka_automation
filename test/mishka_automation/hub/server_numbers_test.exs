@@ -104,6 +104,6 @@ defmodule MishkaAutomation.Hub.ServerNumbersTest do
     for n <- 1..6, do: call!(ctx.site, "docs:page:read", hour(n))
     {{:ok, _many}, many} = queries(fn -> Numbers.inside(ctx.site.id, @owners, @now) end)
 
-    assert length(few) == 1 and length(many) == 1
+    assert {[_], [_]} = {few, many}
   end
 end

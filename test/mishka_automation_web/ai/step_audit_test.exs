@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     one = [agent(%{})]
     three = for n <- 1..3, do: Map.put(hd(one), "id", "ask#{n}")
     {[], asked} = queries(fn -> found(one, ctx) end)
-    assert length(asked) == 5
+    assert [_, _, _, _, _] = asked
     assert {[], ^asked} = queries(fn -> found(three, ctx) end)
   end
 

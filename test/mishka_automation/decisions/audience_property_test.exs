@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
     |> Ash.Changeset.new()
     |> Ash.Changeset.set_tenant(card.site_id)
     |> MayAnswer.validate([], %{actor: person})
-    |> Kernel.==(:ok)
+    |> then(&match?(:ok, &1))
   end
 
   defp deck(world, person, only_mine) do

@@ -62,7 +62,7 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
         {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
 
         assert [first, second, third | rest] = names(view)
-        assert length(rest) == 5
+        assert [_, _, _, _, _] = rest
         assert first == "extra-5"
         assert second == "extra-3"
         assert third == "extra-1"
@@ -127,13 +127,13 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
 
       for n <- 1..4, do: hub_key!(ctx, name: "few-#{n}")
       {rows, few} = queries(read)
-      assert length(rows) == 4
+      assert [_, _, _, _] = rows
 
       for n <- 1..6, do: hub_key!(ctx, name: "many-#{n}")
       {rows, many} = queries(read)
-      assert length(rows) == 4
+      assert [_, _, _, _] = rows
       assert length(many) == length(few)
-      assert length(many) <= 4, "more than 4 queries: #{inspect(many)}"
+      assert Enum.count_until(many, 5) <= 4, "more than 4 queries: #{inspect(many)}"
     end
   end
 

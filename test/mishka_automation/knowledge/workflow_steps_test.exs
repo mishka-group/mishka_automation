@@ -320,7 +320,7 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
 
     assert Enum.all?(runs, &(&1.state == :succeeded))
     kept = notes(ctx)
-    assert length(kept) == 3
+    assert [_, _, _] = kept
 
     assert kept |> Enum.map(& &1.added_in_run_id) |> Enum.sort() ==
              runs |> Enum.map(& &1.id) |> Enum.sort()

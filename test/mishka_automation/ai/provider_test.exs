@@ -21,7 +21,7 @@ defmodule MishkaAutomation.AI.ProviderTest do
       assert current != []
       assert length(current) < length(models)
 
-      assert current |> Enum.map(&Provider.family(&1.id)) |> Enum.uniq() |> length() ==
+      assert current |> MapSet.new(&Provider.family(&1.id)) |> MapSet.size() ==
                length(current)
     end
   end

@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Decisions.AudienceCoversTest do
   defp in_sql(pairs, wait) do
     query =
       pairs
-      |> Enum.with_index()
+      |> Stream.with_index()
       |> Enum.reduce(Ash.Query.filter(MishkaAutomation.Wait, id == ^wait.id), fn {{held,
                                                                                    required}, i},
                                                                                  query ->

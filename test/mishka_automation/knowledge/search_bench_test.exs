@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Knowledge.SearchBenchTest do
             uniq: true,
             do: relation |> String.split("_p") |> List.last()
 
-      assert length(partitions) <= 1, inspect(scans)
+      assert Enum.count_until(partitions, 2) <= 1, inspect(scans)
 
       refute Enum.any?(
                scans,

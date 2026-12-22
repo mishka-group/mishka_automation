@@ -211,7 +211,7 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert %{@create => %{calls: 4}} = Use.library([@create], ctx.site.id)
 
     assert {:ok, hub} = Use.hub_calls(@create, ctx.site.id)
-    assert length(hub) == 3
+    assert [_, _, _] = hub
   end
 
   test "the Library reads every tool's calls today, workflows and agents in four queries", ctx do

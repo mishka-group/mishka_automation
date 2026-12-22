@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
     {:ok, facts} = Facts.read(ctx.admin, ctx.site.id, "http://localhost")
     picker = Catalog.site_library(ctx.site.id, ctx.admin)
     offered = Catalog.site_tools(ctx.site.id, ctx.admin)
-    inside = facts.server_rows |> Enum.map(& &1.tools) |> Enum.sum()
+    inside = Enum.sum_by(facts.server_rows, & &1.tools)
     outside = Enum.count(picker, &String.starts_with?(&1.name, "outside:"))
 
     assert inside + outside == length(picker)
@@ -94,7 +94,7 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
     held_back = Enum.filter(facts.server_rows, &(&1.off + &1.person > 0))
     assert held_back != []
 
-    assert Enum.sum(Enum.map(held_back, &(&1.off + &1.person))) ==
+    assert Enum.sum_by(held_back, &(&1.off + &1.person)) ==
              length(Catalog.seen_by(Catalog.tools(), ctx.admin)) - inside
   end
 

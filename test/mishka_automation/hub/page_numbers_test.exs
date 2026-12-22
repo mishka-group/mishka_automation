@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
         end)
 
       assert calls == %{"workflows.read" => 3, "runs.read" => 1, "runs.start" => 0}
-      assert length(queries) == 1
+      assert [_] = queries
     end
 
     test "by person: each person's calls of the group today", ctx do
@@ -138,7 +138,7 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
                "mail" => %{steps: 0, workflows: 0}
              }
 
-      assert length(queries) == 1
+      assert [_] = queries
 
       assert {:ok, %{"crm" => %{steps: 0, workflows: 0}}} =
                Numbers.server_steps(ctx.other.id, ["crm"])
@@ -174,7 +174,7 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
                "shop" => %{steps: 1, workflows: 1}
              }
 
-      assert length(queries) == 1
+      assert [_] = queries
     end
   end
 
