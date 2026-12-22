@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomation.Hub.Rules
+  alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
@@ -84,6 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -1516,7 +1518,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               gettext(
                 "This tool deletes, so it is locked: it stays with a person at every level, on every site."
               ),
-            else: gettext("Pick one. A step or a bot can be stricter, never looser.")
+            else: choice_text(@tool)
         }
         flush
         flush_top={16}
@@ -1719,6 +1721,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp cap_tone(:ask), do: :warn
   defp cap_tone(_cap), do: :bad
+
+  # The choice is the act's, so it says the other names it is kept for.
+  defp choice_text(tool) do
+    how = gettext("Pick one. A step or a bot can be stricter, never looser.")
+
+    case tool.name |> Names.of() |> tl() do
+      [] -> how
+      names -> how <> " " <> Cells.beside_text(names)
+    end
+  end
 
   defp rule_cover("*"), do: gettext("Every tool")
   defp rule_cover(pattern), do: gettext("Covers {$tools}", tools: pattern)

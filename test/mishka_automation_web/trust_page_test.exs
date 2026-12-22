@@ -1233,6 +1233,30 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert Ash.read!(MishkaAutomation.BlockRule, ctx.opts) == []
     end
 
+    test "a rule on an act with more names says them in its form and its drawer, to an admin and a master",
+         ctx do
+      beside =
+        "It also holds for automation:run:start, flow.subflow: other names of the same act."
+
+      {:ok, _rule} = MishkaAutomation.block_step("runs.start", "A person starts it.", ctx.opts)
+
+      for conn <- [as(ctx.admin), ctx.conn] do
+        view = open(conn, @path <> "?tab=never")
+        view |> element("[data-testid=trust-add-rule]") |> render_click()
+        refute has_element?(view, "[id^=trust-block-form]", "other names of the same act")
+
+        view
+        |> form("[id^=trust-block-form] form")
+        |> render_change(%{"form" => %{"pattern" => "runs.start"}})
+
+        assert has_element?(view, "[id^=trust-block-form]", words(beside))
+
+        view |> element("#trust-rules [data-role=gervaz-row-button]") |> render_click()
+        render_async(view)
+        assert has_element?(view, "[data-testid=trust-rule-beside]", words(beside))
+      end
+    end
+
     test "a master on All sites sees every site's rules with their site", ctx do
       {:ok, _rule} = MishkaAutomation.block_step("http", "No calls out.", ctx.opts)
       other = create_site!(name: "shop")

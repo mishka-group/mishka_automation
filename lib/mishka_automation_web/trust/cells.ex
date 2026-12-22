@@ -25,7 +25,9 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.BlockRule
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
+  alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Trust.{History, Request, When}
 
   @muted "text-[11.5px] font-medium text-[#6f6d68]"
@@ -386,6 +388,32 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   def kind_options, do: for(kind <- LevelChangeTable.kinds(), do: {History.kind_name(kind), kind})
 
   ## Never allowed
+
+  @doc """
+  The line under a rule's pattern in its form: how it is written and what it holds for, and, once
+  one is picked, the other names of the same act it stops (`MishkaAutomation.BlockRule.beside/1`).
+  """
+  @spec pattern_text(map()) :: String.t()
+  def pattern_text(state) do
+    how =
+      dgettext(
+        "mishka_gervaz",
+        "Pick an installed step type or tool, or type a pattern (advanced): a * stands for any part, so deploy.* blocks every step type of deploy and blog:*:destroy every blog tool that destroys. It holds for workflows, not for an agent that connects from outside: the MCP hub's rules are for it."
+      )
+
+    case state |> FormState.value(:pattern, "") |> BlockRule.beside() do
+      [] -> how
+      names -> how <> " " <> beside_text(names)
+    end
+  end
+
+  @doc ~s(The other names a rule holds for, in words: "It also holds for a, b: other names of the same act.")
+  @spec beside_text([String.t()]) :: String.t()
+  def beside_text(names),
+    do:
+      gettext("It also holds for {$names}: other names of the same act.",
+        names: Enum.join(names, ", ")
+      )
 
   @doc "The rule's pattern and why it is blocked."
   @spec rule_pattern(map()) :: Phoenix.LiveView.Rendered.t()

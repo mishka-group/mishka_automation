@@ -69,6 +69,21 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     assert has_element?(view, "[data-testid=tool-rules]", "calls it alone")
   end
 
+  test "a tool with more names says its choice holds for them, and shows a rule on another name",
+       ctx do
+    {:ok, _rule} = Rules.add(ctx.master, ctx.site.id, %{tool: "runs.start", cap: :never})
+    view = policy_tab(ctx.master_conn, "automation:run:start")
+
+    assert view |> element("[data-testid=tool-policy]") |> render() |> unmarked() =~
+             "It also holds for runs.start, flow.subflow: other names of the same act."
+
+    assert has_element?(view, "[data-testid=tool-rule][data-cap=never]", "runs.start")
+    assert has_element?(view, "[data-testid=tool-policy-alone][disabled]")
+
+    other = policy_tab(ctx.master_conn, @read)
+    refute has_element?(other, "[data-testid=tool-policy]", "other names of the same act")
+  end
+
   test "a rule added and taken away shows on an open tool page and Library", ctx do
     tool_view = policy_tab(ctx.site_admin_conn, @update)
     {:ok, library, _html} = live(ctx.site_admin_conn, Routes.library_path(q: @update))

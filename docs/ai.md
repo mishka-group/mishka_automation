@@ -951,6 +951,4 @@ Each has its line in `TODO.md` too.
   refreshes them (#73).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is not held to its site: teams of bots have no rows (#58).
-- **A rule under "Never allowed"** (Autonomy levels) names one tool; two actions of the hub have more
-  than one name, and a rule on one leaves the others open (#302).
 - **A site's default provider** is kept on its row and set by no form (#298).

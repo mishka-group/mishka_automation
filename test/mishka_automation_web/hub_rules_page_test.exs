@@ -232,6 +232,20 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
            )
   end
 
+  test "ticking a tool with more names says the names its rule holds for too", ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    view |> element("[data-testid=hub-rule-add]") |> render_click()
+    render_async(view)
+    refute has_element?(view, "[id^=hub-rule-form]", "other names of the same act")
+
+    view
+    |> form("[id^=hub-rule-form] form")
+    |> render_change(%{"form" => %{"tools" => ["runs.start"]}})
+
+    assert view |> element("[id^=hub-rule-form] form") |> render() |> unmarked() =~
+             "It also holds for automation:run:start, flow.subflow: other names of the same act."
+  end
+
   test "turning on Every tool saves nothing until Add the rule", ctx do
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
     view |> element("[data-testid=hub-rule-add]") |> render_click()

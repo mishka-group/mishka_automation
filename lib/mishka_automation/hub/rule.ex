@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Hub.Rule do
 
   use GuardedStruct
 
+  alias MishkaAutomation.Hub.Rules.Names
+
   @caps [:alone, :ask, :read_only, :person, :never]
   @risks [:read, :change, :outside, :permanent, :person]
   @tool ~r/^(\*|([a-z0-9_]+|\*)([:.]([a-z0-9_]+|\*))*)$/
@@ -174,11 +176,14 @@ defmodule MishkaAutomation.Hub.Rule do
   defp risk(other), do: other
 
   @doc """
-  Whether `rule` covers the tool `name` (a name, by its pattern) of risk `risk`. No query.
+  Whether `rule` covers the tool `name` (a name, by its pattern) of risk `risk`, by that name or by
+  another one of the same act (`MishkaAutomation.Hub.Rules.Names`). No query.
   """
   @spec covers?(t(), String.t(), atom()) :: boolean()
   def covers?(%__MODULE__{tool: tool, risks: risks}, name, risk),
-    do: named?(tool, name) and (risks == [] or risk in risks)
+    do:
+      (risks == [] or risk in risks) and
+        name |> Names.of() |> Enum.any?(&named?(tool, &1))
 
   defp named?("*", _name), do: true
 

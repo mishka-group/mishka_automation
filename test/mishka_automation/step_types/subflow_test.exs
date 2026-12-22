@@ -68,6 +68,23 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
 
   defp run!(ctx, run), do: Ash.get!(Run, run.id, ctx.opts)
 
+  test "a rule that never allows runs.start, a tool, stops the step that starts a workflow",
+       ctx do
+    child = workflow!(ctx, "Child", [work_step()])
+    parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+    {:ok, _rule} = MishkaAutomation.block_step("runs.start", "A person starts it.", ctx.opts)
+
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+    drain()
+
+    assert %{state: :cancelled, error: error} = Ash.get!(Run, run.id, ctx.opts)
+    assert error =~ "A person starts it"
+    assert runs(ctx, child) == []
+
+    assert [%{level_gate: :blocked, blocked_by: "runs.start"}] =
+             StepRun |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
+  end
+
   test "the child runs with its input filled, and the step goes on with what it did", ctx do
     child = workflow!(ctx, "Child", [work_step()])
 

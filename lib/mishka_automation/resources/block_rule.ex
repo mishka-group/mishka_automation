@@ -23,8 +23,11 @@ defmodule MishkaAutomation.BlockRule do
       an agent step, a script or a tool step makes is refused, in the sandbox too, whatever level
       the run is at, whoever it acts for and whatever a card said; the run goes on without it.
 
-  When the rules cannot be read, no step and no tool call of a run goes on. A rule names a step
-  type or a tool, not what it does: another tool or step type that does the same needs its own.
+  When the rules cannot be read, no step and no tool call of a run goes on. A rule holds for every
+  name of the act it names (`MishkaAutomation.Hub.Rules.Names`): one on `runs.start` stops
+  `automation:run:start` and the step type `flow.subflow` too, and its form and drawer say so
+  (`beside/1`). Another tool or step type with the same effect, such as an email sent by a tool and
+  one sent by a step, needs its own.
   An agent outside a run is no workflow; the MCP hub's rules are for it.
 
   The Trust page's Never allowed tab (#168) is its gervaz table `:trust_rules`: `:rows` (a site)
@@ -54,6 +57,7 @@ defmodule MishkaAutomation.BlockRule do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomation.Resources.Checks.Master
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -122,12 +126,7 @@ defmodule MishkaAutomation.BlockRule do
             label fn -> dgettext("mishka_gervaz", "Step type or tool it blocks") end
             placeholder fn -> dgettext("mishka_gervaz", "Pick one, or type a pattern") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Pick an installed step type or tool, or type a pattern (advanced): a * stands for any part, so deploy.* blocks every step type of deploy and blog:*:destroy every blog tool that destroys. It holds for workflows, not for an agent that connects from outside: the MCP hub's rules are for it."
-              )
-            end
+            description &Cells.pattern_text/1
           end
         end
 
@@ -443,12 +442,25 @@ defmodule MishkaAutomation.BlockRule do
 
   def blocks_step?(_pattern, _step), do: false
 
-  @doc "Whether `key`, a step type's key or a tool's name, is one `pattern` blocks (`*` stands for any part)."
+  @doc """
+  Whether `key`, a step type's key or a tool's name, is one `pattern` blocks (`*` stands for any
+  part), by that name or by another one of the same act (`MishkaAutomation.Hub.Rules.Names`).
+  """
   @spec blocks?(String.t(), String.t()) :: boolean()
   def blocks?(pattern, key) when is_binary(pattern) and is_binary(key),
-    do: pattern == key or (String.contains?(pattern, "*") and matches?(pattern, key))
+    do: key |> Names.of() |> Enum.any?(&names?(pattern, &1))
 
   def blocks?(_pattern, _key), do: false
+
+  @doc """
+  The other names `pattern` blocks, each a second name of an act it names: what the rule's form and
+  drawer say.
+  """
+  @spec beside(String.t()) :: [String.t()]
+  def beside(pattern) when is_binary(pattern), do: Names.beside(&names?(pattern, &1))
+
+  defp names?(pattern, key),
+    do: pattern == key or (String.contains?(pattern, "*") and matches?(pattern, key))
 
   defp matches?(pattern, key) do
     regex =

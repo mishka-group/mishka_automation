@@ -183,6 +183,7 @@ What was tried against a rule under "Never allowed, at any level", in the code a
 | A "Use a CMS tool" step whose tool a plugin changed, or whose rule came while its card waited | The step asks the same verdict as it runs | `step_type/tool_call.ex` `verdict/3` |
 | **Fixed:** a "Call a web address" step that calls its own site's hub with a key | It was an agent from outside there. Its signed origin makes it a run's call | `hub_rules_door_test.exs` "a run that calls its own site's hub with a key" |
 | **Fixed:** `knowledge.save` and `knowledge.search` of a Lua script, with a rule on those names | Refused, with the sentence | `script_api_test.exs` "a script is no way around" |
+| **Fixed (#302):** another name of the same act: `automation:run:start` or the step type `flow.subflow` for `runs.start`, a script's `automation.workflows.list` for `workflows.read` | One table of names (`Hub.Rules.Names`), read by Never allowed, the hub's rules and the Library's choice; a script that calls one is refused before it runs | `hub/rule_names_test.exs`, `subflow_test.exs` "a rule that never allows runs.start" |
 | **Fixed:** a long for-each running in chunks when the rule is added | The next step of a chunk is stopped for every item | `engine/chunks_test.exs` "a rule added while a chunk runs" |
 | An agent that lifts the rule, raises the level or changes a tool's policy | A person's to do, for an agent and a run (`BlockRule :destroy`, `Workflow :raise_level`, `ToolChange`) | `never_allowed_test.exs` "a rule lifts only by a person" |
 | `MishkaAutomation.ask/1` | Names no tool, so there is nothing to reach | `ai/ask_test.exs` |
@@ -191,9 +192,9 @@ What was tried against a rule under "Never allowed, at any level", in the code a
 
 **What a rule does not hold, by design or not yet:**
 
-- **Another name of the same action.** `automation:run:start` runs what `runs.start` runs, and a rule
-  on one leaves the other open. Open: [#302](https://github.com/mishka-group/mishka_automation/issues/302).
-  Until then write the rule for both, or with a `*`.
+- **Two acts that share an action and are left apart.** `workflows.dry_run` only tries a workflow in
+  the sandbox, and `automation:run:start_from` runs a failed run again from its step. A rule on
+  `runs.start` leaves both; each takes a rule of its own.
 - **Another step type or tool that does the same**, such as `cms.send_email` beside a mail tool, or a
   "Call a web address" step on a site's API with a key of its own. A rule names a step or a tool,
   not an effect. A rule on `http` stops the last.

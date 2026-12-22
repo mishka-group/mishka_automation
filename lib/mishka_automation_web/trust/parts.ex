@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.BlockRule
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Trust.{Cells, Charts, Page}
   alias Phoenix.LiveView.AsyncResult
@@ -860,10 +861,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   attr(:rule, :map, required: true)
 
   def rule_body(assigns) do
+    assigns = assign(assigns, :beside, BlockRule.beside(assigns.rule.pattern))
+
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="trust-drawer-rule">
       <Components.drawer_section title={gettext("Why it is never allowed")}>
         <p class={text_class()}>{@rule.why}</p>
+      </Components.drawer_section>
+      <Components.drawer_section :if={@beside != []} title={gettext("What it covers")}>
+        <p class={text_class()} data-testid="trust-rule-beside">{Cells.beside_text(@beside)}</p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("This month")}>
         <p class={text_class()}>{Cells.refused_text(@rule.refused)}</p>

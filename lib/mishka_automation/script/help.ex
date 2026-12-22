@@ -62,7 +62,10 @@ defmodule MishkaAutomation.Script.Help do
   def entries(:script, site_id) do
     manifest = Script.manifest()
 
-    functions(site_id) ++ actions(manifest) ++ records(manifest)
+    never = Script.never(site_id)
+
+    functions(site_id) ++
+      Enum.reject(actions(manifest), &is_map_key(never, &1.ref)) ++ records(manifest)
   end
 
   def entries(:expression, _site_id) do

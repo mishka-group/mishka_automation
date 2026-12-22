@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Script do
 
     * the actions of the Automation domain labelled `:script` (`AshLua.Domain`, see
       `MishkaAutomation`), through `ash_lua`, with the actor and the site it is given, so every
-      policy holds;
+      policy holds. One that a site's "Never allowed" names is not among them there (`never/1`),
+      and a script that calls it is refused before it runs, with the rule's why (`:refused`);
     * Automation's own `Lua.API`, `MishkaAutomation.Script.Api`: `input()`, `settings()` and
       `log(text)`;
     * every `Lua.API` module another extension adds on `"automation:script_api"`, handed
@@ -77,7 +78,7 @@ defmodule MishkaAutomation.Script do
       `:waited_ms`, how long its host calls waited outside its clock.
     * `[:mishka_cms, :automation_script, :failed]` when a script failed, with the measurement
       `:duration` and the span's metadata plus `:reason` (`:off`, `:time`, `:memory`, `:compile`,
-      `:script` or `:crashed`) and `:limit`.
+      `:script`, `:crashed` or `:refused`) and `:limit`.
     * `[:mishka_cms, :automation_script, :tried]` after each Test run (`test_run/2`), with the
       measurement `:duration` and `:site_id`, `:workflow_id`, `:step_id`, `:outcome` (`:ok`,
       `:failed` or `:refused`), `:reason` and `:limit`.
@@ -91,8 +92,10 @@ defmodule MishkaAutomation.Script do
 
   alias Lua.AST.{Expr, Walker}
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Hub.{Call, Rules}
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.Script.Help
   alias MishkaAutomation.Settings.{Defaults, Installed}
   alias MishkaCmsCore.Settings
 
@@ -250,6 +253,40 @@ defmodule MishkaAutomation.Script do
 
   defp answer(true, code, opts, limits) do
     :ok = warm()
+    never = if opts[:manifest], do: %{}, else: never(opts[:site_id])
+
+    case never_called(code, never, opts[:site_id]) do
+      nil ->
+        evaluated(code, Keyword.put_new_lazy(opts, :manifest, fn -> without(never) end), limits)
+
+      sentence ->
+        {{:error, %{reason: :refused, limit: nil, message: sentence}}, %{}}
+    end
+  end
+
+  defp without(never) when map_size(never) == 0, do: manifest()
+
+  defp without(never),
+    do:
+      Map.update!(manifest(), :entrypoints, fn entrypoints ->
+        Enum.reject(entrypoints, &is_map_key(never, AshLua.Surface.path_string(&1)))
+      end)
+
+  defp never_called(_code, never, _site_id) when map_size(never) == 0, do: nil
+
+  defp never_called(code, never, site_id) do
+    case refused_calls(code, Help.callable(:script, site_id)) do
+      {:ok, calls} ->
+        Enum.find_value(calls, fn %{call: call} ->
+          never[call] && Call.blocked_text(%{name: call}, never[call])
+        end)
+
+      :error ->
+        nil
+    end
+  end
+
+  defp evaluated(code, opts, limits) do
     apis = Keyword.get_lazy(opts, :apis, fn -> api_modules(opts[:site_id]) end)
     clock = {self(), make_ref()}
     limits = Map.put(limits, :wait, opts[:wait_ms] || wait_ms())
@@ -400,7 +437,7 @@ defmodule MishkaAutomation.Script do
 
     eval = fn ->
       AshLua.Eval.run(code,
-        manifest: opts[:manifest] || manifest(),
+        manifest: opts[:manifest],
         actor: opts[:actor],
         tenant: opts[:site_id],
         context: context(opts[:dry]),
@@ -1079,6 +1116,23 @@ defmodule MishkaAutomation.Script do
 
   defp switched_off?(module, off),
     do: MapSet.member?(off, to_string(Application.get_application(module)))
+
+  @doc """
+  The script actions a rule under "Never allowed, at any level" of `site_id` keeps from every
+  workflow (`MishkaAutomation.BlockRule`), by dotted name, each with its rule: a script that calls
+  one is not run, its step says the rule and its why, and the help does not list it. No query once
+  the rules are kept (`MishkaAutomation.Hub.Rules.Kept.never/1`).
+  """
+  @spec never(String.t() | nil) :: %{String.t() => MishkaAutomation.Hub.Rule.t()}
+  def never(nil), do: %{}
+
+  def never(site_id) do
+    for entrypoint <- manifest().entrypoints,
+        name = AshLua.Surface.path_string(entrypoint),
+        rule = Rules.never_allowed(%Rules{site_id: site_id}, %{name: name}),
+        into: %{},
+        do: {name, rule}
+  end
 
   @doc """
   The surface of the Automation actions a script may call: the domain's `lua` namespaces

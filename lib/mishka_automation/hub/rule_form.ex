@@ -72,9 +72,7 @@ defmodule MishkaAutomation.Hub.RuleForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "The tools it covers") end
 
-            description fn ->
-              dgettext("mishka_gervaz", "One rule for each tool you tick, up to 20 at a time.")
-            end
+            description &RuleWindow.tools_text/1
           end
         end
 

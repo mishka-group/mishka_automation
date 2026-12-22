@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomation.Settings.Store
 
   @tool_policy "automation.tools.policy"
@@ -167,7 +168,8 @@ defmodule MishkaAutomation.Settings.StandIns do
   @doc """
   Sets what the tool `tool` (a `MishkaAutomation.Tools` entry) may do alone on `site_id`, as
   `actor`; nil takes the site's own value away, so it follows All sites again. A locked tool
-  stays as it is.
+  stays as it is. The choice is the act's, so it is kept for every name of it
+  (`MishkaAutomation.Hub.Rules.Names`): one for `runs.start` holds for `automation:run:start` too.
   """
   @spec set_tool_policy(map(), String.t() | nil, map(), atom() | nil) ::
           {:ok, map()} | {:error, term()}
@@ -176,7 +178,8 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @doc """
   Turns the tool `tool` off (`false`) or on (`true`) for `site_id`, as `actor`; nil takes the
-  site's own switch away, so it follows All sites again.
+  site's own switch away, so it follows All sites again. As a choice, it is kept for every name of
+  the act.
   """
   @spec set_tool(map(), String.t() | nil, map(), boolean() | nil) ::
           {:ok, map()} | {:error, term()}
@@ -216,8 +219,10 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   def tool_setting(_site_id, _tool, _change), do: {:error, :refused}
 
-  defp own_after(key, site_id, name, nil), do: Map.delete(own(key, site_id), name)
-  defp own_after(key, site_id, name, value), do: Map.put(own(key, site_id), name, value)
+  defp own_after(key, site_id, name, nil), do: Map.drop(own(key, site_id), Names.of(name))
+
+  defp own_after(key, site_id, name, value),
+    do: name |> Names.of() |> Enum.reduce(own(key, site_id), &Map.put(&2, &1, value))
 
   # All sites' map with the site's own on top, key by key.
   defp merged(key, nil), do: own(key, nil)

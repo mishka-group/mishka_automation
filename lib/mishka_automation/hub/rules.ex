@@ -20,6 +20,9 @@ defmodule MishkaAutomation.Hub.Rules do
 
   ## The strictest wins
 
+  A rule and a choice are about an act, whatever its name: one on `runs.start` holds for
+  `automation:run:start` too (`MishkaAutomation.Hub.Rules.Names`).
+
   The **base** is the site's own choice in the Library, else All sites', else the tool's default
   (`:alone`, `:ask`, `:never`; a locked tool keeps its default). Every rule that covers the tool
   (`MishkaAutomation.Hub.Rule.covers?/3`) and holds for the caller (its `scope`) can only take

@@ -23,8 +23,10 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.RuleForm
+  alias MishkaAutomation.Hub.{Rule, RuleForm}
+  alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomationWeb.{Components, FormState, UIAdapter}
+  alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @id "hub-rule-window"
@@ -63,6 +65,27 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   @spec picking?(map()) :: boolean()
   def picking?(state),
     do: adding?(state) and to_string(FormState.value(state, :every, false)) != "true"
+
+  @doc """
+  The line under the tools an "Add a rule" covers: how many it takes and, once a tool with another
+  name of the same act is ticked, the names its rule holds for too
+  (`MishkaAutomation.Hub.Rules.Names`).
+  """
+  @spec tools_text(map()) :: String.t()
+  def tools_text(state) do
+    how = dgettext("mishka_gervaz", "One rule for each tool you tick, up to 20 at a time.")
+    picked = picked(state)
+
+    case Names.beside(fn name -> Enum.any?(picked, &Rule.names?(&1, name)) end) do
+      [] -> how
+      names -> how <> " " <> Cells.beside_text(names)
+    end
+  end
+
+  defp picked(%{form: %Phoenix.HTML.Form{} = form}),
+    do: form |> Phoenix.HTML.Form.input_value(:tools) |> List.wrap() |> Enum.filter(&is_binary/1)
+
+  defp picked(_state), do: []
 
   @doc "Whether the form changes one kept rule (`target` `\"rule:<id>\"`): its tool stays."
   @spec editing?(map()) :: boolean()
