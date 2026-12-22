@@ -1,0 +1,521 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AI steps, your first workflows</title>
+<meta name="description" content="An illustrated guide to the AI steps of Mishka Automation for a site owner who does not program: from a web address to a draft blog post, connecting a model, Generate, Extract, Classify and Compare models with examples, the sandbox, answering cards, and reading a run.">
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --panel: #ffffff;
+    --text: #1d1c22;
+    --muted: #5d5b66;
+    --line: #e4e1da;
+    --accent: #4f46c8;
+    --accent-soft: #eceaff;
+    --code-bg: #f3f1ec;
+    --warn: #8a5a00;
+    --warn-bg: #fff4dc;
+    --ok: #1f7a4d;
+    --no: #a3243b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16151a;
+      --panel: #1e1d24;
+      --text: #ecebf1;
+      --muted: #a4a2b0;
+      --line: #34323d;
+      --accent: #a9a3ff;
+      --accent-soft: #2a2842;
+      --code-bg: #121116;
+      --warn: #f2c26b;
+      --warn-bg: #2f2512;
+      --ok: #6fd3a0;
+      --no: #ff8fa3;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 96px; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; }
+  nav.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow: auto; font-size: 14px; padding-right: 8px; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } nav.toc { position: static; max-height: none; } }
+  nav.toc strong { display: block; margin-bottom: 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  nav.toc ol, nav.toc ul { list-style: none; margin: 0; padding: 0; }
+  nav.toc ul { padding-left: 14px; margin-bottom: 6px; }
+  nav.toc li { margin: 3px 0; }
+  nav.toc a { color: var(--text); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+  main { min-width: 0; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 26px; margin: 56px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 20px; margin: 36px 0 8px; }
+  h4 { font-size: 16px; margin: 24px 0 6px; }
+  p, li { max-width: 72ch; }
+  a { color: var(--accent); }
+  .lead { color: var(--muted); font-size: 18px; max-width: 64ch; }
+  code, kbd, pre { font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { overflow-wrap: anywhere; background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow: auto; }
+  pre code { background: none; border: 0; padding: 0; }
+  figure { margin: 18px 0 26px; }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  figure.phone img { max-width: 375px; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; max-width: 72ch; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0 22px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .note { background: var(--accent-soft); border-radius: 8px; padding: 10px 14px; margin: 16px 0; max-width: 72ch; }
+  .gap { background: var(--warn-bg); color: var(--text); border-left: 4px solid var(--warn); border-radius: 6px; padding: 10px 14px; margin: 16px 0; max-width: 72ch; }
+  .gap b { color: var(--warn); }
+  .meta { color: var(--muted); font-size: 14px; }
+  .step-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 18px 8px; margin: 22px 0; }
+  .step-card h4:first-child { margin-top: 14px; }
+  dl.facts { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 12px; }
+  dl.facts dt { color: var(--muted); font-size: 14px; }
+  dl.facts dd { margin: 0; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 18px 0 8px; }
+  .flow .box { flex: 1 1 130px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+  .flow .box b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .flow .arrow { align-self: center; color: var(--muted); font-size: 20px; }
+  .flow .box.hub { border-color: var(--accent); background: var(--accent-soft); }
+  .flow .branch { flex: 1 1 150px; display: flex; flex-direction: column; gap: 8px; }
+  .flow .branch .box { flex: 0 0 auto; }
+  .flow .ok { border-color: var(--ok); }
+  .flow .no { border-color: var(--no); }
+  .flow .ask { border-color: var(--warn); background: var(--warn-bg); }
+  @media (max-width: 700px) { .flow .arrow { transform: rotate(90deg); flex: 0 0 100%; text-align: center; } }
+  .pill { display: inline-block; font-size: 12.5px; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; background: var(--code-bg); white-space: nowrap; }
+  .who { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#story">1. What it does, in one story</a>
+      <ul>
+        <li><a href="#story-make">Make it from the template</a></li>
+        <li><a href="#story-publish">Try it, then publish it</a></li>
+        <li><a href="#story-run">Run it</a></li>
+      </ul>
+    </li>
+    <li><a href="#models">2. Connect a model</a>
+      <ul>
+        <li><a href="#models-provider">Add a provider</a></li>
+        <li><a href="#models-own">A model on your own server</a></li>
+        <li><a href="#models-jobs">Which model does which job</a></li>
+        <li><a href="#models-price">The price of a model</a></li>
+      </ul>
+    </li>
+    <li><a href="#steps">3. The AI steps</a>
+      <ul>
+        <li><a href="#steps-value">First rule: put the text into the prompt</a></li>
+        <li><a href="#steps-generate">Generate: write a text</a></li>
+        <li><a href="#steps-extract">Extract: read facts out of a text</a></li>
+        <li><a href="#steps-classify">Classify: choose a way</a></li>
+        <li><a href="#steps-compare">Compare models: take the best answer</a></li>
+      </ul>
+    </li>
+    <li><a href="#sandbox">4. Try it safely</a>
+    </li>
+    <li><a href="#approvals">5. Your yes: the cards</a>
+      <ul>
+        <li><a href="#approvals-level">How often it asks</a></li>
+        <li><a href="#approvals-answer">Answer a card</a></li>
+        <li><a href="#approvals-who">Who may answer</a></li>
+      </ul>
+    </li>
+    <li><a href="#runs">6. Read a run</a>
+      <ul>
+        <li><a href="#runs-top">The top: how did it go?</a></li>
+        <li><a href="#runs-failed">When a step fails</a></li>
+        <li><a href="#runs-step">One step</a></li>
+      </ul>
+    </li>
+  </ol>
+</nav>
+<main>
+<h1>AI steps, your first workflows</h1>
+<p class="lead">How to let a model read, write and sort for your site, while you keep the last word. You do not need to program.</p>
+<p class="meta">Every picture comes from a test site with example data, taken on 22 December 2026. The Agent step, budgets, and skills will be added in a later part of this guide.</p>
+
+<h2 id="story">1. What it does, in one story</h2>
+<p>You run a shop for tea and teapots. You also write a blog. You found a good page about teapots, and you want a post about it.</p>
+<p>You give the address of the page to a workflow. A workflow is a list of steps that run one after another. It reads the page, takes its main points and writes a draft. Then it stops and asks you. When you say yes, the draft is in your blog. It is still a draft. Nobody can read it until you publish it.</p>
+<div class="flow">
+  <div class="box"><b>You</b>give a page address</div><div class="arrow">&rarr;</div>
+  <div class="box hub"><b>A model</b>takes the main points</div><div class="arrow">&rarr;</div>
+  <div class="box hub"><b>A model</b>writes a draft</div><div class="arrow">&rarr;</div>
+  <div class="box ask"><b>You</b>say yes, no, or change it</div><div class="arrow">&rarr;</div>
+  <div class="box ok"><b>Your blog</b>has a new draft</div>
+</div>
+<h3 id="story-make">Make it from the template</h3>
+<ol>
+  <li>Open <strong>Automation</strong>, then <strong>Workflows</strong>, then <strong>Templates</strong>.</li>
+  <li>Find the card <strong>A URL to a draft blog post, with approval</strong> and press it.</li>
+</ol>
+<figure>
+  <img src="images/01-template-card.webp" loading="lazy" alt="The template card for turning a web address into a draft blog post.">
+  <figcaption>The template on the Templates page.</figcaption>
+</figure>
+
+<ol start="3">
+  <li>Answer the questions: a name, who approves, and how much money it may use in a month and in a day.</li>
+  <li>Press <strong>Create and open in the builder</strong>.</li>
+</ol>
+<figure>
+  <img src="images/02-template-questions.webp" loading="lazy" alt="The window of the template with its name, the person who approves and the two amounts.">
+  <figcaption>The questions of the template.</figcaption>
+</figure>
+
+<p>The builder opens. It is the page where you see and change the steps. Two of them call a model: <strong>Take its main points</strong> and <strong>Write the draft</strong>.</p>
+<figure>
+  <img src="images/03-template-canvas.webp" loading="lazy" alt="The steps of the template on the canvas of the builder.">
+  <figcaption>The whole workflow in the builder.</figcaption>
+</figure>
+
+<h3 id="story-publish">Try it, then publish it</h3>
+<p>A new workflow is a draft. It must run once in the sandbox before you can publish it. The sandbox is a safe place to try things. Press <strong>Try in the sandbox</strong>, give an address, and press <strong>Start the try</strong>.</p>
+<p>In the sandbox this workflow does not read the page. It only writes down that it would. So the try ends early, with the words <strong>It finished with a warning</strong>. That is normal here, and it is enough to publish.</p>
+<p>Then press <strong>Publish</strong>, write what changed, and confirm.</p>
+<figure>
+  <img src="images/04-publish.webp" loading="lazy" alt="The publish window with a field for what changed.">
+  <figcaption>Publishing the first version.</figcaption>
+</figure>
+
+<h3 id="story-run">Run it</h3>
+<p>Open the workflow and press <strong>Run now</strong>. Put the address of the page beside <code>url</code>. The yellow box names the steps that call a model, because those calls cost money. Press <strong>Start the run</strong>.</p>
+<figure>
+  <img src="images/06-run-now.webp" loading="lazy" alt="The Run now window: a yellow note names the two steps that call a model, and the address stands beside the name url.">
+  <figcaption>Starting a real run.</figcaption>
+</figure>
+
+<p>The run stops when it needs you. You see it on the page of the workflow, and in <strong>Decisions</strong>.</p>
+<figure>
+  <img src="images/05-workflow-page.webp" loading="lazy" alt="The top of the workflow page with a notice that a run waits for a person.">
+  <figcaption>A run waits for you.</figcaption>
+</figure>
+<figure>
+  <img src="images/08-card-draft.webp" loading="lazy" alt="The card that asks whether the draft may become a post.">
+  <figcaption>The card with the draft. Chapter 5 tells you how to answer it.</figcaption>
+</figure>
+
+<p>After your yes, the post is in the blog, marked <strong>Draft</strong>.</p>
+<figure>
+  <img src="images/13-blog-draft.webp" loading="lazy" alt="One row of the list of blog posts: Teapot, a draft.">
+  <figcaption>The result in the blog.</figcaption>
+</figure>
+
+
+<h2 id="models">2. Connect a model</h2>
+<p>A model is the program that reads and writes. A company that offers models is called a <strong>provider</strong>. You need an account there, and a key. A key is a long password for programs. You get it on the website of the provider.</p>
+<h3 id="models-provider">Add a provider</h3>
+<ol>
+  <li>Open <strong>Automation</strong>, then <strong>Settings</strong>. The part <strong>Models and providers</strong> is open.</li>
+  <li>Press the card of your provider, or press <strong>Add a provider</strong>.</li>
+  <li>Paste the key and press <strong>Seal it and test</strong>.</li>
+</ol>
+<figure>
+  <img src="images/14-settings-providers.webp" loading="lazy" alt="The provider cards: Anthropic and OpenCode Go are connected, OpenAI and Google did not pass their test, and a model on your server has no address yet.">
+  <figcaption>Each provider is a card.</figcaption>
+</figure>
+
+<p>One small call checks the key. Then the card shows its state:</p>
+<table>
+  <tr><th>You see</th><th>It means</th></tr>
+  <tr><td><strong>Connected</strong></td><td>It works.</td></tr>
+  <tr><td><strong>Did not pass its test</strong></td><td>The key or the model has a problem. Open the card to read why.</td></tr>
+  <tr><td><strong>Add an address</strong></td><td>It is a model on your own server, and it has no address yet.</td></tr>
+</table>
+<p>The key is locked away when you save it. Nobody can read it again, not even you. If you lose it, make a new one at the provider and press <strong>Replace the key</strong>.</p>
+<p>You can also add a second key. It takes over when the first one is refused or over its limit. Open the provider, then <strong>Keys</strong>, then <strong>Add a second key</strong>.</p>
+<figure>
+  <img src="images/16-second-key.webp" loading="lazy" alt="The window for a second key: a name, what to use it for, and the key.">
+  <figcaption>A second key, as a spare.</figcaption>
+</figure>
+
+<h3 id="models-own">A model on your own server</h3>
+<p>Some models run on your own computer or server. Then the texts do not go to a company. Press the card <strong>A model on your server</strong>, then <strong>Add an address</strong>. Give the address and the name of the model.</p>
+<figure>
+  <img src="images/17-own-server.webp" loading="lazy" alt="The window for a model of your own, with an address, the name of the model and an optional key.">
+  <figcaption>The address and the name of your own model.</figcaption>
+</figure>
+
+<div class="note">The address must start with <code>https://</code>, or with <code>http://</code> for localhost. An address inside your own network works only when the person who runs the server allows it first. Ask them.</div>
+<h3 id="models-jobs">Which model does which job</h3>
+<p>A step does not choose a model. It chooses a <strong>job</strong>. You say once which model does that job. When you change the model here, every step with that job follows.</p>
+<figure>
+  <img src="images/15-settings-jobs.webp" loading="lazy" alt="The table of the five jobs, each with a model, an effort, and what happens if the model fails.">
+  <figcaption>The five jobs.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Job</th><th>What it is for</th></tr>
+  <tr><td><strong>Default</strong></td><td>Any AI step that does not choose. A new step starts with it.</td></tr>
+  <tr><td><strong>Fast and cheap</strong></td><td>Short work: sort, read fields, choose a path.</td></tr>
+  <tr><td><strong>Writing</strong></td><td>Drafts and replies.</td></tr>
+  <tr><td><strong>Hardest work</strong></td><td>Planning and long work.</td></tr>
+  <tr><td><strong>Judge</strong></td><td>Chooses the best answer of other models. It must be a different model from the one that writes.</td></tr>
+</table>
+<p>Every job has a last choice: <strong>If it refuses or fails</strong>. Pick a second model there, and it takes over. If you pick none, the step stops.</p>
+<div class="note">A job that says <strong>Pick a model</strong> has no model yet. A step that uses it fails until you pick one.</div>
+<h3 id="models-price">The price of a model</h3>
+<p>Press a model in the list of its provider. You see what it can do and what it costs. If the price is missing, write it there: the price for one million tokens in, and out. A token is a small piece of a word. Then press <strong>Save the prices</strong>.</p>
+<figure class="phone">
+  <img src="images/18-model-drawer.webp" loading="lazy" alt="The panel of one model: its job, its calls today, its last test and two fields for its price.">
+  <figcaption>One model, with the two price fields.</figcaption>
+</figure>
+
+<div class="gap"><b>No price, no limit.</b> When a model has no price, the costs say <strong>no price</strong>. A budget cannot count its calls, so it cannot stop them. Write the price first, then trust the budget.</div>
+
+<h2 id="steps">3. The AI steps</h2>
+<p>In the builder, open <strong>Library</strong>. The AI steps stand together. Press one, then press the group where it goes.</p>
+<figure class="phone">
+  <img src="images/22-ai-shelf.webp" loading="lazy" alt="The AI steps in the Library: Generate, Extract, Classify, Agent, Coding agent marked Later, and Compare models.">
+  <figcaption>The AI steps in the Library.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Step</th><th>Use it when you want to</th></tr>
+  <tr><td><strong>Generate</strong></td><td>write a text: a draft, a summary, a reply</td></tr>
+  <tr><td><strong>Extract</strong></td><td>read facts out of a text, such as a name and an order number</td></tr>
+  <tr><td><strong>Classify</strong></td><td>choose one of your labels, and go a different way for each</td></tr>
+  <tr><td><strong>Compare models</strong></td><td>ask two or three models the same thing and take the best answer</td></tr>
+</table>
+<h3 id="steps-value">First rule: put the text into the prompt</h3>
+<p>The <strong>prompt</strong> is what you ask the model. The model sees only the prompt and the instructions. It does not see the step before it. If it must read a text, you must put that text into the prompt.</p>
+<ol>
+  <li>Press <strong>+ Value from a step</strong> below the prompt.</li>
+  <li>Press the field <strong>Value</strong>. A list opens with everything the earlier steps give.</li>
+  <li>Pick one and press <strong>Add the value</strong>.</li>
+</ol>
+<figure>
+  <img src="images/23-value-window.webp" loading="lazy" alt="The window Value from a step, with a list of two values of the step By hand.">
+  <figcaption>The list of values you can use.</figcaption>
+</figure>
+
+<p>A short code appears in the prompt, such as <code>{{input}}</code>. When the workflow runs, the real text stands there.</p>
+<p><code>{{input}}</code> is everything you type when you start the run. To ask for one thing by its name, add a point and the name. For example, <code>{{input.facts}}</code> makes the start window ask for <strong>facts</strong>.</p>
+
+<h3 id="steps-generate">Generate: write a text</h3>
+<div class="step-card">
+<h4>Example: a text for a product page</h4>
+<dl class="facts">
+  <dt>Prompt</dt><dd>Write a product text for our shop page. Two short paragraphs, friendly and clear. Use only these facts:<br><code>{{input.facts}}</code></dd>
+  <dt>Instructions</dt><dd>You write for a small tea shop. Plain words. Promise nothing that is not in the facts.</dd>
+  <dt>It gets</dt><dd>Blue teapot. Holds 1 litre. Stoneware. Goes in the dishwasher. Comes with a small strainer.</dd>
+  <dt>It gives</dt><dd>Meet our blue teapot. It holds 1 litre and is made of stoneware. It goes in the dishwasher.<br><br>It comes with a small strainer.</dd>
+</dl>
+</div>
+<figure class="phone">
+  <img src="images/24-generate.webp" loading="lazy" alt="The Generate step: the prompt ends with the code for the facts, and the model is the job Writing.">
+  <figcaption>The step "Write the text". The prompt ends with the value.</figcaption>
+</figure>
+
+<p>What the parts mean:</p>
+<ul>
+  <li><strong>Prompt</strong> is the question. It may change in every run, because of the values in it.</li>
+  <li><strong>Instructions</strong> are the rules that stay the same in every run.</li>
+  <li><strong>Model</strong> is the job. For a text, choose <strong>Writing</strong>.</li>
+  <li><strong>If it fails</strong> says which model takes over, or that the step stops.</li>
+  <li><strong>Longest answer</strong> is how much it may write. It is counted in tokens.</li>
+</ul>
+
+<h3 id="steps-extract">Extract: read facts out of a text</h3>
+<p>You name the fields. The model fills them. Press <strong>+ Add a field</strong> for each one. Give it a name with small letters, choose its kind, and write in a few words what it is.</p>
+<figure class="phone">
+  <img src="images/28-fields.webp" loading="lazy" alt="The first field of an Extract step: its name, its kind, a short help text, a longest length and the box Needed.">
+  <figcaption>One field of the answer.</figcaption>
+</figure>
+
+<p>Take the check from <strong>Needed</strong> when a text may not have that fact. A customer does not always write an order number.</p>
+<div class="step-card">
+<h4>Example: a message from a customer</h4>
+<dl class="facts">
+  <dt>Prompt</dt><dd>Read this message from a customer of our shop:<br><code>{{input.message}}</code></dd>
+  <dt>It gets</dt><dd>Hi, this is Omar. I ordered a tea set last week, number 10517, and it is not here yet. Where is my parcel?</dd>
+  <dt>It gives</dt><dd><code>name</code>: Omar<br><code>order_number</code>: 10517<br><code>wants</code>: He wants to know where his tea set parcel is.</dd>
+</dl>
+</div>
+<div class="gap"><b>Type the field yourself.</b> The window <strong>Value from a step</strong> does not list the fields that you named. In a later step, write the code by hand. For an Extract step whose code is <code>extract</code>, the order number is <code>{{steps.extract.output.order_number}}</code>. You find the code of the step in the same window: every value of that step starts with it.</div>
+<div class="note">Check your spelling. A code that does not exist gives an empty text. You get no message about it.</div>
+
+<h3 id="steps-classify">Classify: choose a way</h3>
+<p>You give at least two <strong>labels</strong>, and you write what each one means. The model picks the label that fits. <strong>Each label is a way the workflow can go.</strong></p>
+<figure class="phone">
+  <img src="images/33-labels.webp" loading="lazy" alt="Two labels, orders and returns, each with what it means, and the switch May answer unsure.">
+  <figcaption>Two labels. The switch below lets the model say that it is not sure.</figcaption>
+</figure>
+
+<p>Now draw the ways:</p>
+<ol>
+  <li>Make one group for each label, with <strong>+ Group</strong>.</li>
+  <li>Press the group with the Classify step. Four dots appear at its sides.</li>
+  <li>Pull a line from a dot to the next group. A small window opens.</li>
+  <li>Press the label for this line, such as <strong>If returns</strong>.</li>
+</ol>
+<figure class="phone">
+  <img src="images/30-label-chips.webp" loading="lazy" alt="The small window on a new line, with the buttons If returns, If unsure, Success, Reject and Otherwise.">
+  <figcaption>Choose the label of the line. A label that already has a line is not shown again.</figcaption>
+</figure>
+
+<div class="note">Start the second line from another dot than the first. A line that starts at the same dot can move the first line. Press the undo arrow if that happens.</div>
+<div class="step-card">
+<h4>Example: which desk answers?</h4>
+<dl class="facts">
+  <dt>Prompt</dt><dd>Which desk should answer this message from a customer?<br><code>{{input.message}}</code></dd>
+  <dt>Labels</dt><dd><code>orders</code>: Where is my parcel, change my order<br><code>returns</code>: Send something back, get money back</dd>
+  <dt>It gets</dt><dd>The message of Omar, from the example above.</dd>
+  <dt>It gives</dt><dd><code>orders</code>, 98% sure, and a sentence that says why.</dd>
+</dl>
+</div>
+<figure>
+  <img src="images/31-mail-canvas.webp" loading="lazy" alt="A workflow with a start group and two desks. The line If orders is bright, and the line If returns is pale.">
+  <figcaption>The run took the way "If orders". The bright line shows it.</figcaption>
+</figure>
+
+<p>Draw a line for <strong>If unsure</strong> too, for example to a group that asks a person. Without it, the run ends there with a warning.</p>
+
+<h3 id="steps-compare">Compare models: take the best answer</h3>
+<p>Two or three models get the same prompt. Then a judge, on another model, picks one answer. Use it for a short text that matters, such as the first line of a sale. It costs more, because every model is paid, and the judge too.</p>
+<figure class="phone">
+  <img src="images/34-compare.webp" loading="lazy" alt="The Compare models step with a prompt for one opening line, two models to compare, and the judge below them.">
+  <figcaption>Two models and the judge. Here the job Hardest work has no model yet, so it must be changed first.</figcaption>
+</figure>
+
+<p>Write under <strong>How the judge judges</strong> what a good answer is. The judge must be a different model from the ones it compares. If it is not, the step does not run them.</p>
+
+<h2 id="sandbox">4. Try it safely</h2>
+<p>Press <strong>Try in the sandbox</strong> at the top of the builder. The workflow runs, but nothing is sent and nothing is changed. An AI step calls no model. It writes down what it would ask, and goes on with an example answer. So a try costs nothing.</p>
+<figure>
+  <img src="images/21-sandbox-try.webp" loading="lazy" alt="The window for a try, with the sample input.">
+  <figcaption>The window before a try.</figcaption>
+</figure>
+
+<p>Sometimes you want to see a real answer before you publish. Then tell that one step:</p>
+<ol>
+  <li>Press the AI step and open <strong>Sandbox</strong>.</li>
+  <li>Choose <strong>Run it for real (calls the model, costs money)</strong>.</li>
+  <li>Try the workflow again.</li>
+</ol>
+<figure class="phone">
+  <img src="images/25-run-for-real.webp" loading="lazy" alt="The Sandbox part of a step, set to Run it for real, with a yellow warning.">
+  <figcaption>This step now calls the model, also in the sandbox.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Choice</th><th>What happens in a try</th></tr>
+  <tr><td><strong>Write it down, call no model</strong></td><td>Free. This is how every step starts.</td></tr>
+  <tr><td><strong>Answer with my outcome</strong></td><td>Free. You choose how the step ends, for example with the label <code>returns</code>. Use it to try every way.</td></tr>
+  <tr><td><strong>Run it for real</strong></td><td>It costs money and counts for your budgets.</td></tr>
+</table>
+<figure>
+  <img src="images/26-try-finished.webp" loading="lazy" alt="The builder after a try: a dark bar says It finished well in 7 s, and both steps have a green dot.">
+  <figcaption>The try is over. Press "Open the run" to read the answer, or "Back to editing" to go on.</figcaption>
+</figure>
+
+
+<h2 id="approvals">5. Your yes: the cards</h2>
+<p>When a workflow needs a person, it makes a card and waits. All cards are in <strong>Automation</strong>, then <strong>Decisions</strong>.</p>
+<h3 id="approvals-level">How often it asks</h3>
+<p>Every workflow has a level. A new one can have level 1 or 2.</p>
+<ul>
+  <li><strong>Level 1</strong> asks before every step, also before an AI step. It is slow, but you see everything. The template starts here.</li>
+  <li><strong>Level 2</strong> asks only before something leaves your site or cannot be undone.</li>
+</ul>
+<figure>
+  <img src="images/07-card-level.webp" loading="lazy" alt="A card that asks whether one step may run.">
+  <figcaption>At level 1, a card like this comes before each step.</figcaption>
+</figure>
+
+<h3 id="approvals-answer">Answer a card</h3>
+<p>Read what it wants to do. Press <strong>Look at it</strong> to read the whole text. The card also shows what happens next, which model wrote the text and what it cost.</p>
+<figure>
+  <img src="images/09-look-at-it.webp" loading="lazy" alt="The window with the full draft.">
+  <figcaption>The whole draft. You see the marks of the page around the words, such as &lt;p&gt;. They are not visible in the blog.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Button</th><th>What it does</th></tr>
+  <tr><td><strong>Approve</strong></td><td>The workflow goes on.</td></tr>
+  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. This works two times at most.</td></tr>
+  <tr><td><strong>Reject with a reason</strong></td><td>It is not done.</td></tr>
+  <tr><td><strong>Give it to someone else</strong></td><td>Another person answers.</td></tr>
+</table>
+<figure>
+  <img src="images/10-ask-for-changes.webp" loading="lazy" alt="The window Ask for changes with a field for what should change.">
+  <figcaption>Say what should change, in your own words.</figcaption>
+</figure>
+
+<div class="note">After your answer, the page opens the next card by itself. It may belong to another workflow. Read its name before you press again.</div>
+<h3 id="approvals-who">Who may answer</h3>
+<p>The card names the people who may answer. People with full rights in Automation may answer too. The card also shows how much time is left.</p>
+
+<h2 id="runs">6. Read a run</h2>
+<p>Each time a workflow works, that is a <strong>run</strong>. It has a number and its own page. Open the workflow, then <strong>Runs</strong>, and press one.</p>
+<h3 id="runs-top">The top: how did it go?</h3>
+<figure>
+  <img src="images/12-run-finished.webp" loading="lazy" alt="The top of a run that finished well: every step has a mark, and a box below them tells how it went.">
+  <figcaption>A run that finished well after a person answered.</figcaption>
+</figure>
+
+<table>
+  <tr><th>You see</th><th>It means</th></tr>
+  <tr><td><strong>Finished well</strong></td><td>All is done.</td></tr>
+  <tr><td><strong>Finished, asked a person</strong></td><td>All is done, and a person said yes on the way.</td></tr>
+  <tr><td><strong>Waits for a person</strong></td><td>There is a card for someone. Nothing is lost while it waits.</td></tr>
+  <tr><td><strong>Finished with a warning</strong></td><td>It ended early on a way that has no next step. Read the box to see where.</td></tr>
+  <tr><td><strong>Failed</strong></td><td>A step could not do its work. The box says which one and why.</td></tr>
+</table>
+<figure>
+  <img src="images/11-run-waiting.webp" loading="lazy" alt="A run that waits for a person.">
+  <figcaption>A run that waits.</figcaption>
+</figure>
+
+<h3 id="runs-failed">When a step fails</h3>
+<figure>
+  <img src="images/42-run-failed.webp" loading="lazy" alt="A failed run: the first step is red, the others were not reached, and the box says that the provider did not answer.">
+  <figcaption>The provider did not answer. The later steps never started.</figcaption>
+</figure>
+
+<p>First read the sentence in the red box. A step tries again by itself, some seconds later, when the problem may pass. In this picture it tried three times. When the cause is gone, press <strong>Run again from this step</strong>. If you must change the step first, press <strong>Open the step in the builder</strong>.</p>
+<h3 id="runs-step">One step</h3>
+<p>Press a step to see its record. It has four parts.</p>
+<table>
+  <tr><th>Part</th><th>What it shows</th></tr>
+  <tr><td><strong>Log</strong></td><td>What happened, line by line, with the time.</td></tr>
+  <tr><td><strong>Input and output</strong></td><td>What the step got, and what it gave to the next one.</td></tr>
+  <tr><td><strong>Config</strong></td><td>How the step was set up.</td></tr>
+  <tr><td><strong>Cost</strong></td><td>How many calls it made, on which model, and for how much.</td></tr>
+</table>
+<figure>
+  <img src="images/32-mail-run.webp" loading="lazy" alt="A run of the mail example. The last step wrote: Order 10517, Omar: He wants to know where his tea set parcel is.">
+  <figcaption>The log of the last step, with the facts that Extract found.</figcaption>
+</figure>
+<figure>
+  <img src="images/27-input-output.webp" loading="lazy" alt="Two dark boxes side by side: what the step received and what it handed on.">
+  <figcaption>Input and output. Look for "text" on the right: it is what the model wrote.</figcaption>
+</figure>
+<figure>
+  <img src="images/41-run-step-cost.webp" loading="lazy" alt="The Cost part of an AI step.">
+  <figcaption>The cost of one step.</figcaption>
+</figure>
+</main>
+</div>
+</body>
+</html>
