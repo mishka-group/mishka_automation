@@ -33,7 +33,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     :ok
   end
 
-  defp run!(ctx, tool, args, more \\ %{}, level \\ 2) do
+  defp run!(ctx, tool, args, more \\ %{}, level \\ 2, input \\ %{"name" => "From a run"}) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -52,7 +52,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
     workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
     workflow = at_level!(workflow, level)
-    run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "From a run"}}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     Ash.get!(Run, run.id, opts(ctx))
   end
@@ -259,6 +259,36 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
       assert {:ok, %{calls: 1}} =
                MishkaAutomation.Tools.Use.numbers("knowledge.save", ctx.site.id)
+    end
+
+    test "fills what is nested in what it hands the tool, and never the text of a visitor", ctx do
+      policy!(ctx, "knowledge.save", :alone)
+
+      args = %{
+        "input" => %{
+          "title" => "Check note {{input.name}}",
+          "text" => "{{input.said}}",
+          "tags" => ["{{input.name}}", "orders"]
+        }
+      }
+
+      said = "They wrote {{input.name}} to us."
+
+      run =
+        run!(ctx, "knowledge.save", args, %{}, 2, %{"name" => "From a run", "said" => said})
+
+      assert run.state == :succeeded, inspect(run.error)
+      id = run.data["steps"]["use"]["output"]["result"]["id"]
+
+      note =
+        Ash.get!(MishkaAutomation.KnowledgeNote, id,
+          tenant: ctx.site.id,
+          authorize?: false,
+          load: [:versions]
+        )
+
+      assert {note.title, note.tags, hd(note.versions).text} ==
+               {"Check note From a run", ["From a run", "orders"], said}
     end
 
     test "keeps what the tool fixes: a try of a draft never starts a real run", ctx do

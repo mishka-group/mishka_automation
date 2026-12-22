@@ -394,4 +394,17 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     {:ok, built} = Definition.builder(definition(%{"metadata" => %{"made_by" => "import"}}))
     assert built.metadata == %{"made_by" => "import"}
   end
+
+  test "what a step reads is found inside nested settings, as its run fills them" do
+    args = %{
+      "input" => %{"title" => "On {{input.id}}", "of" => [%{"n" => "{{steps.a.output.n}}"}]}
+    }
+
+    step = %{"type" => "cms.tool_call", "settings" => %{"tool" => "x.y", "args" => args}}
+
+    assert step |> MishkaAutomation.Workflow.Definition.uses() |> Enum.sort() == [
+             {"input.id", nil},
+             {"steps.a.output.n", nil}
+           ]
+  end
 end
