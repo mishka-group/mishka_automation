@@ -787,6 +787,7 @@ defmodule MishkaAutomation.Dev.Generator do
         own_agent: false,
         kind: :model,
         provider: nil,
+        provider_id: nil,
         model: nil,
         job: nil,
         tool: nil,
