@@ -124,6 +124,25 @@ defmodule MishkaAutomation.Decisions.HubCardAnswerTest do
       }
     end
 
+    test "of two people who answer the card they both read, only the first is kept", ctx do
+      refusal = %{answer: %{"answer" => "rejected", "note" => "Not this one."}}
+
+      for {first, second} <- [
+            {ctx.editor, ctx.master},
+            {ctx.master, ctx.full},
+            {ctx.full, ctx.editor}
+          ] do
+        card = card!(ctx.site, ctx.editor)
+        assert {:ok, _refused} = Scope.update(card, :answer, refusal, first)
+
+        assert {:error, %{errors: [%{field: :answer, message: message}]}} = approve(card, second)
+        assert message == "This card is not waiting any more: it was answered or it ended."
+
+        kept = Ash.get!(Wait, card.id, authorize?: false, tenant: ctx.site.id)
+        assert {kept.answer_kind, kept.answered_by_id} == {:rejected, first.id}
+      end
+    end
+
     test "someone of the site with at least their rights answers it, a narrower admin does not",
          ctx do
       card = card!(ctx.site, ctx.editor)
