@@ -233,4 +233,31 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     assert unmarked(finished) =~ "The run was sent back for changes 2 times."
     refute unmarked(finished) =~ "steps were"
   end
+
+  test "a run that asked a person and ended on a warning says Finished with a warning everywhere",
+       ctx do
+    run = asked_once!(ctx, "warn")
+    answer!(ctx, open_card(ctx, run), "approved")
+    pill = "[data-testid=run-state]"
+    warned = "Finished with a warning"
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    assert text(view, "[data-testid=run-panel-title]") =~ warned
+    assert has_element?(view, pill, warned)
+
+    {:ok, runs, _html} = live(ctx.conn, String.trim_trailing(@root, "/"))
+    render_async(runs)
+    render_async(runs)
+    assert has_element?(runs, "[data-testid=run-row] " <> pill, warned)
+
+    path = MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
+    {:ok, workflow, _html} = live(ctx.conn, path)
+    render_async(workflow)
+    assert has_element?(workflow, "[data-testid=latest-run] " <> pill, warned)
+
+    quiet = asked_once!(ctx, "info")
+    answer!(ctx, open_card(ctx, quiet), "approved")
+    {:ok, view, _html} = live(ctx.conn, @root <> quiet.id)
+    assert has_element?(view, pill, "Finished, asked a person")
+  end
 end

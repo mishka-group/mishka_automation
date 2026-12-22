@@ -60,6 +60,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
     [
       :shown_state,
+      :ended_on_warning,
       :started_by_text,
       :current_step_name,
       :newer_count,

@@ -28,9 +28,20 @@ defmodule MishkaAutomationWeb.Run.Words do
     |> String.reverse()
   end
 
-  @doc "The state word of a shown state (`:held`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:skipped`, `:sandbox`)."
+  @doc "The state word of a shown state (`:held`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:warned`, `:stopped`, `:skipped`, `:sandbox`)."
   @spec state(atom()) :: String.t()
   def state(shown_state), do: Design.run_state(shown_state).label
+
+  @doc """
+  The state a run's pill draws: its `shown_state`, or `:warned` for one that finished on a warning
+  (its loaded `ended_on_warning`), as its page's banner says.
+  """
+  @spec shown(map()) :: atom()
+  def shown(%{shown_state: state, ended_on_warning: true})
+      when state in [:ok, :asked, :sandbox],
+      do: :warned
+
+  def shown(%{shown_state: state}), do: state
 
   @doc "Who or what started the run, from its loaded `started_by_text`."
   @spec started_by(map()) :: String.t()

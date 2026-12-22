@@ -29,7 +29,7 @@
     ]}
   >
     <:pill>
-      <Components.run_pill state={@run.shown_state} sandbox={@run.sandbox} asked={@run.asked} />
+      <Components.run_pill state={Words.shown(@run)} sandbox={@run.sandbox} asked={@run.asked} />
       <Components.chip :if={@run.mode == :memory} testid="run-memory">
         {gettext("memory: one sampled run, its steps not kept")}
       </Components.chip>

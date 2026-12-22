@@ -122,10 +122,23 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:archived),
     do: gettext("Starts nothing and is hidden from the list.")
 
-  @doc "The eleven states of one run."
+  @doc "The twelve states of one run; `:warned` is how one that ended well on a warning is drawn (`MishkaAutomationWeb.Run.Words.shown/1`)."
   @spec run_states() :: [atom()]
   def run_states,
-    do: [:held, :run, :wait, :budget, :timer, :fail, :ok, :asked, :stopped, :skipped, :sandbox]
+    do: [
+      :held,
+      :run,
+      :wait,
+      :budget,
+      :timer,
+      :fail,
+      :ok,
+      :asked,
+      :warned,
+      :stopped,
+      :skipped,
+      :sandbox
+    ]
 
   @spec run_state(atom()) :: entry()
   def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
@@ -136,6 +149,7 @@ defmodule MishkaAutomationWeb.Design do
   def run_state(:fail), do: entry(:bad, gettext("Failed"))
   def run_state(:ok), do: entry(:ok, gettext("Finished well"))
   def run_state(:asked), do: entry(:ok, gettext("Finished, asked a person"), dot: "bg-[#e0a23a]")
+  def run_state(:warned), do: entry(:warn, gettext("Finished with a warning"))
   def run_state(:stopped), do: entry(:mute, gettext("Stopped"))
   def run_state(:skipped), do: entry(:mute, gettext("Skipped"))
   def run_state(:sandbox), do: entry(:blue, gettext("Sandbox"))

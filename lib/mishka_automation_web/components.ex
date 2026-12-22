@@ -633,8 +633,8 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
-  The pill of a run state (`:run`, `:wait`, `:budget`, `:timer`, `:fail`, `:ok`, `:asked`, `:stopped`,
-  `:sandbox`). Given the run's `sandbox` (and `asked`), a sandbox run reads its real outcome
+  The pill of a run state (`:run`, `:wait`, `:budget`, `:timer`, `:fail`, `:ok`, `:asked`, `:warned`,
+  `:stopped`, `:sandbox`). Given the run's `sandbox` (and `asked`), a sandbox run reads its real outcome
   ("Failed", "Finished well", "Waiting"…) followed by a blue "Sandbox" tag, so every run says both
   how it ended and whether it ran in the sandbox or for real.
   """

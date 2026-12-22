@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       id={@id}
       role="row"
       data-testid="run-row"
-      data-state={@record.shown_state}
+      data-state={Words.shown(@record)}
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 py-[11px]",
         @parts.row_action == [] && "pe-5",
@@ -539,7 +539,11 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("State")}</Components.card_label>
-        <Components.run_pill state={@shown} sandbox={@record.sandbox} asked={@record.asked} />
+        <Components.run_pill
+          state={Words.shown(@record)}
+          sandbox={@record.sandbox}
+          asked={@record.asked}
+        />
       </span>
       <span class={["min-w-0", Components.card_mode(:cell), Components.card_mode(:wide)]}>
         <Components.card_label>{gettext("Progress")}</Components.card_label>
