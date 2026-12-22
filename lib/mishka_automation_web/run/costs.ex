@@ -118,10 +118,18 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
-  defp of_run(run) do
-    case unknown?(run) do
-      true -> gettext("its model has no known price")
-      false -> gettext("of {$cost} for the run", cost: text(run, 3))
+  # What the step's cost is of the run's, or why there is none to say: it called no model, or a
+  # model with no known price, its own or another step's.
+  defp cost_note(%{state: state}, %{model_calls: 0}, _run) when state in [:todo, :run, :wait],
+    do: gettext("no model was called yet")
+
+  defp cost_note(_step, %{model_calls: 0}, _run), do: gettext("no model was called")
+
+  defp cost_note(_step, sums, run) do
+    case {unknown?(sums), unknown?(run)} do
+      {true, _run} -> gettext("its model has no known price")
+      {false, true} -> gettext("another step's model has no known price")
+      {false, false} -> gettext("of {$cost} for the run", cost: text(run, 3))
     end
   end
 
@@ -172,7 +180,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
         key: "cost",
         label: gettext("Cost"),
         value: so_far(step, sums, 3),
-        note: of_run(run),
+        note: cost_note(step, sums, run),
         title: title(sums)
       }
     ]

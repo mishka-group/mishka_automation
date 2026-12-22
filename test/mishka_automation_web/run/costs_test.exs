@@ -83,12 +83,27 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
   test "the Cost tile says of what, and that the model has no known price" do
     step = %{state: :done, attempts: []}
 
-    assert tile(step, spent("0.02"), spent("0.05"), "cost") == {"$0.020", "of $0.050 for the run"}
+    called = &Map.put(spent(&1, &2), :model_calls, 1)
 
-    assert tile(step, spent("0", 1), spent("0", 1), "cost") ==
+    assert tile(step, called.("0.02", 0), spent("0.05"), "cost") ==
+             {"$0.020", "of $0.050 for the run"}
+
+    assert tile(step, called.("0", 1), spent("0", 1), "cost") ==
              {"no price", "its model has no known price"}
 
-    assert {"no cost yet", _of} = tile(%{step | state: :run}, spent("0"), spent("0"), "cost")
+    assert tile(step, called.("0", 0), spent("0", 1), "cost") ==
+             {"$0.000", "another step's model has no known price"}
+  end
+
+  test "the Cost tile of a step that made no model call says so, whatever the run's price" do
+    step = %{state: :done, attempts: []}
+
+    for run <- [spent("0"), spent("0.05"), spent("0", 1)] do
+      assert tile(step, spent("0"), run, "cost") == {"$0.000", "no model was called"}
+    end
+
+    assert tile(%{step | state: :run}, spent("0"), spent("0", 1), "cost") ==
+             {"no cost yet", "no model was called yet"}
   end
 
   test "a try that waited and went on is one try; a retry is another" do
