@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       job or model with its fallback, and what its type adds. The jobs and models of the site are
       read once, when the chip first opens, and not waited for
       (`MishkaAutomation.AI.Builder.Offers`).
+      Under a step with outcomes of its own (Sort with a model's labels) a line says how each leads
+      to its own group.
     * **Tools** (`MishkaAutomation.AI.Builder.ToolsSetup`): the hub's tools of a Let a model use
       tools step. A step that asks a model once calls none, and says so.
     * **Skills** (`MishkaAutomation.AI.Builder.SkillsSetup`): the skills its model may load.
@@ -26,9 +28,9 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   @behaviour MishkaAutomationWeb.Builder.StepInspector
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, SkillsSetup, ToolsSetup}
-  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.{Plugins, Shapes, StepType}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.Builder.{Parts, StepRail}
+  alias MishkaAutomationWeb.Builder.{Document, Parts, StepRail}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
@@ -188,12 +190,40 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
           Map.merge(@kept.setup, %{offers: @offers, rail: "#" <> @rail, inspector: "#" <> @id})
         }
       />
+      <p
+        :if={line = leads(@step, @session.document)}
+        class="m-0 mt-2.5 text-[11.5px] font-medium text-(--pb-text-hint)"
+        data-testid="ai-step-leads"
+      >
+        {line}
+      </p>
       <div class="mt-3">
         <StepRail.value_chips :if={is_nil(@kept.setup.looked)} values={@values} />
         <StepRail.flows uses={@uses} gives={@gives} />
       </div>
     </div>
     """
+  end
+
+  # How a step whose outcomes are its own (Sort with a model's labels) leads on: a group's pipes
+  # follow its last step, so its labels go nowhere from the middle of one.
+  defp leads(%{id: id, type: type, container: group, data: data}, document) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         [_label | _rest] <- StepType.own_outcomes(module, (data || %{})["settings"]) do
+      case Document.last_step(document, group) do
+        %{id: ^id} ->
+          gettext(
+            "Each label can lead to its own group: draw a pipe from this group to the next one, and pick the label in the menu that opens on it."
+          )
+
+        _other ->
+          gettext(
+            "The labels lead on from the last step of a group. Make this step the last one to give each label its own pipe."
+          )
+      end
+    else
+      _none -> nil
+    end
   end
 
   defp tools(assigns) do

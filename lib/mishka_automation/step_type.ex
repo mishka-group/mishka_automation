@@ -613,6 +613,19 @@ defmodule MishkaAutomation.StepType do
   end
 
   @doc """
+  The good outcomes a step of the type `module` has from its own `settings`, such as a classify
+  step's labels; none for a type whose outcomes are the same for every step
+  (no `c:outcomes_of/1`). The Builder offers each by its words on a new pipe out of its group.
+  """
+  @spec own_outcomes(module(), struct() | map() | nil) :: [String.t()]
+  def own_outcomes(module, settings) do
+    case function_exported?(module, :outcomes_of, 1) do
+      true -> module.outcomes_of(settings) -- failures(module.info())
+      false -> []
+    end
+  end
+
+  @doc """
   The outcomes of one step of the type `module` that end its run with steps after it not run:
   those that are not among `followed`, the outcomes its edges take, once a good one is followed.
   None for a step nothing follows when it goes well (a last step needs no path), one that chooses a

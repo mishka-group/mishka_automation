@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
       line and sets its kind and colour together: Success a green success path where the step
       before it has outcomes, else a green condition line; Reject the red failure path, else the
       group's Otherwise line in red while it has none, else a red condition line; Otherwise the
-      grey Otherwise line (`MishkaAutomationWeb.Builder.Document.name_path/4`).
+      grey Otherwise line (`MishkaAutomationWeb.Builder.Document.name_path/4`). On a line that
+      leaves a step whose outcomes are its own labels (a classify step), a chip for each label no
+      other line follows yet comes first, and a press makes the line that label's path.
     * "Colour" (`pipe_colour`, a row of dots, `config.choices_as: :dots`) offers the palette
       (`MishkaAutomation.PipeColour.palette/0`, the loop's amber left out), the line's colour
       checked.
@@ -267,10 +269,14 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
   def checked?(_target), do: false
 
   @doc """
-  The quick picks of "Name this path", `[{id, words, tone}]`: Success, Reject and Otherwise
-  (`MishkaAutomationWeb.Builder.Document.quick_picks/0`), each a chip in its colour.
+  The quick picks of "Name this path", `[{id, words, tone}]`, each a chip in its colour: the
+  labels of the step the line leaves, where it has its own (a classify step's), then Success,
+  Reject and Otherwise (`MishkaAutomationWeb.Builder.Document.quick_picks/3`).
   """
   @spec quick_picks(map()) :: [{String.t(), String.t(), String.t()}]
+  def quick_picks(%{type: :edge, id: id, document: %{} = document}),
+    do: Document.quick_picks(document, id)
+
   def quick_picks(_target), do: Document.quick_picks()
 
   @doc """

@@ -242,6 +242,26 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end
     end
 
+    test "a classify step says how its labels lead on, in the last place of its group and not",
+         ctx do
+      workflow = workflow!(ctx, "ai.classify")
+      view = open(ctx.conns.admin, workflow)
+      assert has_element?(view, "[data-testid=ai-step-leads]", "Each label can lead to its own")
+
+      {:ok, _session} =
+        DocumentSession.apply_op(session(workflow).token, %{
+          "kind" => "add_node",
+          "container" => "main",
+          "item" => %{"id" => "after", "type" => "delay", "label" => "Wait"}
+        })
+
+      render(view)
+      assert has_element?(view, "[data-testid=ai-step-leads]", "Make this step the last one")
+
+      plain = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+      refute has_element?(plain, "[data-testid=ai-step-leads]")
+    end
+
     test "typing in the prompt is one field's edit, named in the History", ctx do
       workflow = workflow!(ctx, "ai.generate")
       view = open(ctx.conns.admin, workflow)

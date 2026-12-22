@@ -126,7 +126,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import MishkaCmsCore.Localized, only: [plain: 3]
+  import MishkaCmsCore.Localized, only: [plain: 3, unmark: 1]
 
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
@@ -579,6 +579,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
         %{
           outcomes: StepType.outcomes(module, settings) ++ ["error"],
+          own: StepType.own_outcomes(module, settings),
           failures: StepType.failures(info),
           expires?:
             info.waits and "rejected" in info.outcomes and "timed_out" not in info.outcomes
@@ -735,14 +736,18 @@ defmodule MishkaAutomationWeb.Builder.Document do
           do: stored(Helpers.field(container, :data))["mode"]
       end)
 
-    last =
-      document.nodes
-      |> Enum.filter(
-        &(Helpers.field(&1, :container) == from and not TriggerPart.trigger?(plain(&1)))
-      )
-      |> List.last()
-
+    last = last_step(document, from)
     place(mode, last && Helpers.field(last, :type), last && node_settings(last))
+  end
+
+  @doc "The last step of the group `group` of `document`, whose outcomes the group's pipes follow."
+  @spec last_step(map(), String.t()) :: map() | nil
+  def last_step(document, group) do
+    document.nodes
+    |> Enum.filter(
+      &(Helpers.field(&1, :container) == group and not TriggerPart.trigger?(plain(&1)))
+    )
+    |> List.last()
   end
 
   defp node_settings(node), do: stored(Helpers.field(node, :data))["settings"]
@@ -921,9 +926,40 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @doc """
-  Names the pipe `id` of `document` with `words`, typed in the line menu's field or a quick pick
-  pressed there (`quick_picks/0`), as one undo step:
+  The quick picks of the pipe `id` of `document`: first a chip for each outcome the step it
+  leaves has from its own settings (`MishkaAutomation.StepType.own_outcomes/2`, a classify step's
+  labels) that no other pipe out of its group follows yet, then `quick_picks/0`. A press on one
+  of the first makes the pipe that outcome's success path (`name_path/4`).
+  """
+  @spec quick_picks(map(), String.t(), map()) :: [{String.t(), String.t(), String.t()}]
+  def quick_picks(document, id, extra \\ %{}) do
+    from = document |> the_edge(id) |> Helpers.field(:from)
 
+    followed =
+      for edge <- document.edges,
+          Helpers.field(edge, :from) == from and Helpers.field(edge, :id) != id,
+          do: Helpers.field(edge, :on)
+
+    own =
+      for {on, words} <- own_outcomes(document, id, extra),
+          on not in followed,
+          do: {on, words, "ok"}
+
+    Enum.uniq_by(own ++ quick_picks(), fn {_key, words, _tone} -> words end)
+  end
+
+  # `[{outcome, its words}]` for the outcomes the step before the pipe has from its settings.
+  defp own_outcomes(document, id, extra) do
+    ctx = pipe_ctx(document, id, extra)
+    for on <- Map.get(ctx, :own, []), do: {on, unmark(Map.fetch!(ctx.labels, on))}
+  end
+
+  @doc """
+  Names the pipe `id` of `document` with `words`, typed in the line menu's field or a quick pick
+  pressed there (`quick_picks/3`), as one undo step:
+
+    * an outcome the step before it has from its own settings (a classify step's label, by its
+      words or its key): the success path on that outcome, whose badge says it;
     * "Success": the success path where the step before it has outcomes, else a condition line,
       green;
     * "Reject": the failure path where the step before it has outcomes, else the group's Otherwise
@@ -941,10 +977,27 @@ defmodule MishkaAutomationWeb.Builder.Document do
     words = String.trim(words)
 
     with {:ok, pipe} <- found_pipe(document, id),
+         nil <- own_outcome(document, id, words, extra),
          :ok <- at_most(words, @pipe_name) do
       keys = document |> pipe_kinds(id, extra) |> Enum.map(&Plugins.key/1)
       picked(quick(words), document, id, {pipe, keys, words}, extra)
+    else
+      {:own, on} ->
+        document |> convert(id, "success", %{"name" => "", "on" => on}, extra) |> named()
+
+      error ->
+        error
     end
+  end
+
+  defp own_outcome(document, id, words, extra) do
+    said = words |> unmark() |> String.downcase()
+
+    document
+    |> own_outcomes(id, extra)
+    |> Enum.find_value(fn {on, shown} ->
+      if said in [on, String.downcase(shown)], do: {:own, on}
+    end)
   end
 
   defp quick(words) do

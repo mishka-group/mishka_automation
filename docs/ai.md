@@ -416,7 +416,9 @@ the step added up) and `card`.
   (extract), `unsure` (classify, when allowed) or fails the step.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
-  sandbox choice and the Builder's pipes.
+  sandbox choice and the Builder's pipes. A line just drawn out of its group offers each label
+  no other line follows yet as a chip (`StepType.own_outcomes/2`), and a press makes it that
+  label's path; the step's Prompt says so under its form.
 - **Usage**: each call's row names the run, the step's run row (`:step_run_id`, now in every
   step's context), the workflow, the project (one read of the workflow), the visit and the
   person; its key is `run:step:visit:attempt:turn:call` (`Spend.key/6`; `run` is a branch's

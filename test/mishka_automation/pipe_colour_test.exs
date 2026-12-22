@@ -73,6 +73,34 @@ defmodule MishkaAutomation.PipeColourTest do
     "metadata" => %{"placed" => true, "pipe_ids" => ["as"]}
   }
 
+  # Sort, with a classify step of two labels, and one line out of it.
+  @sort %{
+    "meta" => %{"name" => "Sort"},
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [
+      %{"key" => "ask", "name" => "Sort", "x" => 40, "y" => 40},
+      %{"key" => "mail", "name" => "Mail", "x" => 420, "y" => 40},
+      %{"key" => "ship", "name" => "Ship", "x" => 420, "y" => 400}
+    ],
+    "steps" => [
+      %{
+        "id" => "sort",
+        "group" => "ask",
+        "type" => "ai.classify",
+        "name" => "Sort",
+        "settings" => %{
+          "prompt" => "Sort it",
+          "labels" => [
+            %{"key" => "refund", "means" => "Money back"},
+            %{"key" => "a_question", "means" => "Something else"}
+          ]
+        }
+      }
+    ],
+    "pipes" => [%{"from" => "ask", "to" => "mail"}],
+    "metadata" => %{"placed" => true, "pipe_ids" => ["am"]}
+  }
+
   defp graph(draft) do
     {:ok, graph} = draft |> Document.to_graph() |> Graph.builder()
     graph
@@ -241,6 +269,39 @@ defmodule MishkaAutomation.PipeColourTest do
 
       graph = applied(graph, Document.name_path(Graph.dump(graph), "as", "Success"))
       assert {edge(graph, "as").data["kind"], edge(graph, "as").tone} == {"success", :ok}
+    end
+
+    test "a line out of a classify step offers each label no other line follows, one press each" do
+      graph = graph(@sort)
+
+      chips = fn graph, id ->
+        Enum.map(Document.quick_picks(Graph.dump(graph), id), &elem(&1, 1))
+      end
+
+      usual = Enum.map(Document.quick_picks(), &elem(&1, 1))
+
+      assert chips.(graph, "am") == ["If refund", "If a question", "If unsure"] ++ usual
+
+      graph = applied(graph, Document.name_path(Graph.dump(graph), "am", "If a question"))
+
+      assert %{on: "a_question", tone: :ok, data: %{"kind" => "success"}} = edge(graph, "am")
+      refute edge(graph, "am").data["name"]
+      assert unmarked(edge(graph, "am").label) == "If a question"
+
+      # A second line drawn out of it offers what is left, and takes a label's key too.
+      {:ok, second} = Document.new_edge("ask", "ship", Graph.dump(graph), %{})
+      {:ok, op} = Op.build(%{"kind" => "add_edge", "item" => Map.put(second, "id", "two")})
+      {:ok, graph, _focus} = Op.apply_to(op, graph)
+      assert chips.(graph, "two") == ["If refund", "If unsure"] ++ usual
+
+      graph = applied(graph, Document.name_path(Graph.dump(graph), "two", "refund"))
+      assert edge(graph, "two").on == "refund"
+      assert edge(graph, "am").on == "a_question"
+    end
+
+    test "a line out of a step whose outcomes are the same for every step offers the usual three" do
+      assert Document.quick_picks(Graph.dump(graph(@ask)), "as") == Document.quick_picks()
+      assert Document.quick_picks(Graph.dump(graph(@two)), "sl") == Document.quick_picks()
     end
 
     test "typed words name the line and keep its kind and colour; Otherwise is one per group" do
