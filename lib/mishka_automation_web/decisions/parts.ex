@@ -503,7 +503,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         </div>
       </div>
       <div class="mt-1.5 text-[12.5px] font-medium text-[#3a382f]">
-        <span :if={note(@card)}>{gettext("Your words: \"{$note}\".", note: note(@card))}</span>
+        <span :if={note(@card)} data-testid="result-words">{words(@card, note(@card), @me)}</span>
         {done_text(@card)}
       </div>
     </div>
@@ -514,6 +514,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp note(_card), do: nil
 
   defp done_title(card, me) do
+  # What was written with the answer, said as the reader's own or by the name of who wrote it.
+  defp words(%{answered_by_id: me}, note, me),
+    do: gettext("Your words: \"{$note}\".", note: note)
+
+  defp words(card, note, _me),
+    do:
+      gettext("{$who} wrote: \"{$note}\".",
+        who: capitalized(person(card.answered_by)),
+        note: note
+      )
+
     who = if card.answered_by_id == me, do: gettext("You"), else: person(card.answered_by)
 
     title =
@@ -524,7 +535,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         _answered -> gettext("{$who} answered {$ago}", who: who, ago: ago(card.answered_at))
       end
 
-    {first, rest} = String.split_at(title, 1)
+    capitalized(title)
+  end
+
+  defp capitalized(text) do
+    {first, rest} = String.split_at(text, 1)
     String.upcase(first) <> rest
   end
 

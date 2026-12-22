@@ -34,6 +34,31 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
     assert unmarked(html) =~ "A master approved it just now"
   end
 
+  test "the words of an answer are the reader's own, or named by who wrote them" do
+    card = %{
+      answer_kind: :approved,
+      answered_by_id: "lena",
+      answered_by: %{name: "Lena"},
+      answered_at: DateTime.utc_now(),
+      answer: %{"note" => "Good to go."}
+    }
+
+    words = fn card, me ->
+      html = render_component(&Parts.result_box/1, card: card, me: me)
+
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=result-words]")
+      |> LazyHTML.text()
+      |> unmarked()
+    end
+
+    assert words.(card, "lena") == ~s(Your words: "Good to go.".)
+    assert words.(card, "omar") == ~s(Lena wrote: "Good to go.".)
+    assert words.(%{card | answered_by: %{name: "A master"}}, "omar") =~ "A master wrote:"
+    assert words.(%{card | answered_by: nil}, "omar") =~ "Someone wrote:"
+  end
+
   describe "the states of a card" do
     test "every state has its own tone, its own icon and its label" do
       entries = [
