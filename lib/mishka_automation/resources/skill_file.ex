@@ -42,6 +42,7 @@ defmodule MishkaAutomation.SkillFile do
     end
 
     custom_indexes do
+      index [:site_id], all_tenants?: true
       index [:version_id], all_tenants?: true
     end
   end

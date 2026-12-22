@@ -41,6 +41,7 @@ defmodule MishkaAutomation.SkillVersion do
     end
 
     custom_indexes do
+      index [:site_id], all_tenants?: true
       index [:skill_id], all_tenants?: true
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
     end
