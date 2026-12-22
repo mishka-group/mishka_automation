@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Builder.Live
+  alias MishkaAutomationWeb.Builder.{Live, Nodes}
   alias MishkaAutomationWeb.Routes
 
   attr(:session, :map, required: true, doc: "the builder's session of the workflow")
@@ -95,7 +95,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   @doc "The run log line: no run yet, a run going, or how the latest one ended, with its link."
   def bar(assigns) do
     run = assigns.overlay[:run]
-    assigns = assign(assigns, state: state(assigns.overlay), run: run, text: text(run))
+
+    assigns =
+      assign(assigns, state: state(assigns.overlay), run: run, dot: dot(run), text: text(run))
 
     ~H"""
     <div
@@ -104,12 +106,11 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
       data-state={@state}
       class="flex items-center gap-3 rounded-[12px] bg-(--pb-code) px-4 py-2.5 font-['JetBrains_Mono',monospace] text-[12px] text-(--pb-code-text-bright)"
     >
-      <span class={[
-        "size-2 flex-none rounded-full",
-        @state == :running && "animate-pulse bg-(--pb-code-focus)",
-        @state == :ended && "bg-(--pb-success-solid)",
-        @state == :none && "bg-(--pb-code-idle)"
-      ]} />
+      <span
+        class={["size-2 flex-none rounded-full", @dot.class]}
+        data-testid="run-log-dot"
+        data-state={@dot.state}
+      />
       <span class="min-w-0 flex-1 truncate" title={@text} data-testid="run-log-line">
         {@text}
       </span>
@@ -147,6 +148,24 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
     </div>
     """
   end
+
+  @doc """
+  The dot of the drawn run, in the colours of its steps' dots (`Nodes.dot_of/1`): green when it
+  finished well, amber with a warning or while it waits, red when it failed, grey when it was stopped,
+  skipped or none ran yet.
+  """
+  @spec dot(map() | nil) :: %{state: atom(), class: String.t()}
+  def dot(nil), do: Nodes.dot_of(:not_reached)
+
+  # A waiting step's amber pulses; a run that ended does not.
+  def dot(%{state: :succeeded, warned: true}),
+    do: %{state: :waiting, class: "bg-(--pb-warning-solid-3)"}
+
+  def dot(%{state: :succeeded}), do: Nodes.dot_of(:done)
+  def dot(%{state: :failed}), do: Nodes.dot_of(:failed)
+  def dot(%{state: :waiting}), do: Nodes.dot_of(:waiting)
+  def dot(%{state: state}) when state in [:cancelled, :skipped], do: Nodes.dot_of(:not_reached)
+  def dot(_running), do: Nodes.dot_of(:running)
 
   @doc ~s(The run log's words: "run 0193ab12 · It finished well", or the line before any run.)
   @spec text(map() | nil) :: String.t()
@@ -591,7 +610,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         chip_class(@run)
       ]}
     >
-      <span class={["size-1.5 rounded-full", Nodes.dot_of(run_dot(@run)).class]} />
+      <span class={["size-1.5 rounded-full", RunLog.dot(@run).class]} />
       {chip(@run)}
     </span>
     <.async_result :let={facts} assign={@facts}>
@@ -659,13 +678,6 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp chip(%{state: :waiting}), do: gettext("Waits for its time")
   defp chip(%{state: state}) when state in [:held, :queued], do: gettext("Waits its turn")
   defp chip(_run), do: gettext("Running")
-
-  defp run_dot(%{state: :succeeded, warned: true}), do: :waiting
-  defp run_dot(%{state: :succeeded}), do: :done
-  defp run_dot(%{state: :failed}), do: :failed
-  defp run_dot(%{state: :waiting}), do: :waiting
-  defp run_dot(%{state: state}) when state in [:cancelled, :skipped], do: :not_reached
-  defp run_dot(_running), do: :running
 
   defp chip_class(%{state: :succeeded, warned: true}),
     do: "bg-(--pb-code-warning-chip) text-(--pb-code-warning-text)"

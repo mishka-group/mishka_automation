@@ -83,6 +83,28 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       refute has_element?(view, "[data-testid=run-panel]")
     end
 
+    test "the line's dot has the colour of how the run ended", ctx do
+      run = sandbox_run!(ctx)
+
+      for {changes, dot} <- [
+            {%{state: :succeeded}, "done"},
+            {%{state: :failed}, "failed"},
+            {%{state: :succeeded, warned: true}, "waiting"},
+            {%{state: :cancelled}, "not_reached"},
+            {%{state: :running}, "running"}
+          ] do
+        run
+        |> Ash.reload!(ctx.opts)
+        |> Ash.Seed.update!(Map.merge(%{warned: false}, changes))
+
+        {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+        assert has_element?(view, "[data-testid=run-log-dot][data-state=#{dot}]"), dot
+      end
+
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+      refute has_element?(view, "[data-testid=run-log-dot][class*=success]")
+    end
+
     test "opens closed, opens with the run's facts and steps, and closes again", ctx do
       sandbox_run!(ctx)
       {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
