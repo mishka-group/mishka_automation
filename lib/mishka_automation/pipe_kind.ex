@@ -313,6 +313,41 @@ defmodule MishkaAutomation.PipeKind do
   def words(outcome, _labels),
     do: gettext("If {$outcome}", outcome: String.replace(outcome, "_", " "))
 
+  @doc """
+  What a step did when it ended on `outcome`, as part of a sentence: "it stops at its cap" for
+  `capped`. One named nowhere, such as a classification's own label, is told by its name:
+  `it ends with "out of stock"`.
+  """
+  @spec ending(String.t()) :: String.t()
+  def ending("error"), do: gettext("it fails")
+  def ending("failed"), do: gettext("it fails")
+  def ending("refused"), do: gettext("it is refused")
+  def ending("capped"), do: gettext("it stops at its cap")
+  def ending("stopped"), do: gettext("a person says no")
+  def ending("invalid"), do: gettext("its answer does not fit")
+  def ending("unknown"), do: gettext("it cannot tell")
+  def ending("unsure"), do: gettext("it is not sure")
+  def ending("nothing"), do: gettext("it finds nothing")
+  def ending("rejected"), do: gettext("it is rejected")
+  def ending("timed_out"), do: gettext("it times out")
+  def ending("unhealthy"), do: gettext("it is unhealthy")
+
+  def ending(outcome),
+    do: gettext("it ends with \"{$outcome}\"", outcome: String.replace(outcome, "_", " "))
+
+  @doc "`ending/1` of each of `outcomes`, as one list: \"it is refused, it stops at its cap or a person says no\"."
+  @spec endings([String.t()]) :: String.t()
+  def endings([one]), do: ending(one)
+
+  def endings(outcomes) do
+    {first, [last]} = Enum.split(outcomes, -1)
+
+    gettext("{$first} or {$last}",
+      first: Enum.map_join(first, ", ", &ending/1),
+      last: ending(last)
+    )
+  end
+
   @doc "The outcomes of a pipe's place that mean its step went well, in the step type's order."
   @spec good(map()) :: [String.t()]
   def good(ctx), do: Map.get(ctx, :outcomes, []) -- failing(ctx)

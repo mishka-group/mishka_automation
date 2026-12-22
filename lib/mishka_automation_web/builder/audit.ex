@@ -414,10 +414,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       Map.merge(found, %{
         group: steps_group(),
         detail:
-          gettext("Only the outcomes with a path go on. On any other the run ends at this step."),
+          gettext("Only the ends with a path go on. On any other the run ends at this step."),
         suggestion:
           gettext(
-            "Put the step last in its group and add a pipe from the group for each of these outcomes, or leave it when the run may end there."
+            "Put the step last in its group and add a pipe from the group for each of these ends, or leave it when the run may end there."
           ),
         fixes: []
       })

@@ -532,18 +532,19 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       labels = [%{"key" => "billing", "means" => "Money"}, %{"key" => "bug", "means" => "Broken"}]
 
       lost = [
-        {"ai.agent", %{"prompt" => "Look"}, ~s("refused", "capped", "stopped")},
+        {"ai.agent", %{"prompt" => "Look"},
+         "it is refused, it stops at its cap or a person says no"},
         {"ai.classify", %{"prompt" => "Sort", "labels" => labels},
-         ~s("billing", "bug", "refused")},
-        {"flow.subflow", %{"workflow_id" => ctx.workflow.id}, ~s("failed")},
-        {"knowledge.search", %{"query" => "Refunds"}, ~s("nothing")}
+         ~s(it ends with "billing", it ends with "bug" or it is refused)},
+        {"flow.subflow", %{"workflow_id" => ctx.workflow.id}, "it fails"},
+        {"knowledge.search", %{"query" => "Refunds"}, "it finds nothing"}
       ]
 
-      for {type, settings, outcomes} <- lost do
+      for {type, settings, endings} <- lost do
         assert [%{node: "work", level: :warning, group: "Steps", message: message}] =
                  no_path(ctx, [typed("work", type, settings), say], [collect], [])
 
-        assert message =~ "Work has no path for #{outcomes}: a run that ends there"
+        assert message =~ "Work has no path for when #{endings}: a run that ends there"
       end
     end
 

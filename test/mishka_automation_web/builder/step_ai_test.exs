@@ -350,6 +350,11 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
         assert window |> LazyHTML.text() |> unmarked() =~ "No price is known for"
         assert Enum.count(window) == length(found(ctx, workflow, :warning))
+
+        for %{suggestion: "" <> what_to_do} = found <- found(ctx, workflow, :warning),
+            not MishkaAutomation.Builder.Publishing.holds?(found) do
+          assert window |> LazyHTML.text() |> unmarked() =~ unmarked(what_to_do)
+        end
       end)
     end
 

@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   use GuardedStruct
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Triggers.Events
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -885,9 +886,9 @@ defmodule MishkaAutomation.Workflow.Definition do
           [StepType.unfollowed(module, step.settings, Map.get(followed, step.id, []))] do
       message =
         gettext(
-          "{$step} has no path for {$outcomes}: a run that ends there finishes with a warning, and the steps after it do not run.",
+          "{$step} has no path for when {$endings}: a run that ends there finishes with a warning, and the steps after it do not run.",
           step: named(step),
-          outcomes: Enum.map_join(outcomes, ", ", &"\"#{&1}\"")
+          endings: PipeKind.endings(outcomes)
         )
 
       step |> shown_at() |> Map.merge(%{message: message, rule: "no_path"})

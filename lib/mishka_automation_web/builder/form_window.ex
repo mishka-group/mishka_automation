@@ -866,6 +866,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             >
               <span class="font-bold">{warning.message}</span>
               <span :if={warning[:detail]}>{warning.detail}</span>
+              <span
+                :if={warning[:suggestion]}
+                class="mt-0.5 block text-(--pb-ink)"
+                data-testid="publish-warning-do"
+              >
+                {warning.suggestion}
+              </span>
             </li>
           </ul>
         </section>
