@@ -26,43 +26,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.AI.StepType.{Classify, Extract, Generate}
-  alias MishkaAutomation.Test.{AI, AIStandIn, StepTypeCase}
-
-  # A row of OpenCode Go as a site adds it: models added by hand on `openai_compatible`, which
-  # think as `llm_db` lists them at OpenCode Go's address (`Provider.model_abilities/3`). The
-  # stand-in has an address of its own, so this kind answers for the row it stands in for.
-  defmodule Gateway do
-    @moduledoc false
-    use MishkaAutomation.AI.Provider,
-      key: "test.opencode_go",
-      label: "OpenCode Go",
-      summary: "OpenCode Go, as a row of models added by hand.",
-      wire: :anthropic,
-      wires: [:openai_chat],
-      needs: :both
-
-    alias MishkaAutomation.AI.Provider
-
-    @address %{base_url: "https://opencode.ai/inference/go/openai/v1"}
-
-    @impl true
-    def models(_provider), do: []
-
-    @impl true
-    defdelegate spec(provider, id), to: Provider.OpenAiCompatible
-
-    @impl true
-    def abilities(id), do: Provider.model_abilities(Provider.OpenAiCompatible, @address, id)
-  end
-
-  defmodule Gateways do
-    @moduledoc false
-    use MishkaInstaller.Event.Hook, event: "automation:models"
-
-    @impl true
-    def call(%{modules: modules} = data),
-      do: {:reply, %{data | modules: Enum.uniq(modules ++ [Gateway])}}
-  end
+  alias MishkaAutomation.Test.{AI, AIStandIn, GoGateway, StepTypeCase}
 
   @fixtures "test/fixtures/ai/anthropic"
   @gateway "test/fixtures/ai/opencode_go"
@@ -106,7 +70,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   # OpenCode Go on `wire`, its address the env file's line `address` in a recording run; each
   # of `turns` a fixture's name, or a stand-in's own turn.
   defp gateway!(ctx, wire, address, turns) do
-    :ok = MishkaCmsCore.Test.Installer.register!(Gateways, "automation:models", %{})
+    plug_in("automation:models", GoGateway.Models)
 
     stand_in =
       turns

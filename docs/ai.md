@@ -653,7 +653,13 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 | Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run |
 
 - **A page with no words** (drawn by its scripts, a picture) ends at a line that says so, before any
-  model.
+  model. A model that refuses, or gives no facts that fit, ends the run on a line that says why
+  (level `warn`); each AI step is the last of its own group, since a pipe follows only that one.
+- **Recorded on a real model:** `ai/template_recorded_test.exs` replays the whole run on OpenCode
+  Go's `deepseek-v4.1-flash`, two calls for about $0.001. The first recording answered the language
+  as "English", which the blog's field takes: the prompt now asks for the code, and the card shows it
+  beside the address.
+- **What a page can do** to the run is in `ai/security_review_test.exs`, on the stand-in only.
 - **Its budgets.** It asks for a month's and a day's cap and makes them as the new workflow's own
   budgets (`c:MishkaAutomation.Template.budgets/1`, `Changes.TemplateBudgets`), 80% as the warning
   line. Both AI steps use jobs that move to their cheaper model there; the job `writing` never moves.

@@ -25,7 +25,7 @@ defmodule MishkaAutomation.AI.Skill.BlogPost do
   - Short, plain sentences in the active voice. No sales words, no filler, no question the post does
     not answer.
   - Keep names, numbers and dates exactly as the facts give them. Leave out what they do not say.
-  - Say where the facts come from.
+  - Link the page the facts come from, once, at the end.
   - When you change a draft, do what the note asks and leave the rest as it was.
   """
 

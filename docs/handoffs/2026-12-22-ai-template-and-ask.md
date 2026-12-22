@@ -1,0 +1,39 @@
+# Handoff: the URL template and `ask/1` (#269, first part, 2026-12-22)
+
+The template "A URL to a draft blog post, with approval" and `MishkaAutomation.ask/1`, one question
+to a model from an extension. `docs/ai.md` says how both work.
+
+## Where things are
+
+- **The template:** `ai/template/url_to_draft.ex`, its skill `ai/skill/blog_post.ex`, both offered by
+  `ai/hooks/{templates,skills}.ex`. Its budgets: `c:MishkaAutomation.Template.budgets/1` and
+  `resources/__changes/template_budgets.ex`. An extension it needs: `Template.installed?/1`.
+- **A text from outside in a prompt:** `ai/fence.ex`; the words of a page: the rule `words` in
+  `step_type/transform.ex`.
+- **`ask/1`:** `ask.ex` is what the core knows (the event `"automation:ask"`), `ai/ask.ex` answers.
+  Its hidden draft: `resources/__fragments/workflow_ask.ex` and `__changes/ask_draft.ex`.
+- **Tests:** `test/scenarios/url_to_draft_test.exs`, `ai/ask_test.exs`,
+  `ai/security_review_test.exs` (stand-in only, never a real provider),
+  `ai/template_recorded_test.exs`. They share `test/support/url_to_draft.ex`, `blog_desk.ex` (a
+  stand-in of the blog) and `go_gateway.ex`.
+
+## Numbers
+
+A question: ten named queries before its run starts, two for `available?/2`, none for a request that
+is not right. The template's real run: two calls, about $0.001 at list price.
+
+## What to know
+
+- The writing step uses the job `default`, not `writing`: `writing` never moves to its cheaper model
+  at a budget's warning line, and the issue asks that it does.
+- `ask/1` asks no Automation permission of the person: the extension checks its own button.
+- `StartRun` reads the workflow as its caller asked (`authorize?: false` stays so), which `ask/1`
+  needs for a person with no Automation permission.
+
+## Left
+
+- `docs/ai-security-review.md`, the illustrated guide, the check in Chrome with the real blog, and
+  the stage's close (#269 stays open).
+- #285: the HTTP step resolves a name twice, reads an answer of any size and follows no redirect.
+- #286: a page drafted twice gives the same slug, which the blog refuses after the approval.
+- The template starts by hand; a webhook start is added in the builder.

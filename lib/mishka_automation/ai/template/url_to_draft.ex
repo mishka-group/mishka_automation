@@ -95,7 +95,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
   alias MishkaAutomation.Template.Questions
 
   @page_prompt """
-  Read this web page. Give its title, its main points and the language it is written in.
+  Read this web page. Give its title, its main points and the language it is written in, as that \
+  language's short code (en, de, ar), never its name.
 
   <<<page
   {{steps.page.output.words}}
@@ -105,7 +106,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
   @write_task """
   Use only the facts you are given: add no claim, number, name or quote that is not in them. \
   Answer with the body of the post as simple HTML (p, h2, h3, ul, ol, li, strong, em, a, \
-  blockquote) and nothing else: no title, no code fence, no remark before or after it.\
+  blockquote) and nothing else: no title, no code fence, no remark before or after it. \
+  Its readers know nothing of the facts you were given or of this task, so never mention them.\
   """
 
   @doc "The blog's tool its last step calls."
@@ -271,7 +273,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
             },
             %{
               "name" => "language",
-              "help" => "The language it is written in, as its short code: en, de, ar."
+              "help" => "The language's short code, two letters: en, de, ar."
             }
           ]
         }
@@ -297,8 +299,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
 
   defp write_prompt(words) do
     """
-    Write a blog post of about #{words} words from these facts, in the language they name. End \
-    with one line that links to the source.
+    Write a blog post of about #{words} words from these facts, in the language they name. Few \
+    facts make a shorter post: say each once. End with one line that links to the source.
 
     <<<facts
     Title: {{steps.facts.output.title}}
@@ -328,7 +330,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
           |> Questions.card(gettext("Make this draft a post in the blog? It stays a draft."))
           |> Map.merge(%{
             "title" => "{{steps.facts.output.title}}",
-            "body" => gettext("Written from") <> " {{input.url}}",
+            "body" =>
+              gettext("Written from") <> " {{input.url}} ({{steps.facts.output.language}})",
             "look_text" => "{{steps.write.output.text}}"
           })
       },
