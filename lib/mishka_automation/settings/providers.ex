@@ -782,6 +782,10 @@ defmodule MishkaAutomation.Settings.Providers do
   conformance test on that model alone (`test/3`): one its plugin lists takes the plugin's name
   and prices unless `values` gives them (`name`, `price_in`, `price_out`); one it does not list is
   added by hand. Answers the model's row; it cannot take a job until its test passes (#263).
+
+  A model that is on and has not passed its test yet, such as one just added whose test failed, is
+  tested again with what `values` give; any other the provider already has is refused. A test that
+  cannot start (another one is running) answers its sentence, and the model stays added.
   """
   @spec add_model(map(), String.t() | nil, String.t(), map()) ::
           {:ok, Model.t()} | {:error, term()}
@@ -790,8 +794,8 @@ defmodule MishkaAutomation.Settings.Providers do
 
     with %{row: %ModelProvider{} = row} = provider <- find(site_id, id) || {:error, :refused},
          true <- is_binary(model_id) || {:error, gettext("Type the model's id.")},
-         {:ok, model} <- added(actor, site_id, provider, row, model_id, values) do
-      test(actor, %{provider | row: row}, [model.id])
+         {:ok, model} <- added(actor, site_id, provider, row, model_id, values),
+         {:ok, _asked} <- test(actor, provider, [model.id]) do
       {:ok, model}
     else
       %{row: nil} -> {:error, gettext("Connect it first, then add its models.")}
@@ -814,10 +818,26 @@ defmodule MishkaAutomation.Settings.Providers do
       }
       |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
-    case Enum.any?(provider.models, &(&1.id == model_id)) do
-      true -> {:error, gettext("This model is already listed.")}
-      false -> Model |> Scope.create(:add, params, actor, site_id) |> refusal()
+    case Enum.find(provider.models, &(&1.id == model_id)) do
+      nil -> Model |> Scope.create(:add, params, actor, site_id) |> refusal()
+      %{conformed?: false, off?: false, row: model} -> typed_again(actor, model, values)
+      _listed -> {:error, gettext("This model is already listed.")}
     end
+  end
+
+  # A model added before keeps the name and the prices typed with this try: an empty price is the
+  # plugin's again, an empty name changes nothing.
+  defp typed_again(actor, model, values) do
+    params =
+      for field <- [:name, :price_in, :price_out],
+          typed = to_string(field),
+          Map.has_key?(values, typed),
+          value = {field, blank(values[typed])},
+          value != {:name, nil},
+          into: %{},
+          do: value
+
+    model |> Scope.update(:update, params, actor) |> refusal()
   end
 
   @doc """

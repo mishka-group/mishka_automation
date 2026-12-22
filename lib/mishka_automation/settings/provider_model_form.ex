@@ -12,8 +12,8 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
       80 letters, digits, dots, dashes, slashes or colons), the name shown to people (at most 40)
       and both prices for 1M tokens (0 to 1,000 USD, empty: the price the plugin lists). "Add and
       test it" adds the model and starts its conformance test on that model alone
-      (`MishkaAutomation.Settings.Providers.add_model/4`); a model the provider has already
-      answers "This model is already listed.";
+      (`MishkaAutomation.Settings.Providers.add_model/4`); one that did not pass is tested again,
+      and any other the provider has already answers "This model is already listed.";
     * `"price"`: a model's two prices in its drawer, corrected in place
       (`MishkaAutomation.Settings.Providers.price_model/4`); empty is the plugin's price again.
 

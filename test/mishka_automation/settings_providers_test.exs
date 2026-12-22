@@ -237,12 +237,21 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
                "A model id has letters, digits, dots, dashes, slashes or colons, 3 to 80 characters."
     end
 
-    for id <- ~w(anthropic/claude-opus-5-5 gpt-oss:20b qwen2.5_coder-32b) do
-      assert {:ok, %{model_id: ^id}} =
+    [first | others] = taken = ~w(anthropic/claude-opus-5-5 gpt-oss:20b qwen2.5_coder-32b)
+
+    assert {:ok, %{model_id: ^first}} =
+             Providers.add_model(ctx.admin, ctx.site.id, "anthropic", %{"model_id" => first})
+
+    # The first one's test is running still: the others are added and wait for theirs.
+    for id <- others do
+      assert {:error, sentence} =
                Providers.add_model(ctx.admin, ctx.site.id, "anthropic", %{"model_id" => id})
+
+      assert unmarked(sentence) =~ "The test is still running."
     end
 
     ids = ctx.site.id |> Providers.find("anthropic") |> Map.fetch!(:models) |> Enum.map(& &1.id)
+    assert taken -- ids == []
     refute "gemini fake model" in ids
   end
 

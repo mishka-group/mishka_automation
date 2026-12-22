@@ -782,6 +782,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   # Focuses the line `id` of an open window, which brings it into view and has it read out.
   defp focus(socket, id), do: Helpers.exec_js(socket, id, JS.focus(to: "##{id}"))
 
+  # What the window's form keeps of a model picked from the list, for another try by its id.
+  defp add_kept(model),
+    do: %{
+      model_id: model.model_id,
+      name: model.name,
+      price_in: to_string(model.price_in || ""),
+      price_out: to_string(model.price_out || "")
+    }
+
   defp model_tested(socket, %{model_id: model_id}, %{outcome: :passed}) do
     name = model_name(socket.assigns.provider, model_id)
 
@@ -987,7 +996,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     case Providers.add_model(user, user.site_id, provider.id, %{"model_id" => model_id}) do
       {:ok, model} ->
-        {:noreply, model_added(socket, model)}
+        new_socket =
+          socket
+          |> update(:round, &(&1 + 1))
+          |> assign(:add_kept, add_kept(model))
+          |> model_added(model)
+
+        {:noreply, new_socket}
 
       {:error, sentence} when is_binary(sentence) ->
         {:noreply, Toast.push(socket, :warn, sentence)}

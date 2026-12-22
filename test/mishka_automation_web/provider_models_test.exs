@@ -309,7 +309,8 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
       # The same model twice is one sentence, and nothing more is added.
       send(view.pid, {:row_action, "provider_catalog_add", %{"id" => "claude-haiku-5-5"}})
-      assert unmarked(settled(view)) =~ "This model is already listed."
+      assert unmarked(settled(view)) =~ "The test is still running. It takes a few seconds."
+      assert length(Providers.find(ctx.site.id, "anthropic").models) == 3
     end
 
     test "a model by its id is tested alone; a pass closes the window with the board's toast",
@@ -380,6 +381,58 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
                  ~s(#provider-model-window input[name="form[#{name}]"][value="#{value}"])
                )
       end
+    end
+
+    test "Add and test it again after a failed test tests that model again, with what is typed now",
+         ctx do
+      %{provider: provider, stand_in: stand_in} = stand_in!(ctx)
+      view = open(ctx.site_conn, provider.slug)
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+      typed = %{"model_id" => "stand-in-new", "name" => "Stand-in new", "price_in" => "2"}
+      view |> form("#provider-model-1-form") |> render_submit(%{"form" => typed})
+      settled(view)
+      checks = provider |> reread(ctx.site) |> AI.conformance_turns("stand-in-new") |> length()
+      AIStandIn.add!(stand_in, List.duplicate({:status, 404}, checks))
+      run_jobs()
+      settled(view)
+      Agent.update(stand_in.state, fn _left -> [] end)
+
+      view
+      |> form("#provider-model-2-form")
+      |> render_submit(%{"form" => %{"name" => "Stand-in newer", "price_in" => ""}})
+
+      refute unmarked(settled(view)) =~ "This model is already listed."
+      assert has_element?(view, "[data-testid=provider-model-testing]", "Running the test…")
+      refute has_element?(view, "[data-testid=provider-model-refused]")
+
+      AIStandIn.add!(stand_in, AI.conformance_turns(reread(provider, ctx.site), "stand-in-new"))
+      assert %{success: 1} = run_jobs()
+
+      assert unmarked(settled(view)) =~
+               "&quot;Stand-in newer&quot; passed the conformance test. A job can use it now."
+
+      assert [%Model{name: "Stand-in newer", price_in: nil, conformance_at: %DateTime{}}] =
+               Model
+               |> Ash.Query.filter(model_id == "stand-in-new")
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "a model picked from the list whose test failed is tried again by the window's button",
+         ctx do
+      view = open(ctx.site_conn, "anthropic")
+      view |> element("[data-testid=provider-add-model]") |> render_click()
+      send(view.pid, {:row_action, "provider_catalog_add", %{"id" => "claude-haiku-5-5"}})
+      settled(view)
+      again = "#provider-model-window form[id$='-form'][id^='provider-model-']"
+
+      assert has_element?(
+               view,
+               again <> ~s( input[name="form[model_id]"][value=claude-haiku-5-5])
+             )
+
+      # Another test is running still, so the window says so and tests nothing.
+      assert view |> form(again) |> render_submit() |> unmarked() =~
+               "The test is still running. It takes a few seconds."
     end
 
     test "the window opens on the list of models, the drawer on what the model can do", ctx do
