@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Control.Sample do
   end
 
   @doc "The model providers, and the library's skills."
-  # TODO: read the providers and skills once the AI plugins add them
+  # TODO: read the models from the usage rows and the skills from their rows
   @spec uses() :: %{providers: [map()], skills: map()}
   def uses do
     %{

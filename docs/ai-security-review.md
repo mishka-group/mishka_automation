@@ -6,7 +6,8 @@ The review #269 asks for, of the AI steps, the model call and their pages, the w
 written by hand: no text that looks like an attack goes to a real provider.
 
 Automation is not released and runs on no public site, so what the review found was only ever on
-local machines, the first finding too. Everything it found is fixed.
+local machines, the first finding too. Everything it found is fixed but the last one (10), found
+later the same day.
 
 `test/mishka_automation/ai/security_review_test.exs` holds what no other test held: what a hostile
 page or mail can do to a run, and where a provider's key may go.
@@ -56,6 +57,7 @@ the person it runs as, the card a person answers, the caps and the budget.
 | Only the tools the step names, and only those its person may use | The model is offered the step's list crossed with the person's catalogue. A made-up name is told unknown. | `scenarios/ai_agent_workflow_test.exs` "a tool the model makes up"; `security_review_test.exs` "that follows it is told an unnamed tool is unknown" |
 | It runs as the run's person, on the run's site | Through the hub's own door, so its rules, the Library's "Ask first" and the call log hold. A run a webhook, a schedule or an event starts acts as the workflow's **owner**, so its agent has the owner's tools; with no person to act as, it runs none. | `ai_agent_workflow_test.exs` "a write the Library asks first"; `security_review_test.exs` "started from outside acts as the workflow's owner" |
 | A person answers first | A tool in `ask_before`, one the Library asks first, or one the level holds waits on a card. Another site's person cannot answer it. | `ai_agent_workflow_test.exs` "a person of another site cannot answer the card", "at level 2 a tool that reaches outside asks" |
+| What a site never allows | **Open ([#300](https://github.com/mishka-group/mishka_automation/issues/300)):** a rule under "Never allowed" stops a step type and a "Use a CMS tool" step, not a tool of an agent (10). A hub rule, or Never in the Library, does. | none yet |
 | A plugin that fails refuses | The gate events stop at the first plugin that raises, and the call is refused with its name. | `ai_agent_workflow_test.exs` "a plugin of the tool fence that fails"; `ai/call_test.exs` "a plugin that raises before a stopping one" |
 | No call runs twice | A call's claim is written before it runs (#273). One with no known end is not run again, and the run says so. | `hub/call_key_test.exs`, `hub/call_key_race_test.exs`; `ai_agent_workflow_test.exs` "the engine stopped around a tool" |
 | It never moves a provider, its keys or its prices | **Fixed:** the hub left a provider's address and keys to an agent (1). They are a person's now; a job's model and a model's price ask first. | `security_review_test.exs` "is a person's to do"; `hub/agent_actions_contract_test.exs` |
@@ -157,6 +159,13 @@ visitor wrote (`docs/ai.md`, "Ask a model in one call").
    turns asked for no role in the run's project, and a provider's key did not ask who may use its
    connection.** The turns now ask as the run's steps do, and a provider's key is a connection for
    the whole site (ADR 0042).
+
+10. **Open, medium ([#300](https://github.com/mishka-group/mishka_automation/issues/300)): a rule under "Never allowed" does not stop an agent's tool.** The
+   engine asks the rule for a step's type and for the tool of a "Use a CMS tool" step
+   (`BlockRule.blocks_step?/2`); an agent keeps its tools in a list nobody asks it about, so a tool
+   the page says no workflow may run still runs. The agent's other fences hold: its person's rights,
+   the hub's rules, the Library's choice, the level and the cards. Until it is fixed, set such a tool
+   to Never in the Library or add a rule for it in the MCP hub.
 
 ## Not covered here
 

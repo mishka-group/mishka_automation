@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   | Row | Setting | Shown in | Read by |
   |---|---|---|---|
-  | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds | the AI plugin, still to come |
+  | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds | nothing yet (#297): an agent step reads its own "Most rounds" |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @journal_shipped 90
   @receipt_days "automation.receipts.days"
   @receipt_shipped 7
-  # Not obeyed yet (TODO.md, Settings): the AI plugin stops an agent step after this many rounds
+  # Not obeyed yet (TODO.md, Settings, #297): an agent step stops at its own "Most rounds"
   @agent_rounds "automation.ai.max_rounds"
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
   # this many fix rounds

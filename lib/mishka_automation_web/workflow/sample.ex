@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   has no step type of yet, the kind its id starts with: `ai_` an AI step, `agent_` a coding agent,
   `check_` a check, `tool_` a tool call and `auto_` an automation.
   """
-  # TODO: drop the stand-in kinds once AI, coding agent and check step types exist, and re-seed the samples with them
+  # TODO: drop the AI stand-in once the dev samples use AI steps, the others once their step types exist
   @spec kind(map()) :: atom()
   def kind(%{"type" => type, "id" => id}) when type in @stand_in_types and is_binary(id) do
     case String.split(id, "_", parts: 2) do
@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   def does(%{type: "http", kind: kind}) when kind != :tool, do: kind_does(kind)
   def does(%{type: type}), do: Page.step_summary(type)
 
-  # TODO: drop these once AI, coding agent and check step types exist and say it themselves
+  # TODO: drop these with the stand-in kinds of `kind/1`
   defp kind_does(:ai),
     do:
       gettext(

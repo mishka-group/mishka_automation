@@ -30,8 +30,8 @@ defmodule MishkaAutomation.Tools.Use do
   A call is one step's visit: a call that waited for a person or was tried again goes on in a new
   row of the same piece (`MishkaAutomation.StepRun` `superseded?`), and only its last row counts.
   The day is UTC. `numbers/3` counts every site at once for a master on All sites; the others
-  read one site, and a site of nil has nothing to count there. AI steps and bots do
-  not call tools yet; their calls will join these once they do.
+  read one site, and a site of nil has nothing to count there. A call an agent step makes is in the
+  hub's log with its run, so it is counted nowhere yet (#296); bots do not exist yet.
 
   ## Telemetry
 
