@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
+  | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
 
   A tool always asks when the step says so, when a rule of the site or its choice in the Library
   does (`MishkaAutomation.Hub.Rules.verdict/4`), or when the workflow's level makes every call of
@@ -31,7 +32,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   and two more each for their judge; agent steps read the site's providers and jobs once (five
   queries), and up to two for the people they name (one of accounts, one of the project's members).
   The tools and their rules are read once (one query, the site's outside servers), and only when
-  nobody is found or a start from outside reaches an agent with tools.
+  nobody is found or a start from outside reaches an agent with tools. A start from outside that
+  reaches an AI step asks once whether a budget holds it (one query).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -39,8 +41,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.AI.{Judge, Unanswered}
+  alias MishkaAutomation.{Budget, Plugins, ProjectMember}
   alias MishkaAutomation.Hub.{Catalog, Rules}
-  alias MishkaAutomation.{Plugins, ProjectMember}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Trust.Gate
@@ -81,7 +83,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
-      tools(agents, site_id, ctx)
+      tools(agents, site_id, ctx) ++
+      no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
   end
 
   defp found(_no_step, _site_id, _ctx), do: []
@@ -234,6 +237,52 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
         fixes: []
       }
     ]
+
+  ## Money nobody holds
+
+  defp no_budget(nil, _site_id, _workflow_id), do: []
+
+  defp no_budget(%{id: id}, site_id, workflow_id) do
+    case budgeted?(site_id, workflow_id) do
+      true ->
+        []
+
+      false ->
+        [
+          %{
+            key: "ai-no-budget",
+            rule: "ai_no_budget",
+            group: gettext("Before you publish"),
+            node: id,
+            message: gettext("No budget holds what it spends"),
+            detail:
+              gettext(
+                "A start from outside reaches its AI steps, so somebody else decides how often they are paid for. No budget of this workflow, its project or this site stops them."
+              ),
+            suggestion:
+              gettext("Set one with New budget in Trust and budgets: a day's and a month's cap."),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp budgeted?(site_id, workflow_id) do
+    Budget
+    |> holding(workflow_id)
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  # A workflow not saved yet is held by the site's budget only.
+  defp holding(query, nil), do: Ash.Query.filter(query, scope == :site)
+
+  defp holding(query, id),
+    do:
+      Ash.Query.filter(
+        query,
+        scope == :site or (scope == :workflow and scope_id == ^id) or
+          (scope == :project and exists(project.workflows, id == ^id))
+      )
 
   ## What an agent's tools do
 

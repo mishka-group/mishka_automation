@@ -7,10 +7,13 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   What the workflow editor's Audit says about AI steps (`MishkaAutomationWeb.AI.StepAudit`, #266), on
   `builder:audit:checks`: a model with no key, a judge that grades its own work, an agent with no
   most cost, a tool card nobody may answer, an agent a start from outside reaches whose tools change
-  something with nobody asked (#293), and the reads they take.
+  something with nobody asked (#293), a start from outside no budget holds (#290), and the reads
+  they take.
   """
   # The stand-in's provider kind is a plugin on a global event.
   use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Spend, only: [budget!: 2]
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
@@ -226,6 +229,45 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     end
   end
 
+  describe "a start from outside and money" do
+    defp unheld(steps, ctx, type, seen \\ %{}) do
+      steps
+      |> dumped(%{"triggers" => [%{"type" => type}]})
+      |> StepAudit.findings(Map.merge(ctx_of(ctx), seen))
+      |> Enum.filter(&(&1.rule == "ai_no_budget"))
+    end
+
+    test "says once that no budget holds it, until its own, its project's or the site's does",
+         ctx do
+      asks = [step("ai.generate", %{"prompt" => "x"}), Map.put(agent(%{}), "id", "then")]
+
+      assert [%{level: :warning, node: "ask", message: message}] = unheld(asks, ctx, "webhook")
+      assert message == "No budget holds what it spends"
+      assert [_warned] = unheld(asks, ctx, "webhook", %{id: nil})
+
+      other = create_project!(opts(ctx))
+      theirs = create_workflow!(%{project_id: other.id, name: "Theirs"}, opts(ctx))
+      beside = create_workflow!(%{project_id: ctx.project.id, name: "Beside"}, opts(ctx))
+      warned = fn workflow -> unheld(asks, ctx, "webhook", %{id: workflow.id}) != [] end
+
+      budget!(ctx.site, scope: :project, scope_id: other.id, cap: 10)
+      assert Enum.map([theirs, ctx.workflow, beside], warned) == [false, true, true]
+
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 10)
+      assert Enum.map([theirs, ctx.workflow, beside], warned) == [false, false, true]
+
+      budget!(ctx.site, cap: 10)
+      assert Enum.map([theirs, ctx.workflow, beside], warned) == [false, false, false]
+      assert unheld(asks, ctx, "webhook", %{id: nil}) == []
+    end
+
+    test "says nothing of a start by a person or the clock, or with no AI step", ctx do
+      asks = [step("ai.generate", %{"prompt" => "x"})]
+      for type <- ["manual", "schedule"], do: assert(unheld(asks, ctx, type) == [])
+      assert unheld([step("flow.log", %{"message" => "x"})], ctx, "webhook") == []
+    end
+  end
+
   test "reaches the editor through the registry, for a workflow only", ctx do
     document = dumped([agent(%{"max_cost" => nil})])
 
@@ -256,8 +298,8 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     three = for n <- 1..3, do: Map.put(agent(tools), "id", "ask#{n}")
     read = &queries(fn -> StepAudit.findings(dumped(&1, webhook), ctx_of(ctx)) end)
 
-    {[_one], asked} = read.([agent(tools)])
-    {[_a, _b, _c], ^asked} = read.(three)
-    assert length(asked) == 6
+    {[_one, _no_budget], asked} = read.([agent(tools)])
+    {[_a, _b, _c, _no_budget], ^asked} = read.(three)
+    assert length(asked) == 7
   end
 end
