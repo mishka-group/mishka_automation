@@ -67,7 +67,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
         card: Page.card(run),
         timer: Page.timer(run),
         made: Page.made(run),
-        ended_on: Page.ended_on(run)
+        ended_on: Page.ended_on(run),
+        for_real: Page.for_real(assigns.lane)
       )
 
     ~H"""
@@ -291,14 +292,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :sandbox} tone={:blue} icon="shield">
-        <:title>{gettext("Sandbox run finished. Nothing left the site.")}</:title>
+        <:title>{sandbox_title(@for_real)}</:title>
         <.ended_on line={@ended_on} />
-        <p class="m-0 mt-1 text-[12.5px] font-medium">
-          {gettext(
-            "Every read was real. Every outside action was only written down, so you can see what it would have done."
-          )}
+        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-sandbox-text">
+          {sandbox_text(@for_real)}
         </p>
         <ul class="m-0 mt-3 flex list-none flex-col gap-1.5 p-0" data-testid="run-would">
+          <li
+            :for={{step, reached} <- @for_real}
+            class="text-[12.5px] font-semibold"
+            data-testid="run-for-real"
+          >
+            ✓ {for_real(step, reached)}
+          </li>
           <li
             :for={step <- @lane}
             :if={step.step_run && step.step_run.recorded}
@@ -653,6 +659,38 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp line_meta(%{meta: %{"ms" => ms}}) when is_integer(ms), do: Page.ms(ms)
   defp line_meta(%{meta: %{"real" => false}}), do: gettext("recorded, not done")
   defp line_meta(_line), do: nil
+
+  # The head of a finished sandbox run: what its steps really reached, when an author picked "Run
+  # it for real" (`MishkaAutomationWeb.Run.Page.for_real/1`).
+  defp sandbox_title([]), do: gettext("Sandbox run finished. Nothing left the site.")
+
+  defp sandbox_title(for_real) do
+    case Enum.any?(for_real, &match?({_step, :model}, &1)) do
+      true -> gettext("Sandbox run finished. A model was really called, which may cost money.")
+      false -> gettext("Sandbox run finished. A step of it ran for real.")
+    end
+  end
+
+  defp sandbox_text([]),
+    do:
+      gettext(
+        "Every read was real. Every outside action was only written down, so you can see what it would have done."
+      )
+
+  defp sandbox_text(_for_real),
+    do:
+      gettext(
+        "Every read was real, and so was each step set to run for real. Every other outside action was only written down, so you can see what it would have done."
+      )
+
+  defp for_real(step, :model),
+    do:
+      gettext("\"{$step}\" really called its model: {$cost}",
+        step: step.name,
+        cost: step |> Costs.of_step() |> Costs.cost_words()
+      )
+
+  defp for_real(step, :outside), do: gettext("\"{$step}\" ran for real", step: step.name)
 
   # A step the sandbox answered with the stand-in the run was given (`MishkaAutomation.Engine.Sandbox`).
   defp stand_in?(%{recorded: true, output: %{"stand_in" => true}}), do: true

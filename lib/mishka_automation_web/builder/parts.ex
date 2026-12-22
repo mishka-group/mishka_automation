@@ -159,6 +159,43 @@ defmodule MishkaAutomationWeb.Builder.Parts do
     """
   end
 
+  @doc """
+  What a try in the sandbox keeps from happening, given the steps it runs for real
+  (`MishkaAutomation.Engine.Sandbox.Ready.for_real/1`): each one that calls its model, which may
+  cost money, or acts outside is named.
+  """
+  @spec sandbox_promise(%{model: [String.t()], outside: [String.t()]}) :: String.t()
+  def sandbox_promise(%{model: [], outside: []}),
+    do: gettext("Every outside action is only written down: nothing is published, sent or paid.")
+
+  def sandbox_promise(%{model: models, outside: outside}) do
+    [calls(models), acts(outside), gettext("Every other outside action is only written down.")]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp calls([]), do: nil
+
+  defp calls(names),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$names} really calls its model, which may cost money.}}\n* {{{$names} really call their models, which may cost money.}}",
+        count: length(names),
+        names: named(names)
+      )
+
+  defp acts([]), do: nil
+
+  defp acts(names),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$names} runs for real and reaches outside.}}\n* {{{$names} run for real and reach outside.}}",
+        count: length(names),
+        names: named(names)
+      )
+
+  defp named(names), do: Enum.map_join(names, ", ", &~s("#{&1}"))
+
   attr(:lines, :list, required: true, doc: "`MishkaAutomation.Engine.Sandbox.Ready` lines")
 
   @doc """

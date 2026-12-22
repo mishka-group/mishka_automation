@@ -161,6 +161,43 @@ defmodule MishkaAutomation.Engine.Sandbox do
   def runs_for_real?(%{effect: :none}), do: true
   def runs_for_real?(_info), do: false
 
+  @doc """
+  What a step run of a sandbox run really reached: `:model` when it asked its model, which may cost
+  money, `:outside` when it did something else for real (a step with an effect, or an AI step that
+  failed before its model was asked), nil when it only read, asked a person or was written down.
+  Its `model_calls` say whether a failed one asked its model; without them, only one that
+  succeeded is said to have.
+  """
+  @spec reached(map()) :: :model | :outside | nil
+  def reached(%{recorded: false, state: state, type: type} = step_run)
+      when state in [:succeeded, :failed] do
+    case {reaches(type), step_run} do
+      {:model, %{state: :failed, model_calls: 0}} -> :outside
+      {:model, %{state: :failed, model_calls: calls}} when is_integer(calls) -> :model
+      {:model, %{state: :failed}} -> :outside
+      {reach, _step_run} -> reach
+    end
+  end
+
+  def reached(_step_run), do: nil
+
+  @doc """
+  What a step of the type `key` reaches when it runs for real: `:model` for an AI step, `:outside`
+  for one with an effect, nil for a read, a person's step or a type that is not installed.
+  """
+  @spec reaches(String.t() | nil) :: :model | :outside | nil
+  def reaches(key) do
+    case Plugins.fetch(:step_types, key) do
+      {:ok, module} -> module |> Plugins.values() |> reach()
+      :error -> nil
+    end
+  end
+
+  defp reach(%{kind: :human}), do: nil
+  defp reach(%{kind: :ai}), do: :model
+  defp reach(%{effect: :none}), do: nil
+  defp reach(_changes_something), do: :outside
+
   defp choice_value(choice, key),
     do: Map.get(choice, key, Map.get(choice, Atom.to_string(key)))
 

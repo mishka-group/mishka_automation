@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Plugins
 
   @typedoc "One line: the step it is about (nil for the whole workflow), how strong, its words."
@@ -83,6 +84,21 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     |> Enum.filter(&(&1.step == id))
     |> Enum.map(&%{&1 | steps: []})
     |> Enum.sort_by(&(&1.level != :warning))
+  end
+
+  @doc """
+  The steps of `workflow` a try really runs with something real to it, by what they reach
+  (`MishkaAutomation.Engine.Sandbox.reaches/1`): the names of those that ask their model, and of
+  those that do something else for real.
+  """
+  @spec for_real(map()) :: %{model: [String.t()], outside: [String.t()]}
+  def for_real(workflow) do
+    reached =
+      for %{"sandbox" => %{"mode" => "run"}} = step <- workflow["steps"] || [],
+          reach = Sandbox.reaches(step["type"]),
+          do: {reach, step["name"] || step["id"]}
+
+    Map.merge(%{model: [], outside: []}, Enum.group_by(reached, &elem(&1, 0), &elem(&1, 1)))
   end
 
   defp choice(%{"id" => id} = step, stand_ins) do

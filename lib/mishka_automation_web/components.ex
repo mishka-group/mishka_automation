@@ -659,14 +659,19 @@ defmodule MishkaAutomationWeb.Components do
   defp outcome(state, _sandbox?, _asked), do: state
 
   @doc """
-  The tag of a run that ran in the sandbox: real input, every outside action only written down.
+  The tag of a run that ran in the sandbox: real input, and every outside action only written down
+  but those of a step set to "Run it for real".
   """
   attr(:testid, :string, default: "run-sandbox")
 
   def sandbox_tag(assigns) do
     ~H"""
     <span
-      title={gettext("Ran in the sandbox: real input, nothing outside the site was done")}
+      title={
+        gettext(
+          "Ran in the sandbox: real input, and outside actions only written down unless a step is set to run for real"
+        )
+      }
       class="inline-flex items-center gap-1 whitespace-nowrap rounded-[20px] border border-[#cfe0f7] bg-[#eef5fd] px-2 py-[3px] text-[10.5px] font-bold text-[#2f6fb8]"
       data-testid={@testid}
     >

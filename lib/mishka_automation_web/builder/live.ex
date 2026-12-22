@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   their input and output, which the run panel reads for its chosen step only), and the overlay is
   `%{run: %{id, state, step, step_name, ...}, steps: %{step_id => state}, ran, held}`, the run's
   own start's trigger (its `start_key`) done once it started. `ran` is each step's newest step
-  run (`%{id, state, time}`), `held` what a sandbox run kept from doing (`%{effects, people}`,
+  run (`%{id, state, time}`), `held` what a sandbox run kept from doing (`%{effects, people, models}`,
   `nil` for a real run). A run of another workflow is ignored. `{:automation_level, level}`, sent
   by the Level drawer once it lowered the workflow, keeps the new level as the overlay's `level`,
   which the Level chip reads before the session's (`level/1`). The first message, `:opened`,
@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
@@ -192,11 +193,18 @@ defmodule MishkaAutomationWeb.Builder.Live do
   end
 
   # What a sandbox run kept from doing (`MishkaAutomation.Engine.Sandbox`): the steps it only wrote
-  # down because they change something, and those that would ask a person, which it answered.
+  # down because they change something, and those that would ask a person, which it answered; and how
+  # many steps set to run for real asked their model.
   defp held(%{sandbox: true}, step_runs) do
     recorded = Enum.filter(step_runs, & &1.recorded)
     people = Enum.count(recorded, &(kind(&1.type) == :human))
-    %{effects: length(recorded) - people, people: people}
+    models = for step_run <- step_runs, Sandbox.reached(step_run) == :model, do: step_run.step_id
+
+    %{
+      effects: length(recorded) - people,
+      people: people,
+      models: models |> Enum.uniq() |> length()
+    }
   end
 
   defp held(_run, _step_runs), do: nil

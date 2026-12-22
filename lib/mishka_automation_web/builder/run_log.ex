@@ -187,7 +187,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   A sandbox run ends with a line that says what the sandbox held back
   (`MishkaAutomation.Engine.Sandbox`): steps that change something were written down and not
-  done, and a step that asks a person was answered by the sandbox; the rest ran as in a real run.
+  done, and a step that asks a person was answered by the sandbox; a step set to run for real
+  called its model; the rest ran as in a real run.
 
   ## Reads
 
@@ -683,7 +684,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   defp chip_class(_running), do: "bg-(--pb-code-focus-chip) text-(--pb-code-violet)"
 
-  defp held(%{effects: effects, people: people}) do
+  defp held(%{effects: effects, people: people, models: models}) do
     [
       gettext("In the sandbox"),
       gettext(
@@ -694,10 +695,19 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         ".input {$count :number}\n.match $count\none {{1 step that asks a person was answered by the sandbox, no card sent}}\n* {{{$count} steps that ask a person were answered by the sandbox, no card sent}}",
         count: people
       ),
+      models > 0 && really_called(models),
       gettext("reads, conditions and waits ran as in a real run.")
     ]
+    |> Enum.filter(&is_binary/1)
     |> Enum.join(" · ")
   end
+
+  defp really_called(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step really called its model, which may cost money}}\n* {{{$count} steps really called their models, which may cost money}}",
+        count: count
+      )
 
   ## The steps, in the canvas's order
 

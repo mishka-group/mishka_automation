@@ -16,6 +16,7 @@ defmodule MishkaAutomation.SandboxChoiceTest do
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.Builder.{StepSandbox, Typed}
+  alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.Definition
@@ -170,6 +171,20 @@ defmodule MishkaAutomation.SandboxChoiceTest do
 
     assert_received {[:mishka_cms, :automation_sandbox, :real], ^ref, %{},
                      %{step_id: "tell", type: "test.message"}}
+
+    assert Sandbox.reached(step(steps, "tell")) == :outside
+    assert Ready.for_real(draft([message(%{"mode" => "run"})])).outside == ["Tell the team"]
+    assert Ready.for_real(draft([message()])) == %{model: [], outside: []}
+  end
+
+  test "a failed model step asked its model only when a call of it is kept" do
+    failed = %{type: "ai.generate", state: :failed, recorded: false}
+    assert Sandbox.reached(Map.put(failed, :model_calls, 1)) == :model
+    assert Sandbox.reached(Map.put(failed, :model_calls, 0)) == :outside
+    assert Sandbox.reached(failed) == :outside
+    assert Sandbox.reached(%{failed | state: :succeeded}) == :model
+    assert Sandbox.reached(%{failed | recorded: true}) == nil
+    assert Sandbox.reached(%{failed | type: "condition"}) == nil
   end
 
   test "a choice the step's type does not allow is a problem of the draft", _ctx do

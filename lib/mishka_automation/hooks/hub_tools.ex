@@ -164,7 +164,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         default: :alone,
         needs: @workflows,
         summary:
-          "Tries a workflow's draft in the sandbox, which reaches nothing outside; read the run with runs.read."
+          "Tries a workflow's draft in the sandbox: outside actions are only written down, unless a step is set to run for real, which may cost money. Read the run with runs.read."
       },
       %{
         name: "runs.start",

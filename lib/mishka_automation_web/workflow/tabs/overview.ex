@@ -415,7 +415,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No run yet")}</div>
               <div class="text-xs font-medium text-[#6f6d68]">
                 {gettext(
-                  "It has never started. Try it once in the sandbox: real input, and nothing leaves the site."
+                  "It has never started. Try it once in the sandbox: real input, and outside actions are only written down unless a step is set to run for real."
                 )}
               </div>
               <Components.action_button phx-click="try" data-testid="latest-try">

@@ -918,6 +918,60 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert run.data["steps"]["ask"]["output"]["text"] == "All about tea."
       AI.assert_asked(ctx.stand_in)
     end
+
+    test "a try that calls the model for real says so before, on the canvas and on One run",
+         ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      window = "[data-testid=builder-preview-window]"
+      view = open(ctx.conns.admin, workflow)
+
+      render_hook(view, "preview_toggle", %{})
+      assert text(view, window) =~ "nothing is published, sent or paid"
+      leave(view, workflow)
+
+      kept = try!(ctx, workflow)
+      one_run = run_page(ctx, kept)
+      assert text(one_run, "[data-testid=run-panel]") =~ "Nothing left the site"
+      refute has_element?(one_run, "[data-testid=run-for-real]")
+
+      draft = put_in(workflow.draft, ["steps", Access.at(0), "sandbox"], %{"mode" => "run"})
+      workflow = MishkaAutomation.save_draft!(workflow, draft, ctx.opts)
+      AI.expect_call(ctx.stand_in, {:text, "All about tea.", usage: %{in: 10, out: 4}})
+      real = try!(ctx, workflow)
+
+      for_each_person(ctx, fn conn ->
+        view = open(conn, workflow)
+        view |> element("[data-testid=run-log-expand]") |> render_click()
+        render_async(view)
+        assert text(view, "[data-testid=run-panel-held]") =~ "1 step really called its model"
+
+        render_hook(view, "preview_toggle", %{})
+        said = text(view, window)
+        assert said =~ ~s("Ask" really calls its model, which may cost money)
+        assert said =~ "Every other outside action is only written down"
+        refute said =~ "nothing is published, sent or paid"
+        leave(view, workflow)
+      end)
+
+      one_run = run_page(ctx, real)
+      said = text(one_run, "[data-testid=run-panel]")
+      assert said =~ "A model was really called, which may cost money"
+      assert said =~ ~s("Ask" really called its model)
+      assert said =~ "Every other outside action was only written down"
+      refute said =~ "Nothing left the site"
+    end
+  end
+
+  # The next person holds the draft, not watches it, once the one before has left.
+  defp leave(view, workflow) do
+    GenServer.stop(view.pid)
+    DocumentSession.close(session(workflow).token)
+  end
+
+  defp run_page(ctx, run) do
+    {:ok, view, _html} = live(ctx.conns.admin, Routes.run_path(run.id))
+    render_async(view)
+    view
   end
 
   defp try!(ctx, workflow) do

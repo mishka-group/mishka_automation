@@ -179,8 +179,9 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
-  alias MishkaAutomationWeb.Builder.Preview
+  alias MishkaAutomationWeb.Builder.{Parts, Preview}
   alias MishkaCmsBuilderWeb.Live.KindHost
 
   @impl true
@@ -199,10 +200,13 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
 
   @impl true
   def render(assigns) do
+    draft = MishkaAutomationWeb.Builder.Document.to_draft(assigns.session.document)
+
     assigns =
       assign(assigns,
         form_id: "#{assigns.id}-try",
-        ready: ready(assigns.session),
+        ready: Ready.lines(draft, site_id: site_id(assigns.session)),
+        promise: draft |> Ready.for_real() |> Parts.sandbox_promise(),
         defaults:
           assigns.session |> Preview.defaults() |> Map.put(:notify, {__MODULE__, assigns.id})
       )
@@ -213,11 +217,7 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
         id={"#{@id}-frame"}
         icon="play"
         title={gettext("Try the draft in the sandbox")}
-        sub={
-          gettext(
-            "It runs the draft as it is now. Every outside action is only written down: nothing is published, sent or paid."
-          )
-        }
+        sub={gettext("It runs the draft as it is now.") <> " " <> @promise}
         form_id={@form_id}
         button={gettext("Start the try")}
         note={
@@ -226,7 +226,7 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
           )
         }
       >
-        <MishkaAutomationWeb.Builder.Parts.sandbox_lines lines={@ready} />
+        <Parts.sandbox_lines lines={@ready} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
@@ -240,11 +240,5 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     """
   end
 
-  defp ready(session) do
-    site_id = (session.meta || %{})[:site_id] || session.site_id
-
-    session.document
-    |> MishkaAutomationWeb.Builder.Document.to_draft()
-    |> MishkaAutomation.Engine.Sandbox.Ready.lines(site_id: site_id)
-  end
+  defp site_id(session), do: (session.meta || %{})[:site_id] || session.site_id
 end

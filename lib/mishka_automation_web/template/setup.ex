@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Connection, Template}
+  alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Resources.Changes.FromTemplate
   alias MishkaAutomation.Template.Page.{AnswersForm, SiteForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -430,6 +431,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
     assigns =
       assign(assigns,
         outcome: outcome(assigns),
+        for_real: for_real(assigns),
         missing: Enum.count(assigns.needs, &(not &1.connected?)),
         master: is_nil(assigns.context.actor.site_id),
         parts:
@@ -560,7 +562,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
       <div :if={@step == 4} class="mk-in" data-testid="template-step-try">
         <p class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">
-          {try_text(@outcome)}
+          {try_text(@outcome, @for_real)}
         </p>
         <div class="mt-3 flex flex-col gap-1.5" data-testid="template-try-steps">
           <Parts.try_row :for={step <- @try_steps} step={step} target={@myself} />
@@ -601,7 +603,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
           data-testid="template-try-worked"
         >
-          {gettext("It worked. Nothing left the site: the outside actions were only written down.")}
+          {worked_text(@for_real)}
         </div>
         <div
           :if={@outcome == :failed and not @created and not not_well?(@run)}
@@ -683,15 +685,34 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp not_well?(%{stand_ins: stand_ins}) when map_size(stand_ins) > 0, do: true
   defp not_well?(_run), do: false
 
-  defp try_text(:none),
+  # The steps the try runs for real, from its draft, else from the one the answers so far make.
+  defp for_real(%{step: 4, workflow: %{draft: draft}}), do: Ready.for_real(draft)
+
+  defp for_real(%{step: 4, entry: entry, answers: answers}) do
+    case Template.answers(entry, answers) do
+      {:ok, built} -> entry |> Template.draft(built) |> Ready.for_real()
+      {:error, _errors} -> Ready.for_real(%{})
+    end
+  end
+
+  defp for_real(_assigns), do: Ready.for_real(%{})
+
+  defp worked_text(%{model: [], outside: []}),
+    do: gettext("It worked. Nothing left the site: the outside actions were only written down.")
+
+  defp worked_text(for_real),
     do:
-      gettext(
-        "Try it once before you create it. It uses a sample input. Every outside action is only written down, so nothing is published, sent or paid."
-      )
+      gettext("It worked.") <> " " <> MishkaAutomationWeb.Builder.Parts.sandbox_promise(for_real)
 
-  defp try_text(:running), do: gettext("Running once in the sandbox with a sample input…")
+  defp try_text(:none, for_real),
+    do:
+      gettext("Try it once before you create it. It uses a sample input.") <>
+        " " <> MishkaAutomationWeb.Builder.Parts.sandbox_promise(for_real)
 
-  defp try_text(_ended),
+  defp try_text(:running, _for_real),
+    do: gettext("Running once in the sandbox with a sample input…")
+
+  defp try_text(_ended, _for_real),
     do: gettext("The sandbox run is done. Look at what each step did, then create the workflow.")
 
   defp answers_form_id(assigns),

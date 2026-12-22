@@ -290,7 +290,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     do: %{note: share(counts["well_share"]), tone: :ok, live: false}
 
   defp tile_look(%{state: "sandbox"}, _counts),
-    do: %{note: gettext("nothing left the site"), tone: :blue, live: false}
+    do: %{note: gettext("counted on their own"), tone: :blue, live: false}
 
   defp waiting_note(waiting, %DateTime{} = until) when waiting > 0,
     do: gettext("the soonest has {$time} left", time: DecisionParts.left(until))

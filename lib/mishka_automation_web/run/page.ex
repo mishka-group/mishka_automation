@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   alias MishkaAutomation.{Budget, ModelProvider, Run, StepRun, Wait}
   alias MishkaAutomation.Decisions.{Audience, People}
+  alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomationWeb.Builder.Library
 
   # The runs its "Run another workflow" steps started that the page names, oldest first; the rest
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
       )
       |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.Query.load([:cost, :unpriced_calls])
+      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls])
 
     waits = Ash.Query.filter(Wait, state == :open)
 
@@ -503,6 +504,19 @@ defmodule MishkaAutomationWeb.Run.Page do
     do: min(round(done / total * 100), 100)
 
   def percent(_run), do: 0
+
+  @doc """
+  The steps of a sandbox run's `lane/1` that really reached something, in its order, each with what
+  (`MishkaAutomation.Engine.Sandbox.reached/1`): `:model`, or `:outside`. Its tries count, not only
+  the last one.
+  """
+  @spec for_real([map()]) :: [{map(), :model | :outside}]
+  def for_real(lane) do
+    for %{attempts: tries} = step <- lane,
+        reached = tries |> Enum.map(&Sandbox.reached/1) |> Enum.reject(&is_nil/1),
+        reached != [],
+        do: {step, if(:model in reached, do: :model, else: :outside)}
+  end
 
   @doc """
   What the run made: every `made` line its steps handed on (`%{"text" => ..., "detail" => ...,

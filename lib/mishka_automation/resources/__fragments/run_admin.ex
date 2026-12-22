@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "Real input, but every outside action is only written down. Nothing is published, sent or paid."
+                "Real input, but every outside action is only written down unless a step is set to run for real: that one calls its model, or acts, and may cost money."
               )
             end
           end
