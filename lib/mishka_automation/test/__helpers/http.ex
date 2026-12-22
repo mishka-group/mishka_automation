@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Test.Helpers.Http do
   Each connection is read until its client closes it, so a client that keeps its connection
   (Finch's pool) sends many requests on it. The listener stops when the test ends
   (`ExUnit.Callbacks.start_supervised!/1`).
+
+  `listen_tls!/2` is a TLS server that answers every request "ok", for what a client checks of a
+  certificate and which name it asks for.
   """
 
   @typedoc "What the function answers for one request."
@@ -54,6 +57,56 @@ defmodule MishkaAutomation.Test.Helpers.Http do
     :ok = :gen_tcp.controlling_process(listen, acceptor)
     send(acceptor, :listening)
     port
+  end
+
+  @doc """
+  Starts a TLS server whose certificate is for `host` (a charlist) for the calling test. Each
+  request it reads is told as `{:served, name}`, the name the client asked for (SNI). Answers its
+  `:port` and the `:cacerts` a client trusts to accept it.
+  """
+  @spec listen_tls!(charlist(), pos_integer()) :: %{
+          port: :inet.port_number(),
+          cacerts: [binary()]
+        }
+  def listen_tls!(host, status \\ 200) do
+    san = {:Extension, {2, 5, 29, 17}, false, [dNSName: host]}
+    key = [key: {:namedCurve, :secp256r1}, digest: :sha256]
+
+    %{server_config: server, client_config: client} =
+      :public_key.pkix_test_data(%{
+        server_chain: %{root: key, intermediates: [], peer: [{:extensions, [san]} | key]},
+        client_chain: %{root: key, intermediates: [], peer: key}
+      })
+
+    {:ok, listen} =
+      :ssl.listen(
+        0,
+        [:binary, active: false, reuseaddr: true, log_level: :none, ip: {127, 0, 0, 1}] ++ server
+      )
+
+    {:ok, {_ip, port}} = :ssl.sockname(listen)
+    test = self()
+
+    ExUnit.Callbacks.start_supervised!(%{
+      id: {__MODULE__, port},
+      start: {Task, :start_link, [fn -> serve_tls(listen, test, status) end]}
+    })
+
+    %{port: port, cacerts: client[:cacerts]}
+  end
+
+  defp serve_tls(listen, test, status) do
+    {:ok, socket} = :ssl.transport_accept(listen)
+
+    with {:ok, socket} <- :ssl.handshake(socket),
+         {:ok, [sni_hostname: name]} <- :ssl.connection_information(socket, [:sni_hostname]),
+         {:ok, _request} <- :ssl.recv(socket, 0) do
+      send(test, {:served, name})
+      :ssl.send(socket, [status_line(status), "content-length: 2\r\n\r\nok"])
+      :ssl.close(socket)
+    end
+
+    serve_tls(listen, test, status)
   end
 
   defp accept(listen, answer, port) do

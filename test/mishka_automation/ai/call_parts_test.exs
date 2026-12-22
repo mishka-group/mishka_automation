@@ -105,7 +105,7 @@ defmodule MishkaAutomation.AI.CallPartsTest do
 
   describe "the addresses a call may reach" do
     test "a public address is the call's base, none is ReqLLM's own" do
-      assert {:ok, [base_url: "https://203.0.113.10/v1"]} =
+      assert {:ok, [base_url: "https://203.0.113.10/v1", address: {203, 0, 113, 10}]} =
                Auth.address("https://203.0.113.10/v1")
 
       assert {:ok, []} = Auth.address(nil)

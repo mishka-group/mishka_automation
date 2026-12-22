@@ -82,7 +82,7 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
     end
 
     test "https checks the certificate and the server name against the host, not the address" do
-      %{port: port, cacerts: cacerts} = tls!(~c"shop.example")
+      %{port: port, cacerts: cacerts} = Http.listen_tls!(~c"shop.example")
       resolve!(%{"shop.example" => [{127, 0, 0, 1}], "other.example" => [{127, 0, 0, 1}]})
       env!(:req_options, connect_options: [transport_opts: [cacerts: cacerts]])
 
@@ -112,43 +112,6 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       :gen_tcp.close(socket)
       assert {:error, "connection refused"} = get("http://shop.example:#{port}/")
     end
-  end
-
-  # A TLS server whose certificate is for `host`, and what a client trusts to accept it.
-  defp tls!(host) do
-    san = {:Extension, {2, 5, 29, 17}, false, [dNSName: host]}
-    key = [key: {:namedCurve, :secp256r1}, digest: :sha256]
-
-    %{server_config: server, client_config: client} =
-      :public_key.pkix_test_data(%{
-        server_chain: %{root: key, intermediates: [], peer: [{:extensions, [san]} | key]},
-        client_chain: %{root: key, intermediates: [], peer: key}
-      })
-
-    {:ok, listen} =
-      :ssl.listen(
-        0,
-        [:binary, active: false, reuseaddr: true, log_level: :none, ip: {127, 0, 0, 1}] ++ server
-      )
-
-    {:ok, {_ip, port}} = :ssl.sockname(listen)
-    test = self()
-    start_supervised!({Task, fn -> serve_tls(listen, test) end})
-    %{port: port, cacerts: client[:cacerts]}
-  end
-
-  defp serve_tls(listen, test) do
-    {:ok, socket} = :ssl.transport_accept(listen)
-
-    with {:ok, socket} <- :ssl.handshake(socket),
-         {:ok, [sni_hostname: name]} <- :ssl.connection_information(socket, [:sni_hostname]),
-         {:ok, _request} <- :ssl.recv(socket, 0) do
-      send(test, {:served, name})
-      :ssl.send(socket, "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
-      :ssl.close(socket)
-    end
-
-    serve_tls(listen, test)
   end
 
   describe "a redirect" do

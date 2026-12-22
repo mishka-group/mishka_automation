@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.OnProvider do
       to try, or says in a sentence what is wrong with it. A model the site also keeps as a row
       (`MishkaAutomation.Model`, added by its id) has the row's price, and is refused while that
       row is turned off.
-    * `call/4` makes the call: at the provider's address, inside its requests and tokens a minute
+    * `call/4` makes the call: at the provider's address, once it was checked, inside its requests and tokens a minute
       (`MishkaAutomation.AI.Limits`), with its headers, and with its keys in order, each only
       to the host it was typed for (`MishkaAutomation.AI.Auth.key/3`). A key the
       provider refuses, or holds over its limit, tells
@@ -179,19 +179,15 @@ defmodule MishkaAutomation.AI.OnProvider do
 
       headers = Provider.headers(found.plugin, ModelProvider.as_map(provider), %{})
 
-      options =
-        base ++
-          [
-            req_http_options:
-              [headers: headers, max_retries: 0, receive_timeout: timeout] ++
-                (opts[:req_http_options] || [])
-          ]
+      http =
+        [headers: headers, max_retries: 0, receive_timeout: timeout] ++
+          (opts[:req_http_options] || [])
 
       keyed(
         %{
           site_id: site_id,
           provider: provider,
-          options: options,
+          options: Auth.options(base, http),
           heard: [timeout: timeout] ++ Keyword.take(opts, [:slow_down, :could_not]),
           fun: fun
         },

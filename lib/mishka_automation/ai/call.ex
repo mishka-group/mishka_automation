@@ -729,19 +729,21 @@ defmodule MishkaAutomation.AI.Call do
   defp options(%{chosen: chosen} = sent, secret) do
     timeout = ModelProvider.limits(chosen.provider)["timeout"] * 1000
 
-    [
-      api_key: secret,
-      max_retries: 0,
-      receive_timeout: timeout,
-      req_http_options:
-        [headers: headers(sent), receive_timeout: timeout] ++ plugins(sent) ++ http_options()
-    ]
-    |> Kernel.++(sent.base)
+    http =
+      [headers: headers(sent), receive_timeout: timeout] ++ plugins(sent) ++ http_options()
+
+    [api_key: secret, max_retries: 0, receive_timeout: timeout]
+    |> Kernel.++(reached(sent, http))
     |> Kernel.++(max_tokens(sent))
     |> Kernel.++(effort(sent))
     |> Kernel.++(tools(sent))
     |> Kernel.++(provider_options(sent, secret))
   end
+
+  defp reached(%{kind: kind, base: base}, http) when kind in [:text, :object],
+    do: Auth.options(base, http)
+
+  defp reached(%{base: base}, http), do: Auth.stream_options(base, http)
 
   defp http_options, do: Keyword.get(env(), :req_http_options, [])
 

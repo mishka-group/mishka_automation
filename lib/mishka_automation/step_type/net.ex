@@ -270,9 +270,16 @@ defmodule MishkaAutomation.StepType.Net do
   network, unless the host allows private hosts.
   """
   @spec check_address(String.t()) :: :ok | {:error, String.t()}
-  def check_address(url) do
+  def check_address(url), do: with({:ok, _address} <- checked_address(url), do: :ok)
+
+  @doc """
+  The checks of `check_address/1`, answered with the address they passed, for a caller that
+  connects there itself (`MishkaAutomation.StepType.Net.Pinned`): the name is not looked up again.
+  """
+  @spec checked_address(String.t()) :: {:ok, :inet.ip_address()} | {:error, String.t()}
+  def checked_address(url) do
     case url |> web() |> resolved_address() do
-      {:ok, _address} -> :ok
+      {:ok, address} -> {:ok, address}
       {_refused_or_error, sentence} -> {:error, sentence}
     end
   end

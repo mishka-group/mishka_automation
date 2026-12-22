@@ -19,7 +19,13 @@ defmodule MishkaAutomation.AI.Auth do
       http(s), and never inside this network unless the host allows private hosts
       (`config :mishka_automation, allow_private_hosts: true`), or the address's host is one the
       host names (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost"]`,
-      plain http allowed, as the suite's stand-in needs).
+      plain http allowed, as the suite's stand-in needs). It answers the IP address the check
+      passed (`:address`) beside `:base_url`; a host the host names is not looked up here.
+    * `options/2` and `stream_options/2` are the ReqLLM options that send the call to that IP
+      address, so a name that answers another one a moment later is not asked again; TLS, the
+      certificate's check and `Host` keep the name (`MishkaAutomation.StepType.Net.Pinned`). An
+      answer goes through Req and a stream through Finch, each on a connection of its own. With
+      no address the library's own is used, a name written in its code.
     * `unlogged/2` sends a call with its key kept out of every provider log line (below).
 
   Every answer is a keyword list for ReqLLM, or `{:error, sentence}`.
@@ -61,6 +67,7 @@ defmodule MishkaAutomation.AI.Auth do
   alias MishkaAutomation.Helpers.LogFilter
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
+  alias MishkaAutomation.StepType.Net.Pinned
 
   @held __MODULE__
   @callers [{{:"$1", :_, :_}, [], [:"$1"]}]
@@ -83,18 +90,51 @@ defmodule MishkaAutomation.AI.Auth do
   end
 
   @doc """
-  `[base_url: url]` when `url` is an address a call may go to (see the moduledoc), `[]` for none,
-  or `{:error, sentence}`.
+  `[base_url: url, address: ip]` when `url` is an address a call may go to (see the moduledoc),
+  with no `address` for a host the host names, `[]` for no `url`, or `{:error, sentence}`. Handed
+  to `options/2` or `stream_options/2`.
   """
   @spec address(String.t() | nil) :: {:ok, keyword()} | {:error, String.t()}
   def address(url) when is_binary(url) and url != "" do
     case named_private?(url) do
       true -> {:ok, [base_url: url]}
-      false -> with :ok <- Net.check_address(url), do: {:ok, [base_url: url]}
+      false -> with {:ok, ip} <- Net.checked_address(url), do: {:ok, [base_url: url, address: ip]}
     end
   end
 
   def address(_url), do: {:ok, []}
+
+  @doc """
+  The ReqLLM options of a call to `base` (`address/1`) that is answered whole,
+  with the Req options `http`: `base` without its `address`, and `req_http_options:` that connect
+  to it.
+  """
+  @spec options(keyword(), keyword()) :: keyword()
+  def options(base, http) do
+    case Keyword.pop(base, :address) do
+      {nil, base} -> base ++ [req_http_options: http]
+      {address, base} -> base ++ [req_http_options: Pinned.options(http, address)]
+    end
+  end
+
+  @doc "`options/2` for a stream, which ReqLLM sends through its own Finch instance."
+  @spec stream_options(keyword(), keyword()) :: keyword()
+  def stream_options(base, http) do
+    case Keyword.pop(base, :address) do
+      {nil, base} ->
+        base ++ [req_http_options: http]
+
+      {address, base} ->
+        finch = ReqLLM.Application.finch_name()
+        {connect, http} = Keyword.pop(http, :connect_options, [])
+
+        base ++
+          [
+            req_http_options: http,
+            on_finch_request: &Pinned.finch(&1, finch, address, connect)
+          ]
+    end
+  end
 
   @doc "The hosts the host lets a model call reach inside the network (none unless set)."
   @spec private_hosts() :: [String.t()]

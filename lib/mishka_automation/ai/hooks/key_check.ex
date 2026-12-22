@@ -19,7 +19,8 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   The listing call is the wire's: `GET <base>/v1/models` with `x-api-key` on the Anthropic wire,
   `GET <base>/v1beta/models` with `x-goog-api-key` for Gemini, `GET <base>/models` with a bearer
   key on the OpenAI wires. The kind's own address (`base_url` nil) is its plugin's; an address a
-  person typed is checked first (`MishkaAutomation.AI.Auth.address/1`). The row's extra headers
+  person typed is checked first, and the call connects to the address that was checked
+  (`MishkaAutomation.AI.Auth.address/1`). The row's extra headers
   and the user agent go with it (`MishkaAutomation.AI.Provider.headers/3`).
 
   The key is cut out of every log line while the call runs (`MishkaAutomation.AI.Auth.unlogged/2`)
@@ -66,10 +67,15 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
     with {:ok, module} <- Provider.fetch(kind),
          %{wire: wire, base_url: own} = Plugins.values(module),
          {:ok, base} <- address(data[:base_url], own) do
-      row = %{kind: kind, base_url: base, wire: data[:wire] || wire, headers: data[:headers]}
+      row = %{
+        kind: kind,
+        base_url: base[:base_url],
+        wire: data[:wire] || wire,
+        headers: data[:headers]
+      }
 
       key
-      |> Auth.unlogged(fn -> listed(module, row, key) end)
+      |> Auth.unlogged(fn -> listed(module, row, key, base) end)
       |> heard(key)
     else
       :error -> :ok
@@ -78,20 +84,12 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   end
 
   # A typed address is checked; the kind's own is its plugin's.
-  defp address(nil, own), do: {:ok, own}
-  defp address(own, own), do: {:ok, own}
+  defp address(typed, own) when typed in [nil, own], do: {:ok, [base_url: own]}
+  defp address(typed, _own), do: Auth.address(typed)
 
-  defp address(typed, _own) do
-    case Auth.address(typed) do
-      {:ok, [base_url: base]} -> {:ok, base}
-      {:ok, []} -> {:ok, nil}
-      {:error, sentence} -> {:error, sentence}
-    end
-  end
+  defp listed(_module, %{base_url: nil}, _key, _checked), do: :unchecked
 
-  defp listed(_module, %{base_url: nil}, _key), do: :unchecked
-
-  defp listed(module, %{wire: wire, base_url: base} = row, key) do
+  defp listed(module, %{wire: wire, base_url: base} = row, key, checked) do
     options =
       Keyword.merge(
         [
@@ -104,7 +102,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
         req_options()
       )
 
-    Req.get(options)
+    checked |> Auth.options(options) |> Keyword.fetch!(:req_http_options) |> Req.get()
   end
 
   defp path(:anthropic, base), do: base <> "/v1/models"
