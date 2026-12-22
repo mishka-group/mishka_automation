@@ -11,7 +11,7 @@ Everything planned is built and on master. These things are left before #266, #2
    - dialyzer: `lib/mishka_automation_web/run/page.ex:254` (two warnings) and `:619`, an opaque `MapSet`. `MapSet.new([])` did not clear it. One ignore entry for `builder/parts.ex` (`:contract_with_opaque`) is unused.
 2. **Six small display faults** from the last browser check: the lines with (#266) in `TODO.md`.
 3. **Nine small faults** seen while writing the guide: #295.
-4. **The owner's guide:** six chapters are done, five parts and the developer docs are left (`2026-12-22-ai-guide.md`).
+4. **The owner's guide:** its text and the developer docs are done; its pictures are left (`2026-12-22-ai-guide.md`). Checking them against the code found three gaps of the agent step: a "Never allowed" rule does not stop its tools ([#300](https://github.com/mishka-group/mishka_automation/issues/300), first), the site's limit on rounds is not read ([#297](https://github.com/mishka-group/mishka_automation/issues/297)), and the Library counts none of its calls ([#296](https://github.com/mishka-group/mishka_automation/issues/296)).
 5. **Then:** the full suite and all linters once more, one look in the browser, and close the issues.
 
 Tests also leave folders under `priv/static/uploads/`, which git does not ignore: find the test and let it clean up.
@@ -52,9 +52,9 @@ Tests also leave folders under `priv/static/uploads/`, which git does not ignore
    - #287 is built: a run held midway by a budget waits and keeps its place (ADR 0045, `docs/ai.md` "A run held midway"). Left: a look in Chrome.
    - #280: a crash of a key page logs no typed key now. Left: use `log: false` on the core's `use` once mishka_cms_core#234 is merged and released.
 6. **Open owner questions:**
-   - How a site picks its default provider: the `default?` tag is data only today.
+   - Whether the tag "the default" on a provider goes or means something: it is data only today (#298).
    - Budgets beside the ledger as on the board, or the #168 tabs (asked on #267).
-   - Should `knowledge:search:before` and `:after` fail closed too? Today a search a plugin could not judge still runs, as their docs say; the reader's read policy filters every hit first (FRICTION row, open).
+   - Should `knowledge:search:before` and `:after` fail closed too? Today a search a plugin could not judge still runs, as their docs say; the reader's read policy filters every hit first (#299).
 
 ## How the work ran
 
