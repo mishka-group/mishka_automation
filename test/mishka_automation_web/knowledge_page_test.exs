@@ -365,6 +365,22 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     end
   end
 
+  test "a long question with no space, shown back when nothing is found, breaks inside its box",
+       ctx do
+    long = String.duplicate("a", 500)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      view |> form("#knowledge-find-form") |> render_change(%{"q" => long})
+      render_async(view)
+
+      assert [said] =
+               text(view, ~S([data-testid=knowledge-find-empty] .\[overflow-wrap\:anywhere\]))
+
+      assert said =~ long
+    end
+  end
+
   test "a second tab sees a new note with no reload", ctx do
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
     assert titles(view) == []

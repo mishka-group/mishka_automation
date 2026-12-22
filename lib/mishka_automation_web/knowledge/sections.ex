@@ -440,7 +440,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             <div class="text-sm font-bold text-[#17161a]">
               {(@question == "" && gettext("Ask something")) || gettext("Nothing was found")}
             </div>
-            <div class={[sub(), "max-w-[380px]"]}>
+            <div class={[sub(), "max-w-[380px] [overflow-wrap:anywhere]"]}>
               {no_hits(@question, @result, @meaning?)}
             </div>
             <div class="mt-1.5 flex flex-wrap justify-center gap-1.5">
