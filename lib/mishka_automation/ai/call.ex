@@ -179,7 +179,6 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
   alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Memory.Connections
   alias MishkaAutomation.Spend.InFlight
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
@@ -613,27 +612,18 @@ defmodule MishkaAutomation.AI.Call do
   ## The keys, one by one
 
   defp keyed(sent, [name | others]) do
-    case secret(sent.request.site_id, name, sent.base[:base_url]) do
+    case Auth.secret(sent.request.site_id, name, sent.base[:base_url]) do
       {:ok, secret, connection} ->
         secret
         |> Auth.unlogged(fn -> sent(sent, secret) end)
         |> answered(sent, secret)
-        |> tap(&noted(connection, &1))
+        |> tap(&Auth.noted(connection, &1))
         |> next(sent, name, others)
 
       {:error, sentence} ->
         next({:key_refused, sentence}, sent, name, others)
     end
   end
-
-  defp secret(_site_id, nil, _url), do: {:ok, "", nil}
-  defp secret(site_id, name, url), do: Auth.key(site_id, name, url)
-
-  # The key's "Last used", written once a minute: a call writes nothing for it.
-  defp noted(nil, _result), do: :ok
-
-  defp noted(connection, result),
-    do: Connections.noted(connection, match?({:key_refused, _sentence}, result))
 
   defp next({:key_refused, sentence}, sent, name, others) do
     key_refused(sent, name, :refused)

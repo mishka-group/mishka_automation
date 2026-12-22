@@ -262,7 +262,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   def checked(object, settings) do
     allowed = outcomes_of(settings) -- ["refused"]
 
-    with {:ok, %Answer{} = answer} <- built(Answer.builder(object)),
+    with {:ok, %Answer{} = answer} <- Step.built(Answer.builder(object)),
          true <-
            answer.label in allowed ||
              {:error,
@@ -273,11 +273,6 @@ defmodule MishkaAutomation.AI.StepType.Classify do
       {:ok, %{"label" => answer.label, "why" => answer.why, "confidence" => answer.confidence}}
     end
   end
-
-  defp built({:ok, answer}), do: {:ok, answer}
-
-  defp built({:error, errors}),
-    do: {:error, Enum.map(List.wrap(errors), &"#{Map.get(&1, :field)}: #{Map.get(&1, :message)}")}
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

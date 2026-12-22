@@ -161,7 +161,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp dollars(number) when is_integer(number), do: Decimal.new(number)
-  defp dollars(number), do: Decimal.from_float(number * 1.0)
+  defp dollars(number), do: Decimal.from_float(:erlang.float(number))
 
   ## The loop
 
@@ -432,7 +432,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   defp text_of(%{content: content}) when is_list(content),
     do:
-      Enum.map_join(content, "", fn
+      Enum.map_join(content, fn
         %{type: :text, text: text} -> text
         _part -> ""
       end)

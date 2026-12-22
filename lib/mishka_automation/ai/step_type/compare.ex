@@ -591,8 +591,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
       order
       |> Enum.map(&Enum.at(entries, &1))
       |> Enum.filter(&(&1["state"] == "answered"))
-      |> Enum.zip(Judge.letters(3))
-      |> Enum.map(fn {entry, letter} -> Map.put(entry, "letter", letter) end)
+      |> Enum.zip_with(Judge.letters(3), &Map.put(&1, "letter", &2))
 
     letters = Enum.map(shown, & &1["letter"])
 

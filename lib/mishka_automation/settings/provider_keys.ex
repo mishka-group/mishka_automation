@@ -195,9 +195,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   defp taken?(site_id, name) do
     Connection
     |> Ash.Query.filter(fragment("lower(?)", name) == ^String.downcase(name))
-    |> Ash.Query.limit(1)
-    |> Ash.read!(authorize?: false, tenant: site_id, page: false)
-    |> Kernel.!=([])
+    |> Ash.exists?(authorize?: false, tenant: site_id)
   end
 
   ## The key, checked with the provider

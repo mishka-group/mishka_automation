@@ -234,7 +234,7 @@ defmodule MishkaAutomation.Script do
        Map.merge(meta, %{
          outcome: outcome(answer),
          limit: limit(answer),
-         waited_ms: waits |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.sum()
+         waited_ms: waits |> Map.values() |> Enum.sum_by(&elem(&1, 0))
        })}
     end)
   end

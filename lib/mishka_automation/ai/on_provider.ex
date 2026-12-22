@@ -61,7 +61,6 @@ defmodule MishkaAutomation.AI.OnProvider do
   alias MishkaAutomation.AI.{Auth, Call, Limits, Models, Provider, Said, Step}
   alias MishkaAutomation.AI.Call.{Answer, Request}
   alias MishkaAutomation.Knowledge.Tokens
-  alias MishkaAutomation.Memory.Connections
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
   alias MishkaAutomation.Spend.InFlight
 
@@ -313,7 +312,7 @@ defmodule MishkaAutomation.AI.OnProvider do
     tokens =
       case said[:tokens] do
         tokens when is_integer(tokens) and tokens > 0 -> tokens
-        _uncounted -> texts |> Enum.map(&Tokens.estimate/1) |> Enum.sum()
+        _uncounted -> Enum.sum_by(texts, &Tokens.estimate/1)
       end
 
     %{tokens: tokens, cost: cost(tokens, model[:price_in], said[:cost])}
@@ -427,12 +426,12 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp address(%{plugin: plugin}), do: Plugins.values(plugin).base_url
 
   defp keyed(call, [name | others]) do
-    case secret(call.site_id, name, call.options[:base_url]) do
+    case Auth.secret(call.site_id, name, call.options[:base_url]) do
       {:ok, secret, connection} ->
         secret
         |> Auth.unlogged(fn -> call.fun.(signed(secret) ++ call.options) end)
         |> heard(call, secret)
-        |> tap(&noted(connection, &1))
+        |> tap(&Auth.noted(connection, &1))
         |> next(call, name, others)
 
       {:error, sentence} ->
@@ -443,15 +442,6 @@ defmodule MishkaAutomation.AI.OnProvider do
   # A server of the site needs no key: ReqLLM is told so, and sends no authorization.
   defp signed(""), do: [provider_options: [auth_mode: :none]]
   defp signed(secret), do: [api_key: secret]
-
-  defp secret(_site_id, nil, _url), do: {:ok, "", nil}
-  defp secret(site_id, name, url), do: Auth.key(site_id, name, url)
-
-  # The key's "Last used", written once a minute: a call writes nothing for it.
-  defp noted(nil, _result), do: :ok
-
-  defp noted(connection, result),
-    do: Connections.noted(connection, match?({:key_refused, _sentence}, result))
 
   defp heard({:ok, result}, _call, _secret), do: {:ok, result}
 

@@ -31,7 +31,7 @@ defmodule MishkaAutomation.AI.Judge do
   require Ash.Expr
   require Ash.Query
 
-  alias MishkaAutomation.AI.{Fence, Provider}
+  alias MishkaAutomation.AI.{Fence, Provider, Step}
   alias MishkaAutomation.{Model, ModelJob, Plugins}
 
   @job "judge"
@@ -290,7 +290,7 @@ defmodule MishkaAutomation.AI.Judge do
   """
   @spec checked(map(), [String.t()]) :: {:ok, map()} | {:error, [String.t()]}
   def checked(object, letters) do
-    with {:ok, %Verdict{} = verdict} <- built(Verdict.builder(object)),
+    with {:ok, %Verdict{} = verdict} <- Step.built(Verdict.builder(object)),
          true <-
            verdict.winner in letters ||
              {:error,
@@ -308,9 +308,4 @@ defmodule MishkaAutomation.AI.Judge do
       {:ok, %{"winner" => verdict.winner, "ranking" => verdict.ranking, "why" => verdict.why}}
     end
   end
-
-  defp built({:ok, verdict}), do: {:ok, verdict}
-
-  defp built({:error, errors}),
-    do: {:error, Enum.map(List.wrap(errors), &"#{Map.get(&1, :field)}: #{Map.get(&1, :message)}")}
 end

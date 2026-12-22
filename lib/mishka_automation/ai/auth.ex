@@ -69,6 +69,7 @@ defmodule MishkaAutomation.AI.Auth do
 
   alias MishkaAutomation.AI.Said
   alias MishkaAutomation.Helpers.LogFilter
+  alias MishkaAutomation.Memory.Connections
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Net.Pinned
@@ -92,6 +93,19 @@ defmodule MishkaAutomation.AI.Auth do
       {:error, _why, sentence} -> {:error, sentence}
     end
   end
+
+  @doc "`key/3` for a call, with an empty secret and no connection for a call that names no key."
+  @spec secret(String.t(), String.t() | nil, String.t() | nil) ::
+          {:ok, String.t(), struct() | nil} | {:error, String.t()}
+  def secret(_site_id, nil, _url), do: {:ok, "", nil}
+  def secret(site_id, name, url), do: key(site_id, name, url)
+
+  @doc "Writes a key's \"Last used\" once a call ends, at most once a minute; nothing for no key."
+  @spec noted(struct() | nil, term()) :: :ok
+  def noted(nil, _result), do: :ok
+
+  def noted(connection, result),
+    do: Connections.noted(connection, match?({:key_refused, _sentence}, result))
 
   @doc """
   `[base_url: url, address: ip]` when `url` is an address a call may go to (see the moduledoc),

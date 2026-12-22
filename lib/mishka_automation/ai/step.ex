@@ -82,6 +82,16 @@ defmodule MishkaAutomation.AI.Step do
   @type snoozed :: {:snooze, pos_integer(), kept()} | {:held, Call.hold(), kept()}
 
   @doc """
+  What a `guarded_struct` builder made of a model's answer, its errors said as the lines the model
+  is asked again with.
+  """
+  @spec built({:ok, struct()} | {:error, term()}) :: {:ok, struct()} | {:error, [String.t()]}
+  def built({:ok, answer}), do: {:ok, answer}
+
+  def built({:error, errors}),
+    do: {:error, Enum.map(List.wrap(errors), &"#{Map.get(&1, :field)}: #{Map.get(&1, :message)}")}
+
+  @doc """
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
   engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
   `extra` adds to it (a `schema`, a `turn`, more `messages`). The step's skills end the system
