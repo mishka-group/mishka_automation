@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
   import ExUnit.CaptureLog
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.{Catalog, Error, Tool}
+  alias MishkaAutomation.Hub.{Call, Catalog, Error, Tool}
   alias MishkaAutomation.KnowledgeNote
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Knowledge
@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
   @old "automation:knowledge_note:make_old"
   @copy "runtime:component:duplicate"
   @settings "runtime:site_setting:read"
+  @version "automation:skill:new_version"
 
   setup do
     people = people!(["admin:dashboard:automation:*"])
@@ -74,6 +75,32 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
 
       assert cannot == []
     end
+
+    test "runs a twin only where the door holds it to one site", ctx do
+      caller = hub(ctx.master, ctx.site)
+
+      loose =
+        for %Tool{server_id: nil} = tool <- Catalog.tools(),
+            tool = Tool.for_caller(tool, caller),
+            Tool.twin?(tool),
+            action = Info.action(tool.resource, tool.action),
+            action.type != :read,
+            not held?(action.type, tool, Info.multitenancy_attribute(tool.resource)),
+            do: {tool.name, action.name}
+
+      assert loose == []
+    end
+
+    # A record the door reads first to see its site, or a new one whose site field it fills.
+    defp held?(_type, _tool, nil), do: false
+
+    defp held?(type, tool, _attribute) when type in [:update, :destroy],
+      do: not is_nil(Tool.read_action(tool))
+
+    defp held?(:create, tool, attribute),
+      do: attribute in Info.action_inputs(tool.resource, tool.action)
+
+    defp held?(_generic, _tool, _attribute), do: false
 
     # Why a master can never run `tool`, or nil: its action, or the read that finds the record
     # it changes, asks for a site the door does not give it.
@@ -200,6 +227,55 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
 
       ctx.master |> hub(ctx.site) |> call_tool(@old, on_site(args, ctx.other)) |> assert_allowed()
       assert state(theirs) == :old
+    end
+  end
+
+  describe "a twin whose record a plain read finds on any site" do
+    defp folder(text),
+      do: [
+        %{
+          "path" => "SKILL.md",
+          "text" => "---\nname: house-style\ndescription: A step writes a post.\n---\n#{text}"
+        }
+      ]
+
+    defp skill!(actor, site),
+      do:
+        MishkaAutomation.create_skill!(
+          %{title: "House style", category: :writing, files: folder("Write short.")},
+          actor: actor,
+          tenant: site && site.id
+        )
+
+    # As an agent step runs a call its own card approved.
+    defp approved(caller, args), do: Call.run(caller, @version, args, asked: true)
+
+    defp versions(skill),
+      do: Ash.load!(skill, :versions, tenant: skill.site_id, authorize?: false).versions
+
+    test "changes a skill of the run's site, or of the site a call names, and no other", ctx do
+      theirs = skill!(ctx.stranger, ctx.other)
+      change = &%{"id" => &1.id, "input" => %{"files" => folder("Write long.")}}
+
+      calls = [
+        {in_run(ctx.master, ctx.site), change.(theirs)},
+        {hub(ctx.master, ctx.site), on_site(change.(theirs), ctx.site)}
+      ]
+
+      for {caller, args} <- calls do
+        answer = approved(caller, args)
+        assert %{"errors" => [%{"code" => "not_found", "fields" => ["id"]}]} = Error.of(answer)
+      end
+
+      assert [_first] = versions(theirs)
+
+      there = on_site(change.(theirs), ctx.other)
+      ctx.master |> hub(ctx.site) |> approved(there) |> assert_allowed()
+      assert [_first, _second] = versions(theirs)
+
+      mine = skill!(ctx.admin, ctx.site)
+      ctx.master |> in_run(ctx.site) |> approved(change.(mine)) |> assert_allowed()
+      assert [_first, _second] = versions(mine)
     end
   end
 

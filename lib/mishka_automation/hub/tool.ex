@@ -832,15 +832,18 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @doc """
   The read a master twin of an update or a removal finds its record with: the master twin of the
-  resource's primary read (`master_read` for `read`), which skips the tenant as the twin does.
-  Nil for any other tool, whose record is read by the resource's primary read on the tenant.
+  resource's primary read (`master_read` for `read`), which skips the tenant as the twin does, or
+  that primary read itself when it has no twin: it may run with no tenant and then finds every
+  site's records (a skill's). Nil for any other tool, whose record is read by the resource's
+  primary read on the tenant.
   """
   @spec read_action(t()) :: atom() | nil
   def read_action(%__MODULE__{} = tool) do
     with true <- twin?(tool),
          %{type: type} when type in [:update, :destroy] <-
-           Ash.Resource.Info.action(tool.resource, tool.action) do
-      master_read(tool.resource)
+           Ash.Resource.Info.action(tool.resource, tool.action),
+         %{name: read} <- Ash.Resource.Info.primary_action(tool.resource, :read) do
+      master_read(tool.resource) || read
     else
       _none -> nil
     end

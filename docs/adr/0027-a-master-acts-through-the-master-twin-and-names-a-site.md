@@ -42,7 +42,9 @@ would multiply the addresses; a second set of tools for masters would double the
    master could never run.
 6. **A run stays on its own site.** A call from inside a run (a step's tool, an agent's) acts on
    the run's site whoever the run acts for: `site` names no other, and a twin's record by id is
-   read first and refused when it is another site's (#266).
+   read first and refused when it is another site's (#266). A resource with no `master_` read whose
+   own read may run with no tenant (a skill) is read with that one. `master_tools_test.exs` walks
+   the catalogue for a changing twin the door cannot hold to one site.
 7. **Judged on both sites.** A call that names another site is judged again on that site (its
    tools turned off, its Never, its rules) and the stricter verdict holds. The row is written on
    the address's site, whose key made the call.
