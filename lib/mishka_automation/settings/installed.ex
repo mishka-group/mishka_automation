@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Settings.Installed do
   count each).
   """
   @spec list(String.t() | nil) :: [plugin()]
-  def list(site_id), do: [engine(), levels(), budgets() | installed(site_id, nil)]
+  def list(site_id), do: [engine(), levels(), budgets(site_id) | installed(site_id, nil)]
 
   @doc """
   The plugin `id` (its package name), or nil: one of Automation's own or an installed package. It
@@ -103,7 +103,7 @@ defmodule MishkaAutomation.Settings.Installed do
     case {id, Trust.plugin()} do
       {@core, _levels} -> engine()
       {levels, levels} -> levels()
-      {@budget, _levels} -> budgets()
+      {@budget, _levels} -> budgets(site_id)
       _installed -> List.first(installed(site_id, id))
     end
   end
@@ -324,7 +324,7 @@ defmodule MishkaAutomation.Settings.Installed do
     )
   end
 
-  defp budgets do
+  defp budgets(site_id) do
     @budget
     |> own(gettext("Budget"),
       adds: gettext("Budgets, and the caps of the model providers"),
@@ -339,15 +339,28 @@ defmodule MishkaAutomation.Settings.Installed do
       ],
       settings: []
     )
-    |> Map.merge(%{
-      core?: false,
+    |> Map.merge(budgets_off(site_id))
+    |> Map.put(:core?, false)
+  end
+
+  # Switched for every site at once by a master on All sites.
+  defp budgets_off(nil),
+    do: %{
+      off_text: gettext("Off: no site's calls are held by its budgets."),
+      off_ask:
+        gettext(
+          "No budget and no provider's cap holds any site's model calls while it is off. What each call costs is still counted."
+        )
+    }
+
+  defp budgets_off(_site_id),
+    do: %{
       off_text: gettext("Off: this site's calls are not held by its budgets."),
       off_ask:
         gettext(
           "No budget and no provider's cap holds this site's model calls while it is off. What each call costs is still counted."
         )
-    })
-  end
+    }
 
   defp own(id, title, opts) do
     %{

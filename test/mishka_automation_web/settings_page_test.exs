@@ -550,13 +550,15 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
     test "Budget is switched off for the site, and for every site by a master", ctx do
       card = "[data-testid=settings-plugin-mishka_automation_budget]"
-      off = "Off: this site's calls are not held by its budgets."
       key = MishkaAutomation.Settings.Installed.off_key()
       on_exit(fn -> MishkaCmsCore.Settings.put(key, nil) end)
 
-      for {conn, site_id, whose} <- [
-            {ctx.site_conn, ctx.site.id, "for this site?"},
-            {ctx.conn, nil, "for every site?"}
+      for {conn, site_id, whose, asks, off} <- [
+            {ctx.site_conn, ctx.site.id, "for this site?",
+             "holds this site&#39;s model calls while it is off",
+             "Off: this site's calls are not held by its budgets."},
+            {ctx.conn, nil, "for every site?", "holds any site&#39;s model calls while it is off",
+             "Off: no site's calls are held by its budgets."}
           ] do
         view = open(conn, @path <> "?section=plugins")
         refute has_element?(view, card, off)
@@ -591,6 +593,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view
       |> element(picker)
+        assert html =~ asks
       |> render_hook("relation_select", %{
         "filter" => "site_id",
         "id" => ctx.site.id,

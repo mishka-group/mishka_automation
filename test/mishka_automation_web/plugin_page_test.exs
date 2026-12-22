@@ -359,6 +359,33 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     end
   end
 
+  test "Budget is switched off for the site, and for every site by a master on All sites", ctx do
+    budget = Installed.budget()
+    on_exit(fn -> MishkaCmsCore.Settings.put(Installed.off_key(), %{}) end)
+
+    for {conn, asks, body, off, toast} <- [
+          {ctx.site_conn, "Turn off &quot;Budget&quot; for this site?",
+           "holds this site&#39;s model calls while it is off",
+           "Off: this site's calls are not held by its budgets.",
+           "&quot;Budget&quot; is off for this site."},
+          {ctx.conn, "Turn off &quot;Budget&quot; for every site?",
+           "holds any site&#39;s model calls while it is off",
+           "Off: no site's calls are held by its budgets.",
+           "&quot;Budget&quot; is off for every site."}
+        ] do
+      {:ok, view, _html} = open(conn, Routes.plugin_path(budget))
+      asked = view |> element("[data-testid=plugin-off]") |> render_click() |> unmarked()
+      asked = asked <> unmarked(render(view))
+      assert asked =~ asks
+      assert asked =~ body
+
+      render_click(view, "question_confirm", %{})
+      html = unmarked(render(view))
+      assert html =~ toast
+      assert has_element?(view, "*", off)
+    end
+  end
+
   # The plugin is read after the page connects; its Used by tab is read once it is.
   defp open(conn, path) do
     {:ok, view, _html} = live(conn, path)

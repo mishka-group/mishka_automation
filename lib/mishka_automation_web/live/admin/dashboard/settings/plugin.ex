@@ -303,8 +303,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       end
 
     confirm = [
-      title: gettext("Turn off \"{$plugin}\" for this site?", plugin: plugin.title),
-      body: body <> " " <> gettext("Nothing is deleted, and the other sites are not touched."),
+      title: off_title(socket.assigns.current_user, plugin),
+      body: body <> " " <> off_reach(socket.assigns.current_user),
       tone: (count == 0 && :warn) || :danger,
       confirm_label: gettext("Turn it off"),
       cancel_label: gettext("Cancel")
@@ -386,14 +386,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       {:ok, _off} when on? ->
         socket
         |> fresh()
-        |> Toast.push(:ok, gettext("\"{$plugin}\" is on for this site.", plugin: plugin.title))
+        |> Toast.push(:ok, on_toast(user, plugin))
 
       {:ok, _off} ->
         socket
         |> fresh()
-        |> Toast.push(:warn, gettext("\"{$plugin}\" is off for this site.", plugin: plugin.title),
-          undo: :plugin_on
-        )
+        |> Toast.push(:warn, off_toast(user, plugin), undo: :plugin_on)
 
       {:error, _refused} ->
         socket
@@ -600,7 +598,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         />
         <div class="min-w-0 flex-[1_1_380px]">
           <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-            {gettext("It is off on this site")}
+            {(@current_user.site_id && gettext("It is off on this site")) ||
+              gettext("It is off for every site")}
           </div>
           <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
             {off_text(@plugin, @used_count, @used_text)}
@@ -679,7 +678,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
               {gettext("Package"), @plugin.id},
               {gettext("Version"), version_text(@plugin)},
               {gettext("Kind"), kind_text(@plugin)},
-              {gettext("On this site"), state_text(@plugin, @on?)},
+              {(@current_user.site_id && gettext("On this site")) || gettext("On every site"),
+               state_text(@plugin, @on?)},
               {gettext("On other sites"), gettext("Each site has its own switch")}
             ]}
           />
@@ -1021,6 +1021,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text(%{missing?: true}), do: gettext("Not installed")
   defp kind_text(%{core?: true}), do: gettext("Core")
   defp kind_text(_plugin), do: gettext("Plugin")
+
+  # A master on All sites switches it for every site at once.
+  defp off_title(%{site_id: nil}, plugin),
+    do: gettext("Turn off \"{$plugin}\" for every site?", plugin: plugin.title)
+
+  defp off_title(_person, plugin),
+    do: gettext("Turn off \"{$plugin}\" for this site?", plugin: plugin.title)
+
+  defp off_reach(%{site_id: nil}),
+    do: gettext("Nothing is deleted. A site that set its own keeps its own.")
+
+  defp off_reach(_person),
+    do: gettext("Nothing is deleted, and the other sites are not touched.")
+
+  defp off_toast(%{site_id: nil}, plugin),
+    do: gettext("\"{$plugin}\" is off for every site.", plugin: plugin.title)
+
+  defp off_toast(_person, plugin),
+    do: gettext("\"{$plugin}\" is off for this site.", plugin: plugin.title)
+
+  defp on_toast(%{site_id: nil}, plugin),
+    do: gettext("\"{$plugin}\" is on for every site.", plugin: plugin.title)
+
+  defp on_toast(_person, plugin),
+    do: gettext("\"{$plugin}\" is on for this site.", plugin: plugin.title)
 
   defp off_text(%{off_text: text}, _count, _used), do: text
 
