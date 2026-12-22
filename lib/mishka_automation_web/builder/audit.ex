@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
+  | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
@@ -79,10 +80,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
+  alias MishkaAutomation.Hub.Strict
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -117,6 +120,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
+        tool_inputs(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
@@ -964,6 +968,48 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     }
   end
+
+  # A tool step whose tool needs an input the step does not hand on: the run would fail there. An
+  # input with a `{{path}}` counts as handed, whatever the path gives, and so does one under
+  # `input`, the other shape the hub's door takes.
+  defp tool_inputs(draft, document, site_id) do
+    for step <- List.wrap(draft["steps"]),
+        tool = Use.tool_of(step),
+        [_one | _more] = missing <- [Enum.reject(Tools.needed(tool, site_id), &handed?(step, &1))] do
+      focus(
+        %{
+          rule: "tool_input",
+          level: :warning,
+          group: steps_group(),
+          node: step["id"],
+          message:
+            gettext("Its tool is not given what it needs: {$inputs}",
+              inputs: Strict.names(missing)
+            ),
+          detail:
+            gettext(
+              "The tool {$tool} refuses a call without them, so the run fails at this step.",
+              tool: tool
+            ),
+          suggestion:
+            gettext("Give each a value in the step's Setup, under What it hands the tool."),
+          fixes: []
+        },
+        %{"step" => step["id"], "field" => "args"},
+        places(document)
+      )
+    end
+  end
+
+  defp handed?(step, name) do
+    case get_in(step, ["settings", "args"]) do
+      %{} = args -> given?(args[name]) or (is_map(args["input"]) and given?(args["input"][name]))
+      _none -> false
+    end
+  end
+
+  defp given?(text) when is_binary(text), do: String.trim(text) != ""
+  defp given?(value), do: value != nil
 
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)

@@ -39,7 +39,14 @@ defmodule MishkaAutomation.Hub.ServersTest do
       OutsideServer.start!(
         tools: [
           OutsideServer.tool("list_issues", read: true, description: "Lists open issues."),
-          OutsideServer.tool("Close Issue", description: "Closes an issue.")
+          OutsideServer.tool("Close Issue",
+            description: "Closes an issue.",
+            schema: %{
+              "type" => "object",
+              "properties" => %{"number" => %{"type" => "integer"}},
+              "required" => ["number"]
+            }
+          )
         ],
         answer: fn
           "list_issues", _args, _headers -> {:ok, "2 open issues"}
@@ -121,6 +128,12 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       assert {:ok, %{input_schema: %{}}} =
                Catalog.describe(caller(ctx, ctx.admin), "all", "outside:issues:list_issues")
+
+      assert MishkaAutomation.Tools.needed("outside:issues:close_issue", ctx.site.id) == [
+               "number"
+             ]
+
+      assert MishkaAutomation.Tools.needed("outside:issues:gone", ctx.site.id) == []
     end
 
     test "refuses an address inside the network, unless a developer allowed its host", ctx do

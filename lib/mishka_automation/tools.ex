@@ -59,6 +59,8 @@ defmodule MishkaAutomation.Tools do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.{Events, RiskClass}
+  alias MishkaAutomation.Hub.{Catalog, Servers}
+  alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaCmsCore.Agent.Operation
 
   @enforce_keys [:name]
@@ -129,7 +131,7 @@ defmodule MishkaAutomation.Tools do
 
   def all(site_id),
     do:
-      (all() ++ MishkaAutomation.Hub.Servers.library(site_id))
+      (all() ++ Servers.library(site_id))
       |> Enum.sort_by(&{&1.source, &1.name})
 
   @doc """
@@ -139,13 +141,31 @@ defmodule MishkaAutomation.Tools do
   """
   @spec of(String.t(), String.t() | nil) :: t()
   def of("outside:" <> _rest = name, site_id) do
-    case MishkaAutomation.Hub.Servers.library_tool(site_id, name) do
+    case Servers.library_tool(site_id, name) do
       %__MODULE__{} = tool -> tool
       nil -> %__MODULE__{name: name, missing?: true, summary: missing_summary()}
     end
   end
 
   def of(name, _site_id), do: of(name)
+
+  @doc """
+  The inputs the tool named `name` refuses a call without, as `describe_tool` lists them
+  (`MishkaAutomation.Hub.Tool.needed/1`): the record's `id` first, then its own. None for a tool
+  nobody has. A tool of an outside server reads `site_id`'s servers (one query), any other none.
+  """
+  @spec needed(String.t(), String.t() | nil) :: [String.t()]
+  def needed(name, site_id) do
+    case name |> hub_tools(site_id) |> Enum.find(&(&1.name == name)) do
+      nil -> []
+      tool -> HubTool.needed(tool)
+    end
+  end
+
+  defp hub_tools("outside:" <> _rest, site_id),
+    do: Servers.site_tools(site_id)
+
+  defp hub_tools(_name, _site_id), do: Catalog.tools()
 
   @doc """
   The tool named `name`, a tool only the MCP hub's plugins declare among them
@@ -157,7 +177,7 @@ defmodule MishkaAutomation.Tools do
 
     case Enum.find(operations, &(&1.name == name)) do
       nil ->
-        Enum.find(MishkaAutomation.Hub.Catalog.library(nil), &(&1.name == name)) ||
+        Enum.find(Catalog.library(nil), &(&1.name == name)) ||
           %__MODULE__{name: name, missing?: true, summary: missing_summary()}
 
       operation ->
