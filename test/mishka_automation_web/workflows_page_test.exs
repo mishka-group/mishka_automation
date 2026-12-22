@@ -87,6 +87,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert unmarked(flash["info"]) =~ ~s("#{name}" was created as a draft.)
   end
 
+  defp tick(view, :rows, workflows), do: Enum.each(workflows, &tick(view, &1))
+
+  defp tick(view, :page, _workflows),
+    do: view |> element("[data-testid=workflows-tick-page]") |> render_click()
+
   defp tick(view, workflow) do
     view
     |> element("[data-testid=workflow-tick][phx-value-id='#{workflow.id}']")
@@ -608,6 +613,34 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
     assert %{"Lane 1" => :active, "Lane 2" => :active, "Lane 3" => :active} = states.()
+  end
+
+  for {filter, path} <- [search: "?q=Lane", state: "?state=healthy", none: ""],
+      ticked <- [:rows, :page] do
+    test "archived together, the ticked rows leave the list and nothing stays ticked (#{filter}, #{ticked})",
+         ctx do
+      workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+      view = open(ctx.conn, @path <> unquote(path))
+
+      tick(view, unquote(ticked), workflows)
+      view |> element("[data-testid=workflows-bulk-archive]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "No longer needed"})
+
+      # The browser empties the selection with an event sent from an element of the page. Until it
+      # is answered that element is as it was before, so the rows must not be in it: they would
+      # come back over their own removal.
+      assert_push_event(view, "gervaz:exec-js", %{target: target, js: js})
+      assert js =~ "clear_selection"
+      assert has_element?(view, "##{target}")
+      refute has_element?(view, "##{target} [data-testid=workflows-rows]")
+
+      view |> with_target("#workflows-table") |> render_click("clear_selection", %{})
+      render_async(view)
+
+      assert names(view) == []
+      refute has_element?(view, "[data-testid=workflows-selection-count]")
+      assert has_element?(view, "[data-testid=workflows-empty]")
+    end
   end
 
   test "Change the budget opens the budget form of Trust and budgets with the ticked workflows",
