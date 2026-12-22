@@ -30,6 +30,9 @@ defmodule MishkaAutomation.AI.Ask do
       set no model for uses `default`.
     * `actor`: the person who asks, of the site or a master; the usage counts for them. Nil when
       no person asked. Only their site is checked, see "Who may ask".
+    * `private`: true for a text that is one person's own, such as a note of their notebook: the
+      question keeps no run, see "A private question". With `by_itself: true` nobody is there (a
+      source read on its schedule), so only the keys for runs that start by themselves are used.
     * `instructions`, `max_tokens` (1024), `timeout_ms` (a minute, ten at most) and `name`, what
       its run is called.
 
@@ -52,6 +55,15 @@ defmodule MishkaAutomation.AI.Ask do
   work, so a question asked inside a database transaction never gets an answer, and a LiveView asks
   in `start_async/3`.
 
+  ## A private question
+
+  Whoever may read the site's runs reads what a run was handed. So a question with `private: true`
+  makes no draft and no run: the same step type is run at once, in a task of its own, and nothing
+  of the text or the answer is kept. The provider and keys, the budget gate, the usage row, the
+  fallback and the check of the answer are the same. Two things differ: its cost counts in the
+  site's budget and the person's, never in a project's, and its `run_id` is nil. One that takes
+  longer than `timeout_ms` goes on in its task, so what it cost is still counted.
+
   ## Its answers
 
     * `{:ok, %{answer:, model:, usage:, run_id:}}`: the text, or the object of the schema with
@@ -66,7 +78,7 @@ defmodule MishkaAutomation.AI.Ask do
   ## Telemetry
 
     * `[:mishka_cms, :automation_ai, :asked]` once its run is started, with `:site_id`, `:job`,
-      `:type`, `:actor_id` and `:run_id`;
+      `:type`, `:actor_id` and `:run_id` (nil for a private one);
     * `[:mishka_cms, :automation_ai, :answered]`, `%{duration: native}`, with the same and
       `:outcome` (`:ok`, `:timeout` or `:error`). Never the prompt or the answer.
   """
@@ -77,6 +89,7 @@ defmodule MishkaAutomation.AI.Ask do
   require Ash.Query
 
   alias MishkaAutomation.AI.StepType.{Extract, Generate}
+  alias MishkaAutomation.Engine.Steps
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{ModelJob, Run, Scope, Shapes, StepType, Topics, Workflow}
 
@@ -103,6 +116,16 @@ defmodule MishkaAutomation.AI.Ask do
 
     field :actor, struct()
 
+    field :private, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Keeps no run of it: its text is one person's own."
+
+    field :by_itself, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Of a private question: nobody pressed anything for it, so it is asked as a source's."
+
     field :instructions, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=20000])"
 
@@ -119,7 +142,12 @@ defmodule MishkaAutomation.AI.Ask do
   @typedoc "What a question answers, see the moduledoc."
   @type answer ::
           {:ok,
-           %{answer: String.t() | map(), model: String.t(), usage: map(), run_id: String.t()}}
+           %{
+             answer: String.t() | map(),
+             model: String.t(),
+             usage: map(),
+             run_id: String.t() | nil
+           }}
           | {:error, :not_available | :timeout | String.t() | [map()]}
 
   @doc "The telemetry events of a question, see the moduledoc."
@@ -139,12 +167,20 @@ defmodule MishkaAutomation.AI.Ask do
          {:ok, type, settings} <- step(ask),
          :ok <- on(ask.site_id, [type]),
          {:ok, job} <- job(ask.site_id, ask.job),
-         {:ok, run} <- started(ask, type, %{settings | job: job}) do
-      told(ask, type, run, fn -> awaited(run, ask) end)
+         {:ok, answer} <- answered(ask, type, %{settings | job: job}) do
+      {:ok, answer}
     else
       {:error, %{errors: _errors} = error} -> {:error, sentence(error)}
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  defp answered(%{private: true} = ask, type, settings),
+    do: told(ask, type, nil, fn -> alone(ask, type, settings) end)
+
+  defp answered(ask, type, settings) do
+    with {:ok, run} <- started(ask, type, settings),
+         do: told(ask, type, run.id, fn -> awaited(run, ask) end)
   end
 
   defp of_site(%{actor: nil}), do: :ok
@@ -252,7 +288,7 @@ defmodule MishkaAutomation.AI.Ask do
     |> Ash.create()
   end
 
-  defp told(ask, type, run, fun) do
+  defp told(ask, type, run_id, fun) do
     started = System.monotonic_time()
 
     about = %{
@@ -260,7 +296,7 @@ defmodule MishkaAutomation.AI.Ask do
       job: ask.job,
       type: type.info().key,
       actor_id: ask.actor && ask.actor.id,
-      run_id: run.id
+      run_id: run_id
     }
 
     :telemetry.execute(@asked, %{count: 1}, about)
@@ -279,6 +315,43 @@ defmodule MishkaAutomation.AI.Ask do
   defp outcome({:error, :timeout}), do: :timeout
   defp outcome({:error, _reason}), do: :error
 
+  # The step runs in a task nobody is linked to, so one that is late still ends and its usage row
+  # is kept; the task that waits for it takes a late answer away from the caller's mailbox.
+  defp alone(ask, type, settings) do
+    given = %{settings: settings, input: %{"input" => Shapes.to_data(ask.values)}}
+
+    context = %{
+      site_id: ask.site_id,
+      actor: ask.actor,
+      started_by_kind: if(ask.by_itself, do: :source, else: :person),
+      sandbox: true,
+      stand_in: %{"mode" => "run"}
+    }
+
+    fn ->
+      Steps
+      |> Task.Supervisor.async_nolink(fn -> type.run(given, context) end)
+      |> Task.yield(ask.timeout_ms)
+    end
+    |> Task.async()
+    |> Task.await(:infinity)
+    |> case do
+      {:ok, ended} -> alone(ended, ask.schema)
+      {:exit, _reason} -> {:error, no_answer()}
+      nil -> {:error, :timeout}
+    end
+  end
+
+  defp alone({:ok, %{outcome: outcome, output: output}}, schema),
+    do: answer(%{"outcome" => outcome, "output" => output}, schema, nil, nil)
+
+  defp alone({:ok, %{wait: _until}}, _schema),
+    do: {:error, gettext("The model's provider asks to slow down. Try again in a moment.")}
+
+  defp alone({:error, %{message: sentence}}, _schema), do: {:error, sentence}
+  defp alone({:error, sentence}, _schema) when is_binary(sentence), do: {:error, sentence}
+  defp alone({:error, _reason}, _schema), do: {:error, no_answer()}
+
   # The run's topic is followed before the run is read, so an end between the two is not missed.
   defp awaited(run, ask) do
     fn ->
@@ -290,8 +363,11 @@ defmodule MishkaAutomation.AI.Ask do
     |> Task.async()
     |> Task.await(:infinity)
     |> case do
-      %Run{} = run -> answer(run, ask.schema)
-      :timeout -> {:error, :timeout}
+      %Run{} = run ->
+        answer(get_in(run.data, ["steps", @step]), ask.schema, run.id, run.error)
+
+      :timeout ->
+        {:error, :timeout}
     end
   end
 
@@ -307,15 +383,16 @@ defmodule MishkaAutomation.AI.Ask do
 
   defp reread(run), do: Ash.get!(Run, run.id, tenant: run.site_id, authorize?: false)
 
-  defp answer(%{data: data} = run, schema) do
-    case get_in(data, ["steps", @step]) do
+  # What the question's step ended with, `failed` the sentence of a run that failed.
+  defp answer(ended, schema, run_id, failed) do
+    case ended do
       %{"outcome" => "ok", "output" => output} ->
         {:ok,
          %{
            answer: said(schema, output),
            model: output["model"],
            usage: output["usage"],
-           run_id: run.id
+           run_id: run_id
          }}
 
       %{"outcome" => "invalid", "output" => %{"errors" => errors}} ->
@@ -325,9 +402,11 @@ defmodule MishkaAutomation.AI.Ask do
         {:error, why}
 
       _no_answer ->
-        {:error, run.error || gettext("The model gave no answer.")}
+        {:error, failed || no_answer()}
     end
   end
+
+  defp no_answer, do: gettext("The model gave no answer.")
 
   @about ~w(model fell_back usage card)
 

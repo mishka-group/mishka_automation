@@ -1003,6 +1003,13 @@ MishkaAutomation.ask(%{
   usage counts for the actor.
 - **It counts in the budget of the site's oldest project,** where its hidden drafts live, as well as
   in the site's. A full budget there stops every extension's questions.
+- **A private question** (`private: true`) is for a text that is one person's own, such as a note of
+  their notebook (#312). A run shows its input to whoever may read the site's runs, so a private
+  question makes no draft and no run: the same step runs at once in a task of its own, and only its
+  usage row is kept, with no run on it (`run_id` is nil). It counts in the site's budget and the
+  person's, not in a project's. One that is late goes on and is still counted. With
+  `by_itself: true` nobody pressed anything for it, so only the keys for runs that start by
+  themselves are used.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
 

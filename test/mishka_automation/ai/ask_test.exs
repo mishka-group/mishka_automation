@@ -19,7 +19,7 @@ defmodule MishkaAutomation.AI.AskTest do
 
   alias MishkaAutomation.AI.Ask, as: Question
   alias MishkaAutomation.{Ask, Run, StepTypeSwitch, Usage, Workflow}
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, AIStandIn}
 
   defmodule Tag do
     @moduledoc "The shape a test extension asks for."
@@ -165,6 +165,58 @@ defmodule MishkaAutomation.AI.AskTest do
       request = %{prompt: "Read it.", schema: [%{name: "price", kind: "number"}]}
       assert {{:error, sentence}, _run} = ask!(fn -> ask(ctx, request) end)
       assert unmarked(sentence) == "price must be a number."
+    end
+  end
+
+  describe "a private question" do
+    test "answers the same, keeps no draft and no run, and its usage counts for the person",
+         ctx do
+      AI.expect_call(ctx.stand_in, {:text, ~s({"title":"Mugs"}), usage: %{in: 40, out: 5}})
+      private = %{prompt: "{{input.text}}", values: %{text: "Mugs"}, schema: [%{name: "title"}]}
+
+      assert {:ok, %{answer: %{"title" => "Mugs"}, model: "stand-in-small", run_id: nil} = said} =
+               ask(ctx, Map.put(private, :private, true))
+
+      assert said.usage["tokens_in"] == 40
+      assert Ash.read!(Run, tenant: ctx.site.id, authorize?: false) == []
+      assert workflows(ctx) == []
+      assert [%{tokens_in: 40, run_id: nil, project_id: nil} = usage] = usages(ctx)
+      assert {usage.started_by_id, usage.started_by_kind} == {ctx.admin.id, :person}
+
+      answered = Question.events().answered
+      assert_receive {^answered, _ref, %{duration: _native}, %{outcome: :ok, run_id: nil}}
+    end
+
+    test "that nobody pressed is a source's", ctx do
+      AI.expect_call(ctx.stand_in, {:text, "Hi"})
+      assert {:ok, _said} = ask(ctx, %{prompt: "Hello", private: true, by_itself: true})
+      assert [%{started_by_kind: :source}] = usages(ctx)
+    end
+
+    test "that is late is a timeout, still counted, and leaves the mailbox clean", ctx do
+      follow = AI.follow_calls()
+      AI.expect_call(ctx.stand_in, {:hold, {:text, "Hi", usage: %{in: 7, out: 1}}})
+
+      assert {:error, :timeout} = ask(ctx, %{prompt: "Hello", private: true, timeout_ms: 100})
+      port = ctx.stand_in.port
+      assert_receive {:ai_stand_in_held, ^port, held}
+      AIStandIn.release(held)
+      AI.assert_called(follow, site_id: ctx.site.id, outcome: :answered)
+      assert [%{tokens_in: 7}] = usages(ctx)
+      refute_received {:DOWN, _ref, :process, _pid, _reason}
+      {:messages, left} = Process.info(self(), :messages)
+      refute Enum.any?(left, &match?({ref, _answer} when is_reference(ref), &1))
+    end
+
+    test "that the provider slows down, refuses or cannot answer says so", ctx do
+      AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+
+      assert {:error, slow} = ask(ctx, %{prompt: "Hello", private: true})
+      assert unmarked(slow) =~ "slow down"
+
+      for _model <- 1..2, do: AI.expect_call(ctx.stand_in, :refusal)
+      assert {:error, refused} = ask(ctx, %{prompt: "Hello", private: true})
+      assert unmarked(refused) == "The model stand-in-small refused to answer."
     end
   end
 
