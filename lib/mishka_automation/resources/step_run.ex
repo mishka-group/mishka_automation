@@ -9,6 +9,10 @@ defmodule MishkaAutomation.StepRun do
   next visit is a new row. A step run made inside a branch of a group carries its `branch_id`.
   Only the engine writes them; reading follows the run's project role.
 
+  A step that waited (a person's card, a timer) goes on in a new step run of the same attempt when
+  it wakes, and the one that waited stays `waiting`: it is the record of what the step did up to
+  its wait. The state of the step is its newest step run's (`MishkaAutomationWeb.Run.Page.lane/1`).
+
   Each keeps the kind of step it was and its risk class (`risk_kind`, `risk_class`,
   `MishkaAutomation.Trust.Gate`), as its step and step type said when it ran, so Trust counts the
   calls of each kind from them, and what the level gate did before it (`level_gate`), and the

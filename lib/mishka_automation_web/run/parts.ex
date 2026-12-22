@@ -921,7 +921,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       title={gettext("What each step did")}
       sub={
         gettext(
-          "A new attempt is a new line. Nothing is overwritten. Press a row to see its record above."
+          "A new attempt is a new line, and so is a step that goes on after a wait. Nothing is overwritten. Press a row to see its record above."
         )
       }
       icon="list"
@@ -954,7 +954,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
             class={row_bg(row, @selected)}
           >
             <span class="flex min-w-0 items-center gap-2">
-              <span class={["size-2 flex-none rounded-full", row_dot(row)]} />
+              <span class={[
+                "size-2 flex-none rounded-full",
+                row_dot(row, MapSet.member?(@newest, row.id))
+              ]} />
               <span class="truncate text-[12.5px] font-bold text-[#17161a]">
                 {name(@names, row.step_id)}
               </span>
@@ -1054,7 +1057,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp row_dot(row) do
+  defp row_dot(%{state: state}, false) when state in [:waiting, :running], do: "bg-[#a8a5a0]"
+
+  defp row_dot(row, _newest?) do
     case answer_tone(row) do
       nil -> state_dot(row.state)
       tone -> Design.tone(tone).dot
@@ -1096,8 +1101,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp result(%{state: :waiting}, true, %{asks?: true}), do: gettext("Waits for a person")
   defp result(%{state: :waiting}, true, _step), do: gettext("Waits for its time")
 
+  # A step that wakes goes on in a step run of its own (ADR 0043), so the one that waited keeps
+  # `waiting` as its last state and says where its result is.
   defp result(%{state: state}, false, _step) when state in [:waiting, :running],
-    do: gettext("Woke and went on")
+    do: gettext("Waited, went on below")
 
   defp result(%{state: :failed, error: error}, _newest?, _step) when is_binary(error), do: error
   defp result(%{state: :failed}, _newest?, _step), do: gettext("Failed")

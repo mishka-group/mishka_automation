@@ -48,5 +48,9 @@ would be lost on the first resume (a resumed step starts a fresh step run with n
 - The engine writes a step's log lines only with its done answer, so the `model_call` lines of
   every turn are written at the end, not as each turn ends (the usage rows and the Turns tab are
   live).
+- One attempt that asked a person is two step runs: the one that waited, which stays `waiting`,
+  and the one that woke and ran to the end, through every later card (#266). The first is a record,
+  not a step that still waits; "What each step did" says "Waited, went on below" on it, and the
+  journal writes one line a wait, not one a step run.
 - A wait answered in a resumed piece needs a new Durable id: `Walk` now slices once before such a
   wait (`StepRun :slice`).

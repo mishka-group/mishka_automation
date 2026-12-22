@@ -508,7 +508,7 @@ defmodule MishkaAutomation.Engine.Walk do
         key: Piece.durable_id(piece) <> key
       })
 
-    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait)
     state |> state.owner.asked() |> wait()
   end
 
@@ -704,7 +704,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp answered({:wait, %{until: until}}, step_run, piece, state) do
     settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
     wait = open_wait!(state, piece, %{kind: :timer, until: until})
-    Lines.waiting(state.run, piece.step, step_run, :timer, wait.until)
+    Lines.waiting(state.run, piece.step, step_run, :timer, wait)
     wait(state)
   end
 
@@ -756,7 +756,7 @@ defmodule MishkaAutomation.Engine.Walk do
         decision: Shapes.to_data(decision)
       })
 
-    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait)
 
     state |> state.owner.asked() |> wait()
   end
@@ -843,7 +843,7 @@ defmodule MishkaAutomation.Engine.Walk do
         key: Piece.durable_id(piece) <> ":review_" <> on
       })
 
-    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait)
     state |> state.owner.asked() |> wait()
   end
 

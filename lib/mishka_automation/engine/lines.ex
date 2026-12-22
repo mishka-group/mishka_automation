@@ -275,25 +275,27 @@ defmodule MishkaAutomation.Engine.Lines do
   end
 
   @doc """
-  A step waits: for a timer until `until`, for a person's answer, (`:subflow`, given its wait)
-  for the run it started, or (`:budget`, given the sentence that says what holds it) for room in a
-  budget.
+  A step waits on `wait` (`MishkaAutomation.Wait`): for its time, for a person's answer, or
+  (`:subflow`) for the run it started. A step may wait more than once in one step run (the level's
+  gate, then each turn's card of an agent), so the line is one of its wait, not of its step run.
+  For room in a budget (`:budget`) it is given the sentence that says what holds it, and a step
+  held again and again says it once.
   """
   @spec waiting(
           map(),
           map(),
           map(),
           :timer | :decision | :subflow | :budget,
-          DateTime.t() | map() | String.t() | nil
+          map() | String.t()
         ) :: :ok
-  def waiting(run, step, step_run, :decision, until) do
+  def waiting(run, step, step_run, :decision, wait) do
     message =
       plain("default", gettext_noop("{$step}: a card was sent. The run is parked."),
         step: step_name(step)
       )
 
-    meta = Map.put(at(step_run), "until", until)
-    write(run, "wait_opened", message, step_run, meta, once("wait_opened", step_run))
+    meta = Map.put(at(step_run), "until", wait.until)
+    write(run, "wait_opened", message, step_run, meta, "wait_opened:#{wait.id}")
   end
 
   def waiting(run, step, step_run, :subflow, wait) do
@@ -305,7 +307,7 @@ defmodule MishkaAutomation.Engine.Lines do
       )
 
     meta = Map.put(at(step_run), "child_run_id", wait.child_run_id)
-    write(run, "step_waiting", message, step_run, meta, once("step_waiting", step_run))
+    write(run, "step_waiting", message, step_run, meta, "step_waiting:#{wait.id}")
   end
 
   def waiting(run, step, step_run, :budget, said) do
@@ -318,15 +320,15 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "step_waiting", message, step_run, at(step_run), once("step_waiting", step_run))
   end
 
-  def waiting(run, step, step_run, :timer, until) do
+  def waiting(run, step, step_run, :timer, wait) do
     message =
       plain("default", gettext_noop("{$step}: waits until {$time}"),
         step: step_name(step),
-        time: Calendar.strftime(until, "%H:%M:%S")
+        time: Calendar.strftime(wait.until, "%H:%M:%S")
       )
 
-    meta = Map.put(at(step_run), "until", until)
-    write(run, "step_waiting", message, step_run, meta, once("step_waiting", step_run))
+    meta = Map.put(at(step_run), "until", wait.until)
+    write(run, "step_waiting", message, step_run, meta, "step_waiting:#{wait.id}")
   end
 
   @doc "A group opened `total` branches at its gate."
