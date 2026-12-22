@@ -316,8 +316,10 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert text(view, "[data-testid=overview-band-spend] [data-role=note]") == "no limit set"
       assert text(view, "[data-testid=overview-fuel-cap]") == "no limit set"
 
-      for kind <- ~w(model knowledge tool agent),
+      for kind <- ~w(model tool agent),
           do: assert(text(view, "[data-testid=overview-fuel-#{kind}]") =~ "No calls yet")
+
+      refute has_element?(view, "[data-testid=overview-fuel-knowledge]")
     end
 
     test "a master on All sites counts every site, on a picked site that site alone", ctx do

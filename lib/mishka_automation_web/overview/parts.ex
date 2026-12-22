@@ -1195,7 +1195,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   @doc """
   Fuel for the month (`MishkaAutomation.Spend.Page.month/3`): what the site spent of its month
   budget, the day line with the projection, and the parts spent on models, tools and coding
-  agents; a part with no call says so, and a site with no budget says it has no limit.
+  agents, three across; a part with no call says so, and a site with no budget says it has no
+  limit. What Knowledge spent is a line under them, in a month it made a call.
   """
   attr(:month, :map, required: true)
   attr(:name, :string, required: true)
@@ -1205,6 +1206,11 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       assigns
       |> assign(:card, @card)
       |> assign(:title, @title)
+      |> assign(:parts, Enum.reject(assigns.month.parts, &(&1.kind == :knowledge)))
+      |> assign(
+        :knowledge,
+        Enum.find(assigns.month.parts, &(&1.kind == :knowledge and &1.calls > 0))
+      )
 
     ~H"""
     <section class={[@card, "p-5 max-[640px]:hidden"]} data-testid="overview-fuel">
@@ -1243,9 +1249,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           {gettext("projected {$sum}", sum: projected(@month))}
         </span>
       </div>
-      <div class="mt-3.5 grid grid-cols-2 gap-2">
+      <div class="mt-3.5 grid grid-cols-3 gap-2">
         <div
-          :for={part <- @month.parts}
+          :for={part <- @parts}
           class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
           data-testid={"overview-fuel-#{part.kind}"}
         >
@@ -1263,6 +1269,16 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             {gettext("No calls yet")}
           </div>
         </div>
+      </div>
+      <div
+        :if={@knowledge}
+        class="mt-2 flex items-center justify-between gap-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-1.5"
+        data-testid="overview-fuel-knowledge"
+      >
+        <span class="text-[10.5px] font-bold text-[#6f6d68]">{part_label(:knowledge)}</span>
+        <span class={["text-[12.5px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {Words.cost(@knowledge.cost, @knowledge.unpriced_calls)}
+        </span>
       </div>
       <.link
         navigate={Routes.trust_path()}
