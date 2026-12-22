@@ -128,8 +128,10 @@ defmodule MishkaAutomation.Decisions.RemindTest do
   test "a node that starts counts every site's open cards for the menu once Oban runs", ctx do
     site_id = ctx.site.id
 
-    assert [%{name: :count_cards, cron: "@reboot"}] =
-             AshOban.Info.oban_scheduled_actions(MishkaAutomation.Wait)
+    assert %{cron: "@reboot"} =
+             MishkaAutomation.Wait
+             |> AshOban.Info.oban_scheduled_actions()
+             |> Enum.find(&(&1.name == :count_cards))
 
     Counts.put("automation.decisions", 0, :plain, site_id)
     ref = watch_telemetry([[:mishka_cms, :automation_card, :counted]])
