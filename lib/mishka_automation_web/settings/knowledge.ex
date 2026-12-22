@@ -643,6 +643,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp state_tone(%{live: %{}}, %{live: live}), do: model_tone(live)
   defp state_tone(_status, _models), do: :mute
 
+  # The note under it says why and what to do, so the pill does not say it twice.
   defp state_label(%{live: %{space: %{model: model}}}, %{live: live}),
     do: model_label(model, live)
 
@@ -654,7 +655,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   defp model_label(model, found) do
     case unusable(found) do
       nil -> gettext("On: {$model}", model: model)
-      _why -> gettext("Not working: {$model}", model: model)
+      _why -> gettext("Not working")
     end
   end
 
@@ -667,7 +668,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp space_rows(%{space: space, embedded: embedded, share: share}, pieces, model, offers) do
     [
-      {gettext("Embeds with"), embedder_label(space, offers.knowledge_embedders)},
+      embeds_with(space, model, offers.knowledge_embedders),
       {gettext("Embedded"),
        gettext("{$embedded} of {$pieces} pieces ({$share}%)",
          embedded: Frame.number(embedded),
@@ -677,6 +678,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       {gettext("Tokens so far"), Frame.number(space.tokens)},
       {gettext("Cost so far"), spent(space, model)}
     ]
+  end
+
+  # Who embeds now; a model that cannot be called embeds nothing, so the row names the model the
+  # pieces kept so far were embedded with.
+  defp embeds_with(space, model, offers) do
+    case unusable(model) do
+      nil -> {gettext("Embeds with"), embedder_label(space, offers)}
+      _why -> {gettext("Embedded with"), space.model}
+    end
   end
 
   # Words a model with no known price embedded cost something nobody knows; a local model's cost 0.
