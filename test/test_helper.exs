@@ -67,6 +67,9 @@ bench = if System.get_env("CI"), do: [], else: [:bench]
 ExUnit.start(assert_receive_timeout: 2_000, exclude: [:scale | bench])
 Ecto.Adapters.SQL.Sandbox.mode(MishkaAutomation.Repo, :manual)
 
+# The media files the suite's sites kept (`config/test.exs`).
+ExUnit.after_suite(fn _result -> File.rm_rf!(MishkaCmsCore.Runtime.Media.static_dir()) end)
+
 # The engine tests' step type (`MishkaAutomation.Test.Work`) counts its calls in a table this
 # process owns, so it outlives every test.
 MishkaAutomation.Test.Work.reset()

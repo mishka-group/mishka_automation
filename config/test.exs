@@ -50,6 +50,12 @@ config :mishka_automation, MishkaAutomation.TestEndpoint,
   render_errors: [formats: [json: MishkaAutomation.TestErrorJSON], layout: false],
   live_view: [signing_salt: "mishka-automation-test-salt"]
 
+# The media library writes a site's files into a folder of the suite's own, which goes when the
+# suite ends (`test/test_helper.exs`), never into this repository's `priv/static/uploads`.
+config :mishka_cms_core,
+  media_static_dir:
+    Path.join(System.tmp_dir!(), "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}")
+
 # Every test calls the OAuth server from 127.0.0.1 on one cached site, more often in a minute than an
 # agent does; the test of the limit sets it low for itself.
 config :mishka_automation, MishkaAutomation.Hub.OAuth.Request,
