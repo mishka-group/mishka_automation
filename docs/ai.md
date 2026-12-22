@@ -741,7 +741,13 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 - **Tokens in** are every token in, the cached ones too, on the Cost tab, the Turns tab and in the
   Log, with the cached part named ("1,852 in · 40 out · cache 83%"). A step's output keeps them
   apart (`tokens_in`, `cache_read`, `cache_write`).
-- **Attempts** count a step's tries: one that waited for a person and went on is one try.
+- **Attempts** count a step's tries: one that waited for a person and went on is one try. It has a
+  step run for each stretch of work, so "What each step did" shows two rows: the first says "Waited,
+  went on below" and keeps the state `waiting` (ADR 0043).
+- **The finished banner** tells the steps a person approved (a card of the workflow or a level's
+  gate) from the times they let an agent use its tools.
+- **"Most cost" is 0.01 or more**, in the form, the settings and the Audit. A draft that holds less
+  says so under the box each time the Prompt opens.
 
 ## The template "A URL to a draft blog post, with approval" (#269)
 
