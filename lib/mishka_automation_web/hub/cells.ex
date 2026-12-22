@@ -186,6 +186,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   @spec refused_text(String.t() | nil) :: String.t()
   def refused_text("not_found"), do: gettext("refused: not a tool it may use")
   def refused_text("never"), do: gettext("refused: Never on this site")
+  def refused_text("rule:blocked"), do: gettext("refused: never allowed in a workflow")
   def refused_text("check"), do: gettext("refused by a check")
   def refused_text("slow_down"), do: gettext("refused: too many calls a minute")
   def refused_text("rejected"), do: gettext("refused: a person said no")

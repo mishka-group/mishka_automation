@@ -18,6 +18,18 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   takes the step's answer in that shape. With `skills` whose `SKILL.md` names another file, one
   more, `read_skill_file` (`MishkaAutomation.AI.Skills.tools/1`).
 
+  A tool of the step that is not offered now keeps its name (`missing`): a call of it (the model
+  guesses it, or a turn before a card knew it) goes to the hub's door too, which refuses it and
+  says why. The names a step's tools go by are of the step alone, so none changes hands when
+  another tool leaves.
+
+  ## Never allowed
+
+  What the site never allows at any level (`MishkaAutomation.BlockRule`) is the door's to refuse,
+  for every call of a run (`MishkaAutomation.Hub.Rules`), so it is asked at the moment of each
+  call: before a card, so none is made, and again after one was approved. The model is told which
+  rule in plain words, the call's state is `blocked`, and the step's log says it.
+
   ## The fence, call by call
 
   Before each call runs (`decide/2`, `AshAi.ToolLoop`'s `approve_tool_call`):
@@ -86,6 +98,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @type plan :: %{
           caller: Caller.t(),
           tools: %{String.t() => map()},
+          missing: %{String.t() => String.t()},
+          called: [String.t()],
           level: 1..4 | nil,
           sandbox: boolean(),
           ask_before: [String.t()],
@@ -116,11 +130,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case caller(context) do
       {:ok, caller} ->
         calls = Enum.flat_map(turns, & &1.calls)
+        {tools, missing} = offered(caller, settings.tools)
 
         {:ok,
          %{
            caller: caller,
-           tools: offered(caller, settings.tools),
+           tools: tools,
+           missing: missing,
+           called: calls |> Enum.map(& &1["wire"]) |> Enum.uniq(),
            level: context[:level],
            sandbox: context[:sandbox] == true,
            ask_before: settings.ask_before,
@@ -170,13 +187,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp read_of(_call), do: nil
 
-  defp caller(%{actor: %{id: _id} = user, site_id: site_id} = context) do
+  # Always a call of a run: a run without its origin has no caller, so none goes to the door as an
+  # agent from outside would.
+  defp caller(%{actor: %{id: _id} = user, site_id: site_id, origin: %{} = origin}) do
     case Caller.builder(%{
            user: user,
            site_id: site_id,
            group: "all",
            read_only: false,
-           origin: context[:origin]
+           origin: origin
          }) do
       {:ok, caller} -> {:ok, caller}
       {:error, _errors} -> :error
@@ -185,19 +204,25 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp caller(_context), do: :error
 
-  defp offered(_caller, []), do: %{}
+  # The step's tools the person may use now, and the names of the ones they may not, each by the
+  # name a provider takes, given in the step's own order.
+  defp offered(_caller, []), do: {%{}, %{}}
 
   defp offered(caller, names) do
-    caller
-    |> Catalog.for("all")
-    |> Enum.filter(&(&1.name in names))
-    |> Enum.reduce(%{}, fn tool, offered ->
-      Map.put(offered, wire_name(tool.name, offered), %{
-        tool: tool,
-        name: tool.name,
-        effect: Map.get(@effects, tool.risk, :permanent)
-      })
-    end)
+    found = for tool <- Catalog.for(caller, "all"), tool.name in names, do: {tool.name, tool}
+    found = Map.new(found)
+
+    wires =
+      names
+      |> Enum.uniq()
+      |> Enum.reduce(%{}, &Map.put(&2, wire_name(&1, &2), &1))
+
+    {tools, missing} = Map.split_with(wires, fn {_wire, name} -> is_map_key(found, name) end)
+
+    {Map.new(tools, fn {wire, name} ->
+       tool = found[name]
+       {wire, %{tool: tool, name: name, effect: Map.get(@effects, tool.risk, :permanent)}}
+     end), missing}
   end
 
   @doc """
@@ -239,8 +264,33 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
          ), fn args, _ctx -> run(plan, entry, args) end}
       end)
 
-    offered ++ skill_tool(plan) ++ answer_tool(plan)
+    offered ++ Enum.map(plan.missing, &missing_tool/1) ++ skill_tool(plan) ++ answer_tool(plan)
   end
+
+  # Known to the loop so its call is answered with why, never sent to the model (`hidden/1`).
+  defp missing_tool({wire, name}) do
+    {ReqLLM.Tool.new!(
+       name: wire,
+       description: name,
+       parameter_schema: %{"type" => "object"},
+       callback: &unused/1
+     ), fn _args, _ctx -> not_run() end}
+  end
+
+  defp not_run do
+    case Process.delete(@call) do
+      %{refused: sentence} -> {:error, error(sentence)}
+      _undecided -> {:error, error(gettext("This tool call was not decided."))}
+    end
+  end
+
+  @doc """
+  The names of the loop's tools the model is not told of: the step's tools not offered now, but for
+  one an earlier turn called, since a provider refuses a conversation whose tools it is not told
+  of. Its next call is refused all the same.
+  """
+  @spec hidden(plan()) :: [String.t()]
+  def hidden(%{missing: missing, called: called}), do: Map.keys(missing) -- called
 
   defp skill_tool(%{skills: skills}),
     do: for(tool <- Skills.tools(skills), do: {tool, fn _args, _ctx -> skill_file() end})
@@ -273,17 +323,48 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @spec decide(map(), plan()) :: :approve | :ask | {:deny, String.t()}
   def decide(%{id: id} = call, plan) do
     counted = count(id, plan)
-    skill_file? = plan.skills != [] and call.name == Skills.tool_name()
 
-    cond do
-      Map.has_key?(plan.approvals, id) -> answered(call, plan, plan.approvals[id])
-      call.name == @answer -> keep(%{})
-      not skill_file? and not Map.has_key?(plan.tools, call.name) -> keep(%{})
-      counted > plan.most -> capped(id)
-      skill_file? -> read(call, plan)
-      true -> door(call, plan, plan.tools[call.name])
+    case {plan.approvals[id], asked_for(call.name, plan)} do
+      {:approve, {:missing, name}} -> missing(call, plan, name)
+      {answer, _tool} when not is_nil(answer) -> answered(call, plan, answer)
+      {nil, tool} when tool in [:answer, :unknown] -> keep(%{})
+      {nil, _tool} when counted > plan.most -> capped(id)
+      {nil, :skill_file} -> read(call, plan)
+      {nil, {:missing, name}} -> missing(call, plan, name)
+      {nil, {:offered, entry}} -> door(call, plan, entry)
     end
   end
+
+  # Which of the loop's tools a call names. An unknown one is told so by the loop.
+  defp asked_for(@answer, _plan), do: :answer
+
+  defp asked_for(wire, plan) do
+    skill_file? = plan.skills != [] and wire == Skills.tool_name()
+
+    case {skill_file?, plan.tools, plan.missing} do
+      {true, _tools, _missing} -> :skill_file
+      {false, %{^wire => entry}, _missing} -> {:offered, entry}
+      {false, _tools, %{^wire => name}} -> {:missing, name}
+      _no_tool -> :unknown
+    end
+  end
+
+  # A tool of the step its person may not use now: the door says why. One it lets through again
+  # since the turn began was not offered in it, so its call does not run.
+  defp missing(call, plan, name) do
+    case Call.verdict(plan.caller, name, arguments(call.arguments)) do
+      {:refused, reason} ->
+        state(call.id, refused_state(reason))
+        keep(%{refused: refusal(reason)})
+
+      _open_again ->
+        state(call.id, "refused")
+        keep(%{refused: gettext("This tool was not offered in this turn. Ask for it again.")})
+    end
+  end
+
+  defp refused_state({:blocked, _sentence}), do: "blocked"
+  defp refused_state(_reason), do: "refused"
 
   # A call counts once against the cap, the first time it is decided.
   defp count(id, %{counted: counted}) do
@@ -351,7 +432,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
     case Call.verdict(plan.caller, entry.name, args) do
       {:refused, reason} ->
-        state(call.id, "refused")
+        state(call.id, refused_state(reason))
         keep(%{refused: refusal(reason)})
 
       {:alone, tool} ->
@@ -456,7 +537,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   @doc """
   What the fence decided of each call of this piece so far, by id (`approved`, `denied`,
-  `refused`, `asked`, `capped`, `uncertain`), and whether the cap on tool calls was reached; both forgotten.
+  `refused`, `blocked`, `asked`, `capped`, `uncertain`), and whether the cap on tool calls was reached; both forgotten.
   """
   @spec taken() :: {%{String.t() => String.t()}, :tool_calls | nil}
   def taken, do: {Process.delete(@states) || %{}, Process.delete(@capped)}
@@ -502,6 +583,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
       {:asked, _card} ->
         {:error, error(gettext("This tool asks a person first."))}
 
+      {:refused, {:blocked, sentence}} ->
+        state(id, "blocked")
+        {:error, error(sentence)}
+
       {:refused, reason} ->
         {:error, error(refusal(reason))}
 
@@ -544,6 +629,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   def refusal(:not_found), do: gettext("This tool is not offered to the person this run acts as.")
   def refusal({:person, line}) when is_binary(line), do: line
   def refusal({:never, sentence}) when is_binary(sentence), do: sentence
+  def refusal({:blocked, sentence}) when is_binary(sentence), do: sentence
   def refusal({:check, sentence}) when is_binary(sentence), do: sentence
   def refusal({:invalid, sentence, _table}) when is_binary(sentence), do: sentence
 

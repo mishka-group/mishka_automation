@@ -936,8 +936,8 @@ Each has its line in `TODO.md` too.
   refreshes them (#73).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is not held to its site: teams of bots have no rows (#58).
-- **A tool under "Never allowed"** (Autonomy levels) still runs in an agent step: the rule is asked for a
-  step's type and for a "Use a CMS tool" step only (#300). A hub rule, or Never in the Library, stops it.
+- **A rule under "Never allowed"** (Autonomy levels) names one tool; two actions of the hub have more
+  than one name, and a rule on one leaves the others open (#302).
 - **An agent's tools** are not counted on the Library's tool pages (#296), and the site's limit
   "Rounds in one AI agent step" is not read: the step's own "Most rounds" is (#297).
 - **A site's default provider** is kept on its row and set by no form (#298).

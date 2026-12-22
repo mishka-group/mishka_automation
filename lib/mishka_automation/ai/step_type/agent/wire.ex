@@ -18,7 +18,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
 
   The loop's options carry the request (`mishka_request`, the step's `MishkaAutomation.AI.Step.request/5`
   with its `turn`) and what hears the text as it arrives (`mishka_on_chunk`); the loop's
-  messages become the request's `context` and its tools the request's `tools`. The call's
+  messages become the request's `context` and its tools the request's `tools`, but for those named
+  in `mishka_hidden`, which the loop knows and the model is not told of. The call's
   answer is kept for the step (`answered/0`), with its usage, model and fallback; a call that
   did not answer is kept too, so the step tells a refusal, a provider that asked to wait and a
   held call apart.
@@ -36,11 +37,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
   def stream_text(model, messages, opts) do
     {request, opts} = Keyword.pop!(opts, :mishka_request)
     {on_chunk, opts} = Keyword.pop(opts, :mishka_on_chunk)
+    {hidden, opts} = Keyword.pop(opts, :mishka_hidden, [])
 
     request
     |> Map.merge(%{
       context: Enum.reject(messages, &(&1.role == :system)),
-      tools: Keyword.get(opts, :tools, [])
+      tools: opts |> Keyword.get(:tools, []) |> Enum.reject(&(&1.name in hidden))
     })
     |> Call.turn(on_chunk: on_chunk)
     |> kept()

@@ -46,7 +46,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   at a cap. Its output: `text`, `turns`, `tool_calls`, `capped` (the cap's kind, or nil),
   `answer` (the fields, also each by its name), and as every AI step `model`, `fell_back`,
   `usage` (every turn summed) and `card`. Its log has one `model_call` line for each turn, and
-  a warning for each call that was started before and may have run.
+  a warning for each call the site never allows and each that was started before and may have run.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -213,6 +213,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         tenant: context[:site_id],
         req_llm_opts: [
           mishka_request: %{request | messages: []},
+          mishka_hidden: Tools.hidden(plan),
           mishka_on_chunk: live(context, number)
         ]
       )
@@ -319,7 +320,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   ## The turn kept
 
-  defp names(plan), do: Map.new(plan.tools, fn {wire, entry} -> {wire, entry.name} end)
+  defp names(plan),
+    do: Map.new(plan.tools, fn {wire, entry} -> {wire, entry.name} end) |> Map.merge(plan.missing)
 
   defp key(context, number),
     do: AgentTurn.key(context.run_id, context.step_id, context[:visit] || 1, number)
@@ -571,7 +573,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       }
       |> Map.merge(answer || %{})
 
-    warned = uncertain_log(calls) ++ capped_log(capped)
+    warned = blocked_log(calls) ++ uncertain_log(calls) ++ capped_log(capped)
     answers = Enum.map(turns, &answer_of/1)
     card = card(answers, turns, calls)
 
@@ -636,6 +638,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp with_log({:ok, done}, lines), do: {:ok, Map.put(done, :log, lines)}
+
+  # What the model was told of each call the site never allows: it names the tool and the rule.
+  defp blocked_log(calls),
+    do:
+      for(
+        %{"state" => "blocked", "result" => result} <- calls,
+        {:ok, %{"error" => sentence}} <- [JSON.decode(result)],
+        uniq: true,
+        do: %{level: "warn", message: sentence}
+      )
 
   defp uncertain_log(calls),
     do:

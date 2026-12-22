@@ -6,8 +6,8 @@ The review #269 asks for, of the AI steps, the model call and their pages, the w
 written by hand: no text that looks like an attack goes to a real provider.
 
 Automation is not released and runs on no public site, so what the review found was only ever on
-local machines, the first finding too. Everything it found is fixed but the last one (10), found
-later the same day.
+local machines, the first finding too. Everything it found is fixed; what a rule under "Never
+allowed" still does not hold is at the end.
 
 `test/mishka_automation/ai/security_review_test.exs` holds what no other test held: what a hostile
 page or mail can do to a run, and where a provider's key may go.
@@ -57,7 +57,7 @@ the person it runs as, the card a person answers, the caps and the budget.
 | Only the tools the step names, and only those its person may use | The model is offered the step's list crossed with the person's catalogue. A made-up name is told unknown. | `scenarios/ai_agent_workflow_test.exs` "a tool the model makes up"; `security_review_test.exs` "that follows it is told an unnamed tool is unknown" |
 | It runs as the run's person, on the run's site | Through the hub's own door, so its rules, the Library's "Ask first" and the call log hold. A run a webhook, a schedule or an event starts acts as the workflow's **owner**, so its agent has the owner's tools; with no person to act as, it runs none. | `ai_agent_workflow_test.exs` "a write the Library asks first"; `security_review_test.exs` "started from outside acts as the workflow's owner" |
 | A person answers first | A tool in `ask_before`, one the Library asks first, or one the level holds waits on a card. Another site's person cannot answer it. | `ai_agent_workflow_test.exs` "a person of another site cannot answer the card", "at level 2 a tool that reaches outside asks" |
-| What a site never allows | **Open ([#300](https://github.com/mishka-group/mishka_automation/issues/300)):** a rule under "Never allowed" stops a step type and a "Use a CMS tool" step, not a tool of an agent (10). A hub rule, or Never in the Library, does. | none yet |
+| What a site never allows | A rule under "Never allowed, at any level" is asked at the hub's door for every call of a run, at the moment of the call (`Hub.Rules`, source `blocked`): at every level, for a master too, in the sandbox, after a card was approved, for a call run again after a node stopped. No card is made, the model is told why, the turn says `never allowed`, and the log and the hub's call log name the rule. When the rules cannot be read, no tool of a run runs. **Fixed:** an agent's tools were not asked about (10). | `ai_agent_workflow_test.exs` "what the site never allows, at any level"; `hub/never_allowed_test.exs` |
 | A plugin that fails refuses | The gate events stop at the first plugin that raises, and the call is refused with its name. | `ai_agent_workflow_test.exs` "a plugin of the tool fence that fails"; `ai/call_test.exs` "a plugin that raises before a stopping one" |
 | No call runs twice | A call's claim is written before it runs (#273). One with no known end is not run again, and the run says so. | `hub/call_key_test.exs`, `hub/call_key_race_test.exs`; `ai_agent_workflow_test.exs` "the engine stopped around a tool" |
 | It never moves a provider, its keys or its prices | **Fixed:** the hub left a provider's address and keys to an agent (1). They are a person's now; a job's model and a model's price ask first. | `security_review_test.exs` "is a person's to do"; `hub/agent_actions_contract_test.exs` |
@@ -160,12 +160,46 @@ visitor wrote (`docs/ai.md`, "Ask a model in one call").
    connection.** The turns now ask as the run's steps do, and a provider's key is a connection for
    the whole site (ADR 0042).
 
-10. **Open, medium ([#300](https://github.com/mishka-group/mishka_automation/issues/300)): a rule under "Never allowed" does not stop an agent's tool.** The
-   engine asks the rule for a step's type and for the tool of a "Use a CMS tool" step
-   (`BlockRule.blocks_step?/2`); an agent keeps its tools in a list nobody asks it about, so a tool
-   the page says no workflow may run still runs. The agent's other fences hold: its person's rights,
-   the hub's rules, the Library's choice, the level and the cards. Until it is fixed, set such a tool
-   to Never in the Library or add a rule for it in the MCP hub.
+10. **Fixed, medium ([#300](https://github.com/mishka-group/mishka_automation/issues/300)): a rule
+   under "Never allowed" did not stop an agent's tool.** The engine asked the rule for a step's type
+   and for the tool of a "Use a CMS tool" step only, so a tool the page says no workflow may run
+   still ran in an agent step. The rule is now part of the verdict of the hub's one door for every
+   call that comes from a run. See "Every road to a tool that is never allowed".
+
+## Every road to a tool that is never allowed
+
+What was tried against a rule under "Never allowed, at any level", in the code and in a test.
+
+| Road | What happens | Held by |
+|---|---|---|
+| An agent step at levels 1 to 4, as a site's admin and as a master | Not offered; a call of it is refused, with no card | `ai_agent_workflow_test.exs` "is not offered, and a call of it is refused" |
+| A rule added while the card waits, then approved | Refused after the approval | same file, "added while the card waits" |
+| A rule added after the fence let the call go, before it ran | Refused: the door asks again as it runs | "added while the model thinks" |
+| The engine stopped before the tool, then the rule was added | Refused when the call is run again; no claim is written | "added after the engine stopped" |
+| "Run it for real" in the sandbox | A read is refused as in a real run. **Fixed:** a step of a blocked type (`ai.*`) ran there too | "stops a read in a sandbox try" |
+| A workflow another one runs, or one a tool starts | Its own run is asked the same | "holds for the agent of a workflow that another one runs" |
+| A tool of an outside server, already approved by its step | The server is never reached | `hub/never_allowed_test.exs` "of a tool of an outside server" |
+| Code mode (`lua_eval`) called from a run | Each inner call is refused | same file, "a script's calls" |
+| A "Use a CMS tool" step whose tool a plugin changed, or whose rule came while its card waited | The step asks the same verdict as it runs | `step_type/tool_call.ex` `verdict/3` |
+| **Fixed:** a "Call a web address" step that calls its own site's hub with a key | It was an agent from outside there. Its signed origin makes it a run's call | `hub_rules_door_test.exs` "a run that calls its own site's hub with a key" |
+| **Fixed:** `knowledge.save` and `knowledge.search` of a Lua script, with a rule on those names | Refused, with the sentence | `script_api_test.exs` "a script is no way around" |
+| **Fixed:** a long for-each running in chunks when the rule is added | The next step of a chunk is stopped for every item | `engine/chunks_test.exs` "a rule added while a chunk runs" |
+| An agent that lifts the rule, raises the level or changes a tool's policy | A person's to do, for an agent and a run (`BlockRule :destroy`, `Workflow :raise_level`, `ToolChange`) | `never_allowed_test.exs` "a rule lifts only by a person" |
+| `MishkaAutomation.ask/1` | Names no tool, so there is nothing to reach | `ai/ask_test.exs` |
+| Knowledge's own model calls (embeds, reranks) | Call no tool | |
+| A template's trial | A sandbox run: what changes something is written down, not run | `engine/sandbox.ex` |
+
+**What a rule does not hold, by design or not yet:**
+
+- **Another name of the same action.** `automation:run:start` runs what `runs.start` runs, and a rule
+  on one leaves the other open. Open: [#302](https://github.com/mishka-group/mishka_automation/issues/302).
+  Until then write the rule for both, or with a `*`.
+- **Another step type or tool that does the same**, such as `cms.send_email` beside a mail tool, or a
+  "Call a web address" step on a site's API with a key of its own. A rule names a step or a tool,
+  not an effect. A rule on `http` stops the last.
+- **An agent outside a run.** It is no workflow: the hub's rules, the Library's Never and the key's
+  own limits are for it.
+- **An Elixir script** runs any code of the server. Only a master lets a site write one.
 
 ## Not covered here
 

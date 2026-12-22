@@ -316,7 +316,9 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
             type="button"
             role="checkbox"
             aria-checked={to_string(entry.name in @picked)}
-            disabled={(@full? and entry.name not in @picked) or entry.held in [:never, :person]}
+            disabled={
+              (@full? and entry.name not in @picked) or entry.held in [:never, :person, :blocked]
+            }
             phx-click="toggle"
             phx-value-name={entry.name}
             phx-target={@myself}
@@ -346,7 +348,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
                 {entry.sub}
               </span>
               <span
-                :if={entry.held in [:never, :person]}
+                :if={entry.held in [:never, :person, :blocked]}
                 class="block text-[11px] font-semibold text-(--pb-warning-6)"
               >
                 {held_words(entry.held)}
@@ -562,7 +564,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
     """
   end
 
-  defp lit(held, _asks?) when held in [:never, :person], do: "never"
+  defp lit(held, _asks?) when held in [:never, :person, :blocked], do: "never"
   defp lit(:ask, _asks?), do: "ask"
   defp lit(_open, true), do: "ask"
   defp lit(_open, false), do: "alone"
@@ -612,7 +614,13 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
     do: gettext("This site has no live skill of this name, so the step fails.")
 
   @doc "What a rule of the site decides for a tool whatever its step asks, in words."
-  @spec held_words(:never | :person | :ask) :: String.t()
+  @spec held_words(:blocked | :never | :person | :ask) :: String.t()
+  def held_words(:blocked),
+    do:
+      gettext(
+        "Blocked by a rule: this site never allows a workflow to use it, so the step's model never sees it."
+      )
+
   def held_words(:never), do: gettext("A rule of this site keeps it from every agent.")
   def held_words(:person), do: gettext("A rule of this site keeps it for a person.")
   def held_words(:ask), do: gettext("A rule of this site asks a person at every call.")

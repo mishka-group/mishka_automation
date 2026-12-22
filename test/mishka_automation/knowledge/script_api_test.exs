@@ -140,6 +140,22 @@ defmodule MishkaAutomation.Knowledge.ScriptApiTest do
              Ash.read!(KnowledgeNote, tenant: ctx.site.id, authorize?: false)
   end
 
+  test "a script is no way around what the site never allows a workflow", ctx do
+    {:ok, _rule} = MishkaAutomation.block_step("knowledge.*", "A person keeps notes.", opts(ctx))
+
+    assert {:ok, %{result: %{"found" => found, "saved" => saved}}} =
+             script(ctx, ~S"""
+             local _, found = knowledge.search("refunds", {})
+             local _, saved = knowledge.save({ title = "Asked today", text = "About refunds." })
+             return { found = found, saved = saved }
+             """)
+
+    assert found =~ "never allows a workflow to use knowledge.search"
+    assert saved =~ "never allows a workflow to use knowledge.save"
+    assert saved =~ "A person keeps notes."
+    assert Ash.read!(KnowledgeRead, tenant: ctx.site.id, authorize?: false) == []
+  end
+
   test "a script with no person to act as is told so, and nothing is kept", ctx do
     assert {:ok, %{result: %{"said" => said}}} =
              ctx

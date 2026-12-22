@@ -876,14 +876,14 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         </div>
       </Components.drawer_section>
       <Components.drawer_note :if={@rule.hits == []} tone={:ok}>
-        {gettext("Nothing has tried it.")}
+        {gettext("No step has tried it.")}
       </Components.drawer_note>
       <Components.drawer_section :if={@rule.site} title={gettext("Site")}>
         <p class={text_class()}>{@rule.site}</p>
       </Components.drawer_section>
       <Components.drawer_note>
         {gettext(
-          "The engine checks these rules before every step, at every level, outside any prompt."
+          "The engine checks these rules before every step and every tool call of an agent, at every level, outside any prompt. The number counts steps; an agent's refused calls are in its run's Turns and in the MCP hub's call log."
         )}
       </Components.drawer_note>
     </div>

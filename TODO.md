@@ -180,7 +180,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
-- [ ] **A tool under "Never allowed" runs in an agent step:** the engine asks the rule for a step's type and for the tool of a "Use a CMS tool" step only, not for the tools of an agent. Until then a hub rule or Never in the Library stops it. Issue: [#300](https://github.com/mishka-group/mishka_automation/issues/300). `resources/block_rule.ex` `blocks_step?/2`, `ai/step_type/agent/tools.ex`
+- [ ] **A rule stops one name of an action that has two:** `automation:run:start` runs what `runs.start` runs, and `workflows.read` what `automation:workflow:read` does, so a rule under "Never allowed", a hub rule or a Never in the Library on one leaves the other open. Until then write it for both, or with a `*`. Issue: [#302](https://github.com/mishka-group/mishka_automation/issues/302). `hub/rules.ex` `never_allowed/2`, `hub/catalog.ex`
 - [ ] **The pages say a skill is loaded only when needed:** a step sends each skill's `SKILL.md` in every call; only its other files wait until the model asks. Issue: [#301](https://github.com/mishka-group/mishka_automation/issues/301). `ai/inspector/picks.ex`, `library/parts.ex`, `control/map.ex`
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`

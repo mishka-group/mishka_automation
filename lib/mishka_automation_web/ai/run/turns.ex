@@ -230,6 +230,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   defp state_text("asked"), do: gettext("waits for a person")
   defp state_text("denied"), do: gettext("a person said no")
   defp state_text("refused"), do: gettext("refused")
+  defp state_text("blocked"), do: gettext("never allowed")
   defp state_text("capped"), do: gettext("past the cap")
   defp state_text("uncertain"), do: gettext("the run stopped here: it may have run")
   defp state_text(_failed), do: gettext("failed")

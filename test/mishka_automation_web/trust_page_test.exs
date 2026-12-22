@@ -705,7 +705,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(as(ctx.admin), @path <> "?tab=never")
       render_async(view)
       refused = "#trust-rules [data-testid=trust-rule-refused]"
-      assert has_element?(view, refused, words("never tried this month"))
+      assert has_element?(view, refused, words("no step tried it this month"))
 
       step_run!(ctx, run, %{level_gate: :blocked, blocked_by: "http"})
       settle(view)
@@ -1207,7 +1207,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(
                view,
                "#trust-rules [data-testid=trust-rule-refused]",
-               words("never tried this month")
+               words("no step tried it this month")
              )
 
       view |> element("#trust-rules [data-role=gervaz-row-button]") |> render_click()

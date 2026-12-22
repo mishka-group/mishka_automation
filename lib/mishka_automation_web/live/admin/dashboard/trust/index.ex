@@ -1442,7 +1442,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             </div>
             <p class="m-0 text-xs font-medium text-[#b3b0a8]">
               {gettext(
-                "No workflow may run these, whatever a person or a prompt says. The engine checks them before every step."
+                "No workflow may run these, whatever a person or a prompt says. The engine checks them before every step and every tool call of an agent."
               )}
             </p>
             <.live_component

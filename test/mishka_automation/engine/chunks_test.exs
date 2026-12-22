@@ -117,6 +117,33 @@ defmodule MishkaAutomation.Engine.ChunksTest do
     refute error =~ "get failed"
   end
 
+  test "a rule added while a chunk runs stops its next step for every item", ctx do
+    handler = "blocks-#{inspect(self())}"
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:mishka_cms, :automation_chunk, :step],
+        &__MODULE__.block_after_get/4,
+        opts(ctx)
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+    run = run!(ctx, %{"on_failure" => "continue"}, [work("get", 1), work("save", 1)], [1, 2, 3])
+
+    assert run.state == :succeeded
+    assert Enum.map(merged(ctx, run), & &1["status"]) == ["failed", "failed", "failed"]
+    assert Enum.all?(merged(ctx, run), &(&1["error"] =~ "Work is done by a person"))
+    assert Work.effects() |> Map.keys() |> Enum.all?(&(&1 =~ ":get:"))
+    assert map_size(Work.effects()) == 3
+  end
+
+  @doc false
+  def block_after_get(_event, _items, %{step_id: "get"}, opts),
+    do: {:ok, _rule} = MishkaAutomation.block_step("test.*", "Work is done by a person.", opts)
+
+  def block_after_get(_event, _items, _meta, _opts), do: :ok
+
   test "under stop a failed item fails the group", ctx do
     run = run!(ctx, %{}, [work("get", 1)], [1, %{"fail" => true}])
     assert run.state == :failed

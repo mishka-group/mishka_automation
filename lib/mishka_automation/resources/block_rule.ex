@@ -10,10 +10,22 @@ defmodule MishkaAutomation.BlockRule do
   `pattern` names the step type it blocks by its key (`http`, `shop.refund`), or a Library tool
   a "Use a CMS tool" step calls (`installer:library:uninstall`), or many at once with `*` for any
   part (`deploy.*`, `*.delete`, `blog:*:destroy`); `why` is the sentence a person reads where it
-  was refused (`blocks_step?/2`). Before each step the engine reads the site's rules once per job
-  (`MishkaAutomation.Engine.Walk`), and a step of a blocked type never runs: its step run is
-  failed with `level_gate: :blocked` and the rule's pattern in `blocked_by`, and the run stops
-  with why. A sandbox run is never refused: nothing in it reaches the world.
+  was refused. A rule holds at two places, both asked at the moment itself from one list in memory
+  (`MishkaAutomation.Hub.Rules.Kept.never/1`, no query once kept, forgotten on every node when a
+  rule is added or lifted):
+
+    * **a step** (`blocks_step?/2`, `MishkaAutomation.Engine.Walk`): a step of a blocked type, or
+      one that calls a blocked tool, never runs. Its step run is failed with `level_gate: :blocked`
+      and the rule's pattern in `blocked_by`, and the run stops with why. A chunk of a for-each
+      asks again before each of its steps. A sandbox run writes such a step down as any other, and
+      refuses the one its author picked "Run it for real" for;
+    * **a tool call of a run** (`MishkaAutomation.Hub.Rules`, the MCP hub's one door, #300): a call
+      an agent step, a script or a tool step makes is refused, in the sandbox too, whatever level
+      the run is at, whoever it acts for and whatever a card said; the run goes on without it.
+
+  When the rules cannot be read, no step and no tool call of a run goes on. A rule names a step
+  type or a tool, not what it does: another tool or step type that does the same needs its own.
+  An agent outside a run is no workflow; the MCP hub's rules are for it.
 
   The Trust page's Never allowed tab (#168) is its gervaz table `:trust_rules`: `:rows` (a site)
   and `:master_rows` (a master on All sites) read a page of rules at a time, each with its
@@ -348,6 +360,10 @@ defmodule MishkaAutomation.BlockRule do
     publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
+  changes do
+    change MishkaAutomation.Resources.Changes.BlockRuleChanged, on: [:create, :destroy]
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -429,14 +445,17 @@ defmodule MishkaAutomation.BlockRule do
 
   @doc "Whether `key`, a step type's key or a tool's name, is one `pattern` blocks (`*` stands for any part)."
   @spec blocks?(String.t(), String.t()) :: boolean()
-  def blocks?(pattern, key) when is_binary(pattern) and is_binary(key) do
+  def blocks?(pattern, key) when is_binary(pattern) and is_binary(key),
+    do: pattern == key or (String.contains?(pattern, "*") and matches?(pattern, key))
+
+  def blocks?(_pattern, _key), do: false
+
+  defp matches?(pattern, key) do
     regex =
       pattern
       |> String.split("*")
-      |> Enum.map_join("[a-z0-9_.:]*", &Regex.escape/1)
+      |> Enum.map_join(".*", &Regex.escape/1)
 
     Regex.match?(~r/\A#{regex}\z/, key)
   end
-
-  def blocks?(_pattern, _key), do: false
 end

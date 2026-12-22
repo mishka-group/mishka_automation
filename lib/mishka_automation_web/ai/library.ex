@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.AI.Library do
       {_entry, false} when is_binary(refused) ->
         KindHost.flash(:error, refused)
 
-      {%{held: held}, false} when held in [:never, :person] ->
+      {%{held: held}, false} when held in [:never, :person, :blocked] ->
         KindHost.flash(:error, Picks.held_words(held))
 
       {entry, false} ->
@@ -329,7 +329,7 @@ defmodule MishkaAutomationWeb.AI.Library do
               kind={@kind}
               entry={entry}
               given?={given?(@step, @kind, entry.name)}
-              off?={@refused != nil or entry.held in [:never, :person]}
+              off?={@refused != nil or entry.held in [:never, :person, :blocked]}
               target={@myself}
             />
           </div>
@@ -415,7 +415,7 @@ defmodule MishkaAutomationWeb.AI.Library do
       <span class="min-w-0 flex-1">
         <span class="block break-words">{@entry.name}</span>
         <span
-          :if={@entry.held in [:never, :person]}
+          :if={@entry.held in [:never, :person, :blocked]}
           class="block text-[11px] text-(--pb-warning-6)"
           data-testid="ai-library-held"
         >

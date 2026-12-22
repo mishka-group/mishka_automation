@@ -684,12 +684,25 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       # The node keeps the hub's rules in memory: its first read of them, and the one after another
       # test changed All sites' rules, is not the shelf's.
-      _kept = Rules.of(site)
+      _kept = Rules.of(site, {:workflow, ctx.admin})
 
       {[_tool | _more], asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:tools, site, ctx.admin) end)
 
       assert asked == ["mishka_automation_hub_servers"]
+    end
+
+    test "says which tool the site never allows in a workflow", ctx do
+      {:ok, _rule} = MishkaAutomation.block_step("runtime:page:*", "A person does it.", opts(ctx))
+      shelf = Shelf.read(:tools, ctx.site.id, ctx.admin)
+
+      assert %{held: :blocked} = Enum.find(shelf, &(&1.name == "runtime:page:read"))
+      assert %{held: nil} = Enum.find(shelf, &(&1.name == "runtime:component:read"))
+
+      # It cannot be picked, and one picked before says why its model never sees it.
+      workflow = workflow!(ctx, "ai.agent", %{"prompt" => "x", "tools" => ["runtime:page:read"]})
+      view = ctx.conns.admin |> open(workflow) |> chip("tools")
+      assert text(view, "[data-testid=ai-pick-held]") =~ "Blocked by a rule"
     end
 
     test "is what the step cost a run lately, in two queries, for who may read what is spent",

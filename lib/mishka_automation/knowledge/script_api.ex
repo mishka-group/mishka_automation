@@ -36,7 +36,9 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   Outside a run (a Test run in the Builder) the actor reads on the site with no run's scopes, and a
   save needs its `memory_id`; a Test run's save is rolled back with the rest of what it wrote.
-  Every policy holds: a script never reads or writes more than its run's actor.
+  Every policy holds: a script never reads or writes more than its run's actor. A rule of the
+  site's "Never allowed, at any level" that names `knowledge.search` or `knowledge.save` holds for
+  the script's function as for the step type and the tool of that name.
   """
 
   use Lua.API, scope: "knowledge"
@@ -44,6 +46,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.{Call, Rules}
   alias MishkaAutomation.Knowledge
   alias MishkaAutomation.Knowledge.RunReaders
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Script}
@@ -99,7 +102,8 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
     given = Script.given(lua)
 
     fn ->
-      with {:ok, reader, _origin} <- reader(given) do
+      with {:ok, reader, _origin} <- reader(given),
+           :ok <- allowed("knowledge.search", reader) do
         question
         |> Knowledge.search(reader,
           limit: options["limit"],
@@ -142,6 +146,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
     given = Script.given(lua)
 
     with {:ok, reader, origin} <- reader(given),
+         :ok <- allowed("knowledge.save", reader),
          input = note |> Map.take(@note) |> filled(reader),
          {:ok, input} <- memory(input, reader) do
       case given[:sandbox] do
@@ -181,6 +186,17 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
 
   defp reader(given) do
     with {:ok, made} <- RunReaders.for_step(given, :lua), do: {:ok, made.reader, made.origin}
+  end
+
+  # A script is no way around what the site never allows a workflow (`MishkaAutomation.BlockRule`):
+  # each function goes by the name its step type and its tool have.
+  defp allowed(name, %{site_id: site_id}) do
+    called = %{name: name}
+
+    case site_id |> Rules.of({:workflow, nil}) |> Rules.never_allowed(called) do
+      nil -> :ok
+      rule -> {:error, Call.blocked_text(called, rule)}
+    end
   end
 
   defp filled(input, reader) do

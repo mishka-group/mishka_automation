@@ -15,7 +15,8 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
 
   `held` says that the site's rules decide for a tool whatever its step asks
   (`MishkaAutomation.Hub.Rules.cap/2`): `:never` and `:person` keep it from every agent, `:ask` asks
-  a person at every call.
+  a person at every call; `:blocked`, that the site never allows it in a workflow
+  (`MishkaAutomation.Hub.Rules.never_allowed/2`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -30,7 +31,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
           source: String.t() | nil,
           group: :cms | :web | :outside | :site | :every | :package,
           risk: atom() | nil,
-          held: :never | :person | :ask | nil
+          held: :blocked | :never | :person | :ask | nil
         }
 
   @doc """
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   """
   @spec read(:tools | :skills, String.t(), map()) :: [entry()]
   def read(:tools, site_id, viewer) do
-    rules = Rules.of(site_id)
+    rules = Rules.of(site_id, {:workflow, viewer})
 
     site_id
     |> Catalog.site_library(viewer)
@@ -53,7 +54,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
         source: tool.source,
         group: group(tool),
         risk: tool.risk,
-        held: rules |> Rules.cap(tool) |> held()
+        held: held(Rules.never_allowed(rules, tool) || Rules.cap(rules, tool))
       }
     end)
     |> Enum.sort_by(& &1.name)
@@ -115,6 +116,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   def place(%{group: group}),
     do: Enum.find_index([:cms, :web, :outside, :site, :every, :package], &(&1 == group))
 
+  defp held(%{source: :blocked}), do: :blocked
   defp held(%{cap: cap}) when cap in [:never, :person, :ask], do: cap
   defp held(_open), do: nil
 

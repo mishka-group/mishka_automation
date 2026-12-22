@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
 
   import MishkaAutomation.Test.Spend, only: [budget!: 2]
 
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Tools
@@ -183,6 +184,25 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     assert rules([agent(alone)], ctx) == [], "a read runs alone at level 2, so no card is opened"
   end
 
+  test "a tool the site never allows in a workflow is named, once a step", ctx do
+    tools = ["automation:run:read", "runtime:page:read", "runtime:page:update"]
+
+    never = fn ->
+      [agent(%{"tools" => tools})] |> found(ctx) |> Enum.filter(&(&1.rule == "ai_never_allowed"))
+    end
+
+    assert never.() == []
+
+    {:ok, rule} = MishkaAutomation.block_step("runtime:page:*", "A person does it.", opts(ctx))
+    assert [%{node: "ask", detail: detail}] = never.()
+    assert detail =~ "runtime:page:read"
+    assert detail =~ "runtime:page:update"
+    refute detail =~ "automation:run:read"
+
+    :ok = Ash.destroy!(rule, opts(ctx))
+    assert never.() == []
+  end
+
   describe "a start from outside" do
     @writes "runtime:page:update"
     @reads "runtime:page:read"
@@ -333,6 +353,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     webhook = %{"triggers" => [%{"type" => "webhook"}]}
     three = for n <- 1..3, do: Map.put(agent(tools), "id", "ask#{n}")
     read = &queries(fn -> StepAudit.findings(dumped(&1, webhook), ctx_of(ctx)) end)
+    assert {:ok, []} = Kept.never(ctx.site.id)
 
     {[_one, _no_budget], asked} = read.([agent(tools)])
     {[_a, _b, _c, _no_budget], ^asked} = read.(three)

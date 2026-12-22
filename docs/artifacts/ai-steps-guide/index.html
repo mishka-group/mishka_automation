@@ -461,6 +461,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Never</strong></td><td>The tool is taken off. The model does not see it.</td></tr>
 </table>
 <p>The level of the workflow is stronger than your choice. At level 1, every tool asks first. At level 2, a tool that sends something out or cannot be undone always asks.</p>
+<p>A rule under <strong>Never allowed</strong> is stronger than everything. You find these rules under <strong>Autonomy levels</strong>. The Agent does not see such a tool, no card is made, and nobody can approve it. The Audit tells you when your Agent names one.</p>
 <p>The Agent works with <strong>your</strong> rights when you start the run. It can do nothing that you cannot do. When a run starts by itself, it works with the rights of the owner of the workflow.</p>
 <div class="note"><b>Mails and pages from outside.</b> A stranger can write an order into a mail, and a model may follow it. If your Agent reads texts from outside, let every tool that changes something ask first.</div>
 <h4>It always has an end</h4>
@@ -759,6 +760,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>The agent stopped at its cap on <em>rounds</em>.</td><td>It came to one of its four limits.</td><td>Open <strong>Turns</strong>. If it was on a good way, raise the limit. If it went in circles, make the goal smaller and clearer.</td></tr>
   <tr><td>This tool is not offered to the person this run acts as.</td><td>The person who started the run has no right to use the tool.</td><td>Somebody with the right starts the run, or an admin gives the right.</td></tr>
   <tr><td>This site does not offer it now, so the model never sees it.</td><td>The tool on the step was turned off or removed.</td><td>Take it off the step.</td></tr>
+  <tr><td>This site never allows a workflow to use <em>name</em>, at any level, and no approval changes it.</td><td>A rule under <strong>Never allowed</strong> names this tool. The reason of the rule is in the message.</td><td>Take the tool off the step. Or an admin removes the rule under <strong>Autonomy levels</strong>.</td></tr>
   <tr><td>The run stopped while the agent used the tool <em>name</em>, so it may have run. It was not run again: check what is there.</td><td>The server stopped in the middle of the work.</td><td>Look if the thing is there, for example the draft in the blog.</td></tr>
 </table>
 <h3 id="wrong-card">A card</h3>
@@ -779,7 +781,6 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>Your own agent, a server agent, and the step <strong>Coding agent</strong>. <a href="https://github.com/mishka-group/mishka_automation/issues/40">#40</a></td><td>An AI step always asks a model of one of your providers.</td></tr>
   <tr><td>Prices that follow the provider by themselves. <a href="https://github.com/mishka-group/mishka_automation/issues/73">#73</a></td><td>Look at the prices of your models from time to time, and correct them in Settings.</td></tr>
   <tr><td>Move a label or a field up and down. <a href="https://github.com/mishka-group/mishka_automation/issues/289">#289</a></td><td>Remove it and add it again.</td></tr>
-  <tr><td>A rule under <strong>Never allowed</strong> that also stops a tool of an Agent. <a href="https://github.com/mishka-group/mishka_automation/issues/300">#300</a></td><td>Do not give the Agent that tool. Or set the tool to <strong>Never</strong> in the Library.</td></tr>
   <tr><td>One limit on the rounds of every Agent. The line <strong>Rounds in one AI agent step</strong> in Settings does nothing yet. <a href="https://github.com/mishka-group/mishka_automation/issues/297">#297</a></td><td>Set <strong>Most rounds</strong> on each Agent.</td></tr>
   <tr><td>The page of a tool counts what an Agent did with it. <a href="https://github.com/mishka-group/mishka_automation/issues/296">#296</a></td><td>Look in <strong>Turns</strong> on the page of the run.</td></tr>
 </table>

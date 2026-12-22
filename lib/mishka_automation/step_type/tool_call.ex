@@ -142,6 +142,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
     with :ok <- declared(tool), :ok <- on(tool, site_id) do
       case {verdict(tool, site_id, context[:actor]), context[:resume]} do
+        {%{cap: :never, source: :blocked} = rule, _resume} ->
+          refused(Call.blocked_text(tool, rule))
+
         {%{cap: :never}, _resume} ->
           refused(gettext("This tool never runs from a workflow on this site."))
 
@@ -186,9 +189,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
   end
 
   # What the tool may do from a workflow's step on `site_id`, as the person `actor` the run acts
-  # as: the site's choice in the Library is its base, and the hub's rules for `via: :workflow`.
+  # as: the site's choice in the Library is its base, the hub's rules for `via: :workflow`, and
+  # what the site never allows, as it stands now, also after a card.
   defp verdict(tool, site_id, actor),
-    do: site_id |> Rules.of() |> Rules.verdict(tool, {:workflow, actor})
+    do: site_id |> Rules.of({:workflow, actor}) |> Rules.verdict(tool, {:workflow, actor})
 
   defp decision(tool, settings, data, context) do
     Human.decision(
@@ -271,6 +275,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   defp outside({:refused, {:check, sentence}}, _tool), do: refused(sentence)
   defp outside({:refused, {:never, sentence}}, _tool), do: refused(sentence)
+  defp outside({:refused, {:blocked, sentence}}, _tool), do: refused(sentence)
   defp outside({:refused, {:invalid, sentence, _table}}, _tool), do: refused(sentence)
 
   defp outside(_refused, _tool),

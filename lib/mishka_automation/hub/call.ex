@@ -32,7 +32,11 @@ defmodule MishkaAutomation.Hub.Call do
        (of the site, All sites, the MCP, the key, the Library choice…) answers
        `{:refused, {:never, sentence}}` naming whose rule it is and its reason (`never/3`), so
        the agent does not take it for a tool that is not there; the row's reason names the rule's
-       source (`rule:site`, never its line). A tool the caller could use
+       source (`rule:site`, never its line). A call that comes from a run (`Caller`'s `origin`) of
+       a tool the site's "Never allowed, at any level" names (`MishkaAutomation.BlockRule`) is
+       `{:refused, {:blocked, sentence}}`, whoever the run acts for, in the sandbox too, whatever a
+       card's answer said, and all of a run's calls are while those rules cannot be read; its row's
+       reason is `rule:blocked` and it keeps the sentence, which names the rule. A tool the caller could use
        but a rule keeps for a person answers `{:refused, {:person, sentence}}` with the rule's
        line, so the agent can prepare the work and ask (owner, 2026-12-13). The catalogue is a
        convenience, never the wall: the action's own policies still decide, and an action that
@@ -263,6 +267,7 @@ defmodule MishkaAutomation.Hub.Call do
           :not_found
           | {:person, String.t()}
           | {:never, String.t()}
+          | {:blocked, String.t()}
           | :rejected
           | :expired
           | :call_not_found
@@ -345,7 +350,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   @doc """
   What the door would do with a call of the tool `name` with `args` as `caller`, without running
-  it and without asking anyone: `{:alone, tool}` when it would run now, `{:ask, tool}` when a
+  it and without asking anyone (a refusal ends the call, so it leaves the row `run/4` would write): `{:alone, tool}` when it would run now, `{:ask, tool}` when a
   person must approve it first (a rule, the Library or a check asks), or `{:refused, reason}` as
   `run/4` would refuse it. Steps 2 to 6 of the moduledoc run (the calls a minute are counted by
   `run/4` alone), so a caller that asks a person itself (an agent step's own card,
@@ -355,6 +360,8 @@ defmodule MishkaAutomation.Hub.Call do
   @spec verdict(Caller.t(), String.t(), map()) ::
           {:alone, Tool.t()} | {:ask, Tool.t()} | {:refused, refusal()}
   def verdict(%Caller{} = caller, name, args) when is_binary(name) and is_map(args) do
+    started = System.monotonic_time()
+
     with {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
@@ -365,7 +372,7 @@ defmodule MishkaAutomation.Hub.Call do
     else
       refused ->
         Process.delete(@source_key)
-        verdict_refused(refused)
+        refused(caller, name, args, started, refused)
     end
   end
 
@@ -376,19 +383,15 @@ defmodule MishkaAutomation.Hub.Call do
   """
   @spec askable(Caller.t(), Tool.t(), map()) :: :ok | {:refused, refusal()}
   def askable(%Caller{} = caller, %Tool{} = tool, args) when is_map(args) do
+    started = System.monotonic_time()
+
     with {:ok, args} <- arranged(caller, tool, args),
          {:ok, true} <- prechecked(caller, tool, args, caller.site_id) do
       :ok
     else
-      refused -> verdict_refused(refused)
+      refused -> refused(caller, tool.name, args, started, refused)
     end
   end
-
-  defp verdict_refused({:refused, {:invalid, _kind, table}}),
-    do: {:refused, {:invalid, Error.sentence_of(table), table}}
-
-  defp verdict_refused({:refused, reason, _verdict}), do: {:refused, reason}
-  defp verdict_refused({:refused, _reason} = refused), do: refused
 
   @doc """
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
@@ -423,34 +426,42 @@ defmodule MishkaAutomation.Hub.Call do
         _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
-      {:refused, {:slow_down, _ms}} = refused ->
-        refused
-
-      {:refused, {:invalid, kind, table}} ->
-        sentence = Error.sentence_of(table)
-
-        log(caller, name, :refused, %{
-          reason: "invalid",
-          said: sentence,
-          kind: kind,
-          started: started
-        })
-
-        {:refused, {:invalid, sentence, table}}
-
-      {:refused, reason, verdict} ->
-        log(caller, name, :refused, %{
-          reason: ruled(verdict, reason),
-          args: args,
-          started: started
-        })
-
-        {:refused, reason}
-
-      {:refused, reason} = refused ->
-        log(caller, name, :refused, %{reason: reason(reason), args: args, started: started})
-        refused
+      refused -> refused(caller, name, args, started, refused)
     end
+  end
+
+  # What the caller is answered for a refusal of the steps before the tool runs, its row written
+  # (a caller over its calls a minute has its own, once a minute).
+  defp refused(_caller, _name, _args, _started, {:refused, {:slow_down, _ms}} = refused),
+    do: refused
+
+  defp refused(caller, name, _args, started, {:refused, {:invalid, kind, table}}) do
+    sentence = Error.sentence_of(table)
+
+    log(caller, name, :refused, %{reason: "invalid", said: sentence, kind: kind, started: started})
+
+    {:refused, {:invalid, sentence, table}}
+  end
+
+  defp refused(caller, name, args, started, {:refused, {:blocked, sentence} = reason, _verdict}) do
+    log(caller, name, :refused, %{
+      reason: "rule:blocked",
+      said: sentence,
+      args: args,
+      started: started
+    })
+
+    {:refused, reason}
+  end
+
+  defp refused(caller, name, args, started, {:refused, reason, verdict}) do
+    log(caller, name, :refused, %{reason: ruled(verdict, reason), args: args, started: started})
+    {:refused, reason}
+  end
+
+  defp refused(caller, name, args, started, {:refused, reason} = refused) do
+    log(caller, name, :refused, %{reason: reason(reason), args: args, started: started})
+    refused
   end
 
   @doc """
@@ -541,14 +552,16 @@ defmodule MishkaAutomation.Hub.Call do
   default, its action or an installed extension) and the rule's own reason when it has one, so an
   agent knows the tool is there and is not run here. The hub's own rule (a caller who is not staff
   only reads), a key or an MCP that only reads, and every call of nobody on an open MCP stay
-  `:not_found`, as a tool beyond the caller's reach does. No query.
+  `:not_found`, as a tool beyond the caller's reach does. A rule of the site's "Never allowed" is
+  `{:blocked, sentence}` (`blocked_text/2`). No query.
 
       Call.never(caller, tool, %Rule{cap: :never, source: :site, line: "Posts stay"})
       #=> {:never, "A rule of this site says Never for blog:blog_post:destroy, … Its reason: Posts stay."}
   """
   @spec never(Caller.t(), Tool.t(), MishkaAutomation.Hub.Rule.t()) ::
-          :not_found | {:never, String.t()}
+          :not_found | {:never, String.t()} | {:blocked, String.t()}
   def never(%Caller{open: true}, _tool, _verdict), do: :not_found
+  def never(_caller, tool, %{source: :blocked} = rule), do: {:blocked, blocked_text(tool, rule)}
   def never(_caller, _tool, %{source: :hub}), do: :not_found
 
   def never(_caller, _tool, %{source: source, id: nil}) when source in [:key, :mcp],
@@ -567,6 +580,34 @@ defmodule MishkaAutomation.Hub.Call do
 
     {:never, with_why(said, verdict)}
   end
+
+  @doc """
+  The sentence for a call of `tool` that the site's "Never allowed, at any level" refused: its
+  `rule` (`MishkaAutomation.Hub.Rules`' source `:blocked`), with its why, or that the rules could
+  not be read. The model of an agent step, a tool step, the turns and the logs all say it.
+  """
+  @spec blocked_text(map(), MishkaAutomation.Hub.Rule.t()) :: String.t()
+  def blocked_text(tool, %{source: :blocked, line: nil}),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "What this site never allows could not be read, so {$tool} was not run. Go on without it."
+        ),
+        tool: tool.name
+      )
+
+  def blocked_text(tool, %{source: :blocked, tool: pattern, line: why}),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "This site never allows a workflow to use {$tool}, at any level, and no approval changes it (its rule {$rule}). Its reason: {$why}"
+        ),
+        tool: tool.name,
+        rule: pattern,
+        why: why
+      )
 
   defp whose(:site), do: plain("default", gettext_noop("A rule of this site"), [])
   defp whose(:master), do: plain("default", gettext_noop("A rule of All sites"), [])
@@ -1851,6 +1892,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:check, _sentence}), do: "check"
   defp reason({:person, _sentence}), do: "person"
   defp reason({:never, _sentence}), do: "never"
+  defp reason({:blocked, _sentence}), do: "rule:blocked"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 
   defp meta(caller, name),

@@ -55,6 +55,20 @@ defmodule MishkaAutomation.Hub.Rules do
   publishes asks and one that fixes a typo runs alone. The site's own rules still hold over it:
   they may make the tool stricter for every call, never looser.
 
+  ## Never allowed, at any level
+
+  A site's "Never allowed, at any level" (Autonomy levels, `MishkaAutomation.BlockRule`) names step
+  types and tools no workflow of the site may run, whatever its level, a person or a prompt says.
+  For a call that comes from a run (`via: :workflow`: a caller with an `origin`, or a workflow's
+  tool step) each of them that covers the tool is a rule of the verdict here, Never, with the
+  source `:blocked`, its pattern in `tool` and its why in `line`, and is the one named. So a tool
+  one names is not in the run's catalogue, and the door refuses a call of it, whichever way the run
+  came to it: an agent step, a script, a tool step, or a call after its card was approved. An agent
+  outside a run is no workflow: the hub's own rules are for it.
+
+  They are asked anew with each set of rules (`of/2` with the asker, so once a call), from
+  `MishkaAutomation.Hub.Rules.Kept.never/1` (no query once kept). When they cannot be read, every tool is Never for a run until they can.
+
   With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
   for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
 
@@ -84,7 +98,7 @@ defmodule MishkaAutomation.Hub.Rules do
 
   require Logger
 
-  alias MishkaAutomation.{Events, ToolChange, Topics}
+  alias MishkaAutomation.{BlockRule, Events, ToolChange, Topics}
   alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
   alias MishkaAutomation.Hub.Rules.Kept
@@ -94,12 +108,24 @@ defmodule MishkaAutomation.Hub.Rules do
   @read [:mishka_cms, :automation_hub, :rules, :read]
   @dropped [:mishka_cms, :automation_hub, :rule, :dropped]
   @rank %{alone: 0, ask: 1, person: 2, never: 3}
-  @named %{ash: 0, hub: 1, master: 2, site: 3, mcp: 4, key: 5, plugin: 6, policy: 7, default: 8}
+  @named %{
+    blocked: -1,
+    ash: 0,
+    hub: 1,
+    master: 2,
+    site: 3,
+    mcp: 4,
+    key: 5,
+    plugin: 6,
+    policy: 7,
+    default: 8
+  }
 
   guardedstruct do
     field :site_id, String.t()
     field :rules, list(struct()), default: []
     field :policies, map(), default: %{}
+    field :never, any()
   end
 
   @doc "The telemetry event of `of/1`, see the moduledoc."
@@ -112,10 +138,11 @@ defmodule MishkaAutomation.Hub.Rules do
 
   @doc """
   Every rule that may apply on `site_id` (nil: All sites), and its tool choices: see the
-  moduledoc. No query: the plugins and the settings' memory.
+  moduledoc. No query: the plugins and the settings' memory. With an `asker` that is a run's
+  (`verdict/4`), the site's "Never allowed" too.
   """
-  @spec of(String.t() | nil) :: t()
-  def of(site_id) do
+  @spec of(String.t() | nil, Caller.t() | nil | {:workflow, map() | nil}) :: t()
+  def of(site_id, asker \\ nil) do
     started = System.monotonic_time()
     {plugins, dropped} = plugins(site_id)
     rules = Kept.of(site_id) ++ plugins
@@ -126,8 +153,21 @@ defmodule MishkaAutomation.Hub.Rules do
       %{site_id: site_id}
     )
 
-    struct!(__MODULE__, site_id: site_id, rules: rules, policies: StandIns.tool_policies(site_id))
+    struct!(__MODULE__,
+      site_id: site_id,
+      rules: rules,
+      policies: StandIns.tool_policies(site_id),
+      never: if(via(asker) == :workflow, do: never_of(site_id))
+    )
   end
+
+  defp never_of(site_id) when is_binary(site_id), do: Kept.never(site_id)
+  defp never_of(_all_sites), do: {:ok, []}
+
+  # How a call reaches the tools: from a workflow's run, or from outside one.
+  defp via({:workflow, _actor}), do: :workflow
+  defp via(%Caller{origin: %{}}), do: :workflow
+  defp via(_asker), do: :outside
 
   defp plugins(site_id) do
     Events.hub_rules()
@@ -276,6 +316,7 @@ defmodule MishkaAutomation.Hub.Rules do
     (set.rules ++ who.rules ++ ash(tool) ++ declared(tool) ++ anyone(tool, who))
     |> Enum.reject(&is_map(&1.when))
     |> Enum.flat_map(&capped(&1, tool, who))
+    |> Enum.concat(blocked(set, tool, who))
     |> Enum.reduce(base(tool, set.policies), &stricter/2)
     |> for_nobody(who)
   end
@@ -336,6 +377,30 @@ defmodule MishkaAutomation.Hub.Rules do
 
   defp static?(value),
     do: is_binary(value) or is_number(value) or (is_atom(value) and not is_nil(value))
+
+  defp blocked(set, tool, %{via: :workflow}), do: set |> never_allowed(tool) |> List.wrap()
+  defp blocked(_set, _tool, _who), do: []
+
+  @doc """
+  The site's rule under "Never allowed, at any level" that names `tool`, the oldest first, as the
+  rule a run's call of it meets (source `:blocked`), or nil. When they cannot be read it is a rule
+  for every tool with no `line`. A set built with no asker holds none, so they are read here.
+  """
+  @spec never_allowed(t(), map()) :: Rule.t() | nil
+  def never_allowed(%__MODULE__{} = set, tool) do
+    case set.never || never_of(set.site_id) do
+      {:ok, rules} ->
+        Enum.find_value(rules, fn %{pattern: pattern, why: why} ->
+          BlockRule.blocks?(pattern, tool.name) && never_rule(pattern, why)
+        end)
+
+      {:error, _error} ->
+        never_rule("*", nil)
+    end
+  end
+
+  defp never_rule(pattern, why),
+    do: %Rule{tool: pattern, cap: :never, risks: [], source: :blocked, line: why}
 
   # The hub's own rule for nobody: only a tool open to anyone.
   defp anyone(%{open_to: :anyone}, _who), do: []
@@ -462,7 +527,7 @@ defmodule MishkaAutomation.Hub.Rules do
       client_id: caller.client_id,
       staff?: Caller.staff?(caller),
       nobody?: Caller.nobody?(caller),
-      via: if(is_nil(caller.origin), do: :outside, else: :workflow),
+      via: via(caller),
       rules: of_caller(caller, group)
     }
   end

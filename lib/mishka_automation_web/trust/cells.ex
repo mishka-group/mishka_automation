@@ -405,7 +405,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     """
   end
 
-  @doc ~s(How many steps it refused this month: "refused 4 times", "never tried".)
+  @doc ~s(How many steps it refused this month: "refused 4 times", "no step tried it". An agent's refused calls are not among them.)
   @spec rule_refused(map()) :: Phoenix.LiveView.Rendered.t()
   def rule_refused(rule) do
     assigns = %{text: refused_text(rule.refused_since)}
@@ -417,7 +417,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
 
   @doc ~s(A rule's refusals this month in words: "refused 4 times this month".)
   @spec refused_text(non_neg_integer() | nil) :: String.t()
-  def refused_text(count) when count in [0, nil], do: gettext("never tried this month")
+  def refused_text(count) when count in [0, nil], do: gettext("no step tried it this month")
 
   def refused_text(count),
     do:

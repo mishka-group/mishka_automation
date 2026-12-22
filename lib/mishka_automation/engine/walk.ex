@@ -66,8 +66,8 @@ defmodule MishkaAutomation.Engine.Walk do
       apart from the level gate's. A step that asks a person itself never takes one, and a
       sandbox run is never held.
     * Before that, a step whose type the site's blocklist names (`MishkaAutomation.BlockRule`,
-      read once per job, `with_blocks/1`) never runs, at any level and whatever a person said: its
-      step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
+      `with_blocks/1`) never runs, at any level and whatever a person said, nor in a sandbox run
+      whose author picked "Run it for real": its step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
       the cursor with the rule's why.
     * Every step is handed its run's site and acts as the person who started the run
       (`with_actor/1`, read once per job; `MishkaAutomation.Engine.Step`).
@@ -122,6 +122,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Engine.{EndedOn, Hooks, Limits, Lines, Piece, Subflow}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1, step_name: 2]
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{People, Shapes, StepType}
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -350,19 +351,16 @@ defmodule MishkaAutomation.Engine.Walk do
     do: state |> with_blocks() |> way(step, Gate.of(step), nil, nil) |> gate_way()
 
   @doc """
-  The cursor's state with its site's blocklist (`MishkaAutomation.BlockRule`) under `:blocks`:
-  read once for the job, kept as it goes on. A sandbox run reads none.
+  The cursor's state with its site's blocklist (`MishkaAutomation.BlockRule`) under `:blocks`, as
+  it stands before this step (`MishkaAutomation.Hub.Rules.Kept.never/1`, no query once kept). When
+  it cannot be read the job fails before the step and is tried again, so no step runs unasked.
   """
   @spec with_blocks(state()) :: state()
-  def with_blocks(%{run: %{sandbox: true}} = state), do: Map.put_new(state, :blocks, [])
-
   def with_blocks(state) do
-    Map.put_new_lazy(state, :blocks, fn ->
-      MishkaAutomation.BlockRule
-      |> Ash.Query.for_read(:read, %{}, state.opts)
-      |> Ash.Query.select([:pattern, :why])
-      |> Ash.read!()
-    end)
+    case Kept.never(state.run.site_id) do
+      {:ok, rules} -> Map.put(state, :blocks, rules)
+      {:error, error} -> raise error
+    end
   end
 
   @doc """
@@ -387,11 +385,20 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
-  defp way(%{run: %{sandbox: true}}, _step, _facts, _answer, _visit), do: nil
+  # A sandbox run is held by no level; a step it runs for real is still never one the site blocks.
+  defp way(%{run: %{sandbox: true} = run} = state, step, _facts, _answer, _visit) do
+    case stand_in(run, step) do
+      %{"mode" => "run"} -> blocked(state, step, fn -> nil end)
+      _written_down -> nil
+    end
+  end
 
-  defp way(state, step, facts, answer, visit) do
+  defp way(state, step, facts, answer, visit),
+    do: blocked(state, step, fn -> unblocked(state, step, facts, answer, visit) end)
+
+  defp blocked(state, step, otherwise) do
     case Enum.find(state.blocks, &MishkaAutomation.BlockRule.blocks_step?(&1.pattern, step)) do
-      nil -> unblocked(state, step, facts, answer, visit)
+      nil -> otherwise.()
       rule -> {:blocked, rule}
     end
   end
@@ -554,11 +561,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   # The site's blocklist refuses the step: it never runs, and the run stops with the rule's why.
   defp blocked_to_run(step_run, piece, state, rule) do
-    reason =
-      plain("default", gettext_noop("\"{$step}\" is blocked on this site: {$why}"),
-        step: step_name(piece.step),
-        why: String.trim_trailing(rule.why, ".")
-      )
+    reason = blocked_reason(piece.step, rule)
 
     step_run =
       settle!(state, step_run, %{
@@ -571,6 +574,25 @@ defmodule MishkaAutomation.Engine.Walk do
     Lines.step_failed(state.run, piece.step, step_run, reason)
     state.owner.stopped(state, reason)
   end
+
+  @doc """
+  Why the site's blocklist refuses `step` now, or nil when it does not: a chunk of a for-each asks
+  it before each of its steps, so a rule added after its lane was picked still holds.
+  """
+  @spec blocked_now(state(), map()) :: String.t() | nil
+  def blocked_now(state, step) do
+    case state |> with_blocks() |> way(step, Gate.of(step), %{"answer" => "approved"}, nil) do
+      {:blocked, rule} -> blocked_reason(step, rule)
+      _not_blocked -> nil
+    end
+  end
+
+  defp blocked_reason(step, rule),
+    do:
+      plain("default", gettext_noop("\"{$step}\" is blocked on this site: {$why}"),
+        step: step_name(step),
+        why: String.trim_trailing(rule.why, ".")
+      )
 
   defp not_let(step, %{"timeout" => true}),
     do:

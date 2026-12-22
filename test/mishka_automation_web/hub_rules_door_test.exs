@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
   catalogue, `tools/list` of a made MCP in full mode, `find_tools`, `describe_tool` and a real
   `call_tool` agree: a tool is callable exactly when it is listed. A tool kept for a person
   answers its line, a check may add Ask first but never take it away, a rule that decides is
-  told on telemetry and named in the call log, and reading the rules makes no query.
+  told on telemetry and named in the call log, and reading the rules makes no query. A call a run of
+  the site makes there over HTTP is a run's (#300).
   """
   # serve_localhost!/1 caches the master site for the whole node, and the rules are global plugins.
   use MishkaAutomation.ConnCase, async: false
@@ -16,6 +17,9 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
   import MishkaCmsCore.Test.Admin
   import MishkaAutomation.Test.Hub
 
+  require Ash.Query
+
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Rules}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Settings.StandIns
@@ -86,6 +90,47 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
   defp listed(token) do
     {200, %{"tools" => tools}} = hub(token, "tools/list")
     (tools |> Enum.map(& &1["name"])) -- @door
+  end
+
+  test "a run that calls its own site's hub with a key meets what the site never allows a workflow",
+       ctx do
+    {:ok, _rule} =
+      MishkaAutomation.block_step("hub_test:project:read", "A person reads them.",
+        actor:
+          create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id),
+        tenant: ctx.site.id
+      )
+
+    from = %{workflow_id: Ash.UUID.generate(), run_id: Ash.UUID.generate(), depth: 0}
+
+    called = fn header ->
+      {200, %{"content" => [%{"text" => text} | _rest]}} =
+        build_conn_for_host()
+        |> then(&if(header, do: put_req_header(&1, Origin.header(), header), else: &1))
+        |> call_hub(ctx.token, "rules", "tools/call", %{
+          "name" => "call_tool",
+          "arguments" => %{"input" => %{"name" => "hub_test:project:read", "arguments" => %{}}}
+        })
+        |> hub_answer()
+
+      JSON.decode!(text)
+    end
+
+    assert %{"class" => "forbidden", "errors" => [%{"code" => "blocked", "message" => said}]} =
+             called.(Origin.sign(from, ctx.site.id))
+
+    assert said =~ "A person reads them."
+
+    # An agent outside, and a header this site did not sign, are no run.
+    assert %{"status" => "ok"} = called.(nil)
+    assert %{"status" => "ok"} = called.(Origin.sign(from, Ash.UUID.generate()))
+
+    assert [%{run_id: run_id, reason: "rule:blocked"}] =
+             HubCall
+             |> Ash.Query.filter(outcome == :refused)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert run_id == from.run_id
   end
 
   test "the catalogue, tools/list, find_tools, describe_tool and call_tool agree", ctx do

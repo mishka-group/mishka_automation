@@ -789,7 +789,7 @@ defmodule MishkaAutomation.Hub.Catalog do
         |> Enum.map(&Tool.for_caller(&1, caller))
         |> Enum.reject(&is_nil(&1.action))
 
-      {Rules.of(caller.site_id), group, tools}
+      {Rules.of(caller.site_id, caller), group, tools}
     else
       _not_here -> {nil, nil, []}
     end

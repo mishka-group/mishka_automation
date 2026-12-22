@@ -192,6 +192,7 @@ defmodule MishkaAutomation.Engine.Chunks do
     run_steps = Data.resolve(state.run.data["steps"] || %{}, state.opts)
     durable_id = "#{state.branch.scope}:#{id}:chunk"
     step_run = record!(state, id, durable_id)
+    blocked = Walk.blocked_now(state, step)
 
     items =
       Enum.map(cursors, fn cursor ->
@@ -221,7 +222,7 @@ defmodule MishkaAutomation.Engine.Chunks do
             key: key,
             sandbox: state.run.sandbox || nil,
             stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, step),
-            stop: stop
+            stop: blocked || stop
           }
         }
       end)

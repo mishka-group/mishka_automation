@@ -164,7 +164,7 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
     assert {http.pattern, http.refused_since} == {"http", 4}
     assert deploy.refused_since == 0
     assert MishkaAutomationWeb.Trust.Cells.refused_text(4) == "refused 4 times this month"
-    assert MishkaAutomationWeb.Trust.Cells.refused_text(0) == "never tried this month"
+    assert MishkaAutomationWeb.Trust.Cells.refused_text(0) == "no step tried it this month"
 
     assert [{title, note}, _second, _third] = Rules.last_hits(http)
     assert title =~ "Counted"

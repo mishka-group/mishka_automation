@@ -19,6 +19,17 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
   cannot replace or take away a master's rule: All sites' rules come with the source `:master`,
   the site's with `:site`.
 
+  ## Never allowed
+
+  `never/1` keeps one more list a site: the patterns of its "Never allowed, at any level"
+  (`MishkaAutomation.BlockRule`), which no workflow of the site may run. The door
+  (`MishkaAutomation.Hub.Rules`) and the engine (`MishkaAutomation.Engine.Walk`) ask it at the
+  moment of a call or a step, so it lives in the same memory under the scope `{:never, site_id}`:
+  one read a site the first time, none after it, and a rule added or lifted holds from the next
+  call on (`MishkaAutomation.Resources.Changes.BlockRuleChanged`). It is read again after
+  30 seconds whatever was told, so a node that missed the message is behind no longer than that.
+  A read that fails keeps nothing and answers the error, so its caller refuses.
+
   ## Memory
 
   This process owns one ETS table on its node and does nothing else: a read runs in the caller.
@@ -42,15 +53,20 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
 
   use GenServer
 
+  alias MishkaAutomation.{BlockRule, HubRule}
   alias MishkaAutomation.Hub.{Rule, Rules}
-  alias MishkaAutomation.HubRule
 
   @table __MODULE__
   @topic "automation:hub_rules:kept"
   @read [:mishka_cms, :automation_hub, :rules, :kept_read]
+  @never_ms 30_000
 
-  @typedoc "Where kept rules hold: All sites (nil), a site, one MCP or one key."
-  @type scope :: String.t() | nil | {:mcp, String.t()} | {:key, String.t()}
+  @typedoc "Where kept rules hold: All sites (nil), a site, one MCP or one key; or a site's Never allowed."
+  @type scope ::
+          String.t() | nil | {:mcp, String.t()} | {:key, String.t()} | {:never, String.t()}
+
+  @typedoc "One rule of a site's Never allowed (`MishkaAutomation.BlockRule`)."
+  @type never :: %{pattern: String.t(), why: String.t()}
 
   @doc false
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -100,6 +116,47 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
         {:error, _reason} -> []
       end
     end)
+  end
+
+  @doc """
+  The site's "Never allowed" (`MishkaAutomation.BlockRule`), the oldest first: `{:ok, rules}`, or
+  `{:error, error}` when they could not be read, which its caller takes as a refusal. No query once
+  the memory holds them.
+  """
+  @spec never(String.t()) :: {:ok, [never()]} | {:error, term()}
+  def never(site_id) when is_binary(site_id) do
+    scope = {:never, site_id}
+    generation = generation(scope)
+    now = System.monotonic_time(:millisecond)
+
+    case :ets.whereis(@table) != :undefined and :ets.lookup(@table, {:rows, scope}) do
+      [{_key, ^generation, {rows, until}}] when until > now -> {:ok, rows}
+      _not_kept -> read_never(site_id, generation)
+    end
+  end
+
+  defp read_never(site_id, generation) do
+    scope = {:never, site_id}
+    :telemetry.execute(@read, %{count: 1}, %{site_id: scope})
+
+    with {:ok, rules} <-
+           BlockRule
+           |> Ash.Query.for_read(:list, %{}, tenant: site_id, authorize?: false)
+           |> Ash.Query.select([:pattern, :why])
+           |> Ash.read() do
+      rows = Enum.map(rules, &Map.take(&1, [:pattern, :why]))
+      until = System.monotonic_time(:millisecond) + @never_ms
+      :ok = keep(scope, generation, {rows, until})
+      {:ok, rows}
+    end
+  end
+
+  # A rule that changed while the list was read moved the generation on: that list is not kept.
+  defp keep(scope, generation, rows) do
+    if :ets.whereis(@table) != :undefined and generation(scope) == generation,
+      do: :ets.insert(@table, {{:rows, scope}, generation, rows})
+
+    :ok
   end
 
   @doc "The kept rule `id` of `scope`'s own list (All sites' for nil) as a rule of `source`, or `:error`."
@@ -153,9 +210,7 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
   defp reread(scope, generation) do
     rows = read(scope)
 
-    if generation(scope) == generation,
-      do: :ets.insert(@table, {{:rows, scope}, generation, rows})
-
+    :ok = keep(scope, generation, rows)
     rows
   end
 
@@ -207,9 +262,9 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
   defp scope_of(%HubRule{site_id: site_id}), do: site_id
 
   defp generation(key) do
-    case :ets.lookup(@table, {:generation, key}) do
+    case :ets.whereis(@table) != :undefined and :ets.lookup(@table, {:generation, key}) do
       [{_key, generation}] -> generation
-      [] -> 0
+      _none -> 0
     end
   end
 

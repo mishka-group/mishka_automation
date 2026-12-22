@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
+  | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
   | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
 
@@ -33,8 +34,9 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   and two more each for their judge; agent steps read the site's providers and jobs once (five
   queries), and up to two for the people they name (one of accounts, one of the project's members).
   The tools and their rules are read once (one query, the site's outside servers), and only when
-  nobody is found or a start from outside reaches an agent with tools. A start from outside that
-  reaches an AI step asks once whether a budget holds it (one query).
+  nobody is found or a start from outside reaches an agent with tools. What the site never allows is
+  asked for when an agent names a tool, and is in memory (`MishkaAutomation.Hub.Rules.Kept.never/1`).
+  A start from outside that reaches an AI step asks once whether a budget holds it (one query).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -93,6 +95,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
+      never_allowed(Enum.filter(agents, &(picked(&1.settings) != [])), site_id, ctx) ++
       tools(agents, site_id, ctx) ++
       no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
   end
@@ -334,6 +337,40 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
           (scope == :project and exists(project.workflows, id == ^id))
       )
 
+  ## A tool no workflow may use
+
+  defp never_allowed([], _site_id, _ctx), do: []
+
+  defp never_allowed(agents, site_id, ctx) do
+    rules = Rules.of(site_id, {:workflow, ctx[:actor]})
+
+    for step <- agents,
+        [_one | _more] = tools <- [
+          Enum.filter(
+            picked(step.settings),
+            &match?(%{line: "" <> _why}, Rules.never_allowed(rules, %{name: &1}))
+          )
+        ],
+        do: %{
+          key: "ai-never-allowed-#{step.id}",
+          rule: "ai_never_allowed",
+          group: gettext("Steps"),
+          node: step.id,
+          field: "tools",
+          message: gettext("It names a tool this site never allows"),
+          detail:
+            gettext(
+              "A rule under Never allowed, at any level, keeps this from every workflow: {$tools}. Its model never sees it, and no approval changes that.",
+              tools: Enum.join(tools, ", ")
+            ),
+          suggestion:
+            gettext(
+              "Take it off the step, or lift the rule under Autonomy levels, Never allowed."
+            ),
+          fixes: []
+        }
+  end
+
   ## What an agent's tools do
 
   defp tools(agents, site_id, ctx) do
@@ -358,7 +395,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   defp known([], _site_id, _ctx), do: %{}
 
   defp known(steps, site_id, ctx) do
-    rules = Rules.of(site_id)
+    rules = Rules.of(site_id, {:workflow, ctx[:actor]})
     named = steps |> Enum.flat_map(&picked(&1.settings)) |> MapSet.new()
 
     for tool <- Catalog.site_library(site_id),

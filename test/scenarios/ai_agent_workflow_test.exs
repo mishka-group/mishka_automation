@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     * a person of another site cannot answer the card;
     * at level 2 a tool that reaches outside asks, and a read runs alone;
     * a plugin of `"automation:ai:tool:before_call"` refuses a call, and the model is told;
+    * a tool the site never allows (#300) is not offered and never runs: at every level, for a
+      master too, in the sandbox, in a workflow another one runs, and for a rule added while the
+      card waits, while the fence decides or after the engine stopped;
     * a tool the model makes up is told unknown, and the loop goes on;
     * a turn the job's fallback answers on another wire keeps the message that wire builds, both
       ways round;
@@ -170,6 +173,19 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     def call(data), do: {:reply, data}
   end
 
+  defmodule BlocksNow do
+    @moduledoc "A test plugin that adds the site's rule while the fence decides the call."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:tool:before_call",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(data) do
+      :persistent_term.get(__MODULE__).()
+      {:reply, data}
+    end
+  end
+
   setup :automation_site
 
   setup ctx do
@@ -208,13 +224,13 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     %{"from" => "agent", "to" => "done", "on" => "capped"}
   ]
 
-  defp workflow!(ctx, settings \\ %{}, level \\ 4, pipes \\ @pipes) do
+  defp workflow!(ctx, settings \\ %{}, level \\ 4, pipes \\ @pipes, sandbox \\ nil) do
     draft = %{
       "meta" => %{"name" => "Agent desk"},
       "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "agent", "name" => "agent"}, %{"key" => "done", "name" => "done"}],
       "steps" => [
-        Map.put(agent(settings), "group", "agent"),
+        settings |> agent() |> Map.merge(%{"group" => "agent", "sandbox" => sandbox}),
         %{
           "id" => "done",
           "group" => "done",
@@ -1069,6 +1085,199 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     assert inspect(unknown["content"]) =~ "Unknown tool"
     assert run.state == :succeeded
     assert run.data["steps"]["agent"]["outcome"] == "ok"
+  end
+
+  describe "what the site never allows, at any level" do
+    setup ctx do
+      policy!(ctx, @create, :alone)
+      :ok
+    end
+
+    defp block!(ctx, pattern),
+      do: {:ok, _rule} = MishkaAutomation.block_step(pattern, "A person does it.", opts(ctx))
+
+    defp asks_to_create(ctx, name \\ "Launch") do
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_call, "hub_test-project-create", %{"input" => %{"name" => name}}}
+      )
+    end
+
+    defp offered(%{body: body}), do: Enum.map(body["tools"] || [], & &1["name"])
+
+    defp log_lines(ctx, run) do
+      MishkaAutomation.RunEvent
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(& &1.message)
+    end
+
+    test "is not offered, and a call of it is refused with the rule's sentence at every level, with no card",
+         ctx do
+      block!(ctx, "hub_test:*:create")
+
+      for level <- 1..4, person <- [ctx.admin, create_user_with_permissions!(["*"], [])] do
+        asks_to_create(ctx)
+        AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+
+        workflow = workflow!(ctx, %{"tools" => [@create]}, level)
+
+        run =
+          start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}},
+            actor: person,
+            tenant: ctx.site.id
+          )
+
+        drain()
+
+        # At level 1 a person lets the step itself start, never its tool.
+        for card <- cards(ctx, run) do
+          assert card.purpose == :level_gate
+          MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx, person))
+          drain()
+        end
+
+        first = AI.assert_asked(ctx.stand_in)
+        assert offered(first) == []
+        %{body: second} = AI.assert_asked(ctx.stand_in)
+        assert [told] = tool_results(second)
+        assert told["content"] =~ "never allows a workflow to use #{@create}"
+        assert told["content"] =~ "A person does it."
+
+        assert reload(ctx, run).state == :succeeded
+        assert cards(ctx, run) == []
+
+        assert [%{calls: [%{"tool" => @create, "state" => "blocked", "result" => result}]}, _last] =
+                 turns(ctx, run)
+
+        assert result =~ "hub_test:*:create"
+
+        assert Enum.any?(
+                 log_lines(ctx, run),
+                 &(&1 =~ "never allows a workflow to use #{@create}")
+               )
+      end
+
+      assert projects(ctx, "Launch") == []
+
+      assert HubCall
+             |> Ash.Query.filter(tool == @create)
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.map(&{&1.outcome, &1.reason})
+             |> Enum.uniq() == [{:refused, "rule:blocked"}]
+    end
+
+    test "added while the card waits, holds after the person approved", ctx do
+      policy!(ctx, @create, :ask)
+      asks_to_create(ctx)
+      run = run!(ctx, workflow!(ctx, %{"tools" => [@create]}))
+      first = AI.assert_asked(ctx.stand_in)
+      assert offered(first) == ["hub_test-project-create"]
+      assert [card] = cards(ctx, run)
+
+      block!(ctx, @create)
+      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+      answer!(ctx, card, "approved")
+
+      # The tool stays known to the provider, whose conversation holds its call.
+      second = AI.assert_asked(ctx.stand_in)
+      assert offered(second) == ["hub_test-project-create"]
+      assert [told] = tool_results(second.body)
+      assert told["content"] =~ "never allows a workflow to use #{@create}"
+
+      assert projects(ctx, "Launch") == []
+      assert reload(ctx, run).state == :succeeded
+      assert [%{calls: [%{"state" => "blocked"}]}, _last] = turns(ctx, run)
+    end
+
+    test "added while the model thinks, holds for the calls it then asks for", ctx do
+      asks_to_create(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+      :ok = plug_in("automation:ai:tool:before_call", BlocksNow)
+      :persistent_term.put(BlocksNow, fn -> block!(ctx, @create) end)
+      on_exit(fn -> :persistent_term.erase(BlocksNow) end)
+
+      # The rule comes after the fence let the call go and before it runs.
+      run = run!(ctx, workflow!(ctx, %{"tools" => [@create]}))
+      assert run.state == :succeeded
+      assert projects(ctx, "Launch") == []
+      assert [%{calls: [%{"state" => "blocked"}]}, _last] = turns(ctx, run)
+    end
+
+    test "stops a read in a sandbox try that runs the agent for real, and the agent as a step",
+         ctx do
+      block!(ctx, @read)
+      AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+
+      workflow = workflow!(ctx, %{"tools" => [@read]}, 4, @pipes, %{"mode" => "run"})
+      input = %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true}
+      run = start_run!(input, opts(ctx))
+      drain()
+
+      assert reload(ctx, run).state == :succeeded
+      assert [%{calls: [%{"tool" => @read, "state" => "blocked"}]}, _last] = turns(ctx, run)
+      for _turn <- 1..2, do: AI.assert_asked(ctx.stand_in)
+
+      block!(ctx, "ai.*")
+      run = start_run!(input, opts(ctx))
+      drain()
+      assert reload(ctx, run).state == :cancelled
+      port = ctx.stand_in.port
+      refute_received {:ai_stand_in, ^port, _more}
+    end
+
+    @tag :capture_log
+    test "added after the engine stopped before the tool, holds when the call is run again",
+         ctx do
+      asks_to_create(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+      :ok = plug_in("automation:ai:tool:before_call", DiesBeforeTool)
+      :persistent_term.put(DiesBeforeTool, true)
+      on_exit(fn -> :persistent_term.erase(DiesBeforeTool) end)
+
+      run = run!(ctx, workflow!(ctx, %{"tools" => [@create]}))
+      assert run.state == :waiting
+
+      block!(ctx, @create)
+      run = retry!(ctx, run) && reload(ctx, run)
+      assert run.state == :succeeded, inspect(run.error)
+      assert projects(ctx, "Launch") == []
+      assert [%{calls: [%{"state" => "blocked"}]}, _last] = turns(ctx, run)
+    end
+
+    test "holds for the agent of a workflow that another one runs", ctx do
+      block!(ctx, @create)
+      asks_to_create(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
+      child = workflow!(ctx, %{"tools" => [@create]})
+
+      parent =
+        %{
+          project_id: ctx.project.id,
+          draft: %{
+            "meta" => %{"name" => "Parent"},
+            "triggers" => [%{"type" => "manual"}],
+            "groups" => [%{"key" => "main", "name" => "Main"}],
+            "steps" => [
+              %{
+                "id" => "sub",
+                "group" => "main",
+                "name" => "Run the agent",
+                "type" => "flow.subflow",
+                "settings" => %{"workflow_id" => child.id, "input" => %{"name" => "Launch"}}
+              }
+            ]
+          }
+        }
+        |> published_workflow!(opts(ctx))
+        |> at_level!(4)
+
+      run = run!(ctx, parent)
+      assert run.state == :succeeded, inspect(run.error)
+      assert projects(ctx, "Launch") == []
+      for _turn <- 1..2, do: AI.assert_asked(ctx.stand_in)
+    end
   end
 
   describe "the engine stopped around a tool" do

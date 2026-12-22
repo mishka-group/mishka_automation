@@ -140,7 +140,9 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   defp answer(:lua_eval, caller, %{script: script}), do: caller |> CodeMode.eval(script) |> ran()
 
-  defp unseen({:never, _sentence} = never, _caller), do: Refused.of({:refused, never})
+  defp unseen({kind, _sentence} = never, _caller) when kind in [:never, :blocked],
+    do: Refused.of({:refused, never})
+
   defp unseen(:not_found, caller), do: no_tool(caller)
 
   # A text that is the exact name of a tool a rule says Never for is told so beside what was
@@ -152,7 +154,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     with false <- name == "" or String.contains?(name, " "),
          false <- Enum.any?(tools, &(&1["name"] == name)),
          {:hidden, tool, verdict} <- Catalog.verdict_of(caller, caller.group, name),
-         {:never, sentence} <- Call.never(caller, tool, verdict) do
+         {kind, sentence} when kind in [:never, :blocked] <- Call.never(caller, tool, verdict) do
       Map.update(answer, "message", sentence, &(&1 <> " " <> sentence))
     else
       _not_named -> answer
