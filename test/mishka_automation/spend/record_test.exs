@@ -211,9 +211,13 @@ defmodule MishkaAutomation.Spend.RecordTest do
               )
 
         assert [line] = lines(site)
-        assert line.calls == length(costs)
-        assert line.tokens_in == Enum.sum(costs)
-        assert Decimal.equal?(line.cost, Decimal.div(Decimal.new(Enum.sum(costs)), 100))
+
+        {calls, total} =
+          Enum.reduce(costs, {0, 0}, fn cents, {n, sum} -> {n + 1, sum + cents} end)
+
+        assert line.calls == calls
+        assert line.tokens_in == total
+        assert Decimal.equal?(line.cost, Decimal.div(Decimal.new(total), 100))
       end
     end
   end

@@ -457,12 +457,12 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     {_kinds, counted} =
       queries(fn -> MishkaAutomation.Knowledge.PageReads.kinds(user, ctx.site.id, %{}) end)
 
-    assert length(counted) <= 2
+    assert Enum.count_until(counted, 3) <= 2
 
     {_trail, counted} =
       queries(fn -> MishkaAutomation.Knowledge.PageReads.trail(user, ctx.site.id) end)
 
-    assert length(counted) <= 3
+    assert Enum.count_until(counted, 4) <= 3
   end
 
   test "the numbers wait with a skeleton and no words before they are read" do

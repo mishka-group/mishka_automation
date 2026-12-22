@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Knowledge.RerankTest do
 
     result = search(ctx.admin, "refund paid hand", limit: 1)
     assert_received {:reranked, documents}
-    assert length(documents) == 2
+    assert [_, _] = documents
     refute Enum.any?(documents, &(&1 =~ "Mine"))
     assert [_one] = result.hits
   end

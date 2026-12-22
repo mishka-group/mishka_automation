@@ -632,12 +632,12 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       # A package's skills are listed too, whatever their number: a step may load them as well.
       packaged = Enum.map(MishkaAutomation.Skills.plugins(), & &1.slug)
       assert Enum.map(skills, & &1.name) == Enum.sort(made ++ packaged)
-      assert length(asked) == 1
+      assert [_] = asked
 
       {[_tool | _more], asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:tools, site, ctx.admin) end)
 
-      assert length(asked) <= 1
+      assert Enum.count_until(asked, 2) <= 1
     end
 
     test "is what the step cost a run lately, in two queries, for who may read what is spent",

@@ -200,7 +200,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       embed!(ctx.site)
 
       assert [{texts, false}] = sent(), "one call, with no transaction open while it answers"
-      assert length(texts) == 2
+      assert [_, _] = texts
 
       assert [usage] = usages(ctx)
       assert %{kind: :knowledge, job: "knowledge.embed", model: "vectors-1"} = usage
@@ -378,8 +378,9 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       |> Task.await_many()
 
       assert [{texts, false}] = sent()
-      assert length(texts) == 3 and vectors(ctx) == 3
-      assert length(usages(ctx)) == 1
+      assert [_, _, _] = texts
+      assert vectors(ctx) == 3
+      assert [_] = usages(ctx)
     end
 
     test "a note edited while its batch is out loses its vector, and the others keep theirs",

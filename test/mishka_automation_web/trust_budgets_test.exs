@@ -211,7 +211,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       assert {ctx.workflow.name, "$38.20 / $60", "On track"} in states
       assert {near.name, "$17.00 / $20", "Near limit"} in states
       assert {held.name, "$25.00 / $25", "Held"} in states
-      assert length(states) == 3
+      assert [_, _, _] = states
     end
 
     test "the chips keep the rows to one kind; a kind with none says the site still covers it",
@@ -777,7 +777,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       {{:ok, _month}, asked} =
         queries(fn -> Spend.Page.workflow_month(ctx.workflow, ctx.admin) end)
 
-      assert length(asked) == 2
+      assert [_, _] = asked
 
       assert ctx.admin |> trust(ctx) |> text("[data-testid=trust-budget-uncounted]") =~
                "a budget cannot count it all"

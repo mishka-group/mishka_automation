@@ -249,7 +249,7 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
 
       assert space(space).failure == why
       ours = log |> String.split("\n") |> Enum.filter(&(&1 =~ space.id))
-      assert length(ours) == 5, "one line a try"
+      assert [_, _, _, _, _] = ours, "one line a try"
       assert Enum.all?(ours, &(&1 =~ "[warning] [Knowledge] A batch of space" and &1 =~ why))
       refute log =~ "Ash.Error"
     end
@@ -296,7 +296,7 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
 
       space = space(space)
       assert space.embedded == 1 and space.tokens == piece.tokens
-      assert Decimal.equal?(space.cost, Decimal.from_float(piece.tokens * 1.0 / 1_000_000))
+      assert Decimal.equal?(space.cost, Decimal.from_float(piece.tokens / 1_000_000))
     end
 
     test "the space's counts follow the pieces as an edit, an archive and a bring back change them",

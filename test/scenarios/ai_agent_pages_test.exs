@@ -186,7 +186,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       |> Ash.Query.filter(run_id == ^run.id and kind == "wait_opened")
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-    assert length(lines) == 3
+    assert [_, _, _] = lines
 
     for user <- ctx.people do
       view = open(user, "#{@runs}/#{run.id}?step=agent")

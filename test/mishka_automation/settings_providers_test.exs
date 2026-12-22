@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     assert [%{id: "anthropic", on?: true, off?: false, connection: "Anthropic key"} = anthropic] =
              providers
 
-    assert length(tables) <= 4, inspect(tables)
+    assert Enum.count_until(tables, 5) <= 4, inspect(tables)
     assert Enum.map(anthropic.models, & &1.id) == ~w(claude-opus-5-5 claude-sonnet-5-5)
     assert Enum.all?(anthropic.models, &(&1.conformed? and is_map(&1.abilities)))
     assert Providers.list(ctx.other.id) == []
