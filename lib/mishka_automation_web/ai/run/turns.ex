@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{AgentTurn, Topics}
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Costs
@@ -171,13 +172,13 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
                 {state_text(call["state"])}
               </span>
               <code class={["mt-1 block truncate text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-                {JSON.encode!(call["arguments"] || %{})}
+                {JSON.encode!(Lines.received(call["arguments"] || %{}))}
               </code>
               <code
                 :if={call["result"]}
                 class={["mt-0.5 block truncate text-[11px] text-[#9a978e]", Components.mono_font()]}
               >
-                {call["result"]}
+                {Lines.received_text(call["result"])}
               </code>
             </li>
           </ul>

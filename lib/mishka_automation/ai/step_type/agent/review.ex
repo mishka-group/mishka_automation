@@ -7,8 +7,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   The card an agent step waits on when its model asks for a tool a person approves first (#260):
   one card for the calls of one turn that ask, of the class Tool review
   (`MishkaAutomation.AI.CardClass.ToolReview`). It names each tool and shows the arguments as
-  the model sent them; who answers it is the step's `answered_by`, else the person who started
-  the run. A rejection does not stop the run: the agent is told no, with the reason, and goes on
+  the model sent them, a value under a name that reads like a secret hidden; who answers it is the
+  step's `answered_by`, else the person who started the run. A rejection does not stop the run: the agent is told no, with the reason, and goes on
   without the tool (`on_reject: "told"`); a card nobody answered in time tells it the same.
 
   `approvals/2` reads the answer the step woke with as the loop's decisions, by call id:
@@ -16,6 +16,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Engine.Lines
 
   @most_look 20_000
 
@@ -65,10 +67,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   defp title(_tools), do: gettext("Let the agent use these tools?")
 
   defp line(%{"tool" => tool, "arguments" => arguments}),
-    do: tool <> " " <> (arguments |> JSON.encode!() |> String.slice(0, 2000))
+    do: tool <> " " <> (arguments |> Lines.received() |> JSON.encode!() |> String.slice(0, 2000))
 
   defp pretty(calls) do
     calls
+    |> Lines.received()
     |> JSON.encode!()
     |> String.slice(0, @most_look)
   end

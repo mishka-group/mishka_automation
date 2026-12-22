@@ -197,6 +197,19 @@ defmodule MishkaAutomationWeb.Builder.ScriptToolsTest do
       assert_received {@tried, ^ref, _m, %{workflow_id: ^workflow_id, outcome: :ok}}
     end
 
+    test "Test run hides a secret the code returned or logged", ctx do
+      code = ~s|log("token=t0k")\nreturn { api_key = "sk-tried", tokens_in = 12 }|
+      workflow = workflow(ctx, code)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "lua"))
+      test_run(view, "{}")
+
+      result = view |> element("[data-testid=script-try-result]") |> render()
+      refute result =~ "sk-tried"
+      refute result =~ "t0k"
+      assert result =~ "12"
+      assert result =~ "[hidden]"
+    end
+
     test "Test run shows a compile error and a script past its time in the rail", ctx do
       workflow = workflow(ctx, "return (1 +")
       {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "lua"))

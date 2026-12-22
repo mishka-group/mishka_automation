@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.MemoryNumbers
+  alias MishkaAutomationWeb.Run.Parts
   alias MishkaAutomationWeb.Templates.MemoryRows
   alias MishkaCmsCoreWeb.Live.Admin.UrlNames
 
@@ -348,7 +349,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         <summary class="cursor-pointer font-semibold text-[#4f4bcc]">
           {gettext("Show the input")}
         </summary>
-        <pre class={["m-0 mt-1 whitespace-pre-wrap break-all", Components.mono_font()]}>{Jason.encode!(@record.input, pretty: true)}</pre>
+        <pre class={["m-0 mt-1 whitespace-pre-wrap break-all", Components.mono_font()]}>{Parts.json(@record.input)}</pre>
       </details>
     </span>
     """

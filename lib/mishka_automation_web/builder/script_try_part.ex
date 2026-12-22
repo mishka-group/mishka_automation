@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias Phoenix.LiveView.JS
 
@@ -123,7 +124,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
             :if={@tried.log != []}
             data-testid="script-try-log"
             class="mt-1 mb-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-[8px] bg-(--pb-subtle) p-2 font-mono text-[11px] text-(--pb-text-2)"
-          >{Enum.join(@tried.log, "\n")}</pre>
+          >{Enum.map_join(@tried.log, "\n", &Lines.received_text/1)}</pre>
         </div>
         <p class="mt-2 mb-0 text-[11px] font-medium text-(--pb-text-hint)">
           {gettext("Nothing the script wrote was kept.")}
@@ -136,6 +137,8 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
   defp shown(nil), do: "nil"
 
   defp shown(result) do
+    result = Lines.received(result)
+
     case Jason.encode(result, pretty: true) do
       {:ok, text} -> text
       {:error, _not_json} -> inspect(result)

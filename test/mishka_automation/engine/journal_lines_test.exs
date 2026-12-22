@@ -207,6 +207,28 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     end
   end
 
+  test "a text hides the value after a secret's name, and keeps its words and its counts" do
+    for {text, shown} <- [
+          {"sent with token=abc, twice", "sent with token=[hidden], twice"},
+          {"api_key: sk-live-1", "api_key: [hidden]"},
+          {"Authorization: Bearer abc", "Authorization: [hidden]"},
+          {~s(%{"client_secret" => "a b", lang: "ar"}),
+           ~s(%{"client_secret" => [hidden], lang: "ar"})},
+          {~s({"ok":true,"token":"abc"}), ~s({"ok":true,"token":"[hidden]"})},
+          {~s({"token":"abc","title":"cut sho), ~s({"token":[hidden],"title":"cut sho)}
+        ],
+        do: assert(Lines.received_text(text) == shown)
+
+    for text <- [
+          "Checks passed: 3",
+          "max_tokens: 300, tokens_in=12",
+          "Read 12 tokens in 2 calls",
+          ~s({ "title" : "Hello" }),
+          "42"
+        ],
+        do: assert(Lines.received_text(text) == text)
+  end
+
   test "a run a person stops says so in its journal, with the reason", ctx do
     stub_net(&Req.Test.json(&1, %{"ok" => true}))
     run = start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))

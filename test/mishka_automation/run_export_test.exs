@@ -79,6 +79,16 @@ defmodule MishkaAutomation.RunExportTest do
     assert export.body =~ ~s("{""ok"":1}")
   end
 
+  test "the file hides a value under a secret's name", ctx do
+    [run | _more] = ctx.runs
+    Ash.Seed.update!(run, %{input: %{"token" => "t0k"}, data: %{"api_key" => "sk-1"}})
+    export = MishkaAutomation.make_run_export!(%{range: :today, columns: ["io"]}, ctx.opts)
+
+    refute export.body =~ "t0k"
+    refute export.body =~ "sk-1"
+    assert export.body =~ "[hidden]"
+  end
+
   test "a cell a spreadsheet would run as a formula is written as text", ctx do
     export =
       MishkaAutomation.make_run_export!(

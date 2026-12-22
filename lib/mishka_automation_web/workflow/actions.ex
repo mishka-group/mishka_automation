@@ -307,7 +307,9 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp asked_again(row, _hidden), do: row
 
   defp stand_ins(defaults, stand_ins) when map_size(stand_ins) == 0, do: defaults
-  defp stand_ins(defaults, stand_ins), do: Map.put(defaults, :stand_ins, stand_ins)
+
+  defp stand_ins(defaults, stand_ins),
+    do: Map.put(defaults, :stand_ins, Lines.received(stand_ins))
 
   defp input_rows(%{"fields" => [_ | _]} = shape, _input, _read),
     do: MishkaAutomation.Schema.input_rows(shape)

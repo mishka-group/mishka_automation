@@ -53,6 +53,7 @@ defmodule MishkaAutomation.StepType.Script do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Script.Settings
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Script, ScriptLanguages}
 
   defmodule Settings do
@@ -180,7 +181,12 @@ defmodule MishkaAutomation.StepType.Script do
   defp left(context), do: context.script_ms
 
   defp answered({:ok, done}),
-    do: {:ok, %{outcome: "ok", output: %{"result" => done.result, "log" => done.log}}}
+    do:
+      {:ok,
+       %{
+         outcome: "ok",
+         output: %{"result" => done.result, "log" => Enum.map(done.log, &Lines.received_text/1)}
+       }}
 
   defp answered({:error, failure}),
     do: {:error, %{message: failure.message, retryable: Script.retry?(failure)}}

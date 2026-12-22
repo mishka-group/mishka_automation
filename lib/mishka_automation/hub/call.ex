@@ -208,6 +208,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Chain
+  alias MishkaAutomation.Run.Export
   require Ash.Query
   require Logger
 
@@ -1354,7 +1355,9 @@ defmodule MishkaAutomation.Hub.Call do
   under `"results"`), with no sensitive field at any depth: each record loses its resource's
   sensitive attributes, calculations and aggregates, and each related record (an `include`) or
   embedded one loses its own resource's, as `MishkaAutomation.Hub.Limits.secrets/1` reads them.
-  A value that is not a record stays as it is. No query.
+  A value that is not a record stays as it is. What a run holds (its input, its steps' answers,
+  its log) hides a value under a name that reads like a secret, as the run's page does
+  (`MishkaAutomation.Run.Export.shown/1`). No query.
 
       Call.unsecret(%{"title" => "A", "secret" => "s", "entries" => [%{"secret" => "t"}]}, Book)
       #=> %{"title" => "A", "entries" => [%{}]}
@@ -1364,12 +1367,15 @@ defmodule MishkaAutomation.Hub.Call do
     do: %{page | "results" => unsecret_each(results, resource)}
 
   def unsecret(answers, resource) when is_list(answers), do: unsecret_each(answers, resource)
-  def unsecret(%{} = record, resource), do: unsecret_one(record, Limits.secrets(resource))
+
+  def unsecret(%{} = record, resource),
+    do: record |> unsecret_one(Limits.secrets(resource)) |> of_run(resource)
+
   def unsecret(value, _resource), do: value
 
   defp unsecret_each(records, resource) do
     secrets = Limits.secrets(resource)
-    Enum.map(records, &unsecret_one(&1, secrets))
+    Enum.map(records, &(&1 |> unsecret_one(secrets) |> of_run(resource)))
   end
 
   defp unsecret_one(%{} = record, {secret, nested}),
@@ -1385,8 +1391,24 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp unsecret_one(value, _secrets), do: value
 
+  # The resources whose rows hold what a run was given and what its steps answered.
+  @of_run [
+    MishkaAutomation.AgentTurn,
+    MishkaAutomation.Branch,
+    MishkaAutomation.Effect,
+    MishkaAutomation.MemoryFailure,
+    MishkaAutomation.Run,
+    MishkaAutomation.RunEvent,
+    MishkaAutomation.Signal,
+    MishkaAutomation.StepRun,
+    MishkaAutomation.Wait
+  ]
+
+  defp of_run(record, resource) when resource in @of_run, do: Export.shown(record)
+  defp of_run(record, _resource), do: record
+
   defp unsecret_nested(values, resource) when is_list(values), do: unsecret_each(values, resource)
-  defp unsecret_nested(%{} = record, resource), do: unsecret_one(record, Limits.secrets(resource))
+  defp unsecret_nested(%{} = record, resource), do: unsecret(record, resource)
   defp unsecret_nested(value, _resource), do: value
 
   defp bounded(%{type: :read, pagination: false}, tool, args),

@@ -233,6 +233,35 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     end
   end
 
+  describe "what the hub answers about a run" do
+    test "hides a value under a secret's name, for a site admin and a master", ctx do
+      input = %{"api_key" => "sk-typed", "deep" => %{"token" => "t0k"}, "tokens_in" => 12}
+
+      %{id: id} =
+        run =
+        start_run!(%{workflow_id: ctx.runnable.id, input: input},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      Ash.Seed.update!(run, %{data: %{"steps" => %{"a" => %{"output" => input}}}})
+
+      for user <- [ctx.admin, ctx.master] do
+        %{"record" => %{"id" => ^id} = record} =
+          user
+          |> hub(ctx.site.id)
+          |> call_tool("runs.read", %{"id" => id})
+          |> assert_allowed()
+
+        refute inspect(record) =~ "sk-typed"
+        refute inspect(record) =~ "t0k"
+
+        assert record["input"] ==
+                 %{"api_key" => "[hidden]", "deep" => %{"token" => "[hidden]"}, "tokens_in" => 12}
+      end
+    end
+  end
+
   describe "the shape of call_tool's arguments" do
     setup ctx do
       alone!(ctx, "runs.start")

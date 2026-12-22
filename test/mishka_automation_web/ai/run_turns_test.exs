@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.AI.StepType.Agent.Review
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.HubOperations
@@ -108,6 +109,40 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
 
     assert render(view) =~ "Made the project Launch."
     assert view |> element("[data-testid=run-turns]") |> render() |> count_turns() == 2
+  end
+
+  test "a secret in a call's arguments and answer is hidden, on the turn and on its card", ctx do
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "hub_test-project-create",
+       %{"input" => %{"name" => "Launch", "api_key" => "sk-asked"}}}
+    )
+
+    run = run!(ctx)
+    {:ok, view, html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=agent")
+
+    refute html =~ "sk-asked"
+    assert has_element?(view, "[data-testid=run-turn-call]", ~s("api_key":"[hidden]"))
+
+    asked = %{
+      "tool" => "shop:order:send",
+      "arguments" => %{"api_key" => "sk-asked", "to" => "me"}
+    }
+
+    settings = %{answered_by: [], timeout_hours: nil}
+    card = Review.decision([asked], 1, settings, %{actor: ctx.admin})
+    refute inspect(card) =~ "sk-asked"
+    assert card.body == ~s(shop:order:send {"api_key":"[hidden]","to":"me"})
+    assert card.look["code"] =~ ~s("to":"me")
+
+    [turn] = Ash.read!(MishkaAutomation.AgentTurn, opts(ctx))
+    [call] = turn.calls
+    answer = ~s({"token":"t0k-answered","tokens_in":12})
+    Ash.Seed.update!(turn, %{calls: [Map.put(call, "result", answer)]})
+
+    {:ok, view, html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=agent")
+    refute html =~ "t0k-answered"
+    assert has_element?(view, "[data-testid=run-turn-call]", ~s("tokens_in":12))
   end
 
   test "a call that was started and never ended says it may have run, to a site admin and a master",

@@ -43,6 +43,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     settings: MishkaAutomation.AI.StepType.Extract.Settings
 
   alias MishkaAutomation.AI.{Call, Prompt, Step}
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
 
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
@@ -475,6 +476,6 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     do:
       Step.card(answers, [], [], %{
         "label" => gettext("What it read"),
-        "code" => object |> JSON.encode!() |> String.slice(0, 20_000)
+        "code" => object |> Lines.received() |> JSON.encode!() |> String.slice(0, 20_000)
       })
 end

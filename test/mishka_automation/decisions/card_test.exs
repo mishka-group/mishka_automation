@@ -209,6 +209,26 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  test "a card never shows a value under a secret's name", ctx do
+    words = %{
+      "body" => "Use {{input.api_key}} for {{input.shop}}.",
+      "look_code" => "{{input.lines}}"
+    }
+
+    input = %{
+      "api_key" => "sk-typed",
+      "shop" => "Berlin",
+      "lines" => [%{"token" => "t0k", "tokens_in" => 12}]
+    }
+
+    wait = card!(ctx, [ask("ask", "approval", words)], [], %{}, input)
+
+    assert wait.decision["body"] == "Use [hidden] for Berlin."
+
+    assert JSON.decode!(wait.decision["look"]["code"]) ==
+             [%{"token" => "[hidden]", "tokens_in" => 12}]
+  end
+
   test "a step's words filled to nothing are left out, and the card reads them as before", ctx do
     words = %{"title" => "{{input.none}}", "subject" => " ", "look_text" => "{{input.none}}"}
 

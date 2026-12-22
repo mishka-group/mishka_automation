@@ -58,6 +58,10 @@ defmodule MishkaAutomation.Engine.Lines do
              input_tokens output_tokens reasoning_tokens cached_tokens cache_read_tokens
              cache_write_tokens cache_creation_tokens)
 
+  # `name: value`, `name=value` and `"name" => "value"` in a text, for a name that reads like a
+  # secret. "Checks passed: 3" is no password, so `pass` counts only as a whole word here.
+  @secret_in_text ~r/([\w-]*(?:password|passwd|passphrase|\bpass\b|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential)[\w-]*)(\\?["']?\s*(?:=>|[:=])\s*)("[^"]*"|'[^']*'|\[[^\]]*\]|\{[^}]*\}|(?:Bearer|Basic)\s+[^\s,;"']+|[^\s,;&"'}\]]+)/i
+
   @doc "The run's first job: who started it, and whether in the sandbox."
   @spec run_started(MishkaAutomation.Run.t()) :: :ok
   def run_started(run) do
@@ -126,7 +130,7 @@ defmodule MishkaAutomation.Engine.Lines do
       message =
         plain("default", gettext_noop("{$step}: {$line}"),
           step: step_name(step),
-          line: line_value(line, :message)
+          line: line |> line_value(:message) |> received_text()
         )
 
       meta = line |> line_meta() |> Map.merge(at(step_run)) |> Map.put("level", level)
@@ -494,6 +498,10 @@ defmodule MishkaAutomation.Engine.Lines do
   (a password, a token, a key, an authorization or cookie header, a signature) becomes
   `"[hidden]"`, at any depth. A whole number under a name that counts a model's tokens
   (`max_tokens`, `tokens_in`) is kept: it is a number of tokens, never one.
+
+  It is the one rule of every place that shows a run's data: a step's input and output, an agent's
+  turns, a decision's card, a file of runs and what the hub's tools answer about a run.
+  `received_text/1` is the same rule for a text.
   """
   @spec received(term()) :: term()
   def received(data) when is_map(data) and not is_struct(data) do
@@ -526,6 +534,32 @@ defmodule MishkaAutomation.Engine.Lines do
   defp secret?({name, value}) do
     name = to_string(name)
     Regex.match?(@secret, name) and not (is_integer(value) and name in @counts)
+  end
+
+  @doc """
+  `text`, such as a line a step logged or a tool's answer cut short, by the rule of `received/1`:
+  a text that is JSON has its values hidden as data, and any other text the value after a name
+  that reads like a secret (`api_key=…`, `"token": "…"`). The words around it stay.
+
+      Lines.received_text("sent with token=abc")
+      #=> "sent with token=[hidden]"
+  """
+  @spec received_text(String.t()) :: String.t()
+  def received_text(text) when is_binary(text) do
+    case JSON.decode(text) do
+      {:ok, data} when is_map(data) or is_list(data) -> rewritten(text, data, received(data))
+      _plain -> Regex.replace(@secret_in_text, text, &hide_in_text/4)
+    end
+  end
+
+  defp rewritten(text, data, data), do: text
+  defp rewritten(_text, _data, hidden), do: JSON.encode!(hidden)
+
+  defp hide_in_text(all, name, between, value) do
+    case name in @counts and value =~ ~r/^\d+$/ do
+      true -> all
+      false -> name <> between <> "[hidden]"
+    end
   end
 
   # A line of one moment (a step run's start, the run's end) carries a key, so a job that runs

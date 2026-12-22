@@ -60,6 +60,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.{Prompt, Skills, Step}
   alias MishkaAutomation.AI.StepType.Agent.{Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
   alias ReqLLM.{Context, ToolCall}
@@ -479,8 +480,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp ran_state("approved"), do: "approved"
   defp ran_state(_alone), do: "ran"
 
-  defp short(content) when is_binary(content), do: String.slice(content, 0, @result_said)
-  defp short(content), do: content |> inspect() |> String.slice(0, @result_said)
+  # Hidden before it is cut, while its JSON is whole.
+  defp short(content) when is_binary(content),
+    do: content |> Lines.received_text() |> String.slice(0, @result_said)
+
+  defp short(content),
+    do: content |> Lines.received() |> inspect() |> String.slice(0, @result_said)
 
   defp arguments(arguments) when is_map(arguments), do: arguments
 

@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
-  alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Engine.{Errors, Lines}
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
@@ -728,15 +728,20 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  @doc "A value as indented JSON, or nil for none."
+  @doc """
+  A step's data as indented JSON, or nil for none. A value under a name that reads like a secret
+  shows as `"[hidden]"` (`MishkaAutomation.Engine.Lines.received/1`).
+  """
   @spec json(term()) :: String.t() | nil
   def json(nil), do: nil
   def json(value) when value == %{}, do: nil
 
   def json(value) do
-    case Jason.encode(value, pretty: true) do
+    shown = Lines.received(value)
+
+    case Jason.encode(shown, pretty: true) do
       {:ok, text} -> text
-      {:error, _error} -> inspect(value)
+      {:error, _error} -> inspect(shown)
     end
   end
 
@@ -784,7 +789,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp config_rows(nil, _context), do: []
 
   defp config_rows(step, context) do
-    settings = Map.new(step["settings"] || %{}, fn {name, value} -> {to_string(name), value} end)
+    settings =
+      (step["settings"] || %{})
+      |> Map.new(fn {name, value} -> {to_string(name), value} end)
+      |> Lines.received()
 
     retry =
       case step["retry"] do

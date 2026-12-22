@@ -25,6 +25,7 @@ defmodule MishkaAutomation.StepType.Human do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Schema
   alias MishkaAutomation.StepType.Helpers
 
@@ -93,7 +94,8 @@ defmodule MishkaAutomation.StepType.Human do
 
   @doc """
   The decision a human step stops on, its words filled from the run's `data` (the step's input:
-  `input`, `steps`, …). In a sandbox try that asks its starter
+  `input`, `steps`, …), where a value under a name that reads like a secret is hidden, as on the
+  run's page (`MishkaAutomation.Engine.Lines.received/1`). In a sandbox try that asks its starter
   (`stand_in: %{"mode" => "ask"}`, `MishkaAutomation.Engine.Sandbox`) it names only the person who
   started the run (`:actor`), as `user:<id>`, and keeps them in `sandbox_for`, so nobody else sees
   or answers it, a master included (`MishkaAutomation.Resources.Validations.MayAnswer`).
@@ -101,7 +103,7 @@ defmodule MishkaAutomation.StepType.Human do
   @spec decision(String.t(), t() | map(), map(), map()) :: map()
   def decision(kind, settings, data, context) do
     now = Map.get(context, :now) || DateTime.utc_now()
-    data = data || %{}
+    data = Lines.received(data || %{})
 
     %{
       kind: kind,

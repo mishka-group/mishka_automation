@@ -669,6 +669,23 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert has_element?(view, "[data-testid=run-io-output]", "counted")
     end
 
+    test "hides a secret it handed on and logged, and keeps a count of tokens", ctx do
+      code = """
+      log('sent with token=' .. 't0k-' .. 'logged')
+      return { api_key = 'sk-' .. 'handed', deep = { token = 't0k-' .. 'deep' }, tokens_in = 12 }
+      """
+
+      run = script_run!(ctx, code)
+
+      {:ok, view, html} = live(ctx.conn, @root <> run.id <> "?step=count&tab=io")
+      for secret <- ~w(sk-handed t0k-deep t0k-logged), do: refute(html =~ secret)
+      assert has_element?(view, "[data-testid=run-io-output]", "sent with token=[hidden]")
+      assert has_element?(view, "[data-testid=run-io-output]", ~s("tokens_in": 12))
+
+      view |> element("[data-testid=run-try-sandbox]") |> render_click()
+      refute render(view) =~ "sk-handed"
+    end
+
     @tag :capture_log
     test "a script that raised says why in one sentence, never the VM's dump", ctx do
       run = script_run!(ctx, "error('no stock left')")

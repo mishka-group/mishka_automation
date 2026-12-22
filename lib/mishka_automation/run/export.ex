@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Run.Export do
 
   require Ash.Query
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Project, Run, Workflow}
   alias MishkaAutomation.Resources.Calculations.StartedByText
   alias MishkaAutomation.Run.List, as: RunList
@@ -178,7 +179,14 @@ defmodule MishkaAutomation.Run.Export do
   def started_by(run), do: [StartedByText.text(run, nil), run.started_by_kind]
 
   @doc false
-  def io(run), do: [Jason.encode!(run.input), Jason.encode!(run.data)]
+  def io(run), do: Enum.map([run.input, run.data], &(&1 |> shown() |> Jason.encode!()))
+
+  @doc """
+  A run's data as it leaves the engine, in a file or a hub tool's answer: a value under a name that
+  reads like a secret is `"[hidden]"` (`MishkaAutomation.Engine.Lines.received/1`).
+  """
+  @spec shown(term()) :: term()
+  def shown(data), do: Lines.received(data)
 
   @doc """
   The file of `export` for `actor` (its maker): `{body, count}`. The runs are read as the maker:
