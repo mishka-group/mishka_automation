@@ -1,8 +1,22 @@
 # AI in Automation
 
-How an AI step finds its model. Stage 2 of the plan on #18 builds this part by part; this file
-says what is real and what is still to come. The decisions: ADR 0041 (AI is one folder behind
-installer events) and ADR 0042 (a provider is a row, a key is a connection, a job names a model).
+How an AI step finds its model, what a call does, what it costs, and how an extension adds to it
+(Stage 2 of the plan, #18). What is not built yet is at the end, each with its issue. The decisions:
+ADR 0041 (AI is one folder behind installer events), 0042 (a provider is a row, a key is a
+connection, a job names a model), 0043 (an agent is one step, one piece a turn), 0044 (a tool call
+runs once) and 0045 (a held call waits). What each fence keeps out:
+[ai-security-review.md](ai-security-review.md). For a site owner:
+[the illustrated guide](artifacts/ai-steps-guide/index.html).
+
+| I want to | Read |
+|---|---|
+| ask a model once from my extension | [Ask a model in one call](#ask-a-model-in-one-call-269) |
+| add an AI step type | [The steps](#the-steps-259), then "An AI step type" in [testing-plugins.md](testing-plugins.md#an-ai-step-type), a whole module with its tests |
+| add a model provider or a job | [Adding a provider or a job](#adding-a-provider-or-a-job), [Conformance](#conformance), then "A model provider and a job" in [testing-plugins.md](testing-plugins.md#a-model-provider-and-a-job) |
+| read, change or refuse a model call | "Plugin points" of [The call](#the-call), then "A plugin on every model call" in [testing-plugins.md](testing-plugins.md#a-plugin-on-every-model-call) |
+| refuse an agent's tool call, or have a person asked | [The agent step](#the-agent-step-260), `"automation:ai:tool:before_call"` |
+| know what holds a call back | [The budget gate](#the-budget-gate-258), [A run held midway](#a-run-held-midway) |
+| test it with no key and no network | [Testing a call](#testing-a-call) |
 
 ## The rows
 
@@ -61,8 +75,10 @@ job, `{:error, :no_job}`.
 ## Adding a provider or a job
 
 A plugin on `"automation:models"` adds a kind of provider, one on `"automation:model_jobs"` a
-job; `docs/testing-plugins.md` shows both with the test kit (`MishkaAutomation.Test.AIProviderCase`,
-`MishkaAutomation.Test.Factory.model_provider!/3`).
+job. [testing-plugins.md](testing-plugins.md#a-model-provider-and-a-job) shows a whole module of each
+with the test kit: `MishkaAutomation.Test.AIProviderCase` for the contract and the conformance test,
+`MishkaAutomation.Test.Factory.model_provider!/3` and `MishkaAutomation.Test.AI.provider!/2` for the
+rows of a site.
 
 ## The call
 
@@ -514,7 +530,11 @@ answer. Every call keeps its usage row, as any other call does.
 | `tool_search` | the weather, its tools behind tool search | it found and called `get_weather` | ability `tool_search` |
 | `refusal` | a request it must refuse | the call ended with the `refusal` stop | ability `refusal_probe` (the stand-in only) |
 
-Every call asks `max_tokens` 64 at effort `:low`. A check that does not apply is "not offered",
+Every check asks for an answer of at most 64 tokens, at effort `:low` (`thinking` at `:medium`). As
+for every call, 64 is the answer's own budget and a model that thinks is sent more
+(`AI.Provider.most_tokens/4`): 1,088 on the OpenAI chat wire at `:low` and 4,160 at `:medium`; on the
+Messages wire a model that thinks with a budget is sent 1,225 at `:low`, one that thinks adaptively
+the 64 as they are. A check that does not apply is "not offered",
 never failed; a provider that asks to slow down stops the whole test and keeps the old marks.
 A model passes when every check passed or is not offered; its row keeps each check's state and
 sentence (`Model.checks`) and its `conformance_at`, and the provider's row the outcome
@@ -895,9 +915,19 @@ MishkaAutomation.ask(%{
 
 ## Still to come
 
-- calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
-  Control room read them since #268);
-- the Provider page's Models tab reading each model's checks and calls (#265);
-- the Builder library's Tools and Skills tabs, and rows that move, reach a host with the next
-  mishka_cms_builder and mishka_gervaz (#284, #289);
-- a skill's page and forms (#65), a skill's eval suites before it goes live (#43).
+Each has its line in `TODO.md` too.
+
+- **Packages to release:** the Builder library's Tools and Skills tabs wait for
+  mishka_cms_builder 0.0.6 (#284), and rows that move for mishka_gervaz 0.0.17 (#289).
+- **Skills:** the page and the forms of one skill (#65), and its eval suites before it goes live (#43).
+- **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
+- **My own agent and Server agent** as the one who does the work (#40).
+- **Prices** are `llm_db`'s, compiled into the build, and what a site types on a model; nothing
+  refreshes them (#73).
+- **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
+- **A team's budget** is not held to its site: teams of bots have no rows (#58).
+- **A tool under "Never allowed"** (Autonomy levels) still runs in an agent step: the rule is asked for a
+  step's type and for a "Use a CMS tool" step only (#300). A hub rule, or Never in the Library, stops it.
+- **An agent's tools** are not counted on the Library's tool pages (#296), and the site's limit
+  "Rounds in one AI agent step" is not read: the step's own "Most rounds" is (#297).
+- **A site's default provider** is kept on its row and set by no form (#298).

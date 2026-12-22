@@ -13,6 +13,8 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.PluginCase` | one `use` line checks a plugin of any other kind |
 | `MishkaAutomation.Test.HubPageCase` | draws a section of the MCP hub's pages for a master and a site admin |
 | `MishkaAutomation.Test.Factory` | `create_project!/2`, `create_workflow!/2`, `published_workflow!/2`, `start_run!/2`, `live_workflow/2` |
+| `MishkaAutomation.Test.AI` | a model provider on a local port that answers scripted turns (`stand_in!/1`), its rows on a site (`provider!/2`), and waits on a call's telemetry: no key, no network |
+| `MishkaAutomation.Test.Spend` | a budget, a call already paid for and what a site spent (`budget!/2`, `usage!/2`, `assert_spent/4`) |
 | `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did, `crash_after_step/2` kills a run's job once its first step answered (a step run again) |
 | helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `queries/1` |
 
@@ -216,6 +218,165 @@ A test that calls a Library tool registers a test extension's tools on the core'
 `agent:operations` event (`MishkaAutomation.Test.Hooks.Tools`) and sets the site's policy with
 `MishkaAutomation.Settings.StandIns.set_tool_policy/4`
 (`test/mishka_automation/step_types/tool_call_test.exs`).
+
+### An AI step type
+
+A step type that asks a model is a step type like any other. It takes the settings every AI step
+shares (`MishkaAutomation.AI.StepType.CallFields`: the job or model, the effort, the instructions,
+the prompt, the longest answer, the skills), and lets `MishkaAutomation.AI.Step` turn them into a call
+and the call's answer into the step's. That is all it needs for the site's provider and keys, the
+fallback, the budgets, the usage row, the log line, the card, the wait when a provider says "slow
+down" or a budget has no room, and the Prompt and Skills chips in the Builder.
+
+```elixir
+defmodule MyExtension.StepType.Meta do
+  use MishkaAutomation.StepType,
+    key: "my_extension.meta",
+    label: "Search line",
+    summary: "Writes the line a search engine shows under a page's title.",
+    kind: :ai,
+    effect: :none,
+    repeat: :keyed,
+    waits: true,
+    family: "ai",
+    outcomes: ["ok", "refused"],
+    failures: ["refused"],
+    settings: MyExtension.StepType.Meta.Settings
+
+  alias MishkaAutomation.AI.{Call, Prompt, Step}
+
+  defmodule Settings do
+    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+
+    guardedstruct authorized_fields: true do
+    end
+  end
+
+  @task "Write one line of at most 150 letters that says what the page is about."
+
+  @impl MishkaAutomation.StepType
+  def setup_form, do: MishkaAutomation.AI.Builder.PromptSetup
+
+  @impl MishkaAutomation.StepType
+  def inspector, do: MishkaAutomationWeb.AI.StepInspector
+
+  @impl MishkaAutomation.StepType
+  def labels, do: Step.labels()
+
+  @impl MishkaAutomation.StepType
+  def seed, do: %{"job" => "fast_cheap", "max_tokens" => 200}
+
+  @impl MishkaAutomation.StepType
+  def preview(settings, context),
+    do: Step.preview(settings, context, Prompt.system(settings, @task))
+
+  @impl MishkaAutomation.StepType
+  def sample(_settings, _context), do: %{"line" => "A sample line."}
+
+  @impl MishkaAutomation.StepType
+  def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
+
+  @impl Jido.Action
+  def run(%{settings: settings, input: data}, context) do
+    with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok") do
+      settings
+      |> Step.request(data, context, Prompt.system(settings, @task))
+      |> Step.ask(&Call.text/1, Step.kept(context), [])
+      |> written()
+      |> Step.finish(context)
+    end
+  end
+
+  defp written({:ok, answer}) do
+    card = Step.card([answer], [], [], %{"label" => "The line", "text" => answer.text})
+    {:done, "ok", %{"line" => answer.text}, [answer], card}
+  end
+
+  defp written(other), do: other
+end
+```
+
+What each line is for:
+
+| Line | Without it |
+|---|---|
+| `kind: :ai` | a workflow whose budget is spent still starts, and "Run now" does not name the step as one that costs money |
+| `repeat: :keyed` | a crash after the model answered asks, and pays, again |
+| `waits: true` | the step may not wait for a slow provider or for room in a budget |
+| `failures: ["refused"]` | a refusal no line follows ends the run as finished well |
+| `Step.sandbox/5` | a sandbox try calls the model and spends |
+| `Step.kept/1` handed to `Step.ask/4` | a step woken from a wait asks again for what it paid for |
+| `Prompt.system/2` | the task belongs in the system prompt, with nothing of the run in it, so the provider's prompt cache reads it from run to run |
+
+For typed output, give `Step.request/5` a `schema:` and ask with `Step.object/1`, as
+`MishkaAutomation.AI.StepType.Classify` does. A text nobody on the site wrote belongs between
+`<<<name` and `name>>>` lines of the prompt (`docs/ai.md`, "A text from outside in a prompt").
+
+Its tests ask no real model. `AI.stand_in!/1` is a provider on a local port, `AI.provider!/2` puts it on
+the test's site with a model for a job, and each request takes the next turn of the script
+(`MishkaAutomation.Test.AIStandIn` lists the turns: a text, typed output, tool calls, a refusal, an HTTP
+status, a broken stream):
+
+```elixir
+defmodule MyExtension.MetaTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Spend
+
+  alias MishkaAutomation.Test.AI
+
+  setup :automation_site
+
+  setup ctx do
+    plug_in(:step_types, MyExtension.AutomationSteps)
+    stand_in = AI.stand_in!()
+
+    AI.provider!(stand_in,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      job: "fast_cheap",
+      fallback: false,
+      prices: %{"stand-in-small" => {"1", "5"}}
+    )
+
+    %{stand_in: stand_in, follow: AI.follow_calls()}
+  end
+
+  # run!/2 publishes a workflow with the step, starts it with the page's text and drains the engine,
+  # as in "A step type".
+
+  test "its run asks the model of its job, and the call is in the site's spend", ctx do
+    AI.expect_call(ctx.stand_in, {:text, "Blue mugs, made by hand.", usage: %{in: 1000, out: 200}})
+
+    run = run!(ctx, "We make blue mugs by hand.")
+
+    assert [%{state: :succeeded, output: output}] = step_runs(run, opts(ctx))
+    assert output["line"] == "Blue mugs, made by hand."
+    assert output["model"] == "stand-in-small"
+
+    AI.assert_called(ctx.follow, site_id: ctx.site.id, outcome: :answered)
+    %{body: %{"system" => system}} = AI.assert_asked(ctx.stand_in)
+    assert inspect(system) =~ "at most 150 letters"
+    assert_spent(ctx.site, :site, :month, "0.002")
+  end
+
+  test "a provider that asks to slow down makes it wait, and its run with it", ctx do
+    AI.expect_call(ctx.stand_in, {:status, 429, [{"retry-after", "7"}]})
+    assert run!(ctx, "We make blue mugs.").state == :waiting
+  end
+
+  test "a budget with no room makes it wait, and the provider is never asked", ctx do
+    budget!(ctx.site, cap: 1)
+    usage!(ctx.site, cost: "0.9999")
+
+    assert run!(ctx, "We make blue mugs.").state == :waiting
+    refute_received {:ai_stand_in, _port, _seen}
+  end
+end
+```
+
+`test/mishka_automation/ai/extension_step_type_test.exs` is the whole test, with its `run!/2`, the
+sandbox and the plugin below.
 
 ## A trigger type
 
@@ -614,6 +775,71 @@ turns =
 
 `ai/conformance_test.exs` is the whole test, and `ai/conformance_recorded_test.exs` replays real
 answers.
+
+### A plugin on every model call
+
+A plugin on `"automation:ai:before_call"` sees each model call before it is sent, whoever makes it: an
+AI step, an agent's turn, `MishkaAutomation.ask/1`, Knowledge. It answers the data with another
+`request` (a redaction), a `fall_back` (the job's other model) or a sentence in `stop`:
+
+```elixir
+defmodule MyExtension.NoCardNumbers do
+  use MishkaInstaller.Event.Hook, event: "automation:ai:before_call"
+
+  @impl true
+  def call(%{request: request} = data) do
+    case Enum.any?(request.messages, &(&1.content =~ ~r/\b\d{4} \d{4} \d{4} \d{4}\b/)) do
+      true -> {:reply, :halt, %{data | stop: "A card number is never sent to a model."}}
+      false -> {:reply, data}
+    end
+  end
+end
+
+test "a card number is never sent", ctx do
+  plug_in("automation:ai:before_call", MyExtension.NoCardNumbers)
+
+  run = run!(ctx, "Pay with 4242 4242 4242 4242.")
+
+  assert [%{error: error} | _tries] = step_runs(run, opts(ctx))
+  assert inspect(error) =~ "A card number is never sent to a model."
+  refute_received {:ai_stand_in, _port, _seen}
+end
+```
+
+An agent's turns carry their conversation in `request.context` (ReqLLM's messages) and leave
+`request.messages` empty, so a rule for every text reads both. A plugin that raises refuses the call,
+and the step says which plugin it was: a gate never lets a call through on its own failure.
+`"automation:ai:after_call"` hears each answer with its usage and changes nothing, and
+`"automation:ai:tool:before_call"` is the same gate for each tool an agent wants to use
+(`decision: {:refuse, sentence}` or `:ask`; `test/scenarios/ai_agent_workflow_test.exs`).
+
+### A question from your extension
+
+`MishkaAutomation.ask/1` (`docs/ai.md`, "Ask a model in one call") waits for the engine, so a test asks
+in a task and drains the engine once the question's run is there:
+
+```elixir
+test "the button gets a title", ctx do
+  AI.expect_call(ctx.stand_in, {:text, "Blue mugs are back"})
+  %{asked: asked} = MishkaAutomation.AI.Ask.events()
+  watch_telemetry([asked])
+
+  task =
+    Task.async(fn ->
+      MishkaAutomation.ask(%{
+        site_id: ctx.site.id,
+        actor: ctx.admin,
+        job: "fast_cheap",
+        prompt: "Give this text a title.\n\n<<<text\n{{input.text}}\ntext>>>",
+        values: %{text: "The blue mugs are in the shop again."}
+      })
+    end)
+
+  assert_receive {^asked, _ref, _count, %{run_id: _run_id}}
+  drain()
+  assert {:ok, %{answer: "Blue mugs are back"}} = Task.await(task)
+end
+```
 
 ## Knowledge's rows
 
