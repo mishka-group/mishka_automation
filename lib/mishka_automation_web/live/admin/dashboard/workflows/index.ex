@@ -352,7 +352,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   ## Asking about many
 
-  defp ask_bulk(socket, _kind, []), do: socket
+  # Picked here, then archived or moved out of the list in another tab or by another person.
+  defp ask_bulk(socket, _kind, []) do
+    socket
+    |> Toast.push(
+      :info,
+      gettext("None of the workflows you picked is in this list any more. Nothing was done.")
+    )
+    |> unpick()
+  end
 
   defp ask_bulk(socket, "run_now", workflows) do
     total = length(workflows)

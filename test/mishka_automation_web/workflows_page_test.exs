@@ -643,6 +643,40 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "a bulk action on workflows that all left the list since says so and empties the selection",
+       ctx do
+    workflow = workflow(ctx, "Lane 1")
+
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), ctx.admin)] do
+      view = open(conn)
+      send(view.pid, {:workflows_picked, :run_now, []})
+
+      assert unmarked(render(view)) =~
+               "None of the workflows you picked is in this list any more."
+
+      assert_push_event(view, "gervaz:exec-js", %{target: "workflows-unpick"})
+      refute has_element?(view, "[data-role=admin-question-confirm]")
+      assert names(view) == [workflow.name]
+    end
+  end
+
+  test "a selection whose rows are all out of the list draws no bar" do
+    state = %{
+      select_all?: false,
+      selected_ids: MapSet.new(["a"]),
+      hidden_ids: MapSet.new(["a"]),
+      excluded_ids: MapSet.new(),
+      shown_ids: MapSet.new(),
+      total_count: 0
+    }
+
+    bar = &render_component(&1, state: &2, static: %{bulk_actions: []}, myself: nil)
+    chrome = &MishkaAutomationWeb.Templates.WorkflowChrome.selection_bar/1
+
+    refute bar.(chrome, state) =~ "workflows-selection"
+    assert bar.(chrome, %{state | hidden_ids: MapSet.new()}) =~ "workflows-selection"
+  end
+
   test "Change the budget opens the budget form of Trust and budgets with the ticked workflows",
        ctx do
     [one, two] = for n <- 1..2, do: workflow(ctx, "Lane #{n}")

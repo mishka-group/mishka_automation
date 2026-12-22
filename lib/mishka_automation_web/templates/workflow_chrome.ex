@@ -232,7 +232,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:count, count)
-      |> assign(:show?, state.select_all? or MapSet.size(state.selected_ids) > 0)
+      |> assign(:show?, state.select_all? or count > 0)
       |> assign(:all_match?, state.select_all?)
       |> assign(:total, total)
       |> assign(:offer_all?, not state.select_all? and page_ticked? and total > count)
