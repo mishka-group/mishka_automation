@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.Decisions.{Parts, Press}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -143,6 +143,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
+      |> Press.guard(nil)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&topics/1)
@@ -220,7 +221,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     key = tab && tab.key
     card_id = focus(socket.assigns)
 
-    Panel.read(socket, :deck, fn -> {:ok, deck(user, tenant, key, card_id, older, picks)} end)
+    guarded = socket.assigns.guarded
+    page = self()
+
+    Panel.read(socket, :deck, fn ->
+      deck = deck(user, tenant, key, card_id, older, picks)
+      if Press.guarded?(guarded, deck.chosen), do: Press.over_soon(page, guarded)
+      {:ok, deck}
+    end)
   end
 
   @doc false
@@ -451,11 +459,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   ## Answers
 
-  def handle_event("approve", %{"card" => id}, socket),
-    do: handle_event("approve", %{"id" => id}, socket)
-
-  def handle_event("approve", %{"id" => id}, socket) do
-    with_card(socket, id, fn card ->
+  def handle_event("approve", params, socket) do
+    with_read_card(socket, params, fn card ->
       case CardClass.fetch(card.card_class).info().confirm do
         nil ->
           approve(socket, card)
@@ -473,17 +478,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             [title: confirm.title, body: body, confirm_label: confirm.ok, tone: :info],
             card,
             "do_approve",
-            %{"id" => card.id}
+            pressed(card)
           )
       end
     end)
   end
 
-  def handle_event("do_approve", %{"id" => id}, socket),
-    do: with_card(socket, id, &approve(socket, &1))
+  def handle_event("do_approve", params, socket),
+    do: with_read_card(socket, params, &approve(socket, &1))
 
-  def handle_event("approve_anyway", %{"id" => id}, socket) do
-    with_card(socket, id, fn card ->
+  def handle_event("approve_anyway", params, socket) do
+    with_read_card(socket, params, fn card ->
       d = card.decision || %{}
 
       confirm = [
@@ -500,22 +505,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         ]
       ]
 
-      Ask.ask(socket, confirm, card, "do_approve_anyway", %{"id" => card.id})
+      Ask.ask(socket, confirm, card, "do_approve_anyway", pressed(card))
     end)
   end
 
-  def handle_event("do_approve_anyway", %{"id" => id} = params, socket) do
+  def handle_event("do_approve_anyway", params, socket) do
     anyway = params |> Map.get("reason", "") |> String.trim() |> String.slice(0, 500)
 
-    with_card(socket, id, fn card ->
+    with_read_card(socket, params, fn card ->
       answered(socket, card, %{"answer" => "approved"}, %{anyway: anyway}, fn ->
         Card.answered_text(card, :approved)
       end)
     end)
   end
 
-  def handle_event("answer", %{"card" => id}, socket),
-    do: with_card(socket, id, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
+  def handle_event("answer", params, socket),
+    do: with_read_card(socket, params, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
   def handle_event("open_reject", %{"id" => id}, socket),
     do: with_card(socket, id, &open_window(socket, &1, @reject))
@@ -583,6 +588,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end
   end
 
+  def handle_info({:card_guard_over, id}, socket), do: {:noreply, Press.over(socket, id)}
+
   def handle_info({:folded, id}, socket) do
     case Map.fetch(socket.assigns.settling, id) do
       {:ok, %{phase: :leaving} = entry} -> {:noreply, fold_away(socket, id, entry)}
@@ -642,7 +649,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> assign(:fresh, MapSet.new(new, & &1.id))
     |> tell_new(new)
     |> settle_answered_elsewhere(before, open_id, deck)
+    |> guard_other(open_id, deck.chosen)
   end
+
+  # A change heard live may put a card where another or none stood, with no card in the address:
+  # nobody pressed for it, so it is guarded. After an answer given elsewhere the answered card is
+  # held first, and `open_next/3` guards the next one.
+  defp guard_other(%{assigns: %{held: nil}} = socket, open_id, %{id: id}) when id != open_id do
+    Press.over_soon(self(), id)
+    Press.guard(socket, id)
+  end
+
+  defp guard_other(socket, _open_id, _same_or_none), do: socket
 
   # A waiting card that left the Waiting tab because someone else answered it shows the answer in
   # its place for a moment, as one answered here does, before it goes. One that ended, or is not
@@ -887,6 +905,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     socket
     |> assign(:arrived, arrived)
+    |> Press.guard(next.id)
     |> push_patch(
       to: address(socket.assigns.picks, %{"tab" => "waiting", "card" => next.id}),
       replace: true
@@ -1046,6 +1065,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       nil -> Toast.push(socket, :warn, gettext("This card is not here any more."))
       card -> fun.(card)
     end
+  end
+
+  # The card an answering button was pressed on, only while it is still what the person read
+  # (`Press`): a press on a card that is guarded does nothing, and one that changed is shown again.
+  defp with_read_card(socket, params, fun) do
+    guarded = socket.assigns.guarded
+
+    with_card(socket, params["id"] || params["card"], fn card ->
+      cond do
+        Press.guarded?(guarded, card) -> socket
+        card.state != :open or Press.read?(card, params["version"]) -> fun.(card)
+        true -> changed(socket)
+      end
+    end)
+  end
+
+  defp pressed(card), do: %{"id" => card.id, "version" => Press.version(card)}
+
+  defp changed(socket) do
+    socket
+    |> Toast.push(:warn, Press.changed_text())
+    |> refresh()
   end
 
   defp find_card(user, id) do
@@ -1609,6 +1650,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:card_actions, :list, default: [])
   attr(:next, :string, default: nil, doc: "the id of the next waiting card, nil when none")
   attr(:next_to, :string, default: nil, doc: "the address of the next waiting card")
+  attr(:guarded, :boolean, default: false, doc: "it came by itself a moment ago (`Press`)")
 
   # The answer buttons of a waiting card below 900px, where the card has the screen: a bar held at
   # the bottom of the screen while the card scrolls, Reject and the answer side by side for the
@@ -1629,6 +1671,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div
+      id={"phone-bar-" <> @card.id}
       class="sticky bottom-0 z-10 -mx-4 mt-3 hidden flex-col gap-2 border-t border-[#ecebe6] bg-[#f6f5f2]/95 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur max-[900px]:flex"
       data-testid="phone-bar"
     >
@@ -1646,6 +1689,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           :if={@question && @fields != []}
           type="submit"
           form={"question-#{@card.id}-form"}
+          disabled={@guarded}
           class="h-[52px] flex-[1.6_1_0] cursor-pointer rounded-[15px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-1.5 text-[14px] leading-[normal] font-bold text-white shadow-[0_6px_16px_rgba(79,75,204,0.3)]"
           data-testid="phone-approve"
         >
@@ -1656,7 +1700,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           type="button"
           phx-click={if @question, do: "answer", else: "approve"}
           phx-value-card={@card.id}
-          disabled={@missing != []}
+          phx-value-version={Press.version(@card)}
+          disabled={@guarded or @missing != []}
           title={missing_title(@missing)}
           class={[
             "h-[52px] flex-[1.6_1_0] cursor-pointer rounded-[15px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-1.5 text-[14px] leading-[normal] font-bold text-white shadow-[0_6px_16px_rgba(79,75,204,0.3)] disabled:cursor-not-allowed disabled:opacity-55",
@@ -1737,6 +1782,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     default: nil,
     doc: "why the reader may only read this card (`MayAnswer.locks/2`); no answer is offered"
   )
+
+  attr(:guarded, :boolean, default: false, doc: "it came by itself a moment ago (`Press`)")
 
   defp chosen_card(assigns) do
     card = assigns.card
@@ -2007,6 +2054,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                   variant={:danger}
                   phx-click="approve_anyway"
                   phx-value-id={@card.id}
+                  phx-value-version={Press.version(@card)}
+                  disabled={@guarded}
                   data-testid="chosen-approve-anyway"
                 >
                   {gettext("Raise anyway, with a reason")}
@@ -2018,6 +2067,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 :if={@question && @fields != []}
                 type="submit"
                 form={"question-#{@card.id}-form"}
+                disabled={@guarded}
                 data-testid="chosen-approve"
                 class="mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)]"
               >
@@ -2028,7 +2078,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 type="button"
                 phx-click={if @question, do: "answer", else: "approve"}
                 phx-value-card={@card.id}
-                disabled={@missing != []}
+                phx-value-version={Press.version(@card)}
+                disabled={@guarded or @missing != []}
                 title={missing_title(@missing)}
                 aria-describedby={@missing != [] && "approve-why-#{@card.id}"}
                 data-testid="chosen-approve"

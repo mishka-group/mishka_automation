@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Trace
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.Run.{Costs, Page}
@@ -47,6 +48,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:may, :map, required: true)
   attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
   attr(:held_by, :map, default: nil)
+
+  attr(:guarded, :string,
+    default: nil,
+    doc:
+      "the id of a card that came by itself a moment ago (`MishkaAutomationWeb.Decisions.Press`)"
+  )
 
   def panel(assigns) do
     run = assigns.run
@@ -156,6 +163,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
           <Components.action_button
             :if={@answer.may? and @answer.approval?}
             phx-click="reject"
+            phx-value-id={@card.id}
+            phx-value-version={Press.version(@card)}
             data-testid="run-reject"
           >
             {gettext("Reject")}
@@ -165,6 +174,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
             variant={:primary}
             icon="check"
             phx-click="approve"
+            phx-value-id={@card.id}
+            phx-value-version={Press.version(@card)}
+            disabled={Press.guarded?(@guarded, @card)}
             data-testid="run-approve"
           >
             {approve_label(@card)}

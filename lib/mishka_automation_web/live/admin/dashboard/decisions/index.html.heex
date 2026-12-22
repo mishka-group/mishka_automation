@@ -275,6 +275,7 @@ SPDX-License-Identifier: Apache-2.0
               card_actions={@card_actions}
               context={@context}
               locked={deck.locked}
+              guarded={Press.guarded?(@guarded, deck.chosen)}
             />
             <.phone_bar
               :if={deck.chosen.state == :open and is_nil(deck.locked)}
@@ -283,6 +284,7 @@ SPDX-License-Identifier: Apache-2.0
               choice={@choice}
               card_actions={@card_actions}
               next={next_card(deck)}
+              guarded={Press.guarded?(@guarded, deck.chosen)}
               next_to={address(@picks, %{"tab" => @tab && @tab.key, "card" => next_card(deck)})}
             />
           <% true -> %>

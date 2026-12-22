@@ -191,7 +191,8 @@ config :mishka_automation, MishkaAutomation.AI.Hooks.KeyCheck,
 
 # An answered Decisions card shows its answer, then the page opens the next one when the page's own
 # `{:settle, id}` comes. A test sends that message itself, so no clock decides when.
-config :mishka_automation, decision_settle_ms: 600_000
+# The same goes for the moment a card that came by itself is guarded (`{:card_guard_over, id}`).
+config :mishka_automation, decision_settle_ms: 600_000, decision_guard_ms: 600_000
 
 # The `req_llm` embedder (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) calls the provider through
 # ReqLLM; in the suite every call goes to a `Req.Test` stub of that name instead of the network.

@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   alias MishkaAutomation.{RunEvent, StepRun}
   alias MishkaAutomation.Test.{StaleVersion, Work}
   alias MishkaAutomationWeb.Control.Trace
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
@@ -848,6 +849,60 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
     assert has_element?(view, "[data-testid=run-card-look]", "Its Guard: a look at its result")
+  end
+
+  test "one press answers one card: the run's next card cannot be answered in its first moment",
+       ctx do
+    ask = fn id, name ->
+      %{
+        "id" => id,
+        "group" => "main",
+        "type" => "approval",
+        "name" => name,
+        "settings" => %{"prompt" => "Go on?", "answered_by" => ["role:publisher"]}
+      }
+    end
+
+    draft = %{
+      "meta" => %{"name" => "Asks twice"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [ask.("one", "Approve the text"), ask.("two", "Approve the price")]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    open = fn ->
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(run_id == ^run.id and state == :open)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    first = open.()
+    assert has_element?(view, "[data-testid=run-approve]:not([disabled])")
+    view |> element("[data-testid=run-approve]") |> render_click()
+    drain()
+
+    second = open.()
+    refute second.id == first.id
+    assert has_element?(view, "[data-testid=run-approve][disabled]")
+
+    # The second click of a double click, sent for the first card or for the one just drawn.
+    for card <- [first, second], event <- ["approve", "do_approve"] do
+      press = %{"id" => card.id, "version" => to_string(Press.version(card))}
+      render_click(view, event, press)
+    end
+
+    assert open.().id == second.id
+
+    send(view.pid, {:card_guard_over, second.id})
+    _ = render(view)
+    view |> element("[data-testid=run-approve]") |> render_click()
+    drain()
+    assert MishkaAutomation.get_run!(run.id, ctx.opts).state == :succeeded
   end
 
   describe "a run that waits for a person" do

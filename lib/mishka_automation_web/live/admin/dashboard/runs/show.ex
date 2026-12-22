@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -120,6 +121,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         run_open: false,
         run_sandbox: false
       )
+      |> Press.guard(nil)
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
       |> Windows.attach(start_over: :form_round)
@@ -369,6 +371,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
+  def handle_info({:card_guard_over, id}, socket), do: {:noreply, Press.over(socket, id)}
+
   def handle_info({:form_cancelled, Run}, socket),
     do: {:noreply, socket |> Windows.close(@run_window) |> assign(:run_open, false)}
 
@@ -407,13 +411,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   end
 
   @doc false
-  def refresh(%{assigns: %{run: %Run{id: id}}} = socket) do
+  def refresh(%{assigns: %{run: %Run{id: id} = run}} = socket) do
     socket
     |> load(id)
+    |> guard_next(Page.card(run))
     |> lines_since()
   end
 
   def refresh(socket), do: socket
+
+  # The run's next step may ask where the answered one asked: nobody pressed for that card, so it
+  # is guarded for a moment (`Press`).
+  defp guard_next(%{assigns: %{run: run}} = socket, before) do
+    case {run && Page.card(run), before} do
+      {nil, _before} ->
+        socket
+
+      {%{id: id}, %{id: id}} ->
+        socket
+
+      {%{id: id}, _other_or_none} ->
+        Press.over_soon(self(), id)
+        Press.guard(socket, id)
+    end
+  end
 
   # The lines written since the last one the page holds: the record's log grows, the journal keeps
   # its last nine.
@@ -592,22 +613,59 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("approve", _params, %{assigns: %{run: run}} = socket) do
-    case Page.card(run) do
-      nil ->
-        {:noreply, socket}
-
-      card ->
-        {:noreply, ask_approve(socket, card, CardClass.fetch(card.card_class).info().confirm)}
-    end
+  def handle_event("approve", params, socket) do
+    with_read_card(socket, params, fn card ->
+      ask_approve(socket, card, CardClass.fetch(card.card_class).info().confirm)
+    end)
   end
 
-  def handle_event("do_approve", _params, socket),
-    do: {:noreply, answer(socket, %{"answer" => "approved"})}
+  def handle_event("do_approve", params, socket),
+    do: with_read_card(socket, params, &answer(socket, &1, %{"answer" => "approved"}))
 
-  def handle_event("reject", _params, %{assigns: %{run: run}} = socket) do
-    decision = run |> Page.card() |> card_decision()
+  def handle_event("reject", params, socket),
+    do: with_read_card(socket, params, &ask_reject(socket, &1))
 
+  def handle_event("do_reject", params, socket) do
+    answer = %{
+      "answer" => "rejected",
+      "note" => String.trim(params["reason"] || ""),
+      "reason_kind" => "other"
+    }
+
+    with_read_card(socket, params, &answer(socket, &1, answer))
+  end
+
+  def handle_event("part", %{"key" => key} = params, socket),
+    do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The card an answer was pressed on, only while it is still the one the run asks and what the
+  # person read (`Press`); a press on a guarded card does nothing.
+  defp with_read_card(%{assigns: %{run: run, guarded: guarded}} = socket, params, fun) do
+    card = Page.card(run)
+
+    new_socket =
+      cond do
+        is_nil(card) or card.id != params["id"] ->
+          Toast.push(socket, :warn, gettext("This card was answered already."))
+
+        Press.guarded?(guarded, card) ->
+          socket
+
+        Press.read?(card, params["version"]) ->
+          fun.(card)
+
+        true ->
+          Toast.push(socket, :warn, Press.changed_text())
+      end
+
+    {:noreply, new_socket}
+  end
+
+  defp pressed(card), do: %{"id" => card.id, "version" => Press.version(card)}
+
+  defp ask_reject(socket, %{decision: decision} = card) do
     confirm = [
       title: reject_title(decision),
       body: Card.reject_text(decision),
@@ -620,25 +678,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       ]
     ]
 
-    {:noreply, Ask.ask(socket, confirm, run, "do_reject")}
+    Ask.ask(socket, confirm, card, "do_reject", pressed(card))
   end
 
-  def handle_event("do_reject", params, socket) do
-    answer = %{
-      "answer" => "rejected",
-      "note" => String.trim(params["reason"] || ""),
-      "reason_kind" => "other"
-    }
-
-    {:noreply, answer(socket, answer)}
-  end
-
-  def handle_event("part", %{"key" => key} = params, socket),
-    do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
-
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
-
-  defp ask_approve(socket, _card, nil), do: answer(socket, %{"answer" => "approved"})
+  defp ask_approve(socket, card, nil), do: answer(socket, card, %{"answer" => "approved"})
 
   defp ask_approve(socket, card, %{title: title, ok: ok}) do
     confirm = [
@@ -651,32 +694,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       confirm_label: ok
     ]
 
-    Ask.ask(socket, confirm, card, "do_approve")
+    Ask.ask(socket, confirm, card, "do_approve", pressed(card))
   end
 
   # A card is answered as the person, and checked as on Decisions (`Wait :answer`); the run then
   # moves on, stops, takes its path for a rejection or its group counts it, by itself, as the
   # toast says from the card.
-  defp answer(%{assigns: %{run: run}} = socket, answer) do
-    with %{} = card <- Page.card(run),
-         {:ok, _answered} <-
-           Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
-      words = Card.answered_text(card, answered_kind(answer))
+  defp answer(socket, card, answer) do
+    case Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
+      {:ok, _answered} ->
+        socket
+        |> Toast.push(:ok, Card.answered_text(card, answered_kind(answer)))
+        |> refresh()
 
-      socket
-      |> Toast.push(:ok, words)
-      |> refresh()
-    else
-      nil -> Toast.push(socket, :warn, gettext("This card was answered already."))
-      {:error, error} -> refused(socket, error)
+      {:error, error} ->
+        refused(socket, error)
     end
   end
 
   defp answered_kind(%{"answer" => "approved"}), do: :approved
   defp answered_kind(%{"answer" => "rejected"}), do: :rejected
-
-  defp card_decision(%{decision: decision}), do: decision
-  defp card_decision(_none), do: nil
 
   defp reject_title(decision) do
     case Card.on_reject(decision) do

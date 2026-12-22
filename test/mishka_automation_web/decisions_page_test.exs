@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Spend.CapCard
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
@@ -1385,7 +1386,22 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     for id <- settling_ids(view), do: send(view.pid, {:settle, id})
     for id <- settling_ids(view), do: send(view.pid, {:folded, id})
     render(view)
-    render_async(view)
+    html = render_async(view)
+
+    # The next card came by itself: its moment of guard is over once the page's own message comes.
+    for id <- chosen_ids(html), do: send(view.pid, {:card_guard_over, id})
+    render(view)
+  end
+
+  defp card!(ctx, id),
+    do: Ash.get!(MishkaAutomation.Wait, id, tenant: ctx.site.id, authorize?: false)
+
+  defp chosen_ids(html) do
+    html
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=chosen-card]")
+    |> LazyHTML.attribute("id")
+    |> Enum.map(&String.replace_prefix(&1, "chosen-", ""))
   end
 
   defp card_id(view) do
@@ -1590,6 +1606,80 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       refute has_element?(view, "[data-testid=arrived-other-site]")
     end
 
+    test "one press answers one card: the next one cannot be answered in its first moment", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      assert has_element?(view, "[data-testid=chosen-approve]:not([disabled])")
+      answer_without_settling(view)
+      send(view.pid, {:settle, first_id})
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+      assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+      assert has_element?(view, "#phone-bar-#{second_id} [data-testid=phone-approve][disabled]")
+
+      # A press that reaches the server all the same answers nothing, nor does a late second
+      # press on the first card.
+      second = card!(ctx, second_id)
+      press = %{"card" => second_id, "version" => Press.version(second)}
+      render_click(view, "approve", press)
+      render_click(view, "do_approve", %{"id" => second_id, "version" => press["version"]})
+      render_click(view, "approve", %{press | "card" => first_id})
+      assert card!(ctx, second_id).state == :open
+
+      # An older card's guard ending does not open this one.
+      send(view.pid, {:card_guard_over, first_id})
+      _ = render(view)
+      assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+
+      send(view.pid, {:card_guard_over, second_id})
+      _ = render(view)
+      assert has_element?(view, "[data-testid=phone-approve]:not([disabled])")
+      answer_without_settling(view)
+      assert card!(ctx, second_id).state == :answered
+    end
+
+    test "a card that takes the place of one that ended is guarded too", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      ctx |> card!(first_id) |> Ash.Changeset.for_update(:close) |> Ash.update!(authorize?: false)
+      _ = render(view)
+
+      assert has_element?(view, "#chosen-#{second_id} [data-testid=chosen-approve][disabled]")
+      send(view.pid, {:card_guard_over, second_id})
+      _ = render(view)
+      assert has_element?(view, "[data-testid=chosen-approve]:not([disabled])")
+    end
+
+    test "an answer to a card that is not what the person read is refused", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [id] = deck_ids(view)
+
+      card = card!(ctx, id)
+      Ash.Seed.update!(card, %{decision: Map.put(card.decision, "subject", "Something else")})
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+
+      assert render(view) =~ "This card changed while you read it. Read it again, then answer."
+      assert has_element?(view, "[data-testid=chosen-subject]", "Something else")
+      assert card!(ctx, id).state == :open
+
+      view |> element("[data-testid=chosen-approve]") |> render_click()
+      assert card!(ctx, id).state == :answered
+    end
+
     test "Reject shows rose, with the words of the refusal", ctx do
       run!(ctx, "First", [ask("ask", "Approve the first post")])
       run!(ctx, "Second", [ask("ask", "Approve the second post")])
@@ -1663,6 +1753,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(view, "[data-testid=arrived-site]", ctx.site.name)
       refute has_element?(view, "[data-testid=arrived-other-site]")
 
+      send(view.pid, {:card_guard_over, again_id})
+      _ = render(view)
       answer_without_settling(view)
       send(view.pid, {:settle, again_id})
       send(view.pid, {:folded, again_id})
@@ -1850,7 +1942,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       refute has_element?(view, "[data-testid=chosen-give]")
       refute has_element?(view, "[data-testid=phone-bar]")
 
-      render_click(view, "approve", %{"id" => card.id})
+      render_click(view, "approve", %{"id" => card.id, "version" => Press.version(card)})
       assert render(view) =~ "Only a master can answer this one."
 
       assert Ash.get!(MishkaAutomation.Wait, card.id, authorize?: false, tenant: ctx.site.id).state ==
