@@ -811,7 +811,8 @@ defmodule MishkaAutomation.Hub.Tool do
           other -> other
         end)
 
-      match?(%{type: :read, multitenancy: :bypass}, action) ->
+      # Read with no tenant, both find every site's rows.
+      match?(%{type: :read, multitenancy: how} when how in [:bypass, :allow_global], action) ->
         Map.put(args, "filter", filtered(args["filter"], to_string(attribute), site_id))
 
       true ->

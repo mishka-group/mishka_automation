@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
   @copy "runtime:component:duplicate"
   @settings "runtime:site_setting:read"
   @version "automation:skill:new_version"
+  @calls "automation:hub_call:numbers"
 
   setup do
     people = people!(["admin:dashboard:automation:*"])
@@ -227,6 +228,24 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
 
       ctx.master |> hub(ctx.site) |> call_tool(@old, on_site(args, ctx.other)) |> assert_allowed()
       assert state(theirs) == :old
+    end
+  end
+
+  describe "a read of every site's rows at once" do
+    test "answers a master the rows of the call's site only", ctx do
+      %{id: theirs} = note!(ctx.other)
+      args = %{"id" => theirs, "input" => %{"why" => "x"}}
+      ctx.stranger |> hub(ctx.other) |> call_tool(@old, args) |> assert_allowed()
+
+      changed = fn caller, args ->
+        %{"records" => calls} = caller |> call_tool(@calls, args) |> assert_allowed()
+        for %{"args" => %{"id" => id}} <- calls, do: id
+      end
+
+      for called <- [&hub/2, &in_run/2],
+          do: assert(ctx.master |> called.(ctx.site) |> changed.(%{}) == [])
+
+      assert ctx.master |> hub(ctx.site) |> changed.(on_site(%{}, ctx.other)) == [theirs]
     end
   end
 
