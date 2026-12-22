@@ -643,6 +643,74 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "a bulk archive leaves the one another tab archived while it asked, names it, and undoes only its own",
+       ctx do
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), ctx.admin)] do
+      [mine, theirs] = workflows = for name <- ["Mine", "Theirs"], do: workflow(ctx, name)
+      view = open(conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-archive]") |> render_click()
+
+      MishkaAutomation.archive_workflow!(theirs, %{reason: "First"}, opts(ctx))
+      render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+      assert unmarked(render(view)) =~ "1 workflow was archived. Archived before this: Theirs."
+      assert stored(ctx, theirs).archived_reason == "First"
+      assert stored(ctx, mine).archived_reason == "Again"
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render(view)
+      assert stored(ctx, mine).state == :paused
+      assert stored(ctx, theirs).state == :archived
+      MishkaAutomation.archive_workflow!(stored(ctx, mine), %{reason: "Done"}, opts(ctx))
+    end
+  end
+
+  for {action, said} <- [
+        pause: "Nothing was changed. Paused before this: Lane 1, Lane 2.",
+        archive: "Nothing was changed. Archived before this: Lane 1, Lane 2."
+      ] do
+    test "a bulk #{action} of workflows another tab moved while it asked offers no Undo", ctx do
+      workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+      view = open(ctx.conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-#{unquote(action)}]") |> render_click()
+
+      for workflow <- workflows,
+          do:
+            MishkaAutomation.Scope.update(
+              workflow,
+              unquote(action),
+              %{reason: "First"},
+              ctx.admin
+            )
+
+      render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+      assert unmarked(render(view)) =~ unquote(said)
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      for workflow <- workflows, do: assert("First" in reasons(ctx, workflow))
+    end
+  end
+
+  test "Archive on one workflow another tab archived says so and keeps its reason", ctx do
+    workflow = workflow(ctx, "Lane 1")
+    view = open(ctx.conn)
+    send(view.pid, {:row_action, "archive", %{"id" => workflow.id}})
+    render(view)
+    MishkaAutomation.archive_workflow!(workflow, %{reason: "First"}, opts(ctx))
+    render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+    assert unmarked(render(view)) =~ "It is archived already. Nothing was changed."
+    refute has_element?(view, "[data-role=gervaz-toast-undo]")
+    assert stored(ctx, workflow).archived_reason == "First"
+  end
+
+  defp stored(ctx, workflow), do: MishkaAutomation.get_workflow!(workflow.id, opts(ctx))
+
+  defp reasons(ctx, workflow),
+    do: ctx |> stored(workflow) |> Map.take([:paused_reason, :archived_reason]) |> Map.values()
+
   test "a bulk action on workflows that all left the list since says so and empties the selection",
        ctx do
     workflow = workflow(ctx, "Lane 1")

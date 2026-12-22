@@ -372,6 +372,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       require_atomic? false
       argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
+      change filter(expr(is_nil(archived_at)))
       change set_attribute(:state, :archived)
       change {KnowledgeNoteLife, step: :archived}
       change KnowledgeNoteItem
@@ -384,6 +385,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change filter(expr(is_nil(archived_at)))
       change set_attribute(:state, :archived)
       change {KnowledgeNoteLife, step: :archived}
       change KnowledgeNoteItem
@@ -494,6 +496,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       accept []
       validate {TenantContext, require_master: false}
       validate attribute_equals(:state, :archived)
+      change filter(expr(state == :archived))
       change {KnowledgeNoteLife, step: :back}
       change KnowledgeNoteItem
     end
@@ -506,6 +509,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: true}
       validate attribute_equals(:state, :archived)
       change TenantFromSite
+      change filter(expr(state == :archived))
       change {KnowledgeNoteLife, step: :back}
       change KnowledgeNoteItem
     end
@@ -567,6 +571,10 @@ defmodule MishkaAutomation.KnowledgeNote do
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
     publish_all :destroy, [:site_id, "changed"]
+  end
+
+  changes do
+    change MishkaAutomation.Resources.Changes.StillThere, on: [:update]
   end
 
   multitenancy do

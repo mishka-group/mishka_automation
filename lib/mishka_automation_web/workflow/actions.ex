@@ -248,8 +248,46 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   end
 
   @doc """
+  What a bulk action says after its count of `done` (the ids it changed): the ones of `workflows`
+  that were in `state` before it, moved there in another tab or by another person, by name (the
+  first three). `""` when there are none; one read when some were not changed.
+  """
+  @spec before(Phoenix.LiveView.Socket.t(), [Workflow.t()], [String.t()], atom()) :: String.t()
+  def before(socket, workflows, done, state) do
+    case Enum.map(workflows, & &1.id) -- done do
+      [] -> ""
+      left -> socket |> names_in(left, state) |> before_words(state)
+    end
+  end
+
+  defp names_in(socket, ids, state) do
+    Workflow
+    |> Ash.Query.for_read(:read_any, %{}, actor: socket.assigns.current_user)
+    |> Ash.Query.filter(id in ^ids and state == ^state)
+    |> Ash.Query.select([:name])
+    |> Ash.Query.sort(:name)
+    |> Ash.read!()
+    |> Enum.map(& &1.name)
+  end
+
+  defp before_words([], _state), do: ""
+
+  defp before_words(names, state) do
+    {first, more} = Enum.split(names, 3)
+    " " <> before_text(state, Enum.join(first, ", ") <> more_text(length(more)))
+  end
+
+  defp before_text(:archived, names), do: gettext("Archived before this: {$names}.", names: names)
+  defp before_text(:paused, names), do: gettext("Paused before this: {$names}.", names: names)
+  defp before_text(:active, names), do: gettext("On before this: {$names}.", names: names)
+
+  defp more_text(0), do: ""
+  defp more_text(count), do: " " <> gettext("and {$count} more", count: count)
+
+  @doc """
   Runs the update `action` with `params` on each of `workflows` as the page's person, the master
-  twin for a master (`MishkaAutomation.Scope`); answers the ids it changed.
+  twin for a master (`MishkaAutomation.Scope`); answers the ids it changed. One that moved since it
+  was read is left as it is (`MishkaAutomation.Resources.Changes.StillThere`).
   """
   @spec each(Phoenix.LiveView.Socket.t(), [Workflow.t()], atom(), map()) :: [String.t()]
   def each(socket, workflows, action, params \\ %{}) do

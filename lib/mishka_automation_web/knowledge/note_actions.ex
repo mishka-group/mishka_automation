@@ -23,6 +23,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   require Logger
 
+  alias Ash.Error.Changes.StaleRecord
+  alias AshStateMachine.Errors.NoMatchingTransition
   alias MishkaAutomation.Knowledge.NotePage
   alias MishkaAutomation.KnowledgeNote
   alias MishkaAutomationWeb.Routes
@@ -185,12 +187,26 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
         Toast.push(socket, tone, text, opts)
 
       {:error, error} ->
-        Logger.warning(
-          "[mishka_automation] a note's life step failed: " <>
-            Exception.message(Ash.Error.to_error_class(error))
-        )
-
-        Toast.push(socket, :error, gettext("It could not be done. Try again."))
+        not_done(socket, Ash.Error.to_error_class(error))
     end
+  end
+
+  # Another tab or person took the step, or another one, since the page read the note: the page
+  # reads it again.
+  defp not_done(socket, %{errors: [%moved{} | _]})
+       when moved in [StaleRecord, NoMatchingTransition] do
+    send(self(), :knowledge_note_changed)
+
+    Toast.push(
+      socket,
+      :info,
+      gettext("It was changed somewhere else before this. Nothing was done.")
+    )
+  end
+
+  defp not_done(socket, error) do
+    Logger.warning("[mishka_automation] a note's life step failed: " <> Exception.message(error))
+
+    Toast.push(socket, :error, gettext("It could not be done. Try again."))
   end
 end

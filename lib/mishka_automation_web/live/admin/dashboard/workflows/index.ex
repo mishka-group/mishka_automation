@@ -527,7 +527,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     socket
     |> ran("pause", length(workflows), length(done))
-    |> Toast.push(:ok, text, undo: {:resume, done})
+    |> told(done, text, Actions.before(socket, workflows, done, :paused), :resume)
   end
 
   defp bulk(socket, "resume", workflows, _params) do
@@ -539,12 +539,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       gettext(
         ".input {$count :number}\n.match $count\none {{{$count} workflow is on.}}\n* {{{$count} workflows are on.}}",
         count: length(done)
-      ) <>
-        drafts_skipped(length(drafts))
+      )
+
+    skipped =
+      drafts_skipped(length(drafts)) <> Actions.before(socket, workflows, done, :active)
 
     socket
     |> ran("resume", length(workflows), length(done))
-    |> Toast.push(:ok, text, undo: {:pause, done})
+    |> told(done, text, skipped, :pause)
   end
 
   defp bulk(socket, "archive", workflows, %{"reason" => reason}) do
@@ -558,7 +560,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     socket
     |> ran("archive", length(workflows), length(done))
-    |> Toast.push(:ok, text, undo: {:unarchive, done})
+    |> told(done, text, Actions.before(socket, workflows, done, :archived), :unarchive)
   end
 
   defp bulk(socket, "lower_level", workflows, %LowerManyForm{level: level, reason: reason}) do
@@ -591,6 +593,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   defp bulk(socket, _kind, _workflows, _params), do: socket
+
+  # What a bulk move did, then what it left as it was; Undo holds only what it changed.
+  defp told(socket, [], _text, left, _undo),
+    do: Toast.push(socket, :info, gettext("Nothing was changed.") <> left)
+
+  defp told(socket, done, text, left, undo),
+    do: Toast.push(socket, :ok, text <> left, undo: {undo, done})
 
   @bulk_event [:mishka_cms, :automation_bulk]
 

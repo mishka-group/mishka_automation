@@ -407,6 +407,28 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     assert toast?(view, "The note is back.")
   end
 
+  test "Archive on a note another tab archived while it asked says so and keeps why", ctx do
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      note = note!(ctx, title: "Old rule", text: "Comments wait a day.")
+      {:ok, view, _html} = open_knowledge(conn, :note, note)
+      view |> element("[data-testid=knowledge-note-head-archive]") |> render_click()
+
+      note
+      |> Ash.Changeset.for_destroy(:archive, %{why: "First"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.destroy!()
+
+      render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+      assert toast?(view, "It was changed somewhere else before this. Nothing was done.")
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      assert List.last(reload(note).history)["why"] == "First"
+      assert heads(view) == ["back"]
+    end
+  end
+
   test "Move keeps a note where it is, or moves it to a narrower memory", ctx do
     note = note!(ctx, title: "Tone", text: "Short sentences.")
     {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note)

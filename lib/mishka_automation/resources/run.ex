@@ -429,6 +429,7 @@ defmodule MishkaAutomation.Run do
       validate {TenantContext, require_master: false}
       argument :reason, :string, constraints: [max_length: 500]
       validate attribute_in(:state, [:held, :queued, :running, :waiting])
+      change filter(expr(state in [:held, :queued, :running, :waiting]))
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -446,6 +447,7 @@ defmodule MishkaAutomation.Run do
       change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
       validate attribute_in(:state, [:held, :queued, :running, :waiting])
+      change filter(expr(state in [:held, :queued, :running, :waiting]))
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)

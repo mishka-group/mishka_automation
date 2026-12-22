@@ -265,6 +265,7 @@ defmodule MishkaAutomation.HubMcp do
       require_atomic? false
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 200]
       validate {TenantContext, require_master: false}
+      change filter(expr(is_nil(archived_at)))
       change HubMcpRemove
     end
 
@@ -309,6 +310,7 @@ defmodule MishkaAutomation.HubMcp do
       require_atomic? false
       validate {TenantContext, require_master: false}
       validate present(:archived_at), message: "This MCP is not archived."
+      change filter(expr(not is_nil(archived_at)))
       change set_attribute(:archived_at, nil)
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       atomic_upgrade_with :archived

@@ -349,6 +349,47 @@ defmodule MishkaAutomation.Knowledge.NotesTest do
       assert [] = Ash.read!(KnowledgeNoteVersion, tenant: ctx.site.id, authorize?: false)
     end
 
+    test "a step another tab took since the note was read changes nothing", ctx do
+      note!(ctx.site_memory, title: "Old news", text: "Gone soon.", actor: ctx.admin)
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+      stored = fn ->
+        KnowledgeNote
+        |> Ash.Query.for_read(:engine_read, %{}, tenant: ctx.site.id, authorize?: false)
+        |> Ash.read_one!()
+      end
+
+      once = fn was, step ->
+        assert {:ok, _done} = step.(was, "First")
+        first = stored.()
+        assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} = step.(was, "Again")
+
+        assert Map.take(stored.(), [:state, :archived_at, :old_reason, :history]) ==
+                 Map.take(first, [:state, :archived_at, :old_reason, :history])
+
+        first
+      end
+
+      update = fn action, input ->
+        &(&1
+          |> Ash.Changeset.for_update(action, input.(&2), opts)
+          |> Ash.update())
+      end
+
+      archive =
+        &(&1
+          |> Ash.Changeset.for_destroy(:archive, %{why: &2}, opts)
+          |> Ash.destroy(return_destroyed?: true))
+
+      old = once.(stored.(), update.(:make_old, &%{why: &1}))
+      assert old.old_reason == "First"
+
+      archived = once.(old, archive)
+      assert List.last(archived.history)["why"] == "First"
+
+      assert once.(archived, update.(:bring_back, fn _why -> %{} end)).state == :old
+    end
+
     test "an archived note's versions stay readable by its readers alone, each marked old or not",
          ctx do
       memory = project_memory(ctx.project)

@@ -311,6 +311,7 @@ defmodule MishkaAutomation.HubClient do
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:revoked_at, nil), message: "This client is already revoked."
+      change filter(expr(is_nil(revoked_at)))
       change set_attribute(:revoked_at, &DateTime.utc_now/0)
       change set_attribute(:revoked_why, arg(:why))
       change HubEndSignIn

@@ -400,6 +400,11 @@ defmodule MishkaAutomation.WorkflowTest do
         assert unmarked(MishkaAutomation.Workflow.States.message(error)) ==
                  "It is archived, so it can't be published. Bring it back first."
 
+        assert {:error, error} = MishkaAutomation.Scope.update(archived, :archive, %{}, actor)
+
+        assert unmarked(MishkaAutomation.Workflow.States.message(error)) ==
+                 "It is archived already. Nothing was changed."
+
         assert {:error, error} = MishkaAutomation.Scope.update(archived, :resume, %{}, actor)
         assert unmarked(MishkaAutomation.Workflow.States.message(error)) =~ "can't be resumed"
       end
@@ -407,6 +412,25 @@ defmodule MishkaAutomation.WorkflowTest do
       assert versions(ctx, draft) == []
       assert {:error, error} = act(ctx, archived, :save_draft, %{draft: good_draft()})
       assert unmarked(MishkaAutomation.Workflow.States.message(error)) =~ "Bring it back first."
+    end
+
+    test "a move another tab made since the workflow was read changes nothing, for a site person and a master",
+         ctx do
+      for actor <- [ctx.publisher, ctx.master] do
+        {:ok, draft} = create(ctx, %{draft: good_draft()})
+        {:ok, live} = act(ctx, draft, :publish, %{})
+
+        paused = moved_once(ctx, live, :pause, %{reason: "First"}, actor)
+        assert paused.paused_reason == "First"
+
+        archived = moved_once(ctx, paused, :archive, %{reason: "First"}, actor)
+        assert archived.archived_reason == "First"
+
+        back = moved_once(ctx, archived, :unarchive, %{}, actor)
+        assert {back.state, back.paused_reason} == {:paused, "First"}
+
+        assert moved_once(ctx, back, :resume, %{}, actor).state == :active
+      end
     end
 
     test "a master moves a site's workflow through every state with the master actions", ctx do
@@ -430,6 +454,22 @@ defmodule MishkaAutomation.WorkflowTest do
       assert {:ok, %{state: :active}} =
                Ash.get(Workflow, live.id, actor: ctx.publisher, tenant: ctx.site.id)
     end
+  end
+
+  # Moves `was`, then again from the same `was`, as two tabs do that both read it before.
+  defp moved_once(ctx, was, action, input, actor) do
+    stored = fn -> Ash.get!(Workflow, was.id, actor: ctx.publisher, tenant: ctx.site.id) end
+    life = &Map.take(&1, ~w(state updated_at paused_at paused_reason paused_by_id
+                            archived_at archived_reason archived_by_id)a)
+
+    assert {:ok, _moved} = MishkaAutomation.Scope.update(was, action, input, ctx.publisher)
+    first = stored.()
+
+    again = Map.replace(input, :reason, "Again")
+    assert {:error, error} = MishkaAutomation.Scope.update(was, action, again, actor)
+    assert MishkaAutomation.Workflow.States.message(error) =~ "nothing was done"
+    assert life.(stored.()) == life.(first)
+    first
   end
 
   test "a draft that was never published comes back from the archive as a draft", ctx do

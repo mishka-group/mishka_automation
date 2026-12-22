@@ -387,6 +387,25 @@ defmodule MishkaAutomation.Hub.ServersTest do
                Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
     end
 
+    test "a pause or a removal another tab made since the server was read keeps its reason",
+         ctx do
+      act = fn server, action, input ->
+        server
+        |> Ash.Changeset.for_update(action, input, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update()
+      end
+
+      for {action, reason} <- [pause: :paused_why, remove: :removed_why] do
+        was = read!(ctx, ctx.server)
+        assert {:ok, _done} = act.(was, action, %{why: "First"})
+
+        assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+                 act.(was, action, %{why: "Again"})
+
+        assert Map.fetch!(read!(ctx, was), reason) == "First"
+      end
+    end
+
     test "a removal needs a reason", ctx do
       assert {:error, %Ash.Error.Invalid{}} =
                ctx.server
