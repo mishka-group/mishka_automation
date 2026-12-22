@@ -478,6 +478,27 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert view |> element("[data-testid=publish-refused][role=alert]") |> render() |> unmarked() =~
              "Fix 1 thing first: Try it once in the sandbox."
 
+    # The reason stands at the head of a window that scrolls, so each press puts it in view and in
+    # focus: it is drawn anew under its own id, and focused as it is mounted.
+    refused = fn ->
+      [refused] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=publish-refused][tabindex='-1']")
+        |> LazyHTML.attributes()
+
+      Map.new(refused)
+    end
+
+    first = refused.()
+    assert first["phx-mounted"] =~ "focus"
+
+    view |> form("[data-testid=builder-publish-window] form") |> render_submit()
+
+    assert refused.()["phx-mounted"] =~ "focus"
+    assert refused.()["id"] != first["id"]
+
     view |> element("[data-testid=publish-wait-fix]") |> render_click()
     refute has_element?(view, "[data-testid=builder-publish-window]")
     assert has_element?(view, "[data-testid=builder-preview-window]")
