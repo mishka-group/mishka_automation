@@ -23,9 +23,6 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  require Ash.Query
-
-  alias MishkaAutomation.HubClient
   alias MishkaAutomation.Resources.Changes.HubLeaveEditors
 
   @event [:mishka_cms, :automation_hub, :mcp_removed]
@@ -46,19 +43,7 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpRemove do
   defp revoked(mcp, why) do
     reason = plain("default", gettext_noop("Its MCP was removed: {$why}"), why: why)
 
-    result =
-      HubClient
-      |> Ash.Query.filter(group == ^mcp.key and is_nil(revoked_at))
-      |> Ash.bulk_update(:revoke, %{why: String.slice(reason, 0, 300)},
-        authorize?: false,
-        tenant: mcp.site_id,
-        context: HubLeaveEditors.by_caller(),
-        strategy: [:stream],
-        return_records?: true,
-        return_errors?: true
-      )
-
-    case result do
+    case HubLeaveEditors.revoke_clients(mcp, reason) do
       %Ash.BulkResult{status: :success, records: records} ->
         :telemetry.execute(@event, %{revoked: length(records || [])}, %{
           site_id: mcp.site_id,

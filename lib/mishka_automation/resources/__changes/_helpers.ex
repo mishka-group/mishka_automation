@@ -4,9 +4,13 @@
 
 defmodule MishkaAutomation.Resources.Changes.Helpers do
   @moduledoc """
-  Small pure functions the changes of the resources share: a card's end and reminder times, the
-  refusal of a level answer, and whether a person asks inside their own site.
+  What the changes of the resources share: a card's end and reminder times, the refusal of a
+  level answer, whether a person asks inside their own site, a value taken only when none is
+  given, a field's refusal, and the job of an export's file.
   """
+
+  alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
 
   @doc """
   The earlier of a time and a limit; with no limit (`nil`) the time stays.
@@ -39,7 +43,44 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
   @doc "The error a change returns when a level answer is refused, with the sentence the person reads."
   @spec refuse_answer(String.t()) :: {:error, Exception.t()}
   def refuse_answer(message) do
-    {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :answer, message: message)}
+    {:error, InvalidAttribute.exception(field: :answer, message: message)}
+  end
+
+  @doc "`changeset` with `value` as its `field`, unless the field has one already."
+  @spec unless_given(Changeset.t(), atom(), term()) :: Changeset.t()
+  def unless_given(changeset, field, value) do
+    case Changeset.get_attribute(changeset, field) do
+      nil -> Changeset.force_change_attribute(changeset, field, value)
+      _given -> changeset
+    end
+  end
+
+  @doc "`changeset` refused at `field` with the sentence the person reads."
+  @spec refuse(Changeset.t(), atom(), String.t()) :: Changeset.t()
+  def refuse(changeset, field, message),
+    do: Changeset.add_error(changeset, InvalidAttribute.exception(field: field, message: message))
+
+  @doc """
+  The job of an export's file: `written` makes it as the person who asked, then `tell` says it is
+  there. With that person gone, the request ends failed with nothing in it.
+  """
+  @spec build_export(
+          Changeset.t(),
+          (Changeset.t(), struct() -> Changeset.t()),
+          (Ash.Resource.record() -> term())
+        ) :: Changeset.t()
+  def build_export(changeset, written, tell) do
+    changeset
+    |> Changeset.before_action(fn changeset ->
+      case MishkaAutomation.Engine.Actor.lookup(%{"id" => changeset.data.user_id}) do
+        {:ok, maker} when not is_nil(maker) -> written.(changeset, maker)
+        _gone -> Changeset.force_change_attributes(changeset, state: :failed, count: 0)
+      end
+    end)
+    |> Changeset.after_action(fn _changeset, export ->
+      tell.(export)
+      {:ok, export}
+    end)
   end
 
   @doc """

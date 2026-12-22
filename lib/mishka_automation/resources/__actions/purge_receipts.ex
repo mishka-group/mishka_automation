@@ -39,6 +39,27 @@ defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
   @spec slice() :: pos_integer()
   def slice, do: @slice
 
+  @doc """
+  Deletes the rows `query` keeps in one statement, through the resource's `:purged`, and answers
+  how many went. The purge of the searches deletes its slices with it too.
+  """
+  @spec destroy_slice(Ash.Query.t(), String.t()) :: {:ok, non_neg_integer()} | {:error, term()}
+  def destroy_slice(query, site_id) do
+    query
+    |> Ash.bulk_destroy(:purged, %{},
+      tenant: site_id,
+      authorize?: false,
+      strategy: [:atomic],
+      select: [:id],
+      return_records?: true,
+      return_errors?: true
+    )
+    |> case do
+      %Ash.BulkResult{status: :success, records: records} -> {:ok, length(records || [])}
+      %Ash.BulkResult{errors: errors} -> {:error, errors}
+    end
+  end
+
   @impl Ash.Resource.Actions.Implementation
   def run(input, _opts, context) do
     site_id = input.tenant || context.tenant
@@ -86,20 +107,7 @@ defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
 
   defp remove(site_id, query, limit) do
     with {:ok, last} <- last_of(site_id, query, limit) do
-      query
-      |> up_to(last)
-      |> Ash.bulk_destroy(:purged, %{},
-        tenant: site_id,
-        authorize?: false,
-        strategy: [:atomic],
-        select: [:id],
-        return_records?: true,
-        return_errors?: true
-      )
-      |> case do
-        %Ash.BulkResult{status: :success, records: records} -> {:ok, length(records || [])}
-        %Ash.BulkResult{errors: errors} -> {:error, errors}
-      end
+      query |> up_to(last) |> destroy_slice(site_id)
     end
   end
 

@@ -25,8 +25,9 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Resources.Changes.Helpers, only: [unless_given: 3, refuse: 3]
+
   alias Ash.Changeset
-  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Net
 
@@ -169,14 +170,4 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderSetup do
         changeset
     end
   end
-
-  defp unless_given(changeset, field, value) do
-    case Changeset.get_attribute(changeset, field) do
-      nil -> Changeset.force_change_attribute(changeset, field, value)
-      _given -> changeset
-    end
-  end
-
-  defp refuse(changeset, field, message),
-    do: Changeset.add_error(changeset, InvalidAttribute.exception(field: field, message: message))
 end

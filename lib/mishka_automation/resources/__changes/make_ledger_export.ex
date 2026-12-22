@@ -59,19 +59,8 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
     end
   end
 
-  def change(changeset, _opts, _context) do
-    changeset
-    |> Ash.Changeset.before_action(fn changeset ->
-      case MishkaAutomation.Engine.Actor.lookup(%{"id" => changeset.data.user_id}) do
-        {:ok, maker} when not is_nil(maker) -> written(changeset, maker)
-        _gone -> Ash.Changeset.force_change_attributes(changeset, state: :failed, count: 0)
-      end
-    end)
-    |> Ash.Changeset.after_action(fn _changeset, export ->
-      tell(export)
-      {:ok, export}
-    end)
-  end
+  def change(changeset, _opts, _context),
+    do: Helpers.build_export(changeset, &written/2, &tell/1)
 
   defp counted(%{valid?: false} = changeset, _actor), do: changeset
 

@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Resources.Actions.PurgeSearches do
   require Ash.Query
 
   alias MishkaAutomation.KnowledgeSearch
+  alias MishkaAutomation.Resources.Actions.PurgeReceipts
   alias MishkaAutomation.Settings.SiteLimits
 
   @purged [:mishka_cms, :automation_knowledge, :searches, :purged]
@@ -66,20 +67,7 @@ defmodule MishkaAutomation.Resources.Actions.PurgeSearches do
 
   defp removed(query, site_id) do
     with {:ok, last} <- last_of(query, site_id) do
-      query
-      |> up_to(last)
-      |> Ash.bulk_destroy(:purged, %{},
-        tenant: site_id,
-        authorize?: false,
-        strategy: [:atomic],
-        select: [:id],
-        return_records?: true,
-        return_errors?: true
-      )
-      |> case do
-        %Ash.BulkResult{status: :success, records: records} -> {:ok, length(records || [])}
-        %Ash.BulkResult{errors: errors} -> {:error, errors}
-      end
+      query |> up_to(last) |> PurgeReceipts.destroy_slice(site_id)
     end
   end
 

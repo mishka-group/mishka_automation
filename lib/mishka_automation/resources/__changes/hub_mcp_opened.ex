@@ -27,10 +27,8 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  require Ash.Query
-
-  alias MishkaAutomation.{HubClient, ToolChange}
   alias MishkaAutomation.Resources.Changes.HubLeaveEditors
+  alias MishkaAutomation.ToolChange
   alias MishkaCmsCore.Notify
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -62,7 +60,8 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
   defp opened(mcp, why, context) do
     reason = plain("default", gettext_noop("Its MCP was opened to anyone: {$why}"), why: why)
 
-    with %Ash.BulkResult{status: :success, records: records} <- revoked(mcp, reason),
+    with %Ash.BulkResult{status: :success, records: records} <-
+           HubLeaveEditors.revoke_clients(mcp, reason),
          {:ok, _line} <- line(mcp, why, context),
          {:ok, _told} <- told(mcp, why, context.actor) do
       :telemetry.execute(@event, %{revoked: length(records || [])}, %{
@@ -76,19 +75,6 @@ defmodule MishkaAutomation.Resources.Changes.HubMcpOpened do
       %Ash.BulkResult{errors: errors} -> {:error, errors}
       {:error, error} -> {:error, error}
     end
-  end
-
-  defp revoked(mcp, reason) do
-    HubClient
-    |> Ash.Query.filter(group == ^mcp.key and is_nil(revoked_at))
-    |> Ash.bulk_update(:revoke, %{why: String.slice(reason, 0, 300)},
-      authorize?: false,
-      tenant: mcp.site_id,
-      context: HubLeaveEditors.by_caller(),
-      strategy: [:stream],
-      return_records?: true,
-      return_errors?: true
-    )
   end
 
   # Every master in the bell, the one who opened it left out.
