@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
   `workflow_id` is given, one move's (`move`), those `find` finds by the workflow's name and one
   group (`status`, see the table's moduledoc), selects only what a row draws, loads each card's workflow (its name,
   level and `evidence`, never its draft; the relationship's own read, which reads it with the
-  reader, since `:read_any` given here would read it with no reader and find none), and, when the
-  query has no sort of its own,
+  reader, since `:read_any` given here would read it with no reader and find none) and who asked
+  for it as the reader may read them (`asked_by_text`), and, when the query has no sort of its own,
   puts the ready ones first (`ready_rank`), then the oldest.
   """
 
@@ -34,7 +34,7 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
     |> found(Ash.Query.get_argument(query, :find))
     |> of_status(Ash.Query.get_argument(query, :status), context)
     |> Ash.Query.select(@select)
-    |> Ash.Query.load(workflow: workflow())
+    |> Ash.Query.load([:asked_by_text, workflow: workflow()])
     |> sorted(context.actor)
   end
 
@@ -83,6 +83,7 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
       tenant: query.tenant,
       authorize?: context.authorize?
     )
+    |> Ash.Query.unload([:asked_by_text])
     |> Ash.read!()
   end
 

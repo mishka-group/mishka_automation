@@ -56,8 +56,8 @@ defmodule MishkaAutomation.SwitchTest do
 
       refute Switch.on?(ctx.site.id)
       assert Switch.on?(ctx.other.id)
-      assert %{"by" => by, "reason" => "Moving the shop"} = Switch.why(ctx.site.id)
-      assert by == to_string(ctx.admin.email)
+      assert %{"by" => by, "reason" => "Moving the shop"} = Switch.why(ctx.site.id, ctx.admin)
+      assert by == MishkaAutomation.People.display(ctx.admin)
 
       assert {:error, error} =
                MishkaAutomation.start_run(%{workflow_id: workflow.id}, opts(ctx))
@@ -72,7 +72,7 @@ defmodule MishkaAutomation.SwitchTest do
 
       assert :ok = Switch.on(ctx.admin, ctx.site.id)
       assert Switch.on?(ctx.site.id)
-      assert Switch.why(ctx.site.id) == nil
+      assert Switch.why(ctx.site.id, ctx.admin) == nil
       assert {:ok, _run} = MishkaAutomation.start_run(%{workflow_id: workflow.id}, opts(ctx))
     end
 

@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
       name: name(workflow, decision),
       from: from,
       to: to,
-      asked_by: decision["asked_by"] || gettext("Someone"),
+      asked_by: asked_by(card) || gettext("Someone"),
       asked_at: Map.get(card, :inserted_at),
       reason: decision["prompt"],
       numbers: numbers,
@@ -107,6 +107,10 @@ defmodule MishkaAutomationWeb.Trust.Request do
       ready?: missing == []
     }
   end
+
+  # Who asked as the reader may read them, which the page's reads load; else the name the card keeps.
+  defp asked_by(%{asked_by_text: name}) when is_binary(name), do: name
+  defp asked_by(%{decision: decision}), do: decision["asked_by"]
 
   defp evidence(%{evidence: evidence}), do: evidence
   defp evidence(_no_workflow), do: nil

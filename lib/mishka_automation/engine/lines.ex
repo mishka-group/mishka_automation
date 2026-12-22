@@ -495,12 +495,14 @@ defmodule MishkaAutomation.Engine.Lines do
   """
   @spec card_passed(map(), map(), String.t()) :: :ok
   def card_passed(wait, person, rule) do
+    who = People.kept(person)
+
     message =
       plain(
         "default",
         gettext_noop("Nobody answered \"{$card}\" in time: it went to {$who}, until {$time}"),
         card: wait.title || wait.step_id,
-        who: to_string(person.email),
+        who: who,
         time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
       )
 
@@ -511,6 +513,8 @@ defmodule MishkaAutomation.Engine.Lines do
       "rule" => rule,
       "until" => wait.until
     }
+
+    meta = Map.merge(meta, unnamed(who, People.a_master()))
 
     write(
       %{id: wait.run_id, site_id: wait.site_id},

@@ -161,8 +161,23 @@ defmodule MishkaAutomation.People do
   def shown(person, _actor), do: display(person)
 
   @doc """
+  The name a record keeps of `person` as text, beside their id: what every reader of the site may
+  read, so a master, one looking at a site included, is kept as "A master". A page shows them by the
+  id (`by_id/2`), nil for nobody.
+  """
+  @spec kept(map() | nil) :: String.t() | nil
+  def kept(nil), do: nil
+
+  def kept(person) do
+    case AdminSite.master?(person) do
+      true -> a_master()
+      false -> display(person)
+    end
+  end
+
+  @doc """
   `lines` of a run (`MishkaAutomation.RunEvent`) as `actor` reads them. The lines of the run's
-  start and of an answered card keep "A master" for a master, as any reader of the run may read it: here it names them for the
+  start, of an answered card and of a card that went to another person keep "A master" for a master, as any reader of the run may read it: here it names them for the
   reader themselves and for a master holding the user area, as `by_id/2` does. One read of the
   masters at most, only when such a line is there and the reader may read who it was.
   """
@@ -183,6 +198,9 @@ defmodule MishkaAutomation.People do
     do: may_name(line, id, actor)
 
   defp master_of(%{kind: "run_started", meta: %{"started_by" => "" <> id}} = line, actor),
+    do: may_name(line, id, actor)
+
+  defp master_of(%{kind: "card_passed", meta: %{"to_id" => "" <> id}} = line, actor),
     do: may_name(line, id, actor)
 
   defp master_of(_line, _actor), do: nil
@@ -210,6 +228,20 @@ defmodule MishkaAutomation.People do
     do: ids |> masters() |> Map.new(fn {id, master} -> {id, display(master)} end)
 
   defp named(line, nil), do: line
+
+  # Who a card went to stands after the card's title, which may say the same words.
+  defp named(%{kind: "card_passed", message: message} = line, name) do
+    {_before, words, _then} = unnamed(line)
+    {at, size} = message |> :binary.matches(words) |> List.last()
+    rest = at + size
+
+    %{
+      line
+      | message:
+          binary_part(message, 0, at) <>
+            name <> binary_part(message, rest, byte_size(message) - rest)
+    }
+  end
 
   defp named(line, name) do
     {before, words, then} = unnamed(line)

@@ -15,8 +15,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   on All sites), a page at a time (20, then 20 more at each Load more), optionally of one workflow
   (`workflow_id`, the workflow's Trust tab). `MishkaAutomation.Resources.Preparations.RequestRows`
   selects only what a row draws (never a run's input) and loads each card's workflow with its
-  `evidence`, so a page of rows is two queries whatever the site holds: the cards, then their
-  workflows with what the gate measures, one grouped read each, for the rows of the page only.
+  `evidence`, so a page of rows is three queries whatever the site holds: the cards, then their
+  workflows with what the gate measures, one grouped read each, for the rows of the page only, and
+  the people who asked (`asked_by_text`), by their ids.
 
   `move` keeps the requests from one level (1, 2 or 3) and `find` those whose workflow's name has
   every word. `status` keeps one group of `MishkaAutomation.Trust.Checklist.group/1`: `:ready`,
@@ -102,6 +103,10 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   end
 
   calculations do
+    calculate :asked_by_text, :string, MishkaAutomation.Resources.Calculations.AskedByText do
+      description "Who asked for it, as the reader may read them: their name, or \"A master\"."
+    end
+
     calculate :ready_rank,
               :integer,
               expr(

@@ -131,7 +131,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "from" => workflow.level,
       "to" => to_level,
       "asked_by_id" => actor && actor.id,
-      "asked_by" => actor && MishkaAutomation.People.display(actor),
+      "asked_by" => MishkaAutomation.People.kept(actor),
       "evidence" => %{},
       "answered_by" => ["user:" <> to.id],
       "expires_at" => DateTime.to_iso8601(until)

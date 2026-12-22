@@ -584,8 +584,8 @@ _Avoid_: trust log, audit (the ledger is the entity's older name in code)
 
 **Trust rule**:
 What a workflow must show to ask for the next level (runs at its level, the last ones in a row
-finished well, no failed run in 7 days) and when it drops one, as its site sets them in the
-Autonomy levels plugin's settings (`MishkaAutomation.Workflow.Trust.rule/1`).
+finished well, where a run that finished with a warning breaks the row, no failed run in 7 days) and
+when it drops one, as its site sets them in the Autonomy levels plugin's settings (`MishkaAutomation.Workflow.Trust.rule/1`).
 _Avoid_: thresholds, promotion rule
 
 **Permanent change** (a tool's risk class):

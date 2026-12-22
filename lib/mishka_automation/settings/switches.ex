@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Settings.Switches.Run do
 
   def run(_input, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp op(:state, _actor, site_id, _args), do: {:ok, state(site_id)}
+  defp op(:state, actor, site_id, _args), do: {:ok, state(site_id, actor)}
 
   defp op(:automation, _actor, nil, _args),
     do: refused(:on, "is one site's: name the site to switch")
@@ -188,9 +188,9 @@ defmodule MishkaAutomation.Settings.Switches.Run do
          do: {:ok, %{hooks: site_id |> Pipeline.hooks() |> shown_hooks()}}
   end
 
-  defp state(site_id) do
+  defp state(site_id, actor) do
     %{
-      automation: site_id && %{on: Switch.on?(site_id), why: Switch.why(site_id)},
+      automation: site_id && %{on: Switch.on?(site_id), why: Switch.why(site_id, actor)},
       plugins:
         for(
           plugin <- Installed.list(site_id),

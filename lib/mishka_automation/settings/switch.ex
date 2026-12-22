@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Settings.Switch do
 
     * `automation.on`, `false` while it is off; unset or `true` is on;
     * `automation.on.why`, who switched it off, when and why:
-      `%{"reason" => text, "by" => email, "by_id" => id, "at" => iso8601}`.
+      `%{"reason" => text, "by" => name, "by_id" => id, "at" => iso8601}`. The name kept is the one
+      every reader of the site may read ("A master" for a master); `why/2` names them by the id.
 
   A write goes through `MishkaCmsCore.Settings.put_as/4` with the person as the actor, so the
   setting's own policies decide: writing an `automation.` key takes the settings area of
@@ -27,6 +28,7 @@ defmodule MishkaAutomation.Settings.Switch do
       metadata `:site_id`, `:on` (the new state) and `:actor_id`.
   """
 
+  alias MishkaAutomation.People
   alias MishkaCmsCore.Settings
 
   @on "automation.on"
@@ -48,17 +50,27 @@ defmodule MishkaAutomation.Settings.Switch do
   @spec on?(String.t() | nil) :: boolean()
   def on?(site_id), do: Settings.get_own(@on, true, site_id) != false
 
-  @doc "Who switched `site_id`'s Automation off, when and why, or nil while it is on."
-  @spec why(String.t() | nil) :: why() | nil
-  def why(site_id) do
+  @doc """
+  Who switched `site_id`'s Automation off, when and why, or nil while it is on; `by` is their name
+  as `reader` may read it (`MishkaAutomation.People.by_id/2`). One query, only while it is off.
+  """
+  @spec why(String.t() | nil, map() | nil) :: why() | nil
+  def why(site_id, reader) do
     case on?(site_id) do
       true -> nil
-      false -> kept_why(Settings.get_own(@why, nil, site_id))
+      false -> @why |> Settings.get_own(nil, site_id) |> named(reader)
     end
   end
 
-  defp kept_why(%{} = why), do: why
-  defp kept_why(_none), do: %{}
+  defp named(%{"by_id" => id} = why, reader) when is_binary(id) do
+    case People.by_id([id], reader) do
+      %{^id => %{name: name}} -> Map.put(why, "by", name)
+      _gone -> why
+    end
+  end
+
+  defp named(%{} = why, _reader), do: why
+  defp named(_none, _reader), do: %{}
 
   @doc """
   Switches Automation off for `site_id` as `actor`, with `reason` (needed: a few words the others
@@ -74,7 +86,7 @@ defmodule MishkaAutomation.Settings.Switch do
       words ->
         why = %{
           "reason" => words,
-          "by" => to_string(Map.get(actor, :email) || ""),
+          "by" => People.kept(actor),
           "by_id" => Map.get(actor, :id),
           "at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
         }
@@ -82,7 +94,7 @@ defmodule MishkaAutomation.Settings.Switch do
         with {:ok, _why} <- Settings.put_as(actor, @why, why, site_id: site_id),
              {:ok, false} <- Settings.put_as(actor, @on, false, site_id: site_id) do
           announce(site_id, false, actor)
-          {:ok, why}
+          {:ok, %{why | "by" => People.display(actor)}}
         end
     end
   end

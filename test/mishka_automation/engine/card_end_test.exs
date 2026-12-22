@@ -103,12 +103,40 @@ defmodule MishkaAutomation.Engine.CardEndTest do
 
     line = run.id |> MishkaAutomation.run_journal!(opts(ctx, ctx.owner)) |> List.last()
     assert line.kind == "card_passed"
-    assert line.message =~ to_string(ctx.owner.email)
+
+    assert unmarked(line.message) =~
+             "it went to #{MishkaAutomation.People.display(ctx.owner)}, until"
 
     ended = expire!(ctx, passed)
     assert ended.state == :expired
     drain()
     assert reload(ctx, run).state == :cancelled
+  end
+
+  test "the line of a card that went to a master names them to whoever may read masters", ctx do
+    master = create_user_with_permissions!(["*"])
+    acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+    run = run!(%{ctx | owner: acting}, %{card_then: "owner"})
+    assert expire!(ctx, card(ctx, run)).given_to_id == master.id
+
+    journal = &(run.id |> MishkaAutomation.run_journal!(opts(ctx, &1)) |> List.last())
+    line = journal.(ctx.owner)
+    assert unmarked(line.message) =~ "it went to A master, until"
+
+    name = MishkaAutomation.People.display(master)
+
+    for {reader, who} <- [{ctx.owner, "A master"}, {acting, name}] do
+      assert [read] = MishkaAutomation.People.named_lines([line], reader)
+      assert unmarked(read.message) =~ "it went to #{who}, until"
+    end
+
+    # The card's own title may say the same words: only who it went to is named.
+    titled = %{line | message: "A master: " <> line.message}
+
+    assert [%{message: "A master: " <> rest}] =
+             MishkaAutomation.People.named_lines([titled], acting)
+
+    assert unmarked(rest) =~ "it went to #{name}, until"
   end
 
   test "a card given on is reminded when its workflow says", ctx do

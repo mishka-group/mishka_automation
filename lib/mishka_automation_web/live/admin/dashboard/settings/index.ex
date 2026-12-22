@@ -198,8 +198,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   defp switch_state(%{assigns: %{context: %{site_id: nil}}} = socket),
     do: assign(socket, on?: true, why: nil)
 
-  defp switch_state(%{assigns: %{context: %{site_id: site_id}}} = socket),
-    do: assign(socket, on?: Switch.on?(site_id), why: Switch.why(site_id))
+  defp switch_state(%{assigns: %{context: %{site_id: site_id, actor: actor}}} = socket),
+    do: assign(socket, on?: Switch.on?(site_id), why: Switch.why(site_id, actor))
 
   @impl true
   def handle_params(params, _uri, socket) do

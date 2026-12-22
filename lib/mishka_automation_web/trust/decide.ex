@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   given to `attach/2`.
 
   The panel reads only the opened request, when it opens: the card and its workflow with what the
-  gate measures (`MishkaAutomation.Wait :request_rows` kept to its id, two queries). It says:
+  gate measures (`MishkaAutomation.Wait :request_rows` kept to its id, three queries). It says:
 
     * **What we measured**: runs at this level, good runs in a row and failed runs in the
       site's window of days, each against what the site's rule asks (`MishkaAutomationWeb.Trust.Request`);
@@ -150,7 +150,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   @doc """
   The request `id` as `user` reads it for its panel: `%{card:, summary:}`, or `{:error, :gone}`
-  when it is answered or not theirs to read. Two queries.
+  when it is answered or not theirs to read. Three queries.
   """
   @spec read(String.t(), map()) :: {:ok, map()} | {:error, :gone | term()}
   def read(id, user) do

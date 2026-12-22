@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
   @moduledoc """
   Puts one line of an open request's gate on record (#37, "Put the proof on record", "Set the
   expiry date"), in its card's `evidence`, with the person who put it and when; or takes it off
-  (`off`). Only the lines a person records may be put (`MishkaAutomation.Workflow.Trust.person_lines/0`):
+  (`off`). The people are kept by id, with the name every reader of the site may read
+  (`MishkaAutomation.People.kept/1`: "A master" for a master). Only the lines a person records may be put (`MishkaAutomation.Workflow.Trust.person_lines/0`):
   the others are measured. A line needs what was done or seen; the expiry date needs a day still
   to come, at most three months ahead (`MishkaAutomation.Workflow.Trust.latest_end/1`).
   """
@@ -16,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
+  alias MishkaAutomation.People
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
@@ -114,7 +116,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
       "text" => String.trim(Changeset.get_argument(changeset, :text)),
       "at" => Changeset.get_argument(changeset, :at),
       "by_id" => by_id,
-      "by" => name(by_id),
+      "by" => get_in(People.by_id([by_id], nil), [by_id, :name]),
       "link" => Changeset.get_argument(changeset, :link)
     })
   end
@@ -122,17 +124,8 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
   defp stamp(actor) do
     %{
       "put_by_id" => actor && actor.id,
-      "put_by" => actor && MishkaAutomation.People.display(actor),
+      "put_by" => People.kept(actor),
       "put_at" => DateTime.to_iso8601(DateTime.utc_now())
     }
-  end
-
-  defp name(nil), do: nil
-
-  defp name(id) do
-    case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false, tenant: nil) do
-      {:ok, user} -> MishkaAutomation.People.display(user)
-      {:error, _gone} -> nil
-    end
   end
 end
