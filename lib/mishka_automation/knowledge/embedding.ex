@@ -323,7 +323,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   # An embedder that counted no tokens: the pieces' own count, at the model's price.
   defp counted(%{tokens: 0} = answer, pieces, model) do
-    tokens = pieces |> Enum.map(&(&1.tokens || 0)) |> Enum.sum()
+    tokens = Enum.sum_by(pieces, &(&1.tokens || 0))
 
     case model[:price] do
       price when is_number(price) -> %{answer | tokens: tokens, cost: tokens * price / 1_000_000}

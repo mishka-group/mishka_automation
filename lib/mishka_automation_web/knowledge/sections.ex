@@ -511,7 +511,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   # percent (a hit only meaning found is 100/0), and whether it is a weak match.
   defp hit(hit) do
     %{
-      score: :erlang.float_to_binary(hit.score * 1.0, decimals: 2),
+      score: :erlang.float_to_binary(:erlang.float(hit.score), decimals: 2),
       meaning: round(hit.share.meaning * 100),
       words: round(hit.share.words * 100),
       weak: Map.get(hit, :weak, false),

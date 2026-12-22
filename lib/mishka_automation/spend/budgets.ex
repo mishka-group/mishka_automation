@@ -35,7 +35,6 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   alias MishkaAutomation.{Budget, Project, Spend, Usage, UsageDay, Workflow}
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaCmsCore.Accounts.Helper
 
   @top 4
   @models 8
@@ -64,10 +63,10 @@ defmodule MishkaAutomation.Spend.Budgets do
       UsageDay
       |> reader(site_id, actor)
       |> Ash.Query.filter(day >= ^first and day <= ^today)
-      |> Ash.aggregate(month_sums(first, today), opts(site_id, actor))
+      |> Ash.aggregate(month_sums(first, today), Spend.as_system(site_id, actor))
       |> Reads.counted()
 
-    spent = decimal(sums[:spent])
+    spent = Spend.or_zero(sums[:spent])
     caps = caps(site_id, actor)
 
     %{
@@ -85,7 +84,7 @@ defmodule MishkaAutomation.Spend.Budgets do
         for day <- Date.range(first, last) do
           case Date.compare(day, today) do
             :gt -> nil
-            _past_or_today -> decimal(sums[Reads.key(:day, day.day)])
+            _past_or_today -> Spend.or_zero(sums[Reads.key(:day, day.day)])
           end
         end,
       unpriced_days:
@@ -124,7 +123,7 @@ defmodule MishkaAutomation.Spend.Budgets do
           {:day, :sum, field: :cap, query: of.(:day)},
           {:days, :count, query: of.(:day)}
         ],
-        opts(site_id, actor)
+        Spend.as_system(site_id, actor)
       )
       |> Reads.counted()
 
@@ -155,9 +154,9 @@ defmodule MishkaAutomation.Spend.Budgets do
     |> Ash.Query.filter(scope == :site and period == :month)
     |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
     |> Ash.Query.limit(1)
-    |> Ash.read_one(opts(site_id, actor))
+    |> Ash.read_one(Spend.as_system(site_id, actor))
     |> case do
-      {:ok, %Budget{cap: cap, spent: spent}} -> %{cap: cap, left: left(cap, decimal(spent))}
+      {:ok, %Budget{cap: cap, spent: spent}} -> %{cap: cap, left: left(cap, Spend.or_zero(spent))}
       _none_or_refused -> %{cap: nil, left: nil}
     end
   end
@@ -184,10 +183,10 @@ defmodule MishkaAutomation.Spend.Budgets do
       |> reader(site_id, actor)
       |> Ash.Query.filter(inserted_at >= ^start and inserted_at < ^DateTime.add(start, 1, :day))
       |> Ash.Query.filter(day == ^day)
-      |> Ash.aggregate(hour_sums(start), opts(site_id, actor))
+      |> Ash.aggregate(hour_sums(start), Spend.as_system(site_id, actor))
       |> Reads.counted()
 
-    spent = decimal(sums[:spent])
+    spent = Spend.or_zero(sums[:spent])
     caps = caps(site_id, actor)
     spenders = spenders(site_id, actor, day, start)
     runs = sums[:runs] || 0
@@ -203,7 +202,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       zone: zone,
       hours:
         for index <- 0..23 do
-          (index <= hour && decimal(sums[Reads.key(:hour, index)])) || nil
+          (index <= hour && Spend.or_zero(sums[Reads.key(:hour, index)])) || nil
         end,
       unpriced_hours: for(index <- 0..23, do: sums[Reads.key(:unpriced, index)] || 0),
       spenders: spenders,
@@ -271,7 +270,7 @@ defmodule MishkaAutomation.Spend.Budgets do
     |> Ash.Query.sort([{Ash.Sort.expr_sort(^spent, :decimal), :desc}, id: :asc])
     |> Ash.Query.select([:id, :name, :site_id])
     |> Ash.Query.limit(@top)
-    |> Ash.read(opts(site_id, actor))
+    |> Ash.read(Spend.as_system(site_id, actor))
     |> case do
       {:ok, rows} ->
         Enum.map(rows, fn workflow ->
@@ -279,7 +278,7 @@ defmodule MishkaAutomation.Spend.Budgets do
             id: workflow.id,
             name: workflow.name,
             site_id: workflow.site_id,
-            cost: decimal(workflow.calculations[:spent_today]),
+            cost: Spend.or_zero(workflow.calculations[:spent_today]),
             runs: workflow.calculations[:runs_today] || 0
           }
         end)
@@ -326,7 +325,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       |> Ash.Query.distinct([:provider, :model])
       |> Ash.Query.select([:provider, :model])
       |> Ash.Query.limit(@models * 4)
-      |> Ash.read(opts(site_id, actor))
+      |> Ash.read(Spend.as_system(site_id, actor))
       |> case do
         {:ok, rows} -> Enum.map(rows, &{&1.provider, &1.model})
         {:error, _error} -> []
@@ -334,10 +333,10 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     sums =
       month
-      |> Ash.aggregate(model_sums(pairs), opts(site_id, actor))
+      |> Ash.aggregate(model_sums(pairs), Spend.as_system(site_id, actor))
       |> Reads.counted()
 
-    spent = decimal(sums[:spent])
+    spent = Spend.or_zero(sums[:spent])
 
     models =
       pairs
@@ -351,7 +350,7 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     other_cost =
       shown
-      |> Enum.reduce(decimal(sums[:model_cost]), &Decimal.sub(&2, &1.cost))
+      |> Enum.reduce(Spend.or_zero(sums[:model_cost]), &Decimal.sub(&2, &1.cost))
       |> Decimal.max(0)
 
     other_calls =
@@ -429,7 +428,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       part(
         key,
         %{
-          cost: decimal(sums[Reads.key(prefix, :cost)]),
+          cost: Spend.or_zero(sums[Reads.key(prefix, :cost)]),
           calls: sums[Reads.key(prefix, :calls)] || 0,
           unpriced_calls: sums[Reads.key(prefix, :unpriced)] || 0
         },
@@ -489,7 +488,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       |> Ash.Query.distinct([:project_id])
       |> Ash.Query.select([:project_id])
       |> Ash.Query.limit(@projects * 4)
-      |> Ash.read(opts(site_id, actor))
+      |> Ash.read(Spend.as_system(site_id, actor))
       |> case do
         {:ok, rows} -> Enum.map(rows, & &1.project_id)
         {:error, _error} -> []
@@ -505,7 +504,7 @@ defmodule MishkaAutomation.Spend.Budgets do
              {Reads.key(:project, index), :sum,
               field: :cost, query: Ash.Query.filter(UsageDay, project_id == ^id)}
            end)),
-        opts(site_id, actor)
+        Spend.as_system(site_id, actor)
       )
       |> Reads.counted()
 
@@ -515,7 +514,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       ids
       |> Enum.with_index()
       |> Enum.map(fn {id, index} ->
-        %{id: id, name: names[id], cost: decimal(sums[Reads.key(:project, index)])}
+        %{id: id, name: names[id], cost: Spend.or_zero(sums[Reads.key(:project, index)])}
       end)
       |> Enum.sort_by(& &1.cost, {:desc, Decimal})
       |> Enum.take(@projects)
@@ -525,7 +524,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       unpriced_calls: sums[:unpriced_calls] || 0,
       rest:
         projects
-        |> Enum.reduce(decimal(sums[:all]), &Decimal.sub(&2, &1.cost))
+        |> Enum.reduce(Spend.or_zero(sums[:all]), &Decimal.sub(&2, &1.cost))
         |> Decimal.max(0)
     }
   end
@@ -583,18 +582,9 @@ defmodule MishkaAutomation.Spend.Budgets do
   # (as `MishkaAutomation.Spend.Page` does): a master reads every site or any one, anyone else
   # only their own; a refused read answers zeros.
   defp fence(query, site_id, actor) do
-    case Helper.master_user?(actor) or own_site?(site_id, actor) do
+    case Spend.shown?(site_id, actor) do
       true -> query
       false -> Ash.Query.add_error(query, Ash.Error.Forbidden.exception([]))
     end
   end
-
-  defp own_site?(site_id, %{site_id: site_id}) when is_binary(site_id), do: true
-  defp own_site?(_site_id, _actor), do: false
-
-  defp opts(site_id, actor), do: [tenant: site_id, actor: actor, authorize?: false]
-
-  defp decimal(%Decimal{} = value), do: value
-  defp decimal(nil), do: Decimal.new(0)
-  defp decimal(value) when is_integer(value), do: Decimal.new(value)
 end

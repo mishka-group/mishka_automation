@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Spend do
 
   alias MishkaAutomation.{Budget, Events, Usage, UsageDay}
   alias MishkaAutomation.Spend.{Projection, State}
+  alias MishkaCmsCore.Accounts.Helper
   alias MishkaInstaller.Event.Hook
 
   @recorded [:mishka_cms, :automation_spend, :recorded]
@@ -81,6 +82,27 @@ defmodule MishkaAutomation.Spend do
   (`{:month, ~D[2026-11-12]}`), or any range of days.
   """
   @type period :: :day | :month | {:day | :month, Date.t()} | Date.Range.t()
+
+  @doc """
+  Whether `actor` may be shown the money of `site_id` (nil: every site's): a master any one or
+  all, anyone else only their own. The reads of the pages run as the system, so this is asked
+  before any query.
+  """
+  @spec shown?(String.t() | nil, map() | nil) :: boolean()
+  def shown?(site_id, actor), do: Helper.master_user?(actor) or own_site?(site_id, actor)
+
+  defp own_site?(site_id, %{site_id: site_id}) when is_binary(site_id), do: true
+  defp own_site?(_site_id, _actor), do: false
+
+  @doc "The options of a read of `site_id` made as the system, for `actor`."
+  @spec as_system(String.t() | nil, map() | nil) :: keyword()
+  def as_system(site_id, actor), do: [tenant: site_id, actor: actor, authorize?: false]
+
+  @doc "A sum as a `Decimal`, zero for none."
+  @spec or_zero(Decimal.t() | integer() | nil) :: Decimal.t()
+  def or_zero(%Decimal{} = value), do: value
+  def or_zero(nil), do: Decimal.new(0)
+  def or_zero(value) when is_integer(value), do: Decimal.new(value)
 
   @doc "The telemetry event of a usage row kept, see the moduledoc."
   @spec recorded_event() :: [atom()]

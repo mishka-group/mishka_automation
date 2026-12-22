@@ -581,7 +581,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @spec fuse([{String.t(), %{pieces: [map()]}}], map()) :: [{map(), float(), map(), float()}]
   def fuse(arms, weights \\ %{}) do
     kinds = Enum.map(arms, &kind/1)
-    weights = if kinds |> Enum.uniq() |> length() > 1, do: weights, else: %{}
+    weights = if kinds |> MapSet.new() |> MapSet.size() > 1, do: weights, else: %{}
     top = kinds |> Enum.map(&weight(weights, &1)) |> Enum.max(fn -> 1.0 end)
 
     arms
@@ -590,7 +590,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Enum.group_by(fn {piece, _kind, _part, _found} -> piece.id end)
     |> Enum.map(fn {_id, [{piece, _kind, _part, _found} | _rest] = parts} ->
       by_kind = Enum.reduce(parts, %{}, &by_kind/2)
-      fused = by_kind |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.sum()
+      fused = by_kind |> Map.values() |> Enum.sum_by(&elem(&1, 0))
 
       {piece, fused + scope_bonus(piece.scope), share(by_kind, fused), score(by_kind, top)}
     end)
@@ -616,7 +616,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp kind({_key, %{share: :words}}), do: "words"
   defp kind(_arm), do: "meaning"
 
-  defp weight(weights, kind), do: Map.get(weights, kind, 1.0) * 1.0
+  defp weight(weights, kind), do: weights |> Map.get(kind, 1.0) |> :erlang.float()
 
   defp strength(%{__metadata__: %{strength: strength}}) when is_number(strength),
     do: strength |> max(0.0) |> min(1.0)
