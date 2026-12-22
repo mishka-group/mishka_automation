@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsCore.Builder.Events
+  alias MishkaCmsCore.Install.Extensions
 
   setup :automation_site
 
@@ -218,6 +219,65 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     assert never.() == []
   end
 
+  test "a tool the workflow's owner may not use is named, whoever looks", ctx do
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+    owner =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    MishkaAutomation.add_member!(
+      %{project_id: ctx.project.id, user_id: owner.id, role: :editor},
+      opts(ctx)
+    )
+
+    tools = ["workflows.list", "knowledge.search", "no_such:tool:read"]
+    ask = [agent(%{"tools" => tools})]
+
+    named = fn workflow, actor ->
+      ask
+      |> dumped()
+      |> StepAudit.findings(%{actor: actor, site_id: ctx.site.id, id: workflow && workflow.id})
+      |> Enum.filter(&(&1.rule == "ai_not_for_owner"))
+    end
+
+    theirs =
+      create_workflow!(
+        %{project_id: ctx.project.id, name: "Theirs"},
+        actor: owner,
+        tenant: ctx.site.id
+      )
+
+    master = create_user_with_permissions!(["*"], [])
+
+    for viewer <- [ctx.admin, owner, master] do
+      assert [%{node: "ask", field: "tools", detail: detail}] = named.(theirs, viewer)
+      assert detail =~ "knowledge.search"
+      refute detail =~ "workflows.list"
+      refute detail =~ "no_such:tool:read"
+      assert detail =~ "may differ"
+    end
+
+    assert named.(ctx.workflow, owner) == []
+    assert named.(nil, ctx.admin) == []
+    assert [_not_saved] = named.(nil, owner)
+  end
+
+  test "whose rights an agent's tools are held to is one read, two when somebody else looks",
+       ctx do
+    steps =
+      for n <- 1..3, do: Map.put(agent(%{"tools" => ["workflows.list"]}), "id", "ask#{n}")
+
+    assert {:ok, []} = Kept.never(ctx.site.id)
+    {_found, none} = queries(fn -> found([agent(%{})], ctx) end)
+    {_found, own} = queries(fn -> found(steps, ctx) end)
+    assert own -- none == ["mishka_automation_workflows"]
+
+    master = create_user_with_permissions!(["*"], [])
+    seen = %{ctx_of(ctx) | actor: master}
+    {_found, other} = queries(fn -> StepAudit.findings(dumped(steps), seen) end)
+    assert length(other -- own) in 1..2
+  end
+
   describe "a start from outside" do
     @writes "runtime:page:update"
     @reads "runtime:page:read"
@@ -370,8 +430,15 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     read = &queries(fn -> StepAudit.findings(dumped(&1, webhook), ctx_of(ctx)) end)
     assert {:ok, []} = Kept.never(ctx.site.id)
 
-    {[_one, _no_budget], asked} = read.([agent(tools)])
-    {[_a, _b, _c, _no_budget], ^asked} = read.(three)
-    assert length(asked) == 7
+    {found, asked} = read.([agent(tools)])
+    rules = ["ai_not_for_owner", "ai_outside_changes"]
+    assert Enum.map(found, & &1.rule) == rules ++ ["ai_no_budget"]
+
+    {found, ^asked} = read.(three)
+
+    assert Enum.frequencies_by(found, & &1.rule) ==
+             %{"ai_not_for_owner" => 3, "ai_outside_changes" => 3, "ai_no_budget" => 1}
+
+    assert length(asked) == 8
   end
 end

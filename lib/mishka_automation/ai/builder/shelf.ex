@@ -7,7 +7,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   What the pickers of an AI step (`MishkaAutomationWeb.AI.Inspector.Picks`) and the Tools and
   Skills tabs of the Builder's Library (`MishkaAutomationWeb.AI.Library`) list: the hub's tools a
   site offers and the skills an AI step of it may load. Each entry is
-  `%{name:, title:, sub:, source:, group:, risk:, held:}`.
+  `%{name:, title:, sub:, source:, group:, risk:, held:, owner?:}`.
 
   `group` is where the Library lists it (`place/1`): a tool of the CMS (`:cms`), of Knowledge or the
   web (`:web`), of another package or an outside server (`:outside`); a skill of the site (`:site`),
@@ -18,11 +18,15 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   a person at every call; `:blocked`, that the site never allows it in a workflow
   (`MishkaAutomation.Hub.Rules.never_allowed/2`).
 
+  `owner?` is false for a tool the workflow's owner may not use
+  (`MishkaAutomation.AI.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
+
   `tokens` is what a skill adds to each call of the step (its `SKILL.md`), and `more` what its other
   files hold, sent only when the model asks for one; both nil for a tool.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.AI.Builder.OwnerReach
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Skills, Tools}
 
@@ -35,6 +39,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
           group: :cms | :web | :outside | :site | :every | :package,
           risk: atom() | nil,
           held: :blocked | :never | :person | :ask | nil,
+          owner?: boolean(),
           tokens: non_neg_integer() | nil,
           more: non_neg_integer() | nil
         }
@@ -43,14 +48,18 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   The entries of `kind` on `site_id` for `viewer`, by name. Tools come from the hub's catalogue and
   its rules, both in memory (`MishkaAutomation.Hub.Rules.Kept` reads the rules once on a node), and
   one read of the site's outside servers; skills from one read of the site's and the
-  global rows, those with a live version, and the plugins' skills.
+  global rows, those with a live version, and the plugins' skills. For the tools `about` may say
+  `workflow_id:` (nil for one not saved yet): then its owner is read too, for `owner?`.
   """
-  @spec read(:tools | :skills, String.t(), map()) :: [entry()]
-  def read(:tools, site_id, viewer) do
-    rules = Rules.of(site_id, {:workflow, viewer})
+  @spec read(:tools | :skills, String.t(), map(), keyword()) :: [entry()]
+  def read(kind, site_id, viewer, about \\ [])
 
-    site_id
-    |> Catalog.site_library(viewer)
+  def read(:tools, site_id, viewer, about) do
+    rules = Rules.of(site_id, {:workflow, viewer})
+    tools = Catalog.site_library(site_id, viewer)
+    beyond = beyond(tools, site_id, viewer, about)
+
+    tools
     |> Enum.map(fn tool ->
       %{
         name: tool.name,
@@ -60,6 +69,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
         group: group(tool),
         risk: tool.risk,
         held: held(Rules.never_allowed(rules, tool) || Rules.cap(rules, tool)),
+        owner?: not MapSet.member?(beyond, tool.name),
         tokens: nil,
         more: nil
       }
@@ -67,7 +77,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
     |> Enum.sort_by(& &1.name)
   end
 
-  def read(:skills, site_id, viewer) do
+  def read(:skills, site_id, viewer, _about) do
     rows =
       %{site_id: site_id}
       |> MishkaAutomation.list_site_skills!(
@@ -100,6 +110,11 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
     Enum.sort_by(rows ++ plugins, & &1.name)
   end
 
+  defp beyond(tools, site_id, viewer, workflow_id: id),
+    do: tools |> Enum.map(& &1.name) |> OwnerReach.not_for_owner(id, site_id, viewer)
+
+  defp beyond(_tools, _site_id, _viewer, _no_workflow), do: MapSet.new()
+
   defp listed(%{results: rows}), do: rows
   defp listed(rows), do: rows
 
@@ -112,6 +127,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
       group: group,
       risk: nil,
       held: nil,
+      owner?: true,
       tokens: tokens,
       more: max(all - tokens, 0)
     }

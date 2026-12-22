@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     * a tool the site never allows (#300) is not offered and never runs: at every level, for a
       master too, in the sandbox, in a workflow another one runs, and for a rule added while the
       card waits, while the fence decides or after the engine stopped;
+    * a tool the step names and its model is not given (#304) is told in the log with why, once a
+      step run; with none left the step ends `no_tools` before its model is asked;
     * a tool the model makes up is told unknown, and the loop goes on;
     * a turn the job's fallback answers on another wire keeps the message that wire builds, both
       ways round;
@@ -55,6 +57,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Use
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
 
@@ -1195,7 +1198,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
         asks_to_create(ctx)
         AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
 
-        workflow = workflow!(ctx, %{"tools" => [@create]}, level)
+        workflow = workflow!(ctx, %{"tools" => [@read, @create]}, level)
 
         run =
           start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}},
@@ -1213,7 +1216,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
         end
 
         first = AI.assert_asked(ctx.stand_in)
-        assert offered(first) == []
+        assert offered(first) == ["hub_test-project-read"]
         %{body: second} = AI.assert_asked(ctx.stand_in)
         assert [told] = tool_results(second)
         assert told["content"] =~ "never allows a workflow to use #{@create}"
@@ -1285,7 +1288,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
       AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
 
-      workflow = workflow!(ctx, %{"tools" => [@read]}, 4, @pipes, %{"mode" => "run"})
+      workflow = workflow!(ctx, %{"tools" => [@read, @create]}, 4, @pipes, %{"mode" => "run"})
       input = %{workflow_id: workflow.id, input: %{"name" => "Launch"}, sandbox: true}
       run = start_run!(input, opts(ctx))
       drain()
@@ -1325,7 +1328,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       block!(ctx, @create)
       asks_to_create(ctx)
       AI.expect_call(ctx.stand_in, {:text, "Then I leave it."})
-      child = workflow!(ctx, %{"tools" => [@create]})
+      child = workflow!(ctx, %{"tools" => [@read, @create]})
 
       parent =
         %{
@@ -1352,6 +1355,141 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert run.state == :succeeded, inspect(run.error)
       assert projects(ctx, "Launch") == []
       for _turn <- 1..2, do: AI.assert_asked(ctx.stand_in)
+    end
+  end
+
+  describe "tools its model is not given" do
+    defp left_out(ctx, run),
+      do:
+        ctx
+        |> log_lines(run)
+        |> Enum.filter(&(&1 =~ "of the step's tools"))
+
+    defp by(ctx, person, workflow) do
+      run =
+        start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}},
+          actor: person,
+          tenant: ctx.site.id
+        )
+
+      drain()
+      ended(ctx, run)
+    end
+
+    defp ended(ctx, run), do: ctx |> reload(run) |> Ash.load!([:ended_on], authorize?: false)
+
+    # Runs workflows and holds no right to the projects the tools are about.
+    defp person!(ctx, extra \\ []) do
+      person =
+        create_user_with_permissions!(
+          ["admin:dashboard:automation:workflow", "admin:dashboard:automation:run" | extra],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: person.id, role: :editor},
+        opts(ctx)
+      )
+
+      person
+    end
+
+    defp not_asked(ctx) do
+      port = ctx.stand_in.port
+      refute_received {:ai_stand_in, ^port, _call}
+    end
+
+    test "with none left, end the step before its model is asked: the run finishes with a warning",
+         ctx do
+      run = by(ctx, person!(ctx), workflow!(ctx))
+
+      not_asked(ctx)
+      assert {run.state, run.ended_on} == {:succeeded, "no_tools"}
+      assert %{"outcome" => "no_tools"} = run.data["steps"]["agent"]
+      assert turns(ctx, run) == []
+      assert usages(ctx, run) == []
+
+      assert [line] = left_out(ctx, run)
+
+      assert line =~
+               "None of the step's tools may be used in this run, so its model was not asked."
+
+      assert line =~ "The person this run acts as may not use #{@read}, #{@create}."
+      assert RunPage.ended_on(Ash.load!(run, [:step_runs], authorize?: false)) =~ "may not use"
+    end
+
+    test "with none left, follow the workflow's path for it", ctx do
+      pipes = [
+        %{"from" => "agent", "to" => "done"},
+        %{"from" => "agent", "to" => "done", "on" => "no_tools"}
+      ]
+
+      run = by(ctx, person!(ctx), workflow!(ctx, %{}, 4, pipes))
+      not_asked(ctx)
+      assert {run.state, run.ended_on} == {:succeeded, nil}
+      assert Enum.any?(log_lines(ctx, run), &(&1 =~ "done: done"))
+    end
+
+    test "are told in the log once a step run, each reason with its tools, and the step goes on",
+         ctx do
+      block!(ctx, "hub_test:*:update")
+
+      {:ok, _} =
+        StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of("hub_test:project:destroy"), false)
+
+      tools = [
+        @read,
+        @create,
+        "hub_test:project:update",
+        "hub_test:project:destroy",
+        "no_such:tool:read"
+      ]
+
+      AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+      AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+      run = ended(ctx, run!(ctx, workflow!(ctx, %{"tools" => tools})))
+
+      assert {run.state, run.ended_on} == {:succeeded, nil}
+      assert length(turns(ctx, run)) == 2
+      assert [line] = left_out(ctx, run)
+      assert line =~ "Its model works without some of the step's tools."
+
+      assert line =~
+               "The rule hub_test:*:update of this site never allows a workflow to use hub_test:project:update. Its reason: A person does it."
+
+      assert line =~ "Turned off in the Library: hub_test:project:destroy."
+      assert line =~ "Not on this site now: no_such:tool:read."
+      refute line =~ @read
+      refute line =~ @create
+    end
+
+    test "are told when a person has a part of the rights, and nothing is said with all of them",
+         ctx do
+      workflow = workflow!(ctx, %{"tools" => [@read, "knowledge.search"]})
+
+      AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+      run = by(ctx, person!(ctx, ["admin:dashboard:automation:project"]), workflow)
+      assert offered(AI.assert_asked(ctx.stand_in)) == ["hub_test-project-read"]
+      assert [line] = left_out(ctx, run)
+      assert line =~ "The person this run acts as may not use knowledge.search."
+      refute line =~ @read
+
+      AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+      assert left_out(ctx, run!(ctx, workflow)) == []
+    end
+
+    test "are told on the first turn alone, also when that turn waits for a person", ctx do
+      policy!(ctx, @create, :ask)
+      block!(ctx, @read)
+      asks_to_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      assert [card] = cards(ctx, run)
+      assert [_line] = left_out(ctx, run)
+
+      AI.expect_call(ctx.stand_in, {:text, "Made it."})
+      answer!(ctx, card, "approved")
+      assert reload(ctx, run).state == :succeeded
+      assert [_line] = left_out(ctx, run)
     end
   end
 

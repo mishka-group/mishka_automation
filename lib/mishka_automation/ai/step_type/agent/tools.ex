@@ -20,7 +20,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   A tool of the step that is not offered now keeps its name (`missing`): a call of it (the model
   guesses it, or a turn before a card knew it) goes to the hub's door too, which refuses it and
-  says why. The names a step's tools go by are of the step alone, so none changes hands when
+  says why. The step's log says each one left out with its reason, once a step run (`left_out`,
+  `MishkaAutomation.AI.StepType.Agent.LeftOut`), and a step with none left ends `no_tools` before
+  its model is asked. The names a step's tools go by are of the step alone, so none changes hands when
   another tool leaves.
 
   ## Never allowed
@@ -99,6 +101,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           caller: Caller.t(),
           tools: %{String.t() => map()},
           missing: %{String.t() => String.t()},
+          left_out: [{String.t(), Catalog.kept_from()}],
           called: [String.t()],
           level: 1..4 | nil,
           sandbox: boolean(),
@@ -131,13 +134,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case caller(context) do
       {:ok, caller} ->
         calls = Enum.flat_map(turns, & &1.calls)
-        {tools, missing} = offered(caller, settings.tools)
+        {tools, missing, left_out} = offered(caller, settings.tools)
 
         {:ok,
          %{
            caller: caller,
            tools: tools,
            missing: missing,
+           left_out: left_out,
            called: calls |> Enum.map(& &1["wire"]) |> Enum.uniq(),
            level: context[:level],
            sandbox: context[:sandbox] == true,
@@ -207,16 +211,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp caller(_context), do: :error
 
   # The step's tools the person may use now, and the names of the ones they may not, each by the
-  # name a provider takes, given in the step's own order.
-  defp offered(_caller, []), do: {%{}, %{}}
+  # name a provider takes, given in the step's own order, and why each of those is left out.
+  defp offered(_caller, []), do: {%{}, %{}, []}
 
   defp offered(caller, names) do
-    found = for tool <- Catalog.for(caller, "all"), tool.name in names, do: {tool.name, tool}
-    found = Map.new(found)
+    names = Enum.uniq(names)
+    answers = Catalog.verdicts(caller, "all", names)
+    found = for {name, {:ok, tool, _verdict}} <- answers, into: %{}, do: {name, tool}
 
     wires =
       names
-      |> Enum.uniq()
       |> Enum.reduce(%{}, &Map.put(&2, wire_name(&1, &2), &1))
 
     {tools, missing} = Map.split_with(wires, fn {_wire, name} -> is_map_key(found, name) end)
@@ -224,7 +228,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     {Map.new(tools, fn {wire, name} ->
        tool = found[name]
        {wire, %{tool: tool, name: name, effect: Map.get(@effects, tool.risk, :permanent)}}
-     end), missing}
+     end), missing, Catalog.kept_from(answers, names, caller.site_id)}
   end
 
   @doc """

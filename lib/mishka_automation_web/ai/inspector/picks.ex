@@ -10,19 +10,20 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   skill", which opens a list to search, ten a page.
 
   Its field type draws a live component of the same module, which reads the shelf once
-  (`MishkaAutomation.AI.Builder.Shelf.read/3`, not waited for: the cards show their names at once);
+  (`MishkaAutomation.AI.Builder.Shelf.read/4`, not waited for: the cards show their names at once);
   a search, a page and a press read nothing. A press puts the new value into the form
   (`MishkaGervaz.Form.Web.Live.put_values/2`), which saves it.
 
   A tool's card says whether it runs alone, asks a person first or is never called. The answer is
   the step's own, until a rule of the site decides for every agent (`held`): then the rule's answer
   is lit and the others cannot be picked. **Never** takes the tool off the step: a tool that is not
-  on it is never offered to the model. One the site no longer offers says so and can be removed.
+  on it is never offered to the model. One the site no longer offers says so and can be removed, and
+  one the workflow's owner may not use says that a run acting as them goes on without it.
 
   ## Test ids
 
   `ai-pick-card` (`data-name`), `ai-pick-drop`, `ai-pick-way` (`data-way`, `aria-checked`),
-  `ai-pick-held`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
+  `ai-pick-held`, `ai-pick-owner`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
   (`data-name`, `aria-checked`), `ai-pick-back`, `ai-pick-next`, `ai-pick-page`, `ai-pick-empty`,
   `ai-pick-none`, `ai-pick-loading`, `ai-pick-failed`.
   """
@@ -52,6 +53,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
         site_id: defaults[:site_id],
         viewer: defaults[:actor],
         level: defaults[:level],
+        workflow_id: defaults[:workflow_id],
         open?: defaults[:adding?] == true,
         form_id: assigns.static.id
       )
@@ -67,6 +69,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
         site_id={@site_id}
         viewer={@viewer}
         level={@level}
+        workflow_id={@workflow_id}
         start_open?={@open?}
         disabled={@disabled}
       />
@@ -106,11 +109,13 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
   defp read(%{assigns: %{shelf: :loading, site_id: site_id} = assigns} = socket)
        when is_binary(site_id) do
-    %{kind: kind, viewer: viewer} = assigns
+    %{kind: kind, viewer: viewer, workflow_id: workflow_id} = assigns
 
     socket
     |> assign(:shelf, :reading)
-    |> Messages.start_async(:shelf, fn -> Shelf.read(kind, site_id, viewer) end)
+    |> Messages.start_async(:shelf, fn ->
+      Shelf.read(kind, site_id, viewer, workflow_id: workflow_id)
+    end)
   end
 
   defp read(%{assigns: %{shelf: :loading}} = socket), do: assign(socket, :shelf, [])
@@ -463,6 +468,15 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
           disabled={@disabled}
           myself={@myself}
         />
+        <p
+          :if={entry && not entry.owner?}
+          class="m-0 mt-1.5 text-[11px] font-semibold text-(--pb-warning-6)"
+          data-testid="ai-pick-owner"
+        >
+          {gettext(
+            "The workflow's owner may not use it. A run that acts as the owner goes on without it; a run another person starts has that person's rights."
+          )}
+        </p>
       </div>
 
       <p

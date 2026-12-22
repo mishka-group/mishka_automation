@@ -791,6 +791,26 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert text(view, "[data-testid=ai-pick-held]") =~ "Blocked by a rule"
     end
 
+    test "says which tool the workflow's owner may not use, on its card", ctx do
+      owner =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      workflow =
+        ctx
+        |> workflow!("ai.agent", %{"prompt" => "x", "tools" => ["knowledge.search"]})
+        |> Ash.Changeset.for_update(:hand_over, %{owner_id: owner.id}, tenant: ctx.site.id)
+        |> Ash.update!(authorize?: false)
+
+      view = ctx.conns.admin |> open(workflow) |> chip("tools")
+      assert text(view, "[data-testid=ai-pick-owner]") =~ "The workflow's owner may not use it"
+
+      own = workflow!(ctx, "ai.agent", %{"prompt" => "x", "tools" => ["knowledge.search"]})
+      view = ctx.conns.admin |> open(own) |> chip("tools")
+      refute has_element?(view, "[data-testid=ai-pick-owner]")
+    end
+
     test "is what the step cost a run lately, in two queries, for who may read what is spent",
          ctx do
       workflow = workflow!(ctx, "ai.generate")

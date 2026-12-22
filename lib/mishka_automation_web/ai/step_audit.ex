@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_over_rounds` | an agent step whose "Most rounds" is over the site's limit (`MishkaAutomation.Settings.SiteLimits.agent_rounds/1`), which stops it first |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
+  | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
   | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
 
@@ -36,14 +37,15 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   queries), and up to two for the people they name (one of accounts, one of the project's members).
   The tools and their rules are read once (one query, the site's outside servers), and only when
   nobody is found or a start from outside reaches an agent with tools. What the site never allows is
-  asked for when an agent names a tool, and is in memory (`MishkaAutomation.Hub.Rules.Kept.never/1`).
+  asked for when an agent names a tool, and is in memory (`MishkaAutomation.Hub.Rules.Kept.never/1`);
+  then the workflow's owner is read too (one query, and theirs when the viewer is somebody else).
   A start from outside that reaches an AI step asks once whether a budget holds it (one query).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.AI.Builder.{Offers, OwnerReach}
   alias MishkaAutomation.AI.{Judge, Unanswered}
   alias MishkaAutomation.AI.StepType.Compare
   alias MishkaAutomation.{Budget, Plugins, ProjectMember}
@@ -91,13 +93,15 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   defp found([_step | _more] = steps, site_id, ctx) when is_binary(site_id) do
     agents = Enum.filter(steps, & &1.agent?)
+    with_tools = Enum.filter(agents, &(picked(&1.settings) != []))
 
     Enum.flat_map(steps, &not_given/1) ++
       no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
       over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
-      never_allowed(Enum.filter(agents, &(picked(&1.settings) != [])), site_id, ctx) ++
+      never_allowed(with_tools, site_id, ctx) ++
+      not_for_owner(with_tools, site_id, ctx) ++
       tools(agents, site_id, ctx) ++
       no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
   end
@@ -395,6 +399,34 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
             gettext(
               "Take it off the step, or lift the rule under Autonomy levels, Never allowed."
             ),
+          fixes: []
+        }
+  end
+
+  ## A tool the workflow's owner may not use
+
+  defp not_for_owner(agents, site_id, ctx) do
+    beyond =
+      agents
+      |> Enum.flat_map(&picked(&1.settings))
+      |> Enum.uniq()
+      |> OwnerReach.not_for_owner(ctx[:id], site_id, ctx[:actor])
+
+    for step <- agents,
+        [_one | _more] = tools <- [Enum.filter(picked(step.settings), &(&1 in beyond))],
+        do: %{
+          key: "ai-not-for-owner-#{step.id}",
+          rule: "ai_not_for_owner",
+          group: gettext("Steps"),
+          node: step.id,
+          field: "tools",
+          message: gettext("The workflow's owner may not use one of its tools"),
+          detail:
+            gettext(
+              "A schedule, an event or a webhook runs it as the owner, who has no right to: {$tools}. Then it goes on without them, or ends when none is left. A run another person starts has that person's rights, so it may differ.",
+              tools: Enum.join(tools, ", ")
+            ),
+          suggestion: gettext("Give the owner the right to use them, or take them off the step."),
           fixes: []
         }
   end

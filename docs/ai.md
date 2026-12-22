@@ -715,8 +715,15 @@ the design; the parts:
   in memory. `capped` is then `rounds` or `site_rounds`, and the log says which. The Prompt chip says
   the site's limit under "Most rounds", and the Audit warns of a step that asks for more
   (`ai_over_rounds`).
-- Outcomes: `ok`, and its failures `capped` (rounds, tool calls, minutes or cost), `stopped` and
-  `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
+- **Tools its model is not given** (#304): one `warn` line of the step's log names each, with why
+  (`Agent.LeftOut`, from `Hub.Catalog.kept_from/3`): the run's person may not use it, a rule or the
+  Library's choice keeps it, it is turned off, or the site has it no more. It is written once a step
+  run, with the first turn, and stands above the turns on Turns. With none of the step's tools left
+  the step ends `no_tools` before the first call, so nothing is spent. A run nobody starts by hand
+  acts as the workflow's owner, so the tool's card in the Builder and the Audit
+  (`ai_not_for_owner`) say which tools the owner may not use (`AI.Builder.OwnerReach`).
+- Outcomes: `ok`, and its failures `capped` (rounds, tool calls, minutes or cost), `stopped`,
+  `no_tools` and `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
 - **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that
   outcome is one of its type's `failures`, or steps after it did not run for it
   (`StepType.unfollowed/3`), the run's `ended_on` keeps it, and the

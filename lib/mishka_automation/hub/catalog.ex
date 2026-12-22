@@ -751,6 +751,78 @@ defmodule MishkaAutomation.Hub.Catalog do
     {:error, :not_found}
   end
 
+  @doc """
+  What `verdict_of/4` answers for each of `names` of the group `key`, by name, with one read of
+  what `caller` reaches: a step that names several tools learns at once which it may offer and why
+  not the others (`kept_from/3`). `outside` as in `verdict_of/4`.
+  """
+  @spec verdicts(Caller.t(), String.t(), [String.t()], [Tool.t()] | nil) :: %{
+          String.t() =>
+            {:ok, Tool.t(), Rule.t()}
+            | {:person, Tool.t(), Rule.t()}
+            | {:hidden, Tool.t(), Rule.t()}
+            | {:error, :not_found}
+        }
+  def verdicts(%Caller{} = caller, key, names, outside \\ nil) do
+    {set, group, reachable} = reachable(caller, key, outside)
+    named = MapSet.new(names)
+
+    answers =
+      for tool <- reachable,
+          MapSet.member?(named, tool.name),
+          into: Map.new(named, &{&1, {:error, :not_found}}),
+          do: {tool.name, set |> Rules.verdict(tool, caller, group) |> judged(tool)}
+
+    told(for({_name, {:ok, tool, _verdict}} <- answers, do: tool), :for, caller, key)
+    answers
+  end
+
+  @typedoc """
+  Why a tool is not offered: the rule that hides it or keeps it for a person, `:off` (turned off in
+  the Library), `:gone` (no tool of the site now), or `:no_right` (its caller may not use it).
+  """
+  @type kept_from :: Rule.t() | :off | :gone | :no_right
+
+  @doc """
+  Why `verdicts/4` offers `site_id`'s caller some of its names not, each `{name, why}` in the order
+  of `names`. No query, but for the site's outside servers (one) when a tool of one is out of the
+  caller's reach.
+  """
+  @spec kept_from(map(), [String.t()], String.t()) :: [{String.t(), kept_from()}]
+  def kept_from(answers, names, site_id) do
+    beyond = for {name, {:error, :not_found}} <- answers, do: name
+    off = if beyond == [], do: MapSet.new(), else: StandIns.tools_off(site_id)
+    known = beyond |> Enum.reject(&MapSet.member?(off, &1)) |> known(site_id)
+
+    for name <- names, why = why_kept(answers[name], name, off, known), do: {name, why}
+  end
+
+  # Which of `names` the site has.
+  defp known([], _site_id), do: MapSet.new()
+
+  defp known(names, site_id) do
+    own = Enum.filter(tools(), &(&1.name in names and app_on?(&1.app, site_id)))
+
+    outside =
+      if Enum.any?(names, &String.starts_with?(&1, "outside:")),
+        do: Servers.site_tools(site_id),
+        else: []
+
+    MapSet.new(own ++ outside, & &1.name)
+  end
+
+  defp why_kept({:ok, _tool, _verdict}, _name, _off, _known), do: nil
+  defp why_kept({_kept, _tool, %Rule{source: :hub}}, _name, _off, _known), do: :no_right
+  defp why_kept({_kept, _tool, %Rule{} = rule}, _name, _off, _known), do: rule
+
+  defp why_kept({:error, :not_found}, name, off, known) do
+    cond do
+      MapSet.member?(off, name) -> :off
+      MapSet.member?(known, name) -> :no_right
+      true -> :gone
+    end
+  end
+
   defp judged(%Rule{cap: cap} = verdict, tool) when cap in [:alone, :ask],
     do: {:ok, tool, verdict}
 

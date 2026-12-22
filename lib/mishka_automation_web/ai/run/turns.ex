@@ -13,19 +13,36 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   the text of the turn the model is writing grows as it arrives. It reads the turns once when
   the tab opens or its step changes, as the person who looks (their site's turns only), and
   never again for a message it heard.
+
+  Above the turns it says which tools of the step its model was not given, and why: the step's own
+  log line (`MishkaAutomation.AI.StepType.Agent.LeftOut`), read by its key when the tab opens and
+  when the step moves on.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{AgentTurn, Topics}
+  require Ash.Query
+
+  alias MishkaAutomation.{AgentTurn, RunEvent, Topics}
+  alias MishkaAutomation.AI.StepType.Agent.LeftOut
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Costs
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, turns: [], live: nil, read_for: nil, followed: nil)}
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       turns: [],
+       live: nil,
+       read_for: nil,
+       followed: nil,
+       left_out: nil,
+       told_for: nil
+     )}
+  end
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -36,6 +53,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
       |> follow()
       |> read()
+      |> told()
 
     {:ok, new_socket}
   end
@@ -91,6 +109,38 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
     end
   end
 
+  # The step's line of the tools left out, once for each state the step is seen in.
+  defp told(%{assigns: %{record: %{run: run, step: step}, context: context}} = socket) do
+    key = {run.id, step.id, visit(step), stands(step)}
+
+    case {socket.assigns.told_for, step.type} do
+      {^key, _type} ->
+        socket
+
+      {_other, "ai.agent"} ->
+        assign(socket, left_out: left_out(run, step, context), told_for: key)
+
+      {_other, _not_an_agent} ->
+        assign(socket, left_out: nil, told_for: key)
+    end
+  end
+
+  defp left_out(run, step, context) do
+    key = "line:" <> LeftOut.key(%{run_id: run.id, step_id: step.id, visit: visit(step)})
+
+    RunEvent
+    |> Ash.Query.filter(run_id == ^run.id and key == ^key)
+    |> Ash.Query.select([:message])
+    |> Ash.read_one(actor: context.actor, tenant: run.site_id)
+    |> case do
+      {:ok, %{message: message}} -> message
+      _none_or_refused -> nil
+    end
+  end
+
+  defp stands(%{step_run: %{state: state}}), do: state
+  defp stands(_step), do: nil
+
   defp visit(%{step_run: %{visit: visit}}), do: visit
   defp visit(_step), do: 1
 
@@ -135,7 +185,14 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
         {gettext("This step is not an agent. Its turns show on an agent step.")}
       </p>
       <p
-        :if={@record.step.type == "ai.agent" and @turns == [] and is_nil(@live)}
+        :if={@left_out}
+        class="m-0 mb-2.5 break-words rounded-xl border border-[#f3dfb5] bg-[#fdf8ec] p-3 text-[12.5px] font-semibold text-[#8a5a00]"
+        data-testid="run-turns-left-out"
+      >
+        {@left_out}
+      </p>
+      <p
+        :if={@record.step.type == "ai.agent" and @turns == [] and is_nil(@live) and is_nil(@left_out)}
         class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
         data-testid="run-turns-none"
       >

@@ -32,7 +32,8 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   ## Outcomes
 
   `ok`, `refused` (the model refused), `capped` (a cap stopped it: rounds, tool calls, time or
-  cost) and `stopped` (a person said no and the model ended). See
+  cost), `stopped` (a person said no and the model ended) and `no_tools` (the run may use none of
+  the tools the step names, so its model was not asked). See
   `MishkaAutomation.AI.StepType.Agent.Turn` for its output.
 
   In a sandbox try it writes down a sample answer, unless its author picked "Run it for real":
@@ -48,8 +49,8 @@ defmodule MishkaAutomation.AI.StepType.Agent do
     repeat: :keyed,
     waits: true,
     family: "ai",
-    outcomes: ["ok", "refused", "capped", "stopped"],
-    failures: ["refused", "capped", "stopped"],
+    outcomes: ["ok", "refused", "capped", "stopped", "no_tools"],
+    failures: ["refused", "capped", "stopped", "no_tools"],
     settings: MishkaAutomation.AI.StepType.Agent.Settings
 
   alias MishkaAutomation.AI.{Prompt, Step}
@@ -103,7 +104,8 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
       field :why, String.t(),
         derives: "validate(optional=[string])",
-        doc: "On `refused`: why, in the provider's words."
+        doc:
+          "On `refused`: why, in the provider's words. On `no_tools`: which tools were left out, and why."
     end
   end
 
@@ -116,8 +118,9 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   def outputs_of(settings), do: Step.field_values(settings["fields"])
 
   @impl MishkaAutomation.StepType
-  @doc "Which cap stopped it."
+  @doc "Which cap stopped it, or why it had no tool."
   def ended_text("capped", %{"capped" => cap}) when is_binary(cap), do: Turn.capped_text(cap)
+  def ended_text("no_tools", %{"why" => why}) when is_binary(why), do: why
   def ended_text(_outcome, _output), do: nil
 
   @impl MishkaAutomation.StepType

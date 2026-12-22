@@ -203,6 +203,31 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
     assert [_turn] = Ash.read!(MishkaAutomation.AgentTurn, opts(ctx))
   end
 
+  test "a tool its model was not given is said above the turns, and where none is left", ctx do
+    {:ok, rule} =
+      MishkaAutomation.block_step("hub_test:project:create", "A person does it.", opts(ctx))
+
+    AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+    run = run!(ctx)
+    path = @root <> run.id <> "?tab=ai.turns&step=agent"
+
+    for user <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+      {:ok, view, _html} = build_conn_for_host() |> log_in(user) |> live(path)
+      assert has_element?(view, "[data-testid=run-turns-left-out]", "hub_test:project:create")
+      assert has_element?(view, "[data-testid=run-turn]", "Nothing to do.")
+    end
+
+    {:ok, _rule} = MishkaAutomation.block_step("hub_test:*", "A person does it.", opts(ctx))
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=agent")
+    assert has_element?(view, "[data-testid=run-turns-left-out]", "its model was not asked")
+    refute has_element?(view, "[data-testid=run-turns-none]")
+
+    :ok = Ash.destroy!(rule, opts(ctx))
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=done")
+    refute has_element?(view, "[data-testid=run-turns-left-out]")
+  end
+
   test "a step that is not an agent says its turns show on an agent step", ctx do
     AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
     run = run!(ctx)

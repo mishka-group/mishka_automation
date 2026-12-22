@@ -533,7 +533,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       lost = [
         {"ai.agent", %{"prompt" => "Look"},
-         "it is refused, it stops at its cap or a person says no"},
+         "it is refused, it stops at its cap, a person says no or it may use none of its tools"},
         {"ai.classify", %{"prompt" => "Sort", "labels" => labels},
          ~s(it ends with "billing", it ends with "bug" or it is refused)},
         {"flow.subflow", %{"workflow_id" => ctx.workflow.id}, "it fails"},

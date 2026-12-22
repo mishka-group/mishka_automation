@@ -33,6 +33,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   waits for room, or one its provider slows down for its time, with nothing of its turn kept: the
   woken piece makes the same turn, after the ones it finds.
 
+  ## Tools left out
+
+  A tool the step names that its model is not given (`MishkaAutomation.AI.StepType.Agent.LeftOut`)
+  is told in the step's log with why, in one line with the first turn. With none of them left the
+  step ends `no_tools` before the first model call, so nothing is spent.
+
   ## Caps
 
   Before each new turn: its rounds (model calls), the minutes its turns took together and what
@@ -58,7 +64,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.{Prompt, Skills, Step}
-  alias MishkaAutomation.AI.StepType.Agent.{Review, Tools, Wire}
+  alias MishkaAutomation.AI.StepType.Agent.{LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Settings.SiteLimits
@@ -117,7 +123,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         asking(turn, turns, settings, context, plan, [turn])
 
       {%{state: :answered}, _resume} ->
-        ended(settings, turns, context, %{capped: nil, answer: nil})
+        ended(settings, turns, context, plan, %{capped: nil, answer: nil})
 
       _next ->
         next(settings, data, context, turns, plan)
@@ -138,12 +144,30 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     end
   end
 
+  # None of the tools the step names is left: its model could only say so, for money.
+  defp next(_settings, _data, context, [], %{tools: none, left_out: [_one | _more] = left_out})
+       when none == %{} do
+    why = LeftOut.none_text(left_out)
+
+    output = %{
+      "text" => nil,
+      "turns" => 0,
+      "tool_calls" => 0,
+      "capped" => nil,
+      "answer" => nil,
+      "why" => why,
+      "usage" => %{"tokens_in" => 0, "tokens_out" => 0, "cost" => nil}
+    }
+
+    {:ok, %{outcome: "no_tools", output: output, log: [left_out_line(why, context)]}}
+  end
+
   defp next(settings, data, context, turns, plan) do
     case {ToolLoop.pending_tool_calls(messages(settings, data, turns)),
           cap(settings, turns, most(context))} do
       {[_one | _more], _cap} -> loop(settings, data, context, turns, plan, List.last(turns))
       {[], nil} -> loop(settings, data, context, turns, plan, nil)
-      {[], cap} -> ended(settings, turns, context, %{capped: cap, answer: nil})
+      {[], cap} -> ended(settings, turns, context, plan, %{capped: cap, answer: nil})
     end
   end
 
@@ -526,19 +550,20 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
     cond do
       is_map(heard.answer) ->
-        ended(settings, turns, context, %{capped: nil, answer: heard.answer})
+        ended(settings, turns, context, plan, %{capped: nil, answer: heard.answer})
 
       capped ->
-        ended(settings, turns, context, %{capped: Atom.to_string(capped), answer: nil})
+        ended(settings, turns, context, plan, %{capped: Atom.to_string(capped), answer: nil})
 
       walked.pending != [] ->
         asking(turn, turns, settings, context, plan, heard.new)
 
       turn.state == :answered ->
-        ended(settings, turns, context, %{capped: nil, answer: nil})
+        ended(settings, turns, context, plan, %{capped: nil, answer: nil})
 
       true ->
-        {:ok, %{continue: %{"turn" => turn.turn}, log: turn_lines(heard.new)}}
+        log = left_out(plan, turns, context) ++ turn_lines(heard.new)
+        {:ok, %{continue: %{"turn" => turn.turn}, log: log}}
     end
   end
 
@@ -547,20 +572,30 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp asking(turn, turns, settings, context, plan, new) do
     cap = cap(settings, turns, most(context))
     decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), cap)
-    {:ok, %{wait: %{decision: decision}, log: turn_lines(new)}}
+    log = left_out(plan, turns, context) ++ turn_lines(new)
+    {:ok, %{wait: %{decision: decision}, log: log}}
   end
+
+  # The tools the first turn's model was not given, said with that turn and kept once by the key.
+  defp left_out(%{left_out: [_one | _more] = left_out}, [_only_turn], context),
+    do: [left_out_line(LeftOut.some_text(left_out), context)]
+
+  defp left_out(_plan, _turns, _context), do: []
+
+  defp left_out_line(text, context),
+    do: %{level: "warn", message: text, key: LeftOut.key(context)}
 
   # The log's line of each turn, at the time its piece ends. The step's end hands them all once
   # more, and the ones already written are kept as they are, by their key.
   defp turn_lines(turns),
     do: Enum.map(turns, &(&1 |> answer_of() |> Step.call_line() |> Map.put(:key, &1.key)))
 
-  defp ended(%{fields: [_one | _more]}, _turns, _context, %{capped: nil, answer: nil}),
+  defp ended(%{fields: [_one | _more]}, _turns, _context, _plan, %{capped: nil, answer: nil}),
     do:
       {:error,
        %{message: gettext("The model ended without giving its answer."), retryable: false}}
 
-  defp ended(_settings, turns, context, %{capped: capped, answer: answer}) do
+  defp ended(_settings, turns, context, plan, %{capped: capped, answer: answer}) do
     calls = Enum.flat_map(turns, & &1.calls)
 
     outcome =
@@ -591,7 +626,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       _some ->
         {:done, outcome, output, answers, card}
         |> Step.finish(context)
-        |> with_log(turn_lines(turns) ++ warned)
+        |> with_log(left_out(plan, turns, context) ++ turn_lines(turns) ++ warned)
     end
   end
 
