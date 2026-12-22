@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
     assert {%{path: path}, reads} = queries(fn -> Page.held_by(run, ctx.admin) end)
     assert path =~ "#{provider.slug}"
     assert path =~ "limits"
-    assert length(reads) == 2
+    assert [_, _] = reads
 
     viewer =
       create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
