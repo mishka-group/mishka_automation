@@ -121,9 +121,11 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
   def forget(scope) do
     bump(scope)
 
+    # This node's own process is left out: it would clear the scope again after a read that
+    # already took the change.
     Phoenix.PubSub.broadcast_from(
       MishkaCmsCore.PubSub,
-      self(),
+      GenServer.whereis(__MODULE__) || self(),
       @topic,
       {:hub_rules_kept, scope}
     )

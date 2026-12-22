@@ -191,4 +191,22 @@ defmodule MishkaAutomation.Hub.KeptRulesTest do
     assert for(%{source: source} <- rules, source != :plugin, do: source) |> Enum.sort() ==
              [:master, :site]
   end
+
+  test "a change clears the memory of its own node once, however late the node's process hears it",
+       ctx do
+    # The process that keeps the memory answers nothing until the first read has kept the rules.
+    :ok = :sys.suspend(Kept)
+    on_exit(fn -> :sys.resume(Kept) end)
+    {:ok, _rule} = Rules.add(ctx.admin, ctx.site.id, %{tool: @update, cap: :never})
+    assert {_rules, [_site]} = queries(fn -> Kept.own(ctx.site.id, :site) end)
+
+    :ok = :sys.resume(Kept)
+    _heard = :sys.get_state(Kept)
+    assert {[%Rule{cap: :never}], []} = queries(fn -> Kept.own(ctx.site.id, :site) end)
+
+    # Another node's change still clears it.
+    send(Kept, {:hub_rules_kept, ctx.site.id})
+    _heard = :sys.get_state(Kept)
+    assert {[%Rule{cap: :never}], [_site]} = queries(fn -> Kept.own(ctx.site.id, :site) end)
+  end
 end
