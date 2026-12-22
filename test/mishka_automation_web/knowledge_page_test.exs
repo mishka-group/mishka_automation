@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
   alias MishkaAutomation.{Events, KnowledgeMemory, KnowledgeNote}
   alias MishkaAutomation.Test.Knowledge, as: Kit
 
+  alias Phoenix.LiveView.AsyncResult
+
   defmodule BrokenGate do
     @moduledoc false
     def call(_data), do: raise("broken gate")
@@ -392,6 +394,20 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
       assert said =~
                ~s("refund" was not searched: Refused: a plugin failed: #{inspect(BrokenGate)}.)
     end
+  end
+
+  test "a search that ended with no answer says so, never the hits of the question before it" do
+    before = AsyncResult.ok(%{hits: [%{title: "Refund policy"}], said: nil})
+
+    said =
+      %{context: %{find: AsyncResult.failed(before, {:exit, :gone}), filters: %{"q" => "refund"}}}
+      |> Map.put(:__changed__, nil)
+      |> MishkaAutomationWeb.Knowledge.Sections.find()
+      |> Phoenix.LiveViewTest.rendered_to_string()
+      |> unmarked()
+
+    assert said =~ "was not searched: The search stopped before it answered."
+    refute said =~ "Refund policy"
   end
 
   test "Find a note labels a hit that holds few of the question's words a weak match", ctx do

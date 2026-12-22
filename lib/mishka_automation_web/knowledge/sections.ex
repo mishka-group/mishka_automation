@@ -291,7 +291,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   def find(assigns) do
     find = assigns.context.find
     question = assigns.context.filters["q"] || ""
-    result = ok(find)
+    result = found(find)
 
     assigns =
       assign(assigns,
@@ -481,6 +481,15 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
       gettext("what are the prices"),
       gettext("rules for comments")
     ]
+
+  # A search that ended with no answer is said, never drawn as the hits of the question before it.
+  defp found(%Phoenix.LiveView.AsyncResult{failed: failed}) when not is_nil(failed),
+    do: %{
+      hits: [],
+      refused: gettext("The search stopped before it answered. Try again in a moment.")
+    }
+
+  defp found(find), do: ok(find)
 
   defp no_hits("", _result, true),
     do:
