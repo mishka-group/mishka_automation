@@ -730,16 +730,20 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
           type="button"
           phx-click="budget_model"
           phx-value-key={row.key}
-          class="mk-row grid w-full cursor-pointer grid-cols-[12px_minmax(0,1.3fr)_minmax(0,1fr)_62px_76px] items-center gap-3 rounded-[10px] border-0 bg-transparent p-2 text-left text-[#1b1a18]"
+          class="mk-row grid w-full cursor-pointer grid-cols-[12px_minmax(0,1.3fr)_minmax(0,1fr)_62px_76px] items-center gap-3 rounded-[10px] max-[640px]:grid-cols-[12px_minmax(0,1fr)_62px_76px] max-[640px]:gap-y-1 border-0 bg-transparent p-2 text-left text-[#1b1a18]"
           data-testid="trust-model"
           data-key={row.key}
         >
           <span class="h-3 w-3 rounded-[3px]" style={"background: #{row.color}"}></span>
-          <span class="min-w-0">
-            <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{row.name}</span>
-            <span class={["block truncate text-[11px]", sub()]}>{row.note}</span>
+          <span class="min-w-0 max-[640px]:col-span-3" data-testid="trust-model-name">
+            <span class="block truncate text-[12.5px] font-bold text-[#17161a] max-[640px]:whitespace-normal max-[640px]:[overflow-wrap:anywhere]">
+              {row.name}
+            </span>
+            <span class={["block truncate text-[11px] max-[640px]:whitespace-normal", sub()]}>
+              {row.note}
+            </span>
           </span>
-          <span class={["text-[11.5px]", sub()]}>{row.used}</span>
+          <span class={["text-[11.5px] max-[640px]:col-start-2", sub()]}>{row.used}</span>
           <span class={[Components.mono_font(), "text-right text-[11.5px]"]}>{row.share}</span>
           <span class={[
             Components.mono_font(),
@@ -895,6 +899,14 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp part_note(%{kind: :tool}), do: gettext("Search, fetch and outside services")
   defp part_note(%{kind: :agent}), do: gettext("Coding agents on the server")
   defp part_note(%{kind: :other}), do: gettext("The models with less spend")
+
+  defp part_note(%{jobs: [_job | _more] = jobs, fallback_of: [_other | _others] = others}),
+    do:
+      gettext("{$jobs} · the fallback of {$others}",
+        jobs: job_names(jobs),
+        others: job_names(others)
+      )
+
   defp part_note(%{jobs: [_job | _more] = jobs}), do: job_names(jobs)
 
   defp part_note(%{fallback_of: [_job | _more] = jobs}),

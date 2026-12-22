@@ -25,7 +25,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   alias MishkaAutomation.{Budget, ModelProvider, Spend}
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Trust.BudgetForm
-  alias MishkaAutomationWeb.Trust.Budgets.Form
+  alias MishkaAutomationWeb.Trust.Budgets.{Form, Parts}
   alias MishkaCmsCore.Accounts.AdminSite
 
   @path "/admin/dashboard/automation/trust"
@@ -414,6 +414,34 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       view |> element("[data-testid=trust-model]:first-child") |> render_click()
       drawn(view)
       assert has_element?(view, "#trust-model-drawer [data-testid=trust-model-projects]")
+    end
+
+    test "a model says the jobs it does, those it is the fallback of, or both" do
+      note = fn jobs, fallback_of ->
+        part = %{
+          key: {:model, "none", "one"},
+          kind: :model,
+          provider: "none",
+          model: "one",
+          jobs: jobs,
+          fallback_of: fallback_of,
+          cost: Decimal.new(1),
+          calls: 1,
+          unpriced_calls: 0,
+          share: 100.0
+        }
+
+        [row] = Parts.model_rows(%{parts: [part]})
+        unmarked(row.note)
+      end
+
+      assert note.(["writing"], []) == "Writing"
+      assert note.([], ["default"]) == "The fallback of Default"
+
+      assert note.(["writing"], ["judge", "default"]) ==
+               "Writing · the fallback of Default, Judge"
+
+      assert note.([], []) == "No job uses it now"
     end
   end
 

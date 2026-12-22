@@ -181,7 +181,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). (#270)
 - [ ] **A team's budget is not held to its site:** teams of bots have no rows, so `BudgetScope` takes any team id. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `resources/__validations/budget_scope.ex`
-- [ ] **By model at 375 px** cuts names to "Claud…", so two Claude rows look the same: let the name wrap or take its own line. A model that has a job and is also a fallback says its job only; it says both, "Writing · the fallback of Default". `trust/budgets/parts.ex:739` and `part_note/1` at 898 (#266)
 
 ## The AI steps
 
