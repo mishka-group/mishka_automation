@@ -48,11 +48,10 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, Prompt, Skills}
+  alias MishkaAutomation.AI.{Call, Fence, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomation.StepType.Helpers
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
@@ -204,7 +203,7 @@ defmodule MishkaAutomation.AI.Step do
       "model" => settings.model_id || settings.job,
       "effort" => settings.effort,
       "system" => system,
-      "prompt" => Helpers.written(settings.prompt, context[:data] || %{}),
+      "prompt" => Fence.filled(settings.prompt, context[:data] || %{}),
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }
