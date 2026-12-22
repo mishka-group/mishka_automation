@@ -186,6 +186,10 @@ mail service) helps its users try it there with these, each optional (the "In th
 | `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set."), once, with the names of the steps it is about |
 | `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
 
+What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an
+Extract step names): "+ Value from a step" offers both, and the Audit warns about a path neither
+names, so a type names every value, or answers `:unknown`.
+
 Each step's author picks in the Builder's Sandbox chip: write it down (the default), answer with an
 outcome and output (`"error"` tries the failure path), or run it for real. A test starts a sandbox
 run with `start_run!(%{workflow_id: id, sandbox: true}, opts)`, puts a step's choice in the draft

@@ -762,12 +762,19 @@ another extension's step type may name one too):
   (`AI.Judge.apart/2`, two queries a change of the candidates).
 - The Sandbox chip of an AI step offers "Run it for real", which says it costs money: the call
   goes through the budget gate as in a run. The windows say it once for the workflow with the
-  steps' names, and "Run now" says which steps call a model. A step whose outcomes come from its settings (a
+  steps' names, and "Run now" says which steps call a model. The try window, the builder's run panel and One
+  run say that a model was really called and may cost money, beside what stayed written down
+  (`Engine.Sandbox.reached/1`, `Sandbox.Ready.for_real/1`). A step whose outcomes come from its settings (a
   label of `ai.classify`) offers each as a sandbox answer.
 - A step no model answers holds the publish: the to-do item "Its AI steps have a model"
   (`AI.Hooks.ToDo` on `"automation:workflow:to_do"`, `AI.Unanswered`) names the job or the provider
   and links to Settings; in the Audit it is `ai_no_key` on the step, a warning, so the sandbox still
   tries the draft. A comparison that goes on without one of its models only warns.
+- "+ Value from a step" and "Gives to later steps" list what a step's own settings name beside its
+  type's values: the fields of Extract and of an agent's answer, `winner.text` of Compare models
+  (`c:StepType.outputs_of/1`, `StepType.Output.entries/2`). The Audit warns about a path no step
+  gives (`no_value`, on the step or the pipe that reads it); a step whose values are not known in
+  advance (a tool's answer, a shape no extension offers) is left alone.
 - The Audit (`AI.Hooks.Audit` on `"builder:audit:checks"`, `MishkaAutomationWeb.AI.StepAudit`)
   warns on that, a judge that grades its own work, an agent with no most cost, and
   a tool card nobody may answer. Where a start from outside (a webhook, an event, a signal) reaches
