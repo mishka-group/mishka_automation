@@ -16,6 +16,8 @@ defmodule MishkaAutomation.RunPageTest do
   alias MishkaAutomation.Test.Work
   alias MishkaAutomationWeb.Run.Page
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   @area "admin:dashboard:automation:workflow"
 
   setup do
@@ -228,7 +230,79 @@ defmodule MishkaAutomation.RunPageTest do
     end
   end
 
+  describe "the panel" do
+    @shown [
+      held: [:held],
+      queued: [:run],
+      running: [:run],
+      waiting: [:wait, :budget, :timer, :run],
+      succeeded: [:ok, :asked, :warned, :sandbox],
+      failed: [:fail],
+      cancelled: [:stopped],
+      skipped: [:skipped]
+    ]
+
+    test "draws every state with and without an outcome it ended on, before and after its wait closed",
+         ctx do
+      workflow = workflow!(ctx, ["a", "b"])
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      {:ok, read} = Page.read(run.id, ctx.admin)
+      timer = %{id: "w", kind: :timer, purpose: :sleep, step_id: "a", until: DateTime.utc_now()}
+
+      for {state, shown} <- @shown,
+          shown <- shown,
+          ended_on <- [nil, "none"],
+          waits <- [[], [timer]] do
+        run = %{
+          read
+          | state: state,
+            shown_state: shown,
+            sandbox: shown == :sandbox,
+            ended_on: ended_on,
+            current_step_id: "a",
+            waits: waits
+        }
+
+        html =
+          render_component(&MishkaAutomationWeb.Run.Parts.panel/1,
+            run: run,
+            lane: Page.lane(run),
+            user: ctx.admin,
+            may: %{stop: true, run: true, edit: true}
+          )
+
+        assert html =~ ~s(data-panel="#{Page.panel(run)}")
+        assert html =~ "run-ended-on" == (state == :succeeded and ended_on != nil)
+      end
+    end
+  end
+
   describe "the page's read" do
+    test "is of one moment: a run that ends while it is read is read as it was, or as it ended",
+         ctx do
+      run = start_run!(%{workflow_id: workflow!(ctx, ["a", "b"]).id}, opts(ctx))
+      ends = %{state: :succeeded, data: Map.put(run.data, "ended_on", "none")}
+      repo = Application.fetch_env!(:mishka_cms_core, :repo)
+      handler = "ends-while-read-#{run.id}"
+
+      # The run ends right after the page's first query of it.
+      :telemetry.attach(
+        handler,
+        repo.config()[:telemetry_prefix] ++ [:query],
+        fn _event, _measurements, meta, {handler, test} ->
+          if self() == test and meta[:source] == "mishka_automation_runs" do
+            :telemetry.detach(handler)
+            Ash.Seed.update!(run, ends)
+          end
+        end,
+        {handler, self()}
+      )
+
+      assert {:ok, read} = Page.read(run.id, ctx.admin)
+      assert {read.state, read.ended_on, read.shown_state} == {:succeeded, "none", :ok}
+      assert Page.ended_on(read) =~ "the step after it did not run"
+    end
+
     test "counts the newer runs of its workflow and names the newest", ctx do
       workflow = workflow!(ctx, ["a"])
       first = start_run!(%{workflow_id: workflow.id}, opts(ctx))

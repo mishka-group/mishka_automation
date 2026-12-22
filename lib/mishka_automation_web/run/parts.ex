@@ -217,7 +217,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <:title>
           {gettext("Waits until its time: {$step}", step: Helpers.lower_first(@at_name))}
         </:title>
-        <div class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
+        <div :if={@timer} class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
           {gettext("It goes on by itself in")}
           <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
             id={"run-timer-left-" <> @timer.id}

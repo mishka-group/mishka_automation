@@ -91,15 +91,28 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   The run `id` as `actor` may read it, with `loads/0`: `{:error, :not_found}` for a run that is
   gone, or one in a site or a project they cannot see.
+
+  Its row and what is worked out from it (`shown_state`, `ended_on`, the counts) come from one
+  query, so a run that ends meanwhile is never read half before and half after. Its step runs and
+  waits are read right after that one and may be newer: a run that waits may have no open wait left.
   """
   @spec read(String.t(), map()) :: {:ok, Run.t()} | {:error, :not_found}
   def read(id, actor) do
-    with {:ok, %Run{} = run} <- Ash.get(Run, id, action: :read_any, actor: actor),
-         {:ok, %Run{} = loaded} <- Ash.load(run, loads(), actor: actor, tenant: run.site_id) do
-      {:ok, loaded}
+    with {:ok, %Run{site_id: site_id}} <- one_run(id, select: [:site_id], actor: actor),
+         {:ok, %Run{} = run} <- one_run(id, load: loads(), actor: actor, tenant: site_id) do
+      {:ok, run}
     else
       _not_here -> {:error, :not_found}
     end
+  end
+
+  defp one_run(id, opts) do
+    {query, opts} = Keyword.split(opts, [:select, :load])
+
+    Run
+    |> Ash.Query.for_read(:read_any, %{}, opts)
+    |> Ash.Query.build([filter: [id: id]] ++ query)
+    |> Ash.read_one()
   end
 
   ## The steps
@@ -581,16 +594,18 @@ defmodule MishkaAutomationWeb.Run.Page do
   (`ended_on`), names the step and the outcome, says why (its type's
   `c:MishkaAutomation.StepType.ended_text/2`, or a refusal's own sentence) and how many steps after
   it did not run. Then each group with branches that ended so: which ones, or how many items and the
-  first few. Nil for any other end.
+  first few. Nil for any other end, and for a run that has not finished.
   """
   @spec ended_on(Run.t()) :: String.t() | nil
-  def ended_on(%{ended_on: outcome, current_step_id: id} = run) when is_binary(outcome) do
+  def ended_on(%{state: :succeeded, ended_on: outcome, current_step_id: id} = run)
+      when is_binary(outcome) do
     last = run |> own_step_runs() |> Enum.reverse() |> Enum.find(&(&1.step_id == id))
 
     said([named_end(run, outcome), why_ended(last, outcome), not_run(run) | groups_ended(run)])
   end
 
-  def ended_on(run), do: said([warned(run) | groups_ended(run)])
+  def ended_on(%{state: :succeeded} = run), do: said([warned(run) | groups_ended(run)])
+  def ended_on(_run), do: nil
 
   defp said(sentences) do
     case Enum.reject(sentences, &is_nil/1) do
