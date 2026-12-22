@@ -1647,8 +1647,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
       assert has_element?(view, "[data-testid=workflow-trust-matrix]", words("Outside action"))
       assert has_element?(view, "[data-testid=workflow-trust-matrix]", words("Permanent change"))
-      refute has_element?(view, "[data-testid=trust-budget]")
-      refute unmarked(render(view)) =~ "Budget"
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-trust-budget]",
+               words("this month, no budget set")
+             )
 
       assert has_element?(view, "#workflow-trust-history", words("No level changed yet"))
       refute has_element?(view, "#workflow-trust-history", words("Clear filters"))

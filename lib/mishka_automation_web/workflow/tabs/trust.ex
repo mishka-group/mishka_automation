@@ -8,14 +8,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   up", the four levels with the current one marked, the evidence for the next level with the
   groups that have a level of their own (`group_levels/1`), its open request to go up, what each
   kind of step does at each level (the engine's own rule, `MishkaAutomationWeb.Trust.Rules`), and
-  its own level history.
+  its own level history. Its Budget card (#266) reads `MishkaAutomation.Spend.Page.workflow_month/2`
+  after the tab opened: what it spent of its own month budget, and what the budget says of one run,
+  of its limit and of its warning line; "Change" opens the budget form of Trust and budgets for
+  this workflow (#267).
 
   The request and the history are the Trust page's own gervaz tables kept to this workflow (the
   hidden `workflow` filter of `MishkaAutomation.Resources.Fragments.LevelRequestTable` and
   `MishkaAutomation.Resources.Fragments.LevelChangeTable`), so they read a page at a time and
   follow their changes live. Pressing the request opens the same panel as on the Trust page
-  (`MishkaAutomationWeb.Trust.Decide`, attached by the workflow page). "Change the budget" opens
-  the budget form of Trust and budgets for this workflow (#267).
+  (`MishkaAutomationWeb.Trust.Decide`, attached by the workflow page).
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
   says so. "Ask to go up" is the page's too (`raise`): the window that asks a person who may
@@ -28,30 +30,50 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   ## Test ids
 
-  `workflow-trust`, `trust-level`, `trust-change-budget`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
+  `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
   `trust-evidence`, `trust-checks`, `trust-check`, `trust-group-levels`, `workflow-trust-requests`
   (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
-  workflow's level), `workflow-trust-history` (the history table).
+  workflow's level), `workflow-trust-budget` (`trust-change-budget`, `trust-budget-used`,
+  `trust-budget-of`, `trust-budget-bar`, `trust-budget-uncounted`, and its lines
+  `trust-budget-run`, `trust-budget-reached`, `trust-budget-projected`, `trust-budget-warn`),
+  `workflow-trust-history` (the history table).
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
   alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
   alias MishkaAutomationWeb.Workflow.Page
+  alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
   def update(%{heard: _message}, socket), do: {:ok, socket}
-  def update(%{changed: true}, socket), do: {:ok, socket}
+  def update(%{changed: true}, socket), do: {:ok, read_budget(socket)}
+  def update(%{retry: "budget"}, socket), do: {:ok, read_budget(socket)}
+  def update(%{retry: _key}, socket), do: {:ok, socket}
 
   def update(assigns, socket) do
     new_socket =
       socket
       |> assign(workflow: assigns.record, context: assigns.context)
       |> assign_new(:kinds, fn -> Rules.kinds() end)
+      |> read_once()
 
     {:ok, new_socket}
+  end
+
+  defp read_once(%{assigns: %{budget: _read}} = socket), do: socket
+  defp read_once(socket), do: read_budget(socket)
+
+  defp read_budget(%{assigns: %{workflow: workflow, context: %{actor: actor}}} = socket) do
+    MishkaGervaz.Messages.assign_async(socket, :budget, fn ->
+      with {:ok, month} <- SpendPage.workflow_month(workflow, actor),
+           do: {:ok, %{budget: month}}
+    end)
   end
 
   @impl true
@@ -88,14 +110,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <.link
-                navigate={MishkaAutomationWeb.Trust.Budgets.Form.path(workflows: [@workflow.id])}
-                class="mk-b2 inline-flex h-10 items-center gap-[7px] rounded-[11px] border border-[#ecebe6] bg-white px-[15px] text-[13px] font-bold text-[#3a382f] no-underline"
-                data-testid="trust-change-budget"
-              >
-                <Components.glyph name="coin" size={14} />
-                {gettext("Change the budget")}
-              </.link>
               <Components.action_button :if={@may?} phx-click="lower" data-testid="trust-lower">
                 {gettext("Lower it")}
               </Components.action_button>
@@ -269,6 +283,33 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       <div class="flex min-w-0 flex-col gap-4">
         <section
           class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="workflow-trust-budget"
+        >
+          <div class="flex items-center justify-between gap-2.5">
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Budget")}
+            </h2>
+            <.link
+              navigate={Form.path(workflows: [@workflow.id])}
+              class="mk-b2 inline-flex h-8 items-center rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12.5px] font-bold text-[#3a382f] no-underline"
+              data-testid="trust-change-budget"
+            >
+              {gettext("Change")}
+            </.link>
+          </div>
+          <Panel.panel
+            :let={month}
+            async={@budget}
+            key={:budget}
+            error={gettext("Its budget could not be read.")}
+            class="mt-3"
+          >
+            <.budget month={month} />
+          </Panel.panel>
+        </section>
+
+        <section
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
           data-testid="workflow-trust-history-block"
         >
           <h2 class={["m-0 mb-3 text-base font-semibold text-[#17161a]", Components.space_font()]}>
@@ -286,6 +327,80 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       </div>
     </div>
     """
+  end
+
+  attr(:month, :map, required: true, doc: "`MishkaAutomation.Spend.Page.workflow_month/2`")
+
+  defp budget(assigns) do
+    ~H"""
+    <div class="flex items-baseline gap-2">
+      <span
+        class={["text-[26px] font-semibold text-[#17161a]", Components.space_font()]}
+        title={Words.title(@month.unpriced_calls)}
+        data-testid="trust-budget-used"
+      >
+        {Words.cost(@month.spent, @month.unpriced_calls)}
+      </span>
+      <span class="text-[13px] font-semibold text-[#5c5a54]" data-testid="trust-budget-of">
+        {of_month(@month.cap)}
+      </span>
+    </div>
+    <div
+      :if={@month.cap}
+      class="mt-2.5 h-2.5 overflow-hidden rounded-md bg-[#eceae4]"
+      data-testid="trust-budget-bar"
+    >
+      <div
+        class={["h-full rounded-md", (@month.pct >= 90 && "bg-[#e0a23a]") || "bg-[#5b57d6]"]}
+        style={"width: #{@month.pct}%"}
+      >
+      </div>
+    </div>
+    <p
+      :if={@month.budget && @month.unpriced_calls > 0}
+      class="m-0 mt-2.5 text-xs font-semibold leading-[1.5] text-[#8a5a00]"
+      data-testid="trust-budget-uncounted"
+    >
+      {Cells.uncounted(@month.unpriced_calls)}
+    </p>
+    <dl class="m-0 mt-3 flex flex-col">
+      <div
+        :for={{testid, label, value} <- budget_lines(@month)}
+        class="flex items-baseline justify-between gap-3 border-t border-[#f0efea] py-2"
+        data-testid={testid}
+      >
+        <dt class="text-xs font-medium text-[#6f6d68]">{label}</dt>
+        <dd class="m-0 text-right text-[12.5px] font-bold text-[#17161a]">{value}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  defp of_month(nil), do: gettext("this month, no budget set")
+  defp of_month(cap), do: gettext("of {$cap} this month", cap: SpendPage.money(cap))
+
+  defp budget_lines(%{budget: nil} = month), do: [projected(month)]
+
+  defp budget_lines(%{budget: budget} = month) do
+    [
+      {"trust-budget-run", gettext("For one run, at most"), per_run(budget.per_run)},
+      {"trust-budget-reached", gettext("When it is reached"), Cells.at_limit(budget.at_limit)},
+      projected(month),
+      {"trust-budget-warn", gettext("Warn the owner at"), "#{budget.warn_at}%"}
+    ]
+  end
+
+  defp per_run(nil), do: gettext("no limit set")
+  defp per_run(most), do: SpendPage.money(most)
+
+  defp projected(%{spent: spent, unpriced_calls: unpriced, projected: projected}) do
+    value =
+      case Words.unknown?(spent, unpriced) do
+        true -> gettext("n/a")
+        false -> Words.cost(projected, unpriced)
+      end
+
+    {"trust-budget-projected", gettext("Projected for the month"), value}
   end
 
   @doc """

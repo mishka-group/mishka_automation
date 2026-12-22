@@ -560,6 +560,64 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     end
   end
 
+  describe "One workflow's Budget card" do
+    defp trust(user, ctx) do
+      view = open(user, MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id, "trust"))
+      render_async(view)
+      view
+    end
+
+    test "says what its month budget allows, for a site admin and a master", ctx do
+      budget!(ctx.site,
+        scope: :workflow,
+        scope_id: ctx.workflow.id,
+        cap: 20,
+        per_run: Decimal.new("0.50"),
+        at_limit: :hold,
+        warn_at: 70
+      )
+
+      usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "5.00")
+      projected = Decimal.new("5.00") |> Spend.projection(Spend.today(ctx.site.id))
+
+      for user <- [ctx.admin, ctx.master] do
+        card = trust(user, ctx)
+        assert text(card, "[data-testid=trust-budget-used]") == "$5.00"
+        assert text(card, "[data-testid=trust-budget-of]") == "of $20.00 this month"
+        assert has_element?(card, ~s([data-testid=trust-budget-bar] div[style="width: 25.0%"]))
+        assert text(card, "[data-testid=trust-budget-run]") == "For one run, at most$0.50"
+
+        assert text(card, "[data-testid=trust-budget-reached]") ==
+                 "When it is reachedStop and tell the owner"
+
+        assert text(card, "[data-testid=trust-budget-projected]") ==
+                 "Projected for the month#{MishkaAutomation.Spend.Page.money(projected)}"
+
+        assert text(card, "[data-testid=trust-budget-warn]") == "Warn the owner at70%"
+        refute has_element?(card, "[data-testid=trust-budget-uncounted]")
+      end
+    end
+
+    test "with no budget says so, and one that cannot count a model says that", ctx do
+      usage!(ctx.site, workflow_id: ctx.workflow.id, provider: "nobody", model: "unknown")
+      card = trust(ctx.admin, ctx)
+      assert text(card, "[data-testid=trust-budget-used]") == "no price"
+      assert text(card, "[data-testid=trust-budget-of]") == "this month, no budget set"
+      assert text(card, "[data-testid=trust-budget-projected]") == "Projected for the monthn/a"
+      refute has_element?(card, "[data-testid=trust-budget-run]")
+
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 20)
+
+      {{:ok, _month}, asked} =
+        queries(fn -> Spend.Page.workflow_month(ctx.workflow, ctx.admin) end)
+
+      assert length(asked) == 2
+
+      assert ctx.admin |> trust(ctx) |> text("[data-testid=trust-budget-uncounted]") =~
+               "a budget cannot count it all"
+    end
+  end
+
   describe "other pages open the same form" do
     test "One workflow's Trust tab and a person's Usage this month link to it", ctx do
       workflow_page =

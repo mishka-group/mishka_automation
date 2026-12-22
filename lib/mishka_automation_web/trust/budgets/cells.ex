@@ -120,6 +120,12 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
         count: calls
       )
 
+  @doc "What happens when a budget is reached (`at_limit`), in a few words."
+  @spec at_limit(atom()) :: String.t()
+  def at_limit(:cheaper), do: gettext("Cheaper model first, then stop")
+  def at_limit(:hold), do: gettext("Stop and tell the owner")
+  def at_limit(:ask), do: gettext("Ask with a card")
+
   @doc ~s(A cap as the rows write it: whole dollars without cents, "$60", else "$12.50".)
   @spec cap(Decimal.t()) :: String.t()
   def cap(%Decimal{} = cap) do

@@ -88,6 +88,18 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
   defp reload(ctx, run), do: Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
 
+  defp approve!(ctx) do
+    run_id = ctx.run.id
+
+    Wait
+    |> Ash.Query.filter(run_id == ^run_id and state == :open)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> MishkaAutomation.answer_wait!(%{"answer" => "approved", "note" => "Checked."}, opts(ctx))
+
+    drain()
+    reload(ctx, ctx.run)
+  end
+
   defp open(user, path) do
     {:ok, view, _html} = build_conn_for_host() |> log_in(user) |> live(path)
     render_async(view)
@@ -125,6 +137,36 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
     assert {:ok, %{run: %{waits_for: :person}}} =
              Live.overlay(message, overlay, %{actor: ctx.admin, id: ctx.workflow.id})
+  end
+
+  test "approved, it is one attempt that woke, with no retry", ctx do
+    assert approve!(ctx).state == :succeeded
+
+    for user <- ctx.people do
+      view = open(user, "#{@runs}/#{ctx.run.id}?step=agent&tab=cost")
+      assert text(view, "[data-testid=run-cost-tries]") == "Attempts 1 no retry"
+      assert text(view, "[data-testid=run-cost-tools]") =~ "Tool calls 1 "
+    end
+  end
+
+  test "a turn says the same tokens on the Turns tab, the Cost tab and the Log", ctx do
+    assert approve!(ctx).state == :succeeded
+    page = "#{@runs}/#{ctx.run.id}?step=agent"
+    turns = ctx.admin |> open(page <> "&tab=ai.turns") |> texts("[data-testid=run-turn-spent]")
+    assert "1,852 in · 40 out · cache 83%" <> _cost = List.last(turns)
+
+    calls = open(ctx.admin, page <> "&tab=cost")
+
+    assert calls |> texts("[data-testid=run-call]") |> List.last() =~
+             "1,852 in · 40 out · cache 83%"
+
+    assert ctx.admin |> open(page <> "&tab=log") |> render() |> unmarked() =~
+             "agent-model answered: 1,852 tokens in (1,536 from the cache), 40 out, $"
+
+    assert %{"tokens_in" => tokens_in, "cache_read" => 1_536} =
+             reload(ctx, ctx.run).data["steps"]["agent"]["output"]["usage"]
+
+    assert tokens_in >= 316
   end
 
   test "One workflow lists the tools its agent may use, each with its page", ctx do

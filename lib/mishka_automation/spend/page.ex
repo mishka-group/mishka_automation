@@ -457,13 +457,17 @@ defmodule MishkaAutomation.Spend.Page do
 
   @doc """
   What `workflow` spent this month with its calls no full price is known for (`unpriced_calls`),
-  the cap of its own month budget (nil when none is set) and the share of the cap spent. Two queries; none for a person who may not read its site.
+  what the month will have spent at this pace (`projected`), its own month budget (nil when none
+  is set), the budget's cap and the share of the cap spent. Two queries; none for a person who may
+  not read its site.
   """
   @spec workflow_month(map(), map() | nil) ::
           {:ok,
            %{
              spent: Decimal.t(),
              unpriced_calls: non_neg_integer(),
+             projected: Decimal.t(),
+             budget: Budget.t() | nil,
              cap: Decimal.t() | nil,
              pct: float()
            }}
@@ -498,6 +502,8 @@ defmodule MishkaAutomation.Spend.Page do
        %{
          spent: sums.spent,
          unpriced_calls: sums.unpriced_calls,
+         projected: Spend.projection(sums.spent, today),
+         budget: budget,
          cap: cap,
          pct: pct(sums.spent, cap)
        }}
