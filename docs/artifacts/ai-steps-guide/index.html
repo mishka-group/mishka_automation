@@ -251,6 +251,8 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>The card with the draft. Chapter 5 tells you how to answer it.</figcaption>
 </figure>
 
+<p>If you asked for changes and the draft is still the same, the new card says so: <strong>The model changed nothing after your note.</strong></p>
+
 <p>After your yes, the post is in the blog, marked <strong>Draft</strong>.</p>
 
 <h3 id="story-cards">Why it may ask more than once</h3>
@@ -561,7 +563,7 @@ SPDX-License-Identifier: Apache-2.0
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td><strong>Approve</strong></td><td>The workflow goes on.</td></tr>
-  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. In the template of chapter 1 you can ask for another title, another text, or both. What you do not name stays as it was. This works two times at most.</td></tr>
+  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. In the template of chapter 1 you can ask for another title, another text, or both. What you do not name stays as it was. If the model gives back the same text, it is asked once more. If the text is still the same, the card says <strong>The model changed nothing after your note.</strong> Then write your note in other words. This works two times at most, and such a time counts too.</td></tr>
   <tr><td><strong>Reject with a reason</strong></td><td>It is not done. (An Agent goes on without that tool.)</td></tr>
   <tr><td><strong>Give it to someone else</strong></td><td>Another person answers.</td></tr>
 </table>
