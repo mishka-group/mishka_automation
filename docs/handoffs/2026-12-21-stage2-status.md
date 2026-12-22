@@ -2,6 +2,20 @@
 
 Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. Each stage has its own handoff in this folder. This page says what is done, what is next and what to watch.
 
+## Where it stopped on 2026-12-22 (read this first)
+
+Everything planned is built and on master. These things are left before #266, #269 and #18 can close:
+
+1. **Two red checks** from the full run on `04017719` (6,157 of 6,158 tests pass, every other linter passes):
+   - `test/mishka_automation/core_templates_test.exs:63` fails every time: the template `daily_digest` gets the warning "Read the records has no path for when it is rejected". Give the template that path, or let the rule (`dead_ends` in `workflow/definition.ex`, from `0fd02513`) leave out a read that never asks. The test stops at the first template, so look at the ones after it too.
+   - dialyzer: `lib/mishka_automation_web/run/page.ex:254` (two warnings) and `:619`, an opaque `MapSet`. `MapSet.new([])` did not clear it. One ignore entry for `builder/parts.ex` (`:contract_with_opaque`) is unused.
+2. **Six small display faults** from the last browser check: the lines with (#266) in `TODO.md`.
+3. **Nine small faults** seen while writing the guide: #295.
+4. **The owner's guide:** six chapters are done, five parts and the developer docs are left (`2026-12-22-ai-guide.md`).
+5. **Then:** the full suite and all linters once more, one look in the browser, and close the issues.
+
+Tests also leave folders under `priv/static/uploads/`, which git does not ignore: find the test and let it clean up.
+
 ## Done (on master, issues closed)
 
 | Issue | What works now | Handoff |
