@@ -761,6 +761,8 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
 
   describe "a provider's first key" do
     test "adds only the plugin's current models: the newest of each family", ctx do
+      :ok = AI.key_check()
+
       {:ok, _saved} =
         ProviderKeys.save(ctx.admin, ctx.site.id, %{
           provider: "openai",
