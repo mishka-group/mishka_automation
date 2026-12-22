@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Workflow.ToDo do
       `try`); left out when "Try it in the sandbox first" was turned off in the "New workflow"
       form (`sandbox_first?/1`).
 
-  AI items (a budget, eval cases, a check on every AI step) come with the AI stage.
+  The AI part adds `models`, "Its AI steps have a model" (`MishkaAutomation.AI.Hooks.ToDo`). Eval
+  cases and a check on every AI step come once they are kept.
 
   ## Another extension's items
 
@@ -46,6 +47,12 @@ defmodule MishkaAutomation.Workflow.ToDo do
 
       %{key: "my_extension.seo", label: "Give it a page title", done: false,
         rule: "seo_title", group: "Search"}
+
+  An open item may also say why (`detail`) and where it is done: `action: "go"` with an `href`, a
+  path of this site, and the button's words, `verb`. `level: "warning"` still holds the publish and
+  lets the Preview try the draft; the default, `"error"`, stops both. `places` pins it on the
+  steps it is about, one finding for each: `%{node: step_id, field: "model", message: ...,
+  detail: ..., suggestion: ...}`, all but `node` optional and in the reader's language.
 
   ## Telemetry
 
@@ -85,6 +92,35 @@ defmodule MishkaAutomation.Workflow.ToDo do
       doc:
         "The heading the Audit lists it under, marked with `gettext_noop/1`; \"Before you publish\" when empty."
     )
+
+    field(:detail, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=2000])",
+      doc: "Why it is open, in a sentence, already in the reader's language."
+    )
+
+    field(:href, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=500, regex=^/[A-Za-z0-9_]])",
+      doc: "Where it is done, for `action: \"go\"`: a path of this site."
+    )
+
+    field(:verb, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=60])",
+      doc: "The words of the button to `href`, marked with `gettext_noop/1`."
+    )
+
+    field(:level, String.t(),
+      default: "error",
+      derives: "validate(enum=String[error::warning])",
+      doc: "Its finding's level: both hold the publish, `error` stops the Preview too."
+    )
+
+    sub_field :places, list(struct()), structs: true, default: [] do
+      field(:node, String.t(), enforce: true, derives: "validate(string, not_empty)")
+      field(:field, String.t(), derives: "validate(optional=[string, max_len=80])")
+      field(:message, String.t(), derives: "validate(optional=[string, max_len=200])")
+      field(:detail, String.t(), derives: "validate(optional=[string, max_len=2000])")
+      field(:suggestion, String.t(), derives: "validate(optional=[string, max_len=500])")
+    end
   end
 
   @doc "The mishka_installer event a plugin adds its items on."
@@ -97,7 +133,7 @@ defmodule MishkaAutomation.Workflow.ToDo do
 
   @doc "What a workflow is read with before `items/1`."
   @spec loads() :: [atom()]
-  def loads, do: [:draft, :draft_problems, :tried_in_sandbox]
+  def loads, do: [:site_id, :draft, :draft_problems, :tried_in_sandbox]
 
   @doc "The items of `workflow`, Automation's first, then every plugin's (see the moduledoc)."
   @spec items(map()) :: [t()]

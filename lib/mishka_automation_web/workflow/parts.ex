@@ -533,14 +533,15 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <Components.glyph :if={item.done} name="check" size={12} stroke="2.4" />
         </span>
         <span class={[
-          "flex-auto text-[12.5px] font-semibold",
+          "min-w-0 flex-auto text-[12.5px] font-semibold",
           item.done && "text-[#6f6d68]",
           !item.done && "text-[#17161a]"
         ]}>
           {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
+          <.to_do_why item={item} />
         </span>
-        <.to_do_action :if={!item.done} item={item} workflow={@workflow} may={@may} />
         <Components.sample_chip :if={Map.get(item, :sample?)} title={Sample.why()} />
+        <.to_do_action :if={!item.done} item={item} workflow={@workflow} may={@may} />
       </li>
     </ul>
     """
@@ -575,15 +576,31 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  defp to_do_action(%{item: %{action: "go", href: _href, verb: _verb}} = assigns) do
+  defp to_do_action(%{item: %{action: "go", href: "/" <> _path, verb: verb}} = assigns)
+       when is_binary(verb) do
     ~H"""
     <Components.action_button navigate={@item.href} data-testid={"workflow-to-do-#{@item.key}-action"}>
-      {@item.verb}
+      {Gettext.dgettext(MishkaCmsCore.Gettext, "default", @item.verb)}
     </Components.action_button>
     """
   end
 
   defp to_do_action(assigns), do: ~H""
+
+  attr(:item, :map, required: true)
+
+  # Why an open item is open, under its label.
+  defp to_do_why(assigns) do
+    ~H"""
+    <span
+      :if={!@item.done && Map.get(@item, :detail) not in [nil, ""]}
+      class="mt-0.5 block text-[11.5px] leading-[1.45] font-medium break-words text-[#6f6d68]"
+      data-testid={"workflow-to-do-#{@item.key}-why"}
+    >
+      {@item.detail}
+    </span>
+    """
+  end
 
   defp card_path(%{id: id}), do: "/admin/dashboard/automation/decisions?card=#{id}"
   defp card_path(_card), do: "/admin/dashboard/automation/decisions"
@@ -719,8 +736,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           class="flex items-center justify-between gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
           data-testid={"publish-item-#{item.key}"}
         >
-          <span class="text-[12.5px] font-semibold text-[#17161a]">
+          <span class="min-w-0 text-[12.5px] font-semibold text-[#17161a]">
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
+            <.to_do_why item={item} />
           </span>
           <Components.pill entry={
             if item.done,

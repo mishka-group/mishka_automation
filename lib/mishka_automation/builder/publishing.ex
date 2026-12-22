@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   and its newest version: "Publish v3" while the draft differs from the live version, else
   "Published"; "v3 draft · v2 live", "v2 live", or "Draft, never published".
 
-  The builder refuses a publish while the document has an `:error` finding, and counts them
+  The builder refuses a publish while the document has a finding that holds it (`holds?/1`: an
+  `:error`, or a warning that says so), and counts the errors
   ("Fix 2 things first"): the draft's own problems (`MishkaAutomationWeb.Builder.Document.problems/2`)
   and the open items of its to-do list that the draft itself decides (`findings/2`: someone answers
   its cards, and every item another extension adds on `"automation:workflow:to_do"`). "Try it once
@@ -120,29 +121,39 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   @doc """
-  Whether a finding of the Audit holds a publish: an error, or the first try in the sandbox, which
-  is a warning there because an error would also stop the Preview that does it.
+  Whether a finding of the Audit holds a publish: an error, or a warning that says so (`holds`):
+  the first try in the sandbox, or a to-do item of the level `"warning"`, each a warning because
+  an error would also stop the Preview.
   """
   @spec holds?(map()) :: boolean()
   def holds?(%{level: :error}), do: true
-  def holds?(finding), do: finding[:rule] == "sandbox"
+  def holds?(finding), do: finding[:holds] == true
 
   @doc """
-  The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's `:error`
-  findings (`MishkaAutomationWeb.Builder.Audit`), read from the draft alone, with no query: every
-  item but the draft's own problems (`steps`, `set_up`, already its findings) and the first try in
-  the sandbox (a warning of the Audit). `ctx.id` names the workflow for another extension's items.
+  The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's findings
+  (`MishkaAutomationWeb.Builder.Audit`), an `:error` or, for an item of the level `"warning"`, a
+  warning that `holds?/1` a publish. Automation's own are read from the draft alone, with no query:
+  every item but the draft's own problems (`steps`, `set_up`, already its findings) and the first
+  try in the sandbox (a warning of the Audit). `ctx.id` and `ctx.site_id` name the workflow and its
+  site for another extension's items.
 
   "Someone answers its cards" is one finding per step that asks a person and names no one
   (`MishkaAutomation.Workflow.ToDo.unanswered/1`), pinned on it (`:node`, which the Audit's row
   names), under "People", with the fix "Make me the answerer"; its row press puts the cursor in
   Who answers (`field`). Another extension's item is
-  listed under its own `group` with its own `rule` (its key when it names none), so a
+  listed under its own `group` with its own `rule` (its key when it names none), once for each step
+  it is pinned on (`places`), so a
   `builder:audit:fixes` plugin can offer a fix for it.
   """
   @spec findings(map(), map()) :: [MishkaCmsCore.Builder.Kind.Document.problem()]
   def findings(draft, ctx) do
-    %{id: ctx[:id], draft: draft, draft_problems: [], tried_in_sandbox: true}
+    %{
+      id: ctx[:id],
+      site_id: ctx[:site_id],
+      draft: draft,
+      draft_problems: [],
+      tried_in_sandbox: true
+    }
     |> ToDo.items()
     |> Enum.reject(&(&1.done or &1.key in ~w(steps set_up sandbox)))
     |> Enum.flat_map(&finding(&1, draft))
@@ -159,15 +170,33 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   defp finding(item, _draft) do
-    [
-      %{
-        rule: item.rule || item.key,
-        level: :error,
-        group: translated(item.group || gettext_noop("Before you publish")),
-        message: translated(item.label),
-        fixes: []
-      }
-    ]
+    found = %{
+      rule: item.rule || item.key,
+      level: if(item.level == "warning", do: :warning, else: :error),
+      holds: true,
+      group: translated(item.group || gettext_noop("Before you publish")),
+      message: translated(item.label),
+      detail: item.detail,
+      fixes: []
+    }
+
+    case item.places do
+      [] -> [found]
+      places -> Enum.map(places, &pinned(found, &1))
+    end
+  end
+
+  # A place's own words over the item's, on its step.
+  defp pinned(found, place) do
+    %{
+      node: place.node,
+      field: place.field,
+      message: place.message,
+      detail: place.detail,
+      suggestion: place.suggestion
+    }
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    |> then(&Map.merge(found, &1))
   end
 
   defp answers(_item, found) do

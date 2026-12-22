@@ -78,7 +78,7 @@ defmodule MishkaAutomation.AI.Models do
 
     with {:ok, rows} <- row(site_id, job),
          {[%ModelJob{} = row], others} <- Enum.split_with(rows, &(&1.job == job)),
-         {:ok, models} <- models(site_id, row) do
+         {:ok, models} <- models(site_id, [row.model_id, row.fallback_id]) do
       answer(
         %{row | model: models[row.model_id], fallback: apart(models[row.fallback_id], others)},
         started_by,
@@ -97,7 +97,7 @@ defmodule MishkaAutomation.AI.Models do
   """
   @spec for_model(String.t(), String.t(), keyword()) :: {:ok, answer()} | {:error, atom()}
   def for_model(site_id, model_id, opts \\ []) when is_binary(site_id) and is_binary(model_id) do
-    case models(site_id, %{model_id: model_id, fallback_id: nil}) do
+    case models(site_id, [model_id]) do
       {:ok, %{^model_id => model}} ->
         answer(
           %{job: nil, effort: :medium, model: model, fallback: nil},
@@ -109,6 +109,61 @@ defmodule MishkaAutomation.AI.Models do
         {:error, :no_model}
     end
   end
+
+  @doc """
+  Which of `asks` no model answers on `site_id`, each `{ask, why, model}`: an ask is a job
+  (`%{"job" => key}`) or a model's row id (`%{"model_id" => id}`), as an AI step's settings name
+  it. `why` is the reason `for_job/3` or `for_model/3` gives and `model` the row it is about, with
+  its provider (nil for `:no_job` and `:no_model`). An ask a run of either kind (`started_by`)
+  can use, on its model or its fallback, is not listed. At most four queries for all of them, none for
+  an empty list; no telemetry.
+  """
+  @spec unanswered(String.t(), [map()]) :: [{map(), atom(), Model.t() | nil}]
+  def unanswered(_site_id, []), do: []
+
+  def unanswered(site_id, asks) do
+    rows = job_rows(site_id, for(%{"job" => job} <- asks, uniq: true, do: job))
+    of_jobs = Enum.flat_map(rows, fn {_job, row} -> [row.model_id, row.fallback_id] end)
+    named = for %{"model_id" => id} <- asks, {:ok, id} <- [Ecto.UUID.cast(id)], do: id
+    {:ok, models} = models(site_id, named ++ of_jobs)
+
+    for ask <- asks, {why, model} <- [silent(ask, rows, models)], do: {ask, why, model}
+  end
+
+  defp job_rows(_site_id, []), do: %{}
+
+  defp job_rows(site_id, jobs) do
+    ModelJob
+    |> Ash.Query.filter(job in ^jobs)
+    |> Ash.read!(authorize?: false, tenant: site_id, page: false)
+    |> Map.new(&{&1.job, &1})
+  end
+
+  # Why nothing answers an ask, with the model the reason is about, or nil when something does.
+  defp silent(%{"model_id" => id}, _rows, models), do: unusable(models[id], nil, :no_model)
+
+  defp silent(%{"job" => job}, rows, models) do
+    case rows[job] do
+      nil -> {:no_job, nil}
+      row -> unusable(models[row.model_id], models[row.fallback_id], :no_job)
+    end
+  end
+
+  defp unusable(nil, _fallback, none), do: {none, nil}
+
+  defp unusable(model, fallback, _none) do
+    case answers?(model) or answers?(fallback) do
+      true ->
+        nil
+
+      false ->
+        {:error, why} = usable(model, :person)
+        {why, model}
+    end
+  end
+
+  defp answers?(nil), do: false
+  defp answers?(model), do: Enum.any?([true, false], &usable?(model, attended: &1))
 
   @doc """
   `chosen`, an answer of `for_job/3`, moved to its fallback because `why` (a plugin of the call
@@ -209,11 +264,16 @@ defmodule MishkaAutomation.AI.Models do
     end
   end
 
-  # The job's model and its fallback, each with its provider, the provider's key count and its keys
-  # with their connection's name: one query a table.
-  defp models(site_id, %{model_id: model_id, fallback_id: fallback_id}) do
-    ids = Enum.reject([model_id, fallback_id], &is_nil/1)
+  # The models `ids` (a nil is none), each with its provider, the provider's key count and its keys
+  # with their connection's name: one query a table, none for no id.
+  defp models(site_id, ids) do
+    case Enum.reject(ids, &is_nil/1) do
+      [] -> {:ok, %{}}
+      ids -> read(site_id, Enum.uniq(ids))
+    end
+  end
 
+  defp read(site_id, ids) do
     Model
     |> Ash.Query.filter(id in ^ids)
     |> Ash.Query.load(provider: [:key_count, keys: [:connection_name]])

@@ -35,6 +35,12 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 - A step reads `run.number` (`Engine.Data.run/1`); a step's request is pinned, capped and follows
   three redirects (`StepType.Net`).
 
+- What holds a publish is the to-do list, never the Audit: `ai_no_key` was a warning there and held
+  nothing. A to-do item of the level `"warning"` is a warning of the Audit that holds
+  (`Publishing.holds?/1`).
+- A step answers `{:error, %{message:, retryable: false}}` for a failure no retry helps; `Net.request/1`
+  says so with `{:refused, sentence}`.
+
 ## Left
 
 - The illustrated guide, the check in Chrome with the real blog, and

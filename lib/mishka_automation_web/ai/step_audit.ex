@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   | Rule | About |
   |---|---|
-  | `ai_no_key` | a model the step asks has no provider that answers: its job has no model on the site, the model is gone or off, or its provider has no key or is turned off. A comparison's candidates and its judge are asked too |
+  | `ai_no_key` | one of a comparison's candidates, or its judge, has no model that answers (`MishkaAutomation.AI.Unanswered`), and the step goes on without it. A step that would stop the run is the to-do item of the same rule, which holds the publish (`MishkaAutomation.AI.Hooks.ToDo`) |
   | `ai_judge` | a comparison whose judge would grade its own work (`MishkaAutomation.AI.Judge.apart/2`) |
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
@@ -20,16 +20,17 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   wait (`MishkaAutomation.Trust.Gate.cells/1`). A step that names nobody is answered by the person
   its run acts as, and one that names a permission by whoever holds it, so neither is judged.
 
-  A draft with no AI step reads nothing. One with AI steps reads the site's providers and jobs
-  once (five queries) for every step, two more for each comparison, and up to two for the people
-  agent steps name (one of accounts, one of the project's members); the tools' rules are read only once nobody is found.
+  A draft with no AI step reads nothing. Comparisons read their models once (at most four queries)
+  and two more each for their judge; agent steps read the site's providers and jobs once (five
+  queries), and up to two for the people they name (one of accounts, one of the project's members);
+  the tools' rules are read only once nobody is found.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
   alias MishkaAutomation.AI.Builder.{Offers, Shelf}
-  alias MishkaAutomation.AI.Judge
+  alias MishkaAutomation.AI.{Judge, Unanswered}
   alias MishkaAutomation.{Plugins, ProjectMember}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.Providers
@@ -52,6 +53,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
           %{kind: :ai} = info <- [Plugins.values(module)],
           do: %{
             id: step["id"],
+            step: step,
             settings: step["settings"] || %{},
             agent?: StepInspector.agent?(info.settings)
           }
@@ -62,92 +64,36 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   end
 
   defp found([_step | _more] = steps, site_id, ctx) when is_binary(site_id) do
-    providers = Providers.list(site_id)
-    jobs = Map.new(Providers.jobs(site_id, providers), &{&1.id, &1})
     agents = Enum.filter(steps, & &1.agent?)
 
-    Enum.flat_map(steps, &no_key(&1, providers, jobs)) ++
+    no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
-      Enum.flat_map(agents, &cap(&1, providers, jobs)) ++
+      caps(agents, site_id) ++
       nobody_answers(agents, site_id, ctx)
   end
 
   defp found(_no_step, _site_id, _ctx), do: []
 
-  ## A model with no key
+  ## A comparison that goes on without one of its models
 
-  defp no_key(%{id: id, settings: settings}, providers, jobs) do
-    settings
-    |> asked()
-    |> Enum.find_value(&unanswered(&1, providers, jobs))
-    |> case do
-      nil -> []
-      why -> [no_key_finding(id, why)]
+  defp no_key(steps, site_id) do
+    comparisons =
+      for %{settings: %{"candidates" => [_one | _more]}, step: step} <- steps, do: step
+
+    for %{stops?: false} = found <- Unanswered.steps(comparisons, site_id) do
+      Map.merge(Unanswered.words(), %{
+        key: "ai-no-key-#{found.id}",
+        rule: "ai_no_key",
+        group: gettext("Steps"),
+        node: found.id,
+        field: "model",
+        detail: found.why,
+        fixes: []
+      })
     end
   end
-
-  defp asked(%{"candidates" => [_one | _more] = candidates}),
-    do: Enum.map(candidates, &named/1) ++ [%{"job" => Judge.job()}]
-
-  defp asked(settings), do: [named(settings)]
 
   defp named(settings), do: settings |> Offers.named() |> Offers.of()
-
-  defp unanswered(%{"job" => key}, providers, jobs) do
-    case jobs[key] do
-      nil ->
-        gettext("This site has no job \"{$job}\" now.", job: key)
-
-      %{model: nil, name: name} ->
-        gettext("The job \"{$job}\" has no model on this site.", job: name)
-
-      %{model: model} ->
-        provider_off(model, providers)
-    end
-  end
-
-  defp unanswered(%{"model_id" => id}, providers, _jobs), do: provider_off(id, providers)
-
-  defp provider_off(model_id, providers) do
-    held =
-      for provider <- providers,
-          model <- provider.models,
-          model.key == model_id,
-          do: {provider, model}
-
-    case held do
-      [] ->
-        gettext("The model it names is not on this site any more.")
-
-      [{%{off?: true, name: name}, _model}] ->
-        gettext("{$provider} is turned off.", provider: name)
-
-      [{%{on?: false, name: name}, _model}] ->
-        gettext("{$provider} has no key.", provider: name)
-
-      [{_provider, %{off?: true, id: id}}] ->
-        gettext("The model {$model} is off.", model: id)
-
-      _answers ->
-        nil
-    end
-  end
-
-  defp no_key_finding(id, why),
-    do: %{
-      key: "ai-no-key-#{id}",
-      rule: "ai_no_key",
-      group: gettext("Steps"),
-      node: id,
-      field: "model",
-      message: gettext("No model answers it"),
-      detail: why,
-      suggestion:
-        gettext(
-          "Give the provider a key, or the job a model, in Settings, Models and providers, or pick another model on the step."
-        ),
-      fixes: []
-    }
 
   ## A judge that grades its own work
 
@@ -184,6 +130,14 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   defp judge(_step, _site_id), do: []
 
   ## An agent nothing stops by its cost
+
+  defp caps([], _site_id), do: []
+
+  defp caps(agents, site_id) do
+    providers = Providers.list(site_id)
+    jobs = Map.new(Providers.jobs(site_id, providers), &{&1.id, &1})
+    Enum.flat_map(agents, &cap(&1, providers, jobs))
+  end
 
   defp cap(step, providers, jobs) do
     case unpriced(named(step.settings), providers, jobs) do

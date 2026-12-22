@@ -11,6 +11,27 @@ defmodule MishkaAutomation.Test.ToDoPlugin do
   end
 end
 
+defmodule MishkaAutomation.Test.ToDoPlace do
+  @moduledoc false
+
+  def call(%{items: items} = data) do
+    item = %{
+      key: "test_extension.stock",
+      label: "Its shop is connected",
+      detail: "The shop has no address yet.",
+      action: "go",
+      href: "/admin/shop",
+      verb: "Open the shop",
+      rule: "shop_off",
+      level: "warning",
+      places: [%{node: "fetch", field: "url", message: "Its shop is not connected"}]
+    }
+
+    away = %{item | key: "test_extension.away", href: "//evil.example/x"}
+    {:reply, %{data | items: items ++ [item, away]}}
+  end
+end
+
 defmodule MishkaAutomation.WorkflowToDoTest do
   @moduledoc """
   What a draft still needs before it is published (#56): each item done or open from the draft
@@ -22,6 +43,7 @@ defmodule MishkaAutomation.WorkflowToDoTest do
 
   import ExUnit.CaptureLog
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Workflow.ToDo
 
   @step %{
@@ -126,5 +148,31 @@ defmodule MishkaAutomation.WorkflowToDoTest do
 
     workflow_id = ctx.workflow.id
     assert_receive {:listed, %{total: 5, open: 4}, %{workflow_id: ^workflow_id}}
+  end
+
+  test "an item says why, links to its own page and is pinned on its step, holding the publish only",
+       ctx do
+    plug_in(ToDo.event(), MishkaAutomation.Test.ToDoPlace)
+
+    {workflow, log} = with_log(fn -> Ash.load!(ctx.workflow, [:to_do], ctx.opts) end)
+    item = Enum.find(workflow.to_do, &(&1.key == "test_extension.stock"))
+
+    assert {item.detail, item.href} == {"The shop has no address yet.", "/admin/shop"}
+    refute Enum.any?(workflow.to_do, &(&1.key == "test_extension.away"))
+    assert log =~ "dropped a malformed to-do item", "an address of another site is no link"
+
+    with_log(fn ->
+      found =
+        [@step]
+        |> draft()
+        |> Publishing.findings(%{id: ctx.workflow.id, site_id: ctx.site.id})
+        |> Enum.find(&(&1.rule == "shop_off"))
+
+      assert %{level: :warning, node: "fetch", field: "url"} = found
+      assert found.message == "Its shop is not connected"
+      assert found.detail == "The shop has no address yet."
+      assert Publishing.holds?(found)
+      refute Publishing.holds?(%{level: :warning, rule: "shop_off"})
+    end)
   end
 end

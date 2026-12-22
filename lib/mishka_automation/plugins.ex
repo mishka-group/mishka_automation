@@ -90,7 +90,8 @@ defmodule MishkaAutomation.Plugins do
     RunPage,
     Skills,
     StepTypes,
-    Templates
+    Templates,
+    ToDo
   }
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
@@ -382,8 +383,9 @@ defmodule MishkaAutomation.Plugins do
   agent #260), the conformance test on `"automation:models:test"` (#263), the check of a typed key
   on `"automation:models:key_check"` (#264), the agent's Tool review
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
-  AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`), the Tools and
-  Skills tabs of its Library (`"builder:components"`), the templates with
+  AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`), the model each of
+  them needs before a publish (`"automation:workflow:to_do"`), the Tools and Skills tabs of its
+  Library (`"builder:components"`), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
   `MishkaAutomation.ask/1` on `"automation:ask"` (#269).
   """
@@ -402,7 +404,8 @@ defmodule MishkaAutomation.Plugins do
       Library,
       Templates,
       Skills,
-      Asks
+      Asks,
+      ToDo
     ]
 
   @doc """

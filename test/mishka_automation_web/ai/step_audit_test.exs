@@ -54,30 +54,22 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   defp agent(settings),
     do: step("ai.agent", Map.merge(%{"prompt" => "x", "max_cost" => 0.5}, settings))
 
-  test "a step whose job has a model with a key says nothing, and one with none says so", ctx do
-    assert rules([step("ai.generate", %{"prompt" => "x"})], ctx) == []
+  test "a comparison that goes on without a candidate or its judge says which has no model",
+       ctx do
+    compare = &[step("ai.compare", %{"prompt" => "x", "candidates" => &1})]
+    both = compare.([%{"job" => "default"}, %{"job" => "writing"}])
 
     assert [%{rule: "ai_no_key", level: :warning, node: "ask", field: "model"} = finding] =
-             found([step("ai.generate", %{"prompt" => "x", "job" => "writing"})], ctx)
+             found(both, ctx)
 
     assert unmarked(finding.detail) =~ "\"Writing\" has no model"
-  end
 
-  test "a model whose provider lost its key, is off or is gone says which", ctx do
-    model = ctx.models["stand-in-small"]
-    asks = [step("ai.generate", %{"prompt" => "x", "model_id" => model.id})]
-    assert found(asks, ctx) == []
+    provider!(ctx, ctx.stand_in, job: "writing", models: ["writing-model"], fallback: false)
+    assert [%{rule: "ai_no_key", detail: detail}] = found(both, ctx)
+    assert unmarked(detail) =~ "\"Judge\" has no model"
 
-    MishkaAutomation.ModelProviderKey
-    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
-    |> Enum.each(&Ash.destroy!(&1, tenant: ctx.site.id, authorize?: false))
-
-    assert [%{rule: "ai_no_key", detail: detail}] = found(asks, ctx)
-    assert detail =~ "has no key"
-
-    gone = [step("ai.generate", %{"prompt" => "x", "model_id" => Ash.UUID.generate()})]
-    assert [%{detail: detail}] = found(gone, ctx)
-    assert detail =~ "not on this site"
+    # A step that would stop the run is the to-do item's (`MishkaAutomation.AI.Hooks.ToDo`).
+    assert found([step("ai.generate", %{"prompt" => "x", "job" => "chat"})], ctx) == []
   end
 
   test "a judge on a compared model is said, and one apart is not", ctx do
@@ -163,7 +155,9 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     log = step("flow.log", %{"message" => "x"})
     assert {[], []} = queries(fn -> found([log], ctx) end)
 
-    one = [step("ai.generate", %{"prompt" => "x"})]
+    assert {[], []} = queries(fn -> found([step("ai.generate", %{"prompt" => "x"})], ctx) end)
+
+    one = [agent(%{})]
     three = for n <- 1..3, do: Map.put(hd(one), "id", "ask#{n}")
     {[], asked} = queries(fn -> found(one, ctx) end)
     assert length(asked) == 5

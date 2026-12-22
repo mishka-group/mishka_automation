@@ -648,8 +648,12 @@ another extension's step type may name one too):
   goes through the budget gate as in a run. The windows say it once for the workflow with the
   steps' names, and "Run now" says which steps call a model. A step whose outcomes come from its settings (a
   label of `ai.classify`) offers each as a sandbox answer.
+- A step no model answers holds the publish: the to-do item "Its AI steps have a model"
+  (`AI.Hooks.ToDo` on `"automation:workflow:to_do"`, `AI.Unanswered`) names the job or the provider
+  and links to Settings; in the Audit it is `ai_no_key` on the step, a warning, so the sandbox still
+  tries the draft. A comparison that goes on without one of its models only warns.
 - The Audit (`AI.Hooks.Audit` on `"builder:audit:checks"`, `MishkaAutomationWeb.AI.StepAudit`)
-  warns on a model with no key, a judge that grades its own work, an agent with no most cost, and
+  warns on that, a judge that grades its own work, an agent with no most cost, and
   a tool card nobody may answer.
 
 ## What it cost (#266)
@@ -698,9 +702,13 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 | Approve the draft | `approval` | Approve, Ask for changes (back to the writing step, `loops.default` rounds, 2), Reject |
 | Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run; its slug is the short title and the run's number (`{{run.number}}`), so a page drafted twice makes two posts |
 
+- **A job with no model** (`fast_cheap`, `default`) is said before a run: the workflow's to-do list
+  names it with a link to Settings, and holds the publish (`AI.Hooks.ToDo`).
+- **An address that can never answer** (inside the network, not a web address, a 404) is asked once;
+  a timeout, a 429 and a 5xx are tried again.
 - **A page with no words** (drawn by its scripts, a picture) ends at a line that says so, before any
-  model. A model that refuses, or gives no facts that fit, ends the run on a line that says why
-  (level `warn`); each AI step is the last of its own group, since a pipe follows only that one.
+  model. A model that refuses, or gives no facts that fit, ends the run on a line that says why. Both
+  are of the level `warn`, so the run's banner says them in place of "Finished well"; each AI step is the last of its own group, since a pipe follows only that one.
 - **Recorded on a real model:** `ai/template_recorded_test.exs` replays the whole run on OpenCode
   Go's `deepseek-v4.1-flash`, two calls for about $0.001. The first recording answered the language
   as "English", which the blog's field takes: the prompt now asks for the code, and the card shows it

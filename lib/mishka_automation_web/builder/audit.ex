@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `memory_off`: the workflow runs in memory (`limits.run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
   | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
-  | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
+  | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
 
   "Before you publish" also holds four rows that sum the rest up, `:ok` when they pass and a
   `:note` saying how many findings below hold them back: every step has what it needs, every
@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
-    to_do = Publishing.findings(draft, ctx)
+    to_do = Publishing.findings(draft, Map.put(ctx, :site_id, Document.site_of(ctx)))
 
     own =
       unasked(found, to_do) ++
@@ -1272,6 +1272,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     do: %{
       rule: "sandbox",
       level: :warning,
+      holds: true,
       group: publish_group(),
       message: gettext("Never tried in the sandbox"),
       detail:
