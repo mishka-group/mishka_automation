@@ -59,6 +59,7 @@ The suite's media files go to a folder under the system's temporary one (`config
    - #271 is built: a Knowledge space names a provider ([handoff](2026-12-22-knowledge-on-providers.md)). #294 is built: its embeds and reranks keep usage rows and pass the budget gate. Left: a look in Chrome.
    - #287 is built: a run held midway by a budget waits and keeps its place (ADR 0045, `docs/ai.md` "A run held midway"). Left: a look in Chrome.
    - #309 and #298 are built (2026-12-22): a model keeps a price for cached tokens read and one for tokens written to the cache (`docs/ai.md`, "Usage"), and a provider has no mark "the default". A host needs one codegen and migrate. Left: a look in Chrome.
+   - #312 is built (2026-12-22), the first part of Knowledge with the AI step (plan on #247): a captured note gets its summary and tags from the site's model, in one private question that leaves no run (`docs/knowledge.md` "Enriching", `docs/ai.md` "A private question"). Left: a look in Chrome with a model set for "Fast and cheap".
    - #280: a crash of a key page logs no typed key now. Left: use `log: false` on the core's `use` once mishka_cms_core#234 is merged and released.
 6. **Open owner questions:**
    - Budgets beside the ledger as on the board, or the #168 tabs (asked on #267).

@@ -268,7 +268,7 @@ Why these numbers:
 - Anthropic's contextual retrieval write-up (September 2024) found that putting a piece's context
   in front of it cut failed retrievals by 35% (embeddings) and 49% (embeddings and BM25), and 67%
   with a reranker. The heading path is the free part of that; a model-written context per piece
-  is an enricher plugin for the AI step, not the default.
+  is an enricher plugin, not the default.
 
 Tokens are estimated from characters and words (a setting of the chunker), since every embedding
 model takes far more than 512 tokens and an exact tokenizer per model would be a dependency for
@@ -280,12 +280,44 @@ per memory, with these defaults.
 An enricher adds facts to an item before it is saved: the summary, the tags, the language, and
 whether it looks private. With no model: `lead_summary` keeps the first sentences, `language`
 reads the site's and the text's script, `private_shapes` holds back a text with a key, a phone
-number or an email address (the hub's `"agent:secret_shapes"` list and two patterns; an address
-on a domain kept for examples, such as `ada@example.com` or `noreply@localhost.test`, is not one;
-the index settings' `hold:` names which shapes hold, all three by default), and the tags are the person's
-own. With the AI step, model enrichers on the same event write the summary
-and the tags. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs)
-light up either way and each says what it did ("first lines kept, no model is set").
+number or an email address in its title, its headings or its text (the hub's
+`"agent:secret_shapes"` list and two patterns; an address on a domain kept for examples, such as
+`ada@example.com` or `noreply@localhost.test`, is not one; the index settings' `hold:` names which
+shapes hold, all three by default), and the tags are the person's own. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs) light up
+with a model or without one, and each says what it did.
+
+**A captured note and the site's model (built, #312).** When the site has a model for the job
+`fast_cheap` (or `default`), the AI part's enricher (`AI.Enricher.CapturedNote`, added on
+`"knowledge:enrichers"` by `AI.Hooks.KnowledgeEnrichers`, priority 90, so after every other one)
+asks it one question: a summary of at most 600 letters and at most five tags, in the note's own
+language. Knowledge names no model: with no key, or with that hook stopped, a capture reads as
+before.
+
+- **One question a captured note.** The enricher works only while a note is captured
+  (`via: :capture` in the context). A linked record, a note written by hand and everything indexed
+  again ask nothing, so an update never pays for the notes a site already has. A capture whose job
+  stopped after it asked does not ask again. An answer of the wrong shape is asked for once more
+  inside that question.
+- **What is sent:** the first 6,000 letters, between fences, as data. Never a text that looks
+  private (a key, a phone number, an email address, in the text, a heading or the title), whatever
+  `hold:` says and whatever the person chose.
+- **What is kept of it:** nothing but the note and the usage row. The question is a private one
+  (`docs/ai.md`, "A private question"), so no run shows a colleague the words of a note that waits
+  in one person's notebook.
+- **What it costs:** a small call on the cheap job, in the site's budget and the person's. A source
+  that captures by itself is bounded by its notes a day, and uses only the keys for runs that start
+  by themselves.
+- **When there is no answer** (a spent budget, a refusal, a failure, more than 30 seconds) the first
+  lines stay and the capture goes on.
+
+| The step says | When |
+|---|---|
+| Summary by the model · Tagged by the model: returns, supplier | the model answered |
+| No tags found by the model | it answered with no tag that holds the rule (letters, digits and dashes, 2 to 30 long) |
+| First lines kept, no model is set | the site has no model, or the AI part is off |
+| First lines kept: the site's budget of the month is spent. | a budget held the question; the provider was not asked |
+| First lines kept: it looks private, so no model was asked | the text looks private |
+| First lines kept: the model took too long | no answer in time; one that comes late is still counted |
 
 ### Embedding
 

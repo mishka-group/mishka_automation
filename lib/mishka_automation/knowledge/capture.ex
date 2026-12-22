@@ -23,8 +23,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
     1. **Fetch** or **Read**: the source fetches once (`fetch/2`, a link through the CMS's guarded
        way out, a file through core's media storage) and its bytes are parsed
        (`MishkaAutomation.Knowledge.Parser`, a PDF too) and written as Markdown;
-    2. **Summarize**: the enrichers run on its pieces (`MishkaAutomation.Knowledge.Enricher`): with
-       no model, the first lines are kept;
+    2. **Summarize**: the enrichers run on its pieces (`MishkaAutomation.Knowledge.Enricher`, their
+       context `via: :capture`): a model of the site writes the summary when the AI part asks one,
+       else the first lines are kept, and the step says which of the two and why;
     3. **Tag**: the source's own tags (a link's site, a file's format) and the enrichers';
     4. **Embed**: the note is kept in the person's notebook, the narrowest place, and indexed and
        embedded as every note is; the step counts its pieces up as they are embedded
@@ -363,11 +364,21 @@ defmodule MishkaAutomation.Knowledge.Capture do
     do: failed(capture, "fetch", gettext("Whoever captured it is gone."), [], given(capture, nil))
 
   defp steps(capture, actor) do
+    again? = Enum.any?(capture.steps, &(&1["key"] == "summarize"))
+
+    enriching = %{
+      site_id: capture.site_id,
+      actor: actor,
+      via: :capture,
+      by_itself: is_binary(capture.knowledge_source_id),
+      again: again?
+    }
+
     capture = advance(capture, %{steps: [step("fetch", "running", running_said(capture))]})
     context = %{actor: actor, site_id: capture.site_id}
 
     case read(capture.source, Map.put(capture.input || %{}, "title", capture.title), context) do
-      {:ok, read} -> enriched(capture, read, actor)
+      {:ok, read} -> enriched(capture, read, enriching)
       {:error, sentence} -> failed(capture, "fetch", sentence, [], given(capture, actor))
     end
   end
@@ -375,7 +386,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
   defp running_said(%{source: "link"}), do: "fetching"
   defp running_said(_capture), do: "reading"
 
-  defp enriched(capture, read, actor) do
+  defp enriched(capture, read, %{actor: actor} = context) do
     words = read.text |> String.split() |> length()
     fetched = fetched_step(capture, read, words)
 
@@ -386,25 +397,20 @@ defmodule MishkaAutomation.Knowledge.Capture do
         steps: [fetched, step("summarize", "running", "summarizing")]
       })
 
-    facts = facts(read, capture.site_id)
+    facts = facts(read, context)
+    summarized = summarized(facts)
 
     capture =
       advance(capture, %{
         steps: [
           fetched,
-          step("summarize", "done", summarized(facts)),
+          summarized,
           step("tag", "running", "tagging")
         ]
       })
 
     tags = Enum.take(Enum.uniq(read.tags ++ facts.tags), @max_tags)
-
-    tagged =
-      step("tag", "done", if(tags == [], do: "no_tags", else: "tagged"), %{
-        "tags" => Enum.join(tags, ", ")
-      })
-
-    done = [fetched, step("summarize", "done", summarized(facts)), tagged]
+    done = [fetched, summarized, tagged(facts, tags)]
     capture = advance(capture, %{steps: done ++ [step("embed", "running", "keeping")]})
 
     case kept(capture, read, facts, tags, actor) do
@@ -429,7 +435,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
     )
   end
 
-  defp facts(read, site_id) do
+  defp facts(read, context) do
     {:ok, parsed} = Parser.parse(Parser.Markdown, read.text)
     settings = Index.settings()
     pieces = Chunker.pieces(Chunker.for_key(settings.chunker), parsed.blocks, settings.sizes)
@@ -437,16 +443,37 @@ defmodule MishkaAutomation.Knowledge.Capture do
     Enricher.run(
       %{title: read.title, summary: nil, language: read.language, tags: [], private: []},
       pieces,
-      %{site_id: site_id}
+      context
     )
   end
 
-  # With no model the core enricher keeps the first lines (`lead_summary`); the AI step's own
-  # enricher will say a model wrote it (#247).
-  defp summarized(%{summary: summary}) when is_binary(summary) and summary != "",
-    do: "first_lines"
+  defp summarized(%{summary: summary} = facts) when is_binary(summary) and summary != "" do
+    case facts[:summary_by] do
+      :model -> step("summarize", "done", "model_summary")
+      :first_lines -> step("summarize", "done", "first_lines", why(facts))
+      nil -> step("summarize", "done", "summary")
+    end
+  end
 
-  defp summarized(_facts), do: "no_summary"
+  defp summarized(facts), do: step("summarize", "done", "no_summary", why(facts))
+
+  defp tagged(facts, []), do: step("tag", "done", no_tags(facts), why(facts))
+
+  defp tagged(%{tags_by: :model, tags: [_tag | _more] = own}, tags) do
+    step("tag", "done", "model_tags", %{
+      "tags" => Enum.join(tags, ", "),
+      "model_tags" => Enum.join(own, ", ")
+    })
+  end
+
+  defp tagged(_facts, tags), do: step("tag", "done", "tagged", %{"tags" => Enum.join(tags, ", ")})
+
+  defp no_tags(%{tags_by: :model}), do: "model_no_tags"
+  defp no_tags(_facts), do: "no_tags"
+
+  # Why the model's words were not used, as a step keeps it: a reason's name or a sentence.
+  defp why(%{why: why}), do: %{"why" => to_string(why)}
+  defp why(_facts), do: %{}
 
   defp kept(capture, read, facts, tags, actor) do
     private = Enum.filter(facts.private, &(&1 in Index.settings().hold))
@@ -939,10 +966,23 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp said("read", values), do: gettext("{$words} words read", words: values["words"])
   defp said("summarizing", _values), do: gettext("Summarizing")
+  defp said("summary", _values), do: gettext("Its own summary kept")
+  defp said("model_summary", _values), do: gettext("Summary by the model")
+
+  defp said("first_lines", %{"why" => why}),
+    do: gettext("First lines kept: {$why}", why: reason(why))
+
   defp said("first_lines", _values), do: gettext("First lines kept, no model is set")
+  defp said("no_summary", %{"why" => why}), do: gettext("No summary: {$why}", why: reason(why))
   defp said("no_summary", _values), do: gettext("No summary, no model is set")
   defp said("tagging", _values), do: gettext("Tagging")
   defp said("tagged", values), do: gettext("Tagged {$tags}", tags: values["tags"])
+
+  defp said("model_tags", values),
+    do: gettext("Tagged by the model: {$tags}", tags: values["model_tags"])
+
+  defp said("model_no_tags", _values), do: gettext("No tags found by the model")
+  defp said("no_tags", %{"why" => why}), do: gettext("No tags found: {$why}", why: reason(why))
   defp said("no_tags", _values), do: gettext("No tags found, no model is set")
   defp said("keeping", _values), do: gettext("Keeping it in your notebook")
   defp said("embedding", _values), do: gettext("Cutting it into pieces")
@@ -973,4 +1013,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp said("failed", values), do: values["sentence"] || gettext("It could not be captured.")
   defp said(_said, _values), do: ""
+
+  defp reason("private"), do: gettext("it looks private, so no model was asked")
+  defp reason("late"), do: gettext("the model took too long")
+  defp reason("again"), do: gettext("the capture started again after it had asked the model")
+  defp reason(sentence), do: sentence
 end

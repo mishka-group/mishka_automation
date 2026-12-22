@@ -1013,6 +1013,18 @@ MishkaAutomation.ask(%{
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
 
+## The summary and tags of a captured note (#312)
+
+`AI.Enricher.CapturedNote` is the first caller of `ask/1` in Automation itself: one private
+question on the job `fast_cheap` for each note Capture keeps, with the note's first 6,000 letters
+between fences and a typed answer (`summary`, `tags`). It joins Knowledge as an extension would, on
+`"knowledge:enrichers"`. What is sent, what is not, what it costs and what each step says are in
+[knowledge.md](knowledge.md), "Enriching". How long a capture waits:
+
+```elixir
+config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 30_000
+```
+
 ## Still to come
 
 Each has its line in `TODO.md` too.

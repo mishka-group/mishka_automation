@@ -384,8 +384,12 @@ defmodule OutsideNotes.Knowledge.Glossary do
 end
 ```
 
-It is handed `%{title:, summary:, language:, tags:, private: []}`, the pieces and `%{site_id:}`,
-and answers the facts.
+It is handed `%{title:, summary:, language:, tags:, private: []}`, the pieces and a context, and
+answers the facts, keeping any other key it finds in them. The context holds `site_id`, and
+`via: :capture` while a note is captured: one that costs something works only then, since a linked
+record and everything indexed again pass through here too. `private` takes `:key`, `:email` and
+`:phone`: a text with any of them is not sent to the site's model (the AI part's enricher runs last,
+priority 90). Tags given here stay, in the place of the model's.
 
 - **Telemetry:** `[:plugin, :dropped]` (`what: :facts`) for an answer that is not facts.
 - **Prove it:** there is no case of its own: an enricher is proved on a real index with

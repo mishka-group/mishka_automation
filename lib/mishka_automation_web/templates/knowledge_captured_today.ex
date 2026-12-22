@@ -209,7 +209,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   end
 
   defp findings(found) do
-    summary? = get_in(found, ["summarize", "said"]) == "first_lines"
+    summary? = get_in(found, ["summarize", "said"]) in ["first_lines", "model_summary", "summary"]
 
     tags =
       case get_in(found, ["tag", "values", "tags"]) do

@@ -1276,7 +1276,9 @@ _Avoid_: breadcrumb, section path
 **Parser**, **Chunker**, **Enricher**:
 The three plugin kinds of the index job (`MishkaAutomation.Knowledge.Parser`, `.Chunker`,
 `.Enricher`): what reads a media type into blocks, what cuts blocks into pieces, and what adds
-facts (summary, language, tags, private shapes). "Cut" in UI text, never "chunk".
+facts (summary, language, tags, private shapes). "Cut" in UI text, never "chunk". The AI part's
+enricher asks the site's model for a captured note's summary and tags ("Summary by the model");
+without an answer the note has its first lines ("First lines kept").
 _Avoid_: loader, splitter, extractor
 
 **Held back (an item)**:

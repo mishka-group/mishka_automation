@@ -42,7 +42,7 @@ Every element of the design boards Knowledge and Note (`develop/mishka_automatio
 | Docs and plugin drawers | Knowledge | works | — | `knowledge_linked_page_test.exs` |
 | Capture: Link, Pasted text, File, Chat message | Knowledge | works | — | `knowledge_capture_page_test.exs` |
 | Capture: input, Save, error | Knowledge | works | — | `knowledge_capture_page_test.exs` |
-| Capture: 5 steps (Read, Summarize, Tag, Embed, Ask where) | Knowledge | works | Summarize and Tag work with no AI key (first lines, words); AI writers wait on #247 | `knowledge_capture_page_test.exs` |
+| Capture: 5 steps (Read, Summarize, Tag, Embed, Ask where) | Knowledge | works | with no model the first lines and the source's tags, with one its summary and tags (#312) | `knowledge_capture_page_test.exs`, `scenarios/knowledge_captured_by_model_test.exs` |
 | Capture: Ask where it belongs, places | Knowledge | works | — | `knowledge_capture_page_test.exs` |
 | Captured today | Knowledge | works | — | `knowledge_capture_page_test.exs` |
 | Sources list, switch, drawer, Run it now, Remove + Undo | Knowledge | works | — | `knowledge_sources_page_test.exs`, `scenarios/knowledge_feed_test.exs` |
@@ -116,6 +116,5 @@ Each of these is shown honestly in the UI, and has a TODO.md line with its issue
 
 - **#236:** a memory with a model of its own ("A smaller one"). It needs an embedding space per memory.
 - **#46:** a chat room source. It needs a chat channel plugin.
-- **#247 and #18:** AI-written summaries and tags. Without AI, the capture steps keep the first lines and the words.
 
 The dev seed workflow "Knowledge check" (`dev_samples_test.exs`) runs a search, a capture and an eval in one run.
