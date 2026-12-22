@@ -28,10 +28,11 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
-  alias MishkaAutomationWeb.Builder.{Document, Live}
+  alias MishkaAutomationWeb.Builder.{Document, Live, WorkflowKind}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsBuilderWeb.Live.KindAudit
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
 
@@ -134,16 +135,21 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   # What the Audit says stops a publish of the saved draft.
-  defp wrong(ctx, workflow) do
+  defp wrong(ctx, workflow), do: found(ctx, workflow, :error)
+
+  # What the Audit lists of the saved draft at a level, its plugins' findings too.
+  defp found(ctx, workflow, level) do
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
 
     {:ok, graph} = saved.draft |> Document.to_graph() |> Graph.builder()
 
-    graph
-    |> Graph.dump()
-    |> Document.problems(%{id: workflow.id, actor: ctx.admin, site_id: ctx.site.id})
-    |> Enum.filter(&(&1.level == :error))
+    dumped = Graph.dump(graph)
+    asked = %{id: workflow.id, actor: ctx.admin, site_id: ctx.site.id}
+
+    WorkflowKind
+    |> KindAudit.findings(Document.problems(dumped, asked), dumped, asked)
+    |> Enum.filter(&(&1.level == level))
   end
 
   defp chip(view, key) do
@@ -261,6 +267,23 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       view = open(ctx.conns.admin, workflow!(ctx, "ai.agent"))
       refute has_element?(view, "[data-testid=ai-job-no-price]")
+    end
+
+    test "Publish lists every warning the Audit lists, a model with no known price too", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.agent")
+        view = open(conn, workflow)
+        render_hook(view, "stage_publish", %{})
+
+        window =
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("[data-testid=publish-warning], [data-testid=publish-wait]")
+
+        assert window |> LazyHTML.text() |> unmarked() =~ "No price is known for"
+        assert Enum.count(window) == length(found(ctx, workflow, :warning))
+      end)
     end
 
     test "My own agent and Server agent are drawn and cannot be picked", ctx do

@@ -674,10 +674,10 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
-  alias MishkaAutomationWeb.Builder.Parts
   alias MishkaCmsBuilder.DocumentSession
-  alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.{KindAudit, KindHost}
 
   @impl true
   def update(%{saved: record}, socket) do
@@ -728,14 +728,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   defp in_flight(_workflow, _actor), do: 0
 
-  # The Audit's warnings of the draft the builder has open, as its Audit lists them
-  # (`MishkaAutomationWeb.Builder.Document.problems/2`); none without an open document.
+  # The Audit's warnings of the draft the builder has open: the Audit's own list, with what
+  # `builder:audit:checks` plugins add (the AI steps' findings), so the two never say another
+  # number; none without an open document.
   defp warnings(%{document: %{} = document, document_module: module} = session, actor) do
     ctx = KindHost.ctx(actor, %{"id" => session.resource_id}, Map.get(session, :token))
 
-    document
-    |> module.dump()
-    |> MishkaAutomationWeb.Builder.Document.problems(ctx)
+    dumped = module.dump(document)
+
+    WorkflowKind
+    |> KindAudit.findings(Document.problems(dumped, ctx), dumped, ctx)
     |> Enum.filter(&(&1.level == :warning))
   end
 
