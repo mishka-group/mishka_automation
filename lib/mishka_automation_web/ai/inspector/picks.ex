@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
   alias MishkaAutomation.AI.Builder.Shelf
   alias MishkaGervaz.Form.Web.Live
+  alias MishkaGervaz.Messages
 
   @page 10
   @most %{tools: 40, skills: 20}
@@ -108,7 +109,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
 
     socket
     |> assign(:shelf, :reading)
-    |> start_async(:shelf, fn -> Shelf.read(kind, site_id, viewer) end)
+    |> Messages.start_async(:shelf, fn -> Shelf.read(kind, site_id, viewer) end)
   end
 
   defp read(%{assigns: %{shelf: :loading}} = socket), do: assign(socket, :shelf, [])

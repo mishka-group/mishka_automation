@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Builder.StepRail
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaGervaz.Messages
 
   @impl MishkaAutomationWeb.Builder.StepInspector
   def chips(step) do
@@ -72,7 +73,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
     socket
     |> assign(:offers, :reading)
-    |> start_async(:offers, fn ->
+    |> Messages.start_async(:offers, fn ->
       site
       |> Offers.read()
       |> Map.put(:usual, SpendPage.usual(workflow_id, step_id, site, actor))

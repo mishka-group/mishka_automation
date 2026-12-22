@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.AI.Library do
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.UIAdapters.Library, as: Pieces
+  alias MishkaGervaz.Messages
 
   @page 10
 
@@ -94,7 +95,7 @@ defmodule MishkaAutomationWeb.AI.Library do
       site_id ->
         socket
         |> assign(:shelf, :reading)
-        |> start_async(:shelf, fn ->
+        |> Messages.start_async(:shelf, fn ->
           kind |> Shelf.read(site_id, viewer) |> Enum.sort_by(&{Shelf.place(&1), &1.name})
         end)
     end
