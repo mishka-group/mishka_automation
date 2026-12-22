@@ -700,6 +700,11 @@ the design; the parts:
   it (`Agent.Wire.rebuilt/2`), so an Anthropic fallback's signed blocks go back in
   their order in the next round's request. The turn also keeps why the job's own model did not
   answer (`fell_back`), which the step's output, its log and One run's Facts say.
+- **Rounds:** the smaller of the step's `rounds` and the site's "Rounds in one AI agent step"
+  (Settings, Limits; 1 to 20, 12 when unset) stops it, asked before each turn from the settings kept
+  in memory. `capped` is then `rounds` or `site_rounds`, and the log says which. The Prompt chip says
+  the site's limit under "Most rounds", and the Audit warns of a step that asks for more
+  (`ai_over_rounds`).
 - Outcomes: `ok`, and its failures `capped` (rounds, tool calls, minutes or cost), `stopped` and
   `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
 - **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that
@@ -938,6 +943,5 @@ Each has its line in `TODO.md` too.
 - **A team's budget** is not held to its site: teams of bots have no rows (#58).
 - **A rule under "Never allowed"** (Autonomy levels) names one tool; two actions of the hub have more
   than one name, and a rule on one leaves the others open (#302).
-- **An agent's tools** are not counted on the Library's tool pages (#296), and the site's limit
-  "Rounds in one AI agent step" is not read: the step's own "Most rounds" is (#297).
+- **An agent's tools** are not counted on the Library's tool pages (#296).
 - **A site's default provider** is kept on its row and set by no form (#298).

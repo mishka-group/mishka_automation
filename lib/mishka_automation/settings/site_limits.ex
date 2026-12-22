@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   | Row | Setting | Shown in | Read by |
   |---|---|---|---|
-  | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds | nothing yet (#297): an agent step reads its own "Most rounds" |
+  | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds, 1 to 20 | an agent step before each new turn (`agent_rounds/1`); a step's own "Most rounds" may be lower |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
@@ -85,8 +85,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @journal_shipped 90
   @receipt_days "automation.receipts.days"
   @receipt_shipped 7
-  # Not obeyed yet (TODO.md, Settings, #297): an agent step stops at its own "Most rounds"
   @agent_rounds "automation.ai.max_rounds"
+  @agent_rounds_shipped 12
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
   # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
@@ -176,6 +176,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@receipt_days, nil, site_id) do
       days when is_integer(days) and days > 0 -> days
       _unset -> @receipt_shipped
+    end
+  end
+
+  @doc """
+  The most rounds (model calls) one AI agent step of `site_id` may take: its own "Most rounds"
+  holds only when it is lower (`MishkaAutomation.AI.StepType.Agent.Turn.cap/3`).
+  """
+  @spec agent_rounds(String.t() | nil) :: pos_integer()
+  def agent_rounds(site_id) do
+    case Settings.get(@agent_rounds, nil, site_id) do
+      rounds when is_integer(rounds) and rounds > 0 -> rounds
+      _unset -> @agent_rounds_shipped
     end
   end
 
@@ -295,8 +307,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         note: gettext_noop("then the step stops and says why"),
         unit: gettext_noop("rounds"),
         min: 1,
-        max: 50,
-        default: 12,
+        max: 20,
+        default: @agent_rounds_shipped,
         order: 10
       },
       %Row{

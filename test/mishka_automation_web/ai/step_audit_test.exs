@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   import MishkaAutomation.Test.Spend, only: [budget!: 2]
 
   alias MishkaAutomation.Hub.Rules.Kept
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.AI.StepAudit
@@ -135,6 +135,21 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   test "an agent with no most cost says so", ctx do
     assert rules([agent(%{"max_cost" => nil})], ctx) == ["ai_no_cap"]
     assert rules([agent(%{})], ctx) == []
+  end
+
+  test "an agent that asks for more rounds than the site allows says both numbers", ctx do
+    assert rules([agent(%{"rounds" => 12})], ctx) == []
+
+    assert [%{rule: "ai_over_rounds", field: "rounds", detail: detail}] =
+             found([agent(%{"rounds" => 13})], ctx)
+
+    assert unmarked(detail) =~
+             "Its Most rounds is 13, and the site stops every agent step after 12"
+
+    rows = SiteLimits.rows(ctx.site.id)
+    {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"agent_rounds" => 3})
+    assert rules([agent(%{"rounds" => 4})], ctx) == ["ai_over_rounds"]
+    assert rules([agent(%{"rounds" => 3})], ctx) == []
   end
 
   test "an agent whose model has no known price says what stops it, whatever its most cost",

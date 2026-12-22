@@ -61,6 +61,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.StepType.Agent.{Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
   alias ReqLLM.{Context, ToolCall}
@@ -137,23 +138,28 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp next(settings, data, context, turns, plan) do
-    case {ToolLoop.pending_tool_calls(messages(settings, data, turns)), cap(settings, turns)} do
+    case {ToolLoop.pending_tool_calls(messages(settings, data, turns)),
+          cap(settings, turns, most(context))} do
       {[_one | _more], _cap} -> loop(settings, data, context, turns, plan, List.last(turns))
       {[], nil} -> loop(settings, data, context, turns, plan, nil)
       {[], cap} -> ended(settings, turns, context, %{capped: cap, answer: nil})
     end
   end
 
+  defp most(context), do: SiteLimits.agent_rounds(context[:site_id])
+
   @doc """
-  The cap a new turn after `turns` would pass for a step with `settings`: `"rounds"`, `"time"`,
-  `"cost"`, or nil.
+  The cap a new turn after `turns` would pass for a step with `settings` on a site that allows
+  `most` rounds (`MishkaAutomation.Settings.SiteLimits.agent_rounds/1`): `"rounds"`,
+  `"site_rounds"` when the site's limit is the lower one, `"time"`, `"cost"`, or nil.
   """
-  @spec cap(struct(), [map()]) :: String.t() | nil
-  def cap(settings, turns) do
+  @spec cap(struct(), [map()], pos_integer()) :: String.t() | nil
+  def cap(settings, turns, most) do
     cost = Enum.reduce(turns, Decimal.new(0), &Decimal.add(&1.cost, &2))
 
     cond do
       length(turns) >= settings.rounds -> "rounds"
+      length(turns) >= most -> "site_rounds"
       Enum.sum_by(turns, & &1.ran_ms) >= settings.max_minutes * 60_000 -> "time"
       settings.max_cost && Decimal.compare(cost, dollars(settings.max_cost)) != :lt -> "cost"
       true -> nil
@@ -538,7 +544,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   # `new`: the turns whose model answered in this piece, told in the log before the card is.
   # `turns` hold this one, so a cap they reach already ends the step once its calls ran.
   defp asking(turn, turns, settings, context, plan, new) do
-    cap = cap(settings, turns)
+    cap = cap(settings, turns, most(context))
     decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), cap)
     {:ok, %{wait: %{decision: decision}, log: turn_lines(new)}}
   end
@@ -676,6 +682,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   @doc "The sentence a step's log says when its agent stopped at the cap `cap`."
   @spec capped_text(String.t()) :: String.t()
   def capped_text("rounds"), do: gettext("The agent stopped at its cap on rounds.")
+
+  def capped_text("site_rounds"),
+    do:
+      gettext(
+        "The agent stopped at the site's limit on rounds, which is lower than its own Most rounds (Settings, Limits)."
+      )
+
   def capped_text("time"), do: gettext("The agent stopped at its cap on time.")
   def capped_text("cost"), do: gettext("The agent stopped at its cap on cost.")
   def capped_text(_tool_calls), do: gettext("The agent stopped at its cap on tool calls.")

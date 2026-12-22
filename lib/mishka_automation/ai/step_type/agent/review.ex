@@ -43,7 +43,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   The decision of the `pending` calls (`%{"id", "tool", "arguments"}`) of turn `turn`, for a step
   with `settings` and the engine's `context`. `facts` is each tool's name and effect
   (`MishkaAutomation.AI.StepType.Agent.Tools.facts/1`), and `cap` the cap the step reaches with
-  this turn (`MishkaAutomation.AI.StepType.Agent.Turn.cap/2`), nil while it may go on.
+  this turn (`MishkaAutomation.AI.StepType.Agent.Turn.cap/3`), nil while it may go on.
   """
   @spec decision([map()], pos_integer(), struct(), map(), map(), String.t() | nil) :: map()
   def decision(pending, turn, settings, context, facts \\ %{}, cap \\ nil) do
@@ -135,6 +135,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   defp last_round("rounds"),
     do:
       plain("default", gettext_noop("Then the agent stops: this was the last round it has."), [])
+
+  defp last_round("site_rounds"),
+    do:
+      plain(
+        "default",
+        gettext_noop("Then the agent stops: this was the last round the site's limit allows."),
+        []
+      )
 
   defp last_round("time"),
     do: plain("default", gettext_noop("Then the agent stops: its time is used up."), [])

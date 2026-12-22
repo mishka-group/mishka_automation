@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   alias MishkaAutomation.AI.Builder.{Offers, RowsMove, Shelf}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Repo
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
@@ -313,6 +314,25 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         assert has_element?(view, added)
         assert has_element?(view, "input[type=checkbox][name='form[fields][3][needed]'][checked]")
       end)
+    end
+
+    test "Most rounds says the site's own limit where it is lower than what a step may ask",
+         ctx do
+      rows = SiteLimits.rows(ctx.site.id)
+      workflow = workflow!(ctx, "ai.agent")
+
+      for {limit, lower?} <- [{4, true}, {20, false}] do
+        {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"agent_rounds" => limit})
+
+        for_each_person(ctx, fn conn ->
+          told = conn |> open(workflow) |> render() |> unmarked()
+          assert told =~ "Model calls, 1 to 20."
+          assert told =~ "This site stops every agent step after 4" == lower?
+        end)
+      end
+
+      assert {:error, %{"agent_rounds" => _refused}} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"agent_rounds" => 21})
     end
 
     test "a model with no known price says what cannot count it and what still stops it", ctx do

@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_not_given` | a step that works on something given (it reads fields, sorts or compares) whose prompt holds no `{{path}}` of the run (`{{text}}` is none), so the model gets the same words in every run. The instructions are sent as written, so a path there gives it nothing either. A step that writes, or an agent with its tools, may well need nothing, so neither is judged |
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
+  | `ai_over_rounds` | an agent step whose "Most rounds" is over the site's limit (`MishkaAutomation.Settings.SiteLimits.agent_rounds/1`), which stops it first |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.{Budget, Plugins, ProjectMember}
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Settings.{Providers, SiteLimits}
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Definition, Draft}
@@ -95,6 +96,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
+      over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
       never_allowed(Enum.filter(agents, &(picked(&1.settings) != [])), site_id, ctx) ++
       tools(agents, site_id, ctx) ++
       no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
@@ -290,6 +292,32 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
         fixes: []
       }
     ]
+
+  ## More rounds than the site allows
+
+  defp over_rounds(agents, most) do
+    for %{id: id, settings: %{"rounds" => rounds}} <- agents,
+        is_integer(rounds) and rounds > most,
+        do: %{
+          key: "ai-over-rounds-#{id}",
+          rule: "ai_over_rounds",
+          group: gettext("Steps"),
+          node: id,
+          field: "rounds",
+          message: gettext("It asks for more rounds than this site allows"),
+          detail:
+            gettext(
+              "Its Most rounds is {$rounds}, and the site stops every agent step after {$most}.",
+              rounds: rounds,
+              most: most
+            ),
+          suggestion:
+            gettext(
+              "Lower Most rounds on its Prompt, or raise Rounds in one AI agent step under Settings, Limits."
+            ),
+          fixes: []
+        }
+  end
 
   ## Money nobody holds
 

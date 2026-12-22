@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     Usage
   }
 
-  alias MishkaAutomation.Settings.{Installed, Pipeline, StandIns}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, SiteLimits, StandIns}
   alias MishkaAutomation.Test.{AI, Knowledge, Memory}
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
   alias MishkaAutomation.Test.HubLedger.Entry
@@ -587,6 +587,31 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert length(turns(ctx, run)) == 3
       for _round <- 1..3, do: AI.assert_asked(ctx.stand_in)
       refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "the site's own limit on rounds stops it first, whoever starts it, and the run says so",
+         ctx do
+      rows = SiteLimits.rows(ctx.site.id)
+      {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"agent_rounds" => 2})
+      workflow = workflow!(ctx, %{"rounds" => 5})
+
+      for person <- [ctx.admin, create_user_with_permissions!(["*"], [])] do
+        for _round <- 1..2,
+            do: AI.expect_call(ctx.stand_in, {:tool_call, "hub_test-project-read", %{}})
+
+        started = [actor: person, tenant: ctx.site.id]
+        run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}}, started)
+        drain()
+        run = reload(ctx, run)
+
+        assert %{"outcome" => "capped", "output" => output} = run.data["steps"]["agent"]
+        assert %{"capped" => "site_rounds", "turns" => 2} = output
+
+        assert ctx |> log_lines(run) |> Enum.any?(&(&1 =~ "the site's limit on rounds"))
+      end
+
+      # The limit is in memory with the site's others: a turn asks no query for it.
+      assert {2, []} = Memory.queries_anywhere(fn -> SiteLimits.agent_rounds(ctx.site.id) end)
     end
 
     test "a call past the cap on tool calls is refused, and the step is capped", ctx do

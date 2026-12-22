@@ -31,6 +31,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
   alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Shapes
 
   alias MishkaAutomationWeb.AI.Inspector.{
@@ -411,7 +412,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Most rounds") end
-            description fn -> dgettext("mishka_gervaz", "Model calls, 1 to 20.") end
+            description &PromptSetup.rounds_text/1
           end
         end
 
@@ -538,6 +539,27 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
       do: module |> struct() |> Map.has_key?(key)
 
   def holds?(_state, _key), do: false
+
+  @most_rounds 20
+
+  @doc """
+  The line under "Most rounds": what a step may ask for, and the site's own limit where that is
+  lower (`MishkaAutomation.Settings.SiteLimits.agent_rounds/1`).
+  """
+  @spec rounds_text(map()) :: String.t()
+  def rounds_text(state) do
+    case SiteLimits.agent_rounds(state.defaults[:site_id]) do
+      most when most < @most_rounds ->
+        dgettext(
+          "mishka_gervaz",
+          "Model calls, 1 to 20. This site stops every agent step after {$most}, whatever is set here.",
+          most: most
+        )
+
+      _no_lower ->
+        dgettext("mishka_gervaz", "Model calls, 1 to 20.")
+    end
+  end
 
   @doc "Whether the step may name an extension's shape, and one is offered or named."
   @spec shapes?(map()) :: boolean()

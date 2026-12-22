@@ -76,7 +76,8 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
       field :capped, String.t(),
         derives: "validate(optional=[string])",
-        doc: "nil, or the cap that stopped it: rounds, tool_calls, time or cost."
+        doc:
+          "nil, or the cap that stopped it: rounds, site_rounds (the site's limit was the lower one), tool_calls, time or cost."
 
       field :answer, map(),
         derives: "validate(optional=[map])",

@@ -468,7 +468,7 @@ SPDX-License-Identifier: Apache-2.0
 <p>Four limits stop an Agent that finds no end. You find them on the same page as the goal.</p>
 <table>
   <tr><th>Limit</th><th>A new step has</th><th>What it counts</th></tr>
-  <tr><td><strong>Most rounds</strong></td><td>6</td><td>How many times it may ask the model.</td></tr>
+  <tr><td><strong>Most rounds</strong></td><td>6</td><td>How many times it may ask the model, at most 20. The site has a limit of its own, <strong>Rounds in one AI agent step</strong> in Settings, Limits (12 when nobody changed it). The lower one counts.</td></tr>
   <tr><td><strong>Most tool calls</strong></td><td>20</td><td>How many times it may use a tool, all together.</td></tr>
   <tr><td><strong>Most minutes</strong></td><td>10</td><td>How long it may work. The time it waits for a person does not count.</td></tr>
   <tr><td><strong>Most cost</strong></td><td>empty</td><td>How many US dollars one run of the step may use. Write a small number here, such as 0.20.</td></tr>
@@ -781,7 +781,6 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>Your own agent, a server agent, and the step <strong>Coding agent</strong>. <a href="https://github.com/mishka-group/mishka_automation/issues/40">#40</a></td><td>An AI step always asks a model of one of your providers.</td></tr>
   <tr><td>Prices that follow the provider by themselves. <a href="https://github.com/mishka-group/mishka_automation/issues/73">#73</a></td><td>Look at the prices of your models from time to time, and correct them in Settings.</td></tr>
   <tr><td>Move a label or a field up and down. <a href="https://github.com/mishka-group/mishka_automation/issues/289">#289</a></td><td>Remove it and add it again.</td></tr>
-  <tr><td>One limit on the rounds of every Agent. The line <strong>Rounds in one AI agent step</strong> in Settings does nothing yet. <a href="https://github.com/mishka-group/mishka_automation/issues/297">#297</a></td><td>Set <strong>Most rounds</strong> on each Agent.</td></tr>
   <tr><td>The page of a tool counts what an Agent did with it. <a href="https://github.com/mishka-group/mishka_automation/issues/296">#296</a></td><td>Look in <strong>Turns</strong> on the page of the run.</td></tr>
 </table>
 </main>

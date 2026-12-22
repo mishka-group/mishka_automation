@@ -73,31 +73,43 @@ defmodule MishkaAutomation.AI.AgentTest do
     defp turn(attrs), do: Map.merge(%{ran_ms: 0, cost: Decimal.new(0)}, attrs)
 
     test "a new turn under every cap goes on" do
-      assert Turn.cap(settings(), [turn(%{})]) == nil
+      assert Turn.cap(settings(), [turn(%{})], 12) == nil
     end
 
     test "its rounds" do
-      assert Turn.cap(settings(%{rounds: 2}), [turn(%{}), turn(%{})]) == "rounds"
+      assert Turn.cap(settings(%{rounds: 2}), [turn(%{}), turn(%{})], 12) == "rounds"
+    end
+
+    test "the site's limit where it is the lower one, and its own where they are the same" do
+      two = [turn(%{}), turn(%{})]
+      assert Turn.cap(settings(%{rounds: 5}), two, 2) == "site_rounds"
+      assert Turn.cap(settings(%{rounds: 5}), two, 3) == nil
+      assert Turn.cap(settings(%{rounds: 2}), two, 2) == "rounds"
+      assert Turn.capped_text("site_rounds") =~ "the site's limit on rounds"
     end
 
     test "the minutes its turns took together" do
-      assert Turn.cap(settings(%{max_minutes: 1}), [
-               turn(%{ran_ms: 40_000}),
-               turn(%{ran_ms: 20_000})
-             ]) ==
+      assert Turn.cap(
+               settings(%{max_minutes: 1}),
+               [
+                 turn(%{ran_ms: 40_000}),
+                 turn(%{ran_ms: 20_000})
+               ],
+               12
+             ) ==
                "time"
     end
 
     test "what its turns cost together" do
       turns = [turn(%{cost: Decimal.new("0.30")}), turn(%{cost: Decimal.new("0.25")})]
-      assert Turn.cap(settings(%{max_cost: 0.5}), turns) == "cost"
-      assert Turn.cap(settings(%{max_cost: 1}), turns) == nil
+      assert Turn.cap(settings(%{max_cost: 0.5}), turns, 12) == "cost"
+      assert Turn.cap(settings(%{max_cost: 1}), turns, 12) == nil
     end
 
     test "a turn whose model has no known price adds nothing to its cost" do
       turns = for _turn <- 1..5, do: turn(%{cost_from: :none})
-      assert Turn.cap(settings(%{max_cost: 0.01}), turns) == nil
-      assert Turn.cap(settings(%{max_cost: 0.01, rounds: 5}), turns) == "rounds"
+      assert Turn.cap(settings(%{max_cost: 0.01}), turns, 12) == nil
+      assert Turn.cap(settings(%{max_cost: 0.01, rounds: 5}), turns, 12) == "rounds"
     end
 
     test "each is said in its log line" do
