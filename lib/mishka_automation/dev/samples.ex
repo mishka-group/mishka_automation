@@ -759,7 +759,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   defp anthropic(site_id, master) do
     provider =
-      [kind: "anthropic", default?: true]
+      [kind: "anthropic"]
       |> by(master, site_id)
       |> Generator.model_provider()
       |> Generator.generate()

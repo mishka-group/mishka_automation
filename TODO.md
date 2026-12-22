@@ -87,7 +87,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Settings
 
-- [ ] **The mark "the default" on a provider** is data only: no form sets `default?` and nothing reads it. The owner decides whether it goes or means something. Issue: [#298](https://github.com/mishka-group/mishka_automation/issues/298). `resources/model_provider.ex`, `settings/providers.ex` `sub/1`
 - [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0` (#31)
 - [ ] **Access keys and bots** (Who may use it counts): sample key and bot counts. Real once Automation issues keys and keeps bots. `settings/roles.ex` (#31)
 - [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): "Model provider" is real since #255 (the connection is a provider's key); a chat channel or an OAuth app is the connection a platform of an installed plugin names (`Settings.Channels`). Real once every kind says what it is for. `settings/connection_cells.ex` `service/2` (#31)

@@ -1381,9 +1381,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             pulse={@connected?}
             testid="provider-state"
           />
-          <Components.chip :if={@provider.default? and @connected?} testid="provider-default">
-            {gettext("the default")}
-          </Components.chip>
         </:pill>
         <:sub>{sub(@provider, @off?)}</:sub>
         <:actions>

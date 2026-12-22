@@ -14,9 +14,13 @@ defmodule MishkaAutomation.AI.ModelsTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Dev.Generator
+  import MishkaAutomation.Test.HubLua, only: [caller: 3]
 
   alias MishkaAutomation.AI.{Models, Provider}
-  alias MishkaAutomation.{ModelJob, ModelProvider, Plugins}
+  alias MishkaAutomation.Hub.Call, as: HubDoor
+  alias MishkaAutomation.Hub.{Catalog, Tool}
+  alias MishkaAutomation.{ModelJob, ModelProvider, Plugins, Scope}
+  alias MishkaCmsCore.Install.Extensions
 
   defmodule Gateway do
     @moduledoc false
@@ -212,6 +216,43 @@ defmodule MishkaAutomation.AI.ModelsTest do
 
       assert gateway.base_url == "https://gateway.example/v1"
       assert gateway.headers == %{"x-region" => "eu", "x-max-tokens" => "9"}
+    end
+
+    test "keeps no mark of a default one: a create or an update that sends it is refused", ctx do
+      provider =
+        generate(model_provider(kind: "anthropic", actor: ctx.admin, tenant: ctx.site.id))
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      for actor <- [ctx.admin, master] do
+        sent = %{"kind" => "openai", "default?" => true}
+
+        assert {:error, %{errors: [%Ash.Error.Invalid.NoSuchInput{input: "default?"}]}} =
+                 Scope.create(ModelProvider, :create, sent, actor, ctx.site.id)
+
+        assert {:error, %{errors: [%Ash.Error.Invalid.NoSuchInput{input: "default?"}]}} =
+                 Scope.update(provider, :update, %{"default?" => true}, actor)
+      end
+    end
+
+    test "no tool of the hub names a default one, and a read that asks for it is refused", ctx do
+      :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      tools =
+        for %{name: "automation:model_provider:" <> _action} = tool <- Catalog.tools(),
+            do: {tool.name, tool |> Tool.schema() |> JSON.encode!()}
+
+      assert "automation:model_provider:update" in Enum.map(tools, &elem(&1, 0))
+      for {name, schema} <- tools, do: refute(schema =~ "default?", name)
+
+      for user <- [ctx.admin, master] do
+        hub = caller(user, ctx.site.id, group: "dev", read_only: false)
+        asked = %{"fields" => ["name", "default?"]}
+
+        assert {:refused, {:invalid, _said, %{"errors" => [%{"code" => "unknown_field"}]}}} =
+                 HubDoor.run(hub, "automation:model_provider:read", asked)
+      end
     end
 
     test "is connected once it has what its kind needs, and off when turned off", ctx do

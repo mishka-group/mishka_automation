@@ -870,7 +870,6 @@ defmodule MishkaAutomation.Dev.Generator do
         base_url: nil,
         wire: nil,
         unattended: true,
-        default?: false,
         limits: %{},
         headers: %{},
         session_header: nil,

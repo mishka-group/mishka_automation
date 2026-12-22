@@ -47,8 +47,8 @@ defmodule MishkaAutomation.Settings.Providers do
   A provider as the pages draw it: `id` (its slug, or the kind's key with no row), `row`, `kind`,
   `name`, `letter`, `tone`, `on?` (it has what its kind needs), `off?` (turned off),
   `failed?` (its last test did not pass and leaves no model of it proved to work), `needs`,
-  `default?`, `address` (the host), `base_url`, `connection` (its first key's name), `keys` (its
-  key rows, each with its connection) and `models` (`t:model/0`). Its numbers are the usage
+  `address` (the host), `base_url`, `connection` (its first key's name), `keys` (its key rows,
+  each with its connection) and `models` (`t:model/0`). Its numbers are the usage
   rows' (`MishkaAutomation.Spend.Page.provider/5`), read by its page.
   """
   @type provider :: map()
@@ -188,7 +188,6 @@ defmodule MishkaAutomation.Settings.Providers do
       failed?: failed?(row),
       needs: values[:needs] || :key,
       wires: Enum.uniq([values[:wire] | values[:wires] || []] -- [nil]),
-      default?: row.default?,
       address: host(base_url),
       base_url: base_url,
       connection: first_key(row.keys),
@@ -293,14 +292,11 @@ defmodule MishkaAutomation.Settings.Providers do
   def sub(%{on?: false, needs: :address}), do: gettext("no address yet")
   def sub(%{on?: false}), do: gettext("no key yet")
 
-  def sub(%{models: models, default?: default?}) do
-    count =
+  def sub(%{models: models}),
+    do:
       gettext(".input {$count :number}\n.match $count\none {{1 model}}\n* {{{$count} models}}",
         count: length(models)
       )
-
-    if default?, do: gettext("{$models} · the default", models: count), else: count
-  end
 
   @doc """
   How many providers of `site_id` are connected and on, in one count; none on All sites.
