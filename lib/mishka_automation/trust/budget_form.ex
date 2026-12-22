@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   @moduledoc """
   **New budget** and **Budget of <name>** on Trust and budgets (#267, #37), as mishka_gervaz
   declares them: what it is for (the site, a project, a workflow or a person; a team of bots is
-  drawn and cannot be picked until teams have rows, #58), the project, the workflows or the person (searchable pickers that read a
-  page at a time), the amount, the period (a day or a month), what happens when it is reached,
+  not offered until teams have rows, #58), the project, the workflows or the person (searchable
+  pickers that read a page at a time), the amount, the period (a day or a month), what happens when it is reached,
   where the owner is warned, the most one run may spend, how often a loop may go around, and why. A master on All sites picks the
   site first; a master with one site picked and a site admin work on their own site.
 
@@ -501,20 +501,13 @@ defmodule MishkaAutomation.Trust.BudgetForm do
     end
   end
 
-  @doc "The choice cards of What is it for?; a team of bots cannot be picked until teams exist (#58)."
+  @doc "The choice cards of What is it for?; a team of bots joins them once teams have rows (#58)."
   @spec scope_options() :: [map()]
   def scope_options do
     [
       %{value: "site", label: dgettext("mishka_gervaz", "The site"), icon: "coin"},
       %{value: "project", label: dgettext("mishka_gervaz", "A project"), icon: "folder"},
       %{value: "workflow", label: dgettext("mishka_gervaz", "A workflow"), icon: "flow"},
-      %{
-        value: "team",
-        label: dgettext("mishka_gervaz", "A team of bots"),
-        icon: "bot",
-        disabled: true,
-        description: dgettext("mishka_gervaz", "Automation has no bots yet.")
-      },
       %{value: "person", label: dgettext("mishka_gervaz", "A person"), icon: "user"}
     ]
   end

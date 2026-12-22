@@ -146,6 +146,27 @@ defmodule MishkaAutomation.Spend.BudgetTest do
              try_set(ctx, ctx.owner, scope: :workflow, scope_id: Ecto.UUID.generate(), cap: 5)
   end
 
+  test "a team's budget is refused with a sentence, for the site's owner and a master", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+    team = Ecto.UUID.generate()
+
+    refusals = [
+      try_set(ctx, ctx.owner, scope: :team, scope_id: team, cap: 5),
+      try_set(ctx, ctx.owner, scope: :team, cap: 5),
+      MishkaAutomation.master_set_budget(
+        %{site_id: ctx.site.id, scope: :team, scope_id: team, period: :month, cap: 5},
+        actor: master
+      )
+    ]
+
+    for refused <- refusals do
+      assert {:error, %{errors: [%{field: :scope, message: sentence}]}} = refused
+      assert sentence =~ "no teams of bots yet"
+    end
+
+    assert Ash.read!(Budget, tenant: ctx.site.id, authorize?: false) == []
+  end
+
   test "a site admin never reads or changes another site's budgets; a master names the site",
        ctx do
     other = create_site!()
@@ -195,7 +216,16 @@ defmodule MishkaAutomation.Spend.BudgetTest do
       set(ctx, ctx.owner, scope: :project, scope_id: ctx.project.id, cap: Decimal.new(200))
 
     person = set(ctx, ctx.owner, scope: :person, scope_id: ctx.maker.id, cap: Decimal.new(40))
-    team = set(ctx, ctx.owner, scope: :team, scope_id: team_id, cap: Decimal.new(30))
+
+    # No action makes one until teams have rows (#58); the read is ready for them.
+    team =
+      Ash.Seed.seed!(Budget, %{
+        site_id: ctx.site.id,
+        scope: :team,
+        scope_id: team_id,
+        period: :month,
+        cap: Decimal.new(30)
+      })
 
     _elsewhere =
       set(ctx, ctx.owner, scope: :person, scope_id: ctx.publisher.id, cap: Decimal.new(5))

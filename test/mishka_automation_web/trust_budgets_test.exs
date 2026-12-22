@@ -751,12 +751,10 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       refute has_element?(view, off)
     end
 
-    test "a team of bots is drawn and cannot be picked", ctx do
+    test "a team of bots is not offered until teams have rows", ctx do
       view = open(ctx.admin, Form.path(:new))
-      team = "[id^=trust-budget-form] [data-value=team]"
-      assert has_element?(view, team, "A team of bots")
-      assert has_element?(view, team, "Automation has no bots yet.")
-      assert has_element?(view, team <> " input[disabled]")
+      assert has_element?(view, "[id^=trust-budget-form] [data-value=person]")
+      refute has_element?(view, "[id^=trust-budget-form] [data-value=team]")
       assert has_element?(view, "[role=radiogroup].grid-cols-1", "A person")
     end
 

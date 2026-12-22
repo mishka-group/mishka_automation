@@ -1037,4 +1037,4 @@ Each has its line in `TODO.md` too.
 - **Prices** are `llm_db`'s, compiled into the build, and what a site types on a model; nothing
   refreshes them (#73).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
-- **A team's budget** is not held to its site: teams of bots have no rows (#58).
+- **A team's budget** is refused until teams of bots have rows (#58).
