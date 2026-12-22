@@ -701,7 +701,8 @@ another extension's step type may name one too):
   publish stops.
 - A comparison takes two or three models: `AI.Inspector.PicksHandler` offers no fourth and says one
   alone under the field as it is picked.
-- A comparison's judge that would grade its own work is said as the candidate is picked
+- A comparison's judge that would grade its own work is said as the candidate is picked, each time
+  the step opens and in the Audit, the judge's own job among the candidates too
   (`AI.Judge.apart/2`, two queries a change of the candidates).
 - The Sandbox chip of an AI step offers "Run it for real", which says it costs money: the call
   goes through the budget gate as in a run. The windows say it once for the workflow with the
