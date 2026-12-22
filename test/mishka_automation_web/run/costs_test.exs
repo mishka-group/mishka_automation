@@ -65,10 +65,31 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
     assert Costs.chip(%{state: :done, attempts: []}) == nil
   end
 
+  test "a step that goes on and spent nothing yet says no cost yet, not $0.000" do
+    for state <- [:run, :wait] do
+      assert unmarked(Costs.chip(%{state: state, attempts: [spent("0")]})) == "no cost yet"
+      assert Costs.chip(%{state: state, attempts: [spent("0.01")]}) == "$0.010"
+      assert unmarked(Costs.chip(%{state: state, attempts: [spent("0", 1)]})) == "no price"
+    end
+
+    assert Costs.chip(%{state: :done, attempts: [spent("0")]}) == "$0.000"
+  end
+
   defp tile(step, sums, run, key) do
     counted = %{model_calls: 0, tool_calls: 0, tokens_in: 0, tokens_out: 0, cache_read: 0}
     tile = counted |> Map.merge(sums) |> Costs.tiles(step, run) |> Enum.find(&(&1.key == key))
     {unmarked(tile.value), unmarked(tile.note)}
+  end
+
+  test "the Cost tile says of what, and that the model has no known price" do
+    step = %{state: :done, attempts: []}
+
+    assert tile(step, spent("0.02"), spent("0.05"), "cost") == {"$0.020", "of $0.050 for the run"}
+
+    assert tile(step, spent("0", 1), spent("0", 1), "cost") ==
+             {"no price", "its model has no known price"}
+
+    assert {"no cost yet", _of} = tile(%{step | state: :run}, spent("0"), spent("0"), "cost")
   end
 
   test "a try that waited and went on is one try; a retry is another" do

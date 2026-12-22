@@ -189,7 +189,7 @@ defmodule MishkaAutomationWeb.RunCostsPageTest do
     view = open(ctx.admin, "#{@runs}/#{run.id}?step=a&tab=cost")
     assert text(view, "[data-testid=run-cost-cost]") =~ "no price"
     assert text(view, "[data-testid=run-call-cost]") == "no price"
-    assert text(view, "[data-testid=run-budget-spent]") == "no known price"
+    assert text(view, "[data-testid=run-budget-spent]") == "no price"
     assert text(view, "[data-testid=run-finished-text]") =~ "called a model with no known price"
 
     assert ctx.admin |> open(@runs) |> text("[data-testid=run-cost]") =~ "no price"

@@ -96,8 +96,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
   def of_step(_step), do: nil
 
   @doc """
-  The cost chip of the record's head: "no cost yet" before the step is reached, else what it cost
-  so far; nil when the page holds none of its tries.
+  The cost chip of the record's head: "no cost yet" before the step spent anything, else what it
+  cost so far; nil when the page holds none of its tries.
   """
   @spec chip(map()) :: String.t() | nil
   def chip(%{state: :todo}), do: gettext("no cost yet")
@@ -106,7 +106,22 @@ defmodule MishkaAutomationWeb.Run.Costs do
   def chip(step) do
     case of_step(step) do
       nil -> nil
-      spent -> text(spent, 3)
+      spent -> so_far(step, spent, 3)
+    end
+  end
+
+  # A step that has not ended and spent nothing yet may still call its model: nothing is said of it.
+  defp so_far(%{state: state}, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
+    case state in [:todo, :run, :wait] and unpriced == 0 and Decimal.eq?(cost, 0) do
+      true -> gettext("no cost yet")
+      false -> text(spent, places)
+    end
+  end
+
+  defp of_run(run) do
+    case unknown?(run) do
+      true -> gettext("its model has no known price")
+      false -> gettext("of {$cost} for the run", cost: text(run, 3))
     end
   end
 
@@ -156,8 +171,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
       %{
         key: "cost",
         label: gettext("Cost"),
-        value: text(sums, 3),
-        note: gettext("of {$cost} for the run", cost: text(run, 3)),
+        value: so_far(step, sums, 3),
+        note: of_run(run),
         title: title(sums)
       }
     ]
@@ -227,7 +242,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   defp spent_words(run) do
     case unknown?(run) do
-      true -> gettext("no known price")
+      true -> Words.none()
       false -> gettext("{$spent} spent", spent: text(run, 3))
     end
   end
