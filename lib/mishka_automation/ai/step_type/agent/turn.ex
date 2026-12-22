@@ -132,8 +132,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         asking(turn, turns, settings, context, plan, [turn])
 
       _woken ->
+        denied = if resume["timeout"], do: "expired", else: plan.denied
         approvals = Review.approvals(turn.pending, resume)
-        loop(settings, data, context, turns, %{plan | approvals: approvals}, turn)
+        loop(settings, data, context, turns, %{plan | approvals: approvals, denied: denied}, turn)
     end
   end
 

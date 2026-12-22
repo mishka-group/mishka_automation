@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Use
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
 
@@ -572,6 +573,54 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     end
   end
 
+  describe "in the Library, a call of an agent step" do
+    @make "hub_test:project:create"
+    @look "hub_test:project:read"
+
+    test "is one of the tool's calls today, asked or refused as it was, with its run", ctx do
+      workflow = workflow!(ctx)
+
+      for {answer, text} <- [{"approved", "Done."}, {"rejected", "I stop."}] do
+        read_and_create(ctx)
+        run = run!(ctx, workflow)
+        assert {:ok, waiting} = Use.numbers(@make, ctx.site.id)
+        AI.expect_call(ctx.stand_in, {:text, text})
+        [card] = cards(ctx, run)
+        answer!(ctx, card, answer)
+        assert {:ok, %{calls: calls}} = Use.numbers(@make, ctx.site.id)
+        # A call counts once it is decided, and once.
+        assert calls == waiting.calls + 1
+      end
+
+      assert {:ok, made} = Use.numbers(@make, ctx.site.id)
+      assert %{calls: 2, asked: 2, refused: 1} = made
+      assert Enum.sum(made.bars) == 2
+
+      assert {:ok, %{calls: 2, asked: 0, refused: 0}} = Use.numbers(@look, ctx.site.id)
+
+      assert %{@make => %{calls: 2, workflows: 1}, @look => %{calls: 2, workflows: 1}} =
+               Use.library([@make, @look], ctx.site.id)
+
+      assert {:ok, %{workflows: [%{calls: 2, steps: [_ask]}], ai_steps: 1, tool_steps: 0}} =
+               Use.used_by(@make, ctx.site.id)
+
+      assert {:ok, [no, yes]} = Use.hub_calls(@make, ctx.site.id)
+      assert %{result: :refused, asked?: true, via: :run, workflow_name: "Agent desk"} = no
+      assert %{result: :answered, asked?: true, workflow_id: id} = yes
+      assert id == workflow.id
+      assert is_integer(yes.run_number) and yes.run_id != no.run_id
+    end
+
+    test "one a rule or a plugin refuses is refused, with nobody asked", ctx do
+      {:ok, _rule} = MishkaAutomation.block_step(@make, "A person does it.", opts(ctx))
+      read_and_create(ctx)
+      AI.expect_call(ctx.stand_in, {:text, "I cannot."})
+      run!(ctx, workflow!(ctx))
+
+      assert {:ok, %{calls: 1, asked: 0, refused: 1}} = Use.numbers(@make, ctx.site.id)
+    end
+  end
+
   describe "caps" do
     test "a model that never stops is capped after its rounds, with a usage row each", ctx do
       for _round <- 1..3,
@@ -739,7 +788,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert cards(ctx, run) == []
       assert projects(ctx, "Launch") == []
 
-      assert [] ==
+      # The tool never ran: its one row in the hub's log is the refusal.
+      assert [%{outcome: :refused, reason: "check", asked_first: false, ms: nil}] =
                HubCall
                |> Ash.Query.filter(tool == @create)
                |> Ash.read!(tenant: ctx.site.id, authorize?: false)

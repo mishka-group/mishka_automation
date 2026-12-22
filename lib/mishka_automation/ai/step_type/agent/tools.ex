@@ -104,6 +104,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
           sandbox: boolean(),
           ask_before: [String.t()],
           approvals: %{String.t() => :approve | {:deny, String.t()}},
+          denied: String.t(),
           counted: MapSet.t(String.t()),
           most: pos_integer(),
           fields: term() | nil,
@@ -142,6 +143,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            sandbox: context[:sandbox] == true,
            ask_before: settings.ask_before,
            approvals: %{},
+           denied: "rejected",
            counted:
              for(call <- calls, call["state"] != "started", into: MapSet.new(), do: call["id"]),
            most: settings.max_tool_calls,
@@ -325,12 +327,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     counted = count(id, plan)
 
     case {plan.approvals[id], asked_for(call.name, plan)} do
-      {:approve, {:missing, name}} -> missing(call, plan, name)
-      {answer, _tool} when not is_nil(answer) -> answered(call, plan, answer)
+      {:approve, {:missing, name}} -> missing(call, plan, name, asked_first: true)
+      {:approve, _tool} -> approved(call)
+      {{:deny, said}, tool} -> denied(call, plan, tool, said)
       {nil, tool} when tool in [:answer, :unknown] -> keep(%{})
       {nil, _tool} when counted > plan.most -> capped(id)
       {nil, :skill_file} -> read(call, plan)
-      {nil, {:missing, name}} -> missing(call, plan, name)
+      {nil, {:missing, name}} -> missing(call, plan, name, [])
       {nil, {:offered, entry}} -> door(call, plan, entry)
     end
   end
@@ -351,8 +354,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   # A tool of the step its person may not use now: the door says why. One it lets through again
   # since the turn began was not offered in it, so its call does not run.
-  defp missing(call, plan, name) do
-    case Call.verdict(plan.caller, name, arguments(call.arguments)) do
+  defp missing(call, plan, name, opts) do
+    case Call.verdict(plan.caller, name, arguments(call.arguments), opts) do
       {:refused, reason} ->
         state(call.id, refused_state(reason))
         keep(%{refused: refusal(reason)})
@@ -417,15 +420,24 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @spec reads() :: [Skills.sent()]
   def reads, do: Process.delete(@reads) || []
 
-  defp answered(call, _plan, :approve) do
+  defp approved(call) do
     state(call.id, "approved")
     keep(%{id: call.id, asked: true})
   end
 
-  defp answered(call, _plan, {:deny, reason}) do
+  # Nothing of it reaches the door, so its row in the hub's log is written here.
+  defp denied(call, plan, tool, said) do
     state(call.id, "denied")
-    {:deny, reason}
+
+    with name when is_binary(name) <- named(tool),
+         do: Call.not_let(plan.caller, name, arguments(call.arguments), plan.denied)
+
+    {:deny, said}
   end
+
+  defp named({:offered, %{name: name}}), do: name
+  defp named({:missing, name}), do: name
+  defp named(_no_hub_tool), do: nil
 
   defp door(call, plan, entry) do
     args = arguments(call.arguments)
@@ -492,6 +504,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case plugged(reply, decision) do
       {:refuse, sentence} ->
         state(call.id, "refused")
+        Call.not_let(plan.caller, entry.name, args, "check")
         keep(%{refused: sentence})
 
       :ask when plan.sandbox ->
@@ -571,6 +584,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp ran(plan, entry, args, %{id: id, asked: asked?}) do
     case Call.run(plan.caller, entry.name, arguments(args),
            asked: asked?,
+           asked_first: asked?,
            key: "#{plan.key}:#{id}"
          ) do
       {:ok, answer} ->

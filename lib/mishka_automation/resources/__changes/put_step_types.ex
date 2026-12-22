@@ -90,13 +90,12 @@ defmodule MishkaAutomation.Resources.Changes.PutStepTypes do
 
   def connections(_draft), do: []
 
-  @doc "The tools the \"Use a CMS tool\" steps of a draft call (`MishkaAutomation.Tools.Use.tool_of/1`), each once."
+  @doc "The tools the steps of a draft may call (`MishkaAutomation.Tools.Use.tools_of/1`), each once."
   @spec tools(map() | nil) :: [String.t()]
   def tools(draft) when is_map(draft) do
     for step <- List.wrap(Draft.get(draft, ["steps"])),
         is_map(step),
-        name = MishkaAutomation.Tools.Use.tool_of(step),
-        is_binary(name),
+        name <- MishkaAutomation.Tools.Use.tools_of(step),
         uniq: true,
         do: name
   end

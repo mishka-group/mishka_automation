@@ -686,6 +686,12 @@ the design; the parts:
   call goes to the door under `run:step:visit:turn:call`. After a node stop, a call that ended
   answers its first result, and one that was started and never ended is not run again: its state is
   `uncertain`, the model is told, the Turns tab says it may have run and the step's log warns.
+- **The Library counts each call once** (`Tools.Use`): a row of the hub's call log with the run
+  (`HubCall` `run_id`), in the tool's calls today, its bars and its latest calls. One a person
+  answered on the card says so (`asked_first`); a no is a row too, `rejected`, or `expired` when
+  nobody answered, and so is a call a plugin refused (`check`). A call past the step's own cap, or
+  one a sandbox try does not make, never reached the tool and has none. "Used by" and turning the
+  tool off name the workflows whose agent steps list it (`Workflow` `tools`, `Tools.Use.tools_of/1`).
 - A plugin on `"automation:ai:tool:before_call"` (`Events.ai_tool_before_call/0`) sees each hub
   call and answers `{:refuse, reason}` or `:ask`.
 - Skills: each live skill's `SKILL.md` ends the system prompt, as on every AI step; a skill not
@@ -943,5 +949,4 @@ Each has its line in `TODO.md` too.
 - **A team's budget** is not held to its site: teams of bots have no rows (#58).
 - **A rule under "Never allowed"** (Autonomy levels) names one tool; two actions of the hub have more
   than one name, and a rule on one leaves the others open (#302).
-- **An agent's tools** are not counted on the Library's tool pages (#296).
 - **A site's default provider** is kept on its row and set by no form (#298).

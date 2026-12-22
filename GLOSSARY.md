@@ -432,7 +432,8 @@ policy (Without asking, Ask first, Never) and its "Turn it off" each time it run
 _Avoid_: action step, operation step (an operation is what the extension declares; the step calls it)
 
 **Tool call**:
-One visit of a tool step to its tool, counted once (`MishkaAutomation.Tools.Use`): the step run
+One visit of a tool step to its tool, or one call an AI agent step, a script, an agent or a page
+makes through the hub's door, counted once (`MishkaAutomation.Tools.Use`). For a tool step the step run
 keeps the tool it calls (`tool`), and a call that waited for a person or was tried again goes on
 in a later row of the same piece, which alone counts (`superseded?`). It is answered (it
 succeeded), asked (a person is deciding), or refused (blocked, off, Never, turned down or failed).

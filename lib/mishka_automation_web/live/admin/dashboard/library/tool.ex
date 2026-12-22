@@ -24,11 +24,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   a rule added or lifted on the site reads it again in place (`MishkaAutomation.Topics.block_rules/1`).
 
   How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps and
-  the MCP hub's call log (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton
+  the MCP hub's call log, where an AI agent step's calls are (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton
   until then and **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in seven
   queries: the four numbers and the 24 bars in two (one of each log, a step's own hub call
   counted once), the workflows that call it (Used by) with their calls today in
-  one and its count, the agents that called it through the hub in the last 30 days (Used by,
+  one, how many they are and how many AI steps name it in one, the agents that called it through the hub in the last 30 days (Used by,
   the ones the Library's row counts, `MishkaAutomation.Tools.Use.agents/4`) with their calls and
   last call in one and its count, its latest calls (Calls, each opening what was sent and what came back) in two, its
   workflow steps' and the agents' through the MCP hub, newest first together
@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   A rule added or taken away anywhere reads it again in place (`MishkaAutomation.Topics.hub_rules/1`
   and the installer's broadcast for a plugin of `"hub:rules"`).
 
-  How many AI steps and bots may call it needs AI steps and bots, which Automation does not have
+  How many bots may call it needs bots, which Automation does not have
   yet: it comes from `MishkaAutomationWeb.Library.Sample` under a "Sample" chip, with its `# TODO:`.
   """
 
@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   @filters ~w(all answered asked refused)
   @drawer "tool-call-drawer"
   @way_cols "grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_120px]"
-  @unused %{workflows: [], count: 0, agents: [], agents_count: 0}
+  @unused %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0, agents: [], agents_count: 0}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -239,7 +239,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp off_text(_site_id, used),
     do:
       gettext(
-        "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
+        "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner, and an AI agent goes on without it. Nothing is deleted.",
         who: used |> used_words() |> Parts.used_text()
       )
 
@@ -894,7 +894,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     assigns =
       assign(assigns,
         hub_where: hub_where(assigns.hub_groups, assigns.origin, assigns.site_id),
-        ai: Sample.ai_callers(assigns.tool.name),
+        bots: Sample.bots(assigns.tool.name),
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
         tool_step: @tool_step
@@ -968,7 +968,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         }
         sample={
           gettext(
-            "How many AI steps and bots may call it is a sample until AI steps and bots exist. Its workflows and its addresses on the MCP hub are real."
+            "How many bots may call it is a sample until bots exist. Its workflows, its AI steps and its addresses on the MCP hub are real."
           )
         }
         flush
@@ -988,7 +988,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               workflows:
                 gettext(
                   ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
-                  count: @used.count
+                  count: @used.tool_steps
                 )
             )
           }
@@ -1002,11 +1002,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               steps:
                 gettext(
                   ".input {$count :number}\n.match $count\none {{1 AI step}}\n* {{{$count} AI steps}}",
-                  count: @ai.steps
+                  count: @used.ai_steps
                 ),
               bots:
                 gettext(".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
-                  count: @ai.bots
+                  count: @bots
                 )
             )
           }
@@ -1334,7 +1334,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       title={gettext("Where it is used")}
       sub={
         gettext(
-          "The workflows whose steps call it, the busiest today first, then the agents that called it through the MCP hub in the last 30 days, the busiest first. AI steps and bots join this list once they exist."
+          "The workflows whose steps call it or give it to an AI agent, the busiest today first, then the agents that called it through the MCP hub in the last 30 days, the busiest first. Bots join this list once they exist."
         )
       }
       flush

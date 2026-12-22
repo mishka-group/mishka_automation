@@ -21,9 +21,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     * `connections` and `live_connections`, the connection names its steps name, kept the same
       way, with `:holding_connection`, the workflows that name one: a connection's "Used by"
       (#72), each with when it last used it (`connection_calls`);
-    * `tools` and `live_tools`, the Library tools its "Use a CMS tool" steps call (`cms.tool_call`,
-      the step's `tool`), kept the same way, with `:holding_tool`, the workflows that call one: a
-      tool's "Used by" (`MishkaAutomation.Tools.Use`);
+    * `tools` and `live_tools`, the Library tools its steps may call (`MishkaAutomation.Tools.Use`
+      `tools_of/1`: the one of a "Use a CMS tool" step, the ones an AI agent step gives its model),
+      kept the same way, with `:holding_tool`, the workflows that name one: a tool's "Used by";
     * `channels` and `live_channels`, the keys of the channels its Send a message steps send
       through (`cms.send_message`, the step's `channel`), kept the same way, with
       `:holding_channel`, the workflows that name one: a channel in use is not removed
@@ -256,14 +256,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       allow_nil? false
       public? true
       default []
-      description "The tools the steps of its draft and of its live version call, each once."
+      description "The tools the steps of its draft and of its live version may call, each once."
     end
 
     attribute :live_tools, {:array, :string} do
       allow_nil? false
       public? true
       default []
-      description "The tools the steps of its live version call, each once."
+      description "The tools the steps of its live version may call, each once."
     end
 
     attribute :channels, {:array, :string} do

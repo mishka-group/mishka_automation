@@ -385,7 +385,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   runs, whatever its draft holds since; one never published counts its draft, which only a try
   runs. One read of the workflows whose tools (draft and live version) name one of the servers,
   each with its live version's definition joined in the same query, the steps counted in memory
-  (`MishkaAutomation.Tools.Use.tool_of/1`); nothing with no site or no prefix.
+  (`MishkaAutomation.Tools.Use.tools_of/1`); nothing with no site or no prefix.
   """
   @spec server_steps(String.t() | nil, [String.t()]) ::
           {:ok, %{String.t() => %{steps: non_neg_integer(), workflows: non_neg_integer()}}}
@@ -426,7 +426,11 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   defp server_steps_of(%{"steps" => steps}, start) when is_list(steps),
-    do: Enum.count(steps, &String.starts_with?(Use.tool_of(&1) || "", start))
+    do:
+      Enum.count(
+        steps,
+        &Enum.any?(Use.tools_of(&1), fn tool -> String.starts_with?(tool, start) end)
+      )
 
   defp server_steps_of(_definition, _start), do: 0
 

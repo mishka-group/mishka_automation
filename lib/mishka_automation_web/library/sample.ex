@@ -5,14 +5,14 @@
 defmodule MishkaAutomationWeb.Library.Sample do
   @moduledoc """
   What the Library (#35) and One tool (#64) draw from samples, because it needs evals or
-  bots, which Automation does not have yet, or a count nobody reads yet: the evals button, and how
-  many AI steps (#296) and bots may call a tool. The skills (`MishkaAutomation.Skills.library/1`, #262) and the AI step of "How one
+  bots, which Automation does not have yet: the evals button, and how many bots may call a tool.
+  The skills (`MishkaAutomation.Skills.library/1`, #262) and the AI step of "How one
   step is put together" (`MishkaAutomationWeb.Library.Anatomy`, #266) are real. Every value is shaped as the real one will be, so the page does not
   change when it is real. Each function carries the `# TODO:` that says what makes it real, and
   `TODO.md` lists them under "Library".
 
   The numbers of a tool are made from its name, so a tool always shows the same ones. How much a
-  tool is used by workflows is real (`MishkaAutomation.Tools.Use`).
+  tool is used by workflows and their AI steps is real (`MishkaAutomation.Tools.Use`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -23,13 +23,10 @@ defmodule MishkaAutomationWeb.Library.Sample do
   def evals, do: gettext("Evals: {$pass} of {$all} pass", pass: 58, all: 62)
 
   @doc """
-  How many AI steps and bots may call the tool `name`: `%{steps:, bots:}`, made from its name. The
-  tool page's "One thing, used three ways" draws it under its "Sample" chip.
+  How many bots may call the tool `name`, made from its name. The tool page's "One thing, used
+  three ways" draws it under its "Sample" chip.
   """
-  # TODO: count the agent steps that name a tool (#296), and the bots once they exist
-  @spec ai_callers(String.t()) :: %{steps: non_neg_integer(), bots: non_neg_integer()}
-  def ai_callers(name) do
-    seed = :erlang.phash2(name, 997)
-    %{steps: rem(seed, 90) + 2, bots: rem(seed, 4)}
-  end
+  # TODO: count the bots that name a tool once they exist
+  @spec bots(String.t()) :: non_neg_integer()
+  def bots(name), do: name |> :erlang.phash2(997) |> rem(4)
 end

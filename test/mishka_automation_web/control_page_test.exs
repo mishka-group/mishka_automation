@@ -176,6 +176,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       call.(%{site_id: ctx.site.id})
       call.(%{site_id: ctx.site.id, outcome: :failed})
       call.(%{site_id: ctx.site.id, run_id: Ash.UUID.generate()})
+      call.(%{site_id: ctx.site.id, run_id: Ash.UUID.generate(), tool_step: true})
       call.(%{site_id: ctx.site.id, inserted_at: DateTime.add(now, -10, :minute)})
       call.(%{site_id: other.id})
 
@@ -191,8 +192,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
         })
 
       read = Page.read(ctx.admin)
-      assert %{count: 2, bad: 1} = read.tool_calls
-      assert Enum.sum(read.tool_calls.spans) == 2
+      assert %{count: 3, bad: 1} = read.tool_calls
+      assert Enum.sum(read.tool_calls.spans) == 3
       assert [%{id: id, tools: 2, health: :unreachable} | _cms] = read.hub_servers
       assert id == down.id
 
@@ -201,7 +202,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       refute Enum.any?(Map.keys(nodes), &(&1 in ["srv:github", "srv:shop"]))
 
       view = open(ctx.admin)
-      assert value(view, "tools") == "2"
+      assert value(view, "tools") == "3"
 
       assert text(view, "[data-testid=control-vital-tools] [data-role=note]") =~
                "1 refused or failed"
@@ -213,7 +214,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       master = create_user_with_permissions!(["admin:dashboard:*"])
       every = Page.read(%{master | site_id: nil})
-      assert every.tool_calls.count == 3
+      assert every.tool_calls.count == 4
       assert Enum.all?(every.hub_servers, &is_nil(&1.id))
     end
 

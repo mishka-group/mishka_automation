@@ -209,8 +209,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   @doc """
   The tool calls `user` reads around `now`, counted as the Library counts them
   (`MishkaAutomation.Tools.Use`): the workflow steps' own ("Use a CMS tool", the last row of each
-  step's visit) and the MCP hub's calls an agent or a page made, since a hub call a step made is
-  that step's. `:count` are those of the last 60 seconds, `:bad` those of them refused or failed,
+  step's visit) and the calls that passed the MCP hub's door, an agent's, a page's or a run's (an AI
+  agent step's), less those a "Use a CMS tool" step made, which are that step's. `:count` are those of the last 60 seconds, `:bad` those of them refused or failed,
   and `:spans` twelve counts of ten seconds over the last two minutes, the oldest first. Two
   aggregate reads, one of each log; every site's on All sites.
   """
@@ -235,7 +235,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     hub =
       HubCall
       |> Ash.Query.for_read(hub_read, %{}, opts)
-      |> Ash.Query.filter(is_nil(run_id) and inserted_at >= ^from)
+      |> Ash.Query.filter(counted? and inserted_at >= ^from)
       |> Ash.aggregate(call_counts(HubCall, from, minute), opts)
       |> Reads.counted()
 

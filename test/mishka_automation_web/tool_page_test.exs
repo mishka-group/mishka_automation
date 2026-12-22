@@ -357,10 +357,10 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     run!(ctx, workflow!(ctx, @create))
     [step_run] = Ash.read!(MishkaAutomation.StepRun, tenant: ctx.site.id, authorize?: false)
 
-    for {outcome, ms, run_id} <- [
-          {:ok, 120, nil},
-          {:refused, nil, nil},
-          {:ok, 90, step_run.run_id}
+    for {outcome, ms, run_id, tool_step} <- [
+          {:ok, 120, nil, false},
+          {:refused, nil, nil, false},
+          {:ok, 90, step_run.run_id, true}
         ] do
       Ash.Seed.seed!(MishkaAutomation.HubCall, %{
         site_id: ctx.site.id,
@@ -368,7 +368,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
         tool: @create,
         outcome: outcome,
         ms: ms,
-        run_id: run_id
+        run_id: run_id,
+        tool_step: tool_step
       })
     end
 
@@ -382,6 +383,65 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
     render_async(view)
     assert [_one, _two, _three] = lines(view)
+  end
+
+  test "an agent step that names it is in Used by, in the AI steps and in Turn it off, and its call links its run",
+       ctx do
+    workflow = workflow!(ctx, @read)
+    run!(ctx, workflow)
+    [step_run] = Ash.read!(MishkaAutomation.StepRun, tenant: ctx.site.id, authorize?: false)
+
+    step = %{
+      "id" => "ask",
+      "group" => "g",
+      "type" => "ai.agent",
+      "name" => "Answer mail",
+      "settings" => %{"prompt" => "x", "tools" => [@create]}
+    }
+
+    create_workflow!(
+      %{
+        project_id: ctx.project.id,
+        name: "Agent desk",
+        draft: %{"groups" => [%{"key" => "g", "name" => "g"}], "steps" => [step]}
+      },
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      site_id: ctx.site.id,
+      group: "all",
+      tool: @create,
+      outcome: :ok,
+      ms: 40,
+      run_id: step_run.run_id,
+      asked_first: true
+    })
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+    render_async(view)
+    assert unmarked(tile(view, "used")) =~ "1 workflow"
+    assert unmarked(tile(view, "calls")) =~ ~r/Calls today\s*1\D/
+    assert unmarked(tile(view, "asked")) =~ ~r/1\D/
+    ways = view |> element("[data-testid=tool-ways]") |> render() |> unmarked()
+    assert ways =~ "step, in 0 workflows"
+    assert ways =~ "1 AI step and"
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-used-row]", words("Answer mail"))
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+    [id] = lines(view)
+    assert has_element?(view, "[data-testid=tool-call-line]", words("Makes projects"))
+    render_click(view, "call", %{"id" => id})
+
+    assert has_element?(
+             view,
+             ~s([data-testid=tool-call-run][href="#{Routes.run_path(step_run.run_id)}"])
+           )
   end
 
   test "Used by names the agents that called it through the hub in 30 days, as the Library row counts them",

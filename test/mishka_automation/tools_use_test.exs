@@ -69,6 +69,60 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert Use.tool_of(%{"type" => "http", "settings" => %{"tool" => @read}}) == nil
     assert Use.tool_of(%{"type" => "cms.tool_call", "settings" => %{}}) == nil
     assert Use.tool_of(nil) == nil
+
+    assert Use.tools_of(%{"type" => "cms.tool_call", "settings" => %{"tool" => @read}}) == [@read]
+
+    # An agent step names the ones it gives its model, half filled in or not.
+    lists = %{"type" => "ai.agent", "settings" => %{"tools" => [@read, @create, @read, "", nil]}}
+    assert Use.tools_of(lists) == [@read, @create]
+    assert Use.tools_of(%{"type" => "ai.agent", "settings" => %{"tools" => nil}}) == []
+    assert Use.tools_of(nil) == []
+  end
+
+  test "Used by finds the workflows whose agent steps name the tool, and counts those steps, in the same two queries",
+       ctx do
+    agent = &%{"id" => &1, "group" => "g", "type" => "ai.agent", "name" => &2, "settings" => &3}
+    tool = &%{"type" => "cms.tool_call", "settings" => %{"tool" => &1}, "name" => "Use it"}
+
+    drafts = %{
+      "Desk" => [
+        agent.("a", "Answer", %{"prompt" => "x", "tools" => [@create, @read]}),
+        agent.("b", "Tidy", %{"prompt" => "x", "tools" => [@create]}),
+        agent.("c", "Think", %{"prompt" => "x"})
+      ],
+      "Both" => [
+        agent.("a", "Look", %{"prompt" => "x", "tools" => [@create]}),
+        Map.merge(tool.(@create), %{"id" => "use", "group" => "g"})
+      ],
+      "Reads" => [Map.merge(tool.(@read), %{"id" => "use", "group" => "g"})]
+    }
+
+    for {name, steps} <- drafts do
+      draft = %{"groups" => [%{"key" => "g", "name" => "g"}], "steps" => steps}
+      create_workflow!(%{project_id: ctx.project.id, name: name, draft: draft}, opts(ctx))
+    end
+
+    {{:ok, used}, tables} = queries(fn -> Use.used_by(@create, ctx.site.id) end)
+    assert [_counts, _read] = tables
+    assert %{count: 2, tool_steps: 1, ai_steps: 3} = used
+
+    assert Map.new(used.workflows, &{&1.name, &1.steps}) == %{
+             "Desk" => ["Answer", "Tidy"],
+             "Both" => ["Look", "Use it"]
+           }
+
+    # The counts are of every workflow, not of the ones shown.
+    assert {:ok, %{count: 2, ai_steps: 3, workflows: [_one]}} =
+             Use.used_by(@create, ctx.site.id, 1)
+
+    assert {:ok, %{count: 2, tool_steps: 1, ai_steps: 1}} = Use.used_by(@read, ctx.site.id)
+
+    assert %{@create => %{workflows: 2}, @read => %{workflows: 2}} =
+             Use.library([@create, @read], ctx.site.id)
+
+    none = %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0}
+    assert Use.used_by(@create, create_site!().id) == {:ok, none}
+    assert Use.used_by(@create, nil) == {:ok, none}
   end
 
   test "a workflow keeps the tools its steps call, and Used by finds it in one query", ctx do
@@ -183,21 +237,26 @@ defmodule MishkaAutomation.ToolsUseTest do
     policy!(ctx, @create, :alone)
     run = run!(ctx, workflow!(ctx, "Makes projects", @create))
 
-    for {outcome, ms, card, run_id} <- [
-          {:ok, 300, nil, nil},
-          {:asked, nil, Ash.UUID.generate(), nil},
-          {:failed, 40, nil, nil},
-          {:ok, 999, nil, run.id}
+    for {outcome, ms, card, run_id, more} <- [
+          {:ok, 300, nil, nil, %{}},
+          {:asked, nil, Ash.UUID.generate(), nil, %{}},
+          {:failed, 40, nil, nil, %{}},
+          # The tool step's own, and an agent step's call answered from before.
+          {:ok, 999, nil, run.id, %{tool_step: true}},
+          {:ok, 999, nil, run.id, %{reason: "same_key"}}
         ] do
-      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
-        site_id: ctx.site.id,
-        group: "all",
-        tool: @create,
-        outcome: outcome,
-        ms: ms,
-        card_id: card,
-        run_id: run_id
-      })
+      Ash.Seed.seed!(
+        MishkaAutomation.HubCall,
+        Map.merge(more, %{
+          site_id: ctx.site.id,
+          group: "all",
+          tool: @create,
+          outcome: outcome,
+          ms: ms,
+          card_id: card,
+          run_id: run_id
+        })
+      )
     end
 
     {:ok, [%{run_ms: step_ms}]} =
@@ -275,7 +334,8 @@ defmodule MishkaAutomation.ToolsUseTest do
           {desk, nil, nil},
           {desk, nil, nil},
           {nil, nil, nil},
-          {coder, run.id, nil},
+          # A key a run sent to its own site's hub is that agent's call, with its run.
+          {desk, run.id, nil},
           {client!(ctx, "Gone quiet"), nil, old}
         ] do
       Ash.Seed.seed!(
@@ -287,7 +347,7 @@ defmodule MishkaAutomation.ToolsUseTest do
     end
 
     assert {:ok, %{count: 2, agents: [first, second]}} = Use.agents(@read, ctx.site.id)
-    assert %{id: id, name: "Desk agent", kind: :agent, calls: 2, last_at: %DateTime{}} = first
+    assert %{id: id, name: "Desk agent", kind: :agent, calls: 3, last_at: %DateTime{}} = first
     assert id == desk.id
     assert %{name: "Coder", calls: 1} = second
     assert %{@read => %{agents: 2}} = Use.library([@read], ctx.site.id)

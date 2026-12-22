@@ -30,9 +30,14 @@ defmodule MishkaAutomation.HubCall do
     * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,
       never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
       atomic `:claim`, so an approved call runs once however many times it is asked about.
-    * `run_id`: the run whose workflow step made the call (the caller's origin), nil for an agent
-      or a page. That call is also the step's own run of the tool, so a tool's numbers and calls
-      (`MishkaAutomation.Tools.Use`) count it there and leave this row out.
+    * `run_id`: the run that made the call (the caller's origin): an agent step, a script, a web
+      call to the site's own hub or a "Use a CMS tool" step; nil for an agent or a page.
+    * `tool_step`: a "Use a CMS tool" step made it. That step's own run is the call too, so a
+      tool's numbers and calls (`MishkaAutomation.Tools.Use`) count it there and leave this row out
+      (`counted?`), as they do the row of a run's call answered from before (`same_key`).
+    * `asked_first`: a person was asked for it on a card of the run, before the door (an agent
+      step's "Tool review"). One they refused is a row too (`rejected`, `expired` when nobody
+      answered): the tool did not run.
 
   An open MCP's calls (#188 stage 7) are not a row each: a minute's counts are one row with no
   client, no user and no address (`tool: "open"`, `reason: "minute"`, the counts in `args`,
@@ -76,6 +81,7 @@ defmodule MishkaAutomation.HubCall do
       reference :site, on_delete: :delete
       reference :client, on_delete: :nilify
       reference :user, on_delete: :nilify
+      reference :run, ignore?: true
     end
 
     custom_indexes do
@@ -84,6 +90,7 @@ defmodule MishkaAutomation.HubCall do
       index [:tool, :inserted_at], all_tenants?: true
       index [:site_id], all_tenants?: true
       index [:user_id], where: "user_id IS NOT NULL", all_tenants?: true
+      index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -136,7 +143,9 @@ defmodule MishkaAutomation.HubCall do
         :answer,
         :card_id,
         :pending,
-        :run_id
+        :run_id,
+        :tool_step,
+        :asked_first
       ]
     end
 
@@ -219,7 +228,21 @@ defmodule MishkaAutomation.HubCall do
 
     attribute :run_id, :uuid do
       public? true
-      description "The run whose workflow step made the call; nil for an agent or a page."
+      description "The run that made the call; nil for an agent or a page."
+    end
+
+    attribute :tool_step, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Whether a \"Use a CMS tool\" step made it, whose own run is the call too."
+    end
+
+    attribute :asked_first, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Whether a person was asked for it on a card of its run, before the door."
     end
 
     attribute :pending, :map do
@@ -243,6 +266,12 @@ defmodule MishkaAutomation.HubCall do
 
     belongs_to :client, MishkaAutomation.HubClient, public?: true
 
+    belongs_to :run, MishkaAutomation.Run do
+      define_attribute? false
+      public? true
+      description "The run that made it, while it is kept."
+    end
+
     belongs_to :user, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
@@ -253,6 +282,19 @@ defmodule MishkaAutomation.HubCall do
   # An open MCP's minute row holds its minute's counts in `args` (`MishkaAutomation.Hub.OpenLog`),
   # and how many of them were written as rows of their own (`written`), each one call already.
   calculations do
+    calculate :counted?,
+              :boolean,
+              expr(
+                not tool_step and
+                  (is_nil(run_id) or is_nil(reason) or reason != "same_key")
+              ) do
+      description "Whether a tool's numbers count the row: not a \"Use a CMS tool\" step's own, nor a run's call answered from before."
+    end
+
+    calculate :run_number, :integer, expr(run.number)
+    calculate :run_workflow_id, :uuid, expr(run.workflow_id)
+    calculate :run_workflow_name, :string, expr(run.workflow.name)
+
     calculate :calls,
               :integer,
               expr(

@@ -227,7 +227,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
          }) do
       {:ok, caller} ->
         caller
-        |> Call.run(tool.name, args, asked: true)
+        |> Call.run(tool.name, args, asked: true, tool_step: true)
         |> outside(tool)
 
       {:error, _errors} ->

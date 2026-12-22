@@ -744,6 +744,11 @@ defmodule MishkaAutomation.Run do
 
     has_many :step_runs, MishkaAutomation.StepRun, public?: true
     has_many :waits, MishkaAutomation.Wait, public?: true
+
+    has_many :hub_calls, MishkaAutomation.HubCall do
+      description "The tool calls it made through the MCP hub's door: its agent steps', its scripts'."
+    end
+
     has_many :branches, MishkaAutomation.Branch, public?: true
   end
 

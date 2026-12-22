@@ -295,6 +295,7 @@ defmodule MishkaAutomation.Hub.Call do
   person already approved this very call elsewhere (a workflow's tool step asked first, ADR
   0016), so step 5 does not ask again; every other step still runs. `key: "…"`, the caller's own
   name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
+  `tool_step: true` and `asked_first: true` are kept on its row (`MishkaAutomation.HubCall`).
   """
   @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
   def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
@@ -357,9 +358,10 @@ defmodule MishkaAutomation.Hub.Call do
   `MishkaAutomation.AI.StepType.Agent`) then calls `run/4` with `asked: true` once approved, or
   `run/4` plainly when alone.
   """
-  @spec verdict(Caller.t(), String.t(), map()) ::
+  @spec verdict(Caller.t(), String.t(), map(), keyword()) ::
           {:alone, Tool.t()} | {:ask, Tool.t()} | {:refused, refusal()}
-  def verdict(%Caller{} = caller, name, args) when is_binary(name) and is_map(args) do
+  def verdict(%Caller{} = caller, name, args, opts \\ [])
+      when is_binary(name) and is_map(args) do
     started = System.monotonic_time()
 
     with {:ok, tool, verdict} <- found(caller, name),
@@ -372,7 +374,7 @@ defmodule MishkaAutomation.Hub.Call do
     else
       refused ->
         Process.delete(@source_key)
-        refused(caller, name, args, started, refused)
+        refused(caller, name, args, {started, marks(opts)}, refused)
     end
   end
 
@@ -389,7 +391,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, true} <- prechecked(caller, tool, args, caller.site_id) do
       :ok
     else
-      refused -> refused(caller, tool.name, args, started, refused)
+      refused -> refused(caller, tool.name, args, {started, %{}}, refused)
     end
   end
 
@@ -426,43 +428,59 @@ defmodule MishkaAutomation.Hub.Call do
         _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
-      refused -> refused(caller, name, args, started, refused)
+      refused -> refused(caller, name, args, {started, marks(opts)}, refused)
     end
   end
 
+  @doc """
+  Writes the row of a call of `caller` its run did not let through to the door, so nothing ran:
+  `reason` is `"rejected"` (a person said no on the run's card), `"expired"` (nobody answered it)
+  or `"check"` (a plugin of the run's step refused it).
+  """
+  @spec not_let(Caller.t(), String.t(), map(), String.t()) :: :ok
+  def not_let(%Caller{} = caller, name, args, reason)
+      when reason in ["rejected", "expired", "check"] do
+    log(caller, name, :refused, %{reason: reason, args: args, asked_first: reason != "check"})
+    :ok
+  end
+
+  # What the row of a run's call says of it (`MishkaAutomation.HubCall`), from `run/4`'s options.
+  defp marks(opts),
+    do: %{tool_step: opts[:tool_step] == true, asked_first: opts[:asked_first] == true}
+
   # What the caller is answered for a refusal of the steps before the tool runs, its row written
   # (a caller over its calls a minute has its own, once a minute).
-  defp refused(_caller, _name, _args, _started, {:refused, {:slow_down, _ms}} = refused),
+  defp refused(_caller, _name, _args, _noted, {:refused, {:slow_down, _ms}} = refused),
     do: refused
 
-  defp refused(caller, name, _args, started, {:refused, {:invalid, kind, table}}) do
+  defp refused(caller, name, _args, noted, {:refused, {:invalid, kind, table}}) do
     sentence = Error.sentence_of(table)
-
-    log(caller, name, :refused, %{reason: "invalid", said: sentence, kind: kind, started: started})
-
+    log(caller, name, :refused, facts(noted, %{reason: "invalid", said: sentence, kind: kind}))
     {:refused, {:invalid, sentence, table}}
   end
 
-  defp refused(caller, name, args, started, {:refused, {:blocked, sentence} = reason, _verdict}) do
-    log(caller, name, :refused, %{
-      reason: "rule:blocked",
-      said: sentence,
-      args: args,
-      started: started
-    })
+  defp refused(caller, name, args, noted, {:refused, {:blocked, sentence} = reason, _verdict}) do
+    log(
+      caller,
+      name,
+      :refused,
+      facts(noted, %{reason: reason(reason), said: sentence, args: args})
+    )
 
     {:refused, reason}
   end
 
-  defp refused(caller, name, args, started, {:refused, reason, verdict}) do
-    log(caller, name, :refused, %{reason: ruled(verdict, reason), args: args, started: started})
+  defp refused(caller, name, args, noted, {:refused, reason, verdict}) do
+    log(caller, name, :refused, facts(noted, %{reason: ruled(verdict, reason), args: args}))
     {:refused, reason}
   end
 
-  defp refused(caller, name, args, started, {:refused, reason} = refused) do
-    log(caller, name, :refused, %{reason: reason(reason), args: args, started: started})
+  defp refused(caller, name, args, noted, {:refused, reason} = refused) do
+    log(caller, name, :refused, facts(noted, %{reason: reason(reason), args: args}))
     refused
   end
+
+  defp facts({started, marks}, facts), do: marks |> Map.put(:started, started) |> Map.merge(facts)
 
   @doc """
   Counts one call of `caller` against its calls a minute (step 1 of the moduledoc): `:ok`, or
@@ -904,10 +922,9 @@ defmodule MishkaAutomation.Hub.Call do
     {reason, failed} = failure(answer)
 
     facts =
-      Map.merge(
-        %{args: args, answer: kept, started: started, reason: reason, failed: failed},
-        said
-      )
+      {started, marks(opts)}
+      |> facts(%{args: args, answer: kept, reason: reason, failed: failed})
+      |> Map.merge(said)
 
     caller
     |> logged_on(site_id)
@@ -1719,8 +1736,9 @@ defmodule MishkaAutomation.Hub.Call do
   `facts` may hold `:reason`, `:started` (a `System.monotonic_time/0`), `:args` (only short
   scalar values are kept), `:answer` (redacted), `:said` (a refusal's sentence, kept as the
   row's answer instead, `MishkaAutomation.HubCall.said/1`), `:failed` (a failure's sentence, kept
-  so, `MishkaAutomation.HubCall.failed/1`), `:card_id` and `:pending`; the row keeps the run
-  of a caller that is a workflow's step (`run_id`, from its `origin`).
+  so, `MishkaAutomation.HubCall.failed/1`), `:card_id`, `:pending`, `:tool_step` and
+  `:asked_first`; the row keeps the run of a caller that is a workflow's step (`run_id`, from its
+  `origin`).
   """
   @spec log(Caller.t(), String.t(), atom(), map()) ::
           {:ok, struct() | nil} | {:error, term()}
@@ -1756,7 +1774,9 @@ defmodule MishkaAutomation.Hub.Call do
       answer: answer(facts),
       card_id: Map.get(facts, :card_id),
       pending: sealed(Map.get(facts, :pending)),
-      run_id: run_of(caller.origin)
+      run_id: run_of(caller.origin),
+      tool_step: Map.get(facts, :tool_step, false),
+      asked_first: Map.get(facts, :asked_first, false)
     })
   end
 
