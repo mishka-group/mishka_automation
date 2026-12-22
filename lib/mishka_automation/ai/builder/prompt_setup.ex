@@ -614,7 +614,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
       work: "api",
       model: Offers.named(settings),
       candidates: settings["candidates"] |> List.wrap() |> Enum.map(&Offers.named/1),
-      fields: List.wrap(settings["fields"]),
+      fields: settings["fields"] |> List.wrap() |> Enum.map(&kinded/1),
       labels: List.wrap(settings["labels"]),
       answered_by: for("user:" <> id <- List.wrap(settings["answered_by"]), do: id)
     })
@@ -623,7 +623,9 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   @doc """
   The form's `on_validate`: what is typed goes into the draft (`Typed.changed/2`). A cap put in the
   form as it opens (`saved_numbers/1`) is a number, where one typed is a text: it changes nothing,
-  and each one its field refuses has its sentence under it again, as when it was typed.
+  and each one its field refuses has its sentence under it again, as when it was typed. A field
+  just added to an answer starts as a needed text, what `MishkaAutomation.AI.StepType.Extract`
+  takes one with neither said for.
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(%{"_target" => ["form", cap], "form" => form} = params, state) when cap in @caps do
@@ -633,7 +635,23 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     end
   end
 
+  def changed(%{"form" => %{"fields" => rows} = form} = params, state),
+    do: Typed.changed(%{params | "form" => %{form | "fields" => started(rows)}}, state)
+
   def changed(params, state), do: Typed.changed(params, state)
+
+  defp started(%{} = rows), do: Map.new(rows, fn {at, row} -> {at, started_row(row)} end)
+  defp started(rows) when is_list(rows), do: Enum.map(rows, &started_row/1)
+  defp started(rows), do: rows
+
+  defp started_row(row) when row == %{}, do: %{"kind" => "text", "needed" => "true"}
+  defp started_row(row), do: kinded(row)
+
+  # A field saved with no kind is a text, and its select says so.
+  defp kinded(%{} = row),
+    do: Map.update(row, "kind", "text", &((&1 in [nil, ""] && "text") || &1))
+
+  defp kinded(row), do: row
 
   defp refused(form, state) do
     state.static.fields

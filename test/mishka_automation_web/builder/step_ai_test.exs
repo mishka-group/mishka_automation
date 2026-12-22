@@ -247,6 +247,31 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       MishkaAutomation.Plugins.values(module).settings
     end
 
+    test "a saved field of an extract shows its kind, one with none the kind it stands for",
+         ctx do
+      field = &Map.merge(%{"name" => &1, "needed" => true, "help" => ""}, &2)
+
+      fields = [
+        field.("title", %{"kind" => "text"}),
+        field.("total", %{"kind" => "number"}),
+        field.("note", %{})
+      ]
+
+      for_each_person(ctx, fn conn ->
+        view = open(conn, workflow!(ctx, "ai.extract", %{"prompt" => "Read", "fields" => fields}))
+
+        for {kind, at} <- Enum.with_index(["text", "number", "text"]) do
+          select = "select[name='form[fields][#{at}][kind]']"
+          assert has_element?(view, select <> " option[value=#{kind}][selected]"), "field #{at}"
+        end
+
+        view |> element("[phx-click=add_nested][phx-value-field=fields]") |> render_click()
+        added = "[name='form[fields][3][kind]'] option[value=text][selected]"
+        assert has_element?(view, added)
+        assert has_element?(view, "input[type=checkbox][name='form[fields][3][needed]'][checked]")
+      end)
+    end
+
     test "a model with no known price says what cannot count it and what still stops it", ctx do
       for_each_person(ctx, fn conn ->
         view = open(conn, workflow!(ctx, "ai.agent"))
