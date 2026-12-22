@@ -348,6 +348,13 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   def changes(_workflow), do: []
 
+  @doc """
+  The mark of the version a publish of `workflow` would keep: two drafts that build to the same
+  definition have the same one. No query.
+  """
+  @spec mark(Workflow.t()) :: non_neg_integer()
+  def mark(%Workflow{} = workflow), do: workflow |> built() |> :erlang.phash2()
+
   defp built(workflow) do
     case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
       {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition)

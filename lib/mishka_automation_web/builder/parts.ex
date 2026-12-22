@@ -74,6 +74,10 @@ defmodule MishkaAutomationWeb.Builder.Parts do
     end
   end
 
+  @doc "Whether this page may not change the draft of the session `token`, so it only watches it."
+  @spec watches?(String.t()) :: boolean()
+  def watches?(token), do: DocumentSession.locked(token) != nil
+
   attr(:form, :string, required: true, doc: "the gervaz form's id")
   attr(:defaults, :map, required: true, doc: "the form's defaults, with its `opened`")
   attr(:mark, :integer, required: true, doc: "the mark of what the form shows")
@@ -100,9 +104,14 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   The press of a rail's Rename: the builder opens its name field over the Inspector's name at once,
   in the browser (`pb:graph-rename` on `#pb-kind-inspector-name`), with the focus in it, and the
   name goes back through the canvas's `tree_rename`, so nothing typed lands in a field behind it.
+  The browser opens no field on a page that may not change the draft (`editable?`, which the builder
+  gives a rail), so the press asks the rail there (`"rename"`), which says why.
   """
-  @spec rename() :: Phoenix.LiveView.JS.t()
-  def rename, do: Phoenix.LiveView.JS.dispatch("pb:graph-rename", to: "#pb-kind-inspector-name")
+  @spec rename(boolean()) :: Phoenix.LiveView.JS.t() | String.t()
+  def rename(false), do: "rename"
+
+  def rename(true),
+    do: Phoenix.LiveView.JS.dispatch("pb:graph-rename", to: "#pb-kind-inspector-name")
 
   attr(:id, :string, required: true)
   attr(:click, :any, required: true, doc: "the event's name, or a `Phoenix.LiveView.JS`")

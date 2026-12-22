@@ -20,8 +20,9 @@ form types is checked against what the form was drawn on, and nothing is saved f
   Tell the owner, Lower the level, Roll back, Save as a template.
 - `web/builder/document.ex`: the overlay takes the name, the level and Tell the owner from the
   workflow's own broadcast, with no query; `staged/4` has the Publish button and the pill follow a
-  publish, a roll back, an archive, a restore and the first draft after a publish, with one read of the
-  stage for each (the message has no version numbers) and none for any other change; `quick_picks/3` and `name_path/4` offer a classify step's labels.
+  publish, a roll back, an archive, a restore, and a draft that leaves the live version or comes back to
+  it (`Publishing.mark/1` tells the two apart), with one read of the stage for each (the message has no
+  version numbers) and none for any other change; `quick_picks/3` and `name_path/4` offer a classify step's labels.
 - `test/mishka_automation_web/builder/two_pages_test.exs` has it all.
 
 ## How a save is refused
@@ -33,6 +34,12 @@ form types is checked against what the form was drawn on, and nothing is saved f
 
 A form a new setting is added to needs nothing. A new typed form needs `Parts.base` beside it, and a new
 form that writes at once needs `before_save &Edits.held/2` and `token` in its `defaults`.
+
+What is typed in the last 300 ms before a tab closes is lost (`phx-debounce="300"`): a closing page can't
+be relied on to send, so nothing tries to.
+
+A page that only watches says why for Rename too: the rail's button asks the server there
+(`Parts.rename/1`), since the browser opens no field on it.
 
 ## With the builder
 

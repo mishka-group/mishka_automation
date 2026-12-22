@@ -377,6 +377,24 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       assert_received {:kind_retitle, "Walk"}
     end
 
+    test "Rename of a step and of a group says why from the tab that watches", ctx do
+      {first, second} = two_tabs(ctx.conns.master, ctx.workflow)
+
+      for {selector, part} <- [
+            {"#step-rename", %{"type" => "node", "id" => "tell"}},
+            {"#group-rename", %{"type" => "container", "id" => "main"}}
+          ] do
+        for view <- [first, second], do: render_hook(view, "select", part)
+        first |> element(selector) |> render_click()
+        assert unmarked(flashes(first)) =~ "You are editing this in another tab."
+        assert has_element?(second, selector <> "[phx-click*='pb:graph-rename']")
+      end
+
+      edit_here(first, second)
+      assert has_element?(first, "#group-rename[phx-click*='pb:graph-rename']")
+      assert has_element?(second, "#group-rename[phx-click=rename]")
+    end
+
     test "none of it can be done from the tab that watches, and it says why", ctx do
       {:ok, _named} =
         MishkaAutomation.Scope.create(
@@ -493,6 +511,12 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
         {first, second} = two_tabs(ctx.conns[unquote(who)], ctx.workflow)
         assert stage(first) == {"Draft, never published", "Publish v1"}
 
+        # Saved in the builder first, so the version keeps the places the builder gave the groups.
+        second
+        |> form(@setup, %{"form" => %{"settings" => %{"method" => "PUT"}}})
+        |> render_change(%{"_target" => ["form", "settings", "method"]})
+
+        render_async(second)
         render_click(second, "stage_publish", %{})
         render_async(second)
 
@@ -505,6 +529,16 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
         assert waits?(first)
 
         type_url(second, "https://a.example/two")
+        render_async(second)
+        assert followed(first) == {"v2 draft · v1 live", "Publish v2"}
+
+        render_hook(second, "undo", %{})
+        render_async(second)
+        assert url?(second, "https://a.example/one")
+        assert followed(second) == {"v1 live", "v1 is live"}
+        assert followed(first) == {"v1 live", "v1 is live"}
+
+        type_url(second, "https://a.example/three")
         render_async(second)
         assert followed(first) == {"v2 draft · v1 live", "Publish v2"}
 
@@ -546,16 +580,52 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       assert_received :kind_restage
       refute_received :kind_restage
 
-      # Another page's first draft after it, then its next one.
+      # A draft saved outside the session of the page that edits.
       ahead = live.draft_revision + 1
-      {:ok, overlay} = Document.overlay({:automation_newer_draft, ahead}, overlay, page)
+      {:ok, outside} = Document.overlay({:automation_newer_draft, ahead}, overlay, page)
       assert_received :kind_restage
-      {:ok, _next} = Document.overlay({:automation_newer_draft, ahead + 1}, overlay, page)
+      {:ok, _same} = Document.overlay({:automation_newer_draft, ahead}, outside, page)
       refute_received :kind_restage
+
+      # What a page that watches hears of the drafts another page saves: the one that leaves the
+      # live version and the one that comes back to it, with no query of its own.
+      token = Ash.UUID.generate()
+      :ok = DocumentSession.lock(token, "You only watch.")
+      watching = %{page | token: token}
+
+      drafts =
+        for {url, number} <- [{"two", 1}, {"three", 2}, {"one", 3}, {"four", 4}] do
+          draft =
+            put_in(
+              live.draft,
+              ["steps", Access.at(0), "settings", "url"],
+              "https://a.example/" <> url
+            )
+
+          %{live | draft: draft, draft_revision: live.draft_revision + number}
+        end
+
+      {read, []} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          Enum.map_reduce(drafts, {overlay, live}, fn draft, {overlay, was} ->
+            {:ok, next} = Document.overlay(heard.(draft, was, other), overlay, watching)
+            {restaged?(), {next, draft}}
+          end)
+        end)
+
+      assert {[true, false, true, true], _last} = read
 
       # The page that published reads the stage itself.
       {:ok, _own} = Document.overlay(heard.(live, ctx.workflow, self()), %{run: nil}, page)
       refute_received :kind_restage
+    end
+  end
+
+  defp restaged? do
+    receive do
+      :kind_restage -> true
+    after
+      0 -> false
     end
   end
 

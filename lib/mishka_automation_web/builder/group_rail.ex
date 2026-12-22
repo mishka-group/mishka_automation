@@ -193,6 +193,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       when form in ~w(add_pipe add_loop),
       do: {:noreply, if_editing(socket, &assign(&1, :form, Map.fetch!(@forms, form)))}
 
+  def handle_event("rename", _params, socket),
+    do: {:noreply, if_editing(socket, &Function.identity/1)}
+
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
   def handle_event("ask_remove", _params, socket),
@@ -250,7 +253,11 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           {held_words(@held)}
         </p>
         <div class="mt-2 flex flex-wrap gap-1.5">
-          <Parts.small id="group-rename" click={Parts.rename()}>
+          <Parts.small
+            id="group-rename"
+            click={Parts.rename(assigns[:editable?] != false)}
+            target={@myself}
+          >
             {gettext("Rename")}
           </Parts.small>
           <Parts.small

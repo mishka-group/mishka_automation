@@ -128,6 +128,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   import MishkaCmsCore.Localized, only: [plain: 3, unmark: 1]
 
+  alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Workflow}
@@ -138,7 +139,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
-  alias MishkaAutomationWeb.Builder.{Library, Live, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Library, Live, Parts, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
@@ -2652,30 +2653,29 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
-    do: {:ok, overlay |> drafted(revision) |> Map.put(:newer_draft, revision)}
+    do: {:ok, overlay |> outside(revision) |> Map.put(:newer_draft, revision)}
 
   def overlay(message, overlay, ctx),
     do: Live.overlay(message, overlay, ctx)
 
   # The Publish button and the pill of every open page follow a publish, a roll back, an archive and
-  # a restore made anywhere (a pause changes neither). The message says whether one of them
-  # happened, so any other change reads nothing; the versions' numbers are not in it, so the stage is
-  # read again, once and off the page. The page that made the change reads its own.
+  # a restore made anywhere (a pause changes neither), and a draft that leaves the live version or
+  # comes back to it. The message says whether one of them happened, so any other change reads
+  # nothing; the versions' numbers are not in it, so the stage is read again, once and off the page.
+  # The page that made the change reads its own.
   defp staged(overlay, workflow, change, ctx) do
     stands = {workflow.live_version_id, workflow.state == :archived}
 
     case stood(overlay, change) do
       %{stands: ^stands} = same ->
-        if watches?(ctx), do: drafted(same, workflow.draft_revision), else: same
+        if watches?(ctx), do: drafted(same, workflow, change), else: same
 
       moved ->
         if Map.get(change, :from) != self(), do: KindHost.refresh_stage()
 
-        Map.merge(moved, %{
-          stands: stands,
-          staged_revision: workflow.draft_revision,
-          draft_ahead?: false
-        })
+        moved
+        |> went_live(workflow)
+        |> Map.merge(%{stands: stands, staged_revision: workflow.draft_revision})
     end
   end
 
@@ -2692,20 +2692,47 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp stood(overlay, _change), do: overlay
 
-  defp watches?(%{token: token}) when is_binary(token),
-    do: DocumentSession.locked(token) != nil
+  # A publish and a roll back make the draft the live version: its mark is what a later draft is
+  # compared with. An archive and a restore change neither.
+  defp went_live(%{stands: {id, _archived?}} = overlay, %{live_version_id: id}), do: overlay
+
+  defp went_live(overlay, workflow),
+    do: Map.merge(overlay, %{live_mark: Publishing.mark(workflow), live?: true})
+
+  defp watches?(%{token: token}) when is_binary(token), do: Parts.watches?(token)
 
   defp watches?(_ctx), do: false
 
-  # The first draft another page saves after a publish turns "v1 is live" into "Publish v2": the
-  # stage is read again for that one, and for no save after it. A page reads its own saves itself.
-  defp drafted(%{draft_ahead?: true} = overlay, _revision), do: overlay
-  defp drafted(%{stands: {nil, _archived?}} = overlay, _revision), do: overlay
-  defp drafted(%{staged_revision: read} = overlay, revision) when revision <= read, do: overlay
+  # Of the drafts another page saves, the one that leaves the live version ("Publish v2") and the
+  # one that comes back to it ("v1 is live") read the stage again, and none between. A page opened
+  # after the publish takes the first draft it hears change as the live one. A page reads its own
+  # saves itself.
+  defp drafted(%{stands: {nil, _archived?}} = overlay, _workflow, _change), do: overlay
 
-  defp drafted(overlay, _revision) do
+  defp drafted(%{staged_revision: read} = overlay, %{draft_revision: read}, _change), do: overlay
+
+  defp drafted(overlay, workflow, change) do
+    live_mark = overlay[:live_mark] || began(change)
+    live? = Publishing.mark(workflow) == live_mark
+    if live? != overlay[:live?], do: KindHost.refresh_stage()
+
+    Map.merge(overlay, %{
+      live_mark: live_mark,
+      live?: live?,
+      staged_revision: workflow.draft_revision
+    })
+  end
+
+  defp began(%{changeset: %{data: %Workflow{} = was}}), do: Publishing.mark(was)
+  defp began(_change), do: nil
+
+  # A draft saved outside the session of the page that edits: the stage is read again for it.
+  defp outside(%{stands: {nil, _archived?}} = overlay, _revision), do: overlay
+  defp outside(%{staged_revision: read} = overlay, revision) when revision <= read, do: overlay
+
+  defp outside(overlay, revision) do
     KindHost.refresh_stage()
-    Map.put(overlay, :draft_ahead?, true)
+    Map.put(overlay, :staged_revision, revision)
   end
 
   # What is written to the workflow at once, by another page of the builder or anywhere else, shows
