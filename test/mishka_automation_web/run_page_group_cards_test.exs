@@ -266,6 +266,33 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
       end
     end
 
+    test "a step that ended with no tools says so in the log, the journal and the workflow's lane",
+         ctx do
+      input = %{"outcomes" => %{"look" => "no_tools"}}
+      run = looked!(ctx, %{"name" => "One"}, [{"look", "test.look"}], input)
+
+      for view <- seen(ctx, run) do
+        assert words_of(view, "[data-testid=run-journal]") =~ "Look: ended: no tools"
+
+        render_patch(view, @root <> run.id <> "?tab=log")
+        assert words_of(view, "[data-testid=run-log]") =~ "Look: ended: no tools"
+        refute render(view) =~ "Look: done"
+        refute has_element?(view, "[data-testid=run-log-line] .bg-\\[\\#1f9d6b\\]")
+      end
+
+      for user <- ctx.people do
+        conn = log_in(build_conn_for_host(), user)
+        {:ok, view, _html} = live(conn, MishkaAutomationWeb.Routes.workflow_path(run.workflow_id))
+        render_async(view)
+
+        assert words_of(view, "[data-testid=lane-step-look]") =~ "Ended: no tools"
+        assert has_element?(view, "[data-testid=lane-step-look][data-state=warned]")
+
+        view |> element("[data-testid=lane-step-look]") |> render_click()
+        assert words_of(view, "[data-testid=step-drawer-state]") =~ "Ended: no tools"
+      end
+    end
+
     test "a together group names each branch, on its own step too", ctx do
       group = %{"name" => "Checks", "mode" => "together"}
       steps = for id <- ~w(one two three), do: {id, "test.look"}

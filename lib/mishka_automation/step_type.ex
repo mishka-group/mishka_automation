@@ -589,6 +589,17 @@ defmodule MishkaAutomation.StepType do
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
 
+  @doc "Whether a step of `type` that ended on `outcome` did not go well (`failures/1` of its type)."
+  @spec fell_short?(String.t(), String.t() | nil) :: boolean()
+  def fell_short?(type, outcome) when is_binary(outcome) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> outcome in failures(Plugins.values(module))
+      _not_installed -> false
+    end
+  end
+
+  def fell_short?(_type, _outcome), do: false
+
   @guide "https://hexdocs.pm/mishka_automation/when-a-step-runs-twice.html"
 
   @doc """

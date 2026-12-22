@@ -134,7 +134,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       StepRun
       |> Ash.Query.select([
         :step_id,
+        :type,
         :state,
+        :outcome,
         :error,
         :output,
         :inserted_at,
@@ -385,7 +387,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def steps(_workflow), do: []
 
   @doc """
-  The lane: each step with its state in the newest run, `:done`, `:kept` (from the run it was
+  The lane: each step with its state in the newest run, `:done`, `:warned` (it ended on an outcome
+  that did not go well, said in `ended`: "Ended: no tools"), `:kept` (from the run it was
   started again from), `:run`, `:wait` (for a person), `:fail`, `:stopped`, `:skipped`, or, when
   that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
   paused workflow `:paused`, whatever its newest run did.
@@ -400,7 +403,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     reached =
       if workflow.shown_state in [:paused, :draft], do: %{}, else: reached(workflow.latest_run)
 
-    rest = %{state: rest(workflow.shown_state), round: nil, try: nil, branches: nil}
+    rest = %{state: rest(workflow.shown_state), ended: nil, round: nil, try: nil, branches: nil}
 
     for {step, index} <- Enum.with_index(steps(workflow), 1) do
       Map.merge(Map.get(reached, step["id"], rest), %{
@@ -441,13 +444,23 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp reach(newest, rows, run) do
     round = rows |> Enum.map(& &1.visit) |> Enum.max()
+    ended = fell_short(newest)
 
     %{
-      state: RunPage.stopped_at(run, newest) || step_state(newest.state, run),
+      state:
+        RunPage.stopped_at(run, newest) || (ended && :warned) || step_state(newest.state, run),
+      ended: ended,
       round: if(round > 1, do: round),
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
     }
+  end
+
+  defp fell_short(step_run) do
+    case RunPage.answer(step_run) do
+      %{tone: :warn, label: label} -> label
+      _went_well -> nil
+    end
   end
 
   defp step_state(:succeeded, _run), do: :done

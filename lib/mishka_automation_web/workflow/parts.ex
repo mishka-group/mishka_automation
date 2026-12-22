@@ -827,7 +827,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     >
       <div :if={@it} class="flex flex-col gap-4" data-testid="step-drawer">
         <div class="flex flex-wrap gap-1.5">
-          <Components.chip testid="step-drawer-state">{Page.lane_word(@it.state)}</Components.chip>
+          <Components.chip testid="step-drawer-state">
+            {@it.ended || Page.lane_word(@it.state)}
+          </Components.chip>
           <Components.chip :if={@it.note}>{@it.note}</Components.chip>
         </div>
         <section>

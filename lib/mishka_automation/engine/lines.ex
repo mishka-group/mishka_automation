@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Engine.Lines do
   |---|---|---|
   | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
   | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
-  | `step_done` | a step answered | "{step}: done"; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
+  | `step_done` | a step answered | "{step}: done", or "{step}: ended: no tools" on an outcome that did not go well; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer, for the run it started, or for room in a budget | "{step}: waits until {time}", "{step}: started another workflow's run and waits for it to end", "{step}: {what holds it} The run keeps its place." |
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.People
+  alias MishkaAutomation.{People, PipeKind, StepType}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
@@ -193,6 +193,8 @@ defmodule MishkaAutomation.Engine.Lines do
           [map()]
         ) :: :ok
   def step_done(run, step, step_run, outcome, recorded?, ran_ms, answer \\ nil, log \\ []) do
+    short? = not recorded? and is_nil(answer) and StepType.fell_short?(step["type"], outcome)
+
     message =
       case {recorded?, step_run.output} do
         {true, %{"stand_in" => true}} ->
@@ -210,12 +212,21 @@ defmodule MishkaAutomation.Engine.Lines do
         {true, _output} ->
           plain("default", gettext_noop("{$step}: recorded, not done"), step: step_name(step))
 
+        {false, _output} when short? ->
+          plain("default", gettext_noop("{$step}: ended: {$outcome}"),
+            step: step_name(step),
+            outcome: PipeKind.name(outcome)
+          )
+
         {false, _output} ->
           done_sentence(step, answer)
       end
 
     meta =
-      Map.merge(at(step_run), %{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
+      step_run
+      |> at()
+      |> Map.merge(%{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
+      |> Map.merge(if(short?, do: %{"warned" => true}, else: %{}))
 
     done = line("step_done", message, step_run, meta, once("step_done", step_run))
     write_lines(run, log_lines(step, step_run, log) ++ [done])

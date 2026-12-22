@@ -632,8 +632,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp line_fg(kind, _plain) when kind in ["wait_opened", "step_waiting"], do: "text-[#8a5a00]"
   defp line_fg(_kind, plain), do: plain
 
-  # A run that ended with a warning ends its journal amber, not green.
-  defp kind(%{kind: "run_finished", meta: %{"warned" => true}}), do: "run_warned"
+  # A run that ended with a warning, or a step that did not go well, reads amber, not green.
+  defp kind(%{kind: kind, meta: %{"warned" => true}}) when kind in ["run_finished", "step_done"],
+    do: "run_warned"
+
   defp kind(%{kind: kind}), do: kind
 
   @doc "The colour of a line of a log or the journal, by its kind."

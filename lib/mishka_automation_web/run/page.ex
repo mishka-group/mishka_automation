@@ -440,16 +440,12 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp ended, do: %{label: gettext("Ended, no answer"), tone: :mute}
 
-  defp short_of(%{type: type, outcome: outcome}) when is_binary(outcome) do
-    with {:ok, module} <- Plugins.fetch(:step_types, type),
-         true <- outcome in StepType.failures(Plugins.values(module)) do
-      %{label: gettext("Ended: {$outcome}", outcome: PipeKind.name(outcome)), tone: :warn}
-    else
-      _went_well -> nil
-    end
-  end
+  defp short_of(step_run) do
+    outcome = Map.get(step_run, :outcome)
 
-  defp short_of(_step_run), do: nil
+    if StepType.fell_short?(step_run.type, outcome),
+      do: %{label: gettext("Ended: {$outcome}", outcome: PipeKind.name(outcome)), tone: :warn}
+  end
 
   # A person's step always waits for its answer; any other step does while its own card is open (an
   # agent that asks before it uses a tool).
