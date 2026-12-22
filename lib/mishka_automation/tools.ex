@@ -348,6 +348,29 @@ defmodule MishkaAutomation.Tools do
     end
   end
 
+  @doc """
+  What the tool `name` does to its `resource`, inside a sentence: `{:does, "create a blog post"}` for
+  an action said in one word, else `{:named, readable}`, its readable name (`readable/2`).
+
+      iex> MishkaAutomation.Tools.act("blog:blog_post:publish", nil)
+      {:does, "publish a blog post"}
+
+      iex> MishkaAutomation.Tools.act("knowledge.save", nil)
+      {:named, "Knowledge: save"}
+  """
+  @spec act(String.t(), module() | nil) :: {:does | :named, String.t()}
+  def act(name, resource) do
+    readable = readable(name, resource)
+
+    with [_app, _thing, action] <- String.split(name, ":"),
+         verb = spaced(action),
+         false <- String.contains?(verb, " ") do
+      {:does, String.replace_prefix(readable, String.capitalize(verb), verb)}
+    else
+      _more_than_a_verb -> {:named, readable}
+    end
+  end
+
   defp of_action(action, thing) do
     case String.contains?(action, " ") do
       true -> String.capitalize(action) <> ": " <> thing

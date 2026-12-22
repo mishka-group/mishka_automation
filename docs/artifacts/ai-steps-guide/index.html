@@ -225,6 +225,8 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>The whole workflow in the builder.</figcaption>
 </figure>
 
+<p>The last step writes in your blog, with <strong>your</strong> rights. If you may not write blog posts, the window of the template says it: <em>The person this runs as may not create a blog post.</em> Ask an admin for the right first. Without it a run does not start.</p>
+
 <h3 id="story-publish">Try it, then publish it</h3>
 <p>A new workflow is a draft. It must run once in the sandbox before you can publish it. The sandbox is a safe place to try things. Press <strong>Try in the sandbox</strong>, give an address, and press <strong>Start the try</strong>.</p>
 <p>In the sandbox this workflow does not read the page. It only writes down that it would. So the try ends early, with the words <strong>It finished with a warning</strong>. That is normal here, and it is enough to publish.</p>
@@ -816,6 +818,7 @@ SPDX-License-Identifier: Apache-2.0
 <table class="say">
   <tr><th>Message</th><th>It means</th><th>What to do</th></tr>
   <tr><td><em>Content</em> must be present.<br><em>Title</em> is required.</td><td>The tool needs this value, and the step gave it none.</td><td>Open the step in the builder and look which earlier step gives the value. Often a fact there is not marked <strong>Needed</strong>.</td></tr>
+  <tr><td>The person this runs as may not create a blog post.</td><td>A step needs a right that the person does not have. The run did not start, so it cost nothing. Audit in the builder shows the same words before you publish.</td><td>Give the person the right, or let somebody else start the run.</td></tr>
   <tr><td>The person this runs as may not do this.</td><td>The step works with the rights of a person, and that person may not do it.</td><td>Give the person the right, or let somebody else start the run.</td></tr>
   <tr><td>It stopped on an error in its own code. The server log names it by the id <em>…</em></td><td>This is not your mistake.</td><td>Send the id to the person who runs the server.</td></tr>
 </table>

@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
+  | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
@@ -86,7 +87,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.Use
+  alias MishkaAutomation.Tools.{Rights, Use}
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
@@ -120,6 +121,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
+        no_right(draft, Document.site_of(ctx), ctx) ++
         tool_inputs(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
@@ -968,6 +970,37 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     }
   end
+
+  # A tool step whose tool the person the workflow runs as may not use: their rights are read once.
+  defp no_right(_draft, nil, _ctx), do: []
+
+  defp no_right(draft, site_id, ctx) do
+    calls =
+      for step <- List.wrap(draft["steps"]), tool = Use.tool_of(step), do: {step["id"], tool}
+
+    lacking = lacking(Enum.map(calls, &elem(&1, 1)), site_id, ctx)
+
+    for {id, tool} <- calls, sentence = lacking[tool] do
+      %{
+        rule: "no_right",
+        level: :warning,
+        group: steps_group(),
+        node: id,
+        message: sentence,
+        detail:
+          gettext(
+            "A schedule, an event or a webhook runs it as the workflow's owner. A run that will surely come to this step does not start; one that may take another way fails here. A run another person starts has that person's rights."
+          ),
+        suggestion: gettext("Give the owner the right to use the tool, or take the step out."),
+        fixes: []
+      }
+    end
+  end
+
+  defp lacking([], _site_id, _ctx), do: %{}
+
+  defp lacking(tools, site_id, ctx),
+    do: Rights.lacking(tools, Rights.runs_as(ctx[:id], site_id, ctx[:actor]), site_id)
 
   # A tool step whose tool needs an input the step does not hand on: the run would fail there. An
   # input with a `{{path}}` counts as handed, whatever the path gives, and so does one under

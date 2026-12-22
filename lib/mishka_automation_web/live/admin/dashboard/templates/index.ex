@@ -117,6 +117,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         step: 1,
         used: false,
         use_needs: [],
+        use_lacking: [],
         use_featured: false,
         may_feature: false,
         use_answers: %{},
@@ -158,7 +159,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         |> assign(
           used: true,
           use_answers: %{},
-          use_needs: Template.needs(entry, context[:site_id], context.actor)
+          use_needs: Template.needs(entry, context[:site_id], context.actor),
+          use_lacking: Template.lacking(entry, context[:site_id], context.actor)
         )
         |> feature_state()
         |> Windows.open(UseWindow.window())
@@ -188,7 +190,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         needs = Template.needs(entry, site_id, context.actor, socket.assigns.use_answers)
 
         new_socket
-        |> assign(:use_needs, needs)
+        |> assign(use_needs: needs, use_lacking: Template.lacking(entry, site_id, context.actor))
         |> feature_state()
 
       false ->
@@ -681,6 +683,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         :if={@used and @entry != nil}
         entry={@entry}
         needs={@use_needs}
+        lacking={@use_lacking}
         context={@use_context}
         featured={@use_featured}
         may_feature={@may_feature}

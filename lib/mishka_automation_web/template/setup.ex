@@ -30,7 +30,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   `{:templates_follow, run_id}`.
 
   The Pick step says what the template does with the answers so far
-  (`MishkaAutomation.Template.describe/2`), and shows what its workflow begins with (`Parts.begins/1`):
+  (`MishkaAutomation.Template.describe/2`), what the person may not do that a step of it does
+  (`Parts.lacking/1`, #318), and shows what its workflow begins with (`Parts.begins/1`):
   the template's usual cost when its developer declared one (`MishkaAutomation.Template`,
   `usual_cost`) or its steps call no model, and the level it starts at. It also reads, once,
   the projects the person may add a workflow to
@@ -87,6 +88,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
        round: 0,
        connecting: nil,
        needs: [],
+       lacking: [],
        workflow: nil,
        run: nil,
        try_steps: [],
@@ -131,6 +133,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
     new_socket
     |> assign(:needs, needs(new_socket, new_socket.assigns.answers))
+    |> assign(:lacking, Template.lacking(entry, context[:site_id], context.actor))
     |> projects()
   end
 
@@ -154,6 +157,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       try_error: nil
     )
     |> assign(:needs, Template.needs(entry, site_id(socket), socket.assigns.context.actor))
+    |> assign(:lacking, Template.lacking(entry, site_id(socket), socket.assigns.context.actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
     |> assign(:meta, %{name: entry.name, project_id: nil})
     |> projects()
@@ -468,6 +472,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
           <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
         </div>
+        <Parts.lacking sentences={@lacking} class="mt-3.5" />
         <Parts.begins cost={Parts.cost_of(@entry)} class="mt-3.5" />
         <div
           :if={@projects == [] and @context.site_id != nil}

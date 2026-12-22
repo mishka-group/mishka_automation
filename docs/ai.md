@@ -736,6 +736,11 @@ the design; the parts:
   the step ends `no_tools` before the first call, so nothing is spent. A run nobody starts by hand
   acts as the workflow's owner, so the tool's card in the Builder and the Audit
   (`ai_not_for_owner`) say which tools the owner may not use (`AI.Builder.OwnerReach`).
+- **A "Use a CMS tool" step after the models** (#318): a run whose person may not use the tool of a step
+  it will surely reach is refused at its start, before a model is paid
+  (`Engine.BeforeStart.rights/3`, `Tools.Rights`, `Workflow.Ways`). A step on a branch only warns, in the
+  Audit (`no_right`). The way of a template that ends at once ("It has none") does not make the steps
+  after its models a branch.
 - Outcomes: `ok`, and its failures `capped` (rounds, tool calls, minutes or cost), `stopped`,
   `no_tools` and `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
 - **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that

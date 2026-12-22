@@ -1077,6 +1077,21 @@ defmodule MishkaAutomation.Workflow.Definition do
         do: inner_read(step, inner, names[group] || group, joins[group])
   end
 
+  @doc """
+  The ids of the steps a run does once for each item of a list, at any depth of a for-each group:
+  none of them runs when the list is empty.
+  """
+  @spec item_steps(t()) :: MapSet.t(String.t())
+  def item_steps(%{steps: steps} = definition) do
+    parents = Map.new(definition.groups || [], &{&1.key, &1.parent})
+    each = for %{type: "for_each", group: group} when is_binary(group) <- steps, do: group
+
+    for step <- steps,
+        Enum.any?(each, &inside?(step, &1, parents)),
+        into: MapSet.new(),
+        do: step.id
+  end
+
   # The outermost for-each group holding `inner` that does not hold `step`, or nil.
   defp outside_group(inner, step, each, parents) do
     inner.group

@@ -461,19 +461,45 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   end
 
   @tag :capture_log
-  test "someone who may not write posts starts it, and the blog refuses the post", ctx do
-    page!()
-    facts!(ctx)
-    writes!(ctx)
+  test "someone who may not write posts starts nothing, and no model is paid", ctx do
     workflow = made!(ctx)
 
     starter =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-    run =
-      start_run!(%{workflow_id: workflow.id, input: %{"url" => @url}}, opts(ctx, starter))
+    start = %{workflow_id: workflow.id, input: %{"url" => @url}}
 
+    assert {:error, refused} = MishkaAutomation.start_run(start, opts(ctx, starter))
+
+    assert unmarked(Exception.message(refused)) =~
+             "The person this runs as may not create a post."
+
+    assert MishkaAutomation.list_runs!(opts(ctx)) == []
+  end
+
+  @tag :capture_log
+  test "a right taken away while the run waits: the blog itself refuses the post", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    workflow = made!(ctx)
+    may = ["admin:dashboard:automation:*"]
+
+    starter =
+      create_user_with_permissions!(["admin:dashboard:blog:post" | may], site_id: ctx.site.id)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{"url" => @url}}, opts(ctx, starter))
     drain()
+
+    starter
+    |> Ash.Changeset.for_update(
+      :assign_permissions,
+      %{permission_ids: Enum.map(may, &named_permission!(&1).id)},
+      authorize?: false,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
     run = ctx |> answer!(run, %{"answer" => "approved"}) |> last_try!(ctx)
 
     assert run.state == :failed

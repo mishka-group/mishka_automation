@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
            stored |> build(version_id, workflow) |> built(stored, version_id, workflow),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
+         :ok <- rights(workflow, definition, key, context, sandbox),
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
          {:ok, stand_ins} <-
@@ -160,6 +161,15 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     }
 
     case MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
+      :ok -> :ok
+      {:error, sentence} -> {:error, :workflow_id, sentence}
+    end
+  end
+
+  defp rights(workflow, definition, key, context, sandbox) do
+    start = %{actor: context.actor, start_key: key, sandbox: sandbox}
+
+    case MishkaAutomation.Engine.BeforeStart.rights(workflow, definition, start) do
       :ok -> :ok
       {:error, sentence} -> {:error, :workflow_id, sentence}
     end

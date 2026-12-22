@@ -814,6 +814,30 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert workflow.template_key == "step.http"
   end
 
+  describe "a template that does what the person may not (#318)" do
+    @may_not "The person this runs as may not create a post."
+
+    defp taken(conn, query) do
+      {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft" <> query)
+      render_async(view)
+      view
+    end
+
+    test "says so in its window and in the panel, to the one without the right only", ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+      may = ["admin:dashboard:automation:*", "admin:dashboard:blog:post"]
+      box = "[data-testid=template-lacking]"
+
+      for query <- ["&use=1", "&step=1"] do
+        assert has_element?(taken(ctx.site_conn, query), box, @may_not)
+        refute has_element?(taken(narrow_conn(ctx.site, may), query), box)
+        refute has_element?(taken(ctx.conn, query <> "&site=" <> ctx.site.id), box)
+      end
+
+      refute has_element?(taken(ctx.site_conn, "&step=2"), box)
+    end
+  end
+
   describe "an answer the template refuses" do
     defp under?(view, field, sentence),
       do: has_element?(view, ~s|div:has(> [data-invalid] [name="form#{field}"])|, words(sentence))

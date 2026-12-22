@@ -87,9 +87,13 @@ defmodule MishkaAutomation.Tools.Use do
   def none, do: %{calls: 0, asked: 0, refused: 0, usual_ms: nil, bars: List.duplicate(0, 24)}
 
   @doc """
-  The tool a draft step calls: its `tool` setting when it is a "Use a CMS tool" step, else nil.
+  The tool a draft step, or a step of a built definition, calls: its `tool` setting when it is a
+  "Use a CMS tool" step, else nil.
   """
   @spec tool_of(map() | nil) :: String.t() | nil
+  def tool_of(%{type: type, settings: %{tool: name}}),
+    do: tool_of(%{"type" => type, "settings" => %{"tool" => name}})
+
   def tool_of(%{"type" => @step, "settings" => %{"tool" => name}})
       when is_binary(name) and name != "",
       do: name |> String.trim() |> String.downcase() |> String.slice(0, 160)

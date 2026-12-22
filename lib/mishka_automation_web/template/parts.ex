@@ -38,6 +38,33 @@ defmodule MishkaAutomationWeb.Template.Parts do
   }
 
   @doc """
+  What the person may not do that a step of the template does (`MishkaAutomation.Template.lacking/3`),
+  in one amber box with what helps: nothing when they may do it all.
+  """
+  attr(:sentences, :list, required: true)
+  attr(:class, :string, default: nil)
+
+  def lacking(assigns) do
+    ~H"""
+    <div
+      :if={@sentences != []}
+      class={[
+        "rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]",
+        @class
+      ]}
+      data-testid="template-lacking"
+    >
+      <div :for={sentence <- @sentences}>{sentence}</div>
+      <div class="mt-0.5 font-medium">
+        {gettext(
+          "The workflow runs as you, so this step cannot work. Ask an admin for this right, or let a person who has it make the workflow."
+        )}
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
   What a workflow made from the template begins with, two soft boxes side by side, each its label
   over its value: "Usual cost" ("About $0.02 a run"), left out when the template declares none, and
   "Starts at" (its level).
