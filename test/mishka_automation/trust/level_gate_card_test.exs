@@ -536,7 +536,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     {:ok, shown} = Page.read(run.id, ctx.admin)
     lane = Page.lane(shown)
     assert Enum.map(lane, & &1.number) |> Enum.reject(&is_nil/1) == [1, 2, 3]
-    assert length(lane) > 3
+    assert Enum.any?(lane, &is_nil(&1.number))
 
     assert StepRun |> Ash.Query.filter(run_id == ^run.id) |> Ash.count!(opts(ctx)) > 3
   end
