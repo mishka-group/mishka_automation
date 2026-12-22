@@ -326,6 +326,29 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
+  The `models` whose name or id holds every word of `text`, in any case; all of them with no text.
+  It reads nothing. A list of another shape says the words of one with `said`.
+
+      iex> models = [%{id: "gpt-5.5", name: "GPT-5.5"}, %{id: "gpt-5.5-mini", name: "GPT-5.5 mini"}]
+      iex> for %{id: id} <- MishkaAutomation.Settings.Providers.found(models, "MINI gpt"), do: id
+      ["gpt-5.5-mini"]
+      iex> length(MishkaAutomation.Settings.Providers.found(models, nil))
+      2
+  """
+  @spec found([entry], String.t() | nil, (entry -> String.t())) :: [entry] when entry: term()
+  def found(models, text, said \\ &"#{&1.name} #{&1.id}")
+  def found(models, nil, _said), do: models
+
+  def found(models, text, said) when is_binary(text) do
+    words = text |> String.downcase() |> String.split()
+
+    Enum.filter(models, fn model ->
+      held = model |> said.() |> String.downcase()
+      Enum.all?(words, &String.contains?(held, &1))
+    end)
+  end
+
+  @doc """
   The models a job may take on `providers`: on, of a provider that is on and not turned off, and
   passed their conformance test, as `{label, id}` for a select. The label is the provider's id of
   the model, with the provider's name when two providers offer the same id.

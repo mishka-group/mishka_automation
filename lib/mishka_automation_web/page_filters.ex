@@ -85,13 +85,15 @@ defmodule MishkaAutomationWeb.PageFilters do
   A search box drawn by the table's UI adapter (`MishkaAutomationWeb.UIAdapter.text_input/1` with
   `search`), the piece a `:text` filter is drawn with, for a page whose list is not a gervaz table
   (the Templates page's cards). Put it in a `form/1`; its text goes to the page's `"filter"` event
-  under `name` once the box loses focus or Enter is pressed.
+  under `name` once the box loses focus or Enter is pressed, or while it is typed with a `debounce`
+  in milliseconds, for a search that reads nothing.
   """
   attr(:id, :string, required: true)
   attr(:name, :string, required: true)
   attr(:value, :string, default: nil)
   attr(:placeholder, :string, required: true)
   attr(:class, :string, default: nil)
+  attr(:debounce, :string, default: "blur")
 
   def search(assigns) do
     ~H"""
@@ -103,7 +105,7 @@ defmodule MishkaAutomationWeb.PageFilters do
       aria_label={@placeholder}
       class={@class}
       search
-      phx-debounce="blur"
+      phx-debounce={@debounce}
     />
     """
   end

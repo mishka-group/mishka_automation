@@ -26,7 +26,8 @@ and write real rows. No Sample chip is left on these parts.
 
 ## What it does
 
-- Models tab: a stream, 20 a page with "Show more models"; the calls column is the usage rows; the
+- Models tab: a stream, 20 a page with "Show more models", and with more than 20 a search by name or
+  id (`Settings.Providers.found/3`) in all of them, no query; the calls column is the usage rows; the
   empty states and the line under the table are the board's.
 - Add a model: the plugin's models not added yet (current first, a "current" chip, a search), and
   a model by its id with its name and prices. "Add and test it" adds it, tests that model alone,

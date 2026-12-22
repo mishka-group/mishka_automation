@@ -67,6 +67,27 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   defp calls(view, model_id),
     do: text(view, ~s([data-model="#{model_id}"] [data-testid=provider-model-calls])) |> last()
 
+  defp conn_of(ctx, :site_admin), do: ctx.site_conn
+
+  defp conn_of(ctx, :master) do
+    master = create_admin("master266@example.com")
+    :ok = AdminSite.keep(master, ctx.site.id)
+    log_in(build_conn_for_host(), master)
+  end
+
+  defp find_model(view, words),
+    do: view |> form("#provider-models-search-form") |> render_change(%{"q" => words})
+
+  # The ids of the models drawn, in order.
+  defp shown(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=provider-model]")
+    |> LazyHTML.attribute("data-model")
+    |> Enum.join(" ")
+  end
+
   defp last(words), do: words |> String.split() |> List.last()
 
   defp reread(record, site),
@@ -160,6 +181,67 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       view |> element("[data-testid=provider-models-more]") |> render_click()
       assert view |> render() |> String.split(~s(data-testid="provider-model")) |> length() == 24
       refute has_element?(view, "[data-testid=provider-models-more]")
+    end
+
+    for person <- [:site_admin, :master] do
+      test "as a #{person}: a search finds a model past the first 20, by its name or its id",
+           ctx do
+        %{provider: gateway} = model_provider!("openai_compatible", [], ctx.opts)
+
+        for n <- 1..45 do
+          ctx.opts
+          |> Keyword.merge(
+            provider_id: gateway.id,
+            model_id: "gateway-model-#{n}",
+            name: (n == 44 && "Careful Writer") || "Gateway #{n}",
+            added_by_hand?: true
+          )
+          |> MishkaAutomation.Dev.Generator.model()
+          |> MishkaAutomation.Dev.Generator.generate()
+        end
+
+        view = ctx |> conn_of(unquote(person)) |> open(gateway.slug)
+        refute shown(view) =~ "gateway-model-44"
+
+        {_html, sources} =
+          MishkaAutomation.Test.Memory.queries_anywhere(fn -> find_model(view, "careful") end)
+
+        assert sources == []
+        assert shown(view) == "gateway-model-44"
+        find_model(view, "MODEL-44")
+        assert shown(view) == "gateway-model-44"
+
+        # The switch of a model found keeps the text and the rows.
+        view |> element("[data-testid=provider-model-switch-gateway-model-44]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+        assert has_element?(view, "[data-testid=provider-model][data-off=true]")
+        assert has_element?(view, "#provider-models-q[value='MODEL-44']")
+        assert shown(view) == "gateway-model-44"
+
+        # More than a page found: the rest a page at a time, from the first page again.
+        find_model(view, "gateway")
+        assert length(String.split(shown(view))) == 20
+        view |> element("[data-testid=provider-models-more]") |> render_click()
+        view |> element("[data-testid=provider-models-more]") |> render_click()
+        assert length(String.split(shown(view))) == 45
+        refute has_element?(view, "[data-testid=provider-models-more]")
+
+        find_model(view, "no-such-model")
+        assert shown(view) == ""
+        none = text(view, "[data-testid=provider-models-none]")
+        assert none =~ "No model matches"
+        assert none =~ "&quot;no-such-model&quot; in its name or its id"
+        assert none =~ "&quot;Add a model by its id&quot;"
+        view |> element("[data-testid=provider-models-clear]") |> render_click()
+        assert length(String.split(shown(view))) == 20
+        refute has_element?(view, "#provider-models-q[value]")
+      end
+    end
+
+    test "a provider with a page of models or less has no search", ctx do
+      view = open(ctx.site_conn, "anthropic")
+      refute has_element?(view, "[data-testid=provider-models-search]")
     end
 
     test "a model's second line is its id and what it is good at; one added by hand says so",

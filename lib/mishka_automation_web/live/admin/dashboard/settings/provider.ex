@@ -18,7 +18,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     * **Overview**: the facts and the jobs whose model is one of its models;
     * **Models**: its models, 20 at a time in a stream, each with what it is good at, the jobs it
       does, its price, its calls today, "Use it for a job" and its switch; a press on a row opens
-      its drawer (what it can do, its conformance test, its prices corrected in place);
+      its drawer (what it can do, its conformance test, its prices corrected in place). With more
+      than 20 a search by name or id looks in all of them, not only in those shown, and reads
+      nothing (`MishkaAutomation.Settings.Providers.found/3`);
     * **Keys**: the site's connections that are its key, each opening its page;
     * **Limits**: requests and tokens a minute, a monthly cap and what happens at it, how long a
       call may take and how often a failed one is tried again, in a gervaz form
@@ -90,7 +92,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Helpers, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, PageFilters, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -130,6 +133,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         model_calls: %{},
         models_read: AsyncResult.ok(true),
         shown: @page,
+        q: nil,
+        found: 0,
         job_model: nil,
         adding: nil,
         add_kept: %{},
@@ -280,7 +285,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp tab_read(%{assigns: %{tab: "keys"}} = socket), do: keys_streamed(socket)
 
   defp tab_read(%{assigns: %{tab: "models"}} = socket),
-    do: socket |> assign(:shown, @page) |> models_streamed() |> model_calls(&PageRead.start/3)
+    do:
+      socket
+      |> assign(shown: @page, q: nil)
+      |> models_streamed()
+      |> model_calls(&PageRead.start/3)
 
   defp tab_read(socket), do: socket
 
@@ -298,11 +307,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp model_calls(socket, _start),
     do: assign(socket, model_calls: %{}, models_read: AsyncResult.ok(true))
 
-  # The models shown so far, one page more each time "Show more models" is pressed.
+  # The models the search finds, those shown so far: one page more each time "Show more models" is
+  # pressed.
   defp models_streamed(%{assigns: %{tab: "models", provider: %{models: models}}} = socket) do
-    %{shown: shown, model_calls: calls} = socket.assigns
-    rows = models |> Enum.take(shown) |> Enum.map(&model_row(&1, calls))
-    stream(socket, :models, rows, reset: true)
+    %{shown: shown, model_calls: calls, q: q} = socket.assigns
+    found = Providers.found(models, q)
+    rows = found |> Enum.take(shown) |> Enum.map(&model_row(&1, calls))
+
+    socket
+    |> assign(:found, length(found))
+    |> stream(:models, rows, reset: true)
   end
 
   defp models_streamed(socket), do: socket
@@ -508,6 +522,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
     {:noreply, new_socket}
   end
+
+  # The Models tab's search box, the page's one filter.
+  def handle_event("filter", %{"q" => text}, socket),
+    do: {:noreply, searched(socket, Params.search_text(text))}
+
+  def handle_event("models_clear", _params, socket), do: {:noreply, searched(socket, nil)}
 
   def handle_event("model", %{"id" => id}, socket) do
     case find_model(socket.assigns.provider, id) do
@@ -752,6 +772,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp find_model(provider, id), do: Enum.find(provider.models, &(&1.id == id))
 
+  defp searched(socket, q),
+    do: socket |> assign(q: q, shown: @page) |> models_streamed()
+
   defp model_off_text([], [], []),
     do: gettext("No job uses it. No step can pick it until you turn it on again.")
 
@@ -823,6 +846,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     send_update(MishkaGervaz.Table.Web.Live, id: @catalog, gervaz_refresh: true)
 
     socket
+    |> assign(:q, nil)
     |> fresh()
     |> assign(adding: %{key: key, model_id: model_id}, add_refused: nil)
     |> focus("provider-model-testing")
@@ -1298,6 +1322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     assigns =
       assign(assigns,
         state: state(provider, off?, assigns.test),
+        page_size: @page,
         testing?: match?(%{state: :running}, assigns.test),
         connected?: provider.on? and not off?,
         mine: mine(assigns),
@@ -1601,7 +1626,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {gettext("Add a model by its id")}
             </Components.action_button>
           </:tools>
-          <div :if={@provider.models != []} class="overflow-x-auto">
+          <PageFilters.form
+            :if={@q || length(@provider.models) > @page_size}
+            id="provider-models-search-form"
+            class="px-5 pb-3"
+          >
+            <div class="max-w-[320px]" data-testid="provider-models-search">
+              <PageFilters.search
+                id="provider-models-q"
+                name="q"
+                value={@q}
+                placeholder={gettext("Search by name or id…")}
+                debounce="300"
+                class="mk-field h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white ps-[34px] pe-[13px] text-[12.5px] font-medium text-[#3a382f] outline-none"
+              />
+            </div>
+          </PageFilters.form>
+          <div :if={@found > 0} class="overflow-x-auto">
             <div class={[
               "min-w-[900px] max-[980px]:px-5 max-[980px]:pt-1",
               Components.card_mode(:frame)
@@ -1708,7 +1749,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               </div>
             </div>
           </div>
-          <div :if={length(@provider.models) > @shown} class="flex justify-end px-5 pt-3">
+          <div
+            :if={@found == 0 and @provider.models != []}
+            class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[38px] text-center"
+            role="status"
+            data-testid="provider-models-none"
+          >
+            <Frame.tile tone={:n} icon="search" size={44} radius="rounded-[13px]" />
+            <div class={["text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("No model matches")}
+            </div>
+            <div class="max-w-[400px] text-xs font-medium text-[#6f6d68]">
+              {gettext(
+                "No model of {$provider} has \"{$q}\" in its name or its id. If the provider offers it, add it with \"Add a model by its id\".",
+                provider: @provider.name,
+                q: @q
+              )}
+            </div>
+            <Components.action_button
+              phx-click="models_clear"
+              class="mt-1.5 h-8!"
+              data-testid="provider-models-clear"
+            >
+              {gettext("Clear the search")}
+            </Components.action_button>
+          </div>
+          <div :if={@found > @shown} class="flex justify-end px-5 pt-3">
             <Components.action_button
               phx-click="models_more"
               class="h-8!"
