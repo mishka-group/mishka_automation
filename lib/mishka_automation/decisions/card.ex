@@ -112,7 +112,8 @@ defmodule MishkaAutomation.Decisions.Card do
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=160)"
 
       field :effect, String.t(),
-        derives: "validate(enum=String[public::outside::own::change::risky])"
+        derives: "validate(enum=String[public::outside::own::change::risky::read::model])",
+        doc: "What the step touches: `read` only reads, `model` asks a model, `own` neither."
 
       field :later, boolean(),
         default: false,
@@ -371,6 +372,8 @@ defmodule MishkaAutomation.Decisions.Card do
   defp effect_word(%{effect: :permanent}), do: "risky"
   defp effect_word(%{effect: :outside}), do: "outside"
   defp effect_word(%{effect: :undoable}), do: "change"
+  defp effect_word(%{kind: :ai}), do: "model"
+  defp effect_word(%{kind: kind}) when kind in [:tool, :check], do: "read"
   defp effect_word(_type), do: "own"
 
   # The steps the run already went through that lead to the card, nearest first, not a person's.

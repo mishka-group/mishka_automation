@@ -119,7 +119,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   defp first(tools) do
     {shown, rest} = Enum.split(tools, @most_calls)
 
-    Enum.map(shown, &%{"text" => times(&1), "effect" => Map.get(@effects, &1.effect, "own")}) ++
+    Enum.map(shown, &%{"text" => times(&1), "effect" => Map.get(@effects, &1.effect, "read")}) ++
       rest_of(rest)
   end
 
@@ -163,7 +163,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   defp worst(tools) do
     found = MapSet.new(tools, & &1.effect)
     kind = Enum.find([:permanent, :outside, :undoable], &MapSet.member?(found, &1))
-    Map.get(@effects, kind, "own")
+    Map.get(@effects, kind, "read")
   end
 
   ## The calls in words

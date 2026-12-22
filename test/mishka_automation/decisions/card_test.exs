@@ -273,6 +273,28 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert is_nil(plain.decision["risk_class"])
   end
 
+  test "a step after a card says what it touches: a read, a model, nothing", ctx do
+    page = %{"id" => "page", "type" => "http", "name" => "Get the page"}
+    page = Map.put(page, "settings", %{"url" => "https://example.com"})
+
+    write = %{"id" => "write", "type" => "ai.generate", "name" => "Write"}
+    write = Map.put(write, "settings", %{"prompt" => "Write about tea"})
+
+    pipes = [
+      %{"from" => "ask", "to" => "page", "on" => "approved"},
+      %{"from" => "page", "to" => "write"},
+      %{"from" => "write", "to" => "then"}
+    ]
+
+    wait = card!(ctx, [ask("ask"), page, write, check("then")], pipes)
+
+    assert Enum.map(wait.decision["next"], &{&1["text"], &1["effect"]}) == [
+             {"Get the page", "read"},
+             {"Write", "model"},
+             {"Check then", "own"}
+           ]
+  end
+
   test "a step is never looser than its step type", ctx do
     after_ask = [%{"from" => "ask", "to" => "send", "on" => "approved"}]
     looser = Map.put(http("send"), "effect", "undoable")
