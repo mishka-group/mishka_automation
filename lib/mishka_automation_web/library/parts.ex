@@ -75,6 +75,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
   """
   attr(:q, :string, default: nil)
   attr(:counts, :list, required: true, doc: "`[{label, anchor, shown, all}]`")
+
+  attr(:read, Phoenix.LiveView.AsyncResult,
+    required: true,
+    doc: "the read of the shelves: no count is drawn before it answers"
+  )
+
   attr(:user, :map, required: true)
 
   def search(assigns) do
@@ -107,7 +113,16 @@ defmodule MishkaAutomationWeb.Library.Parts do
         data-testid={"library-count-" <> anchor}
       >
         {label}
-        <span class={[Components.mono_font(), "text-[10.5px] text-[#4f4bcc]"]}>
+        <span
+          :if={@read.loading}
+          class="mk-skel inline-block h-3 w-5 rounded"
+          aria-hidden="true"
+          data-testid={"library-count-" <> anchor <> "-loading"}
+        ></span>
+        <span
+          :if={@read.ok?}
+          class={[Components.mono_font(), "text-[10.5px] text-[#4f4bcc]"]}
+        >
           {if @q, do: gettext("{$shown} of {$all}", shown: shown, all: all), else: all}
         </span>
       </a>

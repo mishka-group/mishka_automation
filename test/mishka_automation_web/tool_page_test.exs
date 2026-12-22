@@ -303,6 +303,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     {:ok, view, html} = live(ctx.site_conn, Routes.tool_path(@create))
     assert unmarked(html) =~ "tool-use-read-loading"
+    refute unmarked(html) =~ ~r/0 (workflows|AI steps)/
     render_async(view)
 
     assert unmarked(tile(view, "used")) =~ "1 workflow"

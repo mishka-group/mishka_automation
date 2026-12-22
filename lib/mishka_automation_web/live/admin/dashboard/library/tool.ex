@@ -988,6 +988,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </Components.list_head>
         <.way
           name={gettext("A step in the builder")}
+          read={@read}
           where={
             gettext("As a \"Use a CMS tool\" step, in {$workflows}",
               workflows:
@@ -1002,6 +1003,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         />
         <.way
           name={gettext("A tool of an AI step or a bot")}
+          read={@read}
           where={
             gettext("{$steps} and {$bots} may call it",
               steps:
@@ -1069,6 +1071,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:navigate, :string, default: nil)
   attr(:click, :string, default: nil)
   attr(:mono, :boolean, default: false)
+  attr(:read, :any, default: nil, doc: "the read of its numbers, for a way that has some")
 
   defp way(assigns) do
     assigns = assign(assigns, :cols, @way_cols)
@@ -1082,11 +1085,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       data-testid="tool-way"
     >
       <span class="min-w-0 truncate text-[12.5px] font-bold text-[#17161a]">{@name}</span>
-      <span class={[
-        "min-w-0 truncate text-xs font-medium text-[#5c5a54]",
-        @mono && Components.mono_font()
-      ]}>
-        {@where}
+      <span :if={@read && @read.loading} class="mk-skel block h-3.5 w-3/5 rounded" aria-hidden="true"></span>
+      <span
+        :if={!(@read && @read.loading)}
+        class={[
+          "min-w-0 truncate text-xs font-medium text-[#5c5a54]",
+          @mono && Components.mono_font()
+        ]}
+      >
+        {if is_nil(@read) or @read.ok?, do: @where, else: "—"}
       </span>
       <.link
         :if={@navigate}

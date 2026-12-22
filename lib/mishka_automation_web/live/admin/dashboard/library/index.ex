@@ -524,7 +524,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         </:actions>
       </Components.page_head>
 
-      <Parts.search q={@q} counts={@counts} user={@current_user} />
+      <Parts.search q={@q} counts={@counts} read={@shelves} user={@current_user} />
 
       <Parts.anatomy :if={@anatomy} anatomy={@anatomy} />
 
@@ -556,9 +556,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           uncallable={@uncallable}
           dropped={@dropped}
         />
-      </Components.read_state>
 
-      <Parts.skills skills={@skills} cat={@cat} all?={@all?} q={@q} />
+        <Parts.skills skills={@skills} cat={@cat} all?={@all?} q={@q} />
+      </Components.read_state>
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

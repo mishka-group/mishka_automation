@@ -116,6 +116,36 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   end
 
   describe "reading" do
+    test "its chips and skills load with the shelves, and count nothing before", ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for conn <- [ctx.site_conn, log_in(build_conn_for_host(), master)] do
+        {:ok, view, html} = live(conn, @path)
+
+        for key <- ~w(steps tools skills) do
+          assert html =~ "library-count-#{key}-loading"
+          refute counted(html, key) =~ ~r/\d/
+        end
+
+        refute html =~ "library-skills"
+        refute html =~ "No skills yet"
+
+        render_async(view)
+        html = render(view)
+        refute html =~ ~r/library-count-\w+-loading/
+        for key <- ~w(steps tools skills), do: assert(counted(html, key) =~ ~r/[1-9]/)
+        assert has_element?(view, "[data-testid=library-skill]")
+      end
+    end
+
+    defp counted(html, key) do
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("[data-testid=library-count-#{key}]")
+      |> LazyHTML.text()
+    end
+
     test "it shows a skeleton first, and a failed read says so with Try again, which reads it again",
          ctx do
       {:ok, view, html} = live(ctx.site_conn, @path)
