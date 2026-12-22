@@ -189,6 +189,15 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
     assert [_, _, _] = lines
 
+    answers =
+      RunEvent
+      |> Ash.Query.filter(run_id == ^run.id and kind == "card_answered")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert [_, _, _] = answers
+    assert Enum.all?(answers, &(&1.message =~ "approved the card"))
+    assert Enum.all?(answers, &(&1.meta["answered_by"] == ctx.admin.id))
+
     for user <- ctx.people do
       view = open(user, "#{@runs}/#{run.id}?step=agent")
       banner = text(view, "[data-testid=run-finished-text]")
@@ -277,6 +286,21 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
                ~s("Read the order" ended with "invalid". ) <>
                  "The model's answer did not fit: name is needed. city is needed."
     end
+  end
+
+  test "the log tells each turn when its model answered, between the cards it asked", ctx do
+    assert approve!(ctx).state == :succeeded
+
+    kinds =
+      RunEvent
+      |> Ash.Query.filter(run_id == ^ctx.run.id)
+      |> Ash.Query.sort(seq: :asc)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(& &1.kind)
+      |> Enum.filter(&(&1 in ["model_call", "wait_opened", "card_answered", "step_done"]))
+
+    assert Enum.take(kinds, 3) == ["model_call", "wait_opened", "card_answered"]
+    assert Enum.take(kinds, -2) == ["model_call", "step_done"]
   end
 
   test "a turn says the same tokens on the Turns tab, the Cost tab and the Log", ctx do

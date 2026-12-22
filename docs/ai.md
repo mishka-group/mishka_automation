@@ -641,6 +641,14 @@ the design; the parts:
   (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
   level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure). Approved, the calls run; rejected or expired, the model is told the person's reason
   (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
+- **What the card says** (`Agent.Review.decision/5`): each call in words, the tool's name
+  (`Tools.readable/2`) and its main arguments, at most eight calls and eight arguments a call. What
+  is left out, or cut, says so and names "The calls", where each call's exact JSON stands (a secret
+  hidden there too). "If you approve, this happens next" lists the calls first. An approved card
+  says how its run stands (`WaitCard`'s `run_state`, read with the card).
+- **The log** has a turn's `model_call` line when that turn answered, not at the step's end: a
+  piece hands lines with its `wait` or `continue`, each with a `key` that keeps it once
+  (`StepType`). Each card answered is a `card_answered` line with who (`Engine.Lines`).
 - **Each call runs once** (#273, ADR 0044): the turn is saved before its first tool runs, and each
   call goes to the door under `run:step:visit:turn:call`. After a node stop, a call that ended
   answers its first result, and one that was started and never ended is not run again: its state is

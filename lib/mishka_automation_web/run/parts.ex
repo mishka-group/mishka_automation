@@ -622,7 +622,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def dot(kind) when kind in ["step_retried", "run_resumed", "run_cancelled"],
     do: "bg-[#e0a23a]"
 
-  def dot(kind) when kind in ["wait_opened", "step_waiting"], do: "bg-[#8b6bd6]"
+  def dot(kind) when kind in ["wait_opened", "card_answered", "step_waiting"],
+    do: "bg-[#8b6bd6]"
+
   def dot(kind) when kind in ["step_started", "gate_opened", "chunk_step"], do: "bg-[#6d69e6]"
   def dot(_kind), do: "bg-[#a8a5a0]"
 
@@ -1257,7 +1259,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp journal_tone(kind) when kind in ["step_done", "run_finished", "gate_closed"],
     do: "text-[#8fd9b4]"
 
-  defp journal_tone("wait_opened"), do: "text-[#c4b2f2]"
+  defp journal_tone(kind) when kind in ["wait_opened", "card_answered"], do: "text-[#c4b2f2]"
   defp journal_tone("step_waiting"), do: "text-[#7d7a95]"
   defp journal_tone(_kind), do: "text-[#e9e7f5]"
 

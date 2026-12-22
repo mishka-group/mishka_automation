@@ -17,7 +17,7 @@ defmodule MishkaAutomation.RunLogTest do
   setup :automation_site
 
   @kinds ~w(run_started run_finished run_failed run_cancelled run_resumed step_started step_done
-            step_failed step_retried step_kept step_waiting wait_opened card_passed gate_opened
+            step_failed step_retried step_kept step_waiting wait_opened card_passed card_answered gate_opened
             chunk_step log model_call mishka_blog.post_published)
 
   setup ctx do

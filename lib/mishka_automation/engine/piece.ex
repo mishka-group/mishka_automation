@@ -41,6 +41,8 @@ defmodule MishkaAutomation.Engine.Piece do
       `error` at once.
     * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
       with `checkpoint` (ADR 0006); each call is its own Durable execution, `…:s<n>`.
+    * a wait or a checkpoint may hold `log_lines`, the lines the step handed with it (`log:` beside
+      `wait:` or `continue:`), which the host writes before it goes on and never keeps in either.
     * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
       was killed); the host tries it again, since every step with an outside effect sends its key.
 
@@ -304,13 +306,18 @@ defmodule MishkaAutomation.Engine.Piece do
          effects: Map.get(done, :effects, [])
        }}
 
-  defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}
-  defp step_answer({:ok, %{continue: checkpoint}}), do: {:continue, checkpoint}
+  defp step_answer({:ok, %{wait: wait} = answer}), do: {:wait, with_lines(wait, answer)}
+
+  defp step_answer({:ok, %{continue: checkpoint} = answer}),
+    do: {:continue, with_lines(checkpoint, answer)}
 
   defp step_answer({:ok, _other}),
     do: {:failed, gettext("The step answered nothing the engine knows.")}
 
   defp step_answer({:error, _reason} = failed), do: failed(failed)
+
+  defp with_lines(asked, %{log: [_one | _more] = lines}), do: Map.put(asked, :log_lines, lines)
+  defp with_lines(asked, _answer), do: asked
 
   defp failed({:error, reason}) do
     case Jido.Error.retryable?(reason) do

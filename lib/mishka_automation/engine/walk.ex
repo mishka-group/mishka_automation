@@ -122,7 +122,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece, Subflow}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1, step_name: 2]
-  alias MishkaAutomation.{Shapes, StepType}
+  alias MishkaAutomation.{People, Shapes, StepType}
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -294,6 +294,7 @@ defmodule MishkaAutomation.Engine.Walk do
     step_run =
       record!(state, Map.put(piece, :input, received(piece, state)), place, facts, gated(way))
 
+    told_answer(state, {step, place}, step_run, answer || resume)
     started(state.run, step, step_run, piece)
 
     piece =
@@ -629,6 +630,46 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Lines.received()
   end
 
+  # The card this job woke from, when its step's "done" line will not say how it was answered: the
+  # level's gate, a look before the step, an agent's tools. Read once a wake, with who answered it.
+  defp told_answer(%{stepped: true}, _at, _step_run, _answer), do: :ok
+
+  defp told_answer(state, {step, place}, step_run, %{} = answer)
+       when is_map_key(answer, "answer") or is_map_key(answer, "timeout") do
+    with false <- person_step?(step),
+         %{} = wait <- card_of(state, step, place, step_run) do
+      who = [wait.answered_by_id] |> People.by_id(nil) |> Map.get(wait.answered_by_id)
+      Lines.card_answered(state.run, step, step_run, wait, who && who.name)
+    else
+      _own_or_gone -> :ok
+    end
+  end
+
+  defp told_answer(_state, _at, _step_run, _answer), do: :ok
+
+  defp person_step?(%{"type" => type}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> module.info().kind == :human
+      :error -> false
+    end
+  end
+
+  defp card_of(state, step, place, step_run) do
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(:engine_read, %{}, state.opts)
+    |> Ash.Query.filter(
+      run_id == ^state.run.id and step_id == ^step["id"] and visit == ^step_run.visit and
+        kind == :decision and state in [:answered, :expired]
+    )
+    |> of_branch(place.branch_id)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!()
+  end
+
+  defp of_branch(query, nil), do: Ash.Query.filter(query, is_nil(branch_id))
+  defp of_branch(query, id), do: Ash.Query.filter(query, branch_id == ^id)
+
   # A piece's first call says it started, and one a budget held that it goes on; any other call
   # after a wait or a checkpoint goes on quietly.
   defp started(run, step, %{slices: 0} = step_run, %{resume: nil}),
@@ -664,6 +705,13 @@ defmodule MishkaAutomation.Engine.Walk do
         Lines.step_log(state.run, piece.step, step_run, piece.log)
         answered({:failed, message}, step_run, piece, state)
     end
+  end
+
+  # What the step did before it asked to wait or to go on is told first, at its own time.
+  defp answered({kind, %{log_lines: lines} = asked}, step_run, piece, state)
+       when kind in [:wait, :continue] do
+    Lines.step_log(state.run, piece.step, step_run, lines)
+    answered({kind, Map.delete(asked, :log_lines)}, step_run, piece, state)
   end
 
   defp answered({:continue, checkpoint}, step_run, piece, state) do

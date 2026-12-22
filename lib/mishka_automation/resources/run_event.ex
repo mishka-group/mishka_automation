@@ -57,6 +57,7 @@ defmodule MishkaAutomation.RunEvent do
     "step_kept",
     "step_waiting",
     "wait_opened",
+    "card_answered",
     "gate_opened",
     "gate_closed",
     "log_debug",

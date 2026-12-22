@@ -113,7 +113,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         answered_or_asking(turn, resume, {settings, data, context, turns, plan})
 
       {%{state: :asking} = turn, _none} ->
-        asking(turn, settings, context, plan)
+        asking(turn, settings, context, plan, [turn])
 
       {%{state: :answered}, _resume} ->
         ended(settings, turns, context, %{capped: nil, answer: nil})
@@ -128,7 +128,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp answered_or_asking(turn, resume, {settings, data, context, turns, plan}) do
     case turn.asked_with do
       %{"piece" => piece} when piece == :erlang.map_get(:piece_id, context) ->
-        asking(turn, settings, context, plan)
+        asking(turn, settings, context, plan, [turn])
 
       _woken ->
         approvals = Review.approvals(turn.pending, resume)
@@ -235,7 +235,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     case after_loop(walked, answered, context) do
       :saved ->
         turn = save(current, number, kept, context)
-        went_on(settings, turns, turn, Map.put(kept, :answer, answer), context, plan)
+        heard = Map.merge(kept, %{answer: answer, new: if(is_nil(current), do: [turn], else: [])})
+        went_on(settings, turns, turn, heard, context, plan)
 
       other ->
         other
@@ -518,20 +519,26 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         ended(settings, turns, context, %{capped: Atom.to_string(capped), answer: nil})
 
       walked.pending != [] ->
-        asking(turn, settings, context, plan)
+        asking(turn, settings, context, plan, heard.new)
 
       turn.state == :answered ->
         ended(settings, turns, context, %{capped: nil, answer: nil})
 
       true ->
-        {:ok, %{continue: %{"turn" => turn.turn}}}
+        {:ok, %{continue: %{"turn" => turn.turn}, log: turn_lines(heard.new)}}
     end
   end
 
-  defp asking(turn, settings, context, plan) do
+  # `new`: the turns whose model answered in this piece, told in the log before the card is.
+  defp asking(turn, settings, context, plan, new) do
     decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan))
-    {:ok, %{wait: %{decision: decision}}}
+    {:ok, %{wait: %{decision: decision}, log: turn_lines(new)}}
   end
+
+  # The log's line of each turn, at the time its piece ends. The step's end hands them all once
+  # more, and the ones already written are kept as they are, by their key.
+  defp turn_lines(turns),
+    do: Enum.map(turns, &(&1 |> answer_of() |> Step.call_line() |> Map.put(:key, &1.key)))
 
   defp ended(%{fields: [_one | _more]}, _turns, _context, %{capped: nil, answer: nil}),
     do:
@@ -563,8 +570,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     card = card(answers, turns, calls)
 
     case answers do
-      [] -> {:ok, %{outcome: outcome, output: output, log: capped_log(capped)}}
-      _some -> {:done, outcome, output, answers, card} |> Step.finish(context) |> with_log(warned)
+      [] ->
+        {:ok, %{outcome: outcome, output: output, log: capped_log(capped)}}
+
+      _some ->
+        {:done, outcome, output, answers, card}
+        |> Step.finish(context)
+        |> with_log(turn_lines(turns) ++ warned)
     end
   end
 
@@ -616,8 +628,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     )
   end
 
-  defp with_log({:ok, done}, warned),
-    do: {:ok, Map.update(done, :log, warned, &(&1 ++ warned))}
+  defp with_log({:ok, done}, lines), do: {:ok, Map.put(done, :log, lines)}
 
   defp uncertain_log(calls),
     do:

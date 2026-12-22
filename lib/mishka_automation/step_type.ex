@@ -174,7 +174,9 @@ defmodule MishkaAutomation.StepType do
     * `{:ok, %{outcome: "ok", output: map}}`: done, follow the edges named `outcome`.
       It may add `log: [%{level: "info", message: text}]`: lines the engine writes in the step's
       log and the run's journal at that level (`debug`, `info`, `warn` or `error`), kept once per
-      attempt (`MishkaAutomation.Engine.Lines.step_log/4`); a step never writes them itself.
+      attempt (`MishkaAutomation.Engine.Lines.step_log/4`); a step never writes them itself. A
+      `wait` or a `continue` may carry `log:` too, each line with a `key` of its own, so it is
+      written when it happened and kept once however many pieces the step takes.
       A type that says `repeat: :ours` adds `effects: [%{payload: map}]` and performs nothing:
       the engine writes each effect once by the step's key with the step's settle
       (`MishkaAutomation.Effect`) and delivers it once through the type's `c:deliver/2`.

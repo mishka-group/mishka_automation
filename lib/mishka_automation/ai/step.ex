@@ -330,7 +330,7 @@ defmodule MishkaAutomation.AI.Step do
     done = %{
       outcome: outcome,
       output: Map.merge(output, meta(answers, card)),
-      log: Enum.map(answers, &line/1)
+      log: Enum.map(answers, &call_line/1)
     }
 
     {:ok, done}
@@ -408,7 +408,9 @@ defmodule MishkaAutomation.AI.Step do
   defp cost(sum, nil), do: sum
   defp cost(sum, cost), do: sum + cost
 
-  defp line(%Answer{usage: usage, model: model} = answer) do
+  @doc "The line a step's log says of one model call: its model, its tokens and its cost."
+  @spec call_line(Answer.t()) :: map()
+  def call_line(%Answer{usage: usage, model: model} = answer) do
     said =
       said(usage.cache_read,
         model: model,

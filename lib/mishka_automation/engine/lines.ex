@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_started` | what held a step in a budget has room again | "{step}: goes on" |
   | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
+  | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
@@ -116,7 +117,8 @@ defmodule MishkaAutomation.Engine.Lines do
 
   A line may name a `kind` of its own that starts with `model_` (an AI step's `model_call`,
   counted by the log's Models chip, `MishkaAutomation.Run.Log`) and a `meta` map kept beside its
-  level; any other kind is written as `log_<level>`.
+  level; any other kind is written as `log_<level>`. A line with a `key` is kept once in the run
+  whichever piece of its step writes it, not once per step run (an agent's line of one turn).
   """
   @spec step_log(map(), map(), map(), [map()]) :: :ok
   def step_log(run, step, step_run, lines), do: write_lines(run, log_lines(step, step_run, lines))
@@ -134,11 +136,18 @@ defmodule MishkaAutomation.Engine.Lines do
         )
 
       meta = line |> line_meta() |> Map.merge(at(step_run)) |> Map.put("level", level)
-      line(line_kind(line, level), message, step_run, meta, once("log_#{index}", step_run))
+      line(line_kind(line, level), message, step_run, meta, line_key(line, index, step_run))
     end)
   end
 
   defp log_lines(_step, _step_run, _lines), do: []
+
+  defp line_key(line, index, step_run) do
+    case line_value(line, :key) do
+      "" -> once("log_#{index}", step_run)
+      key -> "line:" <> key
+    end
+  end
 
   defp line_kind(line, level) do
     kind = line_value(line, :kind)
@@ -330,6 +339,38 @@ defmodule MishkaAutomation.Engine.Lines do
     meta = Map.put(at(step_run), "until", wait.until)
     write(run, "step_waiting", message, step_run, meta, "step_waiting:#{wait.id}")
   end
+
+  @doc """
+  A step goes on after the card `wait` was answered by `who` (their name, nil when it is not known),
+  or ended with no answer: a card that is not a person's step's own, whose "done" line says it.
+  """
+  @spec card_answered(map(), map(), map(), map(), String.t() | nil) :: :ok
+  def card_answered(run, step, step_run, wait, who) do
+    who = who || plain("default", gettext_noop("A person"), [])
+    message = answered_sentence(wait, step_name(step), who)
+
+    meta =
+      at(step_run) |> Map.merge(%{"wait_id" => wait.id, "answered_by" => wait.answered_by_id})
+
+    write(run, "card_answered", message, step_run, meta, "card_answered:#{wait.id}")
+  end
+
+  defp answered_sentence(%{state: :expired}, step, _who),
+    do: plain("default", gettext_noop("{$step}: nobody answered the card in time"), step: step)
+
+  defp answered_sentence(%{answer: %{"answer" => "approved"}}, step, who),
+    do: plain("default", gettext_noop("{$step}: {$who} approved the card"), step: step, who: who)
+
+  defp answered_sentence(%{answer: %{"note" => "" <> note}}, step, who) when note != "",
+    do:
+      plain("default", gettext_noop("{$step}: {$who} rejected the card: {$note}"),
+        step: step,
+        who: who,
+        note: note
+      )
+
+  defp answered_sentence(_wait, step, who),
+    do: plain("default", gettext_noop("{$step}: {$who} rejected the card"), step: step, who: who)
 
   @doc "A group opened `total` branches at its gate."
   @spec gate_opened(map(), map(), map()) :: :ok

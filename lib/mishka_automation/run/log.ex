@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Run.Log do
   |---|---|
   | run | `run_*` |
   | model | `model_*`: an AI step's line for each model call (`model_call`: its model, tokens and cost) |
-  | decision | `wait_opened`, `card_passed` |
+  | decision | `wait_opened`, `card_passed`, `card_answered` |
   | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
   | system | an extension's kind (`name.kind`) |
 
@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Run.Log do
   @errors ~w(run_failed step_failed log_error)
   @warns ~w(step_retried run_cancelled wait_opened card_passed log_warn)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
-  @decision_kinds ~w(wait_opened card_passed)
+  @decision_kinds ~w(wait_opened card_passed card_answered)
   @step_kinds ~w(step_started step_done step_retried step_failed step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
   @person_kinds ~w(run_resumed run_restarted)
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
