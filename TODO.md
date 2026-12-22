@@ -180,6 +180,8 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
+- [ ] **Tools left out in silence:** an Agent step whose person may not use a tool runs without it and ends "Finished well"; neither the log, Turns nor the Audit says so, and the builder still shows the tool as "Runs alone" or "Asks first". Issue: [#304](https://github.com/mishka-group/mishka_automation/issues/304). `ai/step_type/agent/tools.ex` `offered/2`
+- [ ] **Two small words of the Agent step:** a note it saved says "Kept by an agent over the MCP hub" though a run kept it, and the first line of a turn's text is pushed in. Issue: [#305](https://github.com/mishka-group/mishka_automation/issues/305). `knowledge/words.ex` `source/1`, `ai/run/turns.ex`
 - [ ] **A rule stops one name of an action that has two:** `automation:run:start` runs what `runs.start` runs, and `workflows.read` what `automation:workflow:read` does, so a rule under "Never allowed", a hub rule or a Never in the Library on one leaves the other open. Until then write it for both, or with a `*`. Issue: [#302](https://github.com/mishka-group/mishka_automation/issues/302). `hub/rules.ex` `never_allowed/2`, `hub/catalog.ex`
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`

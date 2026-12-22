@@ -73,7 +73,7 @@ SPDX-License-Identifier: Apache-2.0
   pre code { background: none; border: 0; padding: 0; }
   figure { margin: 18px 0 26px; }
   figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-  figure.phone img { max-width: 375px; }
+  figure.phone img { max-width: min(100%, 375px); }
   figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; max-width: 72ch; }
   table { border-collapse: collapse; width: 100%; margin: 14px 0 22px; font-size: 15px; }
   th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
@@ -186,7 +186,7 @@ SPDX-License-Identifier: Apache-2.0
 <main>
 <h1>AI steps, your first workflows</h1>
 <p class="lead">How to let a model read, write and sort for your site, while you keep the last word. You do not need to program.</p>
-<p class="meta">Every picture comes from a test site with example data, taken on 22 December 2026. The parts about the Agent step, money and skills get their pictures next.</p>
+<p class="meta">Every picture comes from a test site with example data, taken on 22 December 2026.</p>
 
 <h2 id="story">1. What it does, in one story</h2>
 <p>You run a shop for tea and teapots. You also write a blog. You found a good page about teapots, and you want a post about it.</p>
@@ -315,7 +315,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>One model, with the two price fields.</figcaption>
 </figure>
 
-<div class="gap"><b>No price, no limit.</b> When a model has no price, the costs say <strong>no price</strong>. A budget cannot count its calls, so it cannot stop them. Write the price first, then trust the budget.</div>
+<div class="gap"><b>No price, no limit.</b> When a model has no price, the costs say <strong>no price</strong>. A budget cannot count its calls, so these calls never use it up. Write the price first, then trust the budget.</div>
 
 <h2 id="steps">3. The AI steps</h2>
 <p>In the builder, open <strong>Library</strong>. The AI steps stand together. Press one, then press the group where it goes.</p>
@@ -340,8 +340,8 @@ SPDX-License-Identifier: Apache-2.0
   <li>Pick one and press <strong>Add the value</strong>.</li>
 </ol>
 <figure>
-  <img src="images/23-value-window.webp" loading="lazy" alt="The window Value from a step, with a list of two values of the step By hand.">
-  <figcaption>The list of values you can use.</figcaption>
+  <img src="images/23-value-window.webp" loading="lazy" alt="The window Value from a step. Its list has what you type at the start, and name, order_number and wants from the step Read the message.">
+  <figcaption>The list of values you can use. Here an earlier step gives a name, an order number and a wish.</figcaption>
 </figure>
 
 <p>A short code appears in the prompt, such as <code>{{input}}</code>. When the workflow runs, the real text stands there.</p>
@@ -372,7 +372,7 @@ SPDX-License-Identifier: Apache-2.0
 </ul>
 
 <h3 id="steps-extract">Extract: read facts out of a text</h3>
-<p>You name the fields. The model fills them. Press <strong>+ Add a field</strong> for each one. Give it a name with small letters, choose its kind, and write in a few words what it is.</p>
+<p>You name the fields. The model fills them. Press <strong>+ Add a field</strong> for each one. Give it a name with small letters, choose its kind, and write in a few words what it is. The small arrows move a field up or down.</p>
 <figure class="phone">
   <img src="images/28-fields.webp" loading="lazy" alt="The first field of an Extract step: its name, its kind, a short help text, a longest length and the box Needed.">
   <figcaption>One field of the answer.</figcaption>
@@ -438,22 +438,30 @@ SPDX-License-Identifier: Apache-2.0
 <p>The other steps ask a model once. An <strong>Agent</strong> works in rounds. You give it a goal and some <strong>tools</strong>. A tool is one thing it may do on your site, such as read the blog posts or make a draft. It uses a tool, reads what came back, and decides what to do next. When the goal is reached, it stops.</p>
 <p>Use it when the next step depends on what it finds. When you know the steps already, use the other AI steps: they cost less, and they work the same way every time.</p>
 <div class="step-card">
-<h4>Example: do we have a post about this product?</h4>
+<h4>Example: do our notes answer this customer?</h4>
 <dl class="facts">
-  <dt>The goal</dt><dd>Look in our blog for posts that speak about this product:<br><code>{{input.product}}</code><br>If there is none, make a draft of three short paragraphs about it. Use only these facts:<br><code>{{input.facts}}</code><br>At the end, say what you found and what you did.</dd>
-  <dt>Its tools</dt><dd><strong>Read a blog post</strong>: runs alone<br><strong>Create a blog post</strong>: asks first</dd>
-  <dt>It gets</dt><dd>The blue teapot, with the same facts as in the example of Generate.</dd>
-  <dt>It does</dt><dd>It looks at the posts. It finds none about the blue teapot. It wants to make a draft, so it asks you. After your yes, the draft is in the blog, and the Agent writes what it did.</dd>
+  <dt>The goal</dt><dd>A customer asks:<br><code>{{input.question}}</code><br>Search our notes for the answer. If no note answers it, save a note with this answer:<br><code>{{input.answer}}</code><br>At the end, say what you found and what you did.</dd>
+  <dt>Its tools</dt><dd><code>knowledge.search</code>: runs alone<br><code>knowledge.save</code>: asks first</dd>
+  <dt>It gets</dt><dd><code>question</code>: Do you wrap gifts?<br><code>answer</code>: Yes. We wrap every order as a gift for 3 euros. Choose it in the cart.</dd>
+  <dt>It does</dt><dd>It searched three times, with other words each time. No note was about gifts. It wanted to save one, so it asked. After the yes, it saved the note and wrote what it did.</dd>
 </dl>
 </div>
-<!-- picture: the Agent step, its goal -->
+<p>A note that an Agent saves waits for one more yes, on a card <strong>Share a note</strong>. Until then, no search finds it. <a href="#skills-knowledge">Chapter 8</a> tells you what notes are for.</p>
 <p>To set it up:</p>
 <ol>
   <li>Write what you want under <strong>The goal</strong>. Say also when it is done.</li>
-  <li>Open <strong>Tools</strong> and press <strong>+ Add a tool</strong>. Search for a tool and press it.</li>
+  <li>Open <strong>Tools</strong> and press <strong>+ Add a tool</strong>. Search by a name or by what the tool does, and press it. Then press <strong>Close the list</strong>.</li>
   <li>Choose for each tool what it may do.</li>
 </ol>
-<!-- picture: the Tools of the step, one runs alone and one asks first -->
+<figure class="phone">
+  <img src="images/35-agent-goal.webp" loading="lazy" alt="The Agent step: the goal with the codes for the question and the answer, and the model of the job Writing below it.">
+  <figcaption>The goal. It says what to do when no note has the answer.</figcaption>
+</figure>
+<p>A tool has a short code name, such as <code>knowledge.search</code>, and a sentence that says what it does. A small word tells its kind: <strong>Read</strong>, <strong>Change</strong>, or <strong>Permanent</strong> for what cannot be taken back.</p>
+<figure class="phone">
+  <img src="images/36-agent-tools.webp" loading="lazy" alt="The Tools of the step: knowledge.search is marked Read and runs alone, knowledge.save is marked Permanent and asks first.">
+  <figcaption>Two tools. The first runs alone, the second asks first.</figcaption>
+</figure>
 <table>
   <tr><th>You choose</th><th>What happens</th></tr>
   <tr><td><strong>Runs alone</strong></td><td>The Agent uses it when it wants. Good for tools that only read.</td></tr>
@@ -461,8 +469,8 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Never</strong></td><td>The tool is taken off. The model does not see it.</td></tr>
 </table>
 <p>The level of the workflow is stronger than your choice. At level 1, every tool asks first. At level 2, a tool that sends something out or cannot be undone always asks.</p>
-<p>A rule under <strong>Never allowed</strong> is stronger than everything. You find these rules under <strong>Autonomy levels</strong>. The Agent does not see such a tool, no card is made, and nobody can approve it. The Audit tells you when your Agent names one. These rules are for workflows. An assistant that you connect from outside, on the <strong>MCP hub</strong> page, has its own rules there.</p>
-<p>The Agent works with <strong>your</strong> rights when you start the run. It can do nothing that you cannot do. When a run starts by itself, it works with the rights of the owner of the workflow.</p>
+<p>A rule under <strong>Never allowed</strong> is stronger than everything. You find these rules under <strong>Autonomy levels</strong>. Such a tool never runs. The Agent is told no and why, no card is made, and nobody can approve it. Some actions have more than one name. A rule on one name stops them all. The Audit tells you when your Agent names one. These rules are for workflows. An assistant that you connect from outside, on the <strong>MCP hub</strong> page, has its own rules there.</p>
+<p>The Agent works with <strong>your</strong> rights when you start the run. It can do nothing that you cannot do. A tool that you may not use is left out, and the Agent works without it. When a run starts by itself, it works with the rights of the owner of the workflow.</p>
 <div class="note"><b>Mails and pages from outside.</b> A stranger can write an order into a mail, and a model may follow it. If your Agent reads texts from outside, let every tool that changes something ask first.</div>
 <h4>It always has an end</h4>
 <p>Four limits stop an Agent that finds no end. You find them on the same page as the goal.</p>
@@ -474,12 +482,19 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Most cost</strong></td><td>empty</td><td>How many US dollars one run of the step may use. Write a small number here, such as 0.20.</td></tr>
 </table>
 <p>At a limit the Agent stops where it is, and the run says which limit it was. What it did before stays.</p>
+<figure class="phone">
+  <img src="images/37-agent-limits.webp" loading="lazy" alt="The four limits of the Agent step, each with a short text below its field.">
+  <figcaption>The limits, below the goal. Here the site stops every Agent after 12 rounds.</figcaption>
+</figure>
 <h4>The card of a tool</h4>
-<p>When a tool asks first, you get a card. Its question names the tool: <strong>Let the agent use "Create a blog post"?</strong> Below it you read what the Agent wants to send, such as the title and the text.</p>
-<!-- picture: the card of a tool -->
+<p>When a tool asks first, you get a card. Its question names the tool: <strong>Let the agent use "Knowledge: save"?</strong> Below it you read what the Agent wants to save, such as the title and the text. Press <strong>The calls</strong> to see exactly what will be sent.</p>
+<figure>
+  <img src="images/38-tool-card.webp" loading="lazy" alt="The card Let the agent use Knowledge: save, with the title, the text and the tags of the note, and the buttons Approve and Reject with a reason.">
+  <figcaption>The Agent wants to save a note. You read all of it before you say yes.</figcaption>
+</figure>
 <ul>
   <li><strong>Approve</strong>: the tool runs once, and the Agent goes on.</li>
-  <li><strong>Reject with a reason</strong>: the tool does not run. The Agent reads your reason and goes on without it. So write what you want instead, for example: <em>We have this post already. Only tell me its title.</em></li>
+  <li><strong>Reject with a reason</strong>: the tool does not run. The Agent reads your reason and goes on without it. So write what you want instead, for example: <em>We have this note already. Only tell me its title.</em></li>
 </ul>
 <p>In the sandbox an Agent calls no model, like every AI step. If you choose <strong>Run it for real</strong>, it calls the model, but only tools that read will run. A tool that changes something is told no.</p>
 
@@ -502,6 +517,7 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 
 <p>The window before the try and the page of the run then say that the model is really called, and that it may cost money. The other steps are still only written down.</p>
+<p>A try says nothing about your live workflow. So it does not change the state of the workflow, or how many of its runs finished well.</p>
 
 <table>
   <tr><th>Choice</th><th>What happens in a try</th></tr>
@@ -525,7 +541,7 @@ SPDX-License-Identifier: Apache-2.0
 </ul>
 <figure>
   <img src="images/07-card-level.webp" loading="lazy" alt="A card that asks whether one step may run.">
-  <figcaption>At level 1, a card like this comes before each step.</figcaption>
+  <figcaption>At level 1, a card like this comes before each step. The words "only reads" tell what the step does.</figcaption>
 </figure>
 
 <h3 id="approvals-answer">Answer a card</h3>
@@ -547,6 +563,14 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>Say what should change, in your own words.</figcaption>
 </figure>
 
+<figure>
+  <img src="images/53-card-answered.webp" loading="lazy" alt="An answered card: a green box says that a master approved it 3 hours ago, and that the run went on and finished.">
+  <figcaption>An answered card says who answered, when, and what happened then. You find it under "Answered".</figcaption>
+</figure>
+<figure class="phone">
+  <img src="images/52-phone-card.webp" loading="lazy" alt="A card on a phone, with Reject and Approve at the bottom of the screen.">
+  <figcaption>A card on a phone. The buttons stay at the bottom.</figcaption>
+</figure>
 <div class="note">After your answer, the page opens the next card by itself. It may belong to another workflow. Read its name before you press again.</div>
 <h3 id="approvals-who">Who may answer</h3>
 <p>The card names the people who may answer. People with full rights in Automation may answer too. The card also shows how much time is left.</p>
@@ -566,11 +590,18 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Waits for a person</strong></td><td>There is a card for someone. Nothing is lost while it waits.</td></tr>
   <tr><td><strong>Held by a budget</strong></td><td>The money for this time is used up. The run waits and keeps its place. <a href="#money-near">Chapter 7</a> tells you more.</td></tr>
   <tr><td><strong>Finished with a warning</strong></td><td>It ended early on a way that has no next step, or an Agent came to a limit. Read the box to see where.</td></tr>
+  <tr><td><strong>Stopped</strong></td><td>A person stopped it, or said no on the card of a step. What was done before stays.</td></tr>
   <tr><td><strong>Failed</strong></td><td>A step could not do its work. The box says which one and why.</td></tr>
 </table>
 <figure>
   <img src="images/11-run-waiting.webp" loading="lazy" alt="A run that waits for a person.">
   <figcaption>A run that waits.</figcaption>
+</figure>
+
+<p>The page of the workflow tells you the same in one line, about its last run. Green is <strong>Healthy</strong>. Amber means that a run waits for you, or that the last one finished with a warning. Red is <strong>Failing</strong>. Only real runs count here, not your tries in the sandbox.</p>
+<figure>
+  <img src="images/54-banner-waits.webp" loading="lazy" alt="The top of a workflow page. An amber line says that a run waits for a person at Look and answer, with the button Answer the card.">
+  <figcaption>Amber: a run waits. Press "Answer the card" to go there.</figcaption>
 </figure>
 
 <h3 id="runs-failed">When a step fails</h3>
@@ -590,20 +621,27 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Cost</strong></td><td>How many calls it made, on which model, and for how much. A step that asked no model says so.</td></tr>
 </table>
 <figure>
-  <img src="images/32-mail-run.webp" loading="lazy" alt="A run of the mail example. The last step wrote: Order 10517, Omar: He wants to know where his tea set parcel is.">
-  <figcaption>The log of the last step, with the facts that Extract found.</figcaption>
+  <img src="images/32-mail-run.webp" loading="lazy" alt="A try of the mail example. A blue box says that two steps really called their models. The last step wrote: Order 10517, Omar: He wants to know where his tea set parcel is.">
+  <figcaption>The log of the last step, with the facts that Extract found. The blue box names the steps that called a model in this try.</figcaption>
+</figure>
+<figure>
+  <img src="images/40-run-step-log.webp" loading="lazy" alt="The log of the step Write the draft: a card, the answer of the model, and the same again marked round 2.">
+  <figcaption>The log of a step that wrote two times. The second time came after "Ask for changes", so it says "round 2".</figcaption>
 </figure>
 <figure>
   <img src="images/27-input-output.webp" loading="lazy" alt="Two dark boxes side by side: what the step received and what it handed on.">
   <figcaption>Input and output. Look for "text" on the right: it is what the model wrote.</figcaption>
 </figure>
 <figure>
-  <img src="images/41-run-step-cost.webp" loading="lazy" alt="The Cost part of an AI step.">
+  <img src="images/41-run-step-cost.webp" loading="lazy" alt="The Cost part of an AI step: two calls to the same model, each with its tokens and the words no price.">
   <figcaption>The cost of one step.</figcaption>
 </figure>
 <h3 id="runs-turns">What an Agent did</h3>
 <p>A run with an Agent has one more part: <strong>Turns</strong>. A turn is one round of the Agent. You see what the model wrote, which tools it used, what it sent to them, and what each turn cost. While the run works, the new turns appear by themselves.</p>
-<!-- picture: the Turns of an Agent -->
+<figure>
+  <img src="images/39-agent-turns.webp" loading="lazy" alt="Three turns: the Agent searched the notes one time, then two times more, then saved a note. Beside the last tool stands ran, approved.">
+  <figcaption>Three turns of the example. The first tools ran alone, the last one after a yes.</figcaption>
+</figure>
 <table>
   <tr><th>Beside a tool</th><th>It means</th></tr>
   <tr><td><strong>ran</strong></td><td>It ran alone.</td></tr>
@@ -611,7 +649,8 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>ran, approved</strong></td><td>A person said yes, and it ran.</td></tr>
   <tr><td><strong>approved, but it failed</strong></td><td>A person said yes, but the tool could not do it. The reason stands below.</td></tr>
   <tr><td><strong>a person said no</strong></td><td>It did not run. The Agent was told your reason.</td></tr>
-  <tr><td><strong>refused</strong></td><td>A rule of the site, or a missing right, does not allow it.</td></tr>
+  <tr><td><strong>never allowed</strong></td><td>A rule under <strong>Never allowed</strong> stopped it. The log says which one.</td></tr>
+  <tr><td><strong>refused</strong></td><td>The site or a missing right does not allow it. The reason stands below.</td></tr>
   <tr><td><strong>past the cap</strong></td><td>It asked for more tools than <strong>Most tool calls</strong> allows.</td></tr>
 </table>
 
@@ -625,7 +664,6 @@ SPDX-License-Identifier: Apache-2.0
   <li>Write the amount, and choose <strong>Day</strong> or <strong>Month</strong>.</li>
   <li>Choose what happens when it is reached, and press <strong>Save the budget</strong>.</li>
 </ol>
-<!-- picture: the window New budget -->
 <div class="step-card">
 <h4>Example: the mail sorter of the shop</h4>
 <dl class="facts">
@@ -635,6 +673,10 @@ SPDX-License-Identifier: Apache-2.0
   <dt>Warn the owner at</dt><dd>80%</dd>
 </dl>
 </div>
+<figure>
+  <img src="images/44-new-budget.webp" loading="lazy" alt="The window New budget: a workflow is chosen, with 2 dollars for each day, and the warning at 80 percent.">
+  <figcaption>The budget of the example.</figcaption>
+</figure>
 <table>
   <tr><th>When it is reached</th><th>What happens</th></tr>
   <tr><td><strong>Switch to the cheaper model first, then hold</strong></td><td>From the warning on, steps may use a cheaper model. At the full amount, the runs wait.</td></tr>
@@ -648,7 +690,10 @@ SPDX-License-Identifier: Apache-2.0
 
 <h3 id="money-near">Near the end, and used up</h3>
 <p>Every budget is one line on the page. The mark on its bar shows where you are warned.</p>
-<!-- picture: three budgets, On track, Near limit and Held -->
+<figure>
+  <img src="images/45-three-budgets.webp" loading="lazy" alt="Three budgets: a red bar marked Held, an amber bar marked Near limit, and a blue bar marked On track.">
+  <figcaption>Three budgets of a month.</figcaption>
+</figure>
 <table>
   <tr><th>You see</th><th>It means</th></tr>
   <tr><td><strong>On track</strong></td><td>There is enough.</td></tr>
@@ -660,8 +705,11 @@ SPDX-License-Identifier: Apache-2.0
   <li><strong>A run that is already working waits.</strong> Its page says <strong>Held by a budget</strong>. It keeps its place, and nothing is paid two times.</li>
   <li><strong>A new run does not start.</strong> You read why, for example: <em>Held: this workflow's budget of the day is spent.</em></li>
 </ul>
-<!-- picture: a run held by a budget -->
-<p>The waiting runs go on by themselves when a new day or month begins, or when somebody raises the budget. The oldest run goes first. To raise it now, press <strong>Open the budget</strong> on the page of the run, write a higher amount and save.</p>
+<figure>
+  <img src="images/46-run-held.webp" loading="lazy" alt="A run marked Held by a budget. A yellow box says that the budget of the project holds it, and has the button Open the budget.">
+  <figcaption>This run waits before its next call, because the budget of its project is used up.</figcaption>
+</figure>
+<p>The waiting runs go on by themselves when a new day or month begins, or when somebody raises the budget or deletes it. The oldest run goes first. To raise it now, press <strong>Open the budget</strong> on the page of the run, write a higher amount and save.</p>
 <div class="note">Before a call, the budget keeps money back for the longest answer that is allowed. So a run may wait a little before the full amount is used. That is right: this way the budget is never passed.</div>
 <p>You can raise a budget of a workflow when you own its project. A budget of a project or of the site is raised by the owner of the site.</p>
 
@@ -680,7 +728,10 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>What did the site use this month, or today?</td><td><strong>Budgets</strong>, then <strong>This month</strong> or <strong>Today</strong>.</td></tr>
   <tr><td>Which model costs the most?</td><td><strong>Budgets</strong>, then <strong>By model</strong>.</td></tr>
 </table>
-<!-- picture: This month, with the bar of each day -->
+<figure>
+  <img src="images/48-this-month.webp" loading="lazy" alt="This month: 26.48 dollars and more of 600, with one bar for each day and a line at the limit of a day.">
+  <figcaption>The month so far. Each bar is one day, and the red line is the most for one day.</figcaption>
+</figure>
 <p>You may also see these words:</p>
 <ul>
   <li><strong>no price</strong>: nobody told the site what this model costs. A budget cannot count it. <a href="#models-price">Write its price</a>.</li>
@@ -692,12 +743,15 @@ SPDX-License-Identifier: Apache-2.0
 <h2 id="skills">8. Skills and Knowledge</h2>
 <p>Both help a model to sound like your shop and to know what your shop knows. You need neither for your first workflow.</p>
 <h3 id="skills-skill">A skill: how you write</h3>
-<p>A <strong>skill</strong> is a page of rules with a name. You write the rules once, and many steps use them. When you change the skill, every step follows. One skill is there from the start: <strong>Writing a blog post</strong>. It says, for example: one idea in each paragraph, short sentences, no sales words. The template of chapter 1 uses it.</p>
+<p>A <strong>skill</strong> is a page of rules with a name. You write the rules once, and many steps use them. When you change the skill, every step follows. One skill is there from the start: <code>writing-a-blog-post</code>. It says, for example: one idea in each paragraph, short sentences, no sales words. The template of chapter 1 uses it.</p>
 <ol>
   <li>Press the AI step and open <strong>Skills</strong>.</li>
-  <li>Press <strong>+ Add a skill</strong> and pick one.</li>
+  <li>Press <strong>+ Add a skill</strong> and pick one. Then press <strong>Close the list</strong>.</li>
 </ol>
-<!-- picture: the Skills of a step -->
+<figure class="phone">
+  <img src="images/49-step-skills.webp" loading="lazy" alt="The Skills of a step: the list with two skills, and writing-a-blog-post picked. It adds 172 tokens to every call.">
+  <figcaption>The skill of the template. It adds 172 tokens to every call.</figcaption>
+</figure>
 <p>The rules go to the model with every call of the step, and an Agent makes a call in each round. So a long skill makes every call a little more expensive. The list says how many tokens each skill adds. If a skill has more files, the model asks for one only when it needs it. For a rule of one step only, use <strong>Instructions</strong>.</p>
 <div class="gap"><b>You cannot write your own skill on a page yet.</b> The button <strong>New skill</strong> in the Library only tells you so. Until then, the person who runs the server can add a skill for you. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/65">#65</a>.</div>
 
@@ -758,9 +812,9 @@ SPDX-License-Identifier: Apache-2.0
 <table class="say">
   <tr><th>Message</th><th>It means</th><th>What to do</th></tr>
   <tr><td>The agent stopped at its cap on <em>rounds</em>.</td><td>It came to one of its four limits.</td><td>Open <strong>Turns</strong>. If it was on a good way, raise the limit. If it went in circles, make the goal smaller and clearer.</td></tr>
-  <tr><td>This tool is not offered to the person this run acts as.</td><td>The person who started the run has no right to use the tool.</td><td>Somebody with the right starts the run, or an admin gives the right.</td></tr>
+  <tr><td>This tool is not offered to the person this run acts as.<br>The Agent writes that it has no tools.</td><td>The person who started the run has no right to use the tool. The run can still say <strong>Finished well</strong>. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/304">#304</a>.</td><td>Somebody with the right starts the run, or an admin gives the right.</td></tr>
   <tr><td>This site does not offer it now, so the model never sees it.</td><td>The tool on the step was turned off or removed.</td><td>Take it off the step.</td></tr>
-  <tr><td>This site never allows a workflow to use <em>name</em>, at any level, and no approval changes it.</td><td>A rule under <strong>Never allowed</strong> names this tool. The reason of the rule is in the message.</td><td>Take the tool off the step. Or an admin removes the rule under <strong>Autonomy levels</strong>.</td></tr>
+  <tr><td>This site never allows a workflow to use <em>name</em>, at any level, and no approval changes it.</td><td>A rule under <strong>Never allowed</strong> names this tool, or another name of the same action. The reason of the rule is in the message.</td><td>Take the tool off the step. Or an admin removes the rule under <strong>Autonomy levels</strong>.</td></tr>
   <tr><td>The run stopped while the agent used the tool <em>name</em>, so it may have run. It was not run again: check what is there.</td><td>The server stopped in the middle of the work.</td><td>Look if the thing is there, for example the draft in the blog.</td></tr>
 </table>
 <h3 id="wrong-card">A card</h3>
@@ -780,7 +834,6 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>Versions and tests of a prompt. <a href="https://github.com/mishka-group/mishka_automation/issues/43">#43</a></td><td>Every published version of the workflow keeps its prompts. Open <strong>Versions</strong> and press <strong>Roll back to it</strong>.</td></tr>
   <tr><td>Your own agent, a server agent, and the step <strong>Coding agent</strong>. <a href="https://github.com/mishka-group/mishka_automation/issues/40">#40</a></td><td>An AI step always asks a model of one of your providers.</td></tr>
   <tr><td>Prices that follow the provider by themselves. <a href="https://github.com/mishka-group/mishka_automation/issues/73">#73</a></td><td>Look at the prices of your models from time to time, and correct them in Settings.</td></tr>
-  <tr><td>Move a label or a field up and down. <a href="https://github.com/mishka-group/mishka_automation/issues/289">#289</a></td><td>Remove it and add it again.</td></tr>
 </table>
 </main>
 </div>
