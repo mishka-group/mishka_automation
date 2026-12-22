@@ -337,6 +337,43 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["sandbox"]
   end
 
+  test "the outcome Answer with my outcome shows is the one it saves, also after another choice",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-sandbox") |> render_click()
+
+    choose = fn values ->
+      view
+      |> form("[id^=step-sandbox-wait][id$=-form]", %{"form" => values})
+      |> render_change()
+
+      {:ok, session} = find_session(workflow.id)
+      data = Enum.find(session.document.nodes, &(&1.id == "wait")).data
+      saved = MishkaAutomation.Shapes.to_data(data["sandbox"] || %{})["outcome"]
+      {saved, chosen_outcome(view)}
+    end
+
+    assert {"ok", "ok"} = choose.(%{"mode" => "answer"})
+    assert view |> element("[data-testid=sandbox-ready]") |> render() =~ "answers &quot;ok&quot;"
+    assert {"error", "error"} = choose.(%{"mode" => "answer", "outcome" => "error"})
+    assert {nil, nil} = choose.(%{"mode" => "record"})
+    assert {"error", "error"} = choose.(%{"mode" => "answer"})
+  end
+
+  # The option the browser shows in the Outcome select: the marked one, else the first.
+  defp chosen_outcome(view) do
+    select =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=step-sandbox-wait] select[name='form[outcome]']")
+
+    marked = select |> LazyHTML.query("option[selected]") |> LazyHTML.attribute("value")
+
+    List.first(marked) ||
+      select |> LazyHTML.query("option") |> LazyHTML.attribute("value") |> List.first()
+  end
+
   test "Rename opens the builder's name field over the Inspector's name, in the browser, no window",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))

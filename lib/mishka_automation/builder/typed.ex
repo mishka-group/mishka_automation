@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Builder.Typed do
     WorkflowKnowledge
   }
 
+  alias MishkaAutomationWeb.FormState
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -432,6 +433,11 @@ defmodule MishkaAutomation.Builder.Typed do
          %{static: %{resource: MishkaAutomation.Builder.WorkflowKnowledge}} = state
        ),
        do: values |> picked(state, :reads) |> picked(state, :writes)
+
+  # The change to "Answer with my outcome" brings up the Outcome field, so the browser has not sent
+  # it yet: the outcome the field comes up with is the one kept.
+  defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.StepSandbox}} = state),
+    do: Map.put_new_lazy(values, "outcome", fn -> FormState.value(state, :outcome, nil) end)
 
   defp with_picks(values, %{static: %{resource: form}} = state),
     do: form |> SetupForm.ask(:picks, [], []) |> Enum.reduce(values, &picked(&2, state, &1))
