@@ -1290,6 +1290,21 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "send"}] = repeat_findings(ctx, ignores)
     end
 
+    test "a step that asks a model has no receiver, so its second try is no warning", ctx do
+      ask = %{
+        "id" => "ask",
+        "group" => "collect",
+        "type" => "ai.generate",
+        "name" => "Write it",
+        "settings" => %{"prompt" => "Write a summary"}
+      }
+
+      for type <- ~w(ai.generate ai.extract ai.classify ai.agent ai.compare) do
+        assert MishkaAutomation.StepType.repeat(%{ask | "type" => type}) == :keyed
+        assert repeat_findings(ctx, %{ask | "type" => type}) == []
+      end
+    end
+
     test "a receiver that honours the key, one try or a GET is no warning", ctx do
       honours = put_in(post(%{})["settings"]["receiver"], "honours")
       assert repeat_findings(ctx, honours) == []
