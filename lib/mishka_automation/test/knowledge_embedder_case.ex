@@ -64,11 +64,14 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
     context = %{site_id: nil, settings: kept}
 
     for model <- embedder.models(context) do
-      assert {:ok, found} = Embedder.model(embedder, context, model.id),
+      assert {:ok, _found} = Embedder.model(embedder, context, model.id),
              "#{inspect(model.id)} is listed but not found by its id"
 
-      assert found.max_batch >= 1 and found.max_tokens >= 1
-      assert sized?(found.dimensions), "#{inspect(model.id)} has a size that is not one"
+      # As the embedder lists them: `Embedder.model/3` raises a limit under 1 to 1.
+      assert model.max_batch >= 1 and model.max_tokens >= 1,
+             "#{inspect(model.id)} has a batch or a token limit under 1"
+
+      assert sized?(model.dimensions), "#{inspect(model.id)} has a size that is not one"
     end
   end
 
