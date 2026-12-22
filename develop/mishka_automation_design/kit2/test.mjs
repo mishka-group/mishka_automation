@@ -2,9 +2,11 @@
 //   node test.mjs shot <Page> [out.png] [--state '{"k":1}'] [--store '{"sel":{}}'] [--view 1440x900] [--wait ms] [--click "text"] [--hover "aria-label"]
 //   node test.mjs smoke [Page ...]     press every control of every page, report what does nothing or throws
 //   node test.mjs static               rules on the built files: every control has a handler, holes resolve, no dashes
-import puppeteer from '/Users/shahryar/Documents/Programming/Elixir/videos/mishka-cms-intro/node_modules/puppeteer-core/lib/puppeteer/puppeteer-core.js';
 import fs from 'node:fs';
 import path from 'node:path';
+
+// puppeteer-core from this folder's node_modules, or the file PUPPETEER_CORE names.
+const { default: puppeteer } = await import(process.env.PUPPETEER_CORE || 'puppeteer-core');
 
 const KIT = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.dirname(KIT);

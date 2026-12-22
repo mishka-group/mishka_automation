@@ -194,7 +194,7 @@ def preview(metas, tag=""):
         t = re.search(r"<title>(.*?)</title>", html)
         mh = re.search(r"min-height: (\d+)px", body)
         pages[f.name.replace(".dc.html", "")] = {"head": h.group(1) if h else "", "body": body, "script": m.group(1), "title": t.group(1) if t else f.stem, "h": int(mh.group(1)) if mh else 1200}
-    logo = pathlib.Path("/Users/shahryar/Documents/Programming/Elixir/mishka_cms/priv/static/images/mishka-logo.svg")
+    logo = KIT.parents[3] / "mishka_cms/priv/static/images/mishka-logo.svg"
     import base64
     uri = "data:image/svg+xml;base64," + base64.b64encode(logo.read_bytes()).decode()
     blob = json.dumps(pages).replace("/_blob/ebb1f5ad7c40078191724173675fa4ae", uri).replace("</script>", "<\\/script>")
