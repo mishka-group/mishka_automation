@@ -135,7 +135,7 @@ defmodule MishkaAutomation.AI.OnProvider do
           {:ok, found()} | {:error, String.t()}
   def find(site_id, slug, id, what)
       when is_binary(site_id) and is_binary(slug) and is_binary(id) do
-    with {:ok, provider} <- provider(site_id, slug, id),
+    with {:ok, provider} <- provider(site_id, slug, id, what),
          {:ok, keys} <- keys(provider),
          {:ok, plugin} <- Provider.fetch(provider.kind),
          {:ok, model, listed?} <- offered(plugin, provider, id, what),
@@ -150,14 +150,19 @@ defmodule MishkaAutomation.AI.OnProvider do
     end
   end
 
-  def find(_site_id, _slug, _id, _what),
+  def find(_site_id, _slug, _id, what),
     do:
       {:error,
        gettext(
-         "No model provider of this site is picked for it yet. Pick one, and its model, in Settings, Knowledge."
+         "No model provider of this site is picked for it yet. Pick one, and its model, under \"{$part}\".",
+         part: part(what)
        )}
 
-  defp provider(site_id, slug, id) do
+  # Where it is picked, by the name of its part: the sentence is read on that page too.
+  defp part(:embeds), do: gettext("Model for embeddings")
+  defp part(:reranks), do: gettext("Reranker")
+
+  defp provider(site_id, slug, id, what) do
     ModelProvider
     |> Ash.Query.filter(slug == ^slug)
     |> Ash.Query.load([
@@ -173,8 +178,9 @@ defmodule MishkaAutomation.AI.OnProvider do
       _none ->
         {:error,
          gettext(
-           "This site has no model provider \"{$name}\" now. Pick another in Settings, Knowledge.",
-           name: slug
+           ~s(This site has no model provider "{$name}" now. Pick another under "{$part}".),
+           name: slug,
+           part: part(what)
          )}
     end
   end

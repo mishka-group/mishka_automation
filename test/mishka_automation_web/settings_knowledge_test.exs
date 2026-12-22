@@ -495,11 +495,11 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
       view = open(conn)
 
       assert text(view, "[data-testid=settings-knowledge-state]") == [
-               "On: openai:text-embedding-3-small"
+               "Not working: openai:text-embedding-3-small"
              ]
 
       assert text(view, "[data-testid=settings-knowledge-pick]") == [
-               "No model provider of this site is picked for it yet. Pick one, and its model, in Settings, Knowledge."
+               "No model provider of this site is picked for it yet. Pick one, and its model, under \"Model for embeddings\"."
              ]
 
       assert has_element?(view, "[data-testid=settings-knowledge-see-cost][disabled]")

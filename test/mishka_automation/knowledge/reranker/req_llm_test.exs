@@ -101,9 +101,11 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlmTest do
     assert {:error, "The provider refused the key."} =
              ReqLlm.rerank("q", ["a", "b"], %{model: ctx.model}, context(ctx.site))
 
-    assert {:error,
-            "No model provider of this site is picked for it yet. Pick one, and its model, in Settings, Knowledge."} =
+    assert {:error, none} =
              ReqLlm.rerank("q", ["a"], %{model: ctx.model}, %{site_id: ctx.site.id, settings: %{}})
+
+    assert unmarked(none) ==
+             ~s(No model provider of this site is picked for it yet. Pick one, and its model, under "Reranker".)
 
     Req.Test.stub(
       @stub,

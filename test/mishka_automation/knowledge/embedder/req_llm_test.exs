@@ -373,10 +373,10 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
 
       # A space kept before #271 named a connection.
       assert said.("openai:" <> @small, %{"connection" => "OpenAI"}) ==
-               "No model provider of this site is picked for it yet. Pick one, and its model, in Settings, Knowledge."
+               "No model provider of this site is picked for it yet. Pick one, and its model, under \"Model for embeddings\"."
 
       assert said.(@small, %{"provider" => "gone"}) ==
-               "This site has no model provider \"gone\" now. Pick another in Settings, Knowledge."
+               "This site has no model provider \"gone\" now. Pick another under \"Model for embeddings\"."
 
       assert said.("gpt-4o", %{"provider" => "openai"}) ==
                "OpenAI has no model \"gpt-4o\" that embeds."

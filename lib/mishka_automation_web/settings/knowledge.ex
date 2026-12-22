@@ -390,8 +390,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       >
         <:tools>
           <Frame.pill
-            tone={(@status && @status.live && :ok) || :mute}
-            label={state_label(@status)}
+            tone={state_tone(@status, @models)}
+            label={state_label(@status, @models)}
             testid="settings-knowledge-state"
           />
         </:tools>
@@ -554,8 +554,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       >
         <:tools>
           <Frame.pill
-            tone={(@reranker && :ok) || :mute}
-            label={(@reranker && gettext("On: {$model}", model: @reranker.model)) || gettext("Off")}
+            tone={(@reranker && model_tone(@models.reranker)) || :mute}
+            label={(@reranker && model_label(@reranker.model, @models.reranker)) || gettext("Off")}
             testid="settings-knowledge-reranker-state"
           />
           <Components.action_button
@@ -640,8 +640,23 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
         do: {parser.label, (parser.sentence && gettext("Off")) || gettext("Read")}
       )
 
-  defp state_label(%{live: %{space: %{model: model}}}), do: gettext("On: {$model}", model: model)
-  defp state_label(_status), do: gettext("Off: search by words")
+  defp state_tone(%{live: %{}}, %{live: live}), do: model_tone(live)
+  defp state_tone(_status, _models), do: :mute
+
+  defp state_label(%{live: %{space: %{model: model}}}, %{live: live}),
+    do: model_label(model, live)
+
+  defp state_label(_status, _models), do: gettext("Off: search by words")
+
+  # A model kept earlier that cannot be called now is not on, whatever the site still holds of it.
+  defp model_tone(found), do: if(unusable(found), do: :warn, else: :ok)
+
+  defp model_label(model, found) do
+    case unusable(found) do
+      nil -> gettext("On: {$model}", model: model)
+      _why -> gettext("Not working: {$model}", model: model)
+    end
+  end
 
   defp waits(why),
     do:
