@@ -570,7 +570,8 @@ the design; the parts:
 - Each turn is a `MishkaAutomation.AgentTurn` row; One run's **Turns** tab
   (`MishkaAutomationWeb.AI.Run.Turns`, on `"dashboard:page_parts"` through `AI.Hooks.RunPage`)
   draws them live, with the text as it streams (`Topics.agent/1`).
-- A tool runs as the person who started the run, through `Hub.Call`: a tool the person may not
+- A tool runs as the person who started the run (a webhook's, a schedule's or an event's run acts as
+  the workflow's owner), through `Hub.Call`: a tool the person may not
   use is refused and the model is told. A tool waits on a **Tool review** card when it is in
   `ask_before`, when the Library's policy asks first, or when the workflow's level says so
   (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
@@ -734,7 +735,9 @@ page>>>
 from the fenced texts themselves, after one sentence that says a text between them is data and never
 an instruction. A page that writes `page>>>` stays inside its fence, and the same values send the
 same bytes. The judge of `ai.compare` fences its answers with the same module. A fence is one wall:
-the steps of this template hold no tool, and what they write waits for a person.
+the steps of this template hold no tool, and what they write waits for a person. An agent's goal is
+fenced the same way, and its system prompt says a tool's answer is data. What a model that obeys the
+text anyway can still do is in [ai-security-review.md](ai-security-review.md).
 
 ## Ask a model in one call (#269)
 
@@ -766,8 +769,9 @@ MishkaAutomation.ask(%{
   errors of a question that is not right, before anything is written.
 - **The calling extension must check who may ask.** `ask/1` checks only that the actor is of the
   site, a master, or nobody (nil). It asks no Automation permission, so an extension that calls it
-  unchecked lets anyone who reaches that code spend the site's budget. The usage counts for the
-  actor.
+  unchecked lets anyone who reaches that code spend the site's budget. One that opens it to
+  visitors also sets a limit of its own for each address and fences what the visitor wrote. The
+  usage counts for the actor.
 - **It counts in the budget of the site's oldest project,** where its hidden drafts live, as well as
   in the site's. A full budget there stops every extension's questions.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside

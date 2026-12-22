@@ -37,5 +37,5 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 
 ## Left
 
-- `docs/ai-security-review.md`, the illustrated guide, the check in Chrome with the real blog, and
+- The illustrated guide, the check in Chrome with the real blog, and
   the stage's close (#269 stays open).

@@ -308,5 +308,40 @@ defmodule MishkaAutomation.AI.SecurityReviewTest do
 
       assert names == [to_string(ctx.project.name)]
     end
+
+    test "started from outside acts as the workflow's owner, who answers its card", ctx do
+      staff =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      workflow = agent!(ctx)
+
+      trigger =
+        MishkaAutomation.add_trigger!(%{workflow_id: workflow.id, type: "webhook"},
+          actor: staff,
+          tenant: ctx.site.id
+        )
+
+      AI.expect_call(
+        ctx.stand_in,
+        {:tool_calls, [{"hub_test-project-create", %{"input" => %{"name" => "Published"}}}]}
+      )
+
+      assert {:ok, %{outcome: :started}} =
+               MishkaAutomation.fire_trigger(
+                 trigger,
+                 %{event_id: "mail-1", payload: %{"mail" => @order}},
+                 tenant: ctx.site.id,
+                 context: %{private: %{ash_oban?: true}}
+               )
+
+      drain()
+      [run] = MishkaAutomation.list_runs!(opts(ctx))
+      run = reload(ctx, run)
+
+      assert {run.state, run.started_by_kind} == {:waiting, :webhook}
+      assert run.started_by_id == workflow.owner_id
+      refute run.started_by_id == staff.id
+      assert %{card_class: "tool_review"} = card!(ctx, run)
+    end
   end
 end

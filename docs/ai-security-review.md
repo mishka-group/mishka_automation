@@ -1,0 +1,149 @@
+# The AI part: security review
+
+The review #269 asks for, of the AI steps, the model call and their pages, the way
+[hub-security-review.md](hub-security-review.md) is the hub's. Read in the code on `master`
+(`43752b6d`, and again after `176f7659`) on 2026-12-22. Every test it names runs on the local stand-in provider with answers
+written by hand: no text that looks like an attack goes to a real provider.
+
+`test/mishka_automation/ai/security_review_test.exs` holds what no other test held: what a hostile
+page or mail can do to a run, and where a provider's key may go.
+
+One rule carries the rest: **a model that obeys a hidden instruction is expected.** A fence makes
+that rarer and stops nothing by itself. What stops it is what the step may do: the tools it names,
+the person it runs as, the card a person answers, the caps and the budget.
+
+## A key
+
+| Question | Answer | Held by |
+|---|---|---|
+| Typed | The six pages a key or a secret is typed on log no event of it, and a crash of one names the page and never the value (`SecretPage`, #280). | `secret_page_test.exs`, `secret_params_log_test.exs` |
+| Checked | One listing call with no redirect and no retry, its address checked first. A refused key writes nothing, and the sentence is cut free of the key. | `ai/key_check_test.exs` |
+| Sealed | A key is a connection: sealed with the endpoint's secret, not public, never answered. A provider's row takes no header whose name says it carries a secret. **Fixed:** the list missed some providers' own names (below, 5). | `connection_test.exs` "the secret is sealed"; `ai/models_test.exs` "a secret header" |
+| Read for a call | Opened for that one call on its own site, and handed to ReqLLM as an option of the call; no row, telemetry event or global setting holds it. | `ai/call_test.exs` "a key of one site is never used for another"; `security_review_test.exs` "the run keeps none of it" |
+| Sent | To the host it was typed for. **Fixed:** the call did not compare the two (1). A redirect is never followed. | `security_review_test.exs` "a provider moved to another address"; `connection_test.exs` "stays with its host"; `settings_providers_test.exs` "asks for its key again" |
+| In a log or a crash report | Cut from every line of ReqLLM, Finch, Req and Mint and from every crash report while the call is in flight, in any process. **Fixed:** an exception the call itself raised went on with the key in it (4). | `ai/auth_log_test.exs` |
+| In an error kept on a step | A provider that repeats the key in its answer has it cut, as it is and URL-encoded, before the sentence is made. | `ai/call_test.exs` "a provider's error repeating the key", "a stream's error repeating the key" |
+| In a run's Input, its log and exports | A value under a name that reads like a secret is `[hidden]`. A count of tokens is shown only when it is a whole number under one of a fixed list of names, so a text under such a name, or a number under any other, stays hidden. | `engine/journal_lines_test.exs` "a number of tokens is shown, a token never is" |
+| In the hub's tools | No input schema, answer, dry run or call log names a secret. | `hub/security_review_test.exs`, `hub/agent_actions_test.exs` |
+| In a recorded fixture | The recorder cuts the key, session ids and account ids before it writes, and the env file of real keys may not be inside the project. | `ai/call_test.exs` "a forward writes the answer without the key" |
+| Rotated, removed | A new key replaces the sealed one in place, with who and why in the history and never the value. Removing the connection removes the provider's link with it, and the next call says it has no key. A paused or ended one is refused at the call. | `settings_providers_test.exs`, `connection_history_test.exs` |
+
+## A prompt
+
+- **What is sent:** the step's own text, its instructions, its skills, and the values its
+  `{{...}}` names. Nothing else of the run is added. The system prompt never holds a run's value.
+- **What a reader of a page does not see** (comments, scripts, styles, templates, attributes) is
+  not sent: `security_review_test.exs` "what a reader does not see is not sent".
+- **What is kept:** the step run keeps its settings (the prompt as written, not as filled), the
+  run's input and the answer, with secret names hidden. An agent's turns keep the model's words,
+  its tool calls and each tool's answer. A usage row keeps counts, a model and a price, never a
+  text.
+- **Who reads it later:** the people of the site who may read the run. An agent's turns are asked
+  for after the run was read as the person; the rows' own rule is looser than the run's (open, 9).
+- **A key typed into a prompt is a text like any other** and is not hidden. A key belongs in a
+  connection.
+- **`MishkaAutomation.ask/1`** keeps its question's values in a hidden try's run for up to a day.
+
+## What a tool may reach
+
+| Fence | How | Held by |
+|---|---|---|
+| Only the tools the step names, and only those its person may use | The model is offered the step's list crossed with the person's catalogue. A made-up name is told unknown. | `scenarios/ai_agent_workflow_test.exs` "a tool the model makes up"; `security_review_test.exs` "that follows it is told an unnamed tool is unknown" |
+| It runs as the run's person, on the run's site | Through the hub's own door, so its rules, the Library's "Ask first" and the call log hold. A run a webhook, a schedule or an event starts acts as the workflow's **owner**, so its agent has the owner's tools; with no person to act as, it runs none. | `ai_agent_workflow_test.exs` "a write the Library asks first"; `security_review_test.exs` "started from outside acts as the workflow's owner" |
+| A person answers first | A tool in `ask_before`, one the Library asks first, or one the level holds waits on a card. Another site's person cannot answer it. | `ai_agent_workflow_test.exs` "a person of another site cannot answer the card", "at level 2 a tool that reaches outside asks" |
+| A plugin that fails refuses | The gate events stop at the first plugin that raises, and the call is refused with its name. | `ai_agent_workflow_test.exs` "a plugin of the tool fence that fails"; `ai/call_test.exs` "a plugin that raises before a stopping one" |
+| No call runs twice | A call's claim is written before it runs (#273). One with no known end is not run again, and the run says so. | `hub/call_key_test.exs`, `hub/call_key_race_test.exs`; `ai_agent_workflow_test.exs` "the engine stopped around a tool" |
+| It never moves a provider, its keys or its prices | **Fixed:** the hub left a provider's address and keys to an agent (1). They are a person's now; a job's model and a model's price ask first. | `security_review_test.exs` "is a person's to do"; `hub/agent_actions_contract_test.exs` |
+| It ends | Rounds, tool calls, minutes and cost each cap the step. | `ai_agent_workflow_test.exs` "caps"; `ai/agent_test.exs` "the caps" |
+
+`read_skill_file` passes none of these gates, by design, and it is no way around them. It reads a
+row, never the disk: a file of a live skill the step names, of the run's site or global, that the
+skill's own `SKILL.md` names by its whole path. Each file is read once, three a step at most, and
+each read counts as a tool call. Held by `ai_agent_workflow_test.exs` "are three in the whole step,
+each once, by the exact path SKILL.md names" and "count toward the step's cap on tool calls", and by
+`skills_test.exs` "site A never reads site B's skills" and "a file is named only by its whole path".
+
+## A text from outside
+
+| Text | Its fence | Held by |
+|---|---|---|
+| A fetched page, a webhook's body, a mail | Between two lines of the prompt, marked so the text cannot write the closing one. The workflow's author writes the fence: a value outside one is sent as plain prompt. **Fixed:** an agent step's goal was not marked (2). | `ai/fence_test.exs`; `security_review_test.exs` "stays inside its fence", "cannot have its fence closed by it" |
+| Facts a first model read from the page | Fenced again for the next step. | `security_review_test.exs` "facts that carry the order on" |
+| A candidate's answer, for the judge | A mark drawn at random. | `ai/judge_test.exs` "an answer cannot close its fence" |
+| A skill's text and its files | Fenced. A skill that writes the fence's own lines is refused when it is saved. | `skills_test.exs` "a skill's text sits in a fence it cannot close" |
+| A tool's answer | Sent as a tool's result, never as the person's words, 20,000 letters at most. **Fixed:** the agent is now told it is data (3). | `security_review_test.exs` "is told a tool's answer is data" |
+
+**A model that obeys anyway.** On the template, neither step has a tool: it can change the words of
+a draft, which a person sees before the post is made (`security_review_test.exs` "only changes a
+draft"). An agent meets the table above. What is left to it is what its author gave it: a tool that
+runs alone, on what the run's person may do. A tool that changes something with an undo runs alone
+from level 2 unless the Library asks first, and a run started from outside has its owner's
+permissions. So an agent that reads a text from outside should have every tool that writes in
+`ask_before`, and an owner with no more permissions than the work needs. The builder does not say
+this yet (7).
+
+## Money
+
+| Question | Answer | Held by |
+|---|---|---|
+| Calls at once near a cap | Each holds its worst case under a lock before it is sent, across nodes. | `ai/budget_gate_test.exs` "calls at once near the cap", `ai/budget_gate_nodes_test.exs` |
+| A second try | Passes the gate again; a try that was billed and broke keeps its row. | `ai/call_tries_test.exs` |
+| A fallback, ours or the provider's | Ours passes the gate as its own call. The provider's own is counted at the dearest model that may answer. | `ai/budget_gate_test.exs` "a refusal's fallback", "a model with a server-side fallback" |
+| A provider's monthly cap | Holds with no budget at all, and calls at once never pass it together. | `ai/provider_cap_test.exs` |
+| A spent budget | Refuses new runs, a schedule's and a webhook's too. | `ai/budget_start_test.exs` |
+| A run started many times from outside | A webhook checks a signature or a secret address, unless its author chose "Nothing" (a site can take that choice away). A repeated delivery is one run, and a workflow starts 60 runs a minute at most unless the site says otherwise. **Open:** nothing says that such a workflow has no budget (6). | `triggers/webhook_test.exs` "a replayed call starts nothing", "a bad, missing or old signature is refused"; `triggers/fire_test.exs` "a site's starts a minute hold a busy workflow"; `triggers/settings_part_test.exs` |
+| A model with no known price | No budget can count it, so none stops it. It reads "no price" and never $0.00, the Audit says it before a publish, and an agent still ends at its rounds and tool calls. | `scenarios/ai_no_price_workflow_test.exs` "Most cost never stops an agent on a model with no price" |
+
+## Sites
+
+Every AI row is of one site and is read by a permission and the person's own site; a master reads
+the site they pick. The holds and claims are the engine's, and no person reads them. A live topic is
+named after the site, or after a run that was read first. The hub's tools run under the caller's
+site. Held for every resource at once, reads, searches, counts and writes, by
+`cross_site_test.exs`, and for every tool by `hub/security_review_test.exs`.
+
+## `MishkaAutomation.ask/1`
+
+It checks that its actor is of the site (or a master, or nobody), and **no Automation permission**:
+an extension's visitor may ask without a seat in the admin. So the extension that calls it decides
+who may ask, how often, and what of a visitor's words goes in. It cannot name a tool, a key, a
+provider or a price; the site's budgets and the provider's cap hold it as any call; its answer is a
+text or the fields it asked for. Held by `ai/ask_test.exs` "a person of another site", "a master, on
+the site they name" and "refuses the call before the provider".
+
+An extension that opens it to visitors sets a limit of its own for each address and fences what the
+visitor wrote (`docs/ai.md`, "Ask a model in one call").
+
+## Findings
+
+1. **Fixed, high: a provider's address and its key were not tied together.** A connection's secret
+   is sent by a step only to its own host; the model call did not ask. The hub also left a
+   provider's address and its keys to an agent, though a connection is a person's. Now
+   `AI.Auth.key/3` opens a key only for its connection's host, a changed address asks for the key
+   again (in the key window, and on a connection's `:update`), and the hub keeps
+   `ModelProvider :create`, `:update` and `ModelProviderKey :add`, `:update` for a person.
+   `ModelJob :set` and `Model :add`, `:update` ask first.
+2. **Fixed, medium: an agent step's goal had no marked fence.** Its prompt was filled without
+   `AI.Fence`, so a text from outside could write the closing line. It now goes through
+   `Prompt.messages/2` as every AI step's does, and a sandbox preview shows the prompt with its marks.
+3. **Fixed, low: an agent was not told that a tool's answer is data.** Its system prompt now says so.
+4. **Fixed, low: an exception raised inside a call kept the key in its terms.** The key was out of
+   the filter's table by the time the job logged it. `AI.Auth.unlogged/2` cuts it from what the call
+   raises, throws or exits with, its stacktrace included.
+5. **Fixed, low: a provider's extra headers took some secret names**, such as `x-goog-api-key`. A
+   name with `authorization`, `api-key`, `token`, `secret`, `password` or `cookie` in it is refused.
+6. **Open, medium ([#290](https://github.com/mishka-group/mishka_automation/issues/290)):** nobody is
+   told that an AI workflow started from outside has no budget.
+7. **Open, medium ([#293](https://github.com/mishka-group/mishka_automation/issues/293)):** nobody is
+   told that an agent started from outside may change something, as the workflow's owner, with no card.
+8. **Open, low ([#291](https://github.com/mishka-group/mishka_automation/issues/291), the HTTP step pins its own since #285):**
+   the address a model call checks is resolved again when it connects.
+9. **Open, low ([#292](https://github.com/mishka-group/mishka_automation/issues/292)):** an agent's
+   turns ask for no role in the run's project, and a provider's key does not ask who may use its
+   connection. No page or tool reaches either today.
+
+## Not covered here
+
+- How often a real model follows a hidden instruction. No test asks one, and nothing here relies on
+  the answer.
+- What a provider keeps of a prompt. That is the site's contract with it.
