@@ -241,6 +241,44 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     end
   end
 
+  test "a read whose answer lacks its fields ends with a warning that names them", ctx do
+    assert approve!(ctx).state == :succeeded
+    fields = for name <- ~w(name city), do: %{"name" => name, "kind" => "text", "needed" => true}
+    for _call <- 1..2, do: AI.expect_call(ctx.stand_in, {:object, %{"name" => "", "city" => ""}})
+
+    draft = %{
+      "meta" => %{"name" => "Read a mail"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "read", "name" => "Read"}],
+      "steps" => [
+        %{
+          "id" => "read",
+          "group" => "read",
+          "type" => "ai.extract",
+          "name" => "Read the order",
+          "settings" => %{"prompt" => "{{input.mail}}", "fields" => fields}
+        }
+      ]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+      |> at_level!(4)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{"mail" => "Hello."}}, opts(ctx))
+    drain()
+
+    for user <- ctx.people do
+      view = open(user, "#{@runs}/#{run.id}")
+      assert text(view, "[data-testid=run-panel-title]") =~ "Finished with a warning"
+
+      assert text(view, "[data-testid=run-ended-on]") ==
+               ~s("Read the order" ended with "invalid". ) <>
+                 "The model's answer did not fit: name is needed. city is needed."
+    end
+  end
+
   test "a turn says the same tokens on the Turns tab, the Cost tab and the Log", ctx do
     assert approve!(ctx).state == :succeeded
     page = "#{@runs}/#{ctx.run.id}?step=agent"

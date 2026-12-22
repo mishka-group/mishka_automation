@@ -665,7 +665,7 @@ the design; the parts:
   outcome is one of its type's `failures`, or steps after it did not run for it
   (`StepType.unfollowed/3`), the run's `ended_on` keeps it: its pill and its banner say "Finished
   with a warning", the banner why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
-  its cap on rounds.") and how many steps did not run. The Audit warns of it before (`no_path`, on
+  its cap on rounds.", "The model's answer did not fit: city is needed.") and how many steps did not run. The Audit warns of it before (`no_path`, on
   any step type but one that chooses a path or asks a person); a last step needs no path.
 
 ## The steps in the Builder (#266)

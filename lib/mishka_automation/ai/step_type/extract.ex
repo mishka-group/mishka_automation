@@ -128,6 +128,13 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   end
 
   @impl MishkaAutomation.StepType
+  @doc "What of its last answer did not fit: the fields that are missing or wrong."
+  def ended_text("invalid", %{"errors" => [_one | _more] = errors}),
+    do: gettext("The model's answer did not fit: {$errors}", errors: Enum.join(errors, " "))
+
+  def ended_text(_outcome, _output), do: nil
+
+  @impl MishkaAutomation.StepType
   @doc "Its fields by name, and what the call cost."
   def output, do: Output
 
