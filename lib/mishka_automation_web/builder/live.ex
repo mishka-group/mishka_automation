@@ -198,12 +198,17 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp held(%{sandbox: true}, step_runs) do
     recorded = Enum.filter(step_runs, & &1.recorded)
     people = Enum.count(recorded, &(kind(&1.type) == :human))
-    models = for step_run <- step_runs, Sandbox.reached(step_run) == :model, do: step_run.step_id
+
+    models =
+      for step_run <- step_runs,
+          Sandbox.reached(step_run) == :model,
+          into: MapSet.new(),
+          do: step_run.step_id
 
     %{
       effects: length(recorded) - people,
       people: people,
-      models: models |> Enum.uniq() |> length()
+      models: MapSet.size(models)
     }
   end
 
