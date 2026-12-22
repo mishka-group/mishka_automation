@@ -451,11 +451,17 @@ defmodule MishkaAutomation.Spend do
   in one query: whether a run may start. Calls in flight are not read.
   """
   @spec standing(map()) :: [Budget.t()]
-  def standing(%{site_id: site_id} = subject) do
+  def standing(%{site_id: site_id} = subject), do: subject |> counted() |> with_spent(site_id)
+
+  @doc "The budgets `ids` of `site_id`, each with what it `spent` in its own period, in one query."
+  @spec standing(String.t(), [String.t()]) :: [Budget.t()]
+  def standing(site_id, ids) when is_list(ids),
+    do: Budget |> Ash.Query.filter(id in ^ids) |> with_spent(site_id)
+
+  defp with_spent(query, site_id) do
     today = today(site_id)
 
-    subject
-    |> counted()
+    query
     |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
     |> Ash.read!(tenant: site_id, authorize?: false, page: false)
   end

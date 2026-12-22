@@ -39,7 +39,8 @@ defmodule MishkaAutomation.Settings.Installed do
   Budget off, the site's model calls and starts are held by no budget and no provider's cap
   (`budget_on?/1`, read by the budget gate itself: the other plugins of
   `"automation:ai:before_call"` keep running, since a master may rely on one). What each call cost
-  is still kept.
+  is still kept, and the runs that waited for room in a budget go on at once
+  (`MishkaAutomation.Resources.Actions.ReleaseBudgetHeld`).
 
   ## Telemetry
 
@@ -52,6 +53,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   alias MishkaAutomation.{Events, Plugins, StepFamily}
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
   alias MishkaAutomation.Settings.{PluginSettings, Store}
   alias MishkaAutomation.Workflow.Trust
 
@@ -272,12 +274,21 @@ defmodule MishkaAutomation.Settings.Installed do
   def set(actor, site_id, id, on?) do
     case fetch(id, site_id) do
       %{core?: false, installer_off?: false} ->
-        Store.put(actor, site_id, @off, Map.put(Store.map(@off, site_id), id, not on?))
+        actor
+        |> Store.put(site_id, @off, Map.put(Store.map(@off, site_id), id, not on?))
+        |> switched(id, on?)
 
       _engine_stopped_or_unknown ->
         {:error, :refused}
     end
   end
+
+  defp switched({:ok, _switches} = saved, @budget, false) do
+    :ok = ReleaseBudgetHeld.soon()
+    saved
+  end
+
+  defp switched(result, _id, _on?), do: result
 
   ## Automation's own
 

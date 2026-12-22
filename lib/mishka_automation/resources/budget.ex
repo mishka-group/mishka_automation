@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Budget do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.CloseCapCard
+  alias MishkaAutomation.Resources.Changes.{CloseCapCard, ReleaseBudgetHeld}
   alias MishkaAutomation.Resources.Checks.{BudgetRaised, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -271,6 +271,7 @@ defmodule MishkaAutomation.Budget do
       change set_attribute(:held_told_for, nil)
       change set_attribute(:near_told_for, nil)
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
+      change ReleaseBudgetHeld
     end
 
     update :master_change do
@@ -284,6 +285,7 @@ defmodule MishkaAutomation.Budget do
       change set_attribute(:held_told_for, nil)
       change set_attribute(:near_told_for, nil)
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
+      change ReleaseBudgetHeld
     end
 
     update :told do

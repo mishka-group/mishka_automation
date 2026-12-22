@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Wait do
   hub call that asks first (`purpose: :hub`, no run, `MishkaAutomation.Hub.Call`; approved, the
   call runs on its caller's next look; the person it asks answers it without the Decisions
   area, `MishkaAutomation.Resources.Checks.OwnHubCard`): a timer (`until`), a
-  person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
+  person's decision (`decision`: the prompt, who answers, the form, when it expires), room in a
+  budget for its step's model call (`purpose: :budget`,
+  `MishkaAutomation.Resources.Fragments.WaitBudget`), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after.
@@ -48,7 +50,8 @@ defmodule MishkaAutomation.Wait do
       MishkaAutomation.Resources.Fragments.WaitLevel,
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track D
-      MishkaAutomation.Resources.Fragments.WaitCard
+      MishkaAutomation.Resources.Fragments.WaitCard,
+      MishkaAutomation.Resources.Fragments.WaitBudget
     ]
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -207,7 +210,10 @@ defmodule MishkaAutomation.Wait do
         :until,
         :decision,
         :key,
-        :child_run_id
+        :child_run_id,
+        :held_by_id,
+        :held_amount,
+        :run_left_ms
       ]
     end
 
@@ -399,7 +405,7 @@ defmodule MishkaAutomation.Wait do
     end
 
     bypass [
-      action([:engine_read, :open, :expire, :remind, :count_cards]),
+      action([:engine_read, :open, :expire, :release, :release_held, :remind, :count_cards]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -439,6 +445,8 @@ defmodule MishkaAutomation.Wait do
              :open_cap,
              :reopen_share,
              :expire,
+             :release,
+             :release_held,
              :close,
              :remind,
              :count_cards
@@ -500,10 +508,11 @@ defmodule MishkaAutomation.Wait do
                     :review,
                     :hub,
                     :share,
-                    :cap
+                    :cap,
+                    :budget
                   ]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`)."
     end
 
     attribute :key, :string do

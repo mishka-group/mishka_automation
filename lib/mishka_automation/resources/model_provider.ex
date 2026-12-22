@@ -240,6 +240,7 @@ defmodule MishkaAutomation.ModelProvider do
       validate {TenantContext, require_master: false}
       change Changes.ModelProviderSetup
       change {Changes.CloseCapCard, told: :cap_told_for, key: "provider_id"}
+      change {Changes.ReleaseBudgetHeld, changing: :limits}
     end
 
     update :master_update do
@@ -260,6 +261,7 @@ defmodule MishkaAutomation.ModelProvider do
       change TenantFromSite
       change Changes.ModelProviderSetup
       change {Changes.CloseCapCard, told: :cap_told_for, key: "provider_id"}
+      change {Changes.ReleaseBudgetHeld, changing: :limits}
     end
 
     update :cap_told do

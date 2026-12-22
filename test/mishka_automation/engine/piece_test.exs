@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Engine.PieceTest do
   use MishkaAutomation.Test.Case, async: false
 
+  doctest MishkaAutomation.Engine.Piece
+
   alias MishkaAutomation.Engine.Piece
 
   import Req.Test, only: [set_req_test_to_shared: 1, verify_on_exit!: 1]

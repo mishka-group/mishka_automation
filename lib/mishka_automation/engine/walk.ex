@@ -18,9 +18,9 @@ defmodule MishkaAutomation.Engine.Walk do
       is run again starts where this one stopped. Running a piece again returns its saved answer,
       so a repeat never runs a step twice.
     * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, for the
-      run a "Run another workflow" step started (`MishkaAutomation.Engine.Subflow`), or before
-      the next attempt of a step that failed (with its backoff, doubled for each attempt). It
-      carries the key of the piece that opened it, so a job that runs again finds it instead of
+      run a "Run another workflow" step started (`MishkaAutomation.Engine.Subflow`), for room in
+      a budget (`MishkaAutomation.Resources.Fragments.WaitBudget`), or before the next attempt of a
+      step that failed (with its backoff, doubled for each attempt). It carries the key of the piece that opened it, so a job that runs again finds it instead of
       opening a second one; the journal's lines of one moment carry keys too
       (`MishkaAutomation.Engine.Lines`).
 
@@ -36,6 +36,9 @@ defmodule MishkaAutomation.Engine.Walk do
     * A wait with a time queues its own `:expire` job (`MishkaAutomation.Wait`) for that time, so
       the cursor wakes when its time comes, not at the next minute; the trigger's scheduler stays
       as the net under a lost job.
+    * A step that waits for room in a budget stays at the same visit and attempt: a hold is no
+      failed try. The time it waits does not count against its run's limit, only against its own
+      group's; a step held again after it woke waits again, for as long as it takes.
     * One job never outlives Oban's Lifeline: before a step, a job that ran past
       `slice_seconds`, or that has no room left for one more attempt, writes where it is and
       queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
@@ -624,9 +627,13 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Lines.received()
   end
 
-  # A piece's first call says it started; a call after a wait or a checkpoint goes on quietly.
+  # A piece's first call says it started, and one a budget held that it goes on; any other call
+  # after a wait or a checkpoint goes on quietly.
   defp started(run, step, %{slices: 0} = step_run, %{resume: nil}),
     do: Lines.step_started(run, step, step_run)
+
+  defp started(run, step, %{slices: 0} = step_run, %{resume: %{"budget" => _room}}),
+    do: Lines.went_on(run, step, step_run)
 
   defp started(_run, _step, _step_run, _piece), do: :ok
 
@@ -676,16 +683,17 @@ defmodule MishkaAutomation.Engine.Walk do
     walk(state)
   end
 
-  # A piece that woke from a wait and waits again (an agent's second card) moves its step run to
-  # the next slice first: the answer it wakes with comes back to the same step run, and the
-  # piece it runs then must be a Durable execution of its own, not the one that waited.
+  # A piece that woke from a wait and waits again (an agent's second card, a call held once more)
+  # moves its step run to the next slice first: the answer it wakes with comes back to the same
+  # step run, and the piece it runs then must be a Durable execution of its own, not the one that
+  # waited. Its wait may hand on a `checkpoint` to go on from.
   defp answered({:wait, asked}, %{slices: slices} = step_run, %{resume: resume} = piece, state)
        when is_map(resume) and not is_map_key(piece, :moved) do
     moved =
       step_run
       |> Ash.Changeset.for_update(
         :slice,
-        %{checkpoint: step_run.checkpoint, ran_ms: 0},
+        %{checkpoint: checkpoint(asked, step_run), ran_ms: 0},
         state.opts
       )
       |> Ash.update!()
@@ -697,6 +705,23 @@ defmodule MishkaAutomation.Engine.Walk do
     settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
     wait = open_wait!(state, piece, %{kind: :timer, until: until})
     Lines.waiting(state.run, piece.step, step_run, :timer, wait.until)
+    wait(state)
+  end
+
+  # A model call no budget has room for (`MishkaAutomation.Resources.Fragments.WaitBudget`).
+  defp answered({:wait, %{budget: hold}}, step_run, piece, state) do
+    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
+
+    open_wait!(state, piece, %{
+      kind: :timer,
+      purpose: :budget,
+      until: nil,
+      held_by_id: hold.id,
+      held_amount: hold.amount,
+      run_left_ms: run_left(state.run)
+    })
+
+    Lines.waiting(state.run, piece.step, step_run, :budget, hold.said)
     wait(state)
   end
 
@@ -753,6 +778,14 @@ defmodule MishkaAutomation.Engine.Walk do
       Map.put(state, :failed, step_run)
     )
   end
+
+  defp checkpoint(%{checkpoint: checkpoint}, _step_run), do: Shapes.to_data(checkpoint)
+  defp checkpoint(_asked, step_run), do: step_run.checkpoint
+
+  defp run_left(%{deadline_at: nil}), do: nil
+
+  defp run_left(%{deadline_at: deadline}),
+    do: max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0)
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
     settled =
@@ -1332,9 +1365,13 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # A person's card keeps its own expiry when the run does not count time waiting for a person
-  # (`MishkaAutomation.Settings.Defaults`, `runs.count_waiting`): only a branch's own limit holds it. Every
-  # other wait ends by the cursor's nearest limit.
+  # (`MishkaAutomation.Settings.Defaults`, `runs.count_waiting`): only a branch's own limit holds it, as
+  # it holds a budget wait whatever that setting says. Every other wait ends by the cursor's
+  # nearest limit.
   defp wait_cap(%{run: %{waiting_counts: false}} = state, %{kind: :decision}),
+    do: state |> Map.get(:branch) |> branch_deadline()
+
+  defp wait_cap(state, %{purpose: :budget}),
     do: state |> Map.get(:branch) |> branch_deadline()
 
   defp wait_cap(state, _attributes), do: state.owner.deadline(state)

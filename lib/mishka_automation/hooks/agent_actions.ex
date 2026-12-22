@@ -433,6 +433,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :ask,
              :wake,
              :spare_waiting,
+             :spare_held,
              :forget_pieces,
              :forget_again,
              :drop_with_workflow,
@@ -474,6 +475,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :close,
              :child_ended,
              :expire,
+             :release,
+             :release_held,
              :remind,
              :count_cards
            ], @engine},

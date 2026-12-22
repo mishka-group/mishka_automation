@@ -53,8 +53,8 @@ defmodule MishkaAutomation.Run do
   deletes its Jido.Durable records (`MishkaAutomation.Engine.DurableCleanup`).
   `:advance`, `:progress` and `:fail`
   are the engine's own: only AshOban's private context passes their policy. `:wake` runs only as the listener of `:wait_ended`.
-  `:spare_waiting` is the engine's too, run by an ended card (`Changes.EmitWaitEnded`); no person
-  may call it.
+  `:spare_waiting` and `:spare_held` are the engine's too, run by an ended card and an ended budget
+  wait (`Changes.EmitWaitEnded`); no person may call them.
 
   ## Who may do what
 
@@ -383,6 +383,11 @@ defmodule MishkaAutomation.Run do
       change Changes.SpareWaiting
     end
 
+    update :spare_held do
+      description "A budget wait of this run ended: its time limit is again as far away as when the wait began."
+      accept [:deadline_at]
+    end
+
     update :forget_pieces do
       description "Its Jido.Durable records are deleted once it has ended (`MishkaAutomation.Engine.DurableCleanup`)."
       require_atomic? false
@@ -496,6 +501,7 @@ defmodule MishkaAutomation.Run do
              :progress,
              :ask,
              :spare_waiting,
+             :spare_held,
              :forget_pieces,
              :forget_again,
              :drop_with_workflow,

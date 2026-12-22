@@ -14,8 +14,11 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   failed step. The answer to a card the level gate opened is handed as `%{"level_gate" => answer}`,
   and to a look's card (`purpose: :review`) as `%{"review" => answer}`, so the engine tells them
   from the step's own (`MishkaAutomation.Engine.Walk`). `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
-  transaction. A person's card then gives its run back the time it waited, when the run does not
-  count waiting (`MishkaAutomation.Run :spare_waiting`).
+  transaction. A budget wait that found room is handed as `%{"budget" => "room"}`. A person's card
+  then gives its run back the time it waited, when the run does not
+  count waiting (`MishkaAutomation.Run :spare_waiting`); a budget wait always does, so its run has
+  at least the time left that it had when the wait began (`MishkaAutomation.Run :spare_held`). Waits
+  of one run that overlap give the time back once.
 
   ## Telemetry
 
@@ -25,6 +28,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   """
 
   use Ash.Resource.Change
+
+  require Ash.Query
 
   alias MishkaAutomation.Engine.Signals
 
@@ -87,6 +92,25 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
            )
            |> Ash.update() do
       :ok
+    end
+  end
+
+  # Several branches may wait on a budget at once, so the limit is only ever moved forward to what
+  # this wait's run had left, in one statement: no read, and no branch's write undoes another's.
+  defp spare(%{purpose: :budget, run_left_ms: left} = wait) when is_integer(left) do
+    deadline = DateTime.add(DateTime.utc_now(), left, :millisecond)
+
+    MishkaAutomation.Run
+    |> Ash.Query.filter(id == ^wait.run_id and deadline_at < ^deadline)
+    |> Ash.bulk_update(:spare_held, %{deadline_at: deadline},
+      tenant: wait.site_id,
+      authorize?: false,
+      strategy: :atomic,
+      return_errors?: true
+    )
+    |> case do
+      %Ash.BulkResult{status: :success} -> :ok
+      %Ash.BulkResult{errors: errors} -> {:error, errors}
     end
   end
 

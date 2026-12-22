@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Engine.Piece do
     * `{:done, %{outcome:, output:, recorded:, log:}}`: the step finished; `recorded` when the
       sandbox only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`); `log`
       the lines the step asked to write in its log (`[]` when none).
-    * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
+    * `{:wait, wait}`: the step asks to wait (`%{until: …}`, `%{decision: …}`, or `%{budget: hold}`
+      for room in a budget: its `:id`, the `:amount` its call may cost and what it `:said`).
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
     * `{:final, message}`: the step failed and said another try would fail the same way
       (`Jido.Error.retryable?/1` is false: a step type's `{:error, %{message: …, retryable: false}}`,
@@ -158,6 +159,30 @@ defmodule MishkaAutomation.Engine.Piece do
     do: "#{execution_id(piece)}:s#{slice}"
 
   def durable_id(piece), do: execution_id(piece)
+
+  @doc """
+  The Durable execution that waited before the piece `durable_id` woke: a step that keeps what it
+  paid for reads it there (`MishkaAutomation.Engine.Walk` runs a woken piece under `:resume`, and one
+  that waits again under the next slice of it). nil for a piece no wait woke.
+
+      iex> MishkaAutomation.Engine.Piece.before("run:ask:1:1:resume")
+      "run:ask:1:1"
+      iex> MishkaAutomation.Engine.Piece.before("run:ask:1:1:resume:s1")
+      "run:ask:1:1:resume"
+      iex> MishkaAutomation.Engine.Piece.before("run:ask:1:1:resume:s2")
+      "run:ask:1:1:resume:s1"
+      iex> MishkaAutomation.Engine.Piece.before("run:ask:1:1")
+      nil
+  """
+  @spec before(String.t()) :: String.t() | nil
+  def before(durable_id) do
+    case Regex.run(~r/\A(.+):resume(?::s(\d+))?\z/, durable_id, capture: :all_but_first) do
+      [first] -> first
+      [first, "1"] -> first <> ":resume"
+      [first, slice] -> "#{first}:resume:s#{String.to_integer(slice) - 1}"
+      nil -> nil
+    end
+  end
 
   defp resumed(%{resume: resume}) when is_map(resume), do: ":resume"
   defp resumed(_piece), do: ""
