@@ -19,8 +19,10 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
 
     * "Ask for changes" sends the run back to the writing step with the note, at most the
       engine's `loops.default` rounds (2, `MishkaAutomation.Engine.Walk`); after them the card
-      offers Approve and Reject only. The step writes the title and the text again, so a note may
-      change everything the card shows; the post takes both from it.
+      offers Approve and Reject only. The step is given its last draft with the note and answers with
+      the title and the text again, so a note may change everything the card shows and what it does
+      not name stays; the post takes both from it. An answer that lost its text is asked again
+      (`heading`, `MishkaAutomation.AI.StepType.Extract`) and never reaches the card.
     * The page and everything read from it reach a model only between fences
       (`MishkaAutomation.AI.Fence`); neither AI step has a tool, so nothing the page says can act.
     * The address is checked when the page is read (`MishkaAutomation.StepType.Net`): one inside
@@ -351,9 +353,14 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     this is the first one): \
     {{steps.approve.output.note}}
 
-    <<<last_draft
-    {{steps.write.output.title}}
+    When the editor asks for a change, answer with your last draft again, its whole title and its \
+    whole text, with only that change made, and keep everything the note does not name word for \
+    word as it was: a note about the title leaves the text as it is, and a note about the text \
+    leaves the title.
 
+    <<<last_draft
+    Title: {{steps.write.output.title}}
+    Text:
     {{steps.write.output.text}}
     last_draft>>>
     """

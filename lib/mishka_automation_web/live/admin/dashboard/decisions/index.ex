@@ -1927,6 +1927,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-body"
               phx-no-format
             >{@d["body"]}</div>
+            <p
+              :if={@d["look"]["text"]}
+              class="m-0 mt-2 line-clamp-4 border-s-2 border-[#ecebe6] ps-3 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+              data-testid="chosen-look-opening"
+            >
+              {Draft.opening(@d["look"]["text"])}
+            </p>
             <div
               :if={(@d["chips"] || []) != [] || @d["look"]}
               class="mt-2.5 flex flex-wrap items-center gap-1.5"

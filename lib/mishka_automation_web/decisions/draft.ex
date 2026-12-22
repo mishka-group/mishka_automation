@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
 
   The text may come from a page a stranger wrote, so its HTML is cleaned before it is drawn
   (`MishkaAutomationWeb.Decisions.Draft.Scrubber`), and what the cleaning left out is still there to
-  read: "As written, with its HTML" opens the text as the run will use it.
+  read: "As written, with its HTML" opens the text as the run will use it. The card itself shows how
+  the text begins (`opening/1`), so nobody approves a title without seeing that a text goes with it.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -67,6 +68,29 @@ defmodule MishkaAutomationWeb.Decisions.Draft do
     >{@text}</p>
     """
   end
+
+  @opening 400
+
+  @doc """
+  How `text` begins, as plain words on one line, at most #{@opening} letters.
+
+      iex> MishkaAutomationWeb.Decisions.Draft.opening("<h2>Teapot</h2><p>Holds <b>one</b> litre.</p>")
+      "Teapot Holds one litre."
+      iex> MishkaAutomationWeb.Decisions.Draft.opening("1 < 2 and so on")
+      "1 < 2 and so on"
+  """
+  @spec opening(String.t()) :: String.t()
+  def opening(text) do
+    words = text |> html() |> words(text) |> String.split() |> Enum.join(" ")
+
+    case String.length(words) > @opening do
+      true -> String.slice(words, 0, @opening - 1) <> "…"
+      false -> words
+    end
+  end
+
+  defp words(nil, text), do: text
+  defp words(html, _text), do: MishkaCmsCore.PlainText.from_html(html)
 
   @doc """
   `text`'s HTML, cleaned (`MishkaAutomationWeb.Decisions.Draft.Scrubber`); nil for a text with no tag in

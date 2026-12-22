@@ -465,7 +465,8 @@ the step added up) and `card`.
   (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it). "Look at it" draws a
   draft with HTML as it will look, cleaned (`MishkaAutomationWeb.Decisions.Draft`): no script,
   style, loaded picture or link into the site, since a stranger's page may have written it, with
-  the text as written under it.
+  the text as written under it. How the text begins stands on the card itself (`Draft.opening/1`),
+  under the title.
 - **The budget gate** (#258) checks each call: the step hands `AI.Call` its `max_tokens` and the
   run, workflow, project and person, so the budgets can match. A held call
   waits for room ("A run held midway"); one stopped for good (`{:error, "Held: …"}`) fails the step
@@ -863,7 +864,9 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 
 - **"Ask for changes" may change the title too.** The writing step gives the title and the text, and the
   card, the post and its slug take both from it. It keeps the page's title unless the note says otherwise.
-  A text that opens with the title again, plain or as a heading, has that line taken off (`heading`).
+  The step reads its last draft with the note, and what the note does not name stays word for word.
+  A text that opens with the title again, plain or as a heading, has that line taken off (`heading`);
+  one that holds only the title, or nothing, did not fit: the step asks again, and never shows it.
 - **A job with no model** (`fast_cheap`, `default`) is said before a run: the workflow's to-do list
   names it with a link to Settings, and holds the publish (`AI.Hooks.ToDo`).
 - **An address that can never answer** (inside the network, not a web address, a 404) is asked once;
@@ -874,7 +877,8 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 - **Recorded on a real model:** `ai/template_recorded_test.exs` replays the whole run on OpenCode
   Go's `deepseek-v4.1-flash`, two calls for about $0.001. The first recording answered the language
   as "English", which the blog's field takes: the prompt now asks for the code, and the card shows it
-  beside the address.
+  beside the address. "Ask for changes" is recorded there too, on `example.com` and IANA's page on the
+  example domains: the title alone, the text alone and both, the rest kept to the letter.
 - **What a page can do** to the run is in `ai/security_review_test.exs`, on the stand-in only.
 - **Its budgets.** It asks for a month's and a day's cap and makes them as the new workflow's own
   budgets (`c:MishkaAutomation.Template.budgets/1`, `Changes.TemplateBudgets`), 80% as the warning

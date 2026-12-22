@@ -12,6 +12,10 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
   no network. A recording run (`mix mishka_automation.ai.record`) forwards the two calls, one for
   the page's facts and one for the draft, and writes them again, scrubbed; it stops at $0.05. A
   third call finds no turn left.
+
+  "Ask for changes" is recorded the same way on two public pages, `example.com` and IANA's page on
+  the example domains: a note about the title alone, then one about the text alone, and one about
+  both. A recording run reads the page itself; a replay needs none of its words.
   """
   # Recording runs share one budget of real calls; the blog and the net's stub are the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -55,7 +59,7 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
 
   setup :set_req_test_to_shared
 
-  setup do
+  setup ctx do
     BlogDesk.install!()
     plug_in("automation:models", GoGateway.Models)
     site = create_site!()
@@ -70,7 +74,9 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
 
     stand_in =
-      ["url_to_draft_facts.json", "url_to_draft_write.json"]
+      ctx
+      |> Map.get(:calls, ["facts", "write"])
+      |> Enum.map(&"url_to_draft_#{&1}.json")
       |> Enum.map(
         &AI.recorded("OPENCODE_OPENAI_BASE_URL", "OPENCODE_API_KEY", Path.join(@fixtures, &1))
       )
@@ -126,5 +132,58 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
              BlogDesk.posts(ctx.site.id)
 
     assert title == written["title"]
+  end
+
+  describe "a note on a real page's draft changes what it names and keeps the rest:" do
+    # The page's own words in a recording run; the recorded facts hold what a replay needs of it.
+    defp public_page!(address) do
+      case AI.recording?() do
+        true -> address |> Req.get!() |> Map.fetch!(:body) |> page!()
+        false -> page!("<p>A page about the example domains.</p>")
+      end
+    end
+
+    # The title and the text the run's open card shows a person.
+    defp shown(ctx, run) do
+      card = card!(ctx, run)
+      {card.title, card.decision["look"]["text"]}
+    end
+
+    @tag calls: ["iana_facts", "iana_write", "iana_title", "iana_text"]
+    test "the title alone, then the text alone", ctx do
+      public_page!("https://www.iana.org/help/example-domains")
+      run = run!(ctx, made!(ctx), "https://www.iana.org/help/example-domains")
+      {first, text} = shown(ctx, run)
+
+      run = answer!(ctx, run, changes("Change the title to: Example Domains, explained"))
+      assert shown(ctx, run) == {"Example Domains, explained", text}
+      assert first != "Example Domains, explained"
+
+      note = "End the text with one more sentence: Thank you for reading."
+      run = answer!(ctx, run, changes(note))
+      assert {"Example Domains, explained", longer} = shown(ctx, run)
+      assert longer =~ "Thank you for reading."
+      assert String.jaro_distance(longer, text) > 0.8
+
+      assert answer!(ctx, run, %{"answer" => "approved"}).state == :succeeded
+
+      assert [%{title: "Example Domains, explained", content: ^longer}] =
+               BlogDesk.posts(ctx.site.id)
+    end
+
+    @tag calls: ["example_facts", "example_write", "example_both"]
+    test "the title and the text at once", ctx do
+      public_page!("https://example.com/")
+      run = run!(ctx, made!(ctx), "https://example.com/")
+      {_first, text} = shown(ctx, run)
+
+      note =
+        "Change the title to: A domain for your examples. And end the text with: Thank you for reading."
+
+      run = answer!(ctx, run, changes(note))
+      assert {"A domain for your examples" <> _dot, longer} = shown(ctx, run)
+      assert longer =~ "Thank you for reading."
+      assert String.jaro_distance(longer, text) > 0.8
+    end
   end
 end

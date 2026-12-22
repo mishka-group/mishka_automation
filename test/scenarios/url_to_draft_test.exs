@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       who started the run;
     * "Ask for changes" goes back to the writing step with the note, at most twice, and the card
       then offers no third round; a note about the title changes the title of the card and of the
-      post; Reject makes nothing;
+      post, and an answer that lost the text is asked again; Reject makes nothing;
     * a run that would pass its day's limit or its month's budget is stopped before the call, and
       at 80% the writing step runs on its cheaper model and its log says so;
     * a person of another site sees neither the run nor the draft;
@@ -113,8 +113,9 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     {second, _system} = asked(ctx)
     assert second =~ "nothing when this is the first one): Shorter, please."
 
-    last = Regex.escape("Blue mugs are back\n\n" <> @draft)
+    last = Regex.escape("Title: Blue mugs are back\nText:\n" <> @draft)
     assert second =~ ~r/<<<last_draft-[0-9a-f]{24}\n#{last}\nlast_draft-/
+    assert second =~ "keep everything the note does not name word for word as it was"
 
     run = answer!(ctx, run, changes("Warmer."))
     {third, _system} = asked(ctx)
@@ -149,6 +150,42 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     assert [post] = BlogDesk.posts(ctx.site.id)
     assert post.title == "News: blue mugs are back"
     assert post.slug == "news-blue-mugs-are-back-#{run.number}"
+  end
+
+  describe "a change round whose answer holds only the title as its text" do
+    setup ctx do
+      page!()
+      facts!(ctx)
+      writes!(ctx)
+      run = run!(ctx, made!(ctx))
+      for _call <- 1..2, do: asked(ctx)
+      writes!(ctx, "News", "News")
+      %{run: run}
+    end
+
+    test "is asked again, and the card keeps the whole text", ctx do
+      writes!(ctx, @draft, "News")
+      run = answer!(ctx, ctx.run, changes("The title is News."))
+
+      _only_title = asked(ctx)
+      assert %{body: %{"messages" => messages}} = AI.assert_asked(ctx.stand_in)
+
+      assert messages |> List.last() |> JSON.encode!() |> unmarked() =~
+               "text holds only the title"
+
+      card = card!(ctx, run)
+      assert {card.title, card.decision["look"]["text"]} == {"News", @draft}
+    end
+
+    test "twice ends with no draft and a line that says why", ctx do
+      writes!(ctx, "<h1>News</h1><p></p>", "News")
+      run = answer!(ctx, ctx.run, changes("The title is News."))
+
+      assert run.state == :succeeded
+      assert run.data["steps"]["write"]["outcome"] == "invalid"
+      assert card!(ctx, run) == nil
+      assert BlogDesk.posts(ctx.site.id) == []
+    end
   end
 
   test "a model that writes the title above the text as well does not put it in the post", ctx do

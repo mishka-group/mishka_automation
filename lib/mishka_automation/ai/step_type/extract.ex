@@ -100,7 +100,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
       field :heading, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=60])",
-        doc: "The text field whose line no other text of the answer opens with."
+        doc:
+          "The text field whose line no other text of the answer opens with, or is: a needed text that holds only it is asked again."
     end
   end
 
@@ -491,12 +492,41 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     do: {:error, %{message: gettext("The step's shape can no longer be read."), retryable: false}}
 
   defp fit(object, shape, heading) do
-    with {:ok, data} <- checked(object, shape), do: {:ok, once(data, heading)}
+    with {:ok, data} <- checked(object, shape), do: data |> once(heading) |> whole(shape, heading)
   end
+
+  # A text that is needed holds more than the heading: an answer with none, or with the heading
+  # alone in its place, lost what a person is to read, so it is asked again.
+  defp whole(data, {:fields, fields, _json}, heading) when is_binary(heading) do
+    case for %{kind: "text", needed: true, name: name} <- fields,
+             name != heading,
+             bare?(data[name], data[heading]),
+             do: name do
+      [] ->
+        {:ok, data}
+
+      names ->
+        {:error,
+         Enum.map(
+           names,
+           &(&1 <>
+               " " <>
+               gettext("holds only the {$heading}: write the whole text.", heading: heading))
+         )}
+    end
+  end
+
+  defp whole(data, _shape, _heading), do: {:ok, data}
+
+  defp bare?(text, line) when is_binary(text) and is_binary(line),
+    do: text |> String.replace(~r/<[^>]*>/, "") |> plain_line() == "" or same?(text, line)
+
+  defp bare?(_text, _line), do: false
 
   @doc """
   `data` with the line of its field `heading` taken off the start of every other text that opens
-  with it, plain or as a heading. A text that only begins like it, or holds nothing else, stays.
+  with it, plain or as a heading. A text that only begins like it, or holds nothing else, stays;
+  the step asks again for a needed one that holds nothing else.
 
       iex> once(%{"title" => "New mugs", "text" => "<h1>New mugs</h1><p>In blue.</p>"}, "title")
       %{"title" => "New mugs", "text" => "<p>In blue.</p>"}

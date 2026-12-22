@@ -1116,6 +1116,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
         view = open(conn)
+        opening = element(view, "[data-testid=chosen-look-opening]")
+
+        assert opening |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() =~
+                 "Teapot Holds one litre"
+
         view |> element("button[phx-click=look]") |> render_click()
         seen = "[data-testid=drawer-look-html]"
 
