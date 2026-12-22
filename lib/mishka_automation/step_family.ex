@@ -72,6 +72,14 @@ defmodule MishkaAutomation.StepFamily do
     callback :member?, [info :: MishkaAutomation.StepType.t()], boolean(),
       doc:
         "Whether a step type, as `MishkaAutomation.StepType` values describes it, belongs to the family."
+
+    callback :later, [], [map()],
+      optional: true,
+      doc: """
+      The steps the family will hold and does not yet, each `%{key:, label:, line:, icon:, before:}`:
+      the builder's library draws them muted among the family's own, ahead of the step type
+      `before`, and a press says `line` and adds nothing.
+      """
   end
 
   @made ~w(caught recover)

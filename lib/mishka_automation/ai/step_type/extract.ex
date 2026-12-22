@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.StepType.Extract do
   @moduledoc """
-  Read fields with a model (`ai.extract`, #259): one call that answers a typed object, sent to
+  Extract (`ai.extract`, #259): one call that answers a typed object, sent to
   the model as the provider's output format (`MishkaAutomation.AI.Call.object/2`), never as a
   forced tool.
 
@@ -25,13 +25,13 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names, a
   person's field or a shape's.
 
-  It changes nothing, spends, sends its key and may wait on a slow-down, as Write with a model
+  It changes nothing, spends, sends its key and may wait on a slow-down, as Generate
   (`MishkaAutomation.AI.StepType.Generate`) does.
   """
 
   use MishkaAutomation.StepType,
     key: "ai.extract",
-    label: "Read fields with a model",
+    label: "Extract",
     summary: "Asks a model to read the fields you name out of a text.",
     kind: :ai,
     effect: :none,
@@ -60,7 +60,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   defmodule Settings do
     @moduledoc """
-    What a Read fields with a model step asks: the shared settings
+    What an Extract step asks: the shared settings
     (`MishkaAutomation.AI.StepType.CallFields`), and its shape: the `fields` a person adds, or
     the `shape` module an extension names.
     """
@@ -97,7 +97,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   end
 
   defmodule Output do
-    @moduledoc "What a Read fields with a model step hands on, besides one value per field."
+    @moduledoc "What an Extract step hands on, besides one value per field."
     use GuardedStruct
 
     guardedstruct do

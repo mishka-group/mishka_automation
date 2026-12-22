@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.StepType.Agent.Settings do
   @moduledoc """
-  What a Let a model use tools step asks (`ai.agent`, #260): the shared settings of every AI step
+  What an Agent step asks (`ai.agent`, #260): the shared settings of every AI step
   (`MishkaAutomation.AI.StepType.CallFields`: the job or model, effort, instructions, skills, and
   `prompt`, the goal, its `{{path}}` placeholders filled from the run), and:
 
@@ -21,7 +21,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
     * `answered_by`: who answers its tool cards, as a human step names them (`user:<id>`,
       `role:<name>`, `permission:<name>`); the run's person when empty;
     * `timeout_hours`: how long a tool card waits, the site's own unless set;
-    * `fields`: when set, the shape of its answer, as Read fields with a model takes it
+    * `fields`: when set, the shape of its answer, as Extract takes it
       (`MishkaAutomation.AI.StepType.Extract`): the model ends by calling `give_answer` with
       them, and the step hands them on.
   """

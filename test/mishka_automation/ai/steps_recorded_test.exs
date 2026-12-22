@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.AI.StepsRecordedTest do
   @moduledoc """
   The one-call AI steps (#259) against answers recorded from real providers: each step once on
-  Anthropic's API (Claude Haiku 5.5), and Sort with a model on OpenCode Go's
+  Anthropic's API (Claude Haiku 5.5), and Classify on OpenCode Go's
   `deepseek-v4.1-flash` on both its wires (Anthropic's and OpenAI's), its prompt and its typed
   output as a real model answers them, read back as the step's outcome and output.
 
@@ -112,7 +112,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     module.run(%{settings: built, input: data}, context)
   end
 
-  test "Write with a model: a short text", ctx do
+  test "Generate: a short text", ctx do
     haiku!(ctx, "step_generate.json")
 
     assert {:ok, %{outcome: "ok", output: output, log: [line]}} =
@@ -126,7 +126,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     assert line.message =~ "claude-haiku-5-5"
   end
 
-  test "Read fields with a model: the order and its total, typed", ctx do
+  test "Extract: the order and its total, typed", ctx do
     haiku!(ctx, "step_extract.json")
 
     settings = %{
@@ -167,14 +167,14 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     assert output["model"] == model
   end
 
-  test "Sort with a model: one of the labels, why and how sure", ctx do
+  test "Classify: one of the labels, why and how sure", ctx do
     haiku!(ctx, "step_classify.json")
     sorts_a_refund(ctx, "claude-haiku-5-5")
   end
 
   # On the Messages wire ReqLLM sends the effort as a thinking budget, with `max_tokens` raised
   # above it, so the step's 64 tokens stay the answer's.
-  test "Sort with a model on OpenCode Go's anthropic wire, #{@gateway_model}: a thinking budget",
+  test "Classify on OpenCode Go's anthropic wire, #{@gateway_model}: a thinking budget",
        ctx do
     stand_in = gateway!(ctx, :anthropic, "OPENCODE_BASE_URL", ["step_classify.json"])
     sorts_a_refund(ctx, @gateway_model)
@@ -186,7 +186,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
 
   # On the chat-completions wire the model's thinking counts in `max_tokens`: the call sends effort
   # low and room for the thinking above the step's 64 tokens, and the model answers the label.
-  test "Sort with a model on OpenCode Go's openai_chat wire, #{@gateway_model}: room for its thinking",
+  test "Classify on OpenCode Go's openai_chat wire, #{@gateway_model}: room for its thinking",
        ctx do
     stand_in =
       gateway!(ctx, :openai_chat, "OPENCODE_OPENAI_BASE_URL", ["step_classify.json"])

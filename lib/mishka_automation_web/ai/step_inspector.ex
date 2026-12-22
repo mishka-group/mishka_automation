@@ -200,7 +200,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         class="m-0 text-[12px] font-medium text-(--pb-text-hint)"
         data-testid="ai-step-no-tools"
       >
-        {gettext("This step asks a model once. It calls no tools. A Let a model use tools step does.")}
+        {gettext("This step asks a model once. It calls no tools. An Agent step does.")}
       </p>
       <.live_component
         :if={@agent?}

@@ -5,8 +5,7 @@
 defmodule MishkaAutomation.AI.Hooks.StepTypes do
   @moduledoc """
   Adds the AI folder's step types (#259, #260, #261) on `"automation:step_types"`, as an extension
-  adds its own: Write with a model (`ai.generate`), Read fields with a model (`ai.extract`), Sort
-  with a model (`ai.classify`), Let a model use tools (`ai.agent`) and Compare models
+  adds its own: Generate (`ai.generate`), Extract (`ai.extract`), Classify (`ai.classify`), Agent (`ai.agent`) and Compare models
   (`ai.compare`), on the AI shelf (`MishkaAutomation.StepFamily.Ai`). Turning this plugin off takes
   them out of the library; a live version that holds one stops at it, as with any step type that
   is gone.
@@ -20,8 +19,8 @@ defmodule MishkaAutomation.AI.Hooks.StepTypes do
     MishkaAutomation.AI.StepType.Generate,
     MishkaAutomation.AI.StepType.Extract,
     MishkaAutomation.AI.StepType.Classify,
-    MishkaAutomation.AI.StepType.Compare,
-    MishkaAutomation.AI.StepType.Agent
+    MishkaAutomation.AI.StepType.Agent,
+    MishkaAutomation.AI.StepType.Compare
   ]
 
   @impl true

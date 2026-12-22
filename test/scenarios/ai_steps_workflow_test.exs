@@ -7,8 +7,8 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
   The one-call AI steps (#259) in workflows the real engine runs, against the stand-in provider
   (`MishkaAutomation.Test.AI`):
 
-    * a support desk: Write with a model drafts a reply, Sort with a model sorts the message and
-      the run takes the pipe of its label; Read fields with a model reads the order's fields,
+    * a support desk: Generate drafts a reply, Classify sorts the message and
+      the run takes the pipe of its label; Extract reads the order's fields,
       which a Log step and a Lua script read after it;
     * each call keeps one usage row tied to the run, the step's run row, the workflow and the
       project, its cost in the step's log line;
@@ -464,7 +464,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
       assert usage["tokens_out"] == Enum.sum_by(rows, & &1.tokens_out)
     end
 
-    test "Write with a model goes on after the read: three asks, two rows", ctx do
+    test "Generate goes on after the read: three asks, two rows", ctx do
       draft = step("draft", "ai.generate", %{"prompt" => "{{input.message}}"})
       {run, [_read, slowed, woken]} = over_a_wait!(ctx, draft, [good(), slow(), {:text, "Yes."}])
 
@@ -509,7 +509,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
       )
     end
 
-    test "Sort with a model keeps a first answer that read a file, and asks only the second",
+    test "Classify keeps a first answer that read a file, and asks only the second",
          ctx do
       sort = step("sort", "ai.classify", %{"prompt" => "{{input.message}}", "labels" => @labels})
 

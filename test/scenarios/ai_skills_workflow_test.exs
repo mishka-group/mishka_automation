@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
   Skills (#262) in workflows the real engine runs, against the stand-in provider
   (`MishkaAutomation.Test.AI`):
 
-    * a blog desk: Write with a model names the skill `house-style`; its `SKILL.md` is in the
+    * a blog desk: Generate names the skill `house-style`; its `SKILL.md` is in the
       call's stable prefix, the same bytes in two runs, and each run keeps one use row;
     * the model asks for a file `SKILL.md` names and gets it as the call's next turn, with its
       own usage row; a file `SKILL.md` does not name is never sent;

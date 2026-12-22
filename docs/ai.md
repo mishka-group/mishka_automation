@@ -382,9 +382,9 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
-| `ai.generate` (Write with a model) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Read fields with a model) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
-| `ai.classify` (Sort with a model) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
+| `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 
 The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
 `instructions`, `prompt` (`{{path}}` placeholders), `max_tokens` (1024, also the budget gate's
@@ -621,8 +621,7 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
 
 ## The agent step (#260)
 
-`ai.agent` ("Let a model use tools") gives a model a goal (`prompt`) and a list of the MCP hub's
-tools (`tools`, by their hub names) and lets it call them for up to `rounds` turns. ADR 0043 holds
+`ai.agent` ("Agent") gives a model a goal (`prompt`) and a list of the MCP hub's tools (`tools`, by their hub names) and lets it call them for up to `rounds` turns. ADR 0043 holds
 the design; the parts:
 
 - `AI.StepType.Agent` (the step type), `Agent.Settings` (the shared call fields plus `tools`,

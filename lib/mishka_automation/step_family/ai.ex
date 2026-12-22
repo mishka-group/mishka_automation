@@ -10,6 +10,21 @@ defmodule MishkaAutomation.StepFamily.Ai do
     summary: "Steps a model or an agent does.",
     tone: :ai
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   @impl true
   def member?(%{kind: kind}), do: kind in [:ai, :agent]
+
+  # TODO: drop the Coding agent tile once coding agents bring their own step type
+  @impl true
+  def later,
+    do: [
+      %{
+        key: "coding_agent",
+        label: gettext("Coding agent"),
+        line: gettext("This step cannot be added yet: it comes with coding agents."),
+        icon: "code",
+        before: "ai.compare"
+      }
+    ]
 end

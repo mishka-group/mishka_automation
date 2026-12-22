@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
   @moduledoc """
-  Let a model use tools (`ai.agent`, #260) in workflows the real engine runs, against the
+  Agent (`ai.agent`, #260) in workflows the real engine runs, against the
   stand-in provider (`MishkaAutomation.Test.AI`) and the MCP hub's test tools:
 
     * a read runs alone and a write the Library asks first waits on a Tool review card; the

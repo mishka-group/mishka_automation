@@ -26,6 +26,9 @@ defmodule MishkaAutomationWeb.Builder.Library do
   dragged, with the reason as its hint: a press says that sentence and adds nothing
   (`MishkaAutomationWeb.Builder.Document.new_node/3`).
 
+  A family may name the steps it will hold and does not yet (`c:MishkaAutomation.StepFamily.later/0`),
+  such as AI's Coding agent: they are drawn the same muted way and say that they come later.
+
   Fan out, For each and Join are the steps a Together or For each group compiles to
   (`MishkaAutomation.Workflow.Parts`). They stay in the library for a graph drawn by hand, and
   their tiles' hint and their Setup say so (`by_hand_note/1`): for most flows a group's own mode
@@ -56,7 +59,9 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "cms.notify" => "bell",
     "data.transform" => "wand",
     "cms.send_email" => "mail",
-    "cms.tool_call" => "plug"
+    "cms.tool_call" => "plug",
+    "ai.extract" => "list",
+    "ai.classify" => "list"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}
@@ -94,10 +99,15 @@ defmodule MishkaAutomationWeb.Builder.Library do
     for section <- families ++ [nil],
         entry <-
           own(section) ++
-            Enum.map(
-              Map.get(by_family, section, []),
-              &(&1 |> step_entry() |> unclaimed(section, &1, families) |> locked(writer?))
-            ) do
+            (by_family
+             |> Map.get(section, [])
+             |> Enum.map(
+               &(&1
+                 |> step_entry()
+                 |> unclaimed(section, &1, families)
+                 |> locked(writer?))
+             )
+             |> with_later(section)) do
       {key, label, tone} = section_of(section)
       {tile, ink} = Map.get(@colours, tone, @colours.action)
 
@@ -147,6 +157,33 @@ defmodule MishkaAutomationWeb.Builder.Library do
   defp section_of(family) do
     info = family.info()
     {info.key, info.label, info.tone}
+  end
+
+  # The steps a family will hold (`c:MishkaAutomation.StepFamily.later/0`), each ahead of the step
+  # type it names, else last. A family whose steps are all turned off shows none.
+  defp with_later([_one | _more] = entries, family) when not is_nil(family) do
+    case function_exported?(family, :later, 0) do
+      true -> Enum.reduce(family.later(), entries, &put_later/2)
+      false -> entries
+    end
+  end
+
+  defp with_later(entries, _family), do: entries
+
+  defp put_later(%{line: line} = later, entries) do
+    entry = %{
+      type: "later." <> later.key,
+      label: later.label,
+      icon: later.icon,
+      svg: Icons.path(later.icon),
+      line: line,
+      pick: false,
+      locked: line,
+      drag_tip: line
+    }
+
+    at = Enum.find_index(entries, &(&1.type == later[:before])) || length(entries)
+    List.insert_at(entries, at, entry)
   end
 
   # Run a Lua script, for a person who may not write Lua: pressed, never dragged, saying why.

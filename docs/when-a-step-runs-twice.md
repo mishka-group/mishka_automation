@@ -41,7 +41,7 @@ The built-in steps:
 | Call a web address, GET or HEAD | harmless (it only reads) |
 | Call a web address, any other method | keyed; unsafe when its receiver is set to "Ignores it" |
 
-## Let a model use tools: each call once
+## Agent: each call once
 
 The agent step gives every call of a hub tool its own key, `<run>:<step>:<visit>:<turn>:<call>`, and
 the hub runs a tool that changes something at most once under one key (`MishkaAutomation.Hub.Call`,

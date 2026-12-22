@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.AI.GenerateContractTest do
-  @moduledoc "Write with a model (`ai.generate`, #259) keeps the step type contract."
+  @moduledoc "Generate (`ai.generate`, #259) keeps the step type contract."
   use MishkaAutomation.Test.Case, async: false
 
   use MishkaAutomation.Test.StepTypeCase,
@@ -12,7 +12,7 @@ defmodule MishkaAutomation.AI.GenerateContractTest do
 end
 
 defmodule MishkaAutomation.AI.ExtractContractTest do
-  @moduledoc "Read fields with a model (`ai.extract`, #259) keeps the step type contract."
+  @moduledoc "Extract (`ai.extract`, #259) keeps the step type contract."
   use MishkaAutomation.Test.Case, async: false
 
   use MishkaAutomation.Test.StepTypeCase,
@@ -21,7 +21,7 @@ defmodule MishkaAutomation.AI.ExtractContractTest do
 end
 
 defmodule MishkaAutomation.AI.ClassifyContractTest do
-  @moduledoc "Sort with a model (`ai.classify`, #259) keeps the step type contract."
+  @moduledoc "Classify (`ai.classify`, #259) keeps the step type contract."
   use MishkaAutomation.Test.Case, async: false
 
   use MishkaAutomation.Test.StepTypeCase,

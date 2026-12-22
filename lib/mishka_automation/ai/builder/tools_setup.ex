@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.Builder.ToolsSetup do
   @moduledoc """
-  The Tools chip of a Let a model use tools step in the Builder (#266): the MCP hub's tools it may
+  The Tools chip of an Agent step in the Builder (#266): the MCP hub's tools it may
   use, each running alone or asking a person first (`MishkaAutomationWeb.AI.Inspector.Picks`), saved
   as it is changed. It writes the step's `tools` and `ask_before` and nothing else.
   """

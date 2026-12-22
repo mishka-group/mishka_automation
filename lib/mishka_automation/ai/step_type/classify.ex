@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.StepType.Classify do
   @moduledoc """
-  Sort with a model (`ai.classify`, #259): one call that picks one of the step's `labels` (each a
+  Classify (`ai.classify`, #259): one call that picks one of the step's `labels` (each a
   `key` and what it `means`), with why and how sure it is, as typed output whose `label` may only
   be one of the keys (and `unsure` when the step allows it). The step goes on by the label: each
   label is an outcome of its own (`c:MishkaAutomation.StepType.outcomes_of/1`), so the Builder
@@ -18,12 +18,12 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   Its output: `label`, `why`, `confidence` (0 to 100), beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`). It changes nothing, spends, sends its key and may wait on
-  a slow-down, as Write with a model (`MishkaAutomation.AI.StepType.Generate`) does.
+  a slow-down, as Generate (`MishkaAutomation.AI.StepType.Generate`) does.
   """
 
   use MishkaAutomation.StepType,
     key: "ai.classify",
-    label: "Sort with a model",
+    label: "Classify",
     summary: "Asks a model which of your labels fits, and goes on by the label.",
     kind: :ai,
     effect: :none,
@@ -40,7 +40,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   defmodule Settings do
     @moduledoc """
-    What a Sort with a model step asks: the shared settings
+    What a Classify step asks: the shared settings
     (`MishkaAutomation.AI.StepType.CallFields`), its `labels` and whether the model may answer
     `unsure`.
     """
@@ -80,7 +80,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   end
 
   defmodule Output do
-    @moduledoc "What a Sort with a model step hands on."
+    @moduledoc "What a Classify step hands on."
     use GuardedStruct
 
     guardedstruct do

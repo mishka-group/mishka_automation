@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.StepType.Agent do
   @moduledoc """
-  Let a model use tools (`ai.agent`, #260): a model works toward the step's goal with the MCP
+  Agent (`ai.agent`, #260): a model works toward the step's goal with the MCP
   hub's tools the step names, round after round, as the person who started the run and on the
   run's site, until it answers, a cap stops it, or a person says no and it ends.
 
@@ -41,7 +41,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
   use MishkaAutomation.StepType,
     key: "ai.agent",
-    label: "Let a model use tools",
+    label: "Agent",
     summary: "A model works toward a goal with the tools you pick, asking you when it should.",
     kind: :ai,
     effect: :none,
@@ -60,7 +60,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
 
   defmodule Output do
-    @moduledoc "What a Let a model use tools step hands on."
+    @moduledoc "What an Agent step hands on."
     use GuardedStruct
 
     guardedstruct do

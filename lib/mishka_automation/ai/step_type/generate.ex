@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.StepType.Generate do
   @moduledoc """
-  Write with a model (`ai.generate`, #259): one call to the model of the step's job, or of the
+  Generate (`ai.generate`, #259): one call to the model of the step's job, or of the
   model it names, with its instructions first and its prompt, filled from the run, last
   (`MishkaAutomation.AI.Prompt`). It goes on as `ok` with the model's `text`, or as `refused`
   when the model refused and the job's fallback did too.
@@ -22,7 +22,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
 
   use MishkaAutomation.StepType,
     key: "ai.generate",
-    label: "Write with a model",
+    label: "Generate",
     summary: "Asks a model to write: a draft, a summary, a reply.",
     kind: :ai,
     effect: :none,
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
 
   defmodule Settings do
     @moduledoc """
-    What a Write with a model step asks (`MishkaAutomation.AI.StepType.CallFields`): its job or
+    What a Generate step asks (`MishkaAutomation.AI.StepType.CallFields`): its job or
     model, effort, instructions, prompt, output cap and skills.
     """
     use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.AI.StepType.Generate do
   end
 
   defmodule Output do
-    @moduledoc "What a Write with a model step hands on."
+    @moduledoc "What a Generate step hands on."
     use GuardedStruct
 
     guardedstruct do
