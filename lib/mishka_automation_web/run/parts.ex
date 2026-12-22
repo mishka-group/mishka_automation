@@ -922,7 +922,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               data-testid="run-step-result"
               data-tone={answer_tone(row)}
             >
-              {result(row, MapSet.member?(@newest, row.id))}
+              {result(row, MapSet.member?(@newest, row.id), @names[row.step_id])}
             </span>
           </Components.list_row>
         </div>
@@ -1017,7 +1017,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   # A person's answer comes first, so a sandbox approval reads "Approved (sandbox)".
-  defp result(%{state: :succeeded} = row, _newest?) do
+  defp result(%{state: :succeeded} = row, _newest?, _step) do
     case {Page.answer(row), Map.get(row, :recorded) == true} do
       {%{label: label}, true} -> gettext("{$answer} (sandbox)", answer: label)
       {%{label: label}, false} -> label
@@ -1026,26 +1026,22 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp result(%{state: :kept}, _newest?), do: gettext("Kept from the run before")
-  defp result(%{state: :running}, true), do: gettext("Working…")
+  defp result(%{state: :kept}, _newest?, _step), do: gettext("Kept from the run before")
+  defp result(%{state: :running}, true, _step), do: gettext("Working…")
 
-  defp result(%{state: :waiting, branches_total: total} = gate, _newest?) when total > 0,
+  defp result(%{state: :waiting, branches_total: total} = gate, _newest?, _step) when total > 0,
     do: Page.gate_counts(gate)
 
-  defp result(%{state: :waiting, type: type}, true) do
-    case Library.kind(type) do
-      :human -> gettext("Waits for a person")
-      _other -> gettext("Waits for its time")
-    end
-  end
+  defp result(%{state: :waiting}, true, %{asks?: true}), do: gettext("Waits for a person")
+  defp result(%{state: :waiting}, true, _step), do: gettext("Waits for its time")
 
-  defp result(%{state: state}, false) when state in [:waiting, :running],
+  defp result(%{state: state}, false, _step) when state in [:waiting, :running],
     do: gettext("Woke and went on")
 
-  defp result(%{state: :failed, error: error}, _newest?) when is_binary(error), do: error
-  defp result(%{state: :failed}, _newest?), do: gettext("Failed")
-  defp result(%{state: :skipped}, _newest?), do: gettext("Skipped")
-  defp result(_row, _newest?), do: gettext("Stopped")
+  defp result(%{state: :failed, error: error}, _newest?, _step) when is_binary(error), do: error
+  defp result(%{state: :failed}, _newest?, _step), do: gettext("Failed")
+  defp result(%{state: :skipped}, _newest?, _step), do: gettext("Skipped")
+  defp result(_row, _newest?, _step), do: gettext("Stopped")
 
   ## The right column
 

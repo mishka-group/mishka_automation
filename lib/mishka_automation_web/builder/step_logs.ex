@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.{StepRun, Workflow}
@@ -61,6 +62,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
          {:ok, rows} <-
            StepRun
            |> Ash.Query.filter(run.workflow_id == ^workflow_id and step_id == ^step.id)
+           |> Ash.Query.calculate(:asks, :boolean, asks())
            |> Ash.Query.sort(inserted_at: :desc)
            |> Ash.Query.offset(offset)
            |> Ash.Query.limit(@page + 1)
@@ -69,6 +71,19 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     else
       _refused -> {[], false}
     end
+  end
+
+  # Whether the step waits on its own open card (an agent that asks before it uses a tool), read
+  # with the rows.
+  defp asks do
+    Ash.Expr.expr(
+      state == :waiting and
+        exists(
+          MishkaAutomation.Wait,
+          run_id == parent(run_id) and step_id == parent(step_id) and kind == :decision and
+            state == :open
+        )
+    )
   end
 
   defp counts(rows) do
@@ -175,6 +190,8 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     do: gettext("Stopped: {$error}", error: error)
 
   defp what(%{state: :running}), do: gettext("Running")
+
+  defp what(%{state: :waiting, calculations: %{asks: true}}), do: waits(:human)
 
   defp what(%{state: :waiting, type: type}) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do

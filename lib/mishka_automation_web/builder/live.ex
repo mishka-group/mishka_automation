@@ -285,25 +285,37 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run \#{$n}", n: n)
   def run_name(%{number: n}), do: gettext("Run \#{$n}", n: n)
 
-  # A waiting run waits for a person only when the step it waits at asks one (a step of the
-  # `:human` kind); a delay, a retry's pause or a group's join waits for its time.
-  defp waits_for(%{state: :waiting, current_step_id: id}, step_runs) do
-    step_runs
-    |> Enum.filter(&(&1.step_id == id and &1.state == :waiting))
-    |> List.last()
-    |> waits_for()
+  # A waiting run waits for a person when the step it waits at asks one: a step of the `:human`
+  # kind, or one whose own card is open (an agent that asks before it uses a tool; one read, only
+  # then). A delay, a retry's pause or a group's join waits for its time.
+  defp waits_for(%{state: :waiting, current_step_id: id} = run, step_runs) do
+    waiting =
+      step_runs
+      |> Enum.filter(&(&1.step_id == id and &1.state == :waiting))
+      |> List.last()
+
+    case waiting && (human?(waiting) or asked?(run, id)) do
+      true -> :person
+      _no -> :time
+    end
   end
 
   defp waits_for(_run, _step_runs), do: nil
 
-  defp waits_for(%{type: type}) do
+  defp human?(%{type: type}) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> if Plugins.values(module).kind == :human, do: :person, else: :time
-      :error -> :time
+      {:ok, module} -> Plugins.values(module).kind == :human
+      :error -> false
     end
   end
 
-  defp waits_for(nil), do: :time
+  defp asked?(run, step_id) do
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(
+      run_id == ^run.id and step_id == ^step_id and kind == :decision and state == :open
+    )
+    |> Ash.exists?(tenant: run.site_id, authorize?: false)
+  end
 
   defp state(:succeeded), do: :done
   defp state(:running), do: :running

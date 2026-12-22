@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   The lane: each step of `steps/1` with its number, its kind and the kind's icon (the core
   `Stepper` draws it in the stop), its state in the run, the step run it shows (its newest
-  attempt) and its attempts.
+  attempt), its attempts and whether it waits for a person (`asks?`).
   """
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
@@ -134,6 +134,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         step_run: last,
         attempts: tries,
         pill: answer,
+        asks?: state == :wait and asks?(last, run),
         meta: waited(answer, last, tries) || meta(state, last, run)
       }
     end
@@ -184,7 +185,14 @@ defmodule MishkaAutomationWeb.Run.Page do
   def meta(:run, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
   def meta(:run, _step_run, _run), do: gettext("working")
   def meta(:wait, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
-  def meta(:wait, %{type: type}, _run), do: waits_for(Library.kind(type))
+
+  def meta(:wait, step_run, run) do
+    case asks?(step_run, run) do
+      true -> gettext("a person")
+      false -> gettext("its time")
+    end
+  end
+
   def meta(:fail, _step_run, _run), do: gettext("stopped")
   def meta(:skipped, _step_run, _run), do: gettext("condition was false")
   def meta(_state, _step_run, _run), do: nil
@@ -224,8 +232,10 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp ended, do: %{label: gettext("Ended, no answer"), tone: :mute}
 
-  defp waits_for(:human), do: gettext("a person")
-  defp waits_for(_kind), do: gettext("its time")
+  # A person's step always waits for its answer; any other step does while its own card is open (an
+  # agent that asks before it uses a tool).
+  defp asks?(%{type: type, step_id: id}, run),
+    do: Library.kind(type) == :human or Enum.any?(cards(run), &(&1.step_id == id))
 
   @doc "A gate's counts: \"7 of 10 branches\"."
   @spec gate_counts(map()) :: String.t()
@@ -398,8 +408,10 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc "The open decision card of a waiting run, or nil."
   @spec card(Run.t()) :: map() | nil
-  def card(%{waits: waits}) when is_list(waits), do: Enum.find(waits, &(&1.kind == :decision))
-  def card(_run), do: nil
+  def card(run), do: run |> cards() |> List.first()
+
+  defp cards(%{waits: waits}) when is_list(waits), do: Enum.filter(waits, &(&1.kind == :decision))
+  defp cards(_run), do: []
 
   @doc "The open timer of a run that waits for its time (a delay), or nil."
   @spec timer(Run.t()) :: map() | nil
