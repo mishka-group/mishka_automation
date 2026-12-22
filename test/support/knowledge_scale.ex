@@ -132,6 +132,31 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
     })
   end
 
+  @doc """
+  Runs `write` with the HNSW index of 384 dropped and builds the same index after it, as a
+  restore does, and answers what `write` does: 10,000 vectors put into the index one by one take
+  far longer than the index built once over them. The index's definition is read from the
+  catalog, so it is the one the migrations made. For a sync test only: the table stays locked
+  until the test's transaction ends.
+  """
+  @spec indexed_after((-> result)) :: result when result: var
+  def indexed_after(write) when is_function(write, 0) do
+    definition = hnsw_definition()
+    sql!("DROP INDEX #{@hnsw}")
+    result = write.()
+    # A partitioned table's index is told as `ON ONLY`, which would leave its partitions without.
+    definition |> String.replace(" ON ONLY ", " ON ", global: false) |> sql!()
+    ^definition = hnsw_definition()
+    result
+  end
+
+  defp hnsw_definition do
+    %{rows: [[definition]]} =
+      Repo.query!("SELECT pg_get_indexdef($1::text::regclass)", [@hnsw])
+
+    definition
+  end
+
   defp searched!(kind) do
     site = create_site!(name: "Scale #{kind} #{System.unique_integer([:positive])}")
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)

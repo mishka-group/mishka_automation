@@ -54,28 +54,34 @@ defmodule MishkaAutomation.Knowledge.SearchBenchTest do
     corpus!(site, admin)
 
     # A size with an HNSW index (384): the test embedder's 383 concepts, one word each, and its
-    # constant. The vectors are written as its embed job writes them, in bulk.
+    # constant. The vectors are written as its embed job writes them, in bulk, and indexed after:
+    # the test's transaction has two minutes, which the index took most of row by row.
     space = stub_embedder(site, KnowledgeScale.concepts())
     assert space.dimensions == 384 and KnowledgeVector.indexed?(384)
     concepts = space.settings["concepts"]
 
-    KnowledgePiece
-    |> Ash.Query.select([:id, :text])
-    |> Ash.read!(tenant: site.id, authorize?: false)
-    |> Enum.map(fn piece ->
-      %{
-        space_id: space.id,
-        piece_id: piece.id,
-        dimensions: 384,
-        embedding: KnowledgeStubEmbedder.vector(piece.text, concepts)
-      }
-    end)
-    |> Ash.bulk_create(KnowledgeVector, :keep,
-      tenant: site.id,
-      authorize?: false,
-      return_records?: false,
-      batch_size: 1000
-    )
+    vectors =
+      KnowledgePiece
+      |> Ash.Query.select([:id, :text])
+      |> Ash.read!(tenant: site.id, authorize?: false)
+      |> Enum.map(fn piece ->
+        %{
+          space_id: space.id,
+          piece_id: piece.id,
+          dimensions: 384,
+          embedding: KnowledgeStubEmbedder.vector(piece.text, concepts)
+        }
+      end)
+
+    assert %{status: :success} =
+             KnowledgeScale.indexed_after(fn ->
+               Ash.bulk_create(vectors, KnowledgeVector, :keep,
+                 tenant: site.id,
+                 authorize?: false,
+                 return_records?: false,
+                 batch_size: 1000
+               )
+             end)
 
     MishkaAutomation.Repo.query!("ANALYZE mishka_automation_knowledge_vectors")
     {:ok, reader} = Reader.new(admin)
