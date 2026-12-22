@@ -26,6 +26,10 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 
 - The writing step uses the job `default`, not `writing`: `writing` never moves to its cheaper model
   at a budget's warning line, and the issue asks that it does.
+- The writing step is an `ai.extract` that gives `title` and `text`, so "Ask for changes" may change
+  either. Its `heading` setting takes a repeated title off the text (`Extract.once/2`). That a real
+  model changes the title on a note is proven on the stand-in only: look at it once in Chrome.
+- A refused answer of any template's questions is worded by `Template.Questions.refused/2`.
 - `ask/1` asks no Automation permission of the person: the extension checks its own button.
 - `StartRun` reads the workflow as its caller asked (`authorize?: false` stays so), which `ask/1`
   needs for a person with no Automation permission.

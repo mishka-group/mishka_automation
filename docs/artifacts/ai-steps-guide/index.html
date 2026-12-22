@@ -118,6 +118,7 @@ SPDX-License-Identifier: Apache-2.0
         <li><a href="#story-make">Make it from the template</a></li>
         <li><a href="#story-publish">Try it, then publish it</a></li>
         <li><a href="#story-run">Run it</a></li>
+        <li><a href="#story-cards">Why it may ask more than once</a></li>
       </ul>
     </li>
     <li><a href="#models">2. Connect a model</a>
@@ -209,7 +210,7 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 
 <ol start="3">
-  <li>Answer the questions: a name, who approves, and how much money it may use in a month and in a day.</li>
+  <li>Answer the questions: a name, who approves, and how much money it may use in a month and in a day. Both amounts are whole dollars, from 1 to 500.</li>
   <li>Press <strong>Create and open in the builder</strong>.</li>
 </ol>
 <figure>
@@ -217,7 +218,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>The questions of the template.</figcaption>
 </figure>
 
-<p>The builder opens. It is the page where you see and change the steps. Two of them call a model: <strong>Take its main points</strong> and <strong>Write the draft</strong>.</p>
+<p>The builder opens. It is the page where you see and change the steps. Two of them call a model: <strong>Take its main points</strong> and <strong>Write the draft</strong>. The first uses the job <strong>Fast and cheap</strong>, the second the job <strong>Default</strong>. If your site has no model for one of them, pick it first. <a href="#models-jobs">How</a></p>
 <figure>
   <img src="images/03-template-canvas.webp" loading="lazy" alt="The steps of the template on the canvas of the builder.">
   <figcaption>The whole workflow in the builder.</figcaption>
@@ -250,6 +251,11 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 
 <p>After your yes, the post is in the blog, marked <strong>Draft</strong>.</p>
+
+<h3 id="story-cards">Why it may ask more than once</h3>
+<p>You may get more cards than this one. A workflow from a template starts at level 1, and there it asks before every step: <strong>Let "Get the page" run?</strong> So it asks several times in one run, also after your yes on the draft.</p>
+<p>One more card is about the tool that makes the post: <strong>May this workflow use the tool …?</strong> You see it when that tool is set to <strong>Asks first</strong> in the Library.</p>
+<p>A higher level asks less. At level 2, your yes on the draft is enough for the steps after it. Only a tool that is set to <strong>Asks first</strong> still asks. <a href="#approvals-level">More about levels</a></p>
 <figure>
   <img src="images/13-blog-draft.webp" loading="lazy" alt="One row of the list of blog posts: Teapot, a draft.">
   <figcaption>The result in the blog.</figcaption>
@@ -307,7 +313,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Judge</strong></td><td>Chooses the best answer of other models. It must be a different model from the one that writes.</td></tr>
 </table>
 <p>Every job has a last choice: <strong>If it refuses or fails</strong>. Pick a second model there, and it takes over. If you pick none, the step stops.</p>
-<div class="note">A job that says <strong>Pick a model</strong> has no model yet. You cannot publish a workflow with a step that uses it. The list of things to do in the builder tells you, with a link to this page.</div>
+<div class="note">A job that says <strong>Pick a model</strong> has no model yet. You cannot publish a workflow with a step that uses it. The list of things to do in the builder tells you, with a link to this page. The template of chapter 1 needs <strong>Default</strong> and <strong>Fast and cheap</strong>.</div>
 <h3 id="models-price">The price of a model</h3>
 <p>Press a model in the list of its provider. You see what it can do and what it costs. If the price is missing, write it there: the price for one million tokens in, and out. A token is a small piece of a word. Then press <strong>Save the prices</strong>.</p>
 <figure class="phone">
@@ -315,7 +321,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>One model, with the two price fields.</figcaption>
 </figure>
 
-<div class="gap"><b>No price, no limit.</b> When a model has no price, the costs say <strong>no price</strong>. A budget cannot count its calls, so these calls never use it up. Write the price first, then trust the budget.</div>
+<div class="gap"><b>No price, no limit.</b> When a model has no price, the costs say <strong>no price</strong>. Calls with no known price do not count towards a budget, so they never use it up. Write the price first, then trust the budget.</div>
 
 <h2 id="steps">3. The AI steps</h2>
 <p>In the builder, open <strong>Library</strong>. The AI steps stand together. Press one, then press the group where it goes.</p>
@@ -554,7 +560,7 @@ SPDX-License-Identifier: Apache-2.0
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td><strong>Approve</strong></td><td>The workflow goes on.</td></tr>
-  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. This works two times at most.</td></tr>
+  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. In the template of chapter 1 you can ask for another title, another text, or both. This works two times at most.</td></tr>
   <tr><td><strong>Reject with a reason</strong></td><td>It is not done. (An Agent goes on without that tool.)</td></tr>
   <tr><td><strong>Give it to someone else</strong></td><td>Another person answers.</td></tr>
 </table>
@@ -610,7 +616,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>The provider did not answer. The later steps never started.</figcaption>
 </figure>
 
-<p>First read the sentence in the red box. A step tries again by itself, some seconds later, when the problem may pass. In this picture it tried three times. When the cause is gone, press <strong>Run again from this step</strong>. If you must change the step first, press <strong>Open the step in the builder</strong>.</p>
+<p>First read the sentence in the red box. A step tries again by itself, some seconds later, when the problem may pass. In this picture it tried three times. A call that a budget stopped is not tried again: the box says what to change. When the cause is gone, press <strong>Run again from this step</strong>. If you must change the step first, press <strong>Open the step in the builder</strong>.</p>
 <h3 id="runs-step">One step</h3>
 <p>Press a step to see its record. It has these parts.</p>
 <table>
@@ -683,7 +689,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Hold and tell the owner</strong></td><td>The model stays the same. At the full amount, the runs wait.</td></tr>
   <tr><td><strong>Ask the owner with a card</strong></td><td>The runs wait, and the owner gets a card that asks for a higher amount.</td></tr>
 </table>
-<p>Two more fields hold one run. <strong>At most, for one run</strong> stops a run that would cost more. A new budget starts with 0.50 dollars here. That is a lot for a short text, but an Agent with a strong model can need more. <strong>A loop may go around at most</strong> stops a loop that asks a model again and again.</p>
+<p>Two more fields hold one run. <strong>At most, for one run</strong> stops a run that would cost more. The run ends before that call, so the call costs nothing. Its red box says what to do, and <strong>Open the budget</strong> brings you to this field. A new budget starts with 0.50 dollars here. That is a lot for a short text, but an Agent with a strong model can need more. <strong>A loop may go around at most</strong> stops a loop that asks a model again and again.</p>
 <div class="note">One call can count for more than one budget: the workflow, its project, the person who started the run, and the site. The one that is closest to its end decides.</div>
 <p>You need a budget most when somebody else starts the workflow, for example by sending a mail or a form. Then a stranger decides how often you pay. The builder warns you when no budget holds such a workflow.</p>
 <p>The template of chapter 1 asked for two amounts. They are two budgets of that workflow, one for the month and one for the day. You find them here.</p>
@@ -709,7 +715,7 @@ SPDX-License-Identifier: Apache-2.0
   <img src="images/46-run-held.webp" loading="lazy" alt="A run marked Held by a budget. A yellow box says that the budget of the project holds it, and has the button Open the budget.">
   <figcaption>This run waits before its next call, because the budget of its project is used up.</figcaption>
 </figure>
-<p>The waiting runs go on by themselves when a new day or month begins, or when somebody raises the budget or deletes it. The oldest run goes first. To raise it now, press <strong>Open the budget</strong> on the page of the run, write a higher amount and save.</p>
+<p>The waiting runs go on by themselves when a new day or month begins, or when somebody raises the budget or deletes it. The oldest run goes first. To raise it now, press <strong>Open the budget</strong> on the page of a run that waits, write a higher amount and save.</p>
 <div class="note">Before a call, the budget keeps money back for the longest answer that is allowed. So a run may wait a little before the full amount is used. That is right: this way the budget is never passed.</div>
 <p>You can raise a budget of a workflow when you own its project. A budget of a project or of the site is raised by the owner of the site.</p>
 
@@ -724,7 +730,8 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>What will this step cost?</td><td>The step in the builder, under <strong>Model</strong>. After some runs it says, for example, <strong>about $0.03 a run</strong>.</td></tr>
   <tr><td>What did this run cost?</td><td>The page of the run. <strong>Budget for this run</strong> also shows the budget that would stop it first.</td></tr>
   <tr><td>What did this step cost?</td><td>The same page. Press the step, then <strong>Cost</strong>. Every call has its own line.</td></tr>
-  <tr><td>What does this workflow cost?</td><td>The list of the workflows, under <strong>Cost</strong>. It is the average of the last runs.</td></tr>
+  <tr><td>What does this workflow cost?</td><td>The list of the workflows, under <strong>Cost</strong>. It is the average of the last runs. A narrow window hides this column. Then open the workflow: <strong>Cost a run</strong> on its page says the same.</td></tr>
+  <tr><td>How much of its own budget did this workflow use?</td><td>The page of the workflow, at <strong>Budget this month</strong>, or <strong>Budget today</strong> when it has only a budget for the day.</td></tr>
   <tr><td>What did the site use this month, or today?</td><td><strong>Budgets</strong>, then <strong>This month</strong> or <strong>Today</strong>.</td></tr>
   <tr><td>Which model costs the most?</td><td><strong>Budgets</strong>, then <strong>By model</strong>.</td></tr>
 </table>
@@ -734,7 +741,7 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 <p>You may also see these words:</p>
 <ul>
-  <li><strong>no price</strong>: nobody told the site what this model costs. A budget cannot count it. <a href="#models-price">Write its price</a>.</li>
+  <li><strong>no price</strong>: nobody told the site what this model costs. These calls do not count towards a budget. <a href="#models-price">Write its price</a>.</li>
   <li><strong>$0.03+</strong>: at least this much. Some calls have no price.</li>
   <li><strong>&lt;$0.01</strong>: less than one cent.</li>
 </ul>
@@ -803,9 +810,9 @@ SPDX-License-Identifier: Apache-2.0
 <table class="say">
   <tr><th>Message</th><th>It means</th><th>What to do</th></tr>
   <tr><td>Held: <em>this workflow's budget of the day</em> is spent.</td><td>The money for this day or month is used up.</td><td>Wait, or raise the budget. <a href="#money-near">More</a></td></tr>
-  <tr><td>Stopped: this call could cost <em>$2.10</em>, more than <em>this workflow's budget of the day</em> holds in all (<em>$1.00</em>).</td><td>This one call may cost more than the whole budget. Waiting does not help.</td><td>Raise the budget, or write a lower number under <strong>Longest answer</strong>.</td></tr>
-  <tr><td>Stopped: one run may spend <em>$0.50</em> at most under <em>the site's budget of the month</em>, and this call could pass it.</td><td>This run is too expensive for the field <strong>At most, for one run</strong>.</td><td>Open the budget and raise that field, or make the run cheaper.</td></tr>
-  <tr><td>Stopped: a loop may go around <em>12</em> times at most under <em>this workflow's budget of the month</em>.</td><td>The loop asked a model too many times.</td><td>Look why the loop does not end. Often its condition can never be true.</td></tr>
+  <tr><td>Stopped: this call could cost <em>$2.10</em>, more than <em>this workflow's budget of the day</em> holds in all (<em>$1.00</em>). Raise that amount, make the longest answer shorter, or use a cheaper model.</td><td>This one call may cost more than the whole budget. Waiting does not help, so the run ends.</td><td>Press <strong>Open the budget</strong> and raise it, or write a lower number under <strong>Longest answer</strong>.</td></tr>
+  <tr><td>Stopped: one run may spend <em>$0.50</em> at most under <em>the site's budget of the month</em>, and this call could pass it. Raise "At most, for one run" in that budget, or use a cheaper model.</td><td>This run is too expensive for that field. The run ends, and it is not tried again.</td><td>Press <strong>Open the budget</strong> on the page of the run and raise the field. Then press <strong>Run again from this step</strong>.</td></tr>
+  <tr><td>Stopped: a loop may go around <em>12</em> times at most under <em>this workflow's budget of the month</em>. Raise "A loop may go around at most" in that budget, or let the loop end sooner.</td><td>The loop asked a model too many times.</td><td>Look why the loop does not end. Often its condition can never be true.</td></tr>
   <tr><td>The cheaper model was used: <em>the site's budget of the month</em> is at <em>85%</em>.</td><td>Not an error. The budget is near its end, so the cheaper model answered.</td><td>Nothing, or raise the budget.</td></tr>
 </table>
 <h3 id="wrong-agent">An Agent</h3>
