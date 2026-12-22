@@ -403,7 +403,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 
 The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
@@ -856,11 +856,14 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 | Get the page | `http` | asks `{{input.url}}`, and where it moved to; an address inside the network is refused, and an answer over 5 MB (`StepType.Net`) |
 | Keep its words | `data.transform` | the page's headings, paragraphs and lists (the rule `words`), at most 20,000 letters |
 | Take its main points | `ai.extract`, job `fast_cheap` | title (at most 500 letters), main points, language (at most 10): the blog's limits |
-| Shorten the title for its address | `data.transform` | the title's first 120 letters, whole words (the rule `cut`), for the slug |
-| Write the draft | `ai.generate`, job `default` | the skill `writing-a-blog-post`, the editor's note and the last draft |
+| Write the draft | `ai.extract`, job `default` | the post's title (at most 500 letters) and its text, with the skill `writing-a-blog-post`, the editor's note and the last draft |
 | Approve the draft | `approval` | Approve, Ask for changes (back to the writing step, `loops.default` rounds, 2), Reject |
+| Shorten the title for its address | `data.transform` | the title's first 120 letters, whole words (the rule `cut`), for the slug |
 | Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run; its slug is the short title and the run's number (`{{run.number}}`), so a page drafted twice makes two posts |
 
+- **"Ask for changes" may change the title too.** The writing step gives the title and the text, and the
+  card, the post and its slug take both from it. It keeps the page's title unless the note says otherwise.
+  A text that opens with the title again, plain or as a heading, has that line taken off (`heading`).
 - **A job with no model** (`fast_cheap`, `default`) is said before a run: the workflow's to-do list
   names it with a link to Settings, and holds the publish (`AI.Hooks.ToDo`).
 - **An address that can never answer** (inside the network, not a web address, a 404) is asked once;

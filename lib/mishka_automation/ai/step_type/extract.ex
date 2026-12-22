@@ -20,6 +20,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   with what was wrong as a message; a second one that does not fit takes `invalid`, with its
   `errors` and the `answer` in the output.
 
+  With `heading`, the name of a text field that heads the others (a title beside a text), another
+  text that opens with that same line, plain or as a heading, has the line taken off: a model
+  repeats a title now and then, whatever its prompt says.
+
   Its output is the object's fields, each by its name, beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`), so a later step reads `{{steps.<id>.output.<field>}}` and
   a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names, a
@@ -93,6 +97,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
           "sanitize(trim) validate(optional=[string, max_len=200, regex=^[A-Z][A-Za-z0-9_]*(\\.[A-Z][A-Za-z0-9_]*)*$])",
         doc:
           "The name of a guarded_struct module an extension offers (`shapes/0`), instead of the fields."
+
+      field :heading, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=60])",
+        doc: "The text field whose line no other text of the answer opens with."
     end
   end
 
@@ -196,7 +204,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     do:
       Map.merge(Step.labels(), %{
         fields: gettext("The fields it reads"),
-        shape: gettext("Or the shape of an extension")
+        shape: gettext("Or the shape of an extension"),
+        heading: gettext("The field that heads the others")
       })
 
   @impl MishkaAutomation.StepType
@@ -471,7 +480,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
       request
       |> Step.ask(&Call.object/1, kept, [])
-      |> read(request, shape, kept, [])
+      |> read(request, &fit(&1, shape, settings.heading), kept, [])
       |> Step.finish(context)
     end
   end
@@ -481,11 +490,62 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp shape(:error),
     do: {:error, %{message: gettext("The step's shape can no longer be read."), retryable: false}}
 
-  defp read({:ok, answer}, request, shape, kept, before) do
+  defp fit(object, shape, heading) do
+    with {:ok, data} <- checked(object, shape), do: {:ok, once(data, heading)}
+  end
+
+  @doc """
+  `data` with the line of its field `heading` taken off the start of every other text that opens
+  with it, plain or as a heading. A text that only begins like it, or holds nothing else, stays.
+
+      iex> once(%{"title" => "New mugs", "text" => "<h1>New mugs</h1><p>In blue.</p>"}, "title")
+      %{"title" => "New mugs", "text" => "<p>In blue.</p>"}
+
+      iex> once(%{"title" => "New mugs", "text" => "New mugs in blue"}, "title")
+      %{"title" => "New mugs", "text" => "New mugs in blue"}
+  """
+  @spec once(map(), String.t() | nil) :: map()
+  def once(data, heading) do
+    case data[heading] do
+      line when is_binary(line) and line != "" ->
+        Map.new(data, fn {name, value} -> {name, value_once(name, value, heading, line)} end)
+
+      _none ->
+        data
+    end
+  end
+
+  defp value_once(name, value, heading, line) when is_binary(value) and name != heading do
+    case opening(value) do
+      {first, rest} when rest != "" -> if same?(first, line), do: rest, else: value
+      _one_line -> value
+    end
+  end
+
+  defp value_once(_name, value, _heading, _line), do: value
+
+  # A text's first heading or paragraph, or its first line, and what follows it.
+  defp opening(text) do
+    with nil <- Regex.run(~r/\A\s*<(h[1-6]|p)\b[^>]*>(.*?)<\/\1>\s*(.*)\z/is, text),
+         nil <- Regex.run(~r/\A\s*(\#{1,6}\s+)?([^\n]+)\s*(.*)\z/s, text) do
+      nil
+    else
+      [_text, _mark, first, rest] -> {first, rest}
+    end
+  end
+
+  defp same?(first, line) do
+    said = first |> String.replace(~r/<[^>]*>/, "") |> plain_line()
+    said in [plain_line(line), line |> Plug.HTML.html_escape() |> plain_line()]
+  end
+
+  defp plain_line(text), do: text |> String.split() |> Enum.join(" ") |> String.downcase()
+
+  defp read({:ok, answer}, request, fit, kept, before) do
     answers = before ++ [answer]
     object = Step.object_of(answer)
 
-    case {checked(object, shape), before} do
+    case {fit.(object), before} do
       {{:ok, object}, _first} ->
         {:done, "ok", object, answers, card(answers, object)}
 
@@ -502,7 +562,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         request
         |> Step.again(object, said)
         |> Step.ask(&Call.object/1, kept, answers)
-        |> read(request, shape, kept, answers)
+        |> read(request, fit, kept, answers)
 
       {{:error, sentences}, _again} ->
         output = %{"errors" => sentences, "answer" => object}
@@ -510,7 +570,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     end
   end
 
-  defp read(other, _request, _shape, _kept, _before), do: other
+  defp read(other, _request, _fit, _kept, _before), do: other
 
   defp card(answers, object),
     do:

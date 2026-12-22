@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     * inside its budget it ends with a draft post the approver let through, made as the person
       who started the run;
     * "Ask for changes" goes back to the writing step with the note, at most twice, and the card
-      then offers no third round; Reject makes nothing;
+      then offers no third round; a note about the title changes the title of the card and of the
+      post; Reject makes nothing;
     * a run that would pass its day's limit or its month's budget is stopped before the call, and
       at 80% the writing step runs on its cheaper model and its log says so;
     * a person of another site sees neither the run nor the draft;
@@ -111,7 +112,9 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     run = answer!(ctx, run, changes("Shorter, please."))
     {second, _system} = asked(ctx)
     assert second =~ "nothing when this is the first one): Shorter, please."
-    assert second =~ ~r/<<<last_draft-[0-9a-f]{24}\n#{Regex.escape(@draft)}\nlast_draft-/
+
+    last = Regex.escape("Blue mugs are back\n\n" <> @draft)
+    assert second =~ ~r/<<<last_draft-[0-9a-f]{24}\n#{last}\nlast_draft-/
 
     run = answer!(ctx, run, changes("Warmer."))
     {third, _system} = asked(ctx)
@@ -126,6 +129,37 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
     assert [%{content: "<p>Third.</p>"}] = BlogDesk.posts(ctx.site.id)
+  end
+
+  test "a change of the title is on the next card and in the post, its slug too", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    writes!(ctx, @draft, "News: blue mugs are back")
+
+    run = run!(ctx, made!(ctx))
+    assert card!(ctx, run).title == "Blue mugs are back"
+
+    run = answer!(ctx, run, changes(~s(Begin the title with "News:".)))
+    assert [%{"id" => "write"} | _earlier] = card!(ctx, run).decision["back_to"]
+    assert card!(ctx, run).title == "News: blue mugs are back"
+
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    assert run.state == :succeeded
+    assert [post] = BlogDesk.posts(ctx.site.id)
+    assert post.title == "News: blue mugs are back"
+    assert post.slug == "news-blue-mugs-are-back-#{run.number}"
+  end
+
+  test "a model that writes the title above the text as well does not put it in the post", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx, "<h1>Blue mugs are back</h1>\n" <> @draft)
+
+    run = run!(ctx, made!(ctx))
+    assert card!(ctx, run).decision["look"]["text"] == @draft
+    assert answer!(ctx, run, %{"answer" => "approved"}).state == :succeeded
+    assert [%{content: @draft}] = BlogDesk.posts(ctx.site.id)
   end
 
   test "a page drafted twice makes two posts, each with its run's number in its slug", ctx do
@@ -151,7 +185,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     defp posted!(ctx, facts) do
       page!()
       facts!(ctx, Map.merge(%{"points" => ["One."], "language" => "en"}, facts))
-      writes!(ctx)
+      writes!(ctx, @draft, facts["title"])
       run = answer!(ctx, run!(ctx, made!(ctx)), %{"answer" => "approved"})
       assert run.state == :succeeded
       assert [post] = BlogDesk.posts(ctx.site.id)
@@ -451,6 +485,13 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       page!()
       for _try <- 1..2, do: facts!(ctx, %{"title" => " ", "points" => [], "language" => "en"})
       assert no_draft!(ctx) =~ "title is needed."
+    end
+
+    test "a draft whose title the blog would refuse, twice", ctx do
+      page!()
+      facts!(ctx)
+      for _try <- 1..2, do: writes!(ctx, @draft, String.duplicate("a", 501))
+      assert no_draft!(ctx) =~ "title must be at most 500 letters."
     end
 
     test "no draft", ctx do

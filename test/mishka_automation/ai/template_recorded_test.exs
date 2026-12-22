@@ -109,6 +109,7 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     assert facts["language"] == "en"
     assert Enum.any?(facts["points"], &(&1 =~ "79"))
     assert {facts["model"], written["model"]} == {@model, @model}
+    assert written["title"] == facts["title"]
 
     draft = card!(ctx, run).decision["look"]["text"]
     assert draft == written["text"]
@@ -116,10 +117,14 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     assert draft =~ "79"
     assert draft =~ url()
     refute draft =~ "```"
+    assert String.starts_with?(draft, "<p>")
 
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
 
-    assert [%{status: :draft, language: "en", content: ^draft}] = BlogDesk.posts(ctx.site.id)
+    assert [%{status: :draft, language: "en", content: ^draft, title: title}] =
+             BlogDesk.posts(ctx.site.id)
+
+    assert title == written["title"]
   end
 end
