@@ -14,8 +14,10 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
   import MishkaAutomation.Test.Spend
 
   alias MishkaAutomation.{Budget, Spend}
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Spend.Budgets
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Test.AI
 
   setup do
     %{site: site, admin: admin, workflow: workflow} = live_workflow()
@@ -153,8 +155,9 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
 
       {models, sources} = queries(fn -> Budgets.models(ctx.site.id, ctx.admin) end)
 
-      assert length(tables(sources)) == 2
+      assert length(tables(sources)) == 3
       [haiku, gpt | rest] = models.parts
+      assert haiku.jobs == [] and gpt.jobs == []
       assert haiku.key == {:model, "anthropic", "claude-haiku-4-5"} and haiku.calls == 2
       assert Decimal.equal?(haiku.cost, 4) and haiku.share == 40.0
       assert gpt.key == {:model, "openai", "gpt-4o-mini"} and Decimal.equal?(gpt.cost, 2)
@@ -164,6 +167,31 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
 
       total = Enum.reduce(models.parts, Decimal.new(0), &Decimal.add(&1.cost, &2))
       assert Decimal.equal?(total, Spend.spent(ctx.site.id, :site, :month))
+    end
+
+    test "each model names the jobs of the site that use it now, in the same three queries",
+         ctx do
+      base = [actor: ctx.admin, tenant: ctx.site.id]
+      %{provider: provider, models: models} = AI.provider!(AI.stand_in!(), base)
+      model = models["stand-in-small"]
+
+      # `provider!/2` gave it the default job; a second one here.
+      Generator.generate(Generator.model_job([job: "writing", model_id: model.id] ++ base))
+
+      usage!(ctx.site, provider: provider.slug, model: model.model_id, cost: "3")
+      usage!(ctx.site, provider: "other", model: model.model_id, cost: "1")
+
+      {models, sources} = queries(fn -> Budgets.models(ctx.site.id, ctx.admin) end)
+      assert length(tables(sources)) == 3
+      assert [%{jobs: ["default", "writing"]}, %{jobs: []} | _rest] = models.parts
+
+      every =
+        Budgets.models(nil, %MishkaCmsCore.Accounts.User{id: Ecto.UUID.generate(), site_id: nil})
+
+      assert Enum.find(every.parts, &(&1.provider == provider.slug)).jobs == [
+               "default",
+               "writing"
+             ]
     end
 
     test "a model's drawer splits it by project, in three queries", ctx do

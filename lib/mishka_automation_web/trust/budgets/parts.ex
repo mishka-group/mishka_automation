@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Spend.Words
@@ -894,8 +895,20 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp part_note(%{kind: :tool}), do: gettext("Search, fetch and outside services")
   defp part_note(%{kind: :agent}), do: gettext("Coding agents on the server")
   defp part_note(%{kind: :other}), do: gettext("The models with less spend")
-  defp part_note(%{provider: nil}), do: gettext("A model")
-  defp part_note(%{provider: provider}), do: provider
+  defp part_note(%{jobs: [_job | _more] = jobs}), do: job_names(jobs)
+  defp part_note(_model), do: gettext("No job uses it now")
+
+  # The jobs in the order Settings lists them, by their names; one whose plugin is gone, by its key.
+  defp job_names(keys) do
+    known = for module <- Plugins.all(:model_jobs), do: {Plugins.key(module), module.info().label}
+    gone = keys -- Enum.map(known, &elem(&1, 0))
+
+    known
+    |> Enum.filter(fn {key, _label} -> key in keys end)
+    |> Enum.map(&elem(&1, 1))
+    |> Enum.concat(gone)
+    |> Enum.join(", ")
+  end
 
   defp used(%{kind: :agent, calls: calls}),
     do:

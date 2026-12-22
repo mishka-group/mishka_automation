@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   |---|---|
   | `month/3` | 2: the month's day lines (in all and for each day) and the site's two caps |
   | `today/3` | 3: today's usage rows by hour (with the runs), the site's two caps, and the workflows that spent most today |
-  | `models/3` | 2: the month's models (one row each), then their sums with Knowledge's, the tools' and the coding agents' |
+  | `models/3` | 3: the month's models (one row each), then their sums with Knowledge's, the tools' and the coding agents', then the jobs that use them (`MishkaAutomation.ModelJob`; none asked for a month with no model) |
   | `model/4` | 3: the projects one model or kind spent on this month, their sums, and their names |
   | `site_month/3` | 1: the site's month budget with what it spent (New budget's hints); none on All sites |
   """
@@ -33,12 +33,13 @@ defmodule MishkaAutomation.Spend.Budgets do
   require Ash.Query
   require Ash.Sort
 
-  alias MishkaAutomation.{Budget, Project, Spend, Usage, UsageDay, Workflow}
+  alias MishkaAutomation.{Budget, ModelJob, Project, Spend, Usage, UsageDay, Workflow}
   alias MishkaAutomation.Helpers.Reads
 
   @top 4
   @models 8
   @projects 5
+  @jobs 500
   @others [:knowledge, :tool, :agent]
 
   @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds and reranks, the tools or the coding agents."
@@ -303,9 +304,10 @@ defmodule MishkaAutomation.Spend.Budgets do
   @doc """
   This month of `site_id` (nil: every site) by model: `:spent` (every kind), `:parts`, each
   `%{key:, kind:, provider:, model:, name:, cost:, calls:, unpriced_calls:, share:}` (`share` in
-  percent of the spend), the models that spent most first (at most eight; the rest in one part, `:other`), then
+  percent of the spend), a model's also with `:jobs`, the keys of the jobs of the site that use it
+  now (`MishkaAutomation.ModelJob`), the models that spent most first (at most eight; the rest in one part, `:other`), then
   what Knowledge spent (its embeds and reranks, never mixed with the models' answers), the tools
-  that cost money and the coding agents. Two queries.
+  that cost money and the coding agents. Three queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
           spent: Decimal.t(),
@@ -346,7 +348,12 @@ defmodule MishkaAutomation.Spend.Budgets do
       end)
       |> Enum.sort_by(& &1.cost, {:desc, Decimal})
 
-    {shown, _others} = Enum.split(models, @models)
+    jobs = jobs_of(pairs, site_id, actor)
+
+    shown =
+      models
+      |> Enum.take(@models)
+      |> Enum.map(&Map.put(&1, :jobs, Map.get(jobs, {&1.provider, &1.model}, [])))
 
     other_cost =
       shown
@@ -382,6 +389,45 @@ defmodule MishkaAutomation.Spend.Budgets do
           Enum.map(@others, &part(&1, sums, Reads.key(:kind, &1), spent))
     }
   end
+
+  # The jobs of each `{provider, model}` of `pairs`, by their keys, in one query. On All sites a job
+  # many sites give one model is one.
+  defp jobs_of([], _site_id, _actor), do: %{}
+
+  defp jobs_of(pairs, site_id, actor) do
+    names = pairs |> Enum.map(&elem(&1, 1)) |> Enum.reject(&is_nil/1)
+
+    ModelJob
+    |> job_reader(site_id, actor)
+    |> Ash.Query.filter(model.model_id in ^names)
+    |> Ash.Query.select([:job])
+    |> Ash.Query.calculate(:model_name, :string, Ash.Expr.expr(model.model_id))
+    |> Ash.Query.calculate(:provider_slug, :string, Ash.Expr.expr(model.provider.slug))
+    |> Ash.Query.sort(job: :asc)
+    |> Ash.Query.limit(@jobs)
+    |> Ash.read(Spend.as_system(site_id, actor))
+    |> case do
+      {:ok, rows} ->
+        rows
+        |> Enum.group_by(&{&1.calculations.provider_slug, &1.calculations.model_name}, & &1.job)
+        |> Map.new(fn {pair, jobs} -> {pair, Enum.uniq(jobs)} end)
+
+      {:error, _error} ->
+        %{}
+    end
+  end
+
+  defp job_reader(query, nil, actor),
+    do:
+      query
+      |> Ash.Query.for_read(:master_read, %{}, actor: actor, authorize?: false)
+      |> fence(nil, actor)
+
+  defp job_reader(query, site_id, actor),
+    do:
+      query
+      |> Ash.Query.for_read(:read, %{}, tenant: site_id, authorize?: false)
+      |> fence(site_id, actor)
 
   defp model_sums(pairs) do
     models = Ash.Query.filter(UsageDay, kind == :model)
