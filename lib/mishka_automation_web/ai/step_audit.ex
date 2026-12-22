@@ -14,27 +14,37 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
+  | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
 
-  A tool always asks when the step says so, when a rule of the site does
-  (`MishkaAutomation.Hub.Rules.cap/2`), or when the workflow's level makes every call of its kind
-  wait (`MishkaAutomation.Trust.Gate.cells/1`). A step that names nobody is answered by the person
+  A tool always asks when the step says so, when a rule of the site or its choice in the Library
+  does (`MishkaAutomation.Hub.Rules.verdict/4`), or when the workflow's level makes every call of
+  its kind wait (`MishkaAutomation.Trust.Gate.cells/1`), as the step's own fence reads it
+  (`MishkaAutomation.AI.StepType.Agent.Tools.decide/2`). A step that names nobody is answered by the person
   its run acts as, and one that names a permission by whoever holds it, so neither is judged.
+
+  A start is from outside when neither a person nor the clock makes it: a webhook, a CMS event (an
+  event does not say who caused it, so a visitor's comment and an editor's post read the same), a
+  signal, or an extension's own. Somebody else then writes what the model reads, and the run acts
+  as the workflow's owner. A schedule brings no text, so it is not one.
 
   A draft with no AI step reads nothing. Comparisons read their models once (at most four queries)
   and two more each for their judge; agent steps read the site's providers and jobs once (five
-  queries), and up to two for the people they name (one of accounts, one of the project's members);
-  the tools' rules are read only once nobody is found.
+  queries), and up to two for the people they name (one of accounts, one of the project's members).
+  The tools and their rules are read once (one query, the site's outside servers), and only when
+  nobody is found or a start from outside reaches an agent with tools.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Builder.{Offers, Shelf}
+  alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.AI.{Judge, Unanswered}
+  alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Plugins, ProjectMember}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.AI.StepInspector
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.DocumentSession
@@ -54,11 +64,13 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
           do: %{
             id: step["id"],
             step: step,
+            group: step["group"],
             settings: step["settings"] || %{},
             agent?: StepInspector.agent?(info.settings)
           }
 
     steps
+    |> outside(draft)
     |> found(Document.site_of(ctx), ctx)
     |> Enum.map(&Map.merge(&1, %{level: :warning, editors: [WorkflowKind.key()], priority: 200}))
   end
@@ -69,10 +81,39 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
     no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
-      nobody_answers(agents, site_id, ctx)
+      tools(agents, site_id, ctx)
   end
 
   defp found(_no_step, _site_id, _ctx), do: []
+
+  ## The steps a start from outside reaches
+
+  # Each step with whether a run nobody of the site started may reach it, along every pipe.
+  defp outside([], _draft), do: []
+
+  defp outside(steps, draft) do
+    groups = List.wrap(draft["groups"])
+    pairs = for pipe <- List.wrap(draft["pipes"]), do: {pipe["from"], pipe["to"]}
+
+    entries =
+      for %{trigger: trigger, group: group} <- Draft.starts(draft),
+          group != nil and from_outside?(trigger),
+          do: group
+
+    reached = Definition.reach(pairs, entries)
+
+    Enum.map(steps, fn step ->
+      held_by = Draft.filled(groups, [%{"group" => step.group}])
+      Map.put(step, :outside?, not MapSet.disjoint?(held_by, reached))
+    end)
+  end
+
+  defp from_outside?(trigger) do
+    case Plugins.fetch(:trigger_types, trigger["type"]) do
+      {:ok, module} -> Plugins.values(module).started_by not in [:person, :schedule]
+      :error -> false
+    end
+  end
 
   ## A comparison that goes on without one of its models
 
@@ -194,9 +235,123 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       }
     ]
 
+  ## What an agent's tools do
+
+  defp tools(agents, site_id, ctx) do
+    unanswered = nobody_there(agents, site_id, ctx)
+    outside = Enum.filter(agents, &(&1.outside? and picked(&1.settings) != []))
+    known = known(unanswered ++ outside, site_id, ctx)
+    level = level(ctx)
+
+    for(
+      step <- unanswered,
+      tool = always_asks(step.settings, known, level),
+      do: nobody_finding(step.id, tool)
+    ) ++
+      for step <- outside,
+          [_one | _more] = tools <- [changes_alone(step.settings, known, level)],
+          do: outside_finding(step.id, tools)
+  end
+
+  defp picked(settings), do: List.wrap(settings["tools"])
+
+  # The tools the steps name, by name, with what they do and what the site decides of a call.
+  defp known([], _site_id, _ctx), do: %{}
+
+  defp known(steps, site_id, ctx) do
+    rules = Rules.of(site_id)
+    named = steps |> Enum.flat_map(&picked(&1.settings)) |> MapSet.new()
+
+    for tool <- Catalog.site_library(site_id),
+        MapSet.member?(named, tool.name),
+        into: %{},
+        do:
+          {tool.name,
+           %{risk: tool.risk, cap: Rules.verdict(rules, tool, {:workflow, ctx[:actor]}).cap}}
+  end
+
+  # The first tool of the step that waits for a person at every call, or nil.
+  defp always_asks(settings, known, level),
+    do: Enum.find(picked(settings), &asks?(&1, known[&1], settings, level))
+
+  # The tools of the step that change something with nobody asked.
+  defp changes_alone(settings, known, level) do
+    Enum.filter(picked(settings), fn name ->
+      entry = known[name]
+
+      match?(%{cap: :alone}, entry) and entry.risk != :read and
+        not asks?(name, entry, settings, level)
+    end)
+  end
+
+  defp asks?(name, entry, settings, level) do
+    name in List.wrap(settings["ask_before"]) or
+      (entry != nil and
+         (entry.cap == :ask or
+            Enum.at(Gate.cells(@kinds[entry.risk] || "read"), level - 1) in [:wait, :unsure]))
+  end
+
+  defp outside_finding(id, tools),
+    do: %{
+      key: "ai-outside-changes-#{id}",
+      rule: "ai_outside_changes",
+      group: gettext("Steps"),
+      node: id,
+      field: "tools",
+      alone: tools,
+      message: gettext("Someone outside may steer what it changes"),
+      detail:
+        gettext(
+          "A start from outside reaches it, so somebody else may write what its model reads. The run acts as the workflow's owner, and these tools change something with nobody asked: {$tools}.",
+          tools: Enum.join(tools, ", ")
+        ),
+      suggestion:
+        gettext("Ask a person before them, or take off the ones the step does not need."),
+      fixes: [
+        %{fix: "ask_before", label: gettext("Ask before them"), run: {__MODULE__, :ask_before}}
+      ]
+    }
+
+  @doc """
+  Runs "Ask before them": every tool the pressed `ai_outside_changes` findings name joins its
+  step's `ask_before`, as one History row; a sentence when none stands now. Handed what the
+  Audit hands a finding's own fix (`MishkaCmsBuilderWeb.Live.KindAudit.fix/2`).
+  """
+  @spec ask_before(map()) :: {:ops, [map()], String.t()} | {:error, String.t()}
+  def ask_before(%{targets: targets, document: document, ctx: ctx}) do
+    standing =
+      for %{rule: "ai_outside_changes", node: id, alone: tools} <- findings(document, ctx),
+          {:node, id} in targets,
+          into: %{},
+          do: {id, tools}
+
+    ops =
+      for %{"id" => id, "settings" => settings} <- Document.to_draft(document)["steps"],
+          tools = standing[id],
+          do: %{
+            kind: :set_data,
+            id: id,
+            path: ["settings", "ask_before"],
+            value: List.wrap(settings["ask_before"]) ++ tools
+          }
+
+    case ops do
+      [] ->
+        {:error, gettext("This is fixed already.")}
+
+      ops ->
+        {:ops, ops,
+         gettext(
+           ".input {$count :number}\n.match $count\none {{Fixed: a step asks before its tools change something}}\n* {{Fixed: {$count} steps ask before their tools change something}}",
+           count: length(ops)
+         )}
+    end
+  end
+
   ## A tool card nobody answers
 
-  defp nobody_answers(agents, site_id, ctx) do
+  # The agent steps whose named answerers are not there.
+  defp nobody_there(agents, site_id, ctx) do
     asking =
       for %{settings: %{"tools" => [_one | _more], "answered_by" => [_name | _names]}} = step <-
             agents,
@@ -204,19 +359,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
     people = people(asking, site_id)
     roles = roles(asking, site_id, ctx[:id])
-
-    case Enum.reject(asking, &answered?(&1, people, roles)) do
-      [] ->
-        []
-
-      unanswered ->
-        shelf = Map.new(Shelf.read(:tools, site_id, ctx[:actor]), &{&1.name, &1})
-        level = level(ctx)
-
-        for step <- unanswered, tool = always_asks(step.settings, shelf, level) do
-          nobody_finding(step.id, tool)
-        end
-    end
+    Enum.reject(asking, &answered?(&1, people, roles))
   end
 
   defp answered?(%{settings: %{"answered_by" => names}}, people, roles) do
@@ -287,18 +430,6 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   end
 
   defp level(_ctx), do: 2
-
-  # The first tool of the step that waits for a person at every call, or nil.
-  defp always_asks(%{"tools" => tools} = settings, shelf, level) do
-    ask = List.wrap(settings["ask_before"])
-
-    Enum.find(tools, fn name ->
-      entry = shelf[name]
-
-      (name in ask or (entry && entry.held == :ask)) ||
-        (entry && Enum.at(Gate.cells(@kinds[entry.risk] || "read"), level - 1) == :wait)
-    end)
-  end
 
   defp nobody_finding(id, tool),
     do: %{

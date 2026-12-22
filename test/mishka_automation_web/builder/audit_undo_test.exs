@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -55,7 +56,7 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
           do: DocumentSession.close(token)
     end)
 
-    %{workflow: workflow}
+    %{workflow: workflow, admin: admin}
   end
 
   defp line(view, id),
@@ -106,5 +107,51 @@ defmodule MishkaAutomationWeb.Builder.AuditUndoTest do
   defp audit_read(view) do
     render_async(view)
     render_async(view)
+  end
+
+  test "Ask before them makes an agent a webhook starts ask, and its undo takes it back",
+       %{conn: conn, workflow: workflow, admin: admin, site: site} do
+    draft = %{
+      "triggers" => [%{"type" => "webhook"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "agent",
+          "group" => "main",
+          "type" => "ai.agent",
+          "name" => "Tidy",
+          "settings" => %{"goal" => "Tidy", "tools" => ["runtime:page:update"]}
+        }
+      ]
+    }
+
+    workflow
+    |> Ash.Changeset.for_update(:save_draft, %{draft: draft}, actor: admin, tenant: site.id)
+    |> Ash.update!()
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    press = %{
+      "rule" => "ai_outside_changes",
+      "fix" => "ask_before",
+      "targets" => "node:agent",
+      "id" => "agent"
+    }
+
+    render_hook(view, "audit_fix", press)
+    assert asks(workflow) == ["runtime:page:update"]
+
+    render_hook(view, "shortcut", %{"key" => "undo"})
+    assert asks(workflow) in [nil, []]
+  end
+
+  defp asks(%{id: id}) do
+    {:ok, session} =
+      EditorSessionState.tokens()
+      |> Enum.map(&DocumentSession.fetch/1)
+      |> Enum.find(&match?({:ok, %{resource_id: ^id}}, &1))
+
+    [%{"settings" => settings}] = Document.to_draft(session.document)["steps"]
+    settings["ask_before"]
   end
 end

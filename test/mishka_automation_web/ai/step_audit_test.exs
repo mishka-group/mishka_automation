@@ -6,12 +6,15 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   @moduledoc """
   What the workflow editor's Audit says about AI steps (`MishkaAutomationWeb.AI.StepAudit`, #266), on
   `builder:audit:checks`: a model with no key, a judge that grades its own work, an agent with no
-  most cost, a tool card nobody may answer, and the reads they take.
+  most cost, a tool card nobody may answer, an agent a start from outside reaches whose tools change
+  something with nobody asked (#293), and the reads they take.
   """
   # The stand-in's provider kind is a plugin on a global event.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.AI.StepAudit
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.Graph
@@ -32,7 +35,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   defp step(type, settings),
     do: %{"id" => "ask", "group" => "g", "type" => type, "name" => "Ask", "settings" => settings}
 
-  defp dumped(steps) do
+  defp dumped(steps, parts \\ %{}) do
     {:ok, graph} =
       %{
         "meta" => %{"name" => "Desk"},
@@ -40,6 +43,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
         "groups" => [%{"key" => "g", "name" => "g"}],
         "steps" => steps
       }
+      |> Map.merge(parts)
       |> Document.to_graph()
       |> Graph.builder()
 
@@ -140,6 +144,88 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     assert rules([agent(alone)], ctx) == [], "a read runs alone at level 2, so no card is opened"
   end
 
+  describe "a start from outside" do
+    @writes "runtime:page:update"
+    @reads "runtime:page:read"
+    @webhook %{"triggers" => [%{"type" => "webhook"}]}
+
+    defp outside(settings, ctx, parts \\ @webhook, seen \\ %{}) do
+      [agent(Map.merge(%{"tools" => [@reads, @writes]}, settings))]
+      |> dumped(parts)
+      |> StepAudit.findings(Map.merge(ctx_of(ctx), seen))
+      |> Enum.filter(&(&1.rule == "ai_outside_changes"))
+    end
+
+    test "names the tools that would change something with nobody asked", ctx do
+      assert [%{level: :warning, node: "ask", field: "tools", detail: detail}] = outside(%{}, ctx)
+      assert unmarked(detail) =~ "nobody asked: #{@writes}."
+
+      for type <- ["event", "signal"] do
+        assert [_warned] = outside(%{}, ctx, %{"triggers" => [%{"type" => type}]})
+      end
+    end
+
+    test "says nothing of a start by a person or the clock, of reads, or of tools that ask",
+         ctx do
+      for type <- ["manual", "schedule"] do
+        assert outside(%{}, ctx, %{"triggers" => [%{"type" => type}]}) == []
+      end
+
+      assert outside(%{"tools" => [@reads]}, ctx) == []
+      assert outside(%{"tools" => []}, ctx) == []
+      assert outside(%{"ask_before" => [@writes]}, ctx) == []
+    end
+
+    test "follows the site's own choice in the Library", ctx do
+      assert [_warned] = outside(%{}, ctx)
+
+      {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@writes), :ask)
+      assert outside(%{}, ctx) == []
+    end
+
+    test "is said of the steps its line reaches only", ctx do
+      parts = %{
+        "triggers" => [%{"type" => "manual"}, %{"type" => "webhook", "group" => "hook"}],
+        "groups" => [
+          %{"key" => "g", "name" => "g"},
+          %{"key" => "hook", "name" => "hook"},
+          %{"key" => "inner", "name" => "inner", "parent" => "hook"}
+        ]
+      }
+
+      assert outside(%{}, ctx, parts) == []
+      pipe = %{"pipes" => [%{"from" => "hook", "to" => "g", "on" => "success"}]}
+      assert [%{node: "ask"}] = outside(%{}, ctx, Map.merge(parts, pipe))
+
+      inside = agent(%{"tools" => [@writes]}) |> Map.put("group", "inner")
+
+      assert "ai_outside_changes" in ([inside]
+                                      |> dumped(parts)
+                                      |> StepAudit.findings(ctx_of(ctx))
+                                      |> Enum.map(& &1.rule))
+    end
+
+    test "Ask before them puts them in the step's own list, and then nothing is left", ctx do
+      document =
+        dumped([agent(%{"tools" => [@reads, @writes], "ask_before" => [@reads]})], @webhook)
+
+      [found] =
+        document
+        |> StepAudit.findings(ctx_of(ctx))
+        |> Enum.filter(&(&1.rule == "ai_outside_changes"))
+
+      assert [%{fix: "ask_before", run: {module, function}}] = found.fixes
+      asked = %{targets: [{:node, "ask"}], document: document, ctx: ctx_of(ctx)}
+
+      assert {:ops, [%{id: "ask", path: ["settings", "ask_before"], value: [@reads, @writes]}],
+              label} = apply(module, function, [asked])
+
+      assert unmarked(label) == "Fixed: a step asks before its tools change something"
+      assert outside(%{"ask_before" => [@reads, @writes]}, ctx) == []
+      assert {:error, _said} = apply(module, function, [%{asked | targets: [{:node, "gone"}]}])
+    end
+  end
+
   test "reaches the editor through the registry, for a workflow only", ctx do
     document = dumped([agent(%{"max_cost" => nil})])
 
@@ -162,5 +248,16 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     {[], asked} = queries(fn -> found(one, ctx) end)
     assert length(asked) == 5
     assert {[], ^asked} = queries(fn -> found(three, ctx) end)
+  end
+
+  test "an agent a start from outside reaches reads the tools' rules once, however many", ctx do
+    tools = %{"tools" => ["runtime:page:update"]}
+    webhook = %{"triggers" => [%{"type" => "webhook"}]}
+    three = for n <- 1..3, do: Map.put(agent(tools), "id", "ask#{n}")
+    read = &queries(fn -> StepAudit.findings(dumped(&1, webhook), ctx_of(ctx)) end)
+
+    {[_one], asked} = read.([agent(tools)])
+    {[_a, _b, _c], ^asked} = read.(three)
+    assert length(asked) == 6
   end
 end

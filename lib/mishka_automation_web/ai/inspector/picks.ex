@@ -564,7 +564,10 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   ## Its words
 
   defp hint(:tools),
-    do: gettext("What this step may call, and whether it asks a person first.")
+    do:
+      gettext(
+        "What this step may call, and whether it asks a person first. A call runs with the permissions of the person who started the run, or of the workflow's owner when nobody did."
+      )
 
   defp hint(:skills), do: gettext("Reusable instructions the model loads when it needs them.")
 
