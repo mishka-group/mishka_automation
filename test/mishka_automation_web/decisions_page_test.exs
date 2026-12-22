@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   alias MishkaAutomation.Spend.CapCard
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -1861,7 +1862,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(
                view,
                "[data-role=gervaz-toast][data-tone=error]",
-               words("This card is not waiting any more")
+               words("This card ended with no answer.")
              )
 
       assert deck_ids(view) == [first_id, second_id]
@@ -1896,6 +1897,39 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert deck_ids(view) == [second_id]
       assert has_element?(view, "[data-testid=arrived-note]")
+    end
+
+    test "a Reject form left open says the card was answered, and by whom the reader may see",
+         ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+      acting = AdminSite.acting(master, ctx.site.id)
+      other = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+      conn = log_in(build_conn_for_host(), ctx.admin)
+
+      for {who, said} <- [
+            {other, "#{MishkaAutomation.People.display(other)} answered this card already."},
+            {acting, "A master answered this card already."},
+            {ctx.admin, "You answered this card already."}
+          ] do
+        run = run!(ctx, "First", [ask("ask", "Approve the first post")])
+        [card] = Enum.filter(MishkaAutomation.deck_waiting!(ctx.opts), &(&1.run_id == run.id))
+
+        {:ok, view, _html} = live(conn, address("waiting", card.id))
+        render_async(view)
+        view |> element("[data-testid=chosen-reject]") |> render_click()
+
+        MishkaAutomation.answer_wait!(card, %{"answer" => "approved"},
+          actor: who,
+          tenant: ctx.site.id
+        )
+
+        reject(view, %{"note" => "Too early.", "reason_kind" => "not_now"})
+        assert has_element?(view, "[id^=reject-form]", words(said))
+        refute has_element?(view, "[id^=reject-form]", "not here any more")
+        refute has_element?(view, "[id^=reject-form]", MishkaAutomation.People.display(master))
+      end
     end
 
     test "a card answered elsewhere that is not the open one just turns and leaves", ctx do

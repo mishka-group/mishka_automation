@@ -112,10 +112,8 @@ defmodule MishkaAutomation.Decisions.AnswerForm.Save do
   form, read again as the person, and hands it back checked; it answers nothing itself.
   """
   use Ash.Resource.ManualCreate
-  use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
+  alias MishkaAutomation.Decisions.CardForm
   alias MishkaAutomation.Schema
 
   @impl true
@@ -137,22 +135,10 @@ defmodule MishkaAutomation.Decisions.AnswerForm.Save do
     do: {:error, Ash.Error.Forbidden.exception([])}
 
   defp form(card_id, actor) do
-    opts = [actor: actor, tenant: actor.site_id]
-
-    MishkaAutomation.Wait
-    |> Ash.Query.for_read(:deck_waiting, %{}, opts)
-    |> Ash.Query.filter(id == ^card_id)
-    |> Ash.read(opts ++ [page: false])
-    |> case do
-      {:ok, [%{decision: %{"form" => %{} = form}} | _]} ->
-        Schema.builder(form)
-
-      _none ->
-        {:error,
-         Ash.Error.Changes.InvalidArgument.exception(
-           field: :card_id,
-           message: gettext("This card is not here any more.")
-         )}
+    case CardForm.card(card_id, actor) do
+      {:ok, %{decision: %{"form" => %{} = form}}} -> Schema.builder(form)
+      {:ok, _no_form} -> {:error, CardForm.gone()}
+      {:error, error} -> {:error, error}
     end
   end
 

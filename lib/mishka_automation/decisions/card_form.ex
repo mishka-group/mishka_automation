@@ -8,9 +8,10 @@ defmodule MishkaAutomation.Decisions.CardForm do
   `MishkaAutomation.Decisions`): the card read again as the person, and a refusal of the card's
   action drawn under the form field it names.
 
-  A card is read from the person's waiting deck (`MishkaAutomation.Wait`'s `:deck_waiting`), so a
-  card they may not answer, or one answered meanwhile, is not found, and its action runs in the
-  card's own site (a master on All sites too).
+  A card is read from the person's waiting deck (`MishkaAutomation.Wait`'s `:deck_waiting`), and its
+  action runs in the card's own site (a master on All sites too). One that is not there any more is
+  looked for among the person's answered and ended cards, so the form says what became of it
+  (`settled_text/2`); a card they may not answer is not found.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -18,23 +19,59 @@ defmodule MishkaAutomation.Decisions.CardForm do
   require Ash.Query
 
   alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.People
 
-  @doc "The open card `id` that `actor` may answer, or a refusal above the form."
+  @doc """
+  The open card `id` that `actor` may answer, or a refusal above the form: who answered it
+  meanwhile, that it ended, or that it is not here any more.
+  """
   @spec card(String.t() | nil, map()) :: {:ok, MishkaAutomation.Wait.t()} | {:error, term()}
   def card(id, actor) when is_binary(id) and is_map(actor) do
-    opts = [actor: actor, tenant: actor.site_id]
-
-    MishkaAutomation.Wait
-    |> Ash.Query.for_read(:deck_waiting, %{}, opts)
-    |> Ash.Query.filter(id == ^id)
-    |> Ash.read(opts ++ [page: false])
-    |> case do
-      {:ok, [card | _]} -> {:ok, card}
-      _none -> {:error, gone()}
+    case on_deck(:deck_waiting, id, actor) do
+      nil -> {:error, settled(id, actor)}
+      card -> {:ok, card}
     end
   end
 
   def card(_id, _actor), do: {:error, gone()}
+
+  defp on_deck(action, id, actor) do
+    opts = [actor: actor, tenant: actor.site_id]
+
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(action, %{}, opts)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read(opts ++ [page: false])
+    |> case do
+      {:ok, [card | _]} -> card
+      _none -> nil
+    end
+  end
+
+  defp settled(id, actor) do
+    case on_deck(:deck_answered, id, actor) || on_deck(:deck_expired, id, actor) do
+      nil -> gone()
+      card -> above(settled_text(card, actor))
+    end
+  end
+
+  @doc """
+  What `actor` is told of a `card` that waits no more: that they, or who else, answered it, a master
+  named as they may see them (`MishkaAutomation.People.by_id/2`, one query), or that it ended.
+  """
+  @spec settled_text(MishkaAutomation.Wait.t(), map()) :: String.t()
+  def settled_text(%{state: :answered, answered_by_id: id}, %{id: id}),
+    do: gettext("You answered this card already.")
+
+  def settled_text(%{state: :answered, answered_by_id: id}, actor) when is_binary(id) do
+    case People.by_id([id], actor) do
+      %{^id => %{name: name}} -> gettext("{$who} answered this card already.", who: name)
+      _gone -> gettext("This card was answered already.")
+    end
+  end
+
+  def settled_text(%{state: :answered}, _actor), do: gettext("This card was answered already.")
+  def settled_text(_ended, _actor), do: gettext("This card ended with no answer.")
 
   @doc """
   The refusal `error` of a card's action as errors of the form `resource`: an error that names one
@@ -66,16 +103,13 @@ defmodule MishkaAutomation.Decisions.CardForm do
   defp under(resource, field, message) do
     case field && Ash.Resource.Info.attribute(resource, field) do
       %{name: name} -> InvalidAttribute.exception(field: name, message: message)
-      _none -> InvalidAttribute.exception(field: :base, message: message)
+      _none -> above(message)
     end
   end
 
   @doc "The refusal of a card that is not open any more: \"This card is not here any more.\""
   @spec gone() :: Exception.t()
-  def gone,
-    do:
-      InvalidAttribute.exception(
-        field: :base,
-        message: gettext("This card is not here any more.")
-      )
+  def gone, do: above(gettext("This card is not here any more."))
+
+  defp above(message), do: InvalidAttribute.exception(field: :base, message: message)
 end

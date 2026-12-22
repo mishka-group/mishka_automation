@@ -74,7 +74,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
-- [ ] **A stale Reject form says "This card is not here any more."** for a card someone else answered. Say that it was answered, and by whom where the viewer may see it (a master's name is never told to a site). `../mishka_automation/decisions/card_form.ex:79`, `../mishka_automation/decisions/answer_form.ex:154`, `live/admin/dashboard/decisions/index.ex:1068` (#266)
 - [ ] **Nine small faults of the AI steps' pages** seen while writing the guide: a real run in the sandbox still says nothing left the site, the value picker misses Extract's fields, a second line moves the first, and six more. The list is on the issue. ([#295](https://github.com/mishka-group/mishka_automation/issues/295))
 
 ## Autonomy levels

@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
-  alias MishkaAutomation.Decisions.{Card, RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Decisions.{Card, CardForm, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.{Scope, Topics}
@@ -759,13 +759,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
        when is_map_key(settling, id),
        do: socket
 
-  defp answered(socket, %{state: state}, _answer, _extra, _words) when state != :open,
-    do:
-      Toast.push(
-        socket,
-        :error,
-        gettext("This card is not waiting any more: it was answered or it ended.")
-      )
+  defp answered(socket, %{state: state} = card, _answer, _extra, _words) when state != :open,
+    do: Toast.push(socket, :error, CardForm.settled_text(card, socket.assigns.current_user))
 
   defp answered(socket, card, answer, extra, words) do
     case Scope.update(card, :answer, Map.put(extra, :answer, answer), socket.assigns.current_user) do
