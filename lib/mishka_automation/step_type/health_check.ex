@@ -142,7 +142,8 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp asked({:error, reason}, _settings, _context), do: {:error, reason}
 
-  defp judge({:error, reason}, _latency, _settings), do: {"unhealthy", %{"reason" => reason}}
+  defp judge({why, reason}, _latency, _settings) when why in [:refused, :error],
+    do: {"unhealthy", %{"reason" => reason}}
 
   defp judge({:ok, response}, latency, settings) do
     reason = problem(response, latency, settings)

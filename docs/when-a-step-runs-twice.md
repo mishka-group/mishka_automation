@@ -7,6 +7,9 @@ step that reaches another system safe.
 
 - **A retry.** A step that fails, runs past its time limit, or ends uncertain is tried again, up to
   its `retry.max_attempts` (3 when not set), unless it is marked as one that must not repeat.
+  A failure that says another try would fail the same way is not tried again: an address inside
+  this network or that is not a web address, or an HTTP answer such as 404 (`StepType.Http`). A
+  timeout, a 429 and a 5xx are.
 - **A crash.** The server stops, or the job running the step is killed, after the step acted but
   before the engine wrote down its answer. The job runs again and reaches the same step.
 - **A person sends the run back** to an earlier step. That is a new visit of the step, with a new

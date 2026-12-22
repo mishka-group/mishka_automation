@@ -335,6 +335,13 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   @tag :capture_log
   test "an address inside this network is refused and never asked", ctx do
     test = self()
+  # How many times the run asked for its page.
+  defp tries(ctx, run) do
+    MishkaAutomation.StepRun
+    |> Ash.Query.filter(run_id == ^run.id and step_id == "fetch")
+    |> Ash.count!(tenant: ctx.site.id, authorize?: false)
+  end
+
 
     stub_net(fn conn ->
       send(test, :reached)
@@ -348,7 +355,9 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
           "http://169.254.169.254/latest/",
           "file:///etc/hosts"
         ] do
-      assert %{state: :failed} = tried!(ctx, workflow, url), url
+      run = run!(ctx, workflow, url)
+      assert run.state == :failed, "#{url} is tried again"
+      assert tries(ctx, run) == 1
     end
 
     refute_received :reached
@@ -358,6 +367,33 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   test "a page with no words ends with a line that says so, before any model", ctx do
     page!("<html><body><script>draw()</script></body></html>")
     run = run!(ctx, made!(ctx))
+  describe "a page that cannot be read:" do
+    @describetag :capture_log
+
+    defp answers!(status), do: stub_net(&Plug.Conn.send_resp(&1, status, "no page"))
+
+    test "one the server says is not there fails at its first try", ctx do
+      answers!(404)
+      run = run!(ctx, made!(ctx))
+
+      assert run.state == :failed
+      assert unmarked(run.error) =~ "The server answered 404."
+      assert tries(ctx, run) == 1
+    end
+
+    test "a busy server and one that does not answer in time are tried again", ctx do
+      workflow = made!(ctx)
+
+      answers!(503)
+      assert %{state: :waiting} = run = run!(ctx, workflow)
+      assert last_try!(run, ctx).state == :failed
+      assert tries(ctx, run) == 3
+
+      stub_net(&Req.Test.transport_error(&1, :timeout))
+      assert %{state: :waiting} = run!(ctx, workflow)
+    end
+  end
+
 
     assert run.state == :succeeded
     assert Map.has_key?(run.data["steps"], "no_words")

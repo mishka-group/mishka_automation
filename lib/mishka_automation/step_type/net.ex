@@ -27,6 +27,9 @@ defmodule MishkaAutomation.StepType.Net do
     * An answer larger than the site's ceiling (`MishkaAutomation.Settings.Defaults.answer_bytes/1`,
       5 MB) is not read to its end: the connection closes and the request fails with a sentence.
     * Req never retries on its own: retries belong to the step's policy, which the engine keeps.
+      An address refused before it is asked (not http(s), not a valid name, inside this network,
+      a redirect to one included) is `{:refused, sentence}`: another try is refused too. Any
+      other failure is `{:error, sentence}` and may pass next time.
 
   `config :mishka_automation, :req_options` is merged into every request; the suite sets a
   `Req.Test` plug there. `config :mishka_automation, :resolver` is a function of a host name (a
@@ -107,8 +110,11 @@ defmodule MishkaAutomation.StepType.Net do
   @spec follow?([pos_integer()] | nil) :: boolean()
   def follow?(expected), do: not Enum.any?(expected || [], &(&1 in @redirects))
 
-  @doc "Sends one request after checking where it goes, inside a telemetry span."
-  @spec request(request()) :: {:ok, Req.Response.t()} | {:error, String.t()}
+  @doc """
+  Sends one request after checking where it goes, inside a telemetry span. `{:refused, sentence}`
+  is an address no try reaches (see the moduledoc), `{:error, sentence}` any other failure.
+  """
+  @spec request(request()) :: {:ok, Req.Response.t()} | {:refused | :error, String.t()}
   def request(%{method: method, url: url} = request) do
     address = web(url)
     metadata = %{method: method, host: host(address)}
@@ -119,7 +125,7 @@ defmodule MishkaAutomation.StepType.Net do
     end)
   end
 
-  defp checked_request(_request, {:error, reason}), do: {:error, refusal(reason)}
+  defp checked_request(_request, {:error, reason}), do: {:refused, refusal(reason)}
 
   defp checked_request(request, {:ok, ascii}) do
     most = Defaults.answer_bytes(request[:site_id])
@@ -179,7 +185,7 @@ defmodule MishkaAutomation.StepType.Net do
         {:ok, moved(origin(next) == origin(url), %{request | url: next})}
 
       {:error, reason} ->
-        {:error, refusal(reason)}
+        {:refused, refusal(reason)}
     end
   end
 
@@ -254,7 +260,7 @@ defmodule MishkaAutomation.StepType.Net do
   end
 
   defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
-  defp outcome({:error, reason}), do: %{outcome: :failed, reason: reason}
+  defp outcome({_refused_or_error, reason}), do: %{outcome: :failed, reason: reason}
 
   defp host({:ok, ascii}), do: URI.parse(ascii).host
   defp host({:error, _reason}), do: nil
@@ -264,8 +270,12 @@ defmodule MishkaAutomation.StepType.Net do
   network, unless the host allows private hosts.
   """
   @spec check_address(String.t()) :: :ok | {:error, String.t()}
-  def check_address(url),
-    do: with({:ok, _address} <- url |> web() |> resolved_address(), do: :ok)
+  def check_address(url) do
+    case url |> web() |> resolved_address() do
+      {:ok, _address} -> :ok
+      {_refused_or_error, sentence} -> {:error, sentence}
+    end
+  end
 
   # The address to connect to: every address of the name is checked, the first is used.
   defp resolved_address({:ok, ascii}) do
@@ -281,7 +291,7 @@ defmodule MishkaAutomation.StepType.Net do
     end
   end
 
-  defp resolved_address({:error, reason}), do: {:error, refusal(reason)}
+  defp resolved_address({:error, reason}), do: {:refused, refusal(reason)}
 
   defp allowed(true, _addresses), do: :ok
   defp allowed(false, addresses), do: inside(Enum.any?(addresses, &private?/1))
@@ -289,7 +299,7 @@ defmodule MishkaAutomation.StepType.Net do
   defp inside(false), do: :ok
 
   defp inside(true),
-    do: {:error, gettext("The address points inside this network, which a step may not reach.")}
+    do: {:refused, gettext("The address points inside this network, which a step may not reach.")}
 
   @doc """
   The main validator of a step type's settings that hold a `:url`: refuses one that is not a web

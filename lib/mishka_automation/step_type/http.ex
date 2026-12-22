@@ -34,6 +34,11 @@ defmodule MishkaAutomation.StepType.Http do
   until a person does. Any other refusal (a paused connection, its calls a minute used up) is
   tried again as the rule says.
 
+  A failure that another try would only repeat is final too: an address `Net.request/1` refuses
+  (not `http` or `https`, inside this network) and an answer that says the request itself will not
+  do (400, 404, 405, 410, 414, 415, 422, 451). A timeout, a host that cannot be reached or found, a
+  429 and a 5xx are tried again as the rule says.
+
   A 401 or 403 from the other side, and a refusal of who may use it, count toward the workflow
   skipping its runs while the connection is refused; an answer of any other status after one
   makes the connection work again (`MishkaAutomation.Connection.Skips`, ADR 0020).
@@ -537,7 +542,7 @@ defmodule MishkaAutomation.StepType.Http do
 
   defp refused(sentence, %{vars: vars}) when is_list(vars) do
     case Keyword.get(vars, :why) in @final do
-      true -> {:error, %{message: sentence, retryable: false}}
+      true -> final(sentence)
       false -> {:error, sentence}
     end
   end
@@ -554,9 +559,13 @@ defmodule MishkaAutomation.StepType.Http do
   defp status({:ok, %{status: status}}), do: status
   defp status(_failed), do: nil
 
+  # What a server answers a request it will not take however often it is sent as it is.
+  @permanent [400, 404, 405, 410, 414, 415, 422, 451]
+
   defp answered({:ok, response}, expected),
     do: answered(response, expected?(response.status, expected))
 
+  defp answered({:refused, sentence}, _expected), do: final(sentence)
   defp answered({:error, reason}, _expected), do: {:error, reason}
 
   defp answered(response, true) do
@@ -570,10 +579,12 @@ defmodule MishkaAutomation.StepType.Http do
     {:ok, %{outcome: "ok", output: output}}
   end
 
-  defp answered(response, false),
-    do:
-      {:error,
-       plain("default", gettext_noop("The server answered {$status}."), status: response.status)}
+  defp answered(%{status: status}, false) do
+    sentence = plain("default", gettext_noop("The server answered {$status}."), status: status)
+    if status in @permanent, do: final(sentence), else: {:error, sentence}
+  end
+
+  defp final(sentence), do: {:error, %{message: sentence, retryable: false}}
 
   defp idempotency(%{method: method, headers: headers}, %{key: key})
        when method not in ["GET", "HEAD"] and is_binary(key),

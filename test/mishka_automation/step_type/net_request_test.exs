@@ -212,11 +212,11 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       })
 
       for path <- ["name", "both", "number"] do
-        assert {:error, sentence} = get("http://shop.example/" <> path)
+        assert {:refused, sentence} = get("http://shop.example/" <> path)
         assert sentence =~ "inside this network"
       end
 
-      assert {:error, sentence} = get("http://shop.example/file")
+      assert {:refused, sentence} = get("http://shop.example/file")
       assert sentence =~ "http://"
 
       for _asked <- 1..4, do: assert_received({:asked, "GET", "http://shop.example/" <> _path, _})

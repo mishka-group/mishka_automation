@@ -138,7 +138,7 @@ defmodule MishkaAutomation.Memory.Connections do
   `call` its `:workflow_id`, `:step_id`, `:method`, `:url`, `:ms` and `:sample_every`. Two table
   writes, no row.
   """
-  @spec used(map(), {:ok, map()} | {:error, term()}, term(), map()) :: :ok
+  @spec used(map(), {:ok, map()} | {:refused | :error, term()}, term(), map()) :: :ok
   def used(connection, response, answer, call) do
     refused? = match?({:ok, %{status: status}} when status in [401, 403], response)
     at = DateTime.utc_now()

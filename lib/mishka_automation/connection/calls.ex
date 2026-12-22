@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Connection.Calls do
   `call` its `run_id`, `workflow_id`, `step_id`, `method`, `url` and `ms`. A call that cannot be
   kept never stops the step.
   """
-  @spec record(Connection.t(), {:ok, map()} | {:error, term()}, term(), map()) :: :ok
+  @spec record(Connection.t(), {:ok, map()} | {:refused | :error, term()}, term(), map()) :: :ok
   def record(%Connection{} = connection, response, answer, call) do
     attributes = row(connection, response, answer, call)
 
@@ -84,7 +84,7 @@ defmodule MishkaAutomation.Connection.Calls do
   The row `record/4` keeps of a call, as a map of its attributes, for a call kept later
   (`record_all/2`): a memory run's (`MishkaAutomation.Memory.Connections`), which holds no response.
   """
-  @spec row(Connection.t(), {:ok, map()} | {:error, term()}, term(), map()) :: map()
+  @spec row(Connection.t(), {:ok, map()} | {:refused | :error, term()}, term(), map()) :: map()
   def row(%Connection{} = connection, response, answer, call) do
     {outcome, status, message} = outcome(response, answer)
 
@@ -139,8 +139,11 @@ defmodule MishkaAutomation.Connection.Calls do
   defp outcome({:ok, %{status: status}}, {:error, message}) when is_binary(message),
     do: {:failed, status, cut(message)}
 
+  defp outcome({:ok, %{status: status}}, {:error, %{message: message}}),
+    do: {:failed, status, cut(message)}
+
   defp outcome({:ok, %{status: status}}, _answer), do: {:answered, status, nil}
-  defp outcome({:error, reason}, _answer), do: {:failed, nil, cut(to_string(reason))}
+  defp outcome({_refused_or_error, reason}, _answer), do: {:failed, nil, cut(to_string(reason))}
 
   defp cut(text), do: String.slice(text, 0, 500)
 

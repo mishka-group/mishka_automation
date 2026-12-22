@@ -232,7 +232,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   defp result({:ok, %{status: status}}, ms),
     do: %{outcome: :answered, status: status, ms: ms, message: nil}
 
-  defp result({:error, reason}, ms),
+  defp result({why, reason}, ms) when why in [:refused, :error],
     do: %{outcome: :failed, status: nil, ms: ms, message: String.slice(reason, 0, 500)}
 
   defp refused_text(status),
