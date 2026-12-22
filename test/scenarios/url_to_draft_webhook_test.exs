@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.UrlToDraftWebhookTest do
+  @moduledoc """
+  A webhook start added to a workflow made from "A URL to a draft blog post, with approval"
+  (#269): a call with the page's address under `url` starts the run a person's start would, and
+  the approved draft becomes a post made as the workflow's owner. A call with no `url` starts
+  nothing.
+  """
+  # The blog, the stand-in's provider, the net's stub and the site localhost serves are the node's.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.UrlToDraft
+  import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.Test.BlogDesk
+
+  setup :serve_localhost!
+  setup :set_req_test_to_shared
+
+  setup %{site: site} do
+    BlogDesk.install!()
+
+    admin =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:blog:post"],
+        site_id: site.id
+      )
+
+    ctx =
+      %{site: site, admin: admin, project: create_project!(actor: admin, tenant: site.id)}
+      |> Map.merge(models!(site, admin))
+
+    workflow = made!(ctx)
+
+    trigger =
+      MishkaAutomation.add_trigger!(
+        %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "address"}},
+        opts(ctx)
+      )
+
+    path = "/webhooks/automation/#{trigger.id}/#{trigger.__metadata__.secret}"
+    Map.merge(ctx, %{workflow: workflow, path: path})
+  end
+
+  defp call(ctx, body) do
+    build_conn_for_host()
+    |> put_req_header("content-type", "application/json")
+    |> post(ctx.path, JSON.encode!(body))
+  end
+
+  test "a call with the page's address makes a draft post after one approval", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+
+    assert %{"result" => "started"} = json_response(call(ctx, %{"url" => url()}), 202)
+    drain()
+
+    assert [run] = MishkaAutomation.list_runs!(opts(ctx))
+    run = reload(ctx, run)
+    assert {run.state, run.started_by_kind} == {:waiting, :webhook}
+
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    assert run.state == :succeeded
+
+    assert [post] = BlogDesk.posts(ctx.site.id)
+    assert post.slug == "blue-mugs-are-back-#{run.number}"
+    assert post.made_by_id == ctx.workflow.owner_id
+  end
+
+  test "a call with no address starts nothing and says what is missing", ctx do
+    assert %{"note" => note} = json_response(call(ctx, %{"link" => url()}), 200)
+    assert unmarked(note) =~ "The address of the page"
+    assert MishkaAutomation.list_runs!(opts(ctx)) == []
+    refute_received {:ai_stand_in, _port, _seen}
+  end
+end

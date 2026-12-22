@@ -696,6 +696,16 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 - **Without the blog** the gallery's card says "It needs Mishka Blog, which is not installed.", it
   cannot be pressed, the builder does not offer it and `:create_from_template` refuses it
   (`Template.installed?/1`). This holds for every template whose `needs` name an extension.
+- **A webhook start.** Add a Webhook on the workflow's Triggers tab and call its address with the page's
+  address as `url`:
+
+  ```json
+  {"url": "https://example.com/news/mugs"}
+  ```
+
+  The run is the workflow's owner's, so the draft post is made as the owner, who needs the right to
+  write posts. A call with no `url` starts nothing and answers what is missing. Whoever may call the
+  address may spend the workflow's budget: keep the trigger's signature check on.
 - **Its level.** Like every template it starts at level 1, where each step waits for a person. From
   level 2 the page is read alone and the one approval covers the draft post.
 
@@ -737,8 +747,7 @@ MishkaAutomation.ask(%{
 
 - **It is a run** with one `ai.generate` step, or one `ai.extract` step when it has a `schema`, so
   the provider, the keys, the budget gate, the usage row and the log are those of every AI step.
-  The run belongs to a hidden draft in the site's first project (that project's budget counts it
-  too); both are swept a day later and the usage row stays.
+  The run belongs to a hidden draft in the site's oldest project; both are swept a day later and the usage row stays.
 - **`{:error, :not_available}`** when Automation is switched off on the site, its AI part is off (its
   hook on `"automation:ask"` is stopped, or the site turned the step type off) or the site has no
   model for the job nor for `default`. `MishkaAutomation.Ask.available?/2` answers the same
@@ -746,8 +755,12 @@ MishkaAutomation.ask(%{
 - **Other errors:** `:timeout` (a minute unless given; the run goes on), a sentence for a person (a
   budget holds the call, and the provider was not asked; the model refused; no project), or the
   errors of a question that is not right, before anything is written.
-- **Who may ask:** the actor is of the site, or a master, or nobody. No Automation permission is
-  asked for: the extension checks who may press its button. The usage counts for the actor.
+- **The calling extension must check who may ask.** `ask/1` checks only that the actor is of the
+  site, a master, or nobody (nil). It asks no Automation permission, so an extension that calls it
+  unchecked lets anyone who reaches that code spend the site's budget. The usage counts for the
+  actor.
+- **It counts in the budget of the site's oldest project,** where its hidden drafts live, as well as
+  in the site's. A full budget there stops every extension's questions.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
 

@@ -30,8 +30,12 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 - `StartRun` reads the workflow as its caller asked (`authorize?: false` stays so), which `ask/1`
   needs for a person with no Automation permission.
 
+- The template starts by hand. A webhook start added to it works with `{"url": "..."}` as its body
+  (`test/scenarios/url_to_draft_webhook_test.exs`); `docs/ai.md` says as whom it runs.
+- A step reads `run.number` (`Engine.Data.run/1`); a step's request is pinned, capped and follows
+  three redirects (`StepType.Net`).
+
 ## Left
 
 - `docs/ai-security-review.md`, the illustrated guide, the check in Chrome with the real blog, and
   the stage's close (#269 stays open).
-- The template starts by hand; a webhook start is added in the builder.
