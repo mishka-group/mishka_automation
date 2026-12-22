@@ -384,7 +384,7 @@ defmodule MishkaAutomation.Template do
   def answers(%Entry{questions: module}, params) do
     case module.builder(GuardedKeys.cast(params || %{}, module)) do
       {:ok, built} -> {:ok, built}
-      {:error, errors} -> {:error, Enum.flat_map(List.wrap(errors), &Questions.error/1)}
+      {:error, errors} -> {:error, Questions.refused(module, errors)}
     end
   end
 

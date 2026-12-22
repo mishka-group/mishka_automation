@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Template.Questions do
       is too slow and a text the answer must hold.
 
   It also turns what a questions' guarded_struct refused into the sentences the page shows
-  (`error/1`), and lists the connections a draft names (`connections/1`), so a template saved
+  (`refused/2`), and lists the connections a draft names (`connections/1`), so a template saved
   from a workflow asks to connect them.
 
   `MishkaAutomation.Template.Questions.Saved` is the questions of a template a person saved: the
@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Template.Questions do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   require Ash.Query
@@ -390,26 +391,19 @@ defmodule MishkaAutomation.Template.Questions do
   end
 
   @doc """
-  The sentences the page shows for what a questions' guarded_struct refused, each
-  `%{field:, message:}`: "This is needed." for an empty answer, "A number is needed." for a number
-  that is not one, else the struct's own sentence.
+  The sentences the page shows for what the questions `module` refused (`errors`, as its
+  `builder/1` hands them back), one `%{field:, message:}` for each answer, worded as a step's
+  settings are (`MishkaAutomation.StepType.Page.Fields.refused/2`): "This is needed.", "This must be
+  from 1 to 500.", or the template's own sentence. None holds the field's name in code: a form
+  draws it under its question.
   """
-  @spec error(map()) :: [map()]
-  def error(%{action: :required_fields, fields: fields}),
-    do: Enum.map(fields, &%{field: &1, message: gettext("This is needed.")})
-
-  def error(%{action: :required_fields, field: field}),
-    do: [%{field: field, message: gettext("This is needed.")}]
-
-  def error(%{field: field, action: action}) when action in [:integer, :float, :number],
-    do: [%{field: field, message: gettext("A number is needed.")}]
-
-  def error(%{field: field, action: :not_empty}),
-    do: [%{field: field, message: gettext("This is needed.")}]
-
-  def error(%{field: field, message: message}), do: [%{field: field, message: message}]
-  def error(%{message: message}), do: [%{field: nil, message: message}]
-  def error(_other), do: [%{field: nil, message: gettext("These answers are not complete.")}]
+  @spec refused(module(), term()) :: [%{field: atom() | nil, message: String.t()}]
+  def refused(module, errors) do
+    module
+    |> Fields.refused(errors)
+    |> Enum.uniq_by(&(&1.field || &1.message))
+    |> Enum.map(&%{&1 | message: Fields.sentence(gettext("This"), &1.message)})
+  end
 
   @doc """
   The `:key_map` key of "Which connection do its steps use?" for `context` (`%{site_id:, actor:}`):

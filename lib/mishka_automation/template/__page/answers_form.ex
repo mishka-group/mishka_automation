@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   (`MishkaAutomation.Builder.Typed.setup_keys/1`: the template's `setup_keys/1` when it has one,
   else every field of its questions). The resource has no table: `:check` builds the answers with
   the template (`MishkaAutomation.Template.answers/2`) and keeps nothing, so a refused answer is
-  shown under the questions with the page's sentence ("This is needed.").
+  shown under its own question with the page's sentence ("This is needed.").
 
   The questions a template marks `more: true` are a second field, "More options", in a group
   that starts closed, so the few questions every person answers stay on top and every other
@@ -239,12 +239,13 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   defmodule Answers do
     @moduledoc """
     Builds the answers with the form's template (`MishkaAutomation.Template.answers/2`), read on
-    the form's `site_id`, else its tenant: each refused answer is one error on `:answers`, named by
-    its question when there are several.
+    the form's `site_id`, else its tenant: each refused answer is one error on its own key of
+    `:answers` or `:more` (`path: [:answers]`), so the form draws it under its question.
     """
     use Ash.Resource.Validation
     use Gettext, backend: MishkaCmsCore.Gettext
 
+    alias Ash.Error.Changes.InvalidAttribute
     alias MishkaAutomation.Template
     alias MishkaAutomation.Template.Page.AnswersForm
 
@@ -267,31 +268,24 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
         :error ->
           {:error, field: :template, message: gettext("There is no such template.")}
 
-        {:error, [_one] = refused} ->
-          more = more_names(key, site_id, context.actor)
-          {:error, Enum.map(refused, &[field: field(&1, more), message: &1.message])}
-
         {:error, refused} ->
           more = more_names(key, site_id, context.actor)
-          {:error, Enum.map(refused, &[field: field(&1, more), message: named(&1)])}
+          {:error, Enum.map(refused, &error(&1, more))}
       end
     end
 
-    # A refused answer of "More options" is drawn under that field, any other under the questions.
-    defp field(%{field: field}, more) when is_atom(field) and not is_nil(field),
-      do: if(field in more, do: :more, else: :answers)
+    defp error(%{field: nil, message: message}, _more),
+      do: InvalidAttribute.exception(field: :answers, message: message)
 
-    defp field(_refused, _more), do: :answers
+    defp error(%{field: field, message: message}, more) do
+      path = if(field in more, do: [:more], else: [:answers])
+      InvalidAttribute.exception(field: field, path: path, message: message)
+    end
 
     defp more_names(key, site_id, actor) do
       %{template: key, site_id: site_id, actor: actor}
       |> AnswersForm.more_keys()
       |> Enum.map(& &1[:name])
     end
-
-    defp named(%{field: nil, message: message}), do: message
-
-    defp named(%{field: field, message: message}),
-      do: gettext("{$question}: {$message}", question: field, message: message)
   end
 end

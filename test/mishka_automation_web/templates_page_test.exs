@@ -814,6 +814,36 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert workflow.template_key == "step.http"
   end
 
+  describe "an answer the template refuses" do
+    defp under?(view, field, sentence),
+      do: has_element?(view, ~s|div:has(> [data-invalid] [name="form#{field}"])|, words(sentence))
+
+    test "is said under its own question in a plain sentence, for a site admin and a master",
+         ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+
+      for {conn, site} <- [{ctx.site_conn, ""}, {ctx.conn, "&site=#{ctx.site.id}"}] do
+        {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft&step=3" <> site)
+        render_async(view)
+
+        view
+        |> element("[data-testid=template-questions] form")
+        |> render_submit(%{
+          "form" => %{
+            "answers" => %{"approver" => "role:editor", "budget" => "abc", "day_limit" => "0.5"},
+            "more" => %{"words" => "20"}
+          }
+        })
+
+        assert under?(view, "[answers][day_limit]", "This must be from 1 to 500.")
+        assert under?(view, "[answers][budget]", "This must be a whole number.")
+        assert under?(view, "[more][words]", "This must be from 100 to 2,000.")
+        refute unmarked(render(view)) =~ "day_limit:"
+        refute unmarked(render(view)) =~ "The minimum number"
+      end
+    end
+  end
+
   describe "every option in the setup" do
     test "Fill in holds the name, the project and More options; each reaches the workflow", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))

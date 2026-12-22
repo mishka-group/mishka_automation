@@ -62,7 +62,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   @doc """
   What `settings`'s guarded_struct refused (`errors`, as its `builder/1` hands them back), one
   `%{field:, message:}` per field, so a form draws each under its own input. A message is a phrase
-  ("must be from 10 to 60000") for the form to join to the field's label, or the step type's own
+  ("must be from 10 to 60,000") for the form to join to the field's label, or the step type's own
   sentence when it wrote one ("Give the address, or the path of the data that holds it."); a bound
   is read from the field's derives, as its row's rule is. `field` is nil for an error on no field.
   """
@@ -143,8 +143,14 @@ defmodule MishkaAutomation.StepType.Page.Fields do
     end
   end
 
-  defp refusal(%{action: action, field: field}, _ops) when action in [:integer, :float, :number],
+  defp refusal(%{action: :integer, field: field}, _ops),
+    do: [%{field: field, message: gettext("must be a whole number")}]
+
+  defp refusal(%{action: action, field: field}, _ops) when action in [:float, :number],
     do: [%{field: field, message: gettext("must be a number")}]
+
+  defp refusal(%{action: :enum, field: field}, _ops),
+    do: [%{field: field, message: gettext("must be one of its choices")}]
 
   defp refusal(%{action: action, field: field}, _ops)
        when action in [:not_empty, :not_empty_string],
