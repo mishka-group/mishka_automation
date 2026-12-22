@@ -192,6 +192,42 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert {:ok, %{calls: 0}} = Use.numbers(@create, nil)
   end
 
+  test "a run a master started names them to who may read masters, and is \"A master\" to others",
+       ctx do
+    policy!(ctx, @create, :alone)
+    workflow = workflow!(ctx, "Makes projects", @create)
+    master = create_user_with_permissions!(["*"], [])
+
+    start_run!(%{workflow_id: workflow.id, input: %{"name" => "By a master"}},
+      actor: master,
+      tenant: ctx.site.id
+    )
+
+    drain()
+
+    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      site_id: ctx.site.id,
+      group: "all",
+      tool: @create,
+      outcome: :ok,
+      user_id: master.id
+    })
+
+    name = MishkaAutomation.People.display(master)
+    refute name == "A master"
+
+    for {read, before} <- [
+          {&Use.calls/3, ["mishka_automation_step_runs"]},
+          {&Use.hub_calls/3,
+           ["mishka_automation_hub_calls", "users", "mishka_automation_hub_clients"]}
+        ],
+        {viewer, said} <- [{ctx.admin, "A master"}, {nil, "A master"}, {master, name}] do
+      {{:ok, [call]}, tables} = queries(fn -> read.(@create, ctx.site.id, viewer) end)
+      assert call.acts_as == said
+      assert tables == before ++ ["users"]
+    end
+  end
+
   test "a tool that may never run, or that the blocklist names, is refused, and counts so", ctx do
     policy!(ctx, @create, :never)
     workflow = workflow!(ctx, "Makes projects", @create)

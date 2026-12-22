@@ -608,6 +608,20 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute has_element?(view, "[data-testid=tool-call-line]", "Answered")
   end
 
+  test "a call of a run a master started says a master, never nobody", ctx do
+    {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+    workflow = workflow!(ctx, @create)
+    master = create_user_with_permissions!(["*"], [])
+    start_run!(%{workflow_id: workflow.id, input: %{}}, actor: master, tenant: ctx.site.id)
+    drain()
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-call-line]", "A master")
+    refute has_element?(view, "[data-testid=tool-call-line]", "nobody")
+    refute render(view) =~ to_string(master.email)
+  end
+
   test "a call of another day says its day, one of today only its time", ctx do
     never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)

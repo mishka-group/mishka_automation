@@ -206,19 +206,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp start_use(%{assigns: %{tool: %{name: name}, use_of: name}} = socket), do: socket
 
   defp start_use(socket) do
-    %{tool: %{name: name}, site_id: site_id, scope: scope} = socket.assigns
+    %{tool: %{name: name}, site_id: site_id, scope: scope, current_user: viewer} = socket.assigns
 
     socket
     |> assign(:use_of, name)
-    |> PageRead.start(:use_read, fn -> read_use(name, site_id, scope) end)
+    |> PageRead.start(:use_read, fn -> read_use(name, site_id, scope, viewer) end)
   end
 
-  defp read_use(name, site_id, scope) do
+  defp read_use(name, site_id, scope, viewer) do
     with {:ok, numbers} <- Use.numbers(name, scope),
          {:ok, used} <- Use.used_by(name, site_id),
          {:ok, agents} <- Use.agents(name, site_id),
-         {:ok, calls} <- Use.calls(name, site_id),
-         {:ok, hub_calls} <- Use.hub_calls(name, site_id) do
+         {:ok, calls} <- Use.calls(name, site_id, viewer),
+         {:ok, hub_calls} <- Use.hub_calls(name, site_id, viewer) do
       %{
         name: name,
         use: numbers,
@@ -254,8 +254,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   # A call of this tool made or changed: read again in place, no skeleton.
   defp reread_use(socket) do
-    %{tool: %{name: name}, site_id: site_id, scope: scope} = socket.assigns
-    MishkaGervaz.Messages.start_async(socket, :use_read, fn -> read_use(name, site_id, scope) end)
+    %{tool: %{name: name}, site_id: site_id, scope: scope, current_user: viewer} = socket.assigns
+
+    MishkaGervaz.Messages.start_async(socket, :use_read, fn ->
+      read_use(name, site_id, scope, viewer)
+    end)
   end
 
   @impl true

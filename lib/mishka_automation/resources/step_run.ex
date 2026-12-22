@@ -570,9 +570,14 @@ defmodule MishkaAutomation.StepRun do
       description "The number of its run, in its site."
     end
 
+    calculate :acts_as_id, :uuid, expr(run.started_by_id) do
+      description "The person its run acts as, a master too, nil for a run nobody started."
+    end
+
     calculate :acts_as_email, :string, expr(run.started_by.email) do
       public? true
-      description "The address of the person its run acts as, nil for a run nobody started."
+
+      description "The address of the person of the site its run acts as, nil for a master and for a run nobody started."
     end
 
     calculate :started_by_kind, :atom, expr(run.started_by_kind) do

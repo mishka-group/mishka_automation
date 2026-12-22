@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Tools.Use do
   require Ash.Sort
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{HubCall, HubClient, StepRun, Workflow}
+  alias MishkaAutomation.{HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.StepType.Page.Numbers.Median
 
   @step "cms.tool_call"
@@ -469,16 +469,17 @@ defmodule MishkaAutomation.Tools.Use do
   @doc """
   The latest calls of the tool `name` on `site_id`, newest first, at most `per/0`: each a map of
   its step run's `id`, when it started (`at`), its workflow (`workflow_id`, `workflow_name`), its
-  run (`run_id`, `run_number`), whom it acts as (`acts_as`, the person's address, or what started
-  the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:refused`
+  run (`run_id`, `run_number`), whom it acts as (`acts_as`, the person's address, a master as
+  `viewer` may read them (`MishkaAutomation.People.name/4`), or what started the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:refused`
   when it failed), whether a person was asked (`asked?`), how long it took (`ms`, nil while it
   runs or waits), what it was sent (`sent`, its settings, secrets hidden) and what came back (`back`, its
-  output or its error). One query.
+  output or its error). One query, and one for the masters when a run acts as one.
   """
-  @spec calls(String.t(), String.t() | nil) :: {:ok, [map()]} | {:error, term()}
-  def calls(_name, nil), do: {:ok, []}
+  @spec calls(String.t(), String.t() | nil, map() | nil) :: {:ok, [map()]} | {:error, term()}
+  def calls(name, site_id, viewer \\ nil)
+  def calls(_name, nil, _viewer), do: {:ok, []}
 
-  def calls(name, site_id) do
+  def calls(name, site_id, viewer) do
     StepRun
     |> Ash.Query.filter(tool == ^name and not superseded?)
     |> Ash.Query.select([
@@ -497,6 +498,7 @@ defmodule MishkaAutomation.Tools.Use do
       :workflow_id,
       :workflow_name,
       :run_number,
+      :acts_as_id,
       :acts_as_email,
       :started_by_kind,
       :asked?
@@ -505,7 +507,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.Query.limit(@per)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, step_runs} -> {:ok, Enum.map(step_runs, &call/1)}
+      {:ok, step_runs} -> {:ok, step_runs |> Enum.map(&call/1) |> with_masters(viewer)}
       {:error, error} -> {:error, error}
     end
   end
@@ -516,12 +518,13 @@ defmodule MishkaAutomation.Tools.Use do
   first, at most `per/0`, in the shape of `calls/2`. One a run made (an AI agent step's, a
   script's) names its workflow and its run, `via: :run`. One of an agent or a page has the
   client's name where a workflow's would stand (`workflow_name`, nil for none), no run and
-  `via: :hub`. One query.
+  `via: :hub`. One query, and one for the masters when a call acts as one.
   """
-  @spec hub_calls(String.t(), String.t() | nil) :: {:ok, [map()]} | {:error, term()}
-  def hub_calls(_name, nil), do: {:ok, []}
+  @spec hub_calls(String.t(), String.t() | nil, map() | nil) :: {:ok, [map()]} | {:error, term()}
+  def hub_calls(name, site_id, viewer \\ nil)
+  def hub_calls(_name, nil, _viewer), do: {:ok, []}
 
-  def hub_calls(name, site_id) do
+  def hub_calls(name, site_id, viewer) do
     HubCall
     |> Ash.Query.filter(tool == ^name and counted?)
     |> Ash.Query.select([
@@ -547,7 +550,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.Query.limit(@per)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
-      {:ok, hub_calls} -> {:ok, Enum.map(hub_calls, &hub_call/1)}
+      {:ok, hub_calls} -> {:ok, hub_calls |> Enum.map(&hub_call/1) |> with_masters(viewer)}
       {:error, error} -> {:error, error}
     end
   end
@@ -566,13 +569,29 @@ defmodule MishkaAutomation.Tools.Use do
       workflow_name: hub_call.run_workflow_name || client_name(hub_call.client),
       run_id: hub_call.run_number && hub_call.run_id,
       run_number: hub_call.run_number,
-      acts_as: hub_call.user && hub_call.user.email,
+      acts_as: (hub_call.user && hub_call.user.email) || unread(hub_call.user_id),
       result: hub_result(hub_call.outcome),
       asked?: hub_call.asked_first or not is_nil(hub_call.card_id),
       ms: hub_call.ms,
       sent: pretty(hub_call.args),
       back: pretty(hub_call.answer)
     }
+  end
+
+  # A site's reads find no master, who belongs to no site: their id waits here for their name.
+  defp unread(nil), do: nil
+  defp unread(id), do: {:account, id}
+
+  defp with_masters(calls, viewer) do
+    masters = People.masters(for %{acts_as: {:account, id}} <- calls, uniq: true, do: id)
+
+    Enum.map(calls, fn
+      %{acts_as: {:account, id}} = call ->
+        %{call | acts_as: People.name(nil, id, viewer, masters)}
+
+      call ->
+        call
+    end)
   end
 
   defp client_name(%{name: name}) when is_binary(name), do: name
@@ -590,7 +609,7 @@ defmodule MishkaAutomation.Tools.Use do
       workflow_name: step_run.workflow_name,
       run_id: step_run.run_id,
       run_number: step_run.run_number,
-      acts_as: step_run.acts_as_email || step_run.started_by_kind,
+      acts_as: step_run.acts_as_email || unread(step_run.acts_as_id) || step_run.started_by_kind,
       result: result(step_run.state),
       asked?: step_run.asked? == true,
       ms: took(step_run),
