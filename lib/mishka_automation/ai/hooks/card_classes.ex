@@ -10,11 +10,10 @@ defmodule MishkaAutomation.AI.Hooks.CardClasses do
 
   use MishkaInstaller.Event.Hook, event: "automation:card_classes", initial: %{priority: 50}
 
+  alias MishkaAutomation.Plugins
+
   @classes [MishkaAutomation.AI.CardClass.ToolReview]
 
   @impl true
-  def call(%{modules: modules} = data) when is_list(modules),
-    do: {:reply, %{data | modules: modules ++ @classes}}
-
-  def call(data), do: {:reply, data}
+  def call(data), do: Plugins.append(data, :modules, @classes)
 end

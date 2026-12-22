@@ -416,6 +416,18 @@ defmodule MishkaAutomation.Plugins do
   @spec ai_children() :: [module()]
   def ai_children, do: [Auth.Heir]
 
+  @doc """
+  A hook's reply that adds `more` to the list the event carries as `key`, and leaves an event
+  that carries none as it is.
+  """
+  @spec append(map(), atom(), list()) :: {:reply, map()}
+  def append(data, key, more) do
+    case data do
+      %{^key => list} when is_list(list) -> {:reply, %{data | key => list ++ more}}
+      _other -> {:reply, data}
+    end
+  end
+
   @doc "Every kind of plugin (the table above), by name."
   @spec kinds() :: [kind()]
   def kinds, do: @kinds |> Map.keys() |> Enum.sort()

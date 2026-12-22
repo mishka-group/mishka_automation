@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Hooks.RunPage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Run.Parts
 
   @page MishkaAutomation.Events.run_page()
@@ -31,8 +32,7 @@ defmodule MishkaAutomation.Hooks.RunPage do
   def page, do: @page
 
   @impl true
-  def call(%{page: @page, kind: :tab, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ tabs()}}
+  def call(%{page: @page, kind: :tab} = data), do: Plugins.append(data, :parts, tabs())
 
   def call(data), do: {:reply, data}
 

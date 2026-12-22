@@ -18,13 +18,13 @@ defmodule MishkaAutomation.Hooks.EvalSuitePage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Evals.SuiteTabs
 
   @page MishkaAutomation.Events.eval_suite_page()
 
   @impl true
-  def call(%{page: @page, kind: :tab, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ tabs()}}
+  def call(%{page: @page, kind: :tab} = data), do: Plugins.append(data, :parts, tabs())
 
   def call(data), do: {:reply, data}
 

@@ -12,11 +12,10 @@ defmodule MishkaAutomation.Hooks.KnowledgeStepTypes do
 
   use MishkaInstaller.Event.Hook, event: "automation:step_types", initial: %{priority: 50}
 
+  alias MishkaAutomation.Plugins
+
   @types [MishkaAutomation.StepType.KnowledgeSearch, MishkaAutomation.StepType.KnowledgeSave]
 
   @impl true
-  def call(%{modules: modules} = data) when is_list(modules),
-    do: {:reply, %{data | modules: modules ++ @types}}
-
-  def call(data), do: {:reply, data}
+  def call(data), do: Plugins.append(data, :modules, @types)
 end
