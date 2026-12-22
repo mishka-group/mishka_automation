@@ -39,11 +39,15 @@ defmodule MishkaAutomation.Decisions.People do
   """
   @spec shown(map()) :: [map()]
   def shown(%{asked: asked} = wait) do
-    named = named_ids(asked)
+    named = ids(asked)
     wait |> read(nil, named) |> Enum.sort_by(&(&1.id not in named))
   end
 
-  defp named_ids(asked),
+  @doc "The ids of the people the card `wait` names one by one (`user:<id>`)."
+  @spec named_ids(map()) :: [String.t()]
+  def named_ids(%{asked: asked}), do: ids(asked)
+
+  defp ids(asked),
     do: for("user:" <> id <- asked || [], {:ok, id} <- [Ecto.UUID.cast(id)], do: id)
 
   defp read(%{id: wait_id, site_id: site_id}, except, named) do
@@ -87,11 +91,24 @@ defmodule MishkaAutomation.Decisions.People do
         )
       )
 
-  @doc "The sentence of who may answer a card, from what it names."
+  @doc """
+  `card` with the names of the people it asks, for `who/1`: `people` as
+  `MishkaAutomation.People.by_id/2` read them for the page's reader, who may not see a master's.
+  """
+  @spec put_named(struct(), %{String.t() => %{name: String.t()}}) :: struct()
+  def put_named(card, people),
+    do: Ash.Resource.put_metadata(card, :named, Map.take(people, named_ids(card)))
+
+  @doc """
+  The sentence of who may answer a card, from what it names. A person it names one by one goes by
+  their name when the page read it (`put_named/2`), else "One named person".
+  """
   @spec who(map()) :: String.t()
-  def who(%{asked: asked}) do
+  def who(%{asked: asked} = card) do
+    named = Ash.Resource.get_metadata(card, :named) || %{}
+
     asked
-    |> Enum.map(&name/1)
+    |> Enum.map(&name(&1, named))
     |> Enum.reject(&is_nil/1)
     |> Enum.join("; ")
   end
@@ -107,6 +124,15 @@ defmodule MishkaAutomation.Decisions.People do
   def others(%{asked: []}), do: nil
   def others(_card), do: gettext("People with full Automation may answer too.")
 
+  defp name("user:" <> id, named) do
+    case named do
+      %{^id => %{name: name}} -> name
+      _not_read -> gettext("One named person")
+    end
+  end
+
+  defp name(asked, _named), do: name(asked)
+
   defp name("role:" <> role),
     do:
       plain("default", gettext_noop("Anyone in the project who is at least {$role}"), role: role)
@@ -114,6 +140,5 @@ defmodule MishkaAutomation.Decisions.People do
   defp name("permission:" <> permission),
     do: plain("default", gettext_noop("Anyone with {$permission}"), permission: permission)
 
-  defp name("user:" <> _id), do: gettext("One named person")
   defp name(_other), do: nil
 end

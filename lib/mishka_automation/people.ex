@@ -146,14 +146,19 @@ defmodule MishkaAutomation.People do
     end
   end
 
-  defp shown(%{site_id: nil, id: id} = master, actor) do
+  @doc """
+  The name `person` (an account read before) goes by for `actor`: a site's person by name, a master
+  by name for the reader themselves or a master holding the user area, else "A master".
+  """
+  @spec shown(map(), map() | nil) :: String.t()
+  def shown(%{site_id: nil, id: id} = master, actor) do
     case actor do
       %{id: ^id} -> display(master)
       _other -> if may_read_masters?(actor), do: display(master), else: gettext("A master")
     end
   end
 
-  defp shown(person, _actor), do: display(person)
+  def shown(person, _actor), do: display(person)
 
   @doc """
   The masters among `ids`, by id, each `%{email:, name:}` (the address as text): one query with no

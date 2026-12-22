@@ -1109,7 +1109,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       by = ["user:" <> master.id]
       run!(ctx, "Named", [asked("one", "For the master", by)])
 
-      for user <- [ctx.admin, master] do
+      named = MishkaAutomation.People.display(master)
+
+      for {user, name} <- [{ctx.admin, "A master"}, {master, named}] do
         view = build_conn_for_host() |> log_in(user) |> open()
 
         [first | others] =
@@ -1119,9 +1121,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
           |> LazyHTML.query("[data-testid=chosen-people] > *")
           |> Enum.flat_map(&LazyHTML.attribute(&1, "title"))
 
-        assert first == MishkaAutomation.People.display(master)
+        assert first == name
         assert MishkaAutomation.People.display(ctx.admin) in others
-        assert has_element?(view, "[data-testid=chosen-who]", "One named person")
+        assert has_element?(view, "[data-testid=chosen-who]", name)
+        refute has_element?(view, "[data-testid=chosen-who]", "One named person")
 
         assert has_element?(
                  view,
@@ -1129,6 +1132,19 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                  "People with full Automation may answer too."
                )
       end
+    end
+
+    test "an ended card says by name who was asked, with one read of the names", ctx do
+      person = person!(ctx.site.id, ["admin:dashboard:automation:decision"])
+      run!(ctx, "Named", [asked("one", "For one", ["user:" <> person.id])])
+      [card] = MishkaAutomation.list_waits!(ctx.opts)
+      ended = %{state: :expired, until: DateTime.add(DateTime.utc_now(), -60)}
+      Ash.Seed.update!(card, ended)
+
+      view = open(ctx.conn, @path <> "?tab=expired&card=" <> card.id)
+      name = MishkaAutomation.People.display(person)
+      assert has_element?(view, "[data-testid=drawer-expired]", name)
+      refute has_element?(view, "[data-testid=drawer-expired]", "One named person")
     end
 
     test "a long permission name wraps under Who may answer", ctx do

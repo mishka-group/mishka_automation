@@ -253,7 +253,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       cards: cards,
       chosen: chosen,
       locked: locked(chosen, user),
-      people: people(chosen),
+      people: people(chosen, user),
       streak: streak(chosen, opts),
       missing: missing(chosen, opts),
       lately: Enum.map(lately, named),
@@ -358,11 +358,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp locked(_card, _user), do: nil
 
-  defp people(nil), do: []
+  defp people(nil, _actor), do: []
 
-  defp people(card) do
+  defp people(card, actor) do
     for user <- People.shown(card) do
-      name = MishkaAutomation.People.display(user)
+      name = MishkaAutomation.People.shown(user, actor)
       %{id: user.id, name: name, page?: user.site_id == card.site_id}
     end
   end
@@ -418,8 +418,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       end)
   end
 
-  # The people a card names on the page (who it was given to, who answered), by name, in one
-  # query (`MishkaAutomation.People.by_id/2`): the card's reader may answer it, and a master is
+  # The people a card names on the page (who it asks, who it was given to, who answered), by name,
+  # in one query (`MishkaAutomation.People.by_id/2`): the card's reader may answer it, and a master is
   # named as the reader may see them.
   defp with_people([], _actor), do: []
   defp with_people(cards, actor), do: Enum.map(cards, named(cards, actor))
@@ -428,11 +428,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp named(cards, actor) do
     people =
       cards
-      |> Enum.flat_map(&[&1.given_to_id, &1.answered_by_id])
+      |> Enum.flat_map(&[&1.given_to_id, &1.answered_by_id | People.named_ids(&1)])
       |> MishkaAutomation.People.by_id(actor)
 
     fn card ->
-      %{card | given_to: people[card.given_to_id], answered_by: people[card.answered_by_id]}
+      People.put_named(
+        %{card | given_to: people[card.given_to_id], answered_by: people[card.answered_by_id]},
+        people
+      )
     end
   end
 
