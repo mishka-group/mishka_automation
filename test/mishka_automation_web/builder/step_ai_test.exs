@@ -781,6 +781,52 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       assert text(view, "[data-testid=ai-judge-clash]") =~ "grades its own work"
     end
+
+    test "clashing with a candidate is said again when the step is opened again, and by the Audit",
+         ctx do
+      one_job = &([job: &1, models: [&1 <> "-model"], fallback: false] ++ ctx.opts)
+      for job <- ["judge", "writing"], do: AI.provider!(ctx.stand_in, one_job.(job))
+
+      %{model_id: judge} =
+        MishkaAutomation.ModelJob
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.find(&(&1.job == "judge"))
+
+      clashes = [
+        {"model:" <> judge, "grades its own work"},
+        {"job:judge", "The judge job judges"}
+      ]
+
+      for conn <- [ctx.conns.master, ctx.conns.admin], {clashing, said} <- clashes do
+        workflow = workflow!(ctx, "ai.compare", %{"prompt" => "", "candidates" => []})
+        view = open(conn, workflow)
+
+        for picked <- ["job:writing", clashing] do
+          focus(view)
+          view |> option(picked) |> render_click()
+        end
+
+        assert text(view, "[data-testid=ai-judge-clash]") =~ said
+        assert [_, _] = String.split(inspector_text(view), said), "said once"
+        assert length(settings(view, workflow)["candidates"]) == 2
+
+        view = open(conn, workflow)
+        assert text(view, "[data-testid=ai-judge-clash]") =~ said
+
+        render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+        render_async(view)
+        assert render_async(view) =~ "Its judge would grade its own work"
+      end
+
+      complete = %{
+        "prompt" => "A title",
+        "candidates" => [%{"job" => "writing"}, %{"job" => "judge"}]
+      }
+
+      workflow = workflow!(ctx, "ai.compare", complete)
+      assert Enum.any?(wrong(ctx, workflow), &(&1.message =~ "The judge job judges"))
+      refute Enum.any?(found(ctx, workflow, :warning), &(&1.rule == "ai_judge"))
+    end
   end
 
   describe "the Sandbox" do

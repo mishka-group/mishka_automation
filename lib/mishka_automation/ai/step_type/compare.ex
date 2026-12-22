@@ -241,7 +241,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
         {:error, gettext("Each model it compares is another one.")}
 
       {:job, Judge.job()} in named ->
-        {:error, gettext("The judge job judges: it cannot be one of the models it compares.")}
+        {:error, Judge.own_job()}
 
       true ->
         :ok

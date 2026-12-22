@@ -86,16 +86,29 @@ defmodule MishkaAutomation.AI.Judge do
   end
 
   @doc """
-  Whether the judge of `site_id` may grade `candidates` (see the moduledoc):
+  Whether the judge of `site_id` may grade `candidates` (see the moduledoc). One of them on the
+  judge's own job is refused before anything is read:
 
     * `{:ok, names}`: it may; `names` are the candidates' names as a person reads them (the
       job's label, or the model's name), in order;
-    * `{:refused, sentence}`: the judge's model, or its fallback, is one a candidate uses;
+    * `{:refused, sentence}`: a candidate is the judge's job, or the judge's model or its fallback
+      is one a candidate uses;
     * `{:unknown, sentence}`: the site has no model for the judge.
   """
   @spec apart(String.t(), [candidate()]) ::
           {:ok, [String.t()]} | {:refused, String.t()} | {:unknown, String.t()}
   def apart(site_id, candidates) do
+    case Enum.any?(candidates, &(&1.job == @job and is_nil(&1.model_id))) do
+      true -> {:refused, own_job()}
+      false -> compared(site_id, candidates)
+    end
+  end
+
+  @doc "What refuses a candidate that names the judge's own job, whatever model the job has."
+  @spec own_job() :: String.t()
+  def own_job, do: gettext("The judge job judges: it cannot be one of the models it compares.")
+
+  defp compared(site_id, candidates) do
     jobs = for %{job: job, model_id: nil} <- candidates, is_binary(job), do: job
     rows = rows(site_id, [@job | jobs])
 

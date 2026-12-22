@@ -16,6 +16,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
 
   alias Ash.Changeset
   alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.AI.Judge
   alias MishkaAutomation.AI.StepType.{Classify, Compare, Extract}
 
   @impl true
@@ -73,13 +74,21 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       candidates ->
-        fit(
-          Compare,
-          Compare.Settings,
-          %{"prompt" => "-", "candidates" => candidates},
-          :candidates
-        )
+        apart(candidates) ||
+          fit(
+            Compare,
+            Compare.Settings,
+            %{"prompt" => "-", "candidates" => candidates},
+            :candidates
+          )
     end
+  end
+
+  # The judge's own job among the candidates is said by the judge's field, as long as it stands
+  # (`MishkaAutomationWeb.AI.Inspector.JudgeField`), so it is not said twice as it is picked.
+  defp apart(candidates) do
+    if length(candidates) in 2..3 and Enum.any?(candidates, &(&1["job"] == Judge.job())),
+      do: :ok
   end
 
   defp fit(type, shape, settings, field) do

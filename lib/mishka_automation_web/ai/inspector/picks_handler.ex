@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
   differences:
 
     * a fourth model is not picked, and none is offered once three are;
-    * a pick that does not fit (one model alone, the judge's own) is said under its field at once,
+    * a pick that does not fit (one model alone) is said under its field at once,
       as a typed value is, although the form was never saved;
     * a chip taken off leaves the list as it was, open or shut.
   """

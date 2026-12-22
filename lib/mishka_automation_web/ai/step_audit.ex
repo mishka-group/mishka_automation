@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | Rule | About |
   |---|---|
   | `ai_no_key` | one of a comparison's candidates, or its judge, has no model that answers (`MishkaAutomation.AI.Unanswered`), and the step goes on without it. A step that would stop the run is the to-do item of the same rule, which holds the publish (`MishkaAutomation.AI.Hooks.ToDo`) |
-  | `ai_judge` | a comparison whose judge would grade its own work (`MishkaAutomation.AI.Judge.apart/2`) |
+  | `ai_judge` | a comparison whose judge would grade its own work (`MishkaAutomation.AI.Judge.apart/2`): a candidate on the judge's model or fallback, or on the judge's own job |
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.AI.{Judge, Unanswered}
+  alias MishkaAutomation.AI.StepType.Compare
   alias MishkaAutomation.{Budget, Plugins, ProjectMember}
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -141,37 +142,41 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   ## A judge that grades its own work
 
-  defp judge(%{id: id, settings: %{"candidates" => [_one | _more] = picked}}, site_id) do
+  defp judge(%{id: id, settings: %{"candidates" => [_one | _more] = picked} = settings}, site_id) do
     candidates =
       for candidate <- picked,
           named = named(candidate),
           do: %{job: named["job"], model_id: named["model_id"]}
 
-    case Judge.apart(site_id, candidates) do
-      {:refused, sentence} ->
-        [
-          %{
-            key: "ai-judge-#{id}",
-            rule: "ai_judge",
-            group: gettext("Steps"),
-            node: id,
-            field: "candidates",
-            message: gettext("Its judge would grade its own work"),
-            detail: sentence,
-            suggestion:
-              gettext(
-                "Compare other models, or give the judge's job another model in Settings, Models and providers."
-              ),
-            fixes: []
-          }
-        ]
-
-      _apart_or_no_judge ->
-        []
+    with {:refused, sentence} <- Judge.apart(site_id, candidates),
+         false <- own_check?(sentence, settings) do
+      [
+        %{
+          key: "ai-judge-#{id}",
+          rule: "ai_judge",
+          group: gettext("Steps"),
+          node: id,
+          field: "candidates",
+          message: gettext("Its judge would grade its own work"),
+          detail: sentence,
+          suggestion:
+            gettext(
+              "Compare other models, or give the judge's job another model in Settings, Models and providers."
+            ),
+          fixes: []
+        }
+      ]
+    else
+      _apart_no_judge_or_said -> []
     end
   end
 
   defp judge(_step, _site_id), do: []
+
+  # The step type refuses the judge's own job itself, an error the Audit lists once the rest of
+  # its settings build; until then nothing else says it.
+  defp own_check?(sentence, settings),
+    do: sentence == Judge.own_job() and match?({:ok, _built}, Compare.Settings.builder(settings))
 
   ## An agent nothing stops by its cost
 
