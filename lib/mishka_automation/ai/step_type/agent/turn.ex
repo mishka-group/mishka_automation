@@ -175,7 +175,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
     case {Map.get(request, :skills, []), request |> skilled() |> Call.model_spec()} do
       {{:error, sentence}, _model} ->
-        Step.finish({:error, %{message: sentence, retryable: false}}, context)
+        {:error, %{message: sentence, retryable: false}}
 
       {skills, {:ok, model}} ->
         walk(

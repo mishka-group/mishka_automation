@@ -229,7 +229,7 @@ defmodule MishkaAutomation.StepType.Net do
   defp read({:data, data}, {req, response}, most) do
     {size, pieces} = Req.Response.get_private(response, :net_read, {0, []})
     size = size + byte_size(data)
-    read = Req.Response.put_private(response, :net_read, {size, [pieces | data]})
+    read = Req.Response.put_private(response, :net_read, {size, [pieces, data]})
     if size > most, do: {:halt, {req, read}}, else: {:cont, {req, read}}
   end
 

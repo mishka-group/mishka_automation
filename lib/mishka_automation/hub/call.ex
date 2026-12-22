@@ -1493,7 +1493,7 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   # A filter or a sort that names a field the read does not take is told the ones it does.
-  defp with_fields_taken(sentence, text, tool) when is_binary(text) do
+  defp with_fields_taken(sentence, text, tool) do
     with [_line, option] <- Regex.run(~r/^(filter|sort)\.[^:\n]*: no such field/m, text),
          taken when is_binary(taken) <- Tool.takes(tool, option) do
       sentence <> " " <> taken
@@ -1501,8 +1501,6 @@ defmodule MishkaAutomation.Hub.Call do
       _other -> sentence
     end
   end
-
-  defp with_fields_taken(sentence, _text, _tool), do: sentence
 
   # A failed read whose filter uses an operator its field does not take is told the ones it does.
   defp with_operators_taken(sentence, tool, %{"filter" => filter}) do
@@ -1769,7 +1767,7 @@ defmodule MishkaAutomation.Hub.Call do
   # the reason they always had.
   defp ruled(verdict, reason) do
     case own?(verdict) do
-      true -> reason && reason(reason)
+      true -> reason(reason)
       false -> "rule:#{verdict.source}"
     end
   end
@@ -1779,12 +1777,9 @@ defmodule MishkaAutomation.Hub.Call do
   defp own?(_rule), do: false
 
   defp reason({:check, _sentence}), do: "check"
-  defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:person, _sentence}), do: "person"
   defp reason({:never, _sentence}), do: "never"
-  defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
-  defp reason(reason) when is_binary(reason), do: reason
 
   defp meta(caller, name),
     do: %{

@@ -117,7 +117,6 @@ defmodule MishkaAutomation.Knowledge.PageReads do
       {:ok, Map.put(result, :ms, ms)}
     else
       {:error, sentence} when is_binary(sentence) -> {:ok, %{hits: [], refused: sentence}}
-      {:error, _error} -> {:ok, %{hits: [], refused: nil}}
     end
   end
 end

@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Templates.TrustHistoryRows do
       |> assign(:kind, Helpers.filter_value(state, :kind))
       |> assign(:kept?, Enum.any?([:q, :kind, :by_itself], &Helpers.filter_value(state, &1)))
       |> assign(:kinds, Cells.kind_options())
-      |> assign(:fixed?, Map.has_key?(state.filter_values || %{}, :workflow))
+      |> assign(:fixed?, Map.has_key?(state.filter_values, :workflow))
 
     ~H"""
     <div id={@static.id} data-testid="trust-history-table">

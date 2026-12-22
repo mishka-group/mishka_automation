@@ -159,7 +159,6 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     case Code.from_code(JSON.encode!(draft), graph, ctx) do
       {:ok, whole} -> {:ok, whole}
       {:error, [%{message: message} | _rest]} -> invalid(:draft, to_string(message))
-      {:error, sentence} when is_binary(sentence) -> invalid(:draft, sentence)
     end
   end
 

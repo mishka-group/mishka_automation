@@ -367,7 +367,7 @@ defmodule MishkaAutomation.Tools.Use do
     |> Ash.read(page: [limit: limit, offset: 0, count: true], tenant: site_id, authorize?: false)
     |> case do
       {:ok, %{results: clients, count: count}} ->
-        {:ok, %{agents: Enum.map(clients, &agent/1), count: count || 0}}
+        {:ok, %{agents: Enum.map(clients, &agent/1), count: count}}
 
       {:error, error} ->
         {:error, error}

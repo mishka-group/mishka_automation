@@ -90,9 +90,6 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   def lock_sentence(:master_only), do: gettext("Only a master can answer this one.")
 
-  defp raising(_changeset, nil),
-    do: {:error, gettext("This decision is not one you may answer.")}
-
   defp raising(%{data: wait}, person) do
     level = get_in(wait.decision || %{}, ["to"]) || 4
     MishkaAutomation.Workflow.Trust.may_raise(person, wait, level)

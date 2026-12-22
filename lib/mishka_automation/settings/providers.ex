@@ -1191,7 +1191,6 @@ defmodule MishkaAutomation.Settings.Providers do
   defp sentence(%{errors: [_ | _] = errors}),
     do: Enum.find_value(errors, gettext("This was not saved."), &said/1)
 
-  defp sentence(sentence) when is_binary(sentence), do: sentence
   defp sentence(_error), do: gettext("This was not saved.")
 
   defp said(%{message: message, field: :model_id} = error) when is_binary(message) do
