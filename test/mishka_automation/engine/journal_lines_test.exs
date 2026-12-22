@@ -229,6 +229,11 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
         do: assert(Lines.received_text(text) == text)
   end
 
+  test "a text that is one very long word is read once, not once from each of its letters" do
+    text = String.duplicate("b", 200_000)
+    assert Lines.received_text(text) == text
+  end
+
   test "a run a person stops says so in its journal, with the reason", ctx do
     stub_net(&Req.Test.json(&1, %{"ok" => true}))
     run = start_run!(%{workflow_id: workflow!(ctx, [http("a")]).id}, opts(ctx))

@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   # `name: value`, `name=value` and `"name" => "value"` in a text, for a name that reads like a
   # secret. "Checks passed: 3" is no password, so `pass` counts only as a whole word here.
-  @secret_in_text ~r/([\w-]*(?:password|passwd|passphrase|\bpass\b|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential)[\w-]*)(\\?["']?\s*(?:=>|[:=])\s*)("[^"]*"|'[^']*'|\[[^\]]*\]|\{[^}]*\}|(?:Bearer|Basic)\s+[^\s,;"']+|[^\s,;&"'}\]]+)/i
+  @secret_in_text ~r/(?<![\w-])([\w-]*(?:password|passwd|passphrase|\bpass\b|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|signature|credential)[\w-]*+)(\\?["']?\s*(?:=>|[:=])\s*)("[^"]*"|'[^']*'|\[[^\]]*\]|\{[^}]*\}|(?:Bearer|Basic)\s+[^\s,;"']+|[^\s,;&"'}\]]+)/i
 
   @doc "The run's first job: who started it, and whether in the sandbox."
   @spec run_started(MishkaAutomation.Run.t()) :: :ok
