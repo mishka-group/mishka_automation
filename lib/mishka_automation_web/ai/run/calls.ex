@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   alias MishkaAutomationWeb.Run.Costs
 
   @held "Held: "
+  @stopped "Stopped: "
   @shown 3
 
   ## The calls of a step
@@ -134,6 +135,13 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
     do: %{
       key: "held",
       text: gettext("The call was held before it was sent, so it cost nothing. {$why}", why: why)
+    }
+
+  def none(%{model_calls: 0}, %{step_run: %{error: @stopped <> why}}),
+    do: %{
+      key: "held",
+      text:
+        gettext("The call was stopped before it was sent, so it cost nothing. {$why}", why: why)
     }
 
   def none(%{model_calls: 0}, %{step_run: %{recorded: true}}),

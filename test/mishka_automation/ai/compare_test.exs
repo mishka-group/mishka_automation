@@ -31,7 +31,7 @@ defmodule MishkaAutomation.AI.CompareTest do
   alias MishkaAutomation.AI.Judge
   alias MishkaAutomation.AI.StepType.Compare
   alias MishkaAutomation.{Plugins, StepType}
-  alias MishkaAutomation.Test.{AI, StepTypeCase}
+  alias MishkaAutomation.Test.{AI, Spend, StepTypeCase}
 
   setup :automation_site
 
@@ -251,6 +251,15 @@ defmodule MishkaAutomation.AI.CompareTest do
 
       refute_received {:ai_stand_in, _judge_port,
                        %{path: "/v1/messages", body: %{"output_config" => _}}}
+    end
+
+    test "candidates a budget stops for good fail the step at once, with no retry", ctx do
+      Spend.budget!(ctx.site, cap: 100, per_loop: 1)
+
+      assert {:error, %{retryable: false, message: "Stopped: a loop may go around " <> _why}} =
+               run(settings(), context(ctx, %{visit: 2}))
+
+      refute_received {:ai_stand_in, _port, _seen}
     end
 
     test "every candidate refused takes refused, and names each", ctx do

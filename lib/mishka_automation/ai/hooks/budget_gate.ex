@@ -331,7 +331,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       plain(
         "default",
         gettext_noop(
-          "Stopped: one run may spend {$cap} at most under {$budget}, and this call could pass it."
+          "Stopped: one run may spend {$cap} at most under {$budget}, and this call could pass it. Raise \"At most, for one run\" in that budget, or use a cheaper model."
         ),
         cap: Money.money(budget.per_run),
         budget: Gate.named(budget)
@@ -342,7 +342,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       plain(
         "default",
         gettext_noop(
-          ".input {$count :number}\n.match $count\none {{Stopped: a loop may go around once at most under {$budget}.}}\n* {{Stopped: a loop may go around {$count} times at most under {$budget}.}}"
+          ~s|.input {$count :number}\n.match $count\none {{Stopped: a loop may go around once at most under {$budget}. Raise "A loop may go around at most" in that budget, or let the loop end sooner.}}\n* {{Stopped: a loop may go around {$count} times at most under {$budget}. Raise "A loop may go around at most" in that budget, or let the loop end sooner.}}|
         ),
         count: budget.per_loop,
         budget: Gate.named(budget)

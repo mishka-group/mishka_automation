@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.{Budget, ModelProvider, PipeKind, Plugins, Run, StepRun, StepType, Wait}
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.Spend.{Gate, ProviderCap}
   alias MishkaAutomationWeb.Builder.Library
 
   # The runs its "Run another workflow" steps started that the page names, oldest first; the rest
@@ -800,49 +801,72 @@ defmodule MishkaAutomationWeb.Run.Page do
   def timer(_run), do: nil
 
   @doc """
-  What holds a run that waits for room (`shown_state` `:budget`), as `person` may read it: its
-  `title`, `goes_on` (when the run goes on) and its `path`. nil for any other run, and for someone
-  who may not read budgets or providers: the panel then says it in general words. One query for a
-  budget, two for a provider's cap, none for any other run.
+  What holds a run that waits for room (`shown_state` `:budget`), or what a failed run was stopped
+  by before its model was called (`MishkaAutomation.Spend.Gate.refusal?/1`), as `person` may read
+  it: its `title`, `goes_on` (when the run goes on) and its `path`, where it is set. nil for any
+  other run, and for someone who may not read budgets or providers: the panel then says it in
+  general words. One query for a budget, two for a provider's cap, none for any other run.
   """
   @spec held_by(Run.t(), map()) ::
           %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
-  def held_by(%{shown_state: :budget, waits: waits, site_id: site_id}, person)
-      when is_list(waits) do
+  def held_by(%{shown_state: :budget, waits: waits} = run, person) when is_list(waits) do
     id = Enum.find_value(waits, &(&1.purpose == :budget && &1.held_by_id))
-    opts = [actor: person, tenant: site_id, error?: false]
+    opts = reads(run, person)
 
     one(Budget, id, opts) || one(ModelProvider, id, opts)
   end
 
-  def held_by(_run, _person), do: nil
-
-  defp one(resource, id, opts) do
-    case Ash.get(resource, id, opts) do
-      {:ok, %Budget{} = budget} ->
-        %{
-          title: gettext("Held by {$budget}", budget: MishkaAutomation.Spend.Gate.named(budget)),
-          goes_on: goes_on(budget.period),
-          path: MishkaAutomationWeb.Routes.trust_path(budget: budget.id)
-        }
-
-      {:ok, %ModelProvider{} = provider} ->
-        %{
-          title:
-            gettext("Held by {$budget}",
-              budget: MishkaAutomation.Spend.ProviderCap.named(provider)
-            ),
-          goes_on:
-            gettext(
-              "The run keeps its place. It goes on when the cap is raised or the month ends."
-            ),
-          path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits")
-        }
-
-      _none ->
-        nil
+  def held_by(%{shown_state: :fail, error: error, step_runs: step_runs} = run, person)
+      when is_binary(error) and is_list(step_runs) do
+    case Enum.find(step_runs, &(Gate.refusal?(&1.error) and String.contains?(error, &1.error))) do
+      %{error: refusal} -> stopped_by(run, refusal, reads(run, person))
+      nil -> nil
     end
   end
+
+  def held_by(_run, _person), do: nil
+
+  defp reads(%{site_id: site_id}, person), do: [actor: person, tenant: site_id]
+
+  # The refusal names what refused the call: of the budgets a run counts against, one has that name.
+  defp stopped_by(run, refusal, opts) do
+    over = Enum.reject([run.workflow_id, run.workflow.project_id, run.started_by_id], &is_nil/1)
+    budgets = Ash.Query.filter(Budget, scope == :site or scope_id in ^over)
+
+    named_in(refusal, budgets, &Gate.named/1, opts) ||
+      named_in(refusal, ModelProvider, &ProviderCap.named/1, opts)
+  end
+
+  defp named_in(refusal, query, named, opts) do
+    with {:ok, rows} <- Ash.read(query, opts),
+         %{} = row <- Enum.find(rows, &String.contains?(refusal, " " <> named.(&1))) do
+      holder(row)
+    else
+      _none -> nil
+    end
+  end
+
+  defp one(resource, id, opts) do
+    case Ash.get(resource, id, [error?: false] ++ opts) do
+      {:ok, %{} = found} -> holder(found)
+      _none -> nil
+    end
+  end
+
+  defp holder(%Budget{} = budget),
+    do: %{
+      title: gettext("Held by {$budget}", budget: Gate.named(budget)),
+      goes_on: goes_on(budget.period),
+      path: MishkaAutomationWeb.Routes.trust_path(budget: budget.id)
+    }
+
+  defp holder(%ModelProvider{} = provider),
+    do: %{
+      title: gettext("Held by {$budget}", budget: ProviderCap.named(provider)),
+      goes_on:
+        gettext("The run keeps its place. It goes on when the cap is raised or the month ends."),
+      path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits")
+    }
 
   defp goes_on(:day),
     do: gettext("The run keeps its place. It goes on when the budget is raised or the day ends.")

@@ -240,7 +240,8 @@ model call, Knowledge's embeds and reranks among them, is checked before it is s
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
    what its calls in flight hold and this call's worst case) and `per_loop`, how many times a
-   loop may go around (the step's `visit`). `stop` then says which limit it was.
+   loop may go around (the step's `visit`). `stop` then says which limit it was and what to do
+   about it: raise that field of the budget, or use a cheaper model.
 
 Calls sent at once near a cap never pass it together, on any number of nodes: the lock of their
 budget (`FOR NO KEY UPDATE`, always taken in the order of the budgets' ids) lets them read and hold
@@ -273,7 +274,8 @@ kind: a site may have two providers of one kind. At the cap, `at_cap` says what 
 - `fallback` (the default): the call moves to the job's fallback, when that fits its own
   provider's cap and the budgets; the answer's `fell_back` is `why: :provider_cap` with the
   sentence for the step's log. With no such fallback it stops;
-- `stop`: "Held: Anthropic's cap of the month is reached.", and the step fails;
+- `stop`: "Held: Anthropic's cap of the month is reached. Raise the cap in the provider's Limits, or
+  wait for the next month.", and the step fails;
 - `ask`: a step of a run waits for room (below), any other call stops, and a card asks for a higher
   cap.
 
@@ -322,7 +324,9 @@ finds no room waits again. A new day or month is found by the minute's pass.
 These still fail at once, since waiting would not help: a run's own `per_run` and `per_loop`, a
 provider whose cap stops its steps, a plugin that failed, a sandbox run (`MishkaAutomation.ask/1`
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
-$10.24, more than the site's budget of the month holds in all ($1.00).").
+$10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
+again, whatever its retry policy says (`MishkaAutomation.Spend.Gate.refusal?/1`), and One run links the
+budget or the provider's Limits that refused it, for a person who may read them.
 
 A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends
 when a person stops it, or when its group's own time limit passes. One run names what holds it and

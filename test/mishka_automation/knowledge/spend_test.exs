@@ -316,7 +316,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       written!(ctx, "Refunds")
       index!(ctx.site)
       embed!(ctx.site)
-      assert space(ctx).batch_held == "Held: Vectors's cap of the month is reached."
+      assert space(ctx).batch_held =~ "Held: Vectors's cap of the month is reached."
 
       ModelProvider
       |> Ash.get!(ctx.provider.id, tenant: ctx.site.id, authorize?: false)

@@ -64,6 +64,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.{Judge, Prompt, Skills, Step}
+  alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepType.Helpers
 
@@ -564,7 +565,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     end
   end
 
-  defp held?(%{"state" => "failed", "why" => "Held: " <> _rest}), do: true
+  defp held?(%{"state" => "failed", "why" => why}), do: Gate.refusal?(why)
   defp held?(_entry), do: false
 
   defp left_out(%{"state" => "refused", "name" => name, "why" => why}),
@@ -729,25 +730,25 @@ defmodule MishkaAutomation.AI.StepType.Compare do
        when why in [:snooze, :held],
        do: judge_waits(stopped, before, context)
 
-  defp verdict({:error, "Held: " <> _rest} = held, _request, _settings, _asked, _before, context),
-    do: Step.finish(held, context)
-
   defp verdict(
-         {:error, sentence},
+         {:error, sentence} = failed,
          _request,
          settings,
          {entries, shown, _letters},
          before,
-         _context
-       ),
-       do:
-         undecided(
-           gettext("The judge failed: {$why}", why: sentence),
-           entries,
-           shown,
-           before,
-           settings
-         )
+         context
+       ) do
+    if Gate.refusal?(sentence),
+      do: Step.finish(failed, context),
+      else:
+        undecided(
+          gettext("The judge failed: {$why}", why: sentence),
+          entries,
+          shown,
+          before,
+          settings
+        )
+  end
 
   # The candidates are in the checkpoint already; the judge's first verdict, when it did not fit,
   # goes there too.

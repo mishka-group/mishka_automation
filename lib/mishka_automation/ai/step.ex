@@ -33,8 +33,9 @@ defmodule MishkaAutomation.AI.Step do
         `MishkaAutomation.Resources.Fragments.WaitBudget`) with the same things kept as over a
         slow-down, and waits again when it is held again. In a sandbox run, which a person is
         watching (`MishkaAutomation.ask/1` runs one too), it fails at once with the hold's sentence;
-      * a call stopped for good (`{:error, "Held: …"}`, such as a provider whose cap stops its
-        steps): the step's failure at once, with no retry (`retryable: false`);
+      * a call refused before it was sent (`MishkaAutomation.Spend.Gate.refusal?/1`: "Held: …", such
+        as a provider whose cap stops its steps, or "Stopped: …", such as what one run may spend):
+        the step's failure at once, with no retry (`retryable: false`);
       * anything else: the step's failure, tried again by its policy.
     * `sandbox/5`: in a sandbox run the step answers its sample with what it would have sent,
       unless its author picked "Run it for real" (`MishkaAutomation.Engine.Sandbox`): an AI step
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.AI.Step do
   alias MishkaAutomation.AI.{Call, Fence, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Spend.Words
+  alias MishkaAutomation.Spend.{Gate, Words}
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
@@ -390,10 +391,11 @@ defmodule MishkaAutomation.AI.Step do
 
   def finish({:held, hold, kept}, _context), do: {:ok, %{wait: %{budget: hold}, kept: kept}}
 
-  def finish({:error, "Held: " <> _rest = sentence}, _context),
-    do: {:error, %{message: sentence, retryable: false}}
-
-  def finish({:error, sentence}, _context), do: {:error, sentence}
+  def finish({:error, sentence}, _context) do
+    if Gate.refusal?(sentence),
+      do: {:error, %{message: sentence, retryable: false}},
+      else: {:error, sentence}
+  end
 
   defp meta(answers, card) do
     %{

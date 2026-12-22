@@ -249,6 +249,14 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </:below>
         <:actions>
           <Components.action_button
+            :if={@held_by}
+            icon="arrow"
+            navigate={@held_by.path}
+            data-testid="run-open-budget"
+          >
+            {gettext("Open the budget")}
+          </Components.action_button>
+          <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
             icon="edit"
             href={
