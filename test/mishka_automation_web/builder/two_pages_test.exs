@@ -307,6 +307,17 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       type_url(watcher, "https://a.example/theirs")
       assert unmarked(flashes(watcher)) =~ "is editing this"
       assert url?(watcher, "https://a.example/two")
+
+      # The one who edited leaves, and the one who watched goes on from their last change.
+      down = Process.monitor(editor.pid)
+      GenServer.stop(editor.pid)
+      assert_receive {:DOWN, ^down, :process, _pid, _reason}
+      settle(watcher)
+      refute has_element?(watcher, "#pb-kind-watching")
+      assert url?(watcher, "https://a.example/two")
+
+      type_url(watcher, "https://a.example/two/more")
+      assert url?(watcher, "https://a.example/two/more")
     end
   end
 

@@ -207,12 +207,13 @@ defmodule MishkaAutomation.Builder.Typed do
 
   # A change's words in the History and the field it is typed in, so what is typed in one field
   # within two seconds is one step and another field starts its own. The inputs and the knowledge
-  # of a workflow are written as a whole, under their own words.
-  defp said_as(_params, _ops, _document, %{static: %{resource: WorkflowInputs}}),
-    do: {inputs_label(), @typed <> "inputs"}
+  # of a workflow are written as a whole, under their own words; a row added or taken out names no
+  # field, so it is a step of its own.
+  defp said_as(params, _ops, _document, %{static: %{resource: WorkflowInputs}}),
+    do: {inputs_label(), whole("inputs", params)}
 
-  defp said_as(_params, _ops, _document, %{static: %{resource: WorkflowKnowledge}}),
-    do: {knowledge_label(), @typed <> "knowledge"}
+  defp said_as(params, _ops, _document, %{static: %{resource: WorkflowKnowledge}}),
+    do: {knowledge_label(), whole("knowledge", params)}
 
   defp said_as(params, ops, document, %{defaults: %{subject: id}} = state) do
     part =
@@ -224,6 +225,13 @@ defmodule MishkaAutomation.Builder.Typed do
     case typed_in(params["_target"]) || changed_setting(ops, shown_part(state, document)) do
       [key | _row] = path -> {label(state, key, part), @typed <> Enum.join(path, ".")}
       nil -> {plain("default", gettext_noop("Setup of {$part}"), part: part), field(nil)}
+    end
+  end
+
+  defp whole(part, params) do
+    case typed_in(params["_target"]) do
+      nil -> field(nil)
+      path -> field(Enum.join([part | path], "."))
     end
   end
 
