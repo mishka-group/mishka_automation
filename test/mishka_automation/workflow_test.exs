@@ -43,6 +43,7 @@ defmodule MishkaAutomation.WorkflowTest do
       site: site,
       other: other,
       project: project,
+      admin: admin,
       publisher: publisher,
       stranger: create_user_with_permissions!([@area], site_id: other.id),
       nobody: create_user!(site_id: site.id),
@@ -325,6 +326,23 @@ defmodule MishkaAutomation.WorkflowTest do
     {:ok, second} = create(ctx, %{draft: good_draft()})
 
     assert {:error, _} = act(ctx, second, :restore, %{version_id: version.id})
+  end
+
+  test "one brought back is paused by who brought it back, unless it was paused before", ctx do
+    {:ok, workflow} = create(ctx, %{draft: good_draft()})
+    {:ok, live} = act(ctx, workflow, :publish, %{})
+    {:ok, archived} = act(ctx, live, :archive)
+
+    assert {:ok, back} = act(ctx, archived, :unarchive, %{}, ctx.admin)
+    assert back.paused_by_id == ctx.admin.id and back.paused_at
+
+    {:ok, active} = act(ctx, back, :resume)
+    {:ok, paused} = act(ctx, active, :pause, %{reason: "Too noisy"})
+    {:ok, archived} = act(ctx, paused, :archive)
+
+    assert {:ok, back} = act(ctx, archived, :unarchive, %{}, ctx.admin)
+    assert %{paused_reason: "Too noisy", paused_at: at, paused_by_id: by} = back
+    assert {at, by} == {paused.paused_at, ctx.publisher.id}
   end
 
   test "pause, resume, archive, unarchive and delete follow the states", ctx do

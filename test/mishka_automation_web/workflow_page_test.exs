@@ -1597,6 +1597,29 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert {:error, _gone} = MishkaAutomation.get_workflow(archived.id, ctx.opts)
     end
 
+    test "brought back, its banner names who did it: you, the name, or a master", ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      [local, _domain] = ctx.admin.email |> to_string() |> String.split("@")
+      conns = Map.new([ctx.admin, master], &{&1.id, log_in(build_conn_for_host(), &1)})
+
+      for {doer, reader, who} <- [
+            {ctx.admin, ctx.admin, "you"},
+            {ctx.admin, master, String.capitalize(local)},
+            {master, master, "you"},
+            {master, ctx.admin, "A master"}
+          ] do
+        workflow = ctx |> live!() |> MishkaAutomation.archive_workflow!(%{}, ctx.opts)
+        view = open(conns[doer.id], workflow)
+        view |> element("[data-testid=workflow-restore]") |> render_click()
+
+        view = open(conns[reader.id], workflow)
+
+        assert view |> element("[data-testid=workflow-banner]") |> render() |> unmarked() =~
+                 "Paused by #{who} just now"
+      end
+    end
+
     test "archived, its page says so and offers only Restore, which brings it back paused", ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)
