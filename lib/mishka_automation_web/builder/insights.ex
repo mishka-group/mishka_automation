@@ -138,7 +138,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
     ~H"""
     <p class="m-0 mt-1.5 font-medium text-(--pb-text-2)" data-testid="automation-insights-runs">
       {gettext(
-        "Of its last {$n} finished runs outside the sandbox, {$share} went well; usually {$usual}, the slowest {$slowest}.",
+        ".input {$n :number}\n.match $n\none {{Of its 1 finished run outside the sandbox, {$share} went well; it took {$usual}.}}\n* {{Of its last {$n} finished runs outside the sandbox, {$share} went well; usually {$usual}, the slowest {$slowest}.}}",
         n: @recent["finished"],
         share: Page.share(@recent),
         usual: Page.ms(@recent["usual_ms"]),

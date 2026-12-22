@@ -64,6 +64,36 @@ defmodule MishkaAutomationWeb.Builder.AuditLiveTest do
     refute audit_read(view) =~ "Never tried in the sandbox"
   end
 
+  test "one finished run is said as one, two as its last 2", %{conn: conn} = ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    check = %{
+      "id" => "check",
+      "group" => "main",
+      "type" => "condition",
+      "name" => "Check",
+      "settings" => %{"rules" => [%{"path" => "input.topic", "op" => "eq", "value" => "x"}]}
+    }
+
+    workflow =
+      published_workflow!(
+        %{
+          name: "Checked",
+          project_id: ctx.workflow.project_id,
+          draft: %{@draft | "steps" => [check]}
+        },
+        opts
+      )
+
+    for expected <- ["Of its 1 finished run outside", "Of its last 2 finished runs outside"] do
+      start_run!(%{workflow_id: workflow.id, input: %{}}, opts)
+      drain()
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+      render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+      assert view |> audit_read() |> unmarked() =~ expected
+    end
+  end
+
   # The Audit is a gervaz table: it keeps one newer read waiting behind the running one
   # (`MishkaGervaz.Messages.start_read/3`), so the second `render_async/1` waits on the read the
   # first one's answer started.
