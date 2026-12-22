@@ -69,7 +69,7 @@ The suite's media files go to a folder under the system's temporary one (`config
 - **The host:** after a resource change, run `mix ash.codegen <name>` and `mix ash.migrate` in the host, then restart the host's server. The automation path dependency is not reloaded on its own.
 - **Real AI calls:** keys live in an env file outside every repository, read through `MISHKA_AI_TEST_ENV`. Use Claude Haiku 5.5 first, and always test OpenCode Go `deepseek-v4.1-flash` on both wires. Keep `max_tokens` small, record once, scrub the keys, and never retry after a 429.
 - **Test fixtures:** recorded answers are under `test/fixtures/ai/`. The recorded tests replay them with no key and no network.
-- **CI:** GitHub Actions runs no job while the account's billing blocks it. Every result so far comes from local runs.
+- **CI:** the repository is public since 2026-12-22, so GitHub Actions runs the linters and the full suite (four machines) on every push to master.
 
 ## Gotchas
 

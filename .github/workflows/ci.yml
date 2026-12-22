@@ -32,3 +32,5 @@ jobs:
       postgres: true
       postgres-image: pgvector/pgvector:1.0.0-pg18
       pre-test: mix ash.codegen ci
+      # Four machines, each with its own Postgres, share the test files.
+      partitions: 4
