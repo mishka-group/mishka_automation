@@ -65,6 +65,25 @@ and write real rows. No Sample chip is left on these parts.
 - The catalog stays though the board draws only the form by id: #265's closing comment decided that
   a first key adds only the current models and the rest wait there.
 
+## After the second browser check
+
+- **Focus:** a gervaz form in a panel focuses its own first field as it is drawn, so the first open
+  of "Add a model" scrolled past its list to "Model id", and a model's drawer to its prices. Each
+  form that stands below what its panel opens on holds an empty `data-panel-focus`
+  (`focus_elsewhere/1`, in the form's `:body` slot): the form then focuses nothing. These two are
+  the only ones; every other panel's form stands first, or below a line or two. gervaz after 0.0.16
+  leaves the focus to a mark outside the form by itself
+  ([mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82)).
+- **Remove:** a model added by hand has "Remove" in its drawer, after a confirm. `Model :remove`
+  and `:master_remove` refuse a model a job uses or falls back to, naming the job
+  (`Validations.ModelUnused`, 1 query): the database would have taken the job's row with it. A
+  second tab closes its drawer on a model that is gone (`left_model/1`).
+- **Another try:** `Settings.Providers.add_model/4` tests a model again when it is on and has not
+  passed, with the name and prices typed now. A test that cannot start (one is running still) says
+  so under the model's id; the model stays added, and the next press tests it.
+- **#288:** `ModelProvider :test` and `:master_test` refuse a model that is not the provider's
+  (1 count, only when `models` is given).
+
 ## Gotchas
 
 - Settings code may not name an `MishkaAutomation.AI.*` module (boundary test), so the

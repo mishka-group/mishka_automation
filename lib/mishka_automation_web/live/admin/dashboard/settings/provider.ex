@@ -1067,6 +1067,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       socket
       |> fresh()
       |> drawn_model(saved.model)
+      |> focus("provider-model-price-save")
       |> Toast.push(:ok, gettext("The prices of {$model} are saved.", model: name))
 
     {:noreply, new_socket}
@@ -2023,7 +2024,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           defaults={
             Map.merge(%{provider: @provider.id, face: "add", price_in: "", price_out: ""}, @add_kept)
           }
-        />
+        >
+          <:body :if={@listed?}><.focus_elsewhere /></:body>
+        </.live_component>
         <:footer>
           <span class="flex-auto"></span>
           <Components.action_button phx-click={Windows.ask_close(@model_window)}>
@@ -2140,9 +2143,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               current_user={@current_user}
               submit={:external}
               defaults={price_defaults(@provider, @model)}
-            />
+            >
+              <:body><.focus_elsewhere /></:body>
+            </.live_component>
             <div class="mt-2 flex justify-end">
               <Components.action_button
+                id="provider-model-price-save"
                 type="submit"
                 form={@price_form <> "-form"}
                 class="h-8!"
@@ -2186,6 +2192,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
+    """
+  end
+
+  # Drawn in a form below what its panel opens on. A gervaz form in a panel focuses its own first
+  # field as it is drawn, or the field in its own `data-panel-focus`: this one holds none, so the
+  # form takes no focus and the panel does not scroll down to it.
+  defp focus_elsewhere(assigns) do
+    ~H"""
+    <span hidden data-panel-focus></span>
     """
   end
 
