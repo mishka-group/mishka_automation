@@ -883,7 +883,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       </Components.drawer_section>
       <Components.drawer_note>
         {gettext(
-          "The engine checks these rules before every step and every tool call of an agent, at every level, outside any prompt. The number counts steps; an agent's refused calls are in its run's Turns and in the MCP hub's call log."
+          "The engine checks these rules before every step and every tool call of an agent, at every level, outside any prompt. The number counts steps; an agent's refused calls are in its run's Turns and in the MCP hub's call log. An agent that connects from outside is not held by them: the MCP hub's rules are for it."
         )}
       </Components.drawer_note>
     </div>

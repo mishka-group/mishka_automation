@@ -125,7 +125,7 @@ defmodule MishkaAutomation.BlockRule do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Pick an installed step type or tool, or type a pattern (advanced): a * stands for any part, so deploy.* blocks every step type of deploy and blog:*:destroy every blog tool that destroys."
+                "Pick an installed step type or tool, or type a pattern (advanced): a * stands for any part, so deploy.* blocks every step type of deploy and blog:*:destroy every blog tool that destroys. It holds for workflows, not for an agent that connects from outside: the MCP hub's rules are for it."
               )
             end
           end

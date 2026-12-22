@@ -1445,6 +1445,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
                 "No workflow may run these, whatever a person or a prompt says. The engine checks them before every step and every tool call of an agent."
               )}
             </p>
+            <p
+              class="m-0 text-xs font-medium text-[#b3b0a8]"
+              data-testid="trust-never-outside"
+            >
+              {gettext(
+                "They hold for workflows only. An agent that connects from outside through the MCP hub may still use such a tool. To stop it there too, add a rule with Never for the tool on the hub's page."
+              )}
+              <.link navigate={Routes.hub_path()} class="font-bold text-white underline">
+                {gettext("Open the MCP hub")}
+              </.link>
+            </p>
             <.live_component
               module={MishkaGervaz.Table.Web.Live}
               id="trust-rules"

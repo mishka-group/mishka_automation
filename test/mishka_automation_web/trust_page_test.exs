@@ -1186,8 +1186,20 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     test "a rule added from its form is never allowed; its drawer lifts it after asking", ctx do
       view = open(as(ctx.admin), @path <> "?tab=never")
       assert has_element?(view, "#trust-rules")
+      assert has_element?(view, "[data-testid=trust-never-outside]", "for workflows only")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-never-outside] a[href='#{Routes.hub_path()}']"
+             )
 
       view |> element("[data-testid=trust-add-rule]") |> render_click()
+
+      assert has_element?(
+               view,
+               "[id^=trust-block-form]",
+               "not for an agent that connects from outside"
+             )
 
       view
       |> form("[id^=trust-block-form] form")
