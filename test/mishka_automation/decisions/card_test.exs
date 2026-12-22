@@ -150,6 +150,25 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert wait.remind_at
   end
 
+  test "the next steps are the ones an approval leads to, never those of a refusal or a failure",
+       ctx do
+    steps = for id <- ~w(yes no late again broke), do: check(id)
+
+    paths =
+      for {to, on} <- [
+            {"yes", "approved"},
+            {"no", "rejected"},
+            {"again", "changes"},
+            {"broke", "error"}
+          ],
+          do: %{"from" => "ask", "to" => to, "on" => on}
+
+    wait = card!(ctx, [ask("ask") | steps], paths ++ [%{"from" => "yes", "to" => "late"}])
+
+    assert Enum.map(wait.decision["next"], & &1["id"]) == ["yes", "late"]
+    assert %{"on_reject" => "path", "reject_to" => "Check no"} = wait.decision
+  end
+
   test "a run's input card gives the card its words, its look, its evidence and its risk, never its class",
        ctx do
     card = %{

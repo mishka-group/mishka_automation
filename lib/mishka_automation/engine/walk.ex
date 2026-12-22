@@ -923,10 +923,11 @@ defmodule MishkaAutomation.Engine.Walk do
   defp looks(%{run: %{sandbox: true}}, _step), do: nil
   defp looks(_state, step), do: review(step)
 
-  defp looked_at("result", step, _review) do
+  defp looked_at("result", step, look) do
     %{
       kind: "approval",
       review: "result",
+      outcome: look["outcome"],
       title: plain("default", gettext_noop("Go on after \"{$step}\"?"), step: step_name(step)),
       prompt:
         plain(

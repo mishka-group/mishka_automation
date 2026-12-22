@@ -53,9 +53,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     {Ash.get!(Run, run.id, ctx.opts), steps(ctx, run)}
   end
 
+  # A step that waited for an answer has a second record from its wake: the newest one is kept.
   defp steps(ctx, run) do
     StepRun
     |> Ash.Query.filter(run_id == ^run.id)
+    |> Ash.Query.sort(inserted_at: :asc)
     |> Ash.read!(ctx.opts)
     |> Map.new(&{&1.step_id, &1})
   end
@@ -250,6 +252,9 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       assert run.state == :waiting
 
       [card] = Enum.filter(MishkaAutomation.list_waits!(ctx.opts), &(&1.run_id == run.id))
+      next = Enum.map(card.decision["next"], & &1["text"])
+      assert "Send the digest" in next
+      refute "Say why there is no digest" in next
       refusal = %{"answer" => "rejected", "note" => "Not on a holiday."}
       MishkaAutomation.answer_wait!(card, refusal, ctx.opts)
       drain()

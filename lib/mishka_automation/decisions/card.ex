@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Decisions.Card do
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
       `tone` (`ok`, `warn` or `bad`);
     * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
-      effect, up to the next step that asks a person;
+      effect, up to the next step that asks a person; a step that only a refusal, a request for
+      changes or a failure of the card's step leads to is not one;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: why a person is asked: a step the workflow put there asks at every level, so its
       card says the workflow asks here and what follows (from its class); a card the level gate
@@ -179,8 +180,9 @@ defmodule MishkaAutomation.Decisions.Card do
   The card of the decision `decision` (as the step returned it) at step `step_id` of `definition`,
   for `run` (its workflow and project loaded). Its `first` (items of `next`) is what the yes runs
   itself, listed before the steps after the card, and its `then` (`"on"` and `"text"`) says how its
-  step ends after that: only the steps the outcome `on` leads to are listed, under `text`. Answers
-  the card map and its class.
+  step ends after that: only the steps the outcome `on` leads to are listed, under `text`. Its
+  `outcome` is the one a step ended on before a person looks at its result: an approval follows it.
+  Answers the card map and its class.
   """
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
@@ -188,8 +190,10 @@ defmodule MishkaAutomation.Decisions.Card do
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     {first, given} = Map.pop(given, "first", [])
     {finish, given} = Map.pop(given, "then")
+    {ended, given} = Map.pop(given, "outcome")
     gate? = given["level_gate"] == true or given["review"] == "error"
-    after_steps = covers(gate?, step, ending_on(definition, step_id, finish), step_id)
+    allowed = ending_on(definition, step, finish["on"] || ended)
+    after_steps = covers(gate?, step, allowed, step_id)
     input = run |> from_input() |> Map.merge(from_steps(definition, step_id, run))
     class = class_of(step, after_steps, given["card_class"])
 
@@ -223,12 +227,29 @@ defmodule MishkaAutomation.Decisions.Card do
   defp then_words(%{"on" => "ok"}, []), do: nil
   defp then_words(%{"text" => text}, _after_steps), do: text
 
-  # The definition with only the edges of `step_id` its step may still end on.
-  defp ending_on(definition, _step_id, nil), do: definition
+  # The definition with only the edges of the card's step an approval may take: the outcome it is
+  # known to end on, else any that is no refusal, no request for changes and no failure of its type.
+  defp ending_on(definition, nil, _outcome), do: definition
 
-  defp ending_on(definition, step_id, %{"on" => outcome}) do
-    edges = Enum.reject(definition.edges, &(&1.from == step_id and &1.on != outcome))
+  defp ending_on(definition, %{id: id} = step, outcome) do
+    refusals = refusals(step)
+
+    edges =
+      Enum.reject(definition.edges, fn
+        %{from: ^id, on: on} -> if(outcome, do: on != outcome, else: on in refusals)
+        _other -> false
+      end)
+
     %{definition | edges: edges}
+  end
+
+  @refusals ["rejected", "timed_out", "changes"]
+
+  defp refusals(%{type: type}) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> @refusals ++ StepType.failures(MishkaAutomation.Plugins.values(module))
+      :error -> ["error" | @refusals]
+    end
   end
 
   @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
