@@ -294,6 +294,8 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert has_element?(view, ~s([data-testid=run-lane-step-#{id}][data-state=done]))
     end
 
+    # On a phone its one column stays inside the page: the wide table of steps scrolls in its card.
+    assert has_element?(view, ~s|[data-testid=run-lower][class~="grid-cols-[minmax(0,1fr)]"]|)
     assert has_element?(view, "[data-testid=run-panel][data-panel=finished]")
     assert has_element?(view, "[data-testid=run-made]", "The last step handed on its result")
     assert has_element?(view, "[data-testid=run-fact-workflow]", "Three steps")
