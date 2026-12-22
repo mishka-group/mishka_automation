@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
   end
 
   defp search(view, words) do
-    view |> element("#pb-kind-library-search") |> render_change(%{"search" => words})
+    view |> element("[data-testid^=ai-library-] form") |> render_change(%{"search" => words})
     view
   end
 

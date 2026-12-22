@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.AI.Library do
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsBuilderWeb.UIAdapters.Library, as: Pieces
+  alias MishkaGervaz.Helpers
   alias MishkaGervaz.Messages
 
   @page 10
@@ -262,7 +263,14 @@ defmodule MishkaAutomationWeb.AI.Library do
       >
         {@refused || gettext("Press one to give it to \"{$step}\".", step: @step.label)}
       </p>
-      <Pieces.library_search query={@q} target={@myself} />
+      <%!-- The builder's own box is on the page too while the tabs change, so this one has its own id. --%>
+      <Helpers.dynamic_component
+        module={Pieces}
+        function={:library_search}
+        id={@id <> "-search"}
+        query={@q}
+        target={@myself}
+      />
       <div class="flex flex-col gap-3 px-3.5 py-3">
         <div :if={@shelf == :reading} data-testid="ai-library-loading" aria-busy="true">
           <span
