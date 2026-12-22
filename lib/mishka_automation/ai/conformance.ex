@@ -319,6 +319,7 @@ defmodule MishkaAutomation.AI.Conformance do
       Enum.all?(results, &(&1.state in [:passed, :not_offered])) and
         Enum.any?(results, &(&1.state == :passed))
 
+  # A model removed while it was tested has no row to keep them on.
   defp model_kept(model, results) do
     model
     |> Ash.Changeset.for_update(
@@ -326,9 +327,11 @@ defmodule MishkaAutomation.AI.Conformance do
       %{checks: Enum.map(results, &Result.row/1), passed: passed?(results)},
       authorize?: false
     )
-    |> Ash.update!()
-
-    results
+    |> Ash.update()
+    |> case do
+      {:ok, _model} -> results
+      {:error, %Ash.Error.Invalid{errors: [%Ash.Error.Changes.StaleRecord{} | _]}} -> results
+    end
   end
 
   ## The outcome

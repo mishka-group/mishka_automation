@@ -198,7 +198,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   defp fresh(%{assigns: %{provider: provider}} = socket),
-    do: socket |> load(provider.id) |> keys_streamed() |> models_streamed()
+    do: socket |> load(provider.id) |> left_model() |> keys_streamed() |> models_streamed()
+
+  # A model removed here or in another tab leaves no drawer open on it.
+  defp left_model(%{assigns: %{provider: %{} = provider, model: %{id: id}}} = socket) do
+    case {find_model(provider, id), Windows.open?(socket.assigns, @model_drawer)} do
+      {nil, true} -> Windows.close(socket, @model_drawer)
+      _there -> socket
+    end
+  end
+
+  defp left_model(socket), do: socket
 
   defp shown(socket, provider) do
     site_id = socket.assigns.current_user.site_id
@@ -543,6 +553,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
+  def handle_event("model_remove", %{"id" => id}, socket) do
+    case find_model(socket.assigns.provider, id) do
+      %{added_by_hand?: true} = model ->
+        confirm = [
+          title: gettext(~s(Remove "{$name}"?), name: model.name),
+          body:
+            gettext(
+              "No step can pick it any more. A job that uses it must take another model first, so nothing stops by surprise."
+            ),
+          tone: :danger,
+          confirm_label: gettext("Remove it"),
+          cancel_label: gettext("Cancel")
+        ]
+
+        {:noreply, Ask.ask(socket, confirm, nil, &remove_model(&1, model))}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("add_model", _params, socket) do
     new_socket =
       socket
@@ -765,6 +796,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
       {:error, _refused} ->
         Toast.push(socket, :error, gettext("You may not change the models of this site."))
+    end
+  end
+
+  defp remove_model(socket, model) do
+    %{provider: provider, current_user: user} = socket.assigns
+
+    case Providers.remove_model(user, provider, model.id) do
+      :ok ->
+        socket
+        |> fresh()
+        |> Toast.push(:ok, gettext(~s("{$name}" was removed.), name: model.name))
+
+      {:error, sentence} when is_binary(sentence) ->
+        Toast.push(socket, :error, sentence)
+
+      {:error, _refused} ->
+        refused_models(socket)
     end
   end
 
@@ -2111,6 +2159,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </Components.drawer_note>
         </div>
         <:footer>
+          <Components.action_button
+            :if={@model && @model.added_by_hand?}
+            variant={:danger}
+            phx-click="model_remove"
+            phx-value-id={@model.id}
+            data-testid="provider-model-remove"
+          >
+            {gettext("Remove")}
+          </Components.action_button>
           <span class="flex-auto"></span>
           <Components.action_button phx-click={Windows.ask_close(@model_drawer)}>
             {gettext("Close")}

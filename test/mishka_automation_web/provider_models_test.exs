@@ -597,6 +597,107 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
     end
   end
 
+  describe "Remove a model" do
+    setup ctx do
+      Map.put(ctx, :mine, by_hand!(ctx, "claude-hand"))
+    end
+
+    defp by_hand!(ctx, model_id) do
+      ctx.opts
+      |> Keyword.merge(
+        provider_id: ctx.anthropic.provider.id,
+        model_id: model_id,
+        added_by_hand?: true
+      )
+      |> MishkaAutomation.Dev.Generator.model()
+      |> MishkaAutomation.Dev.Generator.generate()
+      |> MishkaAutomation.Dev.Generator.conformed()
+    end
+
+    defp open_drawer(view, model_id) do
+      view |> element("[data-testid=provider-model-open-#{model_id}]") |> render_click()
+      view
+    end
+
+    defp confirm_removal(view) do
+      view |> element("[data-testid=provider-model-remove]") |> render_click()
+      assert text(view, "[data-role=gervaz-question]") =~ ~s(Remove &quot;claude-hand&quot;?)
+      render_submit(view, "question_confirm", %{})
+      view
+    end
+
+    test "in its drawer after a confirm; a second tab with the drawer open loses it too", ctx do
+      view = ctx.site_conn |> open("anthropic") |> open_drawer("claude-hand")
+      other = ctx.site_conn |> open("anthropic") |> open_drawer("claude-hand")
+      confirm_removal(view)
+
+      assert unmarked(settled(view)) =~ "&quot;claude-hand&quot; was removed."
+
+      for tab <- [view, other] do
+        settled(tab)
+        assert_push_event(tab, "gervaz:exec-js", %{target: "provider-model-drawer", js: opened})
+        assert_push_event(tab, "gervaz:exec-js", %{target: "provider-model-drawer", js: closed})
+        assert opened =~ "push_focus" and closed =~ "pop_focus"
+        refute has_element?(tab, "[data-testid=provider-model-open-claude-hand]")
+      end
+
+      assert {:error, _gone} =
+               Ash.get(Model, ctx.mine.id, authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "a model the plugin lists has no Remove, and an event sent by hand asks nothing", ctx do
+      view = ctx.site_conn |> open("anthropic") |> open_drawer("claude-opus-5-5")
+      refute has_element?(view, "[data-testid=provider-model-remove]")
+      render_click(view, "model_remove", %{"id" => "claude-opus-5-5"})
+      refute has_element?(view, "[data-role=gervaz-question]")
+    end
+
+    test "a job that uses it or falls back to it refuses it by name, for a site admin and a master",
+         ctx do
+      opus = ctx.anthropic.models["claude-opus-5-5"]
+
+      for {job, model, fallback} <- [
+            {"default", ctx.mine, opus},
+            {"writing", opus, ctx.mine}
+          ] do
+        {:ok, _job} =
+          MishkaAutomation.set_model_job(
+            %{job: job, model_id: model.id, fallback_id: fallback.id},
+            ctx.opts
+          )
+      end
+
+      view = ctx.site_conn |> open("anthropic") |> open_drawer("claude-hand") |> confirm_removal()
+
+      said =
+        ~s(The job "Default" uses this model. The job "Writing" falls back to this model. Give it another model first.)
+
+      assert view |> settled() |> unmarked() |> String.replace("&quot;", ~s(")) =~ said
+      assert has_element?(view, "[data-testid=provider-model-open-claude-hand]")
+
+      provider = Providers.find(ctx.site.id, "anthropic")
+      master = create_admin("master288@example.com")
+
+      for actor <- [ctx.admin, master] do
+        assert {:error, sentence} = Providers.remove_model(actor, provider, "claude-hand")
+        assert unmarked(sentence) == said
+      end
+
+      free = by_hand!(ctx, "claude-spare")
+      provider = Providers.find(ctx.site.id, "anthropic")
+
+      {answer, sources} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          Providers.remove_model(master, provider, "claude-spare")
+        end)
+
+      assert answer == :ok
+      assert Enum.count(sources, &(&1 == "mishka_automation_model_jobs")) == 1
+      assert {:error, _gone} = Ash.get(Model, free.id, authorize?: false, tenant: ctx.site.id)
+      assert {:error, :refused} = Providers.remove_model(master, provider, "no-such-model")
+    end
+  end
+
   describe "the Limits tab" do
     test "opens with the provider's defaults and saves whole numbers in range", ctx do
       view = open(ctx.site_conn, "anthropic", "limits")
@@ -708,6 +809,11 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
                })
 
       assert {:error, _refused} = Providers.use_for_job(ctx.admin, other.id, "default", gpt.id, 2)
+
+      assert {:error, _refused} =
+               Providers.remove_model(ctx.admin, Providers.find(other.id, theirs.slug), "gpt-5.5")
+
+      assert %Model{} = reread(gpt, other)
       assert Providers.catalog_of(ctx.site.id, theirs.slug, nil) == []
       assert reread(theirs, other).limits == theirs.limits
     end

@@ -288,6 +288,23 @@ defmodule MishkaAutomation.AI.ConformanceTest do
       refute_received {:told, {:step, :models}}
     end
 
+    test "a model removed while it is tested ends the test, not the job", ctx do
+      %{provider: provider, stand_in: stand_in, models: %{"stand-in-small" => model}} =
+        provider!(ctx, [])
+
+      AIStandIn.add!(stand_in, AI.conformance_turns(provider, "stand-in-small"))
+
+      remove = fn
+        {:checked, %{key: "text"}} -> assert :ok = MishkaAutomation.remove_model(model, ctx.opts)
+        _event -> :ok
+      end
+
+      assert %Outcome{tested: 1} =
+               Conformance.run(provider, actor_id: ctx.admin.id, notify: remove)
+
+      assert Providers.find(ctx.site.id, provider.slug).models == []
+    end
+
     test "a provider with every model off has nothing to test", ctx do
       %{provider: provider, models: %{"stand-in-small" => model}} = provider!(ctx, [])
 

@@ -24,7 +24,9 @@ no row it waits in "Add a provider" instead. A first key adds only the plugin's 
 without its version tokens), then Test it tests the models that are on. The rest of the plugin's
 list waits in "Add a model" on the provider's page, searchable and 20 a page
 (`MishkaAutomation.ProviderCatalogModel`), beside a model added by its id; "Add and test it" tests
-that model alone (`ModelProvider.testing_models`) and no job may take it until it passes.
+that model alone (`ModelProvider.testing_models`) and no job may take it until it passes. Pressed
+again for a model that did not pass, it tests that model again. A model added by hand is removed in
+its drawer; one a job uses or falls back to is refused, naming the job (`Model :remove`).
 
 A provider's limits (its Limits tab) are developer options: a provider plugin gives its own
 defaults with `limits:` (`rpm`, `tpm`, `cap`, `at_cap`, `timeout`, `tries`), each one left out is

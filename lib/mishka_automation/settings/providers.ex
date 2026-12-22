@@ -841,6 +841,18 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
+  Removes the model `model_id` of `provider` as `actor`; refused with the jobs' names while a job
+  uses it or falls back to it, `{:error, :refused}` when the provider has none of that id.
+  """
+  @spec remove_model(map(), provider(), String.t()) :: :ok | {:error, term()}
+  def remove_model(actor, provider, model_id) do
+    case Enum.find(provider.models, &(&1.id == model_id)) do
+      nil -> {:error, :refused}
+      model -> model.row |> Scope.destroy(:remove, actor) |> refusal()
+    end
+  end
+
+  @doc """
   Corrects the prices of the model `model_id` of `provider` as `actor` (`values`: `price_in` and
   `price_out`, dollars for 1M tokens; empty: the price its plugin lists).
   """
@@ -1130,6 +1142,7 @@ defmodule MishkaAutomation.Settings.Providers do
         ~s(When a model refuses or fails, the step tries the fallback of its job once. A judge has no fallback: it stops as "unknown".)
       )
 
+  defp refusal(:ok), do: :ok
   defp refusal({:ok, _row} = ok), do: ok
   defp refusal({:error, error}), do: {:error, sentence(error)}
 

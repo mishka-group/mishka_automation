@@ -23,8 +23,9 @@ defmodule MishkaAutomation.Model do
       `state`, `sentence`), kept by the test with `:checked`, which no person may call.
 
   A person holding the Automation settings area adds (`:add`), changes (`:update`) and removes
-  (`:remove`) the models of their site's providers; a master those of any site. A person who may
-  build workflows reads them.
+  (`:remove`) the models of their site's providers; a master those of any site. A model a job uses
+  or falls back to is not removed, and the refusal names the job (`Validations.ModelUnused`). A
+  person who may build workflows reads them.
 
   Every write is announced on `automation:model:[<site_id>:]created|updated|destroyed`.
   """
@@ -40,7 +41,7 @@ defmodule MishkaAutomation.Model do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Validations.OnSite
+  alias MishkaAutomation.Resources.Validations.{ModelUnused, OnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -174,17 +175,20 @@ defmodule MishkaAutomation.Model do
     end
 
     destroy :remove do
-      description "Removes a model of the site; a job that used it has to pick another."
+      description "Removes a model of the site that no job uses or falls back to."
       primary? true
+      require_atomic? false
       validate {TenantContext, require_master: false}
+      validate ModelUnused
     end
 
     destroy :master_remove do
-      description "Removes a model of any site: a master."
+      description "Removes a model of any site that no job uses or falls back to: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate ModelUnused
     end
   end
 
