@@ -357,7 +357,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       |> Enum.filter(&(&1 in ["model_call", "wait_opened", "card_answered", "step_done"]))
 
     assert Enum.take(kinds, 3) == ["model_call", "wait_opened", "card_answered"]
-    assert Enum.take(kinds, -2) == ["model_call", "step_done"]
+    assert kinds |> Enum.reverse() |> Enum.take(2) == ["step_done", "model_call"]
   end
 
   test "the Log and the journal keep the lines before the wait, live and on a reload", ctx do

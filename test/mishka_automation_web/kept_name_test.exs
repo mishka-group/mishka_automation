@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.KeptNameTest do
 
     assert [%{asked_by_text: "A master"}] = rows
     assert Enum.count(tables, &(&1 == users)) == 1
-    assert length(tables) == 3
+    assert [_, _, _] = tables
   end
 
   test "a line of the gate keeps who put it and who did it as every reader may read them", ctx do

@@ -466,7 +466,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
         %{body: second} = AI.assert_asked(ctx.stand_in)
         said = second |> tool_results() |> Enum.map(&inspect(&1["content"])) |> Enum.sort()
-        assert length(said) == 2
+        assert [_, _] = said
         assert Enum.count(said, &(&1 =~ "No record of this id is here")) == 1
         assert Enum.count(said, &(&1 =~ note.id)) == 1
         assert reload(ctx, run).state == :succeeded
