@@ -24,6 +24,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Overview
 
+- [ ] **The banner after a warned run** says "Healthy. Run #N finished" in green. Say the warning, in the words used elsewhere ("Finished with a warning"). `workflow/page.ex:922` `healthy_title/1` (#266)
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
 - [ ] **What it uses:** (#27)
   - [ ] **Skills:** linked to the Library's shelf until a Skill page exists. `workflow/sample.ex` `skills` (#65)
@@ -59,6 +60,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Runs list and one run
 
+- [ ] **A step that never ran is drawn green:** a run that ended with a warning draws every segment of the runs list as done, a skipped step too. That one is grey. `components.ex:1615` `run_segments/1` and `at_step/1` (#266)
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
@@ -74,6 +76,9 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
+- [ ] **"Your words" on a card someone else answered:** the answered card writes `Your words: "…"` over the note of whoever answered it, so a master reads another person's words as their own. Name whose words they are. `decisions/parts.ex:506` (#266)
+- [ ] **The answered card of a capped run leaves steps out:** it names the step and the outcome, but lists only the steps kept in the card's "next", so a later one that did not run is missing. List every step that did not run without a query per card, or give their number as One run does. `decisions/parts.ex:565` (#266)
+- [ ] **A stale Reject form says "This card is not here any more."** for a card someone else answered. Say that it was answered, and by whom where the viewer may see it (a master's name is never told to a site). `../mishka_automation/decisions/card_form.ex:79`, `../mishka_automation/decisions/answer_form.ex:154`, `live/admin/dashboard/decisions/index.ex:1068` (#266)
 
 ## Autonomy levels
 
@@ -177,6 +182,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Anthropic's server-side fallback on a stream:** text and typed output send `fallbacks: "default"` (`ai/call/wire.ex`); a stream and an agent's turn fall back on the job's fallback only, until ReqLLM can send the field and keeps `usage.iterations` and the `fallback` block of a stream. No recorded Opus answer yet, on purpose (no real call). (#270)
 - [ ] **A team's budget is not held to its site:** teams of bots have no rows, so `BudgetScope` takes any team id. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `resources/__validations/budget_scope.ex`
+- [ ] **By model at 375 px** cuts names to "Claud…", so two Claude rows look the same: let the name wrap or take its own line. A model that has a job and is also a fallback says its job only; it says both, "Writing · the fallback of Default". `trust/budgets/parts.ex:739` and `part_note/1` at 898 (#266)
 
 ## The AI steps
 
