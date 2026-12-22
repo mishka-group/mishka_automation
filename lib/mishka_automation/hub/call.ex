@@ -46,9 +46,12 @@ defmodule MishkaAutomation.Hub.Call do
        record first (one read, only for such a call) and is refused with a sentence when the
        record is of another site (`not_found` on `id`, #201); an id that is no id at all is left to the action, which
        answers it as it answers a site user (`invalid_input` on `id`). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
-       the log and a `refused` row (reason `site`), and runs nothing. A master runs the tool's
+       the log and a `refused` row (reason `site`), and runs nothing. A call from inside a run
+       stays on the run's site: `site` names no other, and a twin's record by `id` is read first
+       as above. A master runs the tool's
        `master_action` twin (`MishkaAutomation.Hub.Tool.for_caller/2`) with no tenant; a tool
-       with no twin runs as the master acting in that site
+       with no twin, or whose twin could not read its record with no tenant
+       (`MishkaAutomation.Hub.Tool.action_for/2`), runs as the master acting in that site
        (`MishkaCmsCore.Accounts.AdminSite.acting/2`), so an action that reads `actor.site_id`
        works there. A site user's actor is never changed.
     4. **The verdict.** The rules' verdict says whether it runs alone or asks first (the site's
@@ -66,10 +69,11 @@ defmodule MishkaAutomation.Hub.Call do
        are one chain, so a later plugin could still clear what an earlier one set: both are
        installed code, as with `"hub:rules"`.) A check that raises, or checks that cannot run,
        refuse the call with a sentence that names the plugin, even one that would have asked: a
-       failing check never lets a call through (`MishkaAutomation.Helpers.Chain.run/2`). A site
-       user's change or removal by `id` that asks first is refused now,
+       failing check never lets a call through (`MishkaAutomation.Helpers.Chain.run/2`). A change
+       or removal by `id` on the call's own site (every one but a master twin's) that asks first
+       is refused now,
        `{:refused, {:check, sentence}}`, when its record is certainly not on
-       the caller's site: no record of that id there (one read, `Ash.exists?/2`, only on this path),
+       that site: no record of that id there (one read, `Ash.exists?/2`, only on this path),
        or an id that is no id. A call that asks first is then put to its action's
        own prechecks (`MishkaCmsCore.Agent.Prechecks`, `"agent:prechecks"`): one the action
        certainly refuses, such as a settings save that sets a secret or a download from a
@@ -597,7 +601,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   # `site_id` is the site the call acts on: the address's, or the one a master's `site` names.
   defp prechecked(caller, tool, args, site_id) do
-    with :ok <- on_own_site(caller, tool, args) do
+    with :ok <- on_own_site(tool, args, site_id) do
       %{
         resource: tool.resource,
         action: tool.action,
@@ -916,24 +920,50 @@ defmodule MishkaAutomation.Hub.Call do
   defp sited(caller, tool, args, verdict) do
     case {Map.get(args, "site"), Caller.master?(caller)} do
       {nil, _master?} ->
-        {:ok, caller.site_id, verdict}
+        with :ok <- run_record(caller, tool, args), do: {:ok, caller.site_id, verdict}
 
       {_site, false} ->
         site_refused(caller, tool)
 
       {site, true} ->
         with {:ok, site_id} <- site_of(site),
+             :ok <- run_site(caller, site_id),
              {:ok, verdict} <- there(caller, tool, site_id, verdict),
-             :ok <- record_there(caller, tool, args, site_id),
+             :ok <- record_there(caller, tool, args, site_id, not_there()),
              do: {:ok, site_id, verdict}
     end
   end
 
+  # A call from inside a run stays on the run's site, whoever the run acts for (ADR 0027 point 6):
+  # a master's twin changes no record of another site by its id, and `site` names no other.
+  defp run_record(caller, tool, args) do
+    case run_of(caller.origin) do
+      nil -> :ok
+      _run_id -> record_there(caller, tool, args, caller.site_id, Error.not_there())
+    end
+  end
+
+  defp run_site(%Caller{site_id: site_id}, site_id), do: :ok
+
+  defp run_site(caller, _another) do
+    case run_of(caller.origin) do
+      nil ->
+        :ok
+
+      _run_id ->
+        said =
+          plain("default", gettext_noop("A run acts on its own site only. Leave site out."), [])
+
+        {:refused, {:invalid, :value, Error.invalid("site", said, ["site"])}}
+    end
+  end
+
   # A master's twin update or removal by id reads its record with the twin's read on any site
-  # (ADR 0027 point 3). When the call names a site, the record must be of that site: one read of
-  # the record, only for this kind of call, else it is refused before anything runs.
+  # (ADR 0027 point 3). When the call names a site or comes from a run, the record must be of that
+  # site: one read of the record, only for this kind of call, else it is refused with `sentence`
+  # before anything runs.
   # An id that is no id at all is left to the action, which answers it as it answers a site user.
-  defp record_there(caller, tool, args, site_id) do
+  defp record_there(caller, tool, args, site_id, sentence) do
     with read when not is_nil(read) <- Tool.read_action(tool),
          attribute when not is_nil(attribute) <-
            Info.multitenancy_attribute(tool.resource),
@@ -948,7 +978,7 @@ defmodule MishkaAutomation.Hub.Call do
           :ok
 
         _elsewhere ->
-          {:refused, {:invalid, :value, Error.invalid("not_found", not_there(), ["id"])}}
+          {:refused, {:invalid, :value, Error.invalid("not_found", sentence, ["id"])}}
       end
     else
       _not_by_id -> :ok
@@ -966,28 +996,29 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  # A site user's change or removal by id that would ask first, of a record that is certainly not
-  # on its site: no record of that id there (one read, with the system's reach, only on this path),
-  # or an id that is no id. The action would refuse it whoever approved it, so nobody is asked.
-  defp on_own_site(caller, tool, args) do
-    with false <- Caller.master?(caller),
+  # A change or removal by id on the call's site that would ask first, of a record that is
+  # certainly not on that site: no record of that id there (one read, with the system's reach, only
+  # on this path), or an id that is no id. The action would refuse it whoever approved it, so nobody
+  # is asked. A master's twin finds its record on any site, so it is left to `record_there/5`.
+  defp on_own_site(tool, args, site_id) do
+    with false <- Tool.twin?(tool),
          %{type: type} when type in [:update, :destroy] <-
            Info.action(tool.resource, tool.action),
          attribute when not is_nil(attribute) <-
            Info.multitenancy_attribute(tool.resource),
          id when is_binary(id) <- args["id"] do
-      own_record(caller, tool.resource, attribute, id)
+      own_record(site_id, tool.resource, attribute, id)
     else
       _not_by_id -> :ok
     end
   end
 
-  defp own_record(caller, resource, attribute, id) do
+  defp own_record(site_id, resource, attribute, id) do
     case record_id(resource, id) do
       {:ok, key, cast} ->
         resource
-        |> Ash.Query.do_filter([{key, cast}, {attribute, caller.site_id}])
-        |> Ash.exists?(tenant: caller.site_id, authorize?: false)
+        |> Ash.Query.do_filter([{key, cast}, {attribute, site_id}])
+        |> Ash.exists?(tenant: site_id, authorize?: false)
         |> own_or_refused(Error.not_there())
 
       :error ->

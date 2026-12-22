@@ -124,7 +124,8 @@ route with no tool, a field, an include path, a relationship that reads another 
 From the outside in; the strictest wins (ADR 0023):
 
 - **The person it acts as**: their permissions and each resource's own policies, on their own site
-  only. A master acts through the master twin and names a site with the `site` option (ADR 0027).
+  only. A master acts through the master twin and names a site with the `site` option; a call from
+  inside a run stays on the run's site, whoever the run acts for (ADR 0027).
 - **The key**: live or not, read only, calls a minute, its MCP's tools.
 - **The rules** (Rules tabs, `HubRule` rows): per site, MCP, key or tool, each one Alone, Ask first
   or Never. Ask first opens a card a person answers.

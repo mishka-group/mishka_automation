@@ -26,17 +26,28 @@ would multiply the addresses; a second set of tools for masters would double the
    site (`site_id eq`); a twin create gets the site in its site field, which `describe_tool`
    leaves out for a master and shows `site` instead. A twin update or destroy by id acts on the
    record's own site, read through the twin's `master_` read, as the master's form in the admin
-   does: it is not held to the `site` option.
+   does; a call that names a `site` is refused when the record is another site's (#201).
 4. **A tool with no twin runs as the master acting in the site.** The actor is
    `MishkaCmsCore.Accounts.AdminSite.acting/2` (the master with that `site_id`, still marked a
    master), so an extension that reads `actor.site_id`, as File seller's actions do, works in the
    call's site. A twin runs with the master as they are, and a site user's actor is never changed.
-5. **Judged on both sites.** A call that names another site is judged again on that site (its
+5. **A twin that cannot find its record is not run.** A twin update or destroy reads its record with
+   no tenant, so the resource needs a `master_` read. Most of Automation's resources have none:
+   their records belong to one site and are read only there. For those a master runs the site
+   action as in point 4, on the address's site or the one `site` names, and finds no record of
+   another site (#266). `master_tools_test.exs` walks the whole catalogue for a changing tool a
+   master could never run.
+6. **A run stays on its own site.** A call from inside a run (a step's tool, an agent's) acts on
+   the run's site whoever the run acts for: `site` names no other, and a twin's record by id is
+   read first and refused when it is another site's (#266).
+7. **Judged on both sites.** A call that names another site is judged again on that site (its
    tools turned off, its Never, its rules) and the stricter verdict holds. The row is written on
    the address's site, whose key made the call.
 
 ## What it costs
 
-- A master's twin update or destroy by id is not limited to the named site (TODO.md, #201).
+- A master's twin update or destroy by id that names no `site`, from outside a run, acts on the
+  record's own site, whichever it is. One that names a site, or comes from a run, costs one read
+  more (#201, #266).
 - A dry run picks the same action and site as the call, so a master's dry run of a twin update
   shows the record of any site.

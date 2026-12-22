@@ -728,8 +728,9 @@ _Avoid_: reach, tool count
 **Master twin**:
 The `master_` action beside a site action (`master_read`, `master_create`…), held to a master by
 the core's `TenantContext` and run with no tenant: the action a master's hub call runs
-(`master_action` of a `Hub.Tool`, ADR 0027). A tool with no twin runs for a master as the master
-acting in the call's site (`AdminSite.acting/2`).
+(`master_action` of a `Hub.Tool`, ADR 0027). A tool with no twin, or whose twin has no `master_`
+read to find its record with, runs for a master as the master acting in the call's site
+(`AdminSite.acting/2`).
 _Avoid_: admin action, master tool
 
 **Site option** (`site`):

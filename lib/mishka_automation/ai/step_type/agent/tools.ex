@@ -65,7 +65,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.AI.StepType.Extract
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
   alias MishkaAutomation.Trust.Gate
 
   @call {__MODULE__, :call}
@@ -483,8 +483,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
       {:refused, reason} ->
         {:error, error(refusal(reason))}
 
-      {:failed, sentence} ->
-        {:error, error(sentence)}
+      {:failed, _text} = failed ->
+        {:error, error(failed |> Error.of() |> Error.sentence_of())}
     end
   end
 

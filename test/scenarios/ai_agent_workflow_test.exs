@@ -34,17 +34,30 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, Events, HubCall, ModelJob, Project, Run, SkillUse, Usage}
+  alias MishkaAutomation.{
+    AgentTurn,
+    Events,
+    HubCall,
+    KnowledgeNote,
+    ModelJob,
+    Project,
+    Run,
+    SkillUse,
+    Usage
+  }
+
   alias MishkaAutomation.Settings.{Installed, Pipeline, StandIns}
-  alias MishkaAutomation.Test.{AI, Memory}
-  alias MishkaAutomation.Test.Hooks.HubOperations
+  alias MishkaAutomation.Test.{AI, Knowledge, Memory}
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
+  alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
-  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
 
   @read "hub_test:project:read"
   @create "hub_test:project:create"
   @mail "agent_test.send_mail"
+  @ledger "hub_ledger:entry:read"
 
   defmodule OutsideTools do
     @moduledoc "A test `\"hub:tools\"` plugin: a tool that reaches outside the site."
@@ -415,6 +428,80 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert [_one] = projects(ctx, "Launch")
       assert [_two] = projects(ctx, "Launch two")
       assert length(usages(ctx, run)) == 3
+    end
+
+    test "a run acting for a master, or for a site's admin, changes its own site's note", ctx do
+      old = "automation:knowledge_note:make_old"
+      policy!(ctx, old, :ask)
+      other = create_site!()
+      memory = Knowledge.memory!(ctx.site)
+      theirs = other |> Knowledge.memory!() |> Knowledge.note!(authorize?: false)
+      workflow = workflow!(ctx, %{"tools" => [old]})
+      wire = MishkaAutomation.AI.StepType.Agent.Tools.wire_name(old, %{})
+
+      for person <- [create_user_with_permissions!(["*"], []), ctx.admin] do
+        note = Knowledge.note!(memory, authorize?: false)
+
+        AI.expect_call(
+          ctx.stand_in,
+          {:tool_calls,
+           for(%{id: id} <- [note, theirs], do: {wire, %{"id" => id, "input" => %{"why" => "x"}}})}
+        )
+
+        run =
+          start_run!(%{workflow_id: workflow.id, input: %{"name" => "Launch"}},
+            actor: person,
+            tenant: ctx.site.id
+          )
+
+        {_answered, log} =
+          with_log(fn ->
+            drain()
+            _first = AI.assert_asked(ctx.stand_in)
+            AI.expect_call(ctx.stand_in, {:text, "Marked it old."})
+            Enum.each(cards(ctx, run), &answer!(ctx, &1, "approved"))
+          end)
+
+        %{body: second} = AI.assert_asked(ctx.stand_in)
+        said = second |> tool_results() |> Enum.map(&inspect(&1["content"])) |> Enum.sort()
+        assert length(said) == 2
+        assert Enum.count(said, &(&1 =~ "No record of this id is here")) == 1
+        assert Enum.count(said, &(&1 =~ note.id)) == 1
+        assert reload(ctx, run).state == :succeeded
+        refute log =~ "TenantRequired"
+
+        assert Ash.get!(KnowledgeNote, note.id, tenant: ctx.site.id, authorize?: false).state ==
+                 :old
+      end
+
+      assert Ash.get!(KnowledgeNote, theirs.id, tenant: other.id, authorize?: false).state != :old
+    end
+
+    test "a tool that fails in its own code is told in a plain sentence, to the model and on the turn",
+         ctx do
+      :ok = plug_in(Actions.event(), HubLedgerActions)
+      policy!(ctx, @ledger, :alone)
+
+      Ash.create!(Ash.Changeset.for_create(Entry, :create, %{title: "Kept"}, tenant: ctx.site.id),
+        authorize?: false
+      )
+
+      wire = MishkaAutomation.AI.StepType.Agent.Tools.wire_name(@ledger, %{})
+      AI.expect_call(ctx.stand_in, {:tool_calls, [{wire, %{"fields" => ["title", "broken"]}}]})
+      AI.expect_call(ctx.stand_in, {:text, "It did not work."})
+
+      {run, _log} = with_log(fn -> run!(ctx, workflow!(ctx, %{"tools" => [@ledger]})) end)
+
+      _first = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      assert [failed] = tool_results(second)
+      kept = ctx |> turns(run) |> Enum.flat_map(& &1.calls) |> inspect()
+
+      for said <- [inspect(failed["content"]), kept] do
+        assert said =~ "The tool failed with an error in its own code"
+        refute said =~ "unexpected error"
+        refute said =~ "s3cr3t"
+      end
     end
 
     test "a person of another site cannot answer the card", ctx do

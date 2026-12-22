@@ -284,6 +284,24 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert stored(ctx.theirs.id).title == "By id"
     end
 
+    test "a run acting for a master changes only its own site's records", ctx do
+      hub = hub(ctx.master, ctx.site, origin: %{run_id: Ecto.UUID.generate()})
+      change = &%{"id" => &1.id, "input" => %{"title" => "By the run"}}
+
+      assert %{"class" => "invalid", "errors" => [%{"code" => "not_found", "fields" => ["id"]}]} =
+               hub |> call_tool(@update, change.(ctx.theirs)) |> Error.of()
+
+      assert %{"errors" => [%{"code" => "site"}]} =
+               hub
+               |> call_tool(@update, on_site(change.(ctx.theirs), ctx.other))
+               |> Error.of()
+
+      assert stored(ctx.theirs.id).title == "Theirs"
+
+      hub |> call_tool(@update, change.(ctx.mine)) |> assert_allowed()
+      assert stored(ctx.mine.id).title == "By the run"
+    end
+
     test "an id that is no id answers a master who names a site as it answers a site admin",
          ctx do
       args = %{"id" => "not-a-uuid", "input" => %{"title" => "Nowhere"}}

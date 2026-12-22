@@ -711,15 +711,44 @@ defmodule MishkaAutomation.Hub.Tool do
   its action; anyone else its action, which is nil for a tool only a master has, and the door
   refuses that call.
 
+  A twin that changes or removes a record by its id needs a read that finds the record with no
+  tenant (`read_action/1`). A resource without one keeps its records to one site, so a master runs
+  its site action there instead, on the call's site and as the master acting in it (ADR 0027
+  point 4), as for a tool with no twin.
+
       Tool.action_for(%Tool{action: :update, master_action: :master_update}, master)  #=> :master_update
       Tool.action_for(%Tool{action: nil, master_action: :master_create}, site_admin)   #=> nil
   """
   @spec action_for(t(), Caller.t()) :: atom() | nil
   def action_for(%__MODULE__{} = tool, %Caller{} = caller) do
     case Caller.master?(caller) do
-      true -> tool.master_action || tool.action
+      true -> master_action(tool)
       false -> tool.action
     end
+  end
+
+  defp master_action(%{action: action, master_action: twin} = tool)
+       when is_nil(action) or is_nil(twin) or action == twin,
+       do: tool.master_action || tool.action
+
+  defp master_action(%{resource: resource, action: action, master_action: twin}) do
+    case Ash.Resource.Info.action(resource, twin) do
+      %{type: type} when type in [:update, :destroy] ->
+        if one_site?(resource), do: action, else: twin
+
+      _other ->
+        twin
+    end
+  end
+
+  # Whether nothing reads `resource` with no tenant: neither its primary read nor a master twin
+  # of it.
+  defp one_site?(resource) do
+    read = Ash.Resource.Info.primary_action(resource, :read)
+
+    not is_nil(Ash.Resource.Info.multitenancy_strategy(resource)) and
+      not Ash.Resource.Info.multitenancy_global?(resource) and
+      match?(%{multitenancy: :enforce}, read) and is_nil(master_read(resource))
   end
 
   @doc """
@@ -800,14 +829,21 @@ defmodule MishkaAutomation.Hub.Tool do
   Nil for any other tool, whose record is read by the resource's primary read on the tenant.
   """
   @spec read_action(t()) :: atom() | nil
-  # sobelow_skip ["DOS.BinToAtom"]
   def read_action(%__MODULE__{} = tool) do
     with true <- twin?(tool),
          %{type: type} when type in [:update, :destroy] <-
-           Ash.Resource.Info.action(tool.resource, tool.action),
-         %{name: read} <- Ash.Resource.Info.primary_action(tool.resource, :read),
+           Ash.Resource.Info.action(tool.resource, tool.action) do
+      master_read(tool.resource)
+    else
+      _none -> nil
+    end
+  end
+
+  # sobelow_skip ["DOS.BinToAtom"]
+  defp master_read(resource) do
+    with %{name: read} <- Ash.Resource.Info.primary_action(resource, :read),
          twin = :"master_#{read}",
-         %{type: :read} <- Ash.Resource.Info.action(tool.resource, twin) do
+         %{type: :read} <- Ash.Resource.Info.action(resource, twin) do
       twin
     else
       _none -> nil
