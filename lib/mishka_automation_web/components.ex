@@ -1609,7 +1609,8 @@ defmodule MishkaAutomationWeb.Components do
   @doc """
   The segments of `step_bar/1` for a run, from what the run keeps: `steps_done` done, then the step
   it is at in its state (`shown_state` `:run`, `:wait` or `:fail`; `:timer` moves as `:run`, a hold of
-  a budget waits as `:wait`), then the rest not reached. A run that ended well is all done; a stopped run leaves the rest grey.
+  a budget waits as `:wait`), then the rest not reached. A run that ended well is all done; one that
+  finished with a warning, as a stopped one, leaves the steps that did not run grey.
   """
   @spec run_segments(map()) :: [:done | :run | :wait | :fail | :todo]
   def run_segments(%{steps_total: total} = run) when is_integer(total) and total > 0 do
@@ -1625,7 +1626,7 @@ defmodule MishkaAutomationWeb.Components do
 
   def run_segments(_run), do: []
 
-  defp at_step(state) when state in [:ok, :asked, :warned, :sandbox], do: :ended
+  defp at_step(state) when state in [:ok, :asked, :sandbox], do: :ended
   defp at_step(:timer), do: :run
   defp at_step(:budget), do: :wait
   defp at_step(state) when state in [:run, :wait, :fail], do: state

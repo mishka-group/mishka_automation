@@ -270,6 +270,12 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert C.run_segments(%{steps_total: 3, steps_done: 1, shown_state: :stopped}) ==
              [:done, :todo, :todo]
 
+    assert C.run_segments(%{steps_total: 3, steps_done: 2, shown_state: :warned}) ==
+             [:done, :done, :todo]
+
+    assert C.run_segments(%{steps_total: 3, steps_done: 5, shown_state: :warned}) ==
+             [:done, :done, :done]
+
     assert C.run_segments(%{steps_total: 0}) == []
   end
 end

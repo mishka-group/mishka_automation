@@ -60,7 +60,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Runs list and one run
 
-- [ ] **A step that never ran is drawn green:** a run that ended with a warning draws every segment of the runs list as done, a skipped step too. That one is grey. `components.ex:1615` `run_segments/1` and `at_step/1` (#266)
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
