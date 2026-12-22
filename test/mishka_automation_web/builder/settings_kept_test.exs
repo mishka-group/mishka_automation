@@ -384,7 +384,8 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     render_async(view)
 
     {key, params} = asked(Map.fetch!(@change, type))
-    view |> form("#step-setup-#{id}-form", %{"form" => params}) |> render_change()
+    page = view |> form("#step-setup-#{id}-form", %{"form" => params}) |> render_change()
+    refute page =~ "must be plain text", "#{type}: a setting as it was made is refused"
 
     was = built(type, step["settings"])
     now = built(type, saved(view, workflow))

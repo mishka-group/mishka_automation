@@ -325,7 +325,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
             %{
               "name" => "text",
               "help" =>
-                "The post's text as simple HTML. It begins with <p>, never with the title."
+                "The post's text as simple HTML. It begins with a paragraph, never with the title."
             }
           ]
         }
