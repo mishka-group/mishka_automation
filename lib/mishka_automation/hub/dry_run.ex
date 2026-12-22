@@ -31,6 +31,10 @@ defmodule MishkaAutomation.Hub.DryRun do
       own validation, in words;
     * `{:refused, :forbidden}`: the action's policies say no.
 
+  `check/3` is the same without the preview, for a call a person is about to be asked about
+  (`MishkaAutomation.Hub.Call`): it refuses only what the action certainly refuses, so a policy
+  that cannot be known yet passes.
+
   Its sentences are plain text (`MishkaCmsCore.Localized.plain/3`), as a call's answer is.
   """
 
@@ -62,6 +66,25 @@ defmodule MishkaAutomation.Hub.DryRun do
        )}
 
   def preview(%Tool{} = tool, args, opts) do
+    with {:ok, action, subject, record} <- built(tool, args, opts),
+         :ok <- may(subject, opts, false) do
+      {:ok, shown(action.type, subject, record)}
+    end
+  end
+
+  @doc """
+  Whether the action of `tool` would take `args`: `:ok`, or `preview/3`'s refusal when it
+  certainly would not. An update or a removal costs the read of its record, a policy with a filter
+  its own query. A tool of an outside server has no action to put it to.
+  """
+  @spec check(Tool.t(), map(), keyword()) ::
+          :ok | {:invalid, String.t()} | {:refused, :forbidden}
+  def check(%Tool{} = tool, args, opts) do
+    with {:ok, _action, subject, _record} <- built(tool, args, opts),
+         do: may(subject, opts, true)
+  end
+
+  defp built(tool, args, opts) do
     args = Tool.args(tool, args)
     action = Info.action(tool.resource, tool.action)
     input = args["input"] || %{}
@@ -69,9 +92,8 @@ defmodule MishkaAutomation.Hub.DryRun do
     with :ok <- object(input),
          :ok <- known(tool.resource, action, input),
          {:ok, subject, record} <- subject(tool, action, args, input, opts),
-         :ok <- valid(subject, tool.resource),
-         :ok <- may(subject, opts) do
-      {:ok, shown(action.type, subject, record)}
+         :ok <- valid(subject, tool.resource) do
+      {:ok, action, subject, record}
     end
   end
 
@@ -148,8 +170,8 @@ defmodule MishkaAutomation.Hub.DryRun do
        |> Ash.Error.to_error_class()
        |> MishkaGervaz.Errors.extract_error_message(resource)}
 
-  defp may(subject, opts) do
-    case Ash.can(subject, opts[:actor], tenant: opts[:tenant], maybe_is: false) do
+  defp may(subject, opts, maybe) do
+    case Ash.can(subject, opts[:actor], tenant: opts[:tenant], maybe_is: maybe) do
       {:ok, true} -> :ok
       {:ok, true, _subject} -> :ok
       {:ok, false} -> {:refused, :forbidden}

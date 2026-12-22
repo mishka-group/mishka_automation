@@ -78,7 +78,11 @@ defmodule MishkaAutomation.Hub.Call do
        own prechecks (`MishkaCmsCore.Agent.Prechecks`, `"agent:prechecks"`): one the action
        certainly refuses, such as a settings save that sets a secret or a download from a
        private address, is `{:refused, {:check, sentence}}` with the action's sentence, and no
-       card opens. A call that runs alone is left to the action.
+       card opens. Last, its arguments are put to the action itself
+       (`MishkaAutomation.Hub.DryRun.check/3`): a value the action does not take (a name over its
+       longest) is an invalid call with the action's sentence, so nobody approves a call that
+       cannot work. It reads the record of a change or a removal. A call that runs alone is left to
+       the action. `askable/3` is this check for a caller that asks a person itself.
     6. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
@@ -365,6 +369,21 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  @doc """
+  The checks of a call that asks first (step 5 of the moduledoc), for a caller that asks a person
+  about a call the door would run alone (an agent step whose level or own list asks): `:ok`, or
+  the refusal `verdict/3` answers. `tool` is `verdict/3`'s, and the call acts on `caller`'s site.
+  """
+  @spec askable(Caller.t(), Tool.t(), map()) :: :ok | {:refused, refusal()}
+  def askable(%Caller{} = caller, %Tool{} = tool, args) when is_map(args) do
+    with {:ok, args} <- arranged(caller, tool, args),
+         {:ok, true} <- prechecked(caller, tool, args, caller.site_id) do
+      :ok
+    else
+      refused -> verdict_refused(refused)
+    end
+  end
+
   defp verdict_refused({:refused, {:invalid, _kind, table}}),
     do: {:refused, {:invalid, Error.sentence_of(table), table}}
 
@@ -601,19 +620,41 @@ defmodule MishkaAutomation.Hub.Call do
 
   # `site_id` is the site the call acts on: the address's, or the one a master's `site` names.
   defp prechecked(caller, tool, args, site_id) do
-    with :ok <- on_own_site(tool, args, site_id) do
-      %{
-        resource: tool.resource,
-        action: tool.action,
-        input: args["input"],
-        site_id: site_id,
-        actor: caller.user
-      }
-      |> Prechecks.check()
-      |> case do
-        :ok -> {:ok, true}
-        {:refused, sentence} -> {:refused, {:check, sentence}}
-      end
+    with :ok <- on_own_site(tool, args, site_id),
+         :ok <- own_prechecks(caller, tool, args, site_id),
+         :ok <- taken(caller, tool, args, site_id),
+         do: {:ok, true}
+  end
+
+  defp own_prechecks(caller, tool, args, site_id) do
+    %{
+      resource: tool.resource,
+      action: tool.action,
+      input: args["input"],
+      site_id: site_id,
+      actor: caller.user
+    }
+    |> Prechecks.check()
+    |> case do
+      :ok -> :ok
+      {:refused, sentence} -> {:refused, {:check, sentence}}
+    end
+  end
+
+  # Whether the action takes the call's arguments, as it will run once approved.
+  defp taken(caller, tool, args, site_id) do
+    {tenant, args} = Tool.on_site(tool, site_id, Map.delete(args, "site"))
+
+    opts = [
+      actor: actor(caller, tenant),
+      tenant: tenant,
+      context: %{shared: shared(caller, %{approved: true})}
+    ]
+
+    case DryRun.check(tool, args, opts) do
+      :ok -> :ok
+      {:invalid, said} -> {:refused, {:invalid, :value, Error.invalid("invalid_input", said, [])}}
+      {:refused, reason} -> {:refused, reason}
     end
   end
 

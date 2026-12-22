@@ -231,6 +231,24 @@ defmodule MishkaAutomation.Hub.CallTest do
     assert projects(ctx) == []
   end
 
+  test "a call its action refuses is told so and asks nobody; one it takes asks", ctx do
+    policy(ctx, "hub_test:project:create", :ask)
+    long = %{"input" => %{"name" => String.duplicate("x", 61)}}
+
+    assert {:refused, {:invalid, sentence, %{"class" => "invalid"}}} =
+             Call.run(caller(ctx), "hub_test:project:create", long)
+
+    assert sentence =~ "60"
+    assert MishkaAutomation.list_waits!(actor: ctx.admin, tenant: ctx.site.id) == []
+    assert projects(ctx) == []
+
+    # Nothing is written by the check itself.
+    assert {:asked, _card} =
+             Call.run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => "Fine"}})
+
+    assert projects(ctx) == []
+  end
+
   describe "a dry run" do
     test "a create is checked and shows what it would make, and nothing is written or logged",
          ctx do

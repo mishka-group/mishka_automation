@@ -128,7 +128,8 @@ From the outside in; the strictest wins (ADR 0023):
   inside a run stays on the run's site, whoever the run acts for (ADR 0027).
 - **The key**: live or not, read only, calls a minute, its MCP's tools.
 - **The rules** (Rules tabs, `HubRule` rows): per site, MCP, key or tool, each one Alone, Ask first
-  or Never. Ask first opens a card a person answers.
+  or Never. Ask first opens a card a person answers. A call its action would refuse (a name over the
+  longest, a missing field, a record not on the site) is told so at once, and no card opens.
 - **What is never an agent's**: passwords, tokens and secrets are no tool; a person's own actions
   (such as turning on agents in an editor) stay a person's.
 - **Open MCPs** run as nobody, only on the tools ticked, with calls counted per address.

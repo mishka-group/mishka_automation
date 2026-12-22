@@ -477,6 +477,34 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert Ash.get!(KnowledgeNote, theirs.id, tenant: other.id, authorize?: false).state != :old
     end
 
+    test "a call its action would refuse asks nobody, whoever asks first, and the model is told",
+         ctx do
+      long = String.duplicate("x", 61)
+
+      for {policy, settings} <- [{:ask, %{}}, {:alone, %{"ask_before" => [@create]}}] do
+        policy!(ctx, @create, policy)
+
+        AI.expect_call(
+          ctx.stand_in,
+          {:tool_calls, [{"hub_test-project-create", %{"input" => %{"name" => long}}}]}
+        )
+
+        AI.expect_call(ctx.stand_in, {:text, "The name is too long."})
+        run = run!(ctx, workflow!(ctx, settings))
+
+        assert cards(ctx, run) == []
+        assert run.state == :succeeded
+        _first = AI.assert_asked(ctx.stand_in)
+        %{body: second} = AI.assert_asked(ctx.stand_in)
+        assert [told] = tool_results(second)
+        assert inspect(told["content"]) =~ "60"
+
+        assert [%{calls: [%{"state" => "refused"}]} | _last] = turns(ctx, run)
+      end
+
+      assert projects(ctx, long) == []
+    end
+
     test "a tool that fails in its own code is told in a plain sentence, to the model and on the turn",
          ctx do
       :ok = plug_in(Actions.event(), HubLedgerActions)

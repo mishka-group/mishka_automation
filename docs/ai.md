@@ -645,8 +645,17 @@ the design; the parts:
 - **What the card says** (`Agent.Review.decision/5`): each call in words, the tool's name
   (`Tools.readable/2`) and its main arguments, at most eight calls and eight arguments a call. What
   is left out, or cut, says so and names "The calls", where each call's exact JSON stands (a secret
-  hidden there too). "If you approve, this happens next" lists the calls first. An approved card
-  says how its run stands (`WaitCard`'s `run_state`, read with the card).
+  hidden there too). "If you approve, this happens next" lists the calls first, which the yes surely
+  runs; the steps after stand under "Then, if the agent finishes". When the turn was the last one a
+  cap allows (rounds, time, cost) the card says that the agent then stops, and only the steps its
+  `capped` line leads to follow. An approved card says how its run stands (`WaitCard`'s `run_state`,
+  read with the card).
+- **A call that cannot work asks nobody**: before a card is made each call that would ask is put to
+  its action (`Hub.Call.askable/3`, or the hub's door when the hub asks; `Hub.DryRun.check/3`), so a
+  value the action does not take, or a record not on the site, is refused and the model is told why.
+- **The word beside an agent on any card** (its step waiting for its level, or a step after another
+  card) is the widest thing its tools can change (`StepType.reach/2`, the agent's `reach_of/2`).
+  What the step may do alone is unchanged: each call is gated by its own tool.
 - **The log** has a turn's `model_call` line when that turn answered, not at the step's end: a
   piece hands lines with its `wait` or `continue`, each with a `key` that keeps it once
   (`StepType`). Each card answered is a `card_answered` line with who (`Engine.Lines`).

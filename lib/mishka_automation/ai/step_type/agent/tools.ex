@@ -37,6 +37,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
        cannot run, refuse the call too, with a sentence that names the plugin, even for a call
        that would have asked: the call never goes through on a plugin's failure.
 
+  A call that would ask is first put to its action (`MishkaAutomation.Hub.Call.askable/3`, or the
+  hub's door when the hub asks): one that certainly cannot work, such as a name over the longest the
+  action takes, is refused with the action's sentence, told to the model, and nobody is asked.
+
   A call that asks waits for a person on the step's card (`MishkaAutomation.AI.StepType.Agent.Review`);
   approved, it runs through the hub's door with `asked: true`, as the person who started the
   run, on the run's site. In a sandbox try only reads run. A call whose result a turn kept is
@@ -350,13 +354,31 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
         state(call.id, "refused")
         keep(%{refused: refusal(reason)})
 
-      {:alone, _tool} ->
-        call |> gated(plan, entry) |> asked(call, plan, entry, args)
+      {:alone, tool} ->
+        call
+        |> gated(plan, entry)
+        |> asked(call, plan, entry, args)
+        |> askable(call, plan, tool, args)
 
       {:ask, _tool} ->
         asked(:ask, call, plan, entry, args)
     end
   end
+
+  # The hub checked a call it asks about; one the level, the step's list or a plugin asks about is
+  # checked here, so nobody is asked about a call its action certainly refuses.
+  defp askable(:ask, call, plan, tool, args) do
+    case Call.askable(plan.caller, tool, args) do
+      :ok ->
+        :ask
+
+      {:refused, reason} ->
+        state(call.id, "refused")
+        keep(%{refused: refusal(reason)})
+    end
+  end
+
+  defp askable(decision, _call, _plan, _tool, _args), do: decision
 
   # The level the run runs at, then the step's own list, say whether a person approves first.
   defp gated(_call, %{sandbox: true}, _entry), do: :go
