@@ -64,6 +64,8 @@ defmodule MishkaAutomation.Knowledge.Search do
   ## Options
 
     * `:limit`, the hits answered: 8 unless named, at most 50;
+    * `:passage`, the most letters of a hit's own passage (`cite.passage`): 300 unless named, enough to
+      show it; a step that hands the text on asks for the whole piece (`whole_piece/0`);
     * `:widest`, the widest scope a reader of a run reads: `:site` (default), `:project`,
       `:workflow`, `:run` or `:step`;
     * `:memories`, the memory ids to search among the ones the reader may read;
@@ -160,6 +162,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @ladder [:step, :run, :workflow, :project, :site]
   @depth %{step: 4, run: 3, workflow: 2, personal: 2, project: 1, site: 0}
   @passage 300
+  @whole_piece 4_000
   @rounds 3
   @store_piece %{overlap: 0, heading_path: [], title: nil, scope: :site, place: 0}
 
@@ -224,6 +227,13 @@ defmodule MishkaAutomation.Knowledge.Search do
   """
   @spec scope_bonus(atom()) :: float()
   def scope_bonus(scope), do: Map.get(@depth, scope, 0) * 0.0002
+
+  @doc """
+  The `:passage` that holds a piece whole, at most #{@whole_piece} letters: the default cut makes pieces
+  of 512 tokens at most (`MishkaAutomation.Knowledge.Chunker`).
+  """
+  @spec whole_piece() :: pos_integer()
+  def whole_piece, do: @whole_piece
 
   @doc "Searches `question` as `reader` (see the moduledoc)."
   @spec run(String.t(), Reader.t(), keyword()) :: {:ok, result()} | {:error, String.t()}
@@ -379,6 +389,7 @@ defmodule MishkaAutomation.Knowledge.Search do
 
     %{
       limit: opts |> Keyword.get(:limit, 8) |> max(1) |> min(@arm_limit),
+      passage: opts |> Keyword.get(:passage, @passage) |> max(1) |> min(@whole_piece),
       widest: widest,
       arms: if(is_list(opts[:arms]), do: opts[:arms]),
       space: opts[:space],
@@ -429,7 +440,9 @@ defmodule MishkaAutomation.Knowledge.Search do
     reranker = if options.rerank?, do: Reranker.site(reader.site_id)
     take = if reranker, do: max(options.limit, Reranker.candidates()), else: options.limit
 
-    {hits, refused} = arms |> fuse(weights(question, reader.site_id)) |> hits(reader, take)
+    {hits, refused} =
+      arms |> fuse(weights(question, reader.site_id)) |> hits(reader, {take, options.passage})
+
     {hits, order} = reranked(hits, reranker, question, reader)
     hits = Enum.take(hits, options.limit)
 
@@ -802,9 +815,9 @@ defmodule MishkaAutomation.Knowledge.Search do
   # The pieces of one item folded into one hit, in the order of their best piece; a linked
   # record's hit is kept only when its source's read, as the reader, still answers it, and the
   # next best ones refill the answer, for at most three rounds.
-  defp hits([], _reader, _limit), do: {[], []}
+  defp hits([], _reader, _most), do: {[], []}
 
-  defp hits(scored, reader, limit) do
+  defp hits(scored, reader, most) do
     scored
     |> Enum.group_by(fn {piece, _fused, _share, _score} -> piece.item_id end)
     |> Enum.map(fn {item_id, [{best, fused, share, score} | _rest] = pieces} ->
@@ -813,24 +826,24 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Enum.sort_by(fn {_item_id, best, {fused, _score}, _share, _pieces} ->
       {-fused, best.id}
     end)
-    |> rounds(reader, limit, {[], []}, @rounds)
+    |> rounds(reader, most, {[], []}, @rounds)
   end
 
-  defp rounds(_folded, _reader, _limit, {kept, refused}, 0), do: {kept, refused}
-  defp rounds([], _reader, _limit, {kept, refused}, _left), do: {kept, refused}
+  defp rounds(_folded, _reader, _most, {kept, refused}, 0), do: {kept, refused}
+  defp rounds([], _reader, _most, {kept, refused}, _left), do: {kept, refused}
 
-  defp rounds(folded, reader, limit, {kept, refused}, left) do
+  defp rounds(folded, reader, {limit, passage} = most, {kept, refused}, left) do
     {window, rest} = Enum.split(folded, limit - length(kept))
-    {allowed, dropped} = window |> built(reader) |> Source.allowed(reader)
+    {allowed, dropped} = window |> built(reader, passage) |> Source.allowed(reader)
     found = {kept ++ allowed, refused ++ dropped}
 
     case length(elem(found, 0)) < limit and dropped != [] do
-      true -> rounds(rest, reader, limit, found, left - 1)
+      true -> rounds(rest, reader, most, found, left - 1)
       false -> found
     end
   end
 
-  defp built(folded, reader) do
+  defp built(folded, reader, most) do
     items = items(reader, Enum.map(folded, &elem(&1, 0)))
 
     for {item_id, best, {_fused, score}, share, pieces} <- folded,
@@ -850,7 +863,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         passages:
           pieces
           |> Enum.take(3)
-          |> Enum.map(fn {piece, _fused, _share, _score} -> passage(piece) end),
+          |> Enum.map(fn {piece, _fused, _share, _score} -> passage(piece, @passage) end),
         cite: %{
           piece_id: best.id,
           title: item.title || best.title,
@@ -860,7 +873,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           version: item.version_number,
           address: item.address,
           piece: best.place,
-          passage: passage(best)
+          passage: passage(best, most)
         }
       }
     end
@@ -883,12 +896,12 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Map.new(&{&1.id, &1})
   end
 
-  defp passage(%{text: text, overlap: overlap}) do
+  defp passage(%{text: text, overlap: overlap}, most) do
     own = String.slice(text, overlap..-1//1)
 
-    case String.length(own) > @passage do
+    case String.length(own) > most do
       true ->
-        own |> String.slice(0, @passage) |> String.replace(~r/\s+\S*\z/u, "") |> Kernel.<>("…")
+        own |> String.slice(0, most) |> String.replace(~r/\s+\S*\z/u, "") |> Kernel.<>("…")
 
       false ->
         own

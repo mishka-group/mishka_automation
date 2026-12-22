@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.Step do
   @moduledoc """
-  What the one-call AI steps share (`ai.generate`, `ai.extract`, `ai.classify`, #259): the
+  What the one-call AI steps share (`ai.generate`, `ai.extract`, `ai.classify`, `ai.answer`): the
   request a step sends through `MishkaAutomation.AI.Call`, what its answer becomes for the engine,
   and the sandbox's written-down answer.
 
@@ -95,8 +95,9 @@ defmodule MishkaAutomation.AI.Step do
   @doc """
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
   engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
-  `extra` adds to it (a `schema`, a `turn`, more `messages`). The step's skills end the system
-  prompt (`MishkaAutomation.AI.Skills.put/2`).
+  `extra` adds to it (a `schema`, a `turn`), and its `messages` take the place of the step's `prompt`
+  for a step that has none. The step's skills end the system prompt
+  (`MishkaAutomation.AI.Skills.put/2`).
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
@@ -108,7 +109,7 @@ defmodule MishkaAutomation.AI.Step do
     |> Map.merge(%{
       site_id: context[:site_id],
       system: system,
-      messages: Prompt.messages(settings, data),
+      messages: extra[:messages] || Prompt.messages(settings, data),
       max_tokens: settings.max_tokens,
       effort: Map.get(@efforts, settings.effort),
       run_id: context[:run_id],
@@ -246,15 +247,16 @@ defmodule MishkaAutomation.AI.Step do
 
   @doc """
   What a step's sandbox preview shows: the model it names, the system prompt and the prompt as
-  they would be sent, and its output cap. No key is in any of them.
+  they would be sent, and its output cap. No key is in any of them. A step with no `prompt` of its
+  own hands on what it would send (`prompt`).
   """
-  @spec preview(struct(), map(), String.t()) :: map()
-  def preview(settings, context, system) do
+  @spec preview(struct(), map(), String.t(), String.t() | nil) :: map()
+  def preview(settings, context, system, prompt \\ nil) do
     %{
       "model" => settings.model_id || settings.job,
       "effort" => settings.effort,
       "system" => system,
-      "prompt" => Fence.filled(settings.prompt, context[:data] || %{}),
+      "prompt" => prompt || Fence.filled(settings.prompt, context[:data] || %{}),
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }

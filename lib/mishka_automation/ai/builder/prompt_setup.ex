@@ -6,10 +6,13 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   @moduledoc """
   The Prompt chip of an AI step in the Builder (#266): what the step asks, who does the work, the
   job or model that answers with its fallback, and what its own type adds: the fields `ai.extract`
-  reads, the labels of `ai.classify`, the candidates, the judge and the rubric of `ai.compare`, and
-  the caps of `ai.agent`. One gervaz form for the five types: each field shows for the types whose
+  reads, the labels of `ai.classify`, the question of `ai.answer` and the search it answers from, the
+  candidates, the judge and the rubric of `ai.compare`, and
+  the caps of `ai.agent`. One gervaz form for the six types: each field shows for the types whose
   settings hold it (`holds?/2`), so an extension's type that takes
-  `MishkaAutomation.AI.StepType.CallFields` gets the shared ones.
+  `MishkaAutomation.AI.StepType.CallFields` gets the shared ones. "The notes it answers from" offers
+  what the Search Knowledge steps before the step found (`notes` in the defaults), so nobody writes a
+  path.
 
   The fields of `ai.extract` and the labels of `ai.classify` go up and down a place where the
   installed mishka_gervaz moves rows (`MishkaAutomation.AI.Builder.RowsMove`), and are saved in the
@@ -48,7 +51,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @most_candidates 3
   @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens)
-  @texts ~w(prompt instructions rubric effort shape)
+  @texts ~w(prompt question sources instructions rubric effort shape)
   @switches ~w(unsure judge_sees_models)
   @caps @numbers ++ ["max_cost"]
 
@@ -71,6 +74,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         group :asks do
           fields [
             :prompt,
+            :question,
+            :sources,
             :work,
             :candidates,
             :judge,
@@ -109,9 +114,33 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         field :prompt, PromptField do
           live_errors true
           readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :prompt)
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Prompt") end
+          end
+        end
+
+        field :question, PromptField do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :question)
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The question") end
+          end
+        end
+
+        field :sources, :select do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.holds?(&1, :sources)
+          options &PromptSetup.notes/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The notes it answers from") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick a search") end
+            description &PromptSetup.notes_text/1
           end
         end
 
@@ -507,6 +536,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   attributes do
     uuid_primary_key :id
     attribute :prompt, :string, public?: true
+    attribute :question, :string, public?: true
+    attribute :sources, :string, public?: true
     attribute :work, :string, public?: true, default: "api"
     attribute :candidates, {:array, :string}, public?: true
     attribute :judge, :string, public?: true
@@ -606,6 +637,43 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     end
   end
 
+  @doc """
+  The searches an Answer from notes step may answer from, `{the search step's name, the path of its hits}`:
+  the ones before it (`notes` in the defaults), and the one it names when that is none of them.
+  """
+  @spec notes(map()) :: [{String.t(), String.t()}]
+  def notes(%{defaults: defaults}) do
+    offered = defaults[:notes] || []
+
+    case Map.get(defaults, :sources) do
+      path when is_binary(path) and path != "" ->
+        Enum.uniq_by(offered ++ [{path, path}], &elem(&1, 1))
+
+      _none ->
+        offered
+    end
+  end
+
+  def notes(_state), do: []
+
+  @doc "The line under `notes/1`: what they are, or, with none to pick, which step is missing."
+  @spec notes_text(map()) :: String.t()
+  def notes_text(state) do
+    case notes(state) do
+      [] ->
+        dgettext(
+          "mishka_gervaz",
+          "No step before this one searches the notes. Add a Search Knowledge step first."
+        )
+
+      _some ->
+        dgettext(
+          "mishka_gervaz",
+          "What a Search Knowledge step before it found. It reads no other note."
+        )
+    end
+  end
+
   @doc "The most models one comparison asks (`MishkaAutomation.AI.StepType.Compare`)."
   @spec most_candidates() :: pos_integer()
   def most_candidates, do: @most_candidates
@@ -700,7 +768,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   def picks, do: [:candidates, :answered_by]
 
   @impl SetupForm
-  def value_keys, do: ["prompt"]
+  def value_keys, do: ["prompt", "question"]
 
   @impl SetupForm
   @doc "One op for each setting the form shows for the step's type, a blank one taken out."

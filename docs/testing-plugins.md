@@ -255,7 +255,7 @@ A test that calls a Library tool registers a test extension's tools on the core'
 
 A step type that asks a model is a step type like any other. It takes the settings every AI step
 shares (`MishkaAutomation.AI.StepType.CallFields`: the job or model, the effort, the instructions,
-the prompt, the longest answer, the skills), and lets `MishkaAutomation.AI.Step` turn them into a call
+the longest answer, the skills; and `MishkaAutomation.AI.StepType.PromptFields`: the prompt), and lets `MishkaAutomation.AI.Step` turn them into a call
 and the call's answer into the step's. That is all it needs for the site's provider and keys, the
 fallback, the budgets, the usage row, the log line, the card, the wait when a provider says "slow
 down" or a budget has no room, and the Prompt and Skills chips in the Builder.
@@ -278,7 +278,11 @@ defmodule MyExtension.StepType.Meta do
   alias MishkaAutomation.AI.{Call, Prompt, Step}
 
   defmodule Settings do
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
     end
@@ -343,6 +347,13 @@ What each line is for:
 For typed output, give `Step.request/5` a `schema:` and ask with `Step.object/1`, as
 `MishkaAutomation.AI.StepType.Classify` does. A text nobody on the site wrote belongs between
 `<<<name` and `name>>>` lines of the prompt (`docs/ai.md`, "A text from outside in a prompt").
+
+A step whose prompt is its own leaves `PromptFields` out and builds its message itself: it hands
+`Step.request/5` its `messages:`, each text of the run a block of `MishkaAutomation.AI.Fence.blocks/1`.
+Answer from notes (`ai.answer`, `MishkaAutomation.AI.StepType.Answer`) does so with the question and the
+notes, and its tests (`test/mishka_automation/ai/step_type/answer_test.exs`) assert what the model was
+sent. The rule that an answer names only its sources is `MishkaAutomation.Knowledge.Answer`, pure, for
+an extension's own answer step too.
 
 Its tests ask no real model. `AI.stand_in!/1` is a provider on a local port, `AI.provider!/2` puts it on
 the test's site with a model for a job, and each request takes the next turn of the script

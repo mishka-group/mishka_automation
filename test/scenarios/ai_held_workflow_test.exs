@@ -120,6 +120,50 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
 
   defp pass, do: ReleaseBudgetHeld.run(%{}, [], %{})
 
+  test "an answer from notes held at its second call goes on from it, and its first is not asked again",
+       ctx do
+    budget = budget!(ctx.site, cap: 10)
+    usage!(ctx.site, cost: "8.50")
+
+    answer =
+      step("answer", "ai.answer", %{
+        "question" => "{{input.question}}",
+        "sources" => "{{input.hits}}",
+        "max_tokens" => 100
+      })
+
+    said = &billed(JSON.encode!(&1))
+    AI.expect_call(ctx.stand_in, said.(%{"text" => "Thirty days."}))
+
+    run =
+      run!(ctx, workflow!(ctx, [answer]), %{
+        input: %{
+          "question" => "How long do I have?",
+          "hits" => [%{"title" => "Refunds", "passage" => "Thirty days.", "note_id" => "n"}]
+        }
+      })
+
+    assert run.state == :waiting
+    AI.assert_asked(ctx.stand_in)
+
+    AI.expect_call(
+      ctx.stand_in,
+      said.(%{
+        "answered" => true,
+        "sentences" => [%{"text" => "You have thirty days.", "sources" => [1]}]
+      })
+    )
+
+    raise!(ctx, budget, 20)
+    drain()
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert run.data["steps"]["answer"]["output"]["answer"] == "You have thirty days [1]."
+    assert %{"messages" => [_asked, _first, _again]} = AI.assert_asked(ctx.stand_in).body
+    assert length(Enum.uniq(keys(ctx, run))) == 2
+  end
+
   test "a run held at its third step goes on from it once the budget is raised, no step twice",
        ctx do
     budget = budget!(ctx.site, cap: 10)

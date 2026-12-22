@@ -69,6 +69,13 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
   @settings %{
     "ai.generate" => @call,
     "ai.extract" => Map.merge(@call, %{"fields" => @fields, "heading" => "title"}),
+    "ai.answer" =>
+      @call
+      |> Map.delete("prompt")
+      |> Map.merge(%{
+        "question" => "{{input.question}}",
+        "sources" => "{{steps.find.output.hits}}"
+      }),
     "ai.classify" =>
       Map.merge(@call, %{
         "labels" => [
@@ -215,6 +222,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
   @change %{
     "ai.generate" => {"effort", "high"},
     "ai.extract" => {"effort", "high"},
+    "ai.answer" => {"effort", "high"},
     "ai.classify" => {"effort", "high"},
     "ai.compare" => {"effort", "high"},
     "ai.agent" => {"effort", "high"},

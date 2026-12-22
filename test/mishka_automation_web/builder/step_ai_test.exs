@@ -133,8 +133,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     {:ok, saved} =
       Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
 
-    [step] = saved.draft["steps"]
-    step["settings"]
+    saved.draft["steps"] |> Enum.find(&(&1["id"] == "ask")) |> Map.fetch!("settings")
   end
 
   # What the Audit says stops a publish of the saved draft.
@@ -206,6 +205,69 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   defp for_each_person(ctx, fun), do: Enum.each([:master, :admin], &fun.(ctx.conns[&1]))
+
+  describe "Answer from notes" do
+    @find %{
+      "id" => "find",
+      "group" => "main",
+      "type" => "knowledge.search",
+      "name" => "Find the notes",
+      "settings" => %{"query" => "{{input.question}}"}
+    }
+
+    defp answers!(ctx, before) do
+      ask = %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "ai.answer",
+        "name" => "Ask",
+        "settings" => %{"job" => "default", "max_tokens" => 600}
+      }
+
+      draft = %{
+        "meta" => %{"name" => "Desk"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => before ++ [ask]
+      }
+
+      create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    end
+
+    test "asks a question of the search picked from a list, with no prompt, for both", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = answers!(ctx, [@find])
+        view = open(conn, workflow)
+
+        for field <- ~w(question sources instructions max_tokens model),
+            do: assert(has_element?(view, "[name^='form[#{field}]']"), field)
+
+        for field <- ~w(prompt rounds rubric unsure),
+            do: refute(has_element?(view, "[name^='form[#{field}]']"), field)
+
+        assert render(view) =~ "The question"
+        assert render(view) =~ "What a Search Knowledge step before it found."
+        refute has_element?(view, "#step-ask-assistant")
+
+        hits = "{{steps.find.output.hits}}"
+        type(view, %{"question" => "{{input.question}}", "sources" => hits})
+
+        assert %{"question" => "{{input.question}}", "sources" => ^hits} =
+                 settings(view, workflow)
+
+        assert render(view) =~ "Find the notes"
+        assert wrong(ctx, workflow) == []
+      end)
+    end
+
+    test "with no search before it, says which step is missing, and does not publish", ctx do
+      workflow = answers!(ctx, [])
+      view = open(ctx.conns.admin, workflow)
+
+      assert render(view) =~ "Add a Search Knowledge step first."
+      assert wrong(ctx, workflow) != []
+    end
+  end
 
   describe "the Prompt" do
     @shown %{

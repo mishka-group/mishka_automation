@@ -20,6 +20,9 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   What it read is kept with the run (`MishkaAutomation.KnowledgeRead`): the run page's
   "What it read", the note's "Used by runs".
 
+  Each hit's `passage` is the note's best piece whole, not the few lines a page shows of it, since a
+  later step answers from it (`MishkaAutomation.AI.StepType.Answer`) or sends it.
+
   A search a plugin refuses, or one whose plugin failed, fails the step with the sentence and is not
   tried again; one whose plugins are not ready at this moment may be (`MishkaAutomation.Knowledge.Search`).
 
@@ -91,7 +94,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       field :hits, list(),
         derives: "validate(list)",
         doc:
-          "Each hit: title, passage, score, scope, note_id, and cite (source, version, place, address)."
+          "Each hit: title, passage (its best piece, whole), score, scope, note_id, and cite (source, version, place, address)."
 
       field :text, String.t(),
         derives: "validate(string)",
@@ -164,6 +167,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
            |> Helpers.written(data)
            |> Search.outcome(made.reader,
              limit: settings.limit,
+             passage: Search.whole_piece(),
              widest: Map.fetch!(@widest, settings.widest),
              memories: StepMemories.reads(settings.memory_ids, made.knowledge.reads)
            ) do

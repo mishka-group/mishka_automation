@@ -190,7 +190,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         group: "knowledge",
         needs: @knowledge,
         summary:
-          "Asks the notes you may read a question: the best passages as numbered sources with their citations, to write the answer from."
+          "Asks the notes you may read a question: the best passages as numbered sources with their citations. It asks no model, so `answer` is empty: write the answer yourself from the sources and name the number of each one you use. In a workflow, the step Answer from notes (ai.answer) writes it."
       },
       %{
         name: "knowledge.save",

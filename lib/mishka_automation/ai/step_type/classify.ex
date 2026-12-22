@@ -44,7 +44,11 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     (`MishkaAutomation.AI.StepType.CallFields`), its `labels` and whether the model may answer
     `unsure`.
     """
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
       sub_field :labels, list(struct()), structs: true, authorized_fields: true do

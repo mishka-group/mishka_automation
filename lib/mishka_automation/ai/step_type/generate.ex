@@ -40,7 +40,11 @@ defmodule MishkaAutomation.AI.StepType.Generate do
     What a Generate step asks (`MishkaAutomation.AI.StepType.CallFields`): its job or
     model, effort, instructions, prompt, output cap and skills.
     """
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
     end

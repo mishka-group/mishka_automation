@@ -9,6 +9,8 @@ defmodule MishkaAutomation.AI.Hooks.RunPage do
     * the Turns tab (`ai.turns`, #260): a run with an agent step (`ai.agent`) shows its turns
       (`MishkaAutomationWeb.AI.Run.Turns`), after the core's Log, Input and output, Config and
       Cost;
+    * the Answer tab (`ai.answer`, #313): a run with an Answer from notes step shows what it
+      answered, each number a link to its note (`MishkaAutomationWeb.AI.Run.Answer`);
     * the calls of the step in the Cost tab (`ai.calls`, a panel of the area `cost`, #266), and in
       Facts the line that says a cheaper model was used and why (`ai.cheaper`), both
       `MishkaAutomationWeb.AI.Run.Calls`.
@@ -20,10 +22,11 @@ defmodule MishkaAutomation.AI.Hooks.RunPage do
   @page MishkaAutomation.Events.run_page()
   @turns MishkaAutomationWeb.AI.Run.Turns
   @calls MishkaAutomationWeb.AI.Run.Calls
+  @answer MishkaAutomationWeb.AI.Run.Answer
 
   @impl true
   def call(%{page: @page, kind: :tab, parts: parts} = data),
-    do: {:reply, %{data | parts: parts ++ [tab()]}}
+    do: {:reply, %{data | parts: parts ++ [tab(), answer()]}}
 
   def call(%{page: @page, kind: :panel, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ [calls()]}}
@@ -42,6 +45,17 @@ defmodule MishkaAutomation.AI.Hooks.RunPage do
       order: 50,
       component: @turns,
       shown?: {@turns, :shown?}
+    }
+
+  @doc "The Answer tab: what an Answer from notes step wrote, with its notes."
+  @spec answer() :: map()
+  def answer,
+    do: %{
+      key: "ai.answer",
+      label: gettext_noop("Answer"),
+      order: 45,
+      render: {@answer, :answer},
+      shown?: {@answer, :shown?}
     }
 
   @doc "The calls of the step, under the tiles of its Cost tab."

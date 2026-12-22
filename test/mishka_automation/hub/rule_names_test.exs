@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "cms.send_email" => "sends the workflow's email; a tool reads the record or sends a test",
     "cms.send_message" => "sends to a channel; no tool does",
     "ai.agent" => "asks a model, each tool of it ruled on by its own name",
+    "ai.answer" => "asks a model; knowledge.ask only hands on the sources",
     "ai.classify" => "asks a model; no tool does",
     "ai.compare" => "asks a model; no tool does",
     "ai.extract" => "asks a model; no tool does",

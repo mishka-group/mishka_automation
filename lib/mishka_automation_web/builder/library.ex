@@ -61,7 +61,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "cms.send_email" => "mail",
     "cms.tool_call" => "plug",
     "ai.extract" => "list",
-    "ai.classify" => "list"
+    "ai.classify" => "list",
+    "ai.answer" => "book"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}

@@ -207,7 +207,7 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **A PDF has one reader** (the core `pdftotext`, and a failure ends the capture). Optional reader plugins, each in its own package (paper_forge, pdf_elixide, ex_pdfium, kreuzberg for OCR, extractous_ex), tried in a site-set order with a fallback. Issue: [#254](https://github.com/mishka-group/mishka_automation/issues/254). `lib/mishka_automation/knowledge/parser.ex` (`for_media_type/1`)
 - [ ] **An eval run's Cost is "Free"** (rule grader, words or the site's embedder); the judge and verifier graders, the Models tab and the Evals list come with Stage 9. Issue: [#25](https://github.com/mishka-group/mishka_automation/issues/25). `lib/mishka_automation_web/evals/words.ex`
 - [ ] **A store a plugin adds keeps its own vectors:** Knowledge hands it the question's vector, but does not embed a store's pieces, and the built-in drawer's numbers count Postgres only. Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243). `lib/mishka_automation/knowledge/system.ex`
-- [ ] **What needs a model** (summaries and tags by a model, a written answer, lessons, the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
+- [ ] **What needs a model** (summaries and tags by a model, lessons, the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
 
 ## Later version
 

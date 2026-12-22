@@ -20,6 +20,8 @@ Everything planned is built and on master. These things are left before #266, #2
    One run's page crashed when a run ended between its two reads of it (2026-12-22, #269): its row and what is worked out from it are one query now (`Run.Page.read/2`), and the panel is tested for every state with and without an `ended_on` (`run_page_test.exs`).
 6. **Then:** the full suite and all linters once more, one look in the browser, and close the issues.
 
+**Answer from notes (#313, stage D of #247) is built** (2026-12-22): `ai.answer` writes an answer from the hits of a Search Knowledge step, each sentence naming its notes, or takes `no_answer` (`docs/ai.md`, "Answer from notes"). For who builds #314 next: the `prompt` of an AI step is a fragment of its own now (`AI.StepType.PromptFields`), so `notes` and `keep` go beside it and not in `CallFields`, which `ai.answer` takes and which must stay reading nothing; `AI.Fence.blocks/1` puts found notes in a message as data, and `Knowledge.Answer.sources/1` numbers hits. `AI.Step.request/5` takes a step's own `messages:`.
+
 The suite's media files go to a folder under the system's temporary one (`config/test.exs`, `media_static_dir`), removed when the suite ends.
 
 ## Done (on master, issues closed)

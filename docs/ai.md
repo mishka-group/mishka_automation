@@ -397,7 +397,7 @@ ReqLLM, so a stream falls back on the job's fallback only:
 
 ## The steps (#259)
 
-Three step types come from the AI folder on `"automation:step_types"`
+Four one-call step types come from the AI folder on `"automation:step_types"`
 (`MishkaAutomation.AI.Hooks.StepTypes`), on the AI shelf (family `ai`). Each makes one model
 call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`,
 `memory: false`.
@@ -407,10 +407,11 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
 | `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
+| `ai.answer` (Answer from notes, #313) | the shared ones without `prompt`, `question` and `sources` (one `{{path}}`: the hits of a Search Knowledge step) | `answered`, `no_answer`, `refused` | `answer`, `text`, `sentences`, `cited`, `removed`, `why` |
 
-The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
-`instructions`, `prompt` (`{{path}}` placeholders), `max_tokens` (1024, also the budget gate's
-worst case for the call) and `skills`. Every output also holds `model`,
+The shared settings: `job` (`default`) or `model_id`, `effort`, `instructions`, `max_tokens` (1024,
+also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallFields`), and
+`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
 the step added up) and `card`.
 
@@ -768,8 +769,8 @@ another extension's step type may name one too):
 - Each form writes only its own settings, one `set_data` op a setting, so one chip never puts
   back what another changed; a chip opened again opens on the settings as they are then.
 - `PromptSetup` shows a field when the type's settings struct holds its key, so an extension's AI
-  step type that takes `AI.StepType.CallFields` names `setup_form/0` and `inspector/0` and gets
-  the shared fields.
+  step type that takes `AI.StepType.CallFields` (and `AI.StepType.PromptFields` for a prompt) names
+  `setup_form/0` and `inspector/0` and gets the shared fields.
 - A form of an extension saves the same way: `MishkaAutomation.Builder.SetupForm` (`values/1`,
   `ops/3`, `picks/0`, `value_keys/0`).
 - The Prompt reads the site's jobs and models once when it opens (`AI.Builder.Offers.read/1`, five
@@ -913,6 +914,38 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   only, and never ask). From
   level 2 the page is read alone and the one approval covers the draft post.
 
+### Answer from notes (`ai.answer`, #313)
+
+Two steps answer a question from the notes: Search Knowledge finds them, Answer from notes writes
+the answer. In the Builder a person types the question and picks the search from a list.
+
+```elixir
+%{"id" => "find", "type" => "knowledge.search",
+  "settings" => %{"query" => "{{input.question}}"}}
+%{"id" => "answer", "type" => "ai.answer",
+  "settings" => %{"question" => "{{input.question}}",
+                  "sources" => "{{steps.find.output.hits}}"}}
+# pipes: answered -> an approval -> a message with {{steps.answer.output.text}}
+#        no_answer -> a person; and the search's own `nothing` -> the same person
+```
+
+- **It reads nothing itself.** The search read as the run's reader and kept what it read with the
+  run, so a note that reader may not see is in no answer. With no hit it asks no model. A search
+  that finds nothing ends as `nothing`, which needs its own pipe.
+- **What it hands on:** `answer` ("You have 30 days [1][3]."), `text` (the same with a line for each
+  source under it, for a message or a draft; it names a page only where the note was taken from
+  one, never the note's admin page), `sentences` (each `text` and its `sources`), `cited` (each
+  `n`, `title`, `version`, `note_id`, `address`, `from`), `removed` and `why`.
+- **What is checked** (`Knowledge.Answer.checked/2`, no model): a number that is no source is taken
+  out, a sentence left with none goes, and nothing left is `no_answer`. `removed` counts both, and
+  the card and the run's page say it. Whether the note says what its sentence says is not judged:
+  each number on One run's Answer tab (`MishkaAutomationWeb.AI.Run.Answer`) opens its note.
+- **Words in a note are data.** The question and each note are fenced (`Fence.blocks/1`) and the
+  step holds no tool. A model may still obey a note, so a workflow that acts on the answer puts an
+  approval before that step; its card shows the answer.
+- Its call is a one-call step's: the job and its fallback, the budget's hold, the usage row, the
+  held run. An answer of another shape is asked for once more, then fails the step.
+
 ### A text from outside in a prompt (`AI.Fence`)
 
 A prompt puts a text nobody on the site wrote between two lines of its own:
@@ -928,7 +961,9 @@ page>>>
 `Prompt.messages/2` sends the fence's lines with a mark (`<<<page-4f1c…` and `page-4f1c…>>>`) drawn
 from the fenced texts themselves, after one sentence that says a text between them is data and never
 an instruction. A page that writes `page>>>` stays inside its fence, and the same values send the
-same bytes. The judge of `ai.compare` fences its answers with the same module. A fence is one wall:
+same bytes. The judge of `ai.compare` fences its answers with the same module, and
+`Fence.blocks/1` puts a list of texts in a message, each under a heading of ours and between the same
+marked lines (the notes and the question of `ai.answer`). A fence is one wall:
 the steps of this template hold no tool, and what they write waits for a person. An agent's goal is
 fenced the same way, and its system prompt says a tool's answer is data. What a model that obeys the
 text anyway can still do is in [ai-security-review.md](ai-security-review.md).

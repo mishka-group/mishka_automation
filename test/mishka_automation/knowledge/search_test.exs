@@ -120,6 +120,24 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
              |> Enum.find(&(&1.note_id == boxes.id))
   end
 
+  test "a hit shows the first lines of its piece, and hands on the whole piece when asked", ctx do
+    filler = for n <- 1..12, do: "Refund case #{n} was looked at by the desk on its own day. "
+    text = Enum.join(filler) <> "The refund code of the year is BLUE-42."
+    note!(ctx.memory, title: "Refund cases", text: text, actor: ctx.admin)
+    index!(ctx.site)
+
+    assert [%{cite: %{passage: shown}, passages: [shown]}] =
+             search(ctx.admin, "refund cases").hits
+
+    assert String.length(shown) <= 301
+    refute shown =~ "BLUE-42"
+
+    assert [%{cite: %{passage: whole}, passages: [^shown]}] =
+             search(ctx.admin, "refund cases", passage: Search.whole_piece()).hits
+
+    assert whole =~ "BLUE-42"
+  end
+
   test "the pieces of one note fold into one hit with its best passages", ctx do
     note = note!(ctx.memory, title: "Refunds", text: @refunds, actor: ctx.admin)
     index!(ctx.site)

@@ -16,9 +16,17 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     ai = Enum.filter(Library.steps(%{}), &(&1.section == "ai"))
 
     assert Enum.map(ai, & &1.label) ==
-             ["Generate", "Extract", "Classify", "Agent", "Coding agent", "Compare models"]
+             [
+               "Generate",
+               "Extract",
+               "Classify",
+               "Answer from notes",
+               "Agent",
+               "Coding agent",
+               "Compare models"
+             ]
 
-    assert Enum.map(ai, & &1.icon) == ~w(spark list list spark code spark)
+    assert Enum.map(ai, & &1.icon) == ~w(spark list list book spark code spark)
 
     assert [%{locked: sentence, pick: false} = later] = Enum.filter(ai, & &1[:locked])
     assert later.label == "Coding agent" and later.line == sentence

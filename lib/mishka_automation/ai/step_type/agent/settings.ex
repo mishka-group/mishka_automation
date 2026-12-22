@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.AI.StepType.Agent.Settings do
   @moduledoc """
   What an Agent step asks (`ai.agent`, #260): the shared settings of every AI step
-  (`MishkaAutomation.AI.StepType.CallFields`: the job or model, effort, instructions, skills, and
-  `prompt`, the goal, its `{{path}}` placeholders filled from the run), and:
+  (`MishkaAutomation.AI.StepType.CallFields`: the job or model, effort, instructions and skills;
+  `MishkaAutomation.AI.StepType.PromptFields`: `prompt`, the goal, its `{{path}}` placeholders filled from the run), and:
 
     * `tools`: the MCP hub's tools it may use, by name (`automation_test:project:read`,
       `runs.read`, an outside server's `outside:<prefix>:<tool>`); a tool the run's person may
@@ -25,7 +25,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
       (`MishkaAutomation.AI.StepType.Extract`): the model ends by calling `give_answer` with
       them, and the step hands them on.
   """
-  use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+  use GuardedStruct,
+    fragments: [
+      MishkaAutomation.AI.StepType.CallFields,
+      MishkaAutomation.AI.StepType.PromptFields
+    ]
+
   use Gettext, backend: MishkaCmsCore.Gettext
 
   guardedstruct authorized_fields: true do

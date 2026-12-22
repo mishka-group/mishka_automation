@@ -537,7 +537,8 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    shows them side by side. `search(…, rerank: false)` skips it.
 8. **Hits.** Pieces of one item are folded into one hit with its best passages, and each hit
    carries a citation: the title, the source, the address or the note, the version, the piece's
-   place and the passage.
+   place and the passage, its first 300 letters. `search(…, passage: Search.whole_piece())` hands
+   on the whole piece there, as the Search Knowledge step does: a later step answers from it.
 
 With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
 changes for a caller. A search costs five queries and, in hybrid mode, one embedding of the
@@ -565,9 +566,14 @@ scope and version, so the run still shows it after the note goes old) and `Knowl
 (each note's finds per day). A person reads their own searches; a master and a holder of all of
 Automation read the site's, and a run's reads unless the note was personal.
 
-`Knowledge.ask/3` is search plus an answer. Without a model it answers the best passages with
-their citations. With the AI step it writes an answer in which every sentence names its source
-number, and a number that is not among the hits is removed before it is shown.
+`Knowledge.ask/3` is search with its best passages as numbered sources. It asks no model and its
+`answer` is nil. A written answer has two places:
+
+- **In a workflow**, the step Answer from notes (`ai.answer`, #313, [ai.md](ai.md)) writes it from
+  the hits of a Search Knowledge step, so its cost counts for the run, its workflow and its project.
+  Every sentence names its source's number; a number that is no source is removed before anybody
+  sees it (`MishkaAutomation.Knowledge.Answer`), and with nothing left it says there is no answer.
+- **On the hub**, the agent that called `knowledge.ask` writes it from the sources itself.
 
 ## Permissions
 
@@ -729,7 +735,7 @@ them, hand-written tools keep the names the design uses, all through `Hub.Call.r
 | Tool | Does | Default |
 |---|---|---|
 | `knowledge.search` | hits with citations, for the caller's person | runs alone |
-| `knowledge.ask` | search and an answer with citations | runs alone |
+| `knowledge.ask` | the best passages as numbered sources, for the agent to write its answer from | runs alone |
 | `knowledge.save` | keeps a note, in the person's notebook when it names no memory; an agent's note waits for a person when the memory says so | asks first, a change |
 | `knowledge.add_source` | adds a capturing source to a memory | asks first |
 

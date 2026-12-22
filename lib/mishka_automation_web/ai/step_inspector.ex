@@ -152,7 +152,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       id={@id <> "-prompt"}
       data-testid="step-setup"
       phx-hook="PbSeoFields"
-      data-seo-fields="form[prompt]"
+      data-seo-fields="form[prompt] form[question]"
     >
       <p class="m-0 mb-2.5 text-[11.5px] font-medium text-(--pb-text-hint)">{@info.summary}</p>
       <div :if={@offers == :reading} data-testid="ai-setup-loading" aria-busy="true">
@@ -192,7 +192,12 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         current_user={@current_user}
         submit={:external}
         defaults={
-          Map.merge(@kept.setup, %{offers: @offers, rail: "#" <> @rail, inspector: "#" <> @id})
+          Map.merge(@kept.setup, %{
+            offers: @offers,
+            notes: notes(@values),
+            rail: "#" <> @rail,
+            inspector: "#" <> @id
+          })
         }
       />
       <p
@@ -208,6 +213,13 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       </div>
     </div>
     """
+  end
+
+  # The hits the steps before this one hand on, for the step that answers from them.
+  defp notes(values) do
+    for %{path: path, from: from, kind: "[…]"} <- values,
+        String.ends_with?(path, ".output.hits"),
+        do: {from, "{{" <> path <> "}}"}
   end
 
   # How a step whose outcomes are its own (Sort with a model's labels) leads on: a group's pipes

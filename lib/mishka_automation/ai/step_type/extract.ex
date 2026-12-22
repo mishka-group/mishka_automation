@@ -75,7 +75,11 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     (`MishkaAutomation.AI.StepType.CallFields`), and its shape: the `fields` a person adds, or
     the `shape` module an extension names.
     """
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
       sub_field :fields, list(struct()), structs: true, authorized_fields: true do
