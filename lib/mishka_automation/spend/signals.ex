@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Spend.Signals do
       argument :cache_write, :integer, allow_nil?: false, default: 0
       argument :reasoning, :integer, allow_nil?: false, default: 0
       argument :cost, :decimal, allow_nil?: false, default: 0
+      argument :unpriced_calls, :integer, allow_nil?: false, default: 0
     end
   end
 end

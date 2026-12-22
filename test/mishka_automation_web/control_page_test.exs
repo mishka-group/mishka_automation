@@ -611,6 +611,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert stats["Project"] == ctx.project.name
     assert stats["Tokens"] == "1,640"
     assert stats["Cost"] == "$0.0123"
+
+    unpriced = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    usage!(ctx.site, run_id: unpriced.id, provider: "nobody", model: "unknown")
+    assert {:ok, read} = Page.trace(ctx.admin, unpriced.id)
+    assert %{value: "no price"} = Enum.find(Trace.build(read).stats, &(&1.key == "Cost"))
   end
 
   test "a filter no line passes says so and offers to clear the filters", ctx do

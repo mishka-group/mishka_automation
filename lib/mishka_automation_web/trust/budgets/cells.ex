@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
 
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Spend.Page, as: Money
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Routes
 
   @kinds ~w(workflow team project person)
@@ -63,7 +64,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
 
   @doc """
   What a budget row shows: `:name`, `:kind` (its scope), `:icon` and `:tile`, `:spent` and `:cap`
-  (dollars), `:text` ("$38.20 / $60"), `:pct` (0 to 100), `:warn_at`, `:state` with its `:word`,
+  (dollars), `:text` ("$38.20 / $60", "no price / $60" when no price is known for what it called),
+  `:uncounted` (`uncounted/1`), `:pct` (0 to 100), `:warn_at`, `:state` with its `:word`,
   `:pill` and `:bar` classes, and `:link` (`%{href:, tip:}`, nil for a team: teams of bots have no
   page yet, #58).
   """
@@ -80,7 +82,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
       tile: tile,
       spent: spent,
       cap: budget.cap,
-      text: gettext("{$spent} / {$cap}", spent: Money.money(spent), cap: cap(budget.cap)),
+      text: gettext("{$spent} / {$cap}", spent: spent_text(budget), cap: cap(budget.cap)),
+      uncounted: uncounted(unpriced(budget)),
       pct: Money.pct(spent, budget.cap),
       warn_at: budget.warn_at,
       state: state,
@@ -95,6 +98,27 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   @spec spent(map()) :: Decimal.t()
   def spent(%{spent: %Decimal{} = spent}), do: spent
   def spent(_budget), do: Decimal.new(0)
+
+  @doc "What a budget spent as its rows and its form write it (`MishkaAutomation.Spend.Words`)."
+  @spec spent_text(map()) :: String.t()
+  def spent_text(budget), do: budget |> spent() |> Words.cost(unpriced(budget))
+
+  defp unpriced(%{unpriced_calls: calls}) when is_integer(calls), do: calls
+  defp unpriced(_budget), do: 0
+
+  @doc """
+  What a budget says of its `calls` to models no price is known for, which its cap cannot count;
+  nil when there is none.
+  """
+  @spec uncounted(non_neg_integer()) :: String.t() | nil
+  def uncounted(0), do: nil
+
+  def uncounted(calls),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no known price, so a budget cannot count it all.}}\n* {{{$count} calls used a model with no known price, so a budget cannot count them all.}}",
+        count: calls
+      )
 
   @doc ~s(A cap as the rows write it: whole dollars without cents, "$60", else "$12.50".)
   @spec cap(Decimal.t()) :: String.t()

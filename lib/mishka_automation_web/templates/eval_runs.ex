@@ -140,6 +140,6 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
   defp name(%{email: email}), do: to_string(email)
   defp name(_person), do: ""
 
-  defp cost(nil), do: gettext("Free")
+  defp cost(nil), do: gettext("not counted")
   defp cost(cost), do: "$" <> Decimal.to_string(Decimal.round(cost, 4))
 end

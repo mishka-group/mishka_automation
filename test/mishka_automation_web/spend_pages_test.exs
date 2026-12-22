@@ -95,6 +95,26 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
 
   defp month_start(ctx), do: Date.beginning_of_month(ctx.today)
 
+  test "a model with no known price reads no price on every page of spend, never $0", ctx do
+    person = person!(ctx.site)
+    usage!(ctx.site, provider: "nobody", model: "unknown", person_id: person.id)
+
+    home = open(ctx.admin, "/admin/dashboard/automation")
+    assert text(home, "[data-testid=overview-fuel-spent]") == "no price"
+    assert text(home, "[data-testid=overview-fuel-projected]") == "projected n/a"
+    assert text(home, "[data-testid=overview-fuel-model]") =~ "no price"
+    assert text(home, "[data-testid=overview-band-spend]") =~ "no price"
+
+    assert ctx.admin |> open(@control) |> text("[data-testid=control-vital-spend]") =~ "no price"
+
+    assert ctx.admin |> open("/admin/dashboard/automation/people") |> row_of(person) ==
+             "no price · no limit set"
+
+    view = open(ctx.admin, "/admin/dashboard/automation/people/#{person.id}")
+    assert text(view, "[data-testid=person-stat-spend]") =~ "no price"
+    assert text(view, "[data-testid=person-usage]") =~ "no price this month"
+  end
+
   describe "People" do
     test "the Spend column is each person's month against their budget, read with the people",
          ctx do

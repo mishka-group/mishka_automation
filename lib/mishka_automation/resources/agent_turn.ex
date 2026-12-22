@@ -118,6 +118,7 @@ defmodule MishkaAutomation.AgentTurn do
         :tokens_out,
         :cache_read,
         :cost,
+        :cost_from,
         :ran_ms
       ]
 
@@ -138,6 +139,7 @@ defmodule MishkaAutomation.AgentTurn do
         :tokens_out,
         :cache_read,
         :cost,
+        :cost_from,
         :ran_ms,
         :updated_at
       ]
@@ -269,6 +271,13 @@ defmodule MishkaAutomation.AgentTurn do
       public? true
       constraints min: 0
       description "What the turn's model call cost, in US dollars."
+    end
+
+    attribute :cost_from, :atom do
+      public? true
+      constraints one_of: MishkaAutomation.Usage.cost_from()
+
+      description "Where the cost came from, as its usage row says (`none`: no price is known for its model)."
     end
 
     attribute :ran_ms, :integer,

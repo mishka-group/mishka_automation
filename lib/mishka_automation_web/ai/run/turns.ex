@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{AgentTurn, Topics}
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
 
   @impl true
@@ -151,7 +152,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
               {gettext("{$in} in, {$out} out, {$cost}",
                 in: turn.tokens_in,
                 out: turn.tokens_out,
-                cost: dollars(turn.cost)
+                cost: Words.cost(turn.cost, unpriced(turn), 4)
               )}
             </span>
           </div>
@@ -201,8 +202,8 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
     """
   end
 
-  defp dollars(%Decimal{} = cost), do: "$" <> (cost |> Decimal.round(4) |> Decimal.to_string())
-  defp dollars(_none), do: "$0"
+  defp unpriced(%{cost_from: from}) when from in [:none, :partial], do: 1
+  defp unpriced(_priced), do: 0
 
   defp state_text("started"), do: gettext("started")
   defp state_text("ran"), do: gettext("ran")

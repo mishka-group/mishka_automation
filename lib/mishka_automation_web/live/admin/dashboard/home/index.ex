@@ -88,6 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   require Logger
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -496,7 +497,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: (month && SpendPage.dollars(month.spent)) || "—",
+        value: (month && Words.dollars(month.spent, month.unpriced_calls)) || "—",
         note: spend_note(month),
         fg: "text-[#a5a1ff]",
         dot: "bg-[#a5a1ff]",

@@ -45,11 +45,13 @@ defmodule MishkaAutomation.Spend.Budgets do
   @type part_key :: {:model, String.t() | nil, String.t() | nil} | :tool | :agent | :other
 
   @doc """
-  This month of `site_id` (nil: every site) on its day at `now`: `:spent`, `:cap` (the month
+  This month of `site_id` (nil: every site) on its day at `now`: `:spent`, `:unpriced_calls` (its
+  calls no full price is known for, which no budget can count), `:cap` (the month
   budget's, nil when none is set), `:day_cap` (the day budget's, the daily limit), `:pct`,
   `:projected` (`MishkaAutomation.Spend.projection/2`), `:left` (what the cap leaves, nil with no
-  cap), `:today`, `:first`, `:last`, and `:days`: what each day of the month spent, the first day
-  first, nil for a day still to come. Two queries.
+  cap), `:today`, `:first`, `:last`, `:days`: what each day of the month spent, the first day
+  first, nil for a day still to come, and `:unpriced_days`, each day's calls with no full price.
+  Two queries.
   """
   @spec month(String.t() | nil, map() | nil, DateTime.t()) :: map()
   def month(site_id, actor, now \\ DateTime.utc_now()) do
@@ -68,6 +70,7 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     %{
       spent: spent,
+      unpriced_calls: sums[:unpriced_calls] || 0,
       cap: caps.month,
       day_cap: caps.day,
       pct: Spend.Page.pct(spent, caps.month),
@@ -82,16 +85,22 @@ defmodule MishkaAutomation.Spend.Budgets do
             :gt -> nil
             _past_or_today -> decimal(sums[Reads.key(:day, day.day)])
           end
-        end
+        end,
+      unpriced_days:
+        for(day <- Date.range(first, last), do: sums[Reads.key(:unpriced, day.day)] || 0)
     }
   end
 
   defp month_sums(first, today) do
-    [{:spent, :sum, field: :cost}] ++
-      for day <- Date.range(first, today) do
-        {Reads.key(:day, day.day), :sum,
-         field: :cost, query: Ash.Query.filter(UsageDay, day == ^day)}
-      end
+    [{:spent, :sum, field: :cost}, {:unpriced_calls, :sum, field: :unpriced_calls}] ++
+      Enum.flat_map(Date.range(first, today), fn day ->
+        of_day = Ash.Query.filter(UsageDay, day == ^day)
+
+        [
+          {Reads.key(:day, day.day), :sum, field: :cost, query: of_day},
+          {Reads.key(:unpriced, day.day), :sum, field: :unpriced_calls, query: of_day}
+        ]
+      end)
   end
 
   @doc """
@@ -152,9 +161,11 @@ defmodule MishkaAutomation.Spend.Budgets do
   end
 
   @doc """
-  Today of `site_id` (nil: every site) at `now`: `:spent` (so far), `:day_cap` (the daily
+  Today of `site_id` (nil: every site) at `now`: `:spent` (so far), `:unpriced_calls` (those of
+  it no full price is known for), `:day_cap` (the daily
   limit, nil when none is set), `:pct` of it, `:hours_left` until the site's midnight, `:hour`
   (the hour now, 0 to 23), `:hours` (what each of the 24 hours spent, nil for an hour to come),
+  `:unpriced_hours` (each hour's calls with no full price),
   and `:spenders`: the workflows that spent most today (`%{id:, name:, site_id:, cost:, runs:}`,
   at most four) and `:rest` (`%{cost:, runs:}`, everything else). Three queries.
   """
@@ -181,6 +192,7 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     %{
       spent: spent,
+      unpriced_calls: sums[:unpriced_calls] || 0,
       day_cap: caps.day,
       pct: Spend.Page.pct(spent, caps.day),
       hour: hour,
@@ -191,6 +203,7 @@ defmodule MishkaAutomation.Spend.Budgets do
         for index <- 0..23 do
           (index <= hour && decimal(sums[Reads.key(:hour, index)])) || nil
         end,
+      unpriced_hours: for(index <- 0..23, do: sums[Reads.key(:unpriced, index)] || 0),
       spenders: spenders,
       rest: %{
         cost: spenders |> Enum.reduce(spent, &Decimal.sub(&2, &1.cost)) |> Decimal.max(0),
@@ -200,15 +213,24 @@ defmodule MishkaAutomation.Spend.Budgets do
   end
 
   defp hour_sums(start) do
-    [{:spent, :sum, field: :cost}, {:runs, :count, field: :run_id, uniq?: true}] ++
-      for index <- 0..23 do
+    [
+      {:spent, :sum, field: :cost},
+      {:unpriced_calls, :count, query: unpriced(Usage)},
+      {:runs, :count, field: :run_id, uniq?: true}
+    ] ++
+      Enum.flat_map(0..23, fn index ->
         from = DateTime.add(start, index, :hour)
         to = DateTime.add(from, 1, :hour)
+        of_hour = Ash.Query.filter(Usage, inserted_at >= ^from and inserted_at < ^to)
 
-        {Reads.key(:hour, index), :sum,
-         field: :cost, query: Ash.Query.filter(Usage, inserted_at >= ^from and inserted_at < ^to)}
-      end
+        [
+          {Reads.key(:hour, index), :sum, field: :cost, query: of_hour},
+          {Reads.key(:unpriced, index), :count, query: unpriced(of_hour)}
+        ]
+      end)
   end
+
+  defp unpriced(query), do: Ash.Query.filter(query, cost_from in [:none, :partial])
 
   # The workflows that spent most today, each with its runs today: one read of the workflows,
   # their spend summed from the day lines and their runs counted from the usage rows in the same
@@ -279,8 +301,8 @@ defmodule MishkaAutomation.Spend.Budgets do
 
   @doc """
   This month of `site_id` (nil: every site) by model: `:spent` (every kind), `:parts`, each
-  `%{key:, kind:, provider:, model:, name:, cost:, calls:, share:}` (`share` in percent of the
-  spend), the models that spent most first (at most eight; the rest in one part, `:other`), then
+  `%{key:, kind:, provider:, model:, name:, cost:, calls:, unpriced_calls:, share:}` (`share` in
+  percent of the spend), the models that spent most first (at most eight; the rest in one part, `:other`), then
   the tools that cost money and the coding agents. Two queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
@@ -332,10 +354,22 @@ defmodule MishkaAutomation.Spend.Budgets do
     other_calls =
       max((sums[:model_calls] || 0) - Enum.reduce(shown, 0, &(&1.calls + &2)), 0)
 
+    other_unpriced =
+      max((sums[:model_unpriced] || 0) - Enum.sum_by(shown, & &1.unpriced_calls), 0)
+
     other =
       case other_calls do
-        0 -> []
-        _some -> [part(:other, %{cost: other_cost, calls: other_calls}, spent)]
+        0 ->
+          []
+
+        _some ->
+          [
+            part(
+              :other,
+              %{cost: other_cost, calls: other_calls, unpriced_calls: other_unpriced},
+              spent
+            )
+          ]
       end
 
     %{
@@ -354,7 +388,8 @@ defmodule MishkaAutomation.Spend.Budgets do
     [
       {:spent, :sum, field: :cost},
       {:model_cost, :sum, field: :cost, query: models},
-      {:model_calls, :sum, field: :calls, query: models}
+      {:model_calls, :sum, field: :calls, query: models},
+      {:model_unpriced, :sum, field: :unpriced_calls, query: models}
     ] ++
       Enum.flat_map(Enum.with_index(pairs), fn {{provider, model}, index} ->
         of_pair = pair(models, provider, model)
@@ -362,7 +397,8 @@ defmodule MishkaAutomation.Spend.Budgets do
 
         [
           {Reads.key(key, :cost), :sum, field: :cost, query: of_pair},
-          {Reads.key(key, :calls), :sum, field: :calls, query: of_pair}
+          {Reads.key(key, :calls), :sum, field: :calls, query: of_pair},
+          {Reads.key(key, :unpriced), :sum, field: :unpriced_calls, query: of_pair}
         ]
       end) ++
       Enum.flat_map([:tool, :agent], fn kind ->
@@ -371,7 +407,8 @@ defmodule MishkaAutomation.Spend.Budgets do
 
         [
           {Reads.key(key, :cost), :sum, field: :cost, query: of_kind},
-          {Reads.key(key, :calls), :sum, field: :calls, query: of_kind}
+          {Reads.key(key, :calls), :sum, field: :calls, query: of_kind},
+          {Reads.key(key, :unpriced), :sum, field: :unpriced_calls, query: of_kind}
         ]
       end)
   end
@@ -391,12 +428,13 @@ defmodule MishkaAutomation.Spend.Budgets do
         key,
         %{
           cost: decimal(sums[Reads.key(prefix, :cost)]),
-          calls: sums[Reads.key(prefix, :calls)] || 0
+          calls: sums[Reads.key(prefix, :calls)] || 0,
+          unpriced_calls: sums[Reads.key(prefix, :unpriced)] || 0
         },
         spent
       )
 
-  defp part(key, %{cost: cost, calls: calls}, spent) do
+  defp part(key, %{cost: cost, calls: calls, unpriced_calls: unpriced}, spent) do
     {provider, model} = names(key)
 
     %{
@@ -406,6 +444,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       model: model,
       cost: cost,
       calls: calls,
+      unpriced_calls: unpriced,
       share: Spend.Page.pct(cost, (Decimal.compare(spent, 0) == :gt && spent) || nil)
     }
   end
@@ -419,16 +458,19 @@ defmodule MishkaAutomation.Spend.Budgets do
   @doc """
   Where one part of `models/3` (`key`: `{:model, provider, model}`, `:tool`, `:agent` or
   `:other`) went this month on `site_id` (nil: every site): the projects it spent most on, at
-  most five (`%{id:, name:, cost:}`), and `:rest` for the spend of no project or of the others.
+  most five (`%{id:, name:, cost:}`), `:rest` for the spend of no project or of the others, and
+  `:unpriced_calls`, those no full price is known for.
   Three queries; none for `:other`.
   """
   @spec model(String.t() | nil, map() | nil, part_key(), DateTime.t()) :: %{
           projects: [map()],
-          rest: Decimal.t()
+          rest: Decimal.t(),
+          unpriced_calls: non_neg_integer()
         }
   def model(site_id, actor, key, now \\ DateTime.utc_now())
 
-  def model(_site_id, _actor, :other, _now), do: %{projects: [], rest: Decimal.new(0)}
+  def model(_site_id, _actor, :other, _now),
+    do: %{projects: [], rest: Decimal.new(0), unpriced_calls: 0}
 
   def model(site_id, actor, key, now) do
     {first, today} = month_so_far(site_id, now)
@@ -454,7 +496,7 @@ defmodule MishkaAutomation.Spend.Budgets do
     sums =
       of_key
       |> Ash.aggregate(
-        [{:all, :sum, field: :cost}] ++
+        [{:all, :sum, field: :cost}, {:unpriced_calls, :sum, field: :unpriced_calls}] ++
           (ids
            |> Enum.with_index()
            |> Enum.map(fn {id, index} ->
@@ -478,6 +520,7 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     %{
       projects: projects,
+      unpriced_calls: sums[:unpriced_calls] || 0,
       rest:
         projects
         |> Enum.reduce(decimal(sums[:all]), &Decimal.sub(&2, &1.cost))

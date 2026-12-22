@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   @blocks %{"activity" => :activity, "latest" => :latest, "budget" => :budget}
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words, as: SpendWords
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -685,11 +686,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     """
   end
 
-  defp budget_text(%{spent: spent, cap: nil}),
-    do: gettext("{$used}, no budget set", used: SpendPage.money(spent))
+  defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: nil}),
+    do: gettext("{$used}, no budget set", used: SpendWords.cost(spent, unpriced))
 
-  defp budget_text(%{spent: spent, cap: cap}),
-    do: gettext("{$used} of {$cap}", used: SpendPage.money(spent), cap: SpendPage.money(cap))
+  defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: cap}),
+    do:
+      gettext("{$used} of {$cap}",
+        used: SpendWords.cost(spent, unpriced),
+        cap: SpendPage.money(cap)
+      )
 
   defp suite_text(nil), do: gettext("none")
 

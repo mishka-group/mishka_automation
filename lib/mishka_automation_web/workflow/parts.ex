@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Routes
@@ -839,7 +840,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             >
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Share of the cost")}</dt>
               <dd class="m-0 mt-0.5 text-[14px] font-semibold">
-                {(@numbers && @numbers["cost_share"]) || 0}%
+                {cost_share(@numbers)}
               </dd>
             </div>
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
@@ -947,6 +948,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     </Windows.drawer>
     """
   end
+
+  # The percent of its runs' cost; a step whose calls have no known price has no share to say.
+  defp cost_share(%{"cost_share" => share}) when is_integer(share) and share > 0, do: "#{share}%"
+  defp cost_share(%{"unpriced" => calls}) when calls > 0, do: Words.none()
+  defp cost_share(_none), do: "0%"
 
   defp version_title(%{version: %{number: n}}, workflow),
     do: gettext("v{$n} of \"{$name}\"", n: n, name: workflow.name)

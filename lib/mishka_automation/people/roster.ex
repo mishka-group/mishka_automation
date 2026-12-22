@@ -84,6 +84,7 @@ defmodule MishkaAutomation.People.Roster do
     :removed,
     :waiting,
     :spent,
+    :unpriced_calls,
     :cap
   ]
 
@@ -190,6 +191,13 @@ defmodule MishkaAutomation.People.Roster do
   defp number(query, :spent, %{days: %{first: first, last: last}}, site_id),
     do:
       aggregate(query, :spent, :sum, UsageDay, :cost,
+        filter: expr(person_id == parent(id) and day >= ^first and day <= ^last),
+        site_id: site_id
+      )
+
+  defp number(query, :unpriced_calls, %{days: %{first: first, last: last}}, site_id),
+    do:
+      aggregate(query, :unpriced_calls, :sum, UsageDay, :unpriced_calls,
         filter: expr(person_id == parent(id) and day >= ^first and day <= ^last),
         site_id: site_id
       )
@@ -363,6 +371,7 @@ defmodule MishkaAutomation.People.Roster do
       removed?: numbers[:removed] == true,
       waiting: numbers[:waiting] || 0,
       spent: numbers[:spent] || Decimal.new(0),
+      unpriced_calls: numbers[:unpriced_calls] || 0,
       cap: numbers[:cap],
       own_steps: numbers[:own_steps] || 0,
       approver?: user.calculations[:approver] == true,

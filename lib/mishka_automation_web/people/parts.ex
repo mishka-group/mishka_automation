@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.People.{Page, Sample}
@@ -1192,7 +1193,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           "text-[26px] font-semibold tracking-[-0.02em] text-[#17161a]",
           Components.space_font()
         ]}>
-          {SpendPage.money(@usage.spend.spent)}
+          {Words.cost(@usage.spend.spent, @usage.spend.unpriced_calls)}
         </span>
         <span class="text-[13px] font-semibold text-[#5c5a54]" data-testid="person-usage-of">
           {of_this_month(@usage.spend)}

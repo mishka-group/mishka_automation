@@ -532,7 +532,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         gettext("Budget of {$name}", name: Budgets.Cells.short_name(budget) |> capitalized()),
       sub:
         gettext("It has spent {$spent} so far this {$period}.",
-          spent: Spend.Page.money(Budgets.Cells.spent(budget)),
+          spent: Budgets.Cells.spent_text(budget),
           period: period_word(budget.period)
         ),
       defaults: Budgets.Form.change_defaults(budget)
@@ -553,11 +553,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   # One budget as the person reads it, with what it spent and its name: one query.
   defp budget_row(user, query) do
     today = Spend.today(user.site_id)
+    period = %{today: today, first: Date.beginning_of_month(today)}
     opts = Reads.reader(user)
 
     query
     |> Ash.Query.for_read((Scope.master?(user) && :every_site) || :read, %{}, opts)
-    |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+    |> Ash.Query.load(spent: period, unpriced_calls: period)
     |> Ash.Query.load(:name)
     |> Ash.Query.limit(1)
     |> Ash.read_one(opts)

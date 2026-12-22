@@ -363,7 +363,15 @@ defmodule MishkaAutomation.AI.Skills do
         Map.put(sum, key, all |> Enum.map(&(Map.get(&1, key) || 0)) |> Enum.sum())
       end)
 
-    %{answer | usage: Map.put(total, :cost, cost(all))}
+    %{answer | usage: Map.merge(total, %{cost: cost(all), cost_from: cost_from(all, usage)})}
+  end
+
+  # One call with no full price leaves the sum of them all without one.
+  defp cost_from(usages, usage) do
+    case Enum.any?(usages, &(&1[:cost_from] in [:none, :partial])) do
+      true -> :partial
+      false -> usage[:cost_from]
+    end
   end
 
   defp cost(usages) do

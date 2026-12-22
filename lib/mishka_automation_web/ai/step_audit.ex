@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_no_key` | a model the step asks has no provider that answers: its job has no model on the site, the model is gone or off, or its provider has no key or is turned off. A comparison's candidates and its judge are asked too |
   | `ai_judge` | a comparison whose judge would grade its own work (`MishkaAutomation.AI.Judge.apart/2`) |
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
+  | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
 
   A tool always asks when the step says so, when a rule of the site does
@@ -67,7 +68,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
     Enum.flat_map(steps, &no_key(&1, providers, jobs)) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
-      Enum.flat_map(agents, &no_cap/1) ++
+      Enum.flat_map(agents, &cap(&1, providers, jobs)) ++
       nobody_answers(agents, site_id, ctx)
   end
 
@@ -182,7 +183,44 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
   defp judge(_step, _site_id), do: []
 
-  ## An agent with no cap
+  ## An agent nothing stops by its cost
+
+  defp cap(step, providers, jobs) do
+    case unpriced(named(step.settings), providers, jobs) do
+      nil -> no_cap(step)
+      model -> [no_price(step.id, model)]
+    end
+  end
+
+  # The id of the model a step asks when no price is known for it.
+  defp unpriced(%{"job" => key}, providers, jobs),
+    do: unpriced(%{"model_id" => jobs[key][:model]}, providers, jobs)
+
+  defp unpriced(%{"model_id" => id}, providers, _jobs) do
+    Enum.find_value(providers, fn provider ->
+      Enum.find_value(
+        provider.models,
+        &(&1.key == id and not Providers.priced?(provider, &1) and &1.id)
+      )
+    end)
+  end
+
+  defp no_price(id, model),
+    do: %{
+      key: "ai-no-price-#{id}",
+      rule: "ai_no_price",
+      group: gettext("Steps"),
+      node: id,
+      field: "max_cost",
+      message: gettext("Its cost cannot be counted"),
+      detail:
+        gettext(
+          "No price is known for {$model}, so neither Most cost nor a budget stops this step, unless its provider reports what a call cost. Most rounds and Most tool calls still stop it.",
+          model: model
+        ),
+      suggestion: gettext("Set the model's price in Settings, Models and providers."),
+      fixes: []
+    }
 
   defp no_cap(%{settings: %{"max_cost" => cost}}) when is_number(cost), do: []
 

@@ -7,8 +7,9 @@ defmodule MishkaAutomation.UsageDay do
   The spend of one site on one day, one line for each workflow, project, person, team, provider,
   model and kind of call (#257), so a page and a budget never sum the raw usage rows: the lines
   of a month are at most a few thousand, whatever the month holds. Its numbers are the sums of its
-  usage rows (`MishkaAutomation.Usage`): the calls, the tokens of each kind and the cost in US
-  dollars.
+  usage rows (`MishkaAutomation.Usage`): the calls, the tokens of each kind, the cost in US
+  dollars and the calls no full price is known for (`unpriced_calls`), so a sum of lines never reads
+  as free when its model has no price.
 
   Kept by the write of the usage row itself: a first write emits `:spent`
   (`MishkaAutomation.Spend.Signals`) and `:add` adds it to its line in the same transaction, in
@@ -29,7 +30,15 @@ defmodule MishkaAutomation.UsageDay do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @counted [:tokens_in, :tokens_out, :cache_read, :cache_write, :reasoning, :cost]
+  @counted [
+    :tokens_in,
+    :tokens_out,
+    :cache_read,
+    :cache_write,
+    :reasoning,
+    :cost,
+    :unpriced_calls
+  ]
 
   postgres do
     table "mishka_automation_usage_days"
@@ -79,6 +88,12 @@ defmodule MishkaAutomation.UsageDay do
       change atomic_update(:cache_write, expr(cache_write + upsert_conflict(:cache_write)))
       change atomic_update(:reasoning, expr(reasoning + upsert_conflict(:reasoning)))
       change atomic_update(:cost, expr(cost + upsert_conflict(:cost)))
+
+      change atomic_update(
+               :unpriced_calls,
+               expr(unpriced_calls + upsert_conflict(:unpriced_calls))
+             )
+
       change MishkaCmsCore.Runtime.Resources.Changes.SiteFromTenant
     end
   end
@@ -131,6 +146,14 @@ defmodule MishkaAutomation.UsageDay do
     attribute :cache_write, :integer, allow_nil?: false, default: 0, public?: true
     attribute :reasoning, :integer, allow_nil?: false, default: 0, public?: true
     attribute :cost, :decimal, allow_nil?: false, default: Decimal.new(0), public?: true
+
+    attribute :unpriced_calls, :integer do
+      allow_nil? false
+      default 0
+      public? true
+
+      description "Its calls the price list prices only in part, or not at all: `cost` is then the least they cost."
+    end
   end
 
   relationships do

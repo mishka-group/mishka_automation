@@ -51,6 +51,7 @@ defmodule MishkaAutomation.AI.Step do
   alias MishkaAutomation.AI.{Call, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Helpers
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
@@ -62,7 +63,8 @@ defmodule MishkaAutomation.AI.Step do
     "cache_read" => 0,
     "cache_write" => 0,
     "reasoning" => 0,
-    "cost" => nil
+    "cost" => nil,
+    "unpriced_calls" => 0
   }
 
   @typedoc "What a step has once its model answered: its outcome, its output, the answers, its card."
@@ -361,9 +363,13 @@ defmodule MishkaAutomation.AI.Step do
       "cache_read" => sum["cache_read"] + usage.cache_read,
       "cache_write" => sum["cache_write"] + usage.cache_write,
       "reasoning" => sum["reasoning"] + usage.reasoning,
-      "cost" => cost(sum["cost"], usage.cost)
+      "cost" => cost(sum["cost"], usage.cost),
+      "unpriced_calls" => sum["unpriced_calls"] + unpriced(usage)
     }
   end
+
+  defp unpriced(%{cost_from: from}) when from in [:none, :partial], do: 1
+  defp unpriced(_priced), do: 0
 
   defp cost(nil, cost), do: cost
   defp cost(sum, nil), do: sum
@@ -377,7 +383,7 @@ defmodule MishkaAutomation.AI.Step do
         in: usage.tokens_in,
         out: usage.tokens_out,
         read: usage.cache_read,
-        cost: dollars(usage.cost)
+        cost: dollars(usage.cost, unpriced(usage))
       )
 
     %{
@@ -402,10 +408,13 @@ defmodule MishkaAutomation.AI.Step do
 
   defp fell_back_said(_none), do: ""
 
-  @doc "A cost in US dollars as a person reads it: `$0.000123`, or \"no price\"."
-  @spec dollars(number() | nil) :: String.t()
-  def dollars(nil), do: gettext("no price")
-  def dollars(cost), do: "$" <> :erlang.float_to_binary(cost / 1, decimals: 6)
+  @doc """
+  A cost in US dollars as a person reads it: `$0.000123`, `$0.000123+` when `unpriced` of its calls
+  have no full price, or "no price" (`MishkaAutomation.Spend.Words`).
+  """
+  @spec dollars(number() | nil, non_neg_integer()) :: String.t()
+  def dollars(nil, _unpriced), do: Words.none()
+  def dollars(cost, unpriced), do: (cost / 1) |> Decimal.from_float() |> Words.cost(unpriced, 6)
 
   @doc """
   The card a decision after the step shows (`MishkaAutomation.Decisions.Card`): the step's own
@@ -416,6 +425,7 @@ defmodule MishkaAutomation.AI.Step do
   def card(answers, chips, proof, look) do
     last = List.last(answers)
     cost = Enum.reduce(answers, nil, &cost(&2, &1.usage.cost))
+    unpriced = Enum.sum_by(answers, &unpriced(&1.usage))
     from = Enum.find_value(answers, &fell_back(&1.fell_back))
 
     %{
@@ -424,7 +434,7 @@ defmodule MishkaAutomation.AI.Step do
         proof ++
           [
             %{"text" => gettext("Model"), "value" => short(last.model), "tone" => "ok"},
-            %{"text" => gettext("Cost"), "value" => dollars(cost), "tone" => "ok"}
+            %{"text" => gettext("Cost"), "value" => dollars(cost, unpriced), "tone" => "ok"}
           ] ++ fell_back_proof(from),
       "look" => look
     }

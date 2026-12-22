@@ -26,6 +26,7 @@ defmodule MishkaAutomation.AI.Builder.Offers do
           required(:jobs) => [map()],
           required(:models) => [{String.t(), String.t()}],
           required(:shapes) => [{String.t(), String.t()}],
+          required(:unpriced) => [String.t()],
           optional(:usual) => map() | nil
         }
 
@@ -37,8 +38,17 @@ defmodule MishkaAutomation.AI.Builder.Offers do
     %{
       jobs: site_id |> Providers.jobs(providers) |> Enum.map(&cheaper/1),
       models: Providers.job_models(providers),
-      shapes: Enum.map(Extract.shapes(), &{inspect(&1), inspect(&1)})
+      shapes: Enum.map(Extract.shapes(), &{inspect(&1), inspect(&1)}),
+      unpriced: unpriced(providers)
     }
+  end
+
+  # The models (their row ids) no price is known for.
+  defp unpriced(providers) do
+    for provider <- providers,
+        model <- provider.models,
+        not Providers.priced?(provider, model),
+        do: model.key
   end
 
   defp cheaper(job) do
@@ -67,6 +77,19 @@ defmodule MishkaAutomation.AI.Builder.Offers do
 
   defp gone("job:" <> job), do: gettext("{$job} (this site has no such job)", job: job)
   defp gone(_model), do: gettext("A model that is off or not tested, or is gone")
+
+  @doc "Whether no price is known for the model the choice `named` (`of/1`) asks."
+  @spec unpriced?(t() | nil, map() | nil) :: boolean()
+  def unpriced?(%{unpriced: ids}, %{"model_id" => id}), do: id in ids
+
+  def unpriced?(%{unpriced: ids} = offers, %{"job" => key}) do
+    case job(offers, key) do
+      %{model: model} when is_binary(model) -> model in ids
+      _none -> false
+    end
+  end
+
+  def unpriced?(_offers, _named), do: false
 
   @doc "The job named `key` in `offers`, or nil."
   @spec job(t() | nil, String.t() | nil) :: map() | nil

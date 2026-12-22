@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   `trust-budget-view-<month|today|model>`), `trust-budget-skeleton-view`, `trust-budget-error`;
   This month: `trust-budget-site`, `trust-budget-spent`, `trust-budget-cap`,
   `trust-budget-projection`, `trust-budget-site-change`, `trust-budget-every-site`,
-  `trust-budget-days` (each `trust-budget-day` with `data-tone`), `trust-budget-limit`,
+  `trust-budget-uncounted` (with `trust-budget-prices`; Today has it too), `trust-budget-days` (each `trust-budget-day` with `data-tone`), `trust-budget-limit`,
   `trust-budget-chips` (each `trust-budget-chip-<all|workflow|team|project|person>`),
   `trust-budgets` (the table); Today: `trust-today-spent`, `trust-today-cap`, `trust-today-note`,
   `trust-today-hours` (each `trust-today-hour`), `trust-today-spenders` (each
@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Page, as: Money
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Trust.Budgets.Cells
   alias Phoenix.LiveView.AsyncResult
@@ -203,7 +204,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
                 id={"trust-budget-spent-#{:erlang.phash2(@month.spent)}"}
                 data-testid="trust-budget-spent"
               >
-                {Money.money(@month.spent)}
+                {Words.cost(@month.spent, @month.unpriced_calls)}
               </span>
             </span>
             <span class={sub()} data-testid="trust-budget-cap">
@@ -217,6 +218,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
           >
             {@projection.text}
           </div>
+          <.uncounted calls={@month.unpriced_calls} />
           <button
             :if={!@every_site?}
             type="button"
@@ -234,7 +236,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
           >
             {gettext(
               "Budgets are set for each site. This shows every site together: {$spent} of {$cap} this month. Pick a site in the top bar to change one site's budgets.",
-              spent: Money.money(@month.spent),
+              spent: Words.cost(@month.spent, @month.unpriced_calls),
               cap: (@month.cap && Money.dollars(@month.cap)) || gettext("no limit")
             )}
           </p>
@@ -316,6 +318,28 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
     """
   end
 
+  attr(:calls, :integer, required: true)
+
+  # What no budget can count, with where a price is typed for the model.
+  defp uncounted(assigns) do
+    ~H"""
+    <p
+      :if={@calls > 0}
+      class="m-0 mt-1.5 max-w-[320px] text-[11.5px] font-semibold text-[#8a5a00]"
+      data-testid="trust-budget-uncounted"
+    >
+      {Cells.uncounted(@calls)}
+      <.link
+        navigate={Routes.settings_path("models")}
+        class="font-bold text-[#4f4bcc] no-underline hover:underline"
+        data-testid="trust-budget-prices"
+      >
+        {gettext("Set its price")}
+      </.link>
+    </p>
+    """
+  end
+
   defp chip_list, do: @chips
 
   defp chip_name(:all), do: gettext("All")
@@ -328,29 +352,30 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   # purple while under the limit and rose past it, a day to come grey. The tallest day (or the
   # limit, whichever is higher) is 70 of the 84 pixels, so the limit's line sits 14 pixels from
   # the top when no day passed it.
-  defp day_bars(%{days: days, day_cap: day_cap, first: first, today: today}) do
+  defp day_bars(%{days: days, day_cap: day_cap, first: first, today: today} = month) do
     scale = scale(Enum.reject(days, &is_nil/1), day_cap)
 
     days
+    |> Enum.zip(month.unpriced_days)
     |> Enum.with_index()
-    |> Enum.map(fn {cost, index} ->
+    |> Enum.map(fn {{cost, unpriced}, index} ->
       date = Date.add(first, index)
-      bar(date, cost, day_cap, scale, Date.compare(date, today))
+      bar(date, {cost, unpriced}, day_cap, scale, Date.compare(date, today))
     end)
   end
 
-  defp bar(date, nil, _cap, _scale, _ahead),
+  defp bar(date, {nil, _unpriced}, _cap, _scale, _ahead),
     do: %{h: 6, class: "bg-[#ecebe6]", tone: "ahead", tip: day(date)}
 
-  defp bar(_date, cost, cap, scale, :eq),
+  defp bar(_date, {cost, unpriced}, cap, scale, :eq),
     do: %{
       h: height(cost, scale),
       class: [(over?(cost, cap) && "bg-[#c8546d]") || "bg-[#5b57d6]", "mk-blink"],
       tone: (over?(cost, cap) && "today over") || "today",
-      tip: gettext("Today, so far: {$spent}", spent: Money.money(cost))
+      tip: gettext("Today, so far: {$spent}", spent: Words.cost(cost, unpriced))
     }
 
-  defp bar(date, cost, cap, scale, _past) do
+  defp bar(date, {cost, unpriced}, cap, scale, _past) do
     over? = over?(cost, cap)
 
     %{
@@ -361,9 +386,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         (over? &&
            gettext("{$day}: {$spent}, over the daily limit",
              day: day(date),
-             spent: Money.money(cost)
+             spent: Words.cost(cost, unpriced)
            )) ||
-          gettext("{$day}: {$spent}", day: day(date), spent: Money.money(cost))
+          gettext("{$day}: {$spent}", day: day(date), spent: Words.cost(cost, unpriced))
     }
   end
 
@@ -395,7 +420,20 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
     84 - height(cap, scale)
   end
 
-  defp projection(%{projected: projected, cap: cap, last: last}) do
+  defp projection(month) do
+    case Words.unknown?(month.spent, month.unpriced_calls) do
+      true ->
+        %{
+          text: gettext("Without a price the month cannot be projected"),
+          class: "text-[#6f6d68]"
+        }
+
+      false ->
+        projected(month)
+    end
+  end
+
+  defp projected(%{projected: projected, cap: cap, last: last}) do
     by = day(last)
 
     case cap && Decimal.compare(projected, cap) do
@@ -449,7 +487,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
                 id={"trust-today-spent-#{:erlang.phash2(@today.spent)}"}
                 data-testid="trust-today-spent"
               >
-                {Money.money(@today.spent)}
+                {Words.cost(@today.spent, @today.unpriced_calls)}
               </span>
             </span>
             <span class={sub()} data-testid="trust-today-cap">
@@ -463,6 +501,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
           >
             {today_note(@today)}
           </div>
+          <.uncounted calls={@today.unpriced_calls} />
         </div>
         <div>
           <div class="relative flex h-[84px] items-end gap-[3px]" data-testid="trust-today-hours">
@@ -514,7 +553,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
           class={["m-0 px-2 py-3", sub()]}
           data-testid="trust-today-none"
         >
-          {gettext("Nothing was spent today yet.")}
+          {(@today.unpriced_calls > 0 && gettext("No price is known for what was called today.")) ||
+            gettext("Nothing was spent today yet.")}
         </p>
       </div>
       <p class={["m-0 mt-3.5 text-[11.5px]", sub()]}>
@@ -549,23 +589,24 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
 
   # The hour bars: light purple, rose from the hour the day's total passed the daily limit, the
   # current hour blinking (purple while under the limit), an hour to come grey.
-  defp hour_bars(%{hours: hours, hour: now, day_cap: cap}) do
+  defp hour_bars(%{hours: hours, unpriced_hours: unpriced, hour: now, day_cap: cap}) do
     scale = hours |> Enum.reject(&is_nil/1) |> scale(nil)
 
     hours
+    |> Enum.zip(unpriced)
     |> Enum.with_index()
     |> Enum.map_reduce(Decimal.new(0), fn
-      {nil, index}, total ->
+      {{nil, _unpriced}, index}, total ->
         {%{h: 5, class: "bg-[#ecebe6]", tone: "ahead", tip: hour_name(index)}, total}
 
-      {cost, index}, total ->
+      {{cost, unpriced}, index}, total ->
         total = Decimal.add(total, cost)
-        {hour_bar(cost, index, index == now, over?(total, cap), scale), total}
+        {hour_bar({cost, unpriced}, index, index == now, over?(total, cap), scale), total}
     end)
     |> elem(0)
   end
 
-  defp hour_bar(cost, index, now?, over?, scale) do
+  defp hour_bar({cost, unpriced}, index, now?, over?, scale) do
     %{
       h: height(cost, scale),
       class: [
@@ -573,7 +614,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         now? && "mk-blink"
       ],
       tone: hour_tone(now?, over?),
-      tip: hour_name(index) <> ": " <> Money.money(cost)
+      tip: hour_name(index) <> ": " <> Words.cost(cost, unpriced)
     }
   end
 
@@ -738,7 +779,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         </span>
       </div>
       <p :if={@total == nil} class={["m-0 px-2 py-3", sub()]} data-testid="trust-model-none">
-        {gettext("Nothing was spent on it this month.")}
+        {(@model.unpriced_calls > 0 && Words.title(@model.unpriced_calls)) ||
+          gettext("Nothing was spent on it this month.")}
       </p>
     </div>
     """
@@ -755,12 +797,19 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         name: part_name(part),
         note: part_note(part),
         used: used(part),
-        share: "#{round(part.share)}%",
-        amount: Money.money(part.cost),
+        share: share(part),
+        amount: Words.cost(part.cost, part.unpriced_calls),
         flex: part.cost |> Decimal.round(0) |> Decimal.to_integer() |> max(min_flex(part)),
         color: color(part.kind, index)
       }
     end)
+  end
+
+  defp share(part) do
+    case Words.unknown?(part.cost, part.unpriced_calls) do
+      true -> "—"
+      false -> "#{round(part.share)}%"
+    end
   end
 
   defp min_flex(%{cost: cost}) do

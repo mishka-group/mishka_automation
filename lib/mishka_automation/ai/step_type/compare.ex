@@ -826,13 +826,18 @@ defmodule MishkaAutomation.AI.StepType.Compare do
           cache_read: usage["cache_read"] || 0,
           cache_write: usage["cache_write"] || 0,
           reasoning: usage["reasoning"] || 0,
-          cost: usage["cost"]
+          cost: usage["cost"],
+          cost_from: cost_from(usage["cost_from"])
         }
       }
     ]
   end
 
   defp answer_of(_entry), do: []
+
+  defp cost_from("none"), do: :none
+  defp cost_from("partial"), do: :partial
+  defp cost_from(_priced), do: :price_list
 
   defp fell_back(%{"from" => from} = fell_back),
     do: %{from: from, why: fell_back["why"], said: fell_back["said"]}

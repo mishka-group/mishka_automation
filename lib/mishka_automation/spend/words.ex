@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Spend.Words do
+  @moduledoc """
+  How every page, log line and card says what some calls cost, from their cost in US dollars and
+  how many of them have no full price (`cost_from` `:none` or `:partial` of their usage rows, the
+  `unpriced_calls` of a day line). A cost nobody knows is never shown as free: "no price" when
+  none of the calls has one, "$0.03+" when some have none, and an amount that rounds to nothing
+  reads "<$0.01". Only calls that really cost nothing read "$0.00".
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Spend.Page
+
+  @doc """
+  What `cost` reads as with `places` decimals (2 unless given), `unpriced` of its calls having no
+  full price:
+
+      iex> alias MishkaAutomation.Spend.Words
+      iex> Words.cost(Decimal.new("0.034"), 0, 3)
+      "$0.034"
+      iex> Words.cost(Decimal.new("0.0004"), 0)
+      "<$0.01"
+      iex> Words.cost(Decimal.new("0.03"), 2)
+      "$0.03+"
+      iex> Words.cost(Decimal.new(0), 11)
+      "no price"
+      iex> Words.cost(Decimal.new(0), 0)
+      "$0.00"
+  """
+  @spec cost(Decimal.t(), non_neg_integer(), non_neg_integer()) :: String.t()
+  def cost(cost, unpriced, places \\ 2) do
+    case {Decimal.gt?(cost, 0), unpriced} do
+      {false, 0} -> Page.money(cost, places)
+      {false, _some} -> none()
+      {true, 0} -> amount(cost, places)
+      {true, _some} -> amount(cost, places) <> "+"
+    end
+  end
+
+  defp amount(cost, places) do
+    least = Decimal.new(1, 1, -places)
+
+    case Decimal.lt?(cost, least) do
+      true -> "<" <> Page.money(least, places)
+      false -> Page.money(cost, places)
+    end
+  end
+
+  @doc """
+  What `cost` reads as in whole dollars, cut down, as the band's tiles write it, `unpriced` of its
+  calls having no full price:
+
+      iex> alias MishkaAutomation.Spend.Words
+      iex> Words.dollars(Decimal.new("412.6"), 0)
+      "$412"
+      iex> Words.dollars(Decimal.new("412.6"), 3)
+      "$412+"
+      iex> Words.dollars(Decimal.new(0), 3)
+      "no price"
+  """
+  @spec dollars(Decimal.t(), non_neg_integer()) :: String.t()
+  def dollars(cost, unpriced) do
+    case {unknown?(cost, unpriced), unpriced} do
+      {true, _some} -> none()
+      {false, 0} -> Page.dollars(cost)
+      {false, _some} -> Page.dollars(cost) <> "+"
+    end
+  end
+
+  @doc ~s(A cost no price is known for: "no price".)
+  @spec none() :: String.t()
+  def none, do: gettext("no price")
+
+  @doc "Whether nothing is known of `cost`: some of its calls have no price and none of them has one."
+  @spec unknown?(Decimal.t(), non_neg_integer()) :: boolean()
+  def unknown?(cost, unpriced), do: unpriced > 0 and not Decimal.gt?(cost, 0)
+
+  @doc "What a cost says on hover when `unpriced` of its calls have no full price; nil when all have one."
+  @spec title(non_neg_integer()) :: String.t() | nil
+  def title(0), do: nil
+
+  def title(unpriced),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no full price in the price list, so what it cost is not all counted.}}\n* {{{$count} calls used a model with no full price in the price list, so what they cost is not all counted.}}",
+        count: unpriced
+      )
+end

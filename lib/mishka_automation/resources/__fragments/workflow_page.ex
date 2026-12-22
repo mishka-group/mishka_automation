@@ -326,7 +326,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
                      'cost_share', (SELECT round(100 * COALESCE(sum(u.cost) FILTER (WHERE u.step_run_id IN (SELECT id FROM s)), 0)
                                                  / NULLIF(sum(u.cost), 0))
                                     FROM mishka_automation_usages AS u
-                                    WHERE u.run_id IN (SELECT run_id FROM s)))
+                                    WHERE u.run_id IN (SELECT run_id FROM s)),
+                     'unpriced', (SELECT count(*) FROM mishka_automation_usages AS u
+                                  WHERE u.step_run_id IN (SELECT id FROM s) AND u.cost_from IN ('none', 'partial')))
                    FROM s)
                   """,
                   id,
@@ -336,7 +338,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       argument :step_id, :string, allow_nil?: false
 
-      description "One of its steps over its last 20 records: `runs`, `well`, `again`, `usual_ms` and `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing)."
+      description "One of its steps over its last 20 records: `runs`, `well`, `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
     end
   end
 

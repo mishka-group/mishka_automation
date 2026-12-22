@@ -1080,7 +1080,7 @@ defmodule MishkaAutomation.AI.Call do
     |> Spend.record()
     |> case do
       {:ok, %{cost: cost, cost_from: cost_from}} ->
-        %{usage | cost: Decimal.to_float(cost), cost_from: cost_from}
+        %{usage | cost: Spend.known(cost, cost_from), cost_from: cost_from}
 
       {:ok, :duplicate} ->
         usage
@@ -1111,8 +1111,14 @@ defmodule MishkaAutomation.AI.Call do
   defp cost(%{provider_cost: cost}, _sent) when is_number(cost),
     do: %{cost: cost, cost_from: :provider}
 
-  # A model row with no price of its own is priced by `Spend.record/1` from `llm_db`.
-  defp cost(_usage, %{chosen: %{model: %{price_in: nil, price_out: nil}}}), do: %{}
+  # A model row with no price of its own is priced by `Spend.record/1` from `llm_db`; one on a
+  # server the site runs costs nothing.
+  defp cost(_usage, %{chosen: %{model: %{price_in: nil, price_out: nil}, provider: provider}}) do
+    case Models.free?(provider) do
+      true -> %{cost: 0, cost_from: :price_list}
+      false -> %{}
+    end
+  end
 
   # A kind of token used with no price anywhere counts 0 and marks the row `:partial`, as
   # `Spend.record/1` marks one it prices from `llm_db`.

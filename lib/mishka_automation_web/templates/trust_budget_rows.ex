@@ -176,6 +176,13 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
           ></span>
         </span>
         <span
+          :if={@row.uncounted}
+          class="order-4 col-span-full text-[11px] font-semibold text-[#8a5a00]"
+          data-testid="trust-budget-row-uncounted"
+        >
+          {@row.uncounted}
+        </span>
+        <span
           class={[Components.mono_font(), "text-right text-[11.5px] font-semibold text-[#3a382f]"]}
           data-testid="trust-budget-amount"
         >

@@ -46,7 +46,7 @@ defmodule MishkaAutomation.AI.Models do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Model, ModelJob}
+  alias MishkaAutomation.{Model, ModelJob, Plugins}
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
 
   @fell_back [:mishka_cms, :automation_ai, :fell_back]
@@ -139,6 +139,18 @@ defmodule MishkaAutomation.AI.Models do
   @spec usable?(Model.t(), attended: boolean()) :: boolean()
   def usable?(%Model{} = model, attended: attended?),
     do: match?({:ok, _keys}, usable(model, if(attended?, do: :person, else: :itself)))
+
+  @doc """
+  Whether a call to a model of `provider` costs nothing: a server the site runs, whose kind takes
+  an address and no key. Its models still cost what their rows say when a price is typed there.
+  """
+  @spec free?(%{kind: String.t()}) :: boolean()
+  def free?(%{kind: kind}) do
+    case Plugins.fetch(:model_providers, kind) do
+      {:ok, module} -> Plugins.values(module).needs == :address
+      :error -> false
+    end
+  end
 
   defp row(site_id, job) do
     ModelJob

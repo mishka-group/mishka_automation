@@ -108,7 +108,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
-  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -1387,7 +1386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: (spend && SpendPage.money(spend.spent)) || "—",
+        value: (spend && Page.spent_text(spend)) || "—",
         note: Page.cap_text(spend),
         class: "bg-[#f2f1ec] text-[#5c5a54]"
       }

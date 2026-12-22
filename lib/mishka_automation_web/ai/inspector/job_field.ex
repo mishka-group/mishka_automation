@@ -9,14 +9,15 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
   has called a model, "If it fails" with the fallback, then the model, the effort and whether the
   cheaper model may answer near a budget. The fallback and the
   budget's word are the job's, set in Settings for every step, so they are read here with a link
-  there; a step that names a model has no fallback.
+  there; a step that names a model has no fallback. A model no price is known for says what cannot
+  count it.
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
-  alias MishkaAutomation.AI.Builder.Offers
+  alias MishkaAutomation.AI.Builder.{Offers, PromptSetup}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{FormState, Routes}
   alias MishkaAutomationWeb.Run.Costs
@@ -36,7 +37,17 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
         nil -> {nil, nil, []}
       end
 
-    assigns = assign(assigns, job: job, fails: fails, rows: rows, cost: cost(offers))
+    unpriced? = Offers.unpriced?(offers, Offers.of(FormState.value(state, :model, "job:default")))
+
+    assigns =
+      assign(assigns,
+        job: job,
+        fails: fails,
+        rows: rows,
+        cost: cost(offers),
+        unpriced?: unpriced?,
+        agent?: PromptSetup.holds?(state, :max_cost)
+      )
 
     ~H"""
     <div data-role="automation-own-label" data-testid="ai-job-facts">
@@ -85,6 +96,17 @@ defmodule MishkaAutomationWeb.AI.Inspector.JobField do
         {gettext("The job {$job} has no model on this site, so the step fails until it has one.",
           job: @job.name
         )}
+      </p>
+      <p
+        :if={@unpriced?}
+        role="status"
+        class="m-0 mt-1.5 text-[11.5px] font-semibold text-[#8a5a00]"
+        data-testid="ai-job-no-price"
+      >
+        {(@agent? &&
+            gettext(
+              "No price is known for this model, so Most cost and the budgets cannot count it. Most rounds and Most tool calls still stop the step."
+            )) || gettext("No price is known for this model, so the budgets cannot count it.")}
       </p>
       <.link
         navigate={Routes.settings_path("models")}

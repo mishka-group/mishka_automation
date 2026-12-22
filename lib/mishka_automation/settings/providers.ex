@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Settings.Providers do
     ModelProvider,
     ModelProviderKey,
     Plugins,
-    Scope
+    Scope,
+    Spend
   }
 
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
@@ -871,6 +872,17 @@ defmodule MishkaAutomation.Settings.Providers do
         )
         |> refusal()
     end
+  end
+
+  @doc """
+  Whether a price is known for `model` of `provider`, so its calls count against a budget and an
+  agent's most cost: one typed on its row or its plugin's, the price list's, or none to pay on a
+  server the site runs. No query.
+  """
+  @spec priced?(provider(), map()) :: boolean()
+  def priced?(provider, model) do
+    not is_nil(model.price_in) or not is_nil(model.price_out) or
+      provider.needs == :address or Spend.priced?(provider.kind, model.id)
   end
 
   @doc "Whether the plugin of `provider` lists models of its own (a hosted provider's catalog)."

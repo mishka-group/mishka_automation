@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Design, Helpers, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Sample
@@ -1221,7 +1222,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           ]}
           data-testid="overview-fuel-spent"
         >
-          {SpendPage.money(@month.spent)}
+          {Words.cost(@month.spent, @month.unpriced_calls)}
         </span>
         <span class="text-[13px] font-semibold text-[#5c5a54]" data-testid="overview-fuel-cap">
           {fuel_cap(@month.cap)}
@@ -1239,7 +1240,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         <span>{Calendar.strftime(@month.start, "%-d %b")}</span>
         <span>{gettext("today, day {$day}", day: @month.today.day)}</span>
         <span data-testid="overview-fuel-projected">
-          {gettext("projected {$sum}", sum: SpendPage.money(@month.projected, 0))}
+          {gettext("projected {$sum}", sum: projected(@month))}
         </span>
       </div>
       <div class="mt-3.5 grid grid-cols-3 gap-2">
@@ -1256,7 +1257,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               Components.space_font()
             ]}
           >
-            {SpendPage.money(part.cost)}
+            {Words.cost(part.cost, part.unpriced_calls)}
           </div>
           <div :if={part.calls == 0} class="mt-0.5 text-xs font-medium text-[#6f6d68]">
             {gettext("No calls yet")}
@@ -1272,6 +1273,13 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       </.link>
     </section>
     """
+  end
+
+  defp projected(month) do
+    case Words.unknown?(month.spent, month.unpriced_calls) do
+      true -> gettext("n/a")
+      false -> SpendPage.money(month.projected, 0)
+    end
   end
 
   defp fuel_cap(nil), do: gettext("no limit set")

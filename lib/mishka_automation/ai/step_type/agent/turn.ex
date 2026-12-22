@@ -58,6 +58,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.{Prompt, Skills, Step}
   alias MishkaAutomation.AI.StepType.Agent.{Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.Spend
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Topics
   alias ReqLLM.{Context, ToolCall}
@@ -399,7 +400,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
           tokens_in: answer.usage.tokens_in,
           tokens_out: answer.usage.tokens_out,
           cache_read: answer.usage.cache_read,
-          cost: dollars(answer.usage.cost || 0)
+          cost: dollars(answer.usage.cost || 0),
+          cost_from: answer.usage.cost_from
         }
 
       _none ->
@@ -408,7 +410,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp spent(turn, _kept) do
-    Map.take(turn, [:text, :model, :fell_back, :tokens_in, :tokens_out, :cache_read, :cost])
+    Map.take(turn, [
+      :text,
+      :model,
+      :fell_back,
+      :tokens_in,
+      :tokens_out,
+      :cache_read,
+      :cost,
+      :cost_from
+    ])
   end
 
   defp text_of(%{content: content}) when is_list(content),
@@ -552,7 +563,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         cache_read: turn.cache_read,
         cache_write: 0,
         reasoning: 0,
-        cost: Decimal.to_float(turn.cost)
+        cost: Spend.known(turn.cost, turn.cost_from),
+        cost_from: turn.cost_from
       },
       fell_back: fell_back(turn.fell_back)
     }

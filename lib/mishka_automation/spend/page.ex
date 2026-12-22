@@ -52,12 +52,18 @@ defmodule MishkaAutomation.Spend.Page do
   @spans 12
   @span 10
 
-  @typedoc "A kind of call's part of the month: what it cost and how many calls it was."
-  @type part :: %{kind: atom(), cost: Decimal.t(), calls: non_neg_integer()}
+  @typedoc "A kind of call's part of the month: what it cost, how many calls it was and how many of them have no full price."
+  @type part :: %{
+          kind: atom(),
+          cost: Decimal.t(),
+          calls: non_neg_integer(),
+          unpriced_calls: non_neg_integer()
+        }
 
   @typedoc "The spend of one month, `cap` nil when no budget is set."
   @type month :: %{
           spent: Decimal.t(),
+          unpriced_calls: non_neg_integer(),
           cap: Decimal.t() | nil,
           pct: float(),
           projected: Decimal.t(),
@@ -71,7 +77,8 @@ defmodule MishkaAutomation.Spend.Page do
   def reads?(user), do: AccessPermissions.match?(user, %{}, permissions: Usage.readers())
 
   @doc """
-  The month of `site_id` (nil: every site) on the site's day at `now`: what it spent, the cap of
+  The month of `site_id` (nil: every site) on the site's day at `now`: what it spent, how many of
+  its calls have no full price (`unpriced_calls`, what `MishkaAutomation.Spend.Words` says of them), the cap of
   its month budget (the sum of every site's on All sites, nil when none is set), the share of the
   cap spent (0.0 to 100.0), the projection for the month's last day
   (`MishkaAutomation.Spend.projection/2`), its first day and today, and its parts by kind of call
@@ -94,6 +101,7 @@ defmodule MishkaAutomation.Spend.Page do
 
     %{
       spent: spent,
+      unpriced_calls: sums[:unpriced_calls] || 0,
       cap: cap,
       pct: pct(spent, cap),
       projected: Spend.projection(spent, today),
@@ -104,20 +112,22 @@ defmodule MishkaAutomation.Spend.Page do
           %{
             kind: kind,
             cost: decimal(sums[Reads.key(:cost, kind)]),
-            calls: sums[Reads.key(:calls, kind)] || 0
+            calls: sums[Reads.key(:calls, kind)] || 0,
+            unpriced_calls: sums[Reads.key(:unpriced, kind)] || 0
           }
         end
     }
   end
 
   defp month_sums do
-    [{:spent, :sum, field: :cost}] ++
+    [{:spent, :sum, field: :cost}, {:unpriced_calls, :sum, field: :unpriced_calls}] ++
       Enum.flat_map(@kinds, fn kind ->
         of_kind = Ash.Query.filter(UsageDay, kind == ^kind)
 
         [
           {Reads.key(:cost, kind), :sum, field: :cost, query: of_kind},
-          {Reads.key(:calls, kind), :sum, field: :calls, query: of_kind}
+          {Reads.key(:calls, kind), :sum, field: :calls, query: of_kind},
+          {Reads.key(:unpriced, kind), :sum, field: :unpriced_calls, query: of_kind}
         ]
       end)
   end
@@ -212,24 +222,41 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @doc """
-  What the run `run_id` of `site_id` (nil: every site) spent: its calls, their tokens and their
-  cost. One query, on the usage rows' `run_id` index.
+  What the run `run_id` of `site_id` (nil: every site) spent: its calls, those with no full price,
+  their tokens and their cost. One query, on the usage rows' `run_id` index.
   """
   @spec run(String.t() | nil, String.t(), map() | nil) ::
-          %{calls: non_neg_integer(), tokens: non_neg_integer(), cost: Decimal.t()}
+          %{
+            calls: non_neg_integer(),
+            unpriced_calls: non_neg_integer(),
+            tokens: non_neg_integer(),
+            cost: Decimal.t()
+          }
   def run(site_id, run_id, actor) do
     sums =
       Usage
       |> reader(site_id, actor)
       |> Ash.Query.filter(run_id == ^run_id)
       |> Ash.aggregate(
-        [{:calls, :count}, {:tokens, :sum, field: :tokens}, {:cost, :sum, field: :cost}],
+        [
+          {:calls, :count},
+          {:unpriced_calls, :count, query: unpriced()},
+          {:tokens, :sum, field: :tokens},
+          {:cost, :sum, field: :cost}
+        ],
         opts(site_id, actor)
       )
       |> Reads.counted()
 
-    %{calls: sums[:calls] || 0, tokens: sums[:tokens] || 0, cost: decimal(sums[:cost])}
+    %{
+      calls: sums[:calls] || 0,
+      unpriced_calls: sums[:unpriced_calls] || 0,
+      tokens: sums[:tokens] || 0,
+      cost: decimal(sums[:cost])
+    }
   end
+
+  defp unpriced, do: Ash.Query.filter(Usage, cost_from in [:none, :partial])
 
   @typedoc """
   What one step spent in a run, every try, round and branch of it added up: its model calls,
@@ -332,7 +359,7 @@ defmodule MishkaAutomation.Spend.Page do
 
     [
       {:model_calls, :count, query: model},
-      {:unpriced_calls, :count, query: Ash.Query.filter(Usage, cost_from in [:none, :partial])},
+      {:unpriced_calls, :count, query: unpriced()},
       {:tool_calls, :count, query: Ash.Query.filter(Usage, kind == :tool)},
       {:tokens_in, :sum,
        expr: Ash.Expr.expr(tokens_in + cache_read + cache_write), expr_type: :integer, default: 0},
@@ -429,32 +456,64 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @doc """
-  What `workflow` spent this month, the cap of its own month budget (nil when none is set) and
-  the share of the cap spent. Two queries; none for a person who may not read its site.
+  What `workflow` spent this month with its calls no full price is known for (`unpriced_calls`),
+  the cap of its own month budget (nil when none is set) and the share of the cap spent. Two queries; none for a person who may not read its site.
   """
   @spec workflow_month(map(), map() | nil) ::
-          {:ok, %{spent: Decimal.t(), cap: Decimal.t() | nil, pct: float()}} | {:error, term()}
+          {:ok,
+           %{
+             spent: Decimal.t(),
+             unpriced_calls: non_neg_integer(),
+             cap: Decimal.t() | nil,
+             pct: float()
+           }}
+          | {:error, term()}
   def workflow_month(%{id: id, site_id: site_id}, actor) do
-    query =
+    today = Spend.today(site_id)
+
+    budget =
       Budget
       |> reader(site_id, actor)
       |> Ash.Query.filter(scope == :workflow and scope_id == ^id and period == :month)
 
-    with {:ok, budget} <- Ash.read_one(query) do
-      spent = Spend.spent(site_id, {:workflow, id}, :month)
+    days =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(workflow_id == ^id)
+      |> Ash.Query.filter(day >= ^Date.beginning_of_month(today) and day <= ^today)
+
+    with {:ok, budget} <- Ash.read_one(budget),
+         {:ok, sums} <-
+           Ash.aggregate(
+             days,
+             [
+               {:spent, :sum, field: :cost, default: Decimal.new(0)},
+               {:unpriced_calls, :sum, field: :unpriced_calls, default: 0}
+             ],
+             opts(site_id, actor)
+           ) do
       cap = budget && budget.cap
-      {:ok, %{spent: spent, cap: cap, pct: pct(spent, cap)}}
+
+      {:ok,
+       %{
+         spent: sums.spent,
+         unpriced_calls: sums.unpriced_calls,
+         cap: cap,
+         pct: pct(sums.spent, cap)
+       }}
     end
   end
 
   @typedoc """
   One model provider's numbers (the Provider page's tiles): what its models spent this month and
-  what every model of the site spent, its calls today and every model's, its cache reads and the
+  what every model of the site spent, each with its calls no full price is known for, its calls today and every model's, its cache reads and the
   input tokens they are a share of, both this month, and its refused calls of the last 7 days.
   """
   @type provider :: %{
           spent: Decimal.t(),
+          unpriced_calls: non_neg_integer(),
           all_spent: Decimal.t(),
+          all_unpriced: non_neg_integer(),
           calls: non_neg_integer(),
           all_calls: non_neg_integer(),
           cache_read: non_neg_integer(),
@@ -522,7 +581,9 @@ defmodule MishkaAutomation.Spend.Page do
 
     %{
       spent: decimal(sums[:spent]),
+      unpriced_calls: counted.(:unpriced_calls),
       all_spent: decimal(sums[:all_spent]),
+      all_unpriced: counted.(:all_unpriced),
       calls: counted.(:calls),
       all_calls: counted.(:all_calls),
       cache_read: counted.(:cache_read),
@@ -537,8 +598,10 @@ defmodule MishkaAutomation.Spend.Page do
 
     [
       {:all_spent, :sum, field: :cost},
+      {:all_unpriced, :sum, field: :unpriced_calls},
       {:all_calls, :sum, field: :calls, query: Ash.Query.filter(UsageDay, day == ^today)},
       {:spent, :sum, field: :cost, query: mine},
+      {:unpriced_calls, :sum, field: :unpriced_calls, query: mine},
       {:calls, :sum, field: :calls, query: mine_today},
       {:tokens_in, :sum, field: :tokens_in, query: mine},
       {:cache_read, :sum, field: :cache_read, query: mine},

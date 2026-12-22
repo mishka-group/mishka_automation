@@ -45,9 +45,14 @@ defmodule MishkaAutomation.Resources.Changes.EmitSpent do
   end
 
   defp emit(changeset, usage) do
-    case Ash.Signals.emit(changeset, Signals, :spent, Map.take(usage, @fields)) do
+    spent = usage |> Map.take(@fields) |> Map.put(:unpriced_calls, unpriced(usage))
+
+    case Ash.Signals.emit(changeset, Signals, :spent, spent) do
       :ok -> {:ok, usage}
       {:error, error} -> {:error, error}
     end
   end
+
+  defp unpriced(%{cost_from: from}) when from in [:none, :partial], do: 1
+  defp unpriced(_priced), do: 0
 end

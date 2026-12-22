@@ -94,6 +94,12 @@ defmodule MishkaAutomation.AI.AgentTest do
       assert Turn.cap(settings(%{max_cost: 1}), turns) == nil
     end
 
+    test "a turn whose model has no known price adds nothing to its cost" do
+      turns = for _turn <- 1..5, do: turn(%{cost_from: :none})
+      assert Turn.cap(settings(%{max_cost: 0.01}), turns) == nil
+      assert Turn.cap(settings(%{max_cost: 0.01, rounds: 5}), turns) == "rounds"
+    end
+
     test "each is said in its log line" do
       for cap <- ~w(rounds time cost tool_calls), do: assert(Turn.capped_text(cap) =~ "cap on")
     end

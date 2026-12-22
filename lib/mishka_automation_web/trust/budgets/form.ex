@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
       at_limit: Atom.to_string(budget.at_limit),
       per_run: budget.per_run && number(budget.per_run),
       per_loop: budget.per_loop && to_string(budget.per_loop),
-      spent: Money.money(Cells.spent(budget)),
+      spent: Cells.spent_text(budget),
       about: budget |> about() |> with_why(budget.why)
     }
   end

@@ -586,8 +586,25 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
          share: share
        )},
       {gettext("Tokens so far"), Frame.number(space.tokens)},
-      {gettext("Cost so far"), dollars(space.cost)}
+      {gettext("Cost so far"), spent(space)}
     ]
+  end
+
+  # Words a model with no known price embedded cost something nobody knows; a local model's cost 0.
+  defp spent(space) do
+    case not Decimal.gt?(space.cost, 0) and space.tokens > 0 and is_nil(price(space)) do
+      true -> gettext("not known for this model")
+      false -> dollars(space.cost)
+    end
+  end
+
+  defp price(space) do
+    with {:ok, embedder} <- Embedder.fetch(space.embedder),
+         {:ok, model} <- Embedder.model(embedder, space.settings || %{}, space.model) do
+      model[:price]
+    else
+      :error -> nil
+    end
   end
 
   defp estimate_rows(estimate) do

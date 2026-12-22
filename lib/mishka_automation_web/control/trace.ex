@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage
 
@@ -330,7 +330,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
       stat(gettext("Steps"), "#{run.steps_done} of #{run.steps_total}"),
       stat(gettext("Calls"), to_string(length(calls))),
       stat(gettext("Tokens"), spent && OverviewParts.number(spent.tokens)),
-      stat(gettext("Cost"), spent && SpendPage.money(spent.cost, 4)),
+      stat(gettext("Cost"), spent && Words.cost(spent.cost, spent.unpriced_calls, 4)),
       stat(gettext("Project"), project(run)),
       stat(gettext("Level"), "L#{run.level_at_start}")
     ]

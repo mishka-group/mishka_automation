@@ -157,6 +157,13 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert stat(view, "calls") =~ "2"
     end
 
+    test "say no price for a model nobody knows the price of", ctx do
+      usage!(ctx.site, provider: "anthropic", model: "claude-unknown-9")
+      view = open(ctx.site_conn, "anthropic")
+      assert stat(view, "spend") =~ "no price" and stat(view, "spend") =~ "of no price for all"
+      refute stat(view, "spend") =~ "$0"
+    end
+
     test "are zeros with their notes before the first call, and follow a new call live", ctx do
       view = open(ctx.site_conn, "anthropic")
       assert stat(view, "spend") =~ "$0.00"

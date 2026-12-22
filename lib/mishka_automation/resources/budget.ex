@@ -507,6 +507,29 @@ defmodule MishkaAutomation.Budget do
       description "What it spent in its period up to `today`: that day for a day's budget, from `first` (the month's first day) for a month's. Summed from the day lines in the budgets' own query."
     end
 
+    calculate :unpriced_calls,
+              :integer,
+              expr(
+                fragment(
+                  "(SELECT COALESCE(SUM(d.unpriced_calls), 0) FROM mishka_automation_usage_days AS d WHERE d.site_id = ? AND d.day <= (?)::date AND d.day >= (CASE WHEN ? = 'day' THEN (?)::date ELSE (?)::date END) AND (CASE ? WHEN 'site' THEN TRUE WHEN 'workflow' THEN d.workflow_id = ? WHEN 'project' THEN d.project_id = ? WHEN 'team' THEN d.team_id = ? WHEN 'person' THEN d.person_id = ? ELSE FALSE END))",
+                  site_id,
+                  ^arg(:today),
+                  period,
+                  ^arg(:today),
+                  ^arg(:first),
+                  scope,
+                  scope_id,
+                  scope_id,
+                  scope_id,
+                  scope_id
+                )
+              ) do
+      argument :today, :date, allow_nil?: false
+      argument :first, :date, allow_nil?: false
+
+      description "Its calls in the same days that no full price is known for: its cap cannot count what they cost."
+    end
+
     calculate :name,
               :string,
               expr(

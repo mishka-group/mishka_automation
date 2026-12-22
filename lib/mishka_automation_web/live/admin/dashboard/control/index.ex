@@ -87,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Memory, Page, Parts, ReceiptParts}
@@ -1239,7 +1240,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: (month && SpendPage.dollars(month.spent)) || "—",
+        value: (month && Words.dollars(month.spent, month.unpriced_calls)) || "—",
         note: spend_note(month),
         ink: "#17161a",
         fill: "rgba(23,22,26,0.07)",

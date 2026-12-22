@@ -78,6 +78,10 @@ defmodule MishkaAutomation.Usage do
   @spec kinds() :: [atom()]
   def kinds, do: @kinds
 
+  @doc "Where a call's cost comes from (`cost_from`)."
+  @spec cost_from() :: [atom()]
+  def cost_from, do: @cost_from
+
   @doc "The permission names whose holders read a site's usage and its day lines."
   @spec readers() :: [String.t()]
   def readers, do: @readers

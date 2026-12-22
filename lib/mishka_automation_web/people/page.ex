@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
@@ -692,8 +693,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   What `person` spent this month against their month budget, for the reader `user`, as People's
-  Spend column and one person's Spend tile draw it: `%{spent:, cap:, pct:, warn?:}` from the
-  people's read (`spent` and `cap` in dollars, `cap` nil when no budget is set, `pct` the share of
+  Spend column and one person's Spend tile draw it: `%{spent:, unpriced_calls:, cap:, pct:,
+  warn?:}` from the people's read (`spent` and `cap` in dollars, `cap` nil when no budget is set, `pct` the share of
   the cap, `warn?` from three quarters on, as the design colours the bar). nil for a reader who
   may not read usage (`MishkaAutomation.Spend.Page.reads?/1`). No query.
   """
@@ -705,7 +706,13 @@ defmodule MishkaAutomationWeb.People.Page do
         cap = Map.get(person, :cap)
         pct = SpendPage.pct(spent, cap)
 
-        %{spent: spent, cap: cap, pct: pct, warn?: pct >= 75}
+        %{
+          spent: spent,
+          unpriced_calls: Map.get(person, :unpriced_calls) || 0,
+          cap: cap,
+          pct: pct,
+          warn?: pct >= 75
+        }
 
       false ->
         nil
@@ -716,11 +723,15 @@ defmodule MishkaAutomationWeb.People.Page do
   @spec spend_text(map() | nil) :: String.t()
   def spend_text(nil), do: "—"
 
-  def spend_text(%{spent: spent, cap: nil}),
-    do: gettext("{$spent} · no limit set", spent: SpendPage.money(spent))
+  def spend_text(%{cap: nil} = spend),
+    do: gettext("{$spent} · no limit set", spent: spent_text(spend))
 
-  def spend_text(%{spent: spent, cap: cap}),
-    do: gettext("{$spent} of {$cap}", spent: SpendPage.money(spent), cap: SpendPage.money(cap, 0))
+  def spend_text(%{cap: cap} = spend),
+    do: gettext("{$spent} of {$cap}", spent: spent_text(spend), cap: SpendPage.money(cap, 0))
+
+  @doc "What a person spent, as their Spend tile writes it (`MishkaAutomation.Spend.Words`)."
+  @spec spent_text(map()) :: String.t()
+  def spent_text(%{spent: spent, unpriced_calls: unpriced}), do: Words.cost(spent, unpriced)
 
   @doc ~s(The note under a person's spend: "of $40", or "no limit set".)
   @spec cap_text(map() | nil) :: String.t()

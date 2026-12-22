@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
 
   setup ctx do
     stand_in = AI.stand_in!()
-    %{models: models, provider: provider} = provider!(ctx, stand_in, [])
+    prices = Map.new(["stand-in-small", "stand-in-large"], &{&1, {1, 5}})
+    %{models: models, provider: provider} = provider!(ctx, stand_in, prices: prices)
     workflow = create_workflow!(%{project_id: ctx.project.id, name: "Desk"}, opts(ctx))
     %{stand_in: stand_in, models: models, provider: provider, workflow: workflow}
   end
@@ -98,6 +99,34 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   test "an agent with no most cost says so", ctx do
     assert rules([agent(%{"max_cost" => nil})], ctx) == ["ai_no_cap"]
     assert rules([agent(%{})], ctx) == []
+  end
+
+  test "an agent whose model has no known price says what stops it, whatever its most cost",
+       ctx do
+    %{models: models} =
+      provider!(ctx, ctx.stand_in, job: "writing", models: ["nobodys-model"], fallback: false)
+
+    id = models["nobodys-model"].id
+
+    for settings <- [
+          %{"job" => "writing"},
+          %{"job" => "writing", "max_cost" => nil},
+          %{"model_id" => id}
+        ] do
+      assert [%{rule: "ai_no_price", level: :warning, node: "ask", field: "max_cost"} = finding] =
+               found([agent(settings)], ctx)
+
+      assert unmarked(finding.detail) =~ "No price is known for nobodys-model"
+      assert finding.detail =~ "Most rounds and Most tool calls still stop it"
+    end
+
+    assert rules([step("ai.generate", %{"prompt" => "x", "model_id" => id})], ctx) == []
+
+    models["nobodys-model"]
+    |> Ash.Changeset.for_update(:update, %{price_in: 0, price_out: 0}, opts(ctx))
+    |> Ash.update!()
+
+    assert rules([agent(%{"model_id" => id})], ctx) == [], "a price of 0 is a price"
   end
 
   test "a tool that always asks, whose cards nobody named may answer, says so", ctx do

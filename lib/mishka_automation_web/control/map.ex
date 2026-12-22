@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Sample
   alias MishkaAutomationWeb.{Design, Routes}
@@ -680,12 +681,12 @@ defmodule MishkaAutomationWeb.Control.Map do
       n: "#{pct}%",
       sub:
         gettext("{$spent} of {$cap}",
-          spent: SpendPage.money(month.spent),
+          spent: Words.cost(month.spent, month.unpriced_calls),
           cap: SpendPage.money(cap, 0)
         ),
       state: if(over?, do: :warn, else: :ok),
       rows: [
-        {gettext("Spent this month"), SpendPage.money(month.spent)},
+        {gettext("Spent this month"), Words.cost(month.spent, month.unpriced_calls)},
         {gettext("Limit"), SpendPage.money(cap, 0)}
       ],
       bar: {pct, if(over?, do: :wait, else: :run)}
@@ -694,11 +695,11 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp budget_numbers(%{cap: nil} = month) do
     %{
-      n: SpendPage.dollars(month.spent),
+      n: Words.dollars(month.spent, month.unpriced_calls),
       sub: gettext("no limit set"),
       state: :ok,
       rows: [
-        {gettext("Spent this month"), SpendPage.money(month.spent)},
+        {gettext("Spent this month"), Words.cost(month.spent, month.unpriced_calls)},
         {gettext("Limit"), gettext("none")}
       ]
     }

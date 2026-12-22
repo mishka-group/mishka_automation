@@ -11,12 +11,13 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   A cost is never shown as free when it is not known: calls to a model with no known price read
   "no price", or "$0.03+" when only some of them have none, with a title that says so; an amount
-  that rounds to nothing reads "<$0.01".
+  that rounds to nothing reads "<$0.01" (`MishkaAutomation.Spend.Words`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Settings.Frame
 
   @typedoc "What was spent: its cost and how many of its calls have no known price."
@@ -40,14 +41,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
   @spec text(spent(), pos_integer()) :: String.t()
   def text(spent, places \\ 2)
 
-  def text(%{cost: cost, unpriced_calls: unpriced}, places) do
-    case {Decimal.gt?(cost, 0), unpriced} do
-      {false, 0} -> SpendPage.money(cost, places)
-      {false, _some} -> gettext("no price")
-      {true, 0} -> amount(cost, places)
-      {true, _some} -> amount(cost, places) <> "+"
-    end
-  end
+  def text(%{cost: cost, unpriced_calls: unpriced}, places),
+    do: Words.cost(cost, unpriced, places)
 
   @doc """
   What `spent` cost inside a sentence: "cost $0.034", or that the price of its models is not
@@ -61,28 +56,11 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
-  defp unknown?(%{cost: cost, unpriced_calls: unpriced}),
-    do: unpriced > 0 and not Decimal.gt?(cost, 0)
-
-  defp amount(cost, places) do
-    least = Decimal.new(1, 1, -places)
-
-    case Decimal.lt?(cost, least) do
-      true -> "<" <> SpendPage.money(least, places)
-      false -> SpendPage.money(cost, places)
-    end
-  end
+  defp unknown?(%{cost: cost, unpriced_calls: unpriced}), do: Words.unknown?(cost, unpriced)
 
   @doc "What a cost says on hover when some of its calls have no known price; nil when all have one."
   @spec title(spent()) :: String.t() | nil
-  def title(%{unpriced_calls: 0}), do: nil
-
-  def title(%{unpriced_calls: count}),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no full price in the price list, so what it cost is not all counted.}}\n* {{{$count} calls used a model with no full price in the price list, so what they cost is not all counted.}}",
-        count: count
-      )
+  def title(%{unpriced_calls: unpriced}), do: Words.title(unpriced)
 
   @doc """
   What one run of a workflow costs: the average of its last 20 finished runs outside the sandbox

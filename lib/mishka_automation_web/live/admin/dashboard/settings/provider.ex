@@ -89,6 +89,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   }
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Helpers, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{CatalogCells, ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -2526,8 +2527,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       %{
         label: gettext("Spend this month"),
         testid: "provider-stat-spend",
-        value: SpendPage.money(numbers.spent),
-        note: gettext("of {$all} for all models", all: SpendPage.money(numbers.all_spent))
+        value: Words.cost(numbers.spent, numbers.unpriced_calls),
+        note:
+          gettext("of {$all} for all models",
+            all: Words.cost(numbers.all_spent, numbers.all_unpriced)
+          )
       },
       %{
         label: gettext("Calls today"),

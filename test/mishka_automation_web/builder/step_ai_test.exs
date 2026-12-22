@@ -241,6 +241,28 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       MishkaAutomation.Plugins.values(module).settings
     end
 
+    test "a model with no known price says what cannot count it and what still stops it", ctx do
+      for_each_person(ctx, fn conn ->
+        view = open(conn, workflow!(ctx, "ai.agent"))
+        told = text(view, "[data-testid=ai-job-no-price]")
+        assert told =~ "Most cost and the budgets cannot count it"
+        assert told =~ "Most rounds and Most tool calls still stop the step"
+      end)
+
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+      assert text(view, "[data-testid=ai-job-no-price]") =~ "the budgets cannot count it"
+      refute text(view, "[data-testid=ai-job-no-price]") =~ "Most cost"
+
+      for {_id, model} <- ctx.models,
+          do:
+            model
+            |> Ash.Changeset.for_update(:update, %{price_in: 1, price_out: 5}, ctx.opts)
+            |> Ash.update!()
+
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.agent"))
+      refute has_element?(view, "[data-testid=ai-job-no-price]")
+    end
+
     test "My own agent and Server agent are drawn and cannot be picked", ctx do
       view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
 

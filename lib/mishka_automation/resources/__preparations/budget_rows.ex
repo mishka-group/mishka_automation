@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Preparations.BudgetRows do
   The read of the budgets of Trust and budgets (#267, `MishkaAutomation.Budget :rows` and its
   master twin): every budget but the site's own (the page's month block draws those), the newest
   first, each with what it spent in its own period (`spent`, summed from the day lines in the same
-  query as the budgets: the site's today for a day's, its month so far for a month's) and the name
+  query as the budgets: the site's today for a day's, its month so far for a month's), how many
+  of its calls no price is known for (`unpriced_calls`, which its cap cannot count) and the name
   of what it is for (`name`, joined in the same query). A master on All sites counts by the
   default zone's day, as `MishkaAutomation.Spend.Page` does.
   """
@@ -21,10 +22,11 @@ defmodule MishkaAutomation.Resources.Preparations.BudgetRows do
   @impl true
   def prepare(query, _opts, context) do
     today = context.actor |> site_id() |> Spend.today()
+    period = %{today: today, first: Date.beginning_of_month(today)}
 
     query
     |> Ash.Query.filter(scope != :site)
-    |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+    |> Ash.Query.load(spent: period, unpriced_calls: period)
     |> Ash.Query.load(:name)
     |> sorted()
   end

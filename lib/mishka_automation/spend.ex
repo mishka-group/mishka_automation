@@ -181,6 +181,22 @@ defmodule MishkaAutomation.Spend do
     {:ok, usage}
   end
 
+  @doc """
+  What a call of the cost `cost` and `cost_from` is known to have cost, in US dollars: nil for one
+  no price is known for, whose row keeps 0, so nobody reads it as free.
+  """
+  @spec known(Decimal.t(), atom()) :: float() | nil
+  def known(cost, cost_from) do
+    case cost_from in [:none, :partial] and not Decimal.gt?(cost, 0) do
+      true -> nil
+      false -> Decimal.to_float(cost)
+    end
+  end
+
+  @doc "Whether the price list knows what the model `model` of the provider `provider` costs. No query."
+  @spec priced?(String.t(), String.t()) :: boolean()
+  def priced?(provider, model), do: prices(%{provider: provider, model: model}) != :error
+
   @doc false
   def first_write?(%{data: usage}),
     do: Ash.Resource.get_metadata(usage, :upsert_action) != :update

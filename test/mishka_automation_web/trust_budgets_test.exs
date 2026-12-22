@@ -261,6 +261,64 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     end
   end
 
+  describe "a model with no known price" do
+    test "is never shown as free, and each view says what no budget can count", ctx do
+      call = [provider: "nobody", model: "unknown-model", workflow_id: ctx.workflow.id]
+      for _call <- 1..2, do: usage!(ctx.site, [run_id: Ecto.UUID.generate()] ++ call)
+      budget!(ctx.site, cap: 600)
+      budget!(ctx.site, period: :day, cap: 20)
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 60)
+
+      for user <- [ctx.admin, ctx.master] do
+        if is_nil(user.site_id), do: MishkaCmsCore.Accounts.AdminSite.keep(user, ctx.site.id)
+        view = open(user, @path <> "?tab=budgets")
+        told = "2 calls used a model with no known price, so a budget cannot count them all."
+
+        assert text(view, "[data-testid=trust-budget-spent]") == "no price"
+        assert text(view, "[data-testid=trust-budget-projection]") =~ "cannot be projected"
+        assert text(view, "[data-testid=trust-budget-uncounted]") =~ told
+        assert text(view, "[data-testid=trust-budget-amount]") == "no price / $60"
+        assert text(view, "[data-testid=trust-budget-row-uncounted]") == told
+
+        assert [tip] = attrs(view, "[data-testid=trust-budget-day][data-tone^=today]", "title")
+        assert unmarked(tip) == "Today, so far: no price"
+
+        view |> element("[data-testid=trust-budget-view-today]") |> render_click()
+        drawn(view)
+        assert text(view, "[data-testid=trust-today-spent]") == "no price"
+        assert text(view, "[data-testid=trust-budget-uncounted]") =~ told
+        assert text(view, "[data-testid=trust-today-none]") =~ "No price is known"
+
+        view |> element("[data-testid=trust-budget-view-model]") |> render_click()
+        drawn(view)
+        [row | _rest] = texts(view, "[data-testid=trust-model]")
+        assert row =~ "2 calls" and row =~ "no price" and row =~ "—"
+        refute row =~ "$0" or row =~ "0%"
+
+        view |> element("[data-testid=trust-model]:first-child") |> render_click()
+        drawn(view)
+        assert text(view, "[data-testid=trust-model-none]") =~ "no full price in the price list"
+      end
+    end
+
+    test "beside a priced one the amount says it is the least, and a free one stays $0.00",
+         ctx do
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 60)
+      usage!(ctx.site, provider: "local", model: "mine", cost: "0", workflow_id: ctx.workflow.id)
+      view = open(ctx.admin, @path <> "?tab=budgets")
+      assert text(view, "[data-testid=trust-budget-amount]") == "$0.00 / $60"
+      refute has_element?(view, "[data-testid=trust-budget-uncounted]")
+      refute has_element?(view, "[data-testid=trust-budget-row-uncounted]")
+
+      usage!(ctx.site, cost: "3", workflow_id: ctx.workflow.id)
+      usage!(ctx.site, provider: "nobody", model: "unknown", workflow_id: ctx.workflow.id)
+      view = open(ctx.admin, @path <> "?tab=budgets")
+      assert text(view, "[data-testid=trust-budget-amount]") == "$3.00+ / $60"
+      assert text(view, "[data-testid=trust-budget-spent]") == "$3.00+"
+      assert text(view, "[data-testid=trust-budget-uncounted]") =~ "1 call used a model"
+    end
+  end
+
   describe "Today and By model" do
     test "Today is today's spend of the daily limit with where it went; By model by model",
          ctx do
