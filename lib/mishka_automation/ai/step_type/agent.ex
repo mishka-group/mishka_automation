@@ -54,9 +54,9 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
   alias MishkaAutomation.AI.{Prompt, Step}
   alias MishkaAutomation.AI.StepType.Agent.Turn
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Tools
+  alias MishkaAutomation.Trust.Gate
 
-  @order %{none: 0, undoable: 1, outside: 2, permanent: 3}
   @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
 
   defmodule Output do
@@ -187,19 +187,24 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 
+  @impl MishkaAutomation.StepType
   @doc """
-  The widest effect the tools of a step with `settings` may have, as `caller` finds them
-  (`MishkaAutomation.Hub.Catalog.for/2`): `:none` for reads only, else `:undoable`, `:outside`
-  or `:permanent`. The step's own effect stays `:none`; each call is gated by its tool's.
+  The widest effect its tools may have on `site_id` (`MishkaAutomation.Tools.of/2`): `:none` for
+  reads only, else `:undoable`, `:outside` or `:permanent`. The step's own effect stays `:none`;
+  each call is gated by its tool's.
   """
-  @spec effect_of(struct(), MishkaAutomation.Hub.Caller.t()) :: atom()
-  def effect_of(%{tools: names}, caller) do
-    caller
-    |> Catalog.for("all")
-    |> Enum.filter(&(&1.name in names))
+  def reach_of(settings, site_id) do
+    settings
+    |> tools()
+    |> Enum.map(&Tools.of(&1, site_id))
+    |> Enum.reject(& &1.missing?)
     |> Enum.map(&Map.get(@effects, &1.risk, :permanent))
-    |> Enum.max_by(&@order[&1], fn -> :none end)
+    |> Enum.reduce(:none, &Gate.widest/2)
   end
+
+  defp tools(%{tools: names}), do: names || []
+  defp tools(%{"tools" => names}), do: names || []
+  defp tools(_none), do: []
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

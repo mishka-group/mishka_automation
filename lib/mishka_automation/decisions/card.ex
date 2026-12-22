@@ -60,9 +60,10 @@ defmodule MishkaAutomation.Decisions.Card do
 
   The card's kind (`MishkaAutomation.CardClass`) and the effect of each step in `next` come from
   what the steps do (`MishkaAutomation.Trust.Gate.facts/2`): their step types' effect and risk
-  class, made stricter by the step itself. `risk_class` is the first risk class among the steps
-  after the card (or the step's own, on a card the level gate opened), which Trust counts the
-  asks of.
+  class, made stricter by the step itself. The effect said of a step in `next` is the widest thing
+  it can change, through what it uses too (`MishkaAutomation.StepType.reach/2`): an agent's tools.
+  `risk_class` is the first risk class among the steps after the card (or the step's own, on a card
+  the level gate opened), which Trust counts the asks of.
 
   The columns the deck filters, sorts and counts on (`card_class`, `title`, `asked`, …) are the
   wait's own (`MishkaAutomation.Resources.Fragments.WaitCard`).
@@ -75,6 +76,7 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Engine.Walk
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
+  alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
 
   @max_next 12
@@ -268,7 +270,7 @@ defmodule MishkaAutomation.Decisions.Card do
     may_send_back? = match?({:ok, _round}, Walk.sent_back(run, run.data || %{}))
 
     %{
-      "next" => Enum.map(after_steps, &next_item/1),
+      "next" => Enum.map(after_steps, &next_item(&1, run.site_id)),
       "back_to" => back_to(definition, step_id, done),
       "may_send_back" => may_send_back?,
       "rounds_used" => if(may_send_back?, do: nil, else: get_in(run.data || %{}, ["sent_back"])),
@@ -352,8 +354,10 @@ defmodule MishkaAutomation.Decisions.Card do
     walk(edges, by_id, queue ++ kept, seen, found)
   end
 
-  defp next_item({step, type}),
-    do: %{"id" => step.id, "text" => step.name, "effect" => effect_word(type)}
+  defp next_item({step, type}, site_id) do
+    effect = Gate.widest(type.effect, StepType.reach(step, site_id))
+    %{"id" => step.id, "text" => step.name, "effect" => effect_word(%{type | effect: effect})}
+  end
 
   defp effect_word(%{risk_class: class}) when is_binary(class), do: "risky"
   defp effect_word(%{publishes: true}), do: "public"

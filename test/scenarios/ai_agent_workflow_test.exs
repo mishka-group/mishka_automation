@@ -620,6 +620,15 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
         assert Enum.map(later, & &1["text"]) == reached
       end
     end
+
+    test "a step that asks before it runs is said to do what its widest tool does", ctx do
+      for {tools, effect} <- [{[@read], "own"}, {[@read, @create], "change"}] do
+        run = run!(ctx, workflow!(ctx, %{"tools" => tools}, 1))
+        assert [%{decision: decision}] = cards(ctx, run)
+        assert decision["level_gate"]
+        assert [%{"id" => "agent", "effect" => ^effect}] = decision["next"]
+      end
+    end
   end
 
   describe "the level and the plugins" do

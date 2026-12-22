@@ -266,6 +266,10 @@ defmodule MishkaAutomation.Trust.Gate do
     end
   end
 
+  @doc "The wider of two effects."
+  @spec widest(atom(), atom()) :: atom()
+  def widest(one, other), do: stronger(one, other)
+
   defp own_effect(effect) when is_atom(effect) and is_map_key(@order, effect), do: effect
   defp own_effect(effect) when is_binary(effect), do: Map.get(@effects, effect)
   defp own_effect(_effect), do: nil

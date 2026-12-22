@@ -398,6 +398,15 @@ defmodule MishkaAutomation.StepType do
       the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
       """
 
+    callback :reach_of, [settings :: struct() | map() | nil, site_id :: String.t() | nil], atom(),
+      optional: true,
+      doc: """
+      The widest `:effect` one step of this type can have through what it uses, from its settings
+      (built, or stored with string keys): an agent's tools change more than the step itself. A
+      card says it of the step (`reach/2`); what the step may do alone still comes from `:effect`
+      and from the gate of each thing it uses. Without it, `:none`.
+      """
+
     callback :outcomes_of, [settings :: struct() | map() | nil], [String.t()],
       optional: true,
       doc: """
@@ -575,6 +584,23 @@ defmodule MishkaAutomation.StepType do
     case Plugins.fetch(:step_types, type) do
       {:ok, module} -> repeat_of(module, Map.get(step, "settings") || %{})
       :error -> :unsafe
+    end
+  end
+
+  @doc """
+  The widest effect `step` (built, with its `type` and `settings`) can have on `site_id` through
+  what it uses: `c:reach_of/2` of its type, else `:none`.
+  """
+  @spec reach(map(), String.t() | nil) :: atom()
+  def reach(%{type: type} = step, site_id) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} ->
+        if function_exported?(module, :reach_of, 2),
+          do: module.reach_of(Map.get(step, :settings), site_id),
+          else: :none
+
+      :error ->
+        :none
     end
   end
 
