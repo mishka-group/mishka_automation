@@ -79,6 +79,37 @@ defmodule MishkaAutomation.RunListTest do
     assert list(ctx, %{by: "schedule"}) == [four.number]
   end
 
+  test "a sandbox run that ended is counted under Sandbox alone, however it ended", ctx do
+    run(ctx, ctx.digest)
+    failed = run(ctx, ctx.digest, %{state: :failed})
+
+    tried =
+      for changes <- [
+            %{},
+            %{state: :failed},
+            %{warned: true},
+            %{state: :cancelled},
+            %{state: :skipped}
+          ],
+          do: run(ctx, ctx.restock, Map.put(changes, :sandbox, true)).number
+
+    going = run(ctx, ctx.restock, %{state: :running, sandbox: true})
+
+    assert Enum.sort(list(ctx, %{state: "sandbox"})) == Enum.sort([going.number | tried])
+    assert list(ctx, %{state: "failed"}) == [failed.number]
+
+    for word <- ~w(warned stopped skipped asked),
+        do: assert(list(ctx, %{state: word}) == [], word)
+
+    assert list(ctx, %{state: "running"}) == [going.number]
+
+    assert %{well: 1, failed: 1, failed_workflows: 1, sandbox: 6, running: 1, total: 8} =
+             RunList.tiles(ctx.admin)
+
+    assert %{well: 1, failed: 1, failed_workflows: 1, sandbox: 6, running: 1, total: 8} =
+             RunList.run_counts(ctx.admin, "today")
+  end
+
   test "a word of the starter's address finds the run, a master's only for a master", ctx do
     lena =
       create_user_with_permissions!(["admin:dashboard:automation:*"],
@@ -284,7 +315,7 @@ defmodule MishkaAutomation.RunListTest do
     ref = watch_telemetry([RunList.tiles_event()])
     tiles = RunList.tiles(ctx.admin, range: "today")
 
-    assert %{running: 1, failed: 3, failed_workflows: 2, well: 1, sandbox: 2, total: 6} = tiles
+    assert %{running: 1, failed: 2, failed_workflows: 2, well: 1, sandbox: 2, total: 6} = tiles
     assert %{waiting: 0, workflows: 2} = tiles
     assert_in_delta tiles.well_share, 1 / 6, 0.001
 

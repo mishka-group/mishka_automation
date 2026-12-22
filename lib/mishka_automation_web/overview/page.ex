@@ -414,13 +414,15 @@ defmodule MishkaAutomationWeb.Overview.Page do
       {Reads.key(:ok, index), :count, query: Ash.Query.filter(calm, not asked)},
       {Reads.key(:asked, index), :count, query: Ash.Query.filter(calm, asked)},
       {Reads.key(:warned, index), :count, query: Ash.Query.filter(done, warned)},
-      {Reads.key(:failed, index), :count, query: Ash.Query.filter(span, state == :failed)},
+      {Reads.key(:failed, index), :count,
+       query: Ash.Query.filter(span, state == :failed and not sandbox)},
       {Reads.key(:total, index), :count, query: span}
     ]
   end
 
   # The numbers under the bars, as `MishkaAutomation.Run.List.run_counts/3` names them: finished
-  # well (a person asked or not, sandbox runs and warned ones aside), asked a person, failed, and all.
+  # well (a person asked or not, warned ones aside), asked a person, failed, each with no sandbox run,
+  # and all.
   defp bar_runs(bars) do
     sum = fn key -> Enum.sum_by(bars, &Map.fetch!(&1, key)) end
     well = sum.(:ok) + sum.(:asked)

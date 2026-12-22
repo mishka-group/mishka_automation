@@ -1032,7 +1032,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert rows(view) == 3
       assert has_element?(view, "[data-testid=runs-result-sandbox]", "2")
-      assert has_element?(view, "[data-testid=runs-result-fail]", "1")
+      assert has_element?(view, "[data-testid=runs-result-ok]", "1")
+      assert has_element?(view, "[data-testid=runs-result-fail]", "0")
 
       tags = all_attr(view, "[data-testid=run-row] [data-testid=run-sandbox]", "title")
       assert [_, _] = tags
@@ -1046,8 +1047,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=run-row]", "Finished well")
 
       view |> element("[data-testid=runs-result-fail]") |> render_click()
-      assert rows(view) == 1
-      assert has_element?(view, "[data-testid=run-row] [data-testid=run-sandbox]")
+      assert rows(view) == 0
     end
 
     test "a run that starts while the tab is open comes in at the top, and the page counts it",

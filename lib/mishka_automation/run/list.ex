@@ -61,13 +61,18 @@ defmodule MishkaAutomation.Run.List do
     "finished" => [:ok, :asked],
     "stopped" => [:stopped],
     "skipped" => [:skipped],
-    # The Sandbox filter keeps every sandbox run, however it ended (`state/2`), not this shown state.
+    # The Sandbox filter keeps every sandbox run, however it ended (`state/2`), not this shown state,
+    # and it alone keeps one that ended (`@ended`).
     "sandbox" => [:sandbox],
     # Track C: One workflow's Runs tab keeps the two ways of finishing apart (#56).
     "well" => [:ok],
     "asked" => [:asked],
     "warned" => [:warned]
   }
+
+  # How a run ended. A sandbox run that ended is kept by the Sandbox filter alone, so the rest say how
+  # the runs outside the sandbox went.
+  @ended ~w(failed finished stopped skipped well asked warned)
 
   @state_order ~w(running waiting budget failed finished warned stopped skipped sandbox)
 
@@ -250,6 +255,9 @@ defmodule MishkaAutomation.Run.List do
   end
 
   defp state(query, "sandbox"), do: Ash.Query.filter(query, sandbox == true)
+
+  defp state(query, word) when word in @ended,
+    do: Ash.Query.filter(query, shown_state in ^shown_states(word) and not sandbox)
 
   defp state(query, word) when is_binary(word) do
     case shown_states(word) do
@@ -456,7 +464,7 @@ defmodule MishkaAutomation.Run.List do
   @doc """
   The run counts of the tiles, for the runs `user` reads (every site's for a master on All sites)
   in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
-  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed`, `:failed_workflows`, `:well` (finished with no warning, a person asked or not,
+  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed` and `:failed_workflows` (sandbox runs aside, as in every way a run ended), `:well` (finished with no warning, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
   `:asked`), `:sandbox` (every sandbox run, however it ended, as the Sandbox filter keeps them), and `:well_share` (`:well` of `:total`, nil with none). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
@@ -467,7 +475,9 @@ defmodule MishkaAutomation.Run.List do
   def run_counts(user, range, workflow_id \\ nil) do
     since = since(range(range), DateTime.utc_now(), zone(user.site_id))
     in_range = Run |> Ash.Query.filter(inserted_at >= ^since) |> workflow(workflow_id)
-    failed = Ash.Query.filter(in_range, state == :failed)
+    real = Ash.Query.filter(in_range, not sandbox)
+    failed = Ash.Query.filter(real, state == :failed)
+    well = Ash.Query.filter(real, state == :succeeded and not warned)
 
     aggregates = [
       {:running, :count,
@@ -477,11 +487,8 @@ defmodule MishkaAutomation.Run.List do
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
-      {:well, :count,
-       query: Ash.Query.filter(in_range, state == :succeeded and not warned and not sandbox)},
-      {:asked, :count,
-       query:
-         Ash.Query.filter(in_range, state == :succeeded and asked and not warned and not sandbox)},
+      {:well, :count, query: well},
+      {:asked, :count, query: Ash.Query.filter(well, asked)},
       {:sandbox, :count, query: Ash.Query.filter(in_range, sandbox)}
     ]
 
