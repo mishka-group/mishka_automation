@@ -60,6 +60,15 @@ defmodule MishkaAutomation.Spend.GateTest do
     assert {:go, _} = decide([line(month, "7.40")], "0.50")
   end
 
+  test "a call that alone could cost more than a whole cap is too big, whatever else holds" do
+    month = budget(cap: Decimal.new(10))
+    day = budget(period: :day, cap: Decimal.new(2))
+
+    assert {:too_big, %{budget: ^day}} = decide([line(month, 10), line(day, 0)], "2.01")
+    assert {:stop, %{budget: ^day}} = decide([line(month, 0), line(day, "0.01")], 2)
+    assert {:cheaper, %{budget: ^day}} = decide([line(month, 0), line(day, 0)], 2)
+  end
+
   test "month and day together: the tightest wins" do
     month = budget(cap: Decimal.new(600))
     day = budget(period: :day, cap: Decimal.new(20))

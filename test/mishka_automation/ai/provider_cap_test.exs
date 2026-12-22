@@ -137,6 +137,28 @@ defmodule MishkaAutomation.AI.ProviderCapTest do
     Enum.each([ctx.first, ctx.second], &refute_asked/1)
   end
 
+  test "a step of a run may wait for room only at a cap that asks", ctx do
+    spent!(ctx, ctx.provider, "4.50")
+    %{id: id} = ctx.provider
+    step = %{step_run_id: Ecto.UUID.generate()}
+
+    limits!(ctx, ctx.provider, %{"cap" => 5, "at_cap" => "ask"})
+
+    assert {:held, %{id: ^id, amount: amount, said: "Held: " <> _said}} =
+             Call.text(ask(ctx, step))
+
+    assert Decimal.equal?(amount, 1)
+
+    for at_cap <- ["stop", "fallback"] do
+      limits!(ctx, ctx.provider, %{"cap" => 5, "at_cap" => at_cap})
+      assert {:error, "Held: " <> _said} = Call.text(ask(ctx, step))
+    end
+
+    limits!(ctx, ctx.provider, %{"cap" => 5, "at_cap" => "ask"})
+    assert {:error, "Stopped: " <> _why} = Call.text(ask(ctx, Map.put(step, :max_tokens, 501)))
+    refute_asked(ctx.first)
+  end
+
   test "another provider's spend of the same kind and last month's do not count", ctx do
     limits!(ctx, ctx.provider, %{"cap" => 5, "at_cap" => "stop"})
     spent!(ctx, ctx.other, "50.00")

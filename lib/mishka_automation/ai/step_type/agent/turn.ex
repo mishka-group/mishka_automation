@@ -287,6 +287,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp after_loop(_walked, {:snooze, seconds}, context),
     do: Step.finish({:snooze, seconds}, context)
 
+  defp after_loop(_walked, {:held, hold}, context), do: Step.finish({:held, hold}, context)
+
   defp after_loop(_walked, {:error, sentence}, context),
     do: Step.finish({:error, sentence}, context)
 

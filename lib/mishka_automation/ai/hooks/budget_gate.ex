@@ -32,8 +32,12 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       of `MishkaAutomation.AI.Job`) and the workflow's budget allow it and the job has a fallback:
       the call moves to the fallback (`fall_back:`), and its answer says "The cheaper model was
       used: … is at n%" in `fell_back.said`, for the step's log; else it goes on its own model;
-    * at the cap, or when this call would pass it: `stop` is "Held: … is spent.", so the step
-      fails at once and nothing reaches the provider;
+    * at the cap, or when this call would pass it: `stop` is "Held: … is spent." and nothing
+      reaches the provider. `hold` names what holds it (`%{id:, amount:, said:}`: the budget's id,
+      the call's worst case, the sentence), so a step of a run can wait for room
+      (`MishkaAutomation.AI.Step`, #287);
+    * a call that alone could cost more than the whole cap could go in no period: `stop` says so
+      ("Stopped: …"), with no `hold`;
     * past what a budget lets one run spend (`per_run`) or a loop go around (`per_loop`): `stop`
       says which, whatever the budget itself has left.
 
@@ -43,7 +47,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
     * `fallback`: it moves to the job's fallback when that is usable and fits under the budgets and
       under its own provider's cap, and says so in `fell_back.said`; else it stops;
-    * `stop` and `ask`: `stop` is "Held: Anthropic's cap of the month is reached.".
+    * `stop` and `ask`: `stop` is "Held: Anthropic's cap of the month is reached."; with `ask` it
+      names its `hold` as a budget does (the provider's id), since a card's yes may raise the cap.
 
   A site that switched Budget off on Settings (`MishkaAutomation.Settings.Installed.budget_on?/1`,
   from memory) has no call held and nothing read; its calls' costs are still kept.
@@ -67,8 +72,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
     * `[:mishka_cms, :automation_budget, :checked]` for each call: measurements `:budgets` (how
       many applied) and `:worst` (dollars, a float); metadata `:site_id`, `:run_id`,
-      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`, `:per_run`, `:per_loop`,
-      `:capped` and `:moved` at the provider's cap), and the tightest
+      `:workflow_id`, `:decision` (`:go`, `:near`, `:cheaper`, `:stop`, `:too_big` (more than
+      the whole cap), `:per_run`, `:per_loop`, `:capped` and `:moved` at the provider's cap), and the tightest
       budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied).
     * `[:mishka_cms, :automation_budget, :held]` and `[:mishka_cms, :automation_budget, :near]`
       with the events above, measurement `:share`, metadata `:site_id`, `:budget_id`, `:scope`,
@@ -98,7 +103,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   }
 
   @capped [:mishka_cms, :automation_provider, :capped]
-  @stops [:stop, :per_run, :per_loop, :capped]
+  @stops [:stop, :too_big, :per_run, :per_loop, :capped]
   @moments %{stop: :held, near: :near, cheaper: :near}
   @told_for %{held: :held_told_for, near: :near_told_for}
 
@@ -132,7 +137,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
     checked(decided, request, worst.own)
     tell(decided, request)
-    answered(decision, decided, data)
+    answered(decision, Map.put(decided, :worst, worst.own), data)
   end
 
   defp subject(%{request: request, site_id: site_id, provider: provider}),
@@ -214,7 +219,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     fits? = fallback_fits?(lines, caps, worst.fallback, data)
 
     case Gate.decide(lines, worst.own, cheaper?: fits? and cheaper?(data)) do
-      {decision, tightest} when decision in [:stop, :cheaper] ->
+      {decision, tightest} when decision in [:stop, :too_big, :cheaper] ->
         {decision, tightest}
 
       {goes, tightest} ->
@@ -230,7 +235,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
 
   defp fallback_fits?(lines, caps, worst, %{fallback: %{provider: %{id: id}}}) do
     {decision, _tightest} = Gate.decide(lines, worst, [])
-    decision != :stop and ProviderCap.fits?(caps, id, worst)
+    decision not in [:stop, :too_big] and ProviderCap.fits?(caps, id, worst)
   end
 
   # What the call's run is at with this call: how many times its step was reached, and what the run
@@ -289,10 +294,26 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     end
   end
 
-  defp answered(:stop, %{tightest: %{budget: budget}}, data), do: stopped(data, Gate.said(budget))
+  defp answered(:stop, %{tightest: %{budget: budget}, worst: worst}, data),
+    do: held(data, budget.id, worst, Gate.said(budget))
 
-  defp answered(:capped, %{provider: provider}, data),
-    do: stopped(data, ProviderCap.said(provider))
+  defp answered(:too_big, %{tightest: %{budget: budget}, worst: worst}, data),
+    do: stopped(data, Gate.too_big(Gate.named(budget), worst, budget.cap))
+
+  defp answered(:capped, %{provider: provider, worst: worst}, data) do
+    cap = ProviderCap.cap(provider)
+
+    cond do
+      Decimal.gt?(worst, cap) ->
+        stopped(data, Gate.too_big(ProviderCap.named(provider), worst, cap))
+
+      ProviderCap.at_cap(provider) == :ask ->
+        held(data, provider.id, worst, ProviderCap.said(provider))
+
+      true ->
+        stopped(data, ProviderCap.said(provider))
+    end
+  end
 
   defp answered(limit, %{tightest: %{budget: budget}}, data) when limit in [:per_run, :per_loop],
     do: stopped(data, over(limit, budget))
@@ -306,6 +327,10 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp answered(_go_or_near, _decided, data), do: {:reply, data}
 
   defp stopped(data, said), do: {:reply, :halt, Map.put(data, :stop, said)}
+
+  defp held(data, id, worst, said),
+    do: data |> Map.put(:hold, %{id: id, amount: worst, said: said}) |> stopped(said)
+
   defp moved(data, why, said), do: {:reply, Map.put(data, :fall_back, %{why: why, said: said})}
 
   # The longest the call may still be in flight, in milliseconds: a stream may go on for as long as

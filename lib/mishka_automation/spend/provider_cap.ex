@@ -92,6 +92,11 @@ defmodule MishkaAutomation.Spend.ProviderCap do
   def said(%{name: name}),
     do: plain("default", gettext_noop("Held: {$name}'s cap of the month is reached."), name: name)
 
+  @doc ~s(The cap of `provider` as a sentence names it: "Anthropic's cap of the month".)
+  @spec named(ModelProvider.t()) :: String.t()
+  def named(%{name: name}),
+    do: plain("default", gettext_noop("{$name}'s cap of the month"), name: name)
+
   @doc "What the step's log says of a call that moved to the job's fallback at the cap."
   @spec moved(ModelProvider.t()) :: String.t()
   def moved(%{name: name}),

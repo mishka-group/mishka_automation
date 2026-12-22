@@ -25,6 +25,9 @@ defmodule MishkaAutomation.AI.Call do
     * `{:snooze, seconds}`: the provider asked to slow down (429, 503, 529) or the provider is over
       its requests or tokens a minute (`MishkaAutomation.AI.Limits`); the caller's job waits and
       tries again, nothing sleeps here;
+    * `{:held, hold}`: a budget or a provider's cap has no room for the call now, and the request
+      names its `step_run_id`, so its step may wait for room: the id of what holds it, the call's
+      worst case and the sentence. Any other caller gets `{:error, sentence}`;
     * `{:error, sentence}`: anything else. No sentence holds a key.
 
   ## What it resolves, in order
@@ -32,9 +35,9 @@ defmodule MishkaAutomation.AI.Call do
     1. The model: the job's (`MishkaAutomation.AI.Models.for_job/3`, with its effort, its
        fallback and every key it may try) or the named model's (`for_model/3`).
     2. The plugins of `"automation:ai:before_call"`, handed `%{kind:, request:, site_id:, job:,
-       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil}` (`kind` is `:text`,
+       provider:, model:, effort:, fallback:, fall_back: nil, stop: nil, hold: nil}` (`kind` is `:text`,
        `:object`, `:stream` or `:turn`; `effort` the job's, or the request's over it): a plugin stops the call with a sentence in
-       `stop`, changes the request (a redaction, a policy), or moves the call to the job's
+       `stop` (and in `hold` what may give it room again, `t:hold/0`), changes the request (a redaction, a policy), or moves the call to the job's
        fallback with `fall_back: %{why: atom, said: sentence}` (the budget gate at a warning
        line, `MishkaAutomation.AI.Hooks.BudgetGate`, #258): the answer then says
        `fell_back: %{from:, why:, said:}`, for the step's log. A fallback that cannot be used
@@ -107,7 +110,7 @@ defmodule MishkaAutomation.AI.Call do
     * A refusal answers `{:refused, sentence}` and the call is made once more on the job's
       fallback model; the answer then says `fell_back: %{from:, why: :refusal}`. The fallback
       call passes the plugins of `"automation:ai:before_call"` too (the budget gate holds its
-      worst case, or stops it with `{:error, "Held: …"}`); it stays on the fallback model.
+      worst case, or stops it as any call); it stays on the fallback model.
     * A model whose provider may ask another of its own models when it refuses
       (`c:MishkaAutomation.AI.Provider.server_fallback/1`: the newest Claude models) is sent
       `fallbacks: "default"` with its beta header for text and typed output, on the Messages wire
@@ -154,7 +157,7 @@ defmodule MishkaAutomation.AI.Call do
     * A span `[:mishka_cms, :automation_ai, :call]` around each call: `:start` with `:site_id`,
       `:provider` (the row's slug), `:model` (its id) and `:job`; `:stop` adds the measurements
       `:tokens_in`, `:tokens_out` and `:cost` (US dollars) and the metadata `:outcome`
-      (`:answered`, `:refused`, `:snoozed`, `:failed`) and `:model` (the one that answered).
+      (`:answered`, `:refused`, `:snoozed`, `:held`, `:failed`) and `:model` (the one that answered).
     * `[:mishka_cms, :automation_ai, :tried_again]` before a failed call is tried again:
       measurements `:wait` (milliseconds) and `:try` (1 for the first one after the failure),
       metadata `:site_id`, `:provider`, `:model` and `:job`.
@@ -197,7 +200,14 @@ defmodule MishkaAutomation.AI.Call do
           {:ok, Answer.t()}
           | {:refused, String.t()}
           | {:snooze, pos_integer()}
+          | {:held, hold()}
           | {:error, String.t()}
+
+  @typedoc """
+  What holds a call: the id of the budget or the model provider whose cap has no room for it, the
+  call's worst case in US dollars, and the sentence that says so.
+  """
+  @type hold :: %{id: String.t(), amount: Decimal.t(), said: String.t()}
 
   @doc "The event a plugin stops or changes a call on, before it is sent."
   @spec before_event() :: String.t()
@@ -385,12 +395,13 @@ defmodule MishkaAutomation.AI.Call do
       server_fallback: server_fallback(kind, request, chosen),
       fallback_server_fallback: fallback && server_fallback(kind, request, on_fallback(fallback)),
       fall_back: nil,
-      stop: nil
+      stop: nil,
+      hold: nil
     }
 
     case MishkaAutomation.Helpers.Chain.run(@before_call, data) do
-      %{stop: stop} when is_binary(stop) and stop != "" ->
-        {:error, stop}
+      %{stop: stop, hold: hold} when is_binary(stop) and stop != "" ->
+        stopped(stop, hold, request)
 
       %{request: %Request{} = changed} = data ->
         {:ok, changed, data}
@@ -413,6 +424,10 @@ defmodule MishkaAutomation.AI.Call do
         {:error, plain("default", gettext_noop("A plugin refused this call."), [])}
     end
   end
+
+  # Only a step of a run can wait for room.
+  defp stopped(_stop, %{} = hold, %{step_run_id: id}) when is_binary(id), do: {:held, hold}
+  defp stopped(stop, _hold, _request), do: {:error, stop}
 
   # The models the provider may ask itself when this call's model refuses: none for a stream
   # (`MishkaAutomation.AI.Call.Wire`), for a call that names its model, and for a job that must
@@ -1135,5 +1150,6 @@ defmodule MishkaAutomation.AI.Call do
   defp outcome({:ok, %Answer{model: model}}), do: %{outcome: :answered, model: model}
   defp outcome({:refused, _sentence}), do: %{outcome: :refused}
   defp outcome({:snooze, _seconds}), do: %{outcome: :snoozed}
+  defp outcome({:held, _hold}), do: %{outcome: :held}
   defp outcome({:error, _sentence}), do: %{outcome: :failed}
 end

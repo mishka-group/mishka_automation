@@ -195,6 +195,32 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       refute asked?(ctx.stand_in)
     end
 
+    test "a step of a run hears what holds it, any other caller only the sentence", ctx do
+      %{id: id} = budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "9.50")
+      said = "Held: the site's budget of the month is spent."
+
+      assert {:held, %{id: ^id, amount: amount, said: ^said}} =
+               Call.text(ask(ctx, %{step_run_id: Ecto.UUID.generate()}))
+
+      assert Decimal.equal?(amount, 1)
+      assert {:error, ^said} = Call.text(ask(ctx))
+      refute asked?(ctx.stand_in)
+    end
+
+    test "a call that alone could pass the whole cap is told so, and nothing holds it", ctx do
+      budget!(ctx.site, cap: 5)
+
+      assert {:error, said} =
+               Call.text(ask(ctx, %{step_run_id: Ecto.UUID.generate(), max_tokens: 1000}))
+
+      assert unmarked(said) ==
+               "Stopped: this call could cost $10.00, more than the site's budget of the month holds in all ($5.00)."
+
+      refute asked?(ctx.stand_in)
+      {%{worst: 10.0}, %{decision: :too_big, scope: :site}} = checked(ctx)
+    end
+
     test "another site's budget and spend never count", ctx do
       other = automation_site(%{})
       budget!(other.site, cap: 1)
@@ -343,7 +369,8 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
         prices: %{"write-a" => {"0", "10000"}, "write-b" => {"0", "100000"}}
       )
 
-      budget!(ctx.site, cap: 5, at_limit: :hold)
+      budget!(ctx.site, cap: 11, at_limit: :hold)
+      usage!(ctx.site, cost: "1.50")
       AIStandIn.add!(ctx.stand_in, [:refusal, answer("Hi")])
 
       assert {:error, "Held: the site's budget of the month is spent."} =

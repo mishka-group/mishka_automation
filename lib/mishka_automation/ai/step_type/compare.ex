@@ -463,6 +463,9 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   defp entry({{:ok, {:snooze, seconds, so_far}}, name}, place),
     do: {{:ok, {:snooze, seconds}}, name} |> entry(place) |> Map.put("so_far", so_far)
 
+  defp entry({{:ok, {:held, %{said: sentence}}}, name}, place),
+    do: entry({{:ok, {:error, sentence}}, name}, place)
+
   defp entry({{:ok, {:error, sentence}}, name}, place),
     do: %{"place" => place, "name" => name, "state" => "failed", "why" => sentence}
 
@@ -690,6 +693,9 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     judge = %{"answer" => kept(first), "object" => Step.object_of(first), "seconds" => seconds}
     {:ok, %{continue: Map.put(checkpoint, "judge", judge)}}
   end
+
+  defp verdict({:held, _hold} = held, _request, _settings, _asked, _before, context),
+    do: Step.finish(held, context)
 
   defp verdict({:error, "Held: " <> _rest} = held, _request, _settings, _asked, _before, context),
     do: Step.finish(held, context)

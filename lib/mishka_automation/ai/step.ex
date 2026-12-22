@@ -334,6 +334,8 @@ defmodule MishkaAutomation.AI.Step do
     {:ok, %{wait: %{until: until}, kept: kept}}
   end
 
+  def finish({:held, %{said: sentence}}, context), do: finish({:error, sentence}, context)
+
   def finish({:error, "Held: " <> _rest = sentence}, _context),
     do: {:error, %{message: sentence, retryable: false}}
 

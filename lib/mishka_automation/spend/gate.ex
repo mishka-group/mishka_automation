@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Spend.Gate do
 
   The **tightest** one decides: a held one before a near one before one on track, and among
   equals the one at the higher share of its cap (a day's before a month's, then the narrower
-  scope, on a tie). A held one stops the call. A near one moves the call to the job's cheaper
+  scope, on a tie). A held one stops the call; when the call alone could cost more than the whole
+  cap of one, that one decides (`:too_big`): no period and no other call's end gives it room. A near one moves the call to the job's cheaper
   model when the budget says so (`at_limit: :cheaper`), the job allows it (`cheaper?:`, off for
   the judge) and every workflow budget among them says so too; otherwise the call goes on its own
   model and stops only at the cap.
@@ -36,6 +37,8 @@ defmodule MishkaAutomation.Spend.Gate do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Spend.Page
+
   @million Decimal.new(1_000_000)
   @states %{held: 3, near: 2, on_track: 1}
   @periods %{day: 2, month: 1}
@@ -54,7 +57,7 @@ defmodule MishkaAutomation.Spend.Gate do
         }
 
   @typedoc "What the call does."
-  @type decision :: :go | :near | :cheaper | :stop
+  @type decision :: :go | :near | :cheaper | :stop | :too_big
 
   @doc """
   The decision for a call whose worst case is `worst` dollars, over `lines` (see the moduledoc),
@@ -65,12 +68,16 @@ defmodule MishkaAutomation.Spend.Gate do
   def decide([], _worst, _opts), do: {:go, nil}
 
   def decide(lines, %Decimal{} = worst, opts) do
-    tightest =
-      lines
-      |> Enum.map(&seen(&1, worst))
-      |> Enum.max_by(&rank/1)
+    seen = Enum.map(lines, &seen(&1, worst))
 
-    {decision(tightest, cheaper?(lines, Keyword.get(opts, :cheaper?, false))), tightest}
+    case Enum.filter(seen, &Decimal.gt?(worst, &1.budget.cap)) do
+      [] ->
+        tightest = Enum.max_by(seen, &rank/1)
+        {decision(tightest, cheaper?(lines, Keyword.get(opts, :cheaper?, false))), tightest}
+
+      too_small ->
+        {:too_big, Enum.max_by(too_small, &rank/1)}
+    end
   end
 
   defp seen(%{budget: budget, spent: spent}, worst) do
@@ -181,6 +188,24 @@ defmodule MishkaAutomation.Spend.Gate do
   @spec said(map()) :: String.t()
   def said(budget),
     do: plain("default", gettext_noop("Held: {$budget} is spent."), budget: named(budget))
+
+  @doc """
+  What a call says that alone could cost more than the whole `cap` of what `named` names, in US
+  dollars: "Stopped: this call could cost $12.00, more than the site's budget of the day holds in
+  all ($10.00)."
+  """
+  @spec too_big(String.t(), Decimal.t(), Decimal.t()) :: String.t()
+  def too_big(named, worst, cap),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Stopped: this call could cost {$worst}, more than {$budget} holds in all ({$cap})."
+        ),
+        worst: Page.money(worst),
+        budget: named,
+        cap: Page.money(cap)
+      )
 
   @doc ~s(A budget as a sentence names it: "this workflow's budget of the month".)
   @spec named(map()) :: String.t()
