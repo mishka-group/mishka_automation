@@ -1455,6 +1455,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> pick("project_id", other.id, other.name) |> save_settings(%{"keep_days" => "30"})
       assert unmarked(render(view)) =~ "Move &quot;Weekly digest&quot; to Marketing?"
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).project_id == ctx.project.id
+      refute has_element?(view, "[id^=workflow-settings][id$=-form-errors]")
+      assert has_element?(view, "[data-testid=settings-dirty]")
 
       render_submit(view, "question_confirm", %{})
       moved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)

@@ -329,6 +329,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       end
 
       presentation do
+        template MishkaAutomationWeb.Templates.AskedForm
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
@@ -535,7 +536,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   @doc """
   The form's `before_save`: a changed project is not saved here. It tells the page
   (`{:workflow_settings_move, values}`, the typed values with the comboboxes' picks), which asks
-  first, and the save stops.
+  first, and the save stops. The page's question is all the reader sees: the form draws no error for
+  it (`MishkaAutomationWeb.Templates.AskedForm`).
   """
   @spec before_save(map(), map()) :: map() | {:halt, String.t()}
   def before_save(%{"form" => form} = params, state) do
@@ -545,7 +547,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     case project not in [nil, ""] and project != state.defaults[:project_id] do
       true ->
         send(self(), {:workflow_settings_move, values})
-        {:halt, dgettext("mishka_gervaz", "Moving it to another project asks first.")}
+        {:halt, MishkaAutomationWeb.Templates.AskedForm.asked()}
 
       false ->
         params
