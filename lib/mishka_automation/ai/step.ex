@@ -377,10 +377,9 @@ defmodule MishkaAutomation.AI.Step do
 
   defp line(%Answer{usage: usage, model: model} = answer) do
     said =
-      gettext(
-        "{$model} answered: {$in} tokens in, {$out} out, {$read} read from the cache, {$cost}.",
+      said(usage.cache_read,
         model: model,
-        in: usage.tokens_in,
+        in: usage.tokens_in + usage.cache_read + usage.cache_write,
         out: usage.tokens_out,
         read: usage.cache_read,
         cost: dollars(usage.cost, unpriced(usage))
@@ -400,6 +399,17 @@ defmodule MishkaAutomation.AI.Step do
       }
     }
   end
+
+  # Every token in, as the Cost and Turns tabs count them, with those read from the cache named.
+  defp said(0, told),
+    do: gettext("{$model} answered: {$in :number} tokens in, {$out :number} out, {$cost}.", told)
+
+  defp said(_read, told),
+    do:
+      gettext(
+        "{$model} answered: {$in :number} tokens in ({$read :number} from the cache), {$out :number} out, {$cost}.",
+        told
+      )
 
   defp fell_back_said(%{said: said}) when is_binary(said) and said != "", do: " " <> said
 

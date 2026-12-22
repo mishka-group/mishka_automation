@@ -149,6 +149,26 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     end
   end
 
+  test "a turn says the same tokens on the Turns tab, the Cost tab and the Log", ctx do
+    assert approve!(ctx).state == :succeeded
+    page = "#{@runs}/#{ctx.run.id}?step=agent"
+    turns = ctx.admin |> open(page <> "&tab=ai.turns") |> texts("[data-testid=run-turn-spent]")
+    assert "1,852 in · 40 out · cache 83%" <> _cost = List.last(turns)
+
+    calls = open(ctx.admin, page <> "&tab=cost")
+
+    assert calls |> texts("[data-testid=run-call]") |> List.last() =~
+             "1,852 in · 40 out · cache 83%"
+
+    assert ctx.admin |> open(page <> "&tab=log") |> render() |> unmarked() =~
+             "agent-model answered: 1,852 tokens in (1,536 from the cache), 40 out, $"
+
+    assert %{"tokens_in" => tokens_in, "cache_read" => 1_536} =
+             reload(ctx, ctx.run).data["steps"]["agent"]["output"]["usage"]
+
+    assert tokens_in >= 316
+  end
+
   test "One workflow lists the tools its agent may use, each with its page", ctx do
     for user <- ctx.people do
       view = open(user, "#{@workflows}/#{ctx.workflow.id}")

@@ -400,6 +400,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
           tokens_in: answer.usage.tokens_in,
           tokens_out: answer.usage.tokens_out,
           cache_read: answer.usage.cache_read,
+          cache_write: answer.usage.cache_write,
           cost: dollars(answer.usage.cost || 0),
           cost_from: answer.usage.cost_from
         }
@@ -417,6 +418,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       :tokens_in,
       :tokens_out,
       :cache_read,
+      :cache_write,
       :cost,
       :cost_from
     ])
@@ -561,7 +563,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         tokens_in: turn.tokens_in,
         tokens_out: turn.tokens_out,
         cache_read: turn.cache_read,
-        cache_write: 0,
+        cache_write: turn.cache_write,
         reasoning: 0,
         cost: Spend.known(turn.cost, turn.cost_from),
         cost_from: turn.cost_from

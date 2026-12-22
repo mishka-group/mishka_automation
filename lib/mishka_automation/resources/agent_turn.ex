@@ -117,6 +117,7 @@ defmodule MishkaAutomation.AgentTurn do
         :tokens_in,
         :tokens_out,
         :cache_read,
+        :cache_write,
         :cost,
         :cost_from,
         :ran_ms
@@ -138,6 +139,7 @@ defmodule MishkaAutomation.AgentTurn do
         :tokens_in,
         :tokens_out,
         :cache_read,
+        :cache_write,
         :cost,
         :cost_from,
         :ran_ms,
@@ -260,6 +262,12 @@ defmodule MishkaAutomation.AgentTurn do
       constraints: [min: 0]
 
     attribute :cache_read, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :cache_write, :integer,
       allow_nil?: false,
       default: 0,
       public?: true,

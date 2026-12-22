@@ -174,7 +174,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   defp spent(call),
     do: %{
       model_calls: 1,
-      tokens_in: call.tokens_in + call.cache_read + call.cache_write,
+      tokens_in: Costs.all_in(call),
       cache_read: call.cache_read,
       tokens_out: call.tokens_out,
       cost: call.cost,

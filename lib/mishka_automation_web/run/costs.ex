@@ -184,7 +184,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   @doc """
   The tokens of some calls: "21,300 in · 3,480 out · cache 71%", without the cache when nothing
-  was read from one, "no model" with no call.
+  was read from one, "no model" with no call. `tokens_in` is every token in, the cached ones too
+  (`all_in/1`).
   """
   @spec tokens(map()) :: String.t()
   def tokens(%{model_calls: 0}), do: gettext("no model")
@@ -203,6 +204,11 @@ defmodule MishkaAutomationWeb.Run.Costs do
         out: Frame.number(sums.tokens_out),
         share: round(sums.cache_read / max(sums.tokens_in, 1) * 100)
       )
+
+  @doc "Every token in of one call or turn: those charged in full, read from the cache and written to it."
+  @spec all_in(map()) :: non_neg_integer()
+  def all_in(%{tokens_in: tokens_in, cache_read: read, cache_write: write}),
+    do: tokens_in + read + write
 
   defp retries(tries) do
     case Enum.count(tries, &(&1.attempt > 1)) do

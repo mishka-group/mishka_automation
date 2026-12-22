@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   alias MishkaAutomation.{AgentTurn, Topics}
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Run.Costs
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, turns: [], live: nil, read_for: nil, followed: nil)}
@@ -149,11 +150,7 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
           <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-[#6f6d68]">
             <span>{gettext("Turn {$number}", number: turn.turn)}</span>
             <span class={Components.mono_font()} data-testid="run-turn-spent">
-              {gettext("{$in} in, {$out} out, {$cost}",
-                in: turn.tokens_in,
-                out: turn.tokens_out,
-                cost: Words.cost(turn.cost, unpriced(turn), 4)
-              )}
+              {spent(turn)}
             </span>
           </div>
           <p
@@ -200,6 +197,19 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
       </ol>
     </div>
     """
+  end
+
+  # The same tokens and cost as the turn's call on the Cost tab (`MishkaAutomationWeb.AI.Run.Calls`).
+  defp spent(turn) do
+    tokens =
+      Costs.tokens(%{
+        model_calls: 1,
+        tokens_in: Costs.all_in(turn),
+        tokens_out: turn.tokens_out,
+        cache_read: turn.cache_read
+      })
+
+    tokens <> " · " <> Words.cost(turn.cost, unpriced(turn), 4)
   end
 
   defp unpriced(%{cost_from: from}) when from in [:none, :partial], do: 1
