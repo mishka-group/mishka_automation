@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       each one read of `MishkaAutomation.Spend.Budgets`. **New budget** in the head, a row, and
       **Change the site budget** open the form `MishkaAutomation.Trust.BudgetForm`
       (`MishkaAutomationWeb.Trust.Budgets.Form`); other pages open it through the address
-      (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`), which the page
+      (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`, with
+      `field=per_run` or `per_loop` to stand on that field), which the page
       clears once the form is open; one workflow, person or project that has a budget already
       opens that budget instead. The form reads the site's month budget itself (its hints), and
       a master on All sites gets that site's once they pick it (`{:site_picked, ...}`). A By model row opens its drawer, where it went by project.
@@ -447,7 +448,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp budget_asked(socket, _params), do: socket
 
   defp asked(socket, "new", params), do: params |> picked() |> budget_for(socket)
-  defp asked(socket, id, _params), do: budget_change(socket, id)
+  defp asked(socket, id, params), do: socket |> budget_change(id) |> on_field(params["field"])
+
+  # The window opens on its first field; a link that names another one moves there after it.
+  defp on_field(%{assigns: %{budget_form: %{}, budget_round: round}} = socket, field)
+       when field in ["per_run", "per_loop"] do
+    to = "##{Budgets.Form.form_id(round)} [name$='[#{field}]']"
+    MishkaAutomationWeb.Helpers.exec_js(socket, Budgets.Form.id(), JS.focus(to: to))
+  end
+
+  defp on_field(socket, _field), do: socket
 
   # A link that names one workflow, person or project ("Change the budget", a person's "Change")
   # opens its budget when it has one, its month's before its day's: one read. Several workflows,

@@ -21,6 +21,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Settings.Frame
 
+  @cent Decimal.new("0.01")
+
   @typedoc "What was spent: its cost and how many of its calls have no known price."
   @type spent :: %{
           required(:cost) => Decimal.t(),
@@ -234,7 +236,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
   @doc """
   The bar of "Budget for this run": what `run` cost, how far that is on the way to where its
   tightest budget stops it (`MishkaAutomation.Spend.Page.run_budget/2`), and the words on its
-  right: "stops at $0.50" (with the budget's own words as `named`), "no limit set" with no budget.
+  right: "stops at $0.50" (with the budget's own words as `named`), "no room left" once it is
+  there, "no limit set" with no budget.
   """
   @spec bar(map(), map() | nil) :: %{
           spent: String.t(),
@@ -248,7 +251,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
       spent: spent_words(run),
       title: title(run),
       pct: pct(run, budget),
-      limit: limit(budget),
+      limit: limit(run, budget),
       named: budget && Gate.named(budget)
     }
 
@@ -262,8 +265,15 @@ defmodule MishkaAutomationWeb.Run.Costs do
   defp pct(_run, nil), do: 0.0
   defp pct(run, %{stops_at: stops_at}), do: SpendPage.pct(run.cost, stops_at)
 
-  defp limit(nil), do: gettext("no limit set")
+  defp limit(_run, nil), do: gettext("no limit set")
 
-  defp limit(%{stops_at: stops_at}),
-    do: gettext("stops at {$cap}", cap: SpendPage.money(stops_at))
+  defp limit(run, %{stops_at: stops_at}) do
+    case Decimal.gt?(stops_at, run.cost) do
+      true -> gettext("stops at {$cap}", cap: SpendPage.money(stops_at, places(stops_at)))
+      false -> gettext("no room left")
+    end
+  end
+
+  # Below a cent two decimals would say "$0.00".
+  defp places(sum), do: if(Decimal.lt?(sum, @cent), do: 3, else: 2)
 end

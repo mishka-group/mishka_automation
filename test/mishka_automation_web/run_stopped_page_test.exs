@@ -80,11 +80,20 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
     |> then(&(build_conn_for_host() |> log_in(&1)))
   end
 
-  for {name, attrs, advice} <- [
+  # The form opens on the field the refusal names; on its first one when it names none.
+  defp focused!(_page, nil), do: :ok
+
+  defp focused!(page, field) do
+    assert_push_event(page, "gervaz:exec-js", %{js: focus})
+    assert focus =~ "[name$='[#{field}]']"
+    assert has_element?(page, "form[id^=trust-budget-form] input[name$='[#{field}]']")
+  end
+
+  for {name, attrs, advice, field} <- [
         {"what one run may spend", [cap: 100, per_run: "0.5"],
-         ~s(Raise "At most, for one run" in that budget)},
+         ~s(Raise "At most, for one run" in that budget), "per_run"},
         {"a day's budget its call alone would pass", [cap: "0.5", period: :day],
-         "Raise that amount"}
+         "Raise that amount", nil}
       ],
       who <- [:site_admin, :master] do
     test "#{name}: one try, what to do, and a link to the budget: #{who}", ctx do
@@ -105,7 +114,15 @@ defmodule MishkaAutomationWeb.RunStoppedPageTest do
 
       {:ok, view, _html} = live(conn, "/admin/dashboard/automation/runs/#{run.id}")
       assert has_element?(view, "[data-panel=failed]", unquote(advice))
-      assert has_element?(view, "[data-testid=run-open-budget][href*='budget=#{budget.id}']")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               view |> element("[data-testid=run-open-budget]") |> render_click()
+
+      assert to =~ "budget=#{budget.id}"
+      {:ok, page, _html} = live(conn, to)
+      render_async(page)
+      assert_push_event(page, "gervaz:exec-js", %{target: "trust-budget-window"})
+      focused!(page, unquote(field))
     end
   end
 

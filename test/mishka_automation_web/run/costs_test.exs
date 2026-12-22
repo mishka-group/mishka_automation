@@ -55,6 +55,15 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
     assert unmarked(Costs.bar(run, nil).limit) == "no limit set"
   end
 
+  test "a run with nothing left of its budget says so, and one stopped below a cent says where" do
+    budget = %{scope: :site, period: :month, cap: Decimal.new(40), left: Decimal.new(0)}
+    limit = &unmarked(Costs.bar(spent(&1), Map.put(budget, :stops_at, Decimal.new(&2))).limit)
+
+    assert limit.("0", "0") == "no room left"
+    assert limit.("0.5", "0.5") == "no room left"
+    assert limit.("0", "0.004") == "stops at $0.004"
+  end
+
   test "a step's chip says no cost yet, nothing for a skipped step, else what its tries cost" do
     tries = [spent("0.01"), spent("0.02")]
 

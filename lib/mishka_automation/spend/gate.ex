@@ -217,6 +217,24 @@ defmodule MishkaAutomation.Spend.Gate do
   def refusal?("Stopped: " <> _what), do: true
   def refusal?(_sentence), do: false
 
+  @doc """
+  The field of a budget a refusal says to raise, when it is one of a run's own limits: `:per_run`
+  ("At most, for one run"), `:per_loop` ("A loop may go around at most"), else nil.
+
+      iex> MishkaAutomation.Spend.Gate.names_field(~s(Raise "At most, for one run" in that budget))
+      :per_run
+      iex> MishkaAutomation.Spend.Gate.names_field("Held: the site's budget of the day is spent.")
+      nil
+  """
+  @spec names_field(String.t()) :: :per_run | :per_loop | nil
+  def names_field(refusal) do
+    cond do
+      String.contains?(refusal, ~s("At most, for one run")) -> :per_run
+      String.contains?(refusal, ~s("A loop may go around at most")) -> :per_loop
+      true -> nil
+    end
+  end
+
   @doc ~s(A budget as a sentence names it: "this workflow's budget of the month".)
   @spec named(map()) :: String.t()
   def named(%{scope: scope, period: period}), do: plain("default", phrase(scope, period), [])

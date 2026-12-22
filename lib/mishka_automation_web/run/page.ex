@@ -852,11 +852,21 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp named_in(refusal, query, named, opts) do
     with {:ok, rows} <- Ash.read(query, opts),
          %{} = row <- Enum.find(rows, &String.contains?(refusal, " " <> named.(&1))) do
-      holder(row)
+      row |> holder() |> on_field(row, refusal)
     else
       _none -> nil
     end
   end
+
+  # The link opens the budget on the field the refusal says to raise.
+  defp on_field(held, %Budget{id: id}, refusal) do
+    case Gate.names_field(refusal) do
+      nil -> held
+      field -> %{held | path: MishkaAutomationWeb.Routes.trust_path(budget: id, field: field)}
+    end
+  end
+
+  defp on_field(held, _provider, _refusal), do: held
 
   defp one(resource, id, opts) do
     case Ash.get(resource, id, [error?: false] ++ opts) do
