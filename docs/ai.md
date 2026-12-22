@@ -622,6 +622,15 @@ another extension's step type may name one too):
   workflow's last 20 runs and the step's calls in them), said under Model as "about $0.03 a run",
   and as nothing before it called a model; the Tools and Skills lists are read when their chip opens
   (`AI.Builder.Shelf`: at most one query each), searched and paged in memory, ten a page.
+- The Library's Tools and Skills tabs (`MishkaAutomationWeb.AI.Library`, #284) list the same shelf
+  under the board's headings, searched and paged in memory, and give an entry to the step chosen on
+  the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is
+  chosen, a step that calls no tools, the most a step takes, a page that only shows the workflow)
+  the line over the list and a press say why. `AI.Hooks.Library` adds the tabs on
+  `"builder:components"`; they show with mishka_cms_builder 0.0.6 (`Builder.Library.draws_tabs?/0`),
+  and with an older one the step's own chips are the way.
+- The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with
+  mishka_gervaz 0.0.17 (`AI.Builder.RowsMove`, #289).
 - A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
   other caps start at 1): what is typed stays in the draft, the Audit says it on the field, and a
   publish stops.
@@ -769,5 +778,6 @@ MishkaAutomation.ask(%{
 - calls and spend on the provider cards and the jobs (#257's rows; People, the Overview and the
   Control room read them since #268);
 - the Provider page's Models tab reading each model's checks and calls (#265);
-- the Builder library's Tools and Skills tabs (#284);
+- the Builder library's Tools and Skills tabs, and rows that move, reach a host with the next
+  mishka_cms_builder and mishka_gervaz (#284, #289);
 - a skill's page and forms (#65), a skill's eval suites before it goes live (#43).

@@ -13,6 +13,8 @@ The other half of #266 is the run's Cost tab, its Facts and the cost columns of 
   `shelf.ex`) and the check of typed rows (`rows_fit.ex`).
 - `lib/mishka_automation_web/ai/step_inspector.ex` and `ai/inspector/`: the chips and the field
   types; `ai/step_audit.ex`: the Audit's lines (`ai/hooks/audit.ex` adds them).
+- `lib/mishka_automation_web/ai/library.ex`: the Library's Tools and Skills tabs
+  (`ai/hooks/library.ex` adds them).
 - `lib/mishka_automation/builder/setup_form.ex`: how any step type's own form saves.
 - `lib/mishka_automation_web/builder/step_inspector.ex`: the contract of `inspector/0`.
 - `lib/mishka_automation_web/library/anatomy.ex`: the Library's step.
@@ -21,7 +23,8 @@ The other half of #266 is the run's Cost tab, its Facts and the cost columns of 
 
 ## Numbers
 
-Prompt: seven queries when it opens (five for the jobs and models, two for what the step cost a run
+The Library's tabs: the same reads as the chips, when a tab opens; none for a search, a page or a
+press. Prompt: seven queries when it opens (five for the jobs and models, two for what the step cost a run
 lately; one of those two before the first run), none while typing; a comparison two more for each change of its
 candidates. Skills: one query. Tools: at most one. Audit: none without an AI step, else five, two
 more a comparison, up to two for the people agent steps name. Library: six. A workflow's page: two
@@ -31,8 +34,12 @@ for its models, none without an AI step.
 
 - The first browser check's findings are fixed (2026-12-22, below); they were proven by tests, so
   look at them once more in the browser, as a master and a site admin and on a narrow screen.
-- Rows of labels and fields cannot be moved (#289, gervaz has no move for nested rows).
-- The library's Tools and Skills tabs (#284); the Checks chip (#41); a prompt's Versions and tests
+- Rows of labels and fields move (#289), and the Library has its Tools and Skills tabs (#284), once
+  a host runs mishka_gervaz 0.0.17 and mishka_cms_builder 0.0.6 (their open PRs 82 and 90). Until
+  then both are off by themselves. After the releases: raise both in `mix.exs`, then drop
+  `ai/builder/rows_move.ex`, what `ai/inspector/picks_handler.ex` works around and
+  `Builder.Library.draws_tabs?/0`.
+- The Checks chip (#41); a prompt's Versions and tests
   (#43); My own agent and Server agent (#40, #71).
 - Two field types are not only for AI and belong in gervaz one day: a label with a line at its
   right (the prompt's tokens), and a picker that searches and pages a list and asks one choice of
