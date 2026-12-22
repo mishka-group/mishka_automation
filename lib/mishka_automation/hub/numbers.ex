@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   require Ash.Query
   import Ash.Expr, only: [expr: 1]
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.{HubCall, HubClient, Workflow}
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
@@ -220,14 +221,9 @@ defmodule MishkaAutomation.Hub.Numbers do
       answered: counts[:answered] || 0,
       asked: counts[:asked] || 0,
       refused: counts[:refused] || 0,
-      usual_ms: usual(counts[:usual_ms]),
+      usual_ms: Reads.whole(counts[:usual_ms]),
       bars: for(hour <- 0..23, do: Map.get(counts, {:hour, hour}) || 0)
     }
-
-  defp usual(nil), do: nil
-  defp usual(%Decimal{} = average), do: average |> Decimal.round(0) |> Decimal.to_integer()
-  defp usual(average) when is_float(average), do: round(average)
-  defp usual(average) when is_integer(average), do: average
 
   @typedoc "What one tool group draws: its live keys and sign-ins, the people on them, its calls today."
   @type group_numbers :: %{
@@ -264,7 +260,7 @@ defmodule MishkaAutomation.Hub.Numbers do
          {key,
           %{
             keys: length(users),
-            people: users |> Enum.uniq() |> length(),
+            people: users |> MapSet.new() |> MapSet.size(),
             calls: (calls[{:calls, key}] || 0) + open_unwritten(open, key, today)
           }}
        end)}

@@ -59,6 +59,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
+
+  import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts}
   alias MishkaGervaz.Toast
 
@@ -411,14 +413,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &read_tools/1)}
 
-  def handle_info(message, socket)
-      when (is_tuple(message) and elem(message, 0) == :hub_rules) or
-             (is_map(message) and is_map_key(message, :channel)) do
-    case Rules.changed?(message) do
-      true -> {:noreply, LivePage.soon(socket, &read_tools/1)}
-      false -> {:noreply, socket}
-    end
-  end
+  def handle_info(message, socket) when is_rules_message(message),
+    do: LibraryHelpers.rules_heard(socket, message, &read_tools/1)
 
   def handle_info({:library_q, text}, socket) do
     new_socket =

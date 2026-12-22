@@ -8,6 +8,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Helpers do
   and a search text.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Spend.Page, as: SpendPage
+
   @doc """
   The value when it is one of the allowed ones, the default when it is not (a changed or typed-in
   URL never gives a page a state it has no view for).
@@ -55,4 +59,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Helpers do
   end
 
   def search_text(_text), do: nil
+
+  @doc "The line under a month's spend: its limit, or that the person is shown none."
+  @spec spend_note(map() | nil) :: String.t()
+  def spend_note(%{cap: %Decimal{} = cap}),
+    do: gettext("of {$cap} · stops at the limit", cap: SpendPage.money(cap, 0))
+
+  def spend_note(%{cap: nil}), do: gettext("no limit set")
+  def spend_note(nil), do: gettext("Not shown for your role")
+
+  @doc "How far the job of the export this page asked for got; another export's word changes nothing."
+  @spec progressed(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def progressed(%{assigns: %{writing: %{id: id} = writing}} = socket, %{
+        payload: %{id: id, written: written}
+      }),
+      do: Phoenix.Component.assign(socket, :writing, %{writing | written: written})
+
+  def progressed(socket, _message), do: socket
 end

@@ -104,10 +104,7 @@ defmodule MishkaAutomationWeb.AI.Library do
   defp read(socket), do: socket
 
   @impl Phoenix.LiveComponent
-  def handle_async(:shelf, {:ok, shelf}, socket), do: {:noreply, assign(socket, :shelf, shelf)}
-
-  def handle_async(:shelf, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, :shelf, :failed)}
+  def handle_async(:shelf, result, socket), do: {:noreply, Picks.shelved(socket, result)}
 
   @impl Phoenix.LiveComponent
   def handle_event("again", _params, socket),
@@ -116,12 +113,7 @@ defmodule MishkaAutomationWeb.AI.Library do
   def handle_event("filter", %{"search" => text}, socket) when is_binary(text),
     do: {:noreply, assign(socket, q: String.slice(text, 0, 100), page: 1)}
 
-  def handle_event("page", %{"to" => to}, socket) do
-    case Integer.parse(to) do
-      {page, ""} when page > 0 -> {:noreply, assign(socket, :page, page)}
-      _made_up -> {:noreply, socket}
-    end
-  end
+  def handle_event("page", %{"to" => to}, socket), do: {:noreply, Picks.turned(socket, to)}
 
   def handle_event("give", %{"name" => name}, socket) do
     %{kind: kind, shelf: shelf, step: step} = socket.assigns

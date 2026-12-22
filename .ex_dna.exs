@@ -13,4 +13,8 @@
 #   * `field`: a gervaz form or table field, or a guarded_struct field, is one declared input;
 #     two forms that pick the same site declare the same options, as gervaz asks. What such
 #     fields share as behaviour lives in functions (`MishkaAutomation.Helpers.SiteField`).
-%{excluded_macros: [:use, :policies, :field]}
+#   * `column`: the same for a gervaz table: each column is one declared part of one table, and
+#     a view declares its own columns again, as gervaz asks.
+#   * `emit`: the signals an action sends are declared on that action, as Ash asks of each.
+#   * `alias`: the names a file uses are not logic.
+%{excluded_macros: [:use, :policies, :field, :column, :emit, :alias]}

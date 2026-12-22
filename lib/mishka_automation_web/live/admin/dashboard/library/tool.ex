@@ -81,6 +81,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.Hub.ToolTry
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
+
+  import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
@@ -490,14 +492,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       ),
       do: {:noreply, LivePage.soon(socket, &reread_use/1)}
 
-  def handle_info(message, socket)
-      when (is_tuple(message) and elem(message, 0) == :hub_rules) or
-             (is_map(message) and is_map_key(message, :channel)) do
-    case Rules.changed?(message) do
-      true -> {:noreply, LivePage.soon(socket, &reread/1)}
-      false -> {:noreply, socket}
-    end
-  end
+  def handle_info(message, socket) when is_rules_message(message),
+    do: Helpers.rules_heard(socket, message, &reread/1)
 
   def handle_info(_message, socket), do: {:noreply, socket}
 

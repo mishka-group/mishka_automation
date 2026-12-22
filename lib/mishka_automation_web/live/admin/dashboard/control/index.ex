@@ -86,7 +86,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -737,11 +736,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   # The job of the export this page asked for: how far it got, then its file or why there is none.
-  defp exported(
-         %{assigns: %{writing: %{id: id} = writing}} = socket,
-         %{event: "progress", payload: %{id: id, written: written}}
-       ),
-       do: assign(socket, :writing, %{writing | written: written})
+  defp exported(socket, %{event: "progress"} = message), do: Helpers.progressed(socket, message)
 
   defp exported(socket, %{event: event, payload: %{id: id, state: :ready} = ended})
        when event in ["build", "fail"] do
@@ -1241,7 +1236,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "spend",
         label: gettext("Spend this month"),
         value: (month && Words.dollars(month.spent, month.unpriced_calls)) || "—",
-        note: spend_note(month),
+        note: Helpers.spend_note(month),
         ink: "#17161a",
         fill: "rgba(23,22,26,0.07)",
         spark: spend_spark(calls),
@@ -1258,12 +1253,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp calls_note(%{tokens: tokens}),
     do: gettext("{$tokens} tokens", tokens: OverviewParts.number(tokens))
-
-  defp spend_note(%{cap: %Decimal{} = cap}),
-    do: gettext("of {$cap} · stops at the limit", cap: SpendPage.money(cap, 0))
-
-  defp spend_note(%{cap: nil}), do: gettext("no limit set")
-  defp spend_note(nil), do: gettext("Not shown for your role")
 
   # The spend of each span of the last two minutes, in cents, as the vital's line draws it.
   defp spend_spark(nil), do: List.duplicate(0, 12)

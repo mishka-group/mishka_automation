@@ -87,7 +87,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   require Logger
 
-  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
@@ -498,7 +497,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         key: "spend",
         label: gettext("Spend this month"),
         value: (month && Words.dollars(month.spent, month.unpriced_calls)) || "—",
-        note: spend_note(month),
+        note: Helpers.spend_note(month),
         fg: "text-[#a5a1ff]",
         dot: "bg-[#a5a1ff]",
         navigate: Routes.trust_path(),
@@ -506,12 +505,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       }
     ]
   end
-
-  defp spend_note(%{cap: %Decimal{} = cap}),
-    do: gettext("of {$cap} · stops at the limit", cap: SpendPage.money(cap, 0))
-
-  defp spend_note(%{cap: nil}), do: gettext("no limit set")
-  defp spend_note(nil), do: gettext("Not shown for your role")
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 

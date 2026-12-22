@@ -115,11 +115,23 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp read(%{assigns: %{shelf: :loading}} = socket), do: assign(socket, :shelf, [])
   defp read(socket), do: socket
 
-  @impl Phoenix.LiveComponent
-  def handle_async(:shelf, {:ok, shelf}, socket), do: {:noreply, assign(socket, :shelf, shelf)}
+  @doc "What a read of a shelf answered, kept: the shelf, or that it failed."
+  @spec shelved(Phoenix.LiveView.Socket.t(), {:ok, list()} | {:exit, term()}) ::
+          Phoenix.LiveView.Socket.t()
+  def shelved(socket, {:ok, shelf}), do: assign(socket, :shelf, shelf)
+  def shelved(socket, {:exit, _reason}), do: assign(socket, :shelf, :failed)
 
-  def handle_async(:shelf, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, :shelf, :failed)}
+  @doc "The shelf turned to the page `to`, as the browser sends it."
+  @spec turned(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def turned(socket, to) do
+    case Integer.parse(to) do
+      {page, ""} when page > 0 -> assign(socket, :page, page)
+      _made_up -> socket
+    end
+  end
+
+  @impl Phoenix.LiveComponent
+  def handle_async(:shelf, result, socket), do: {:noreply, shelved(socket, result)}
 
   @impl Phoenix.LiveComponent
   def handle_event("again", _params, socket),
@@ -131,12 +143,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   def handle_event("search", %{"picks_q" => text}, socket),
     do: {:noreply, assign(socket, q: String.slice(text, 0, 100), page: 1)}
 
-  def handle_event("page", %{"to" => to}, socket) do
-    case Integer.parse(to) do
-      {page, ""} when page > 0 -> {:noreply, assign(socket, :page, page)}
-      _made_up -> {:noreply, socket}
-    end
-  end
+  def handle_event("page", %{"to" => to}, socket), do: {:noreply, turned(socket, to)}
 
   def handle_event(_change, _params, %{assigns: %{disabled: true}} = socket),
     do: {:noreply, socket}

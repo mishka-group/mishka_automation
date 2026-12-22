@@ -56,6 +56,16 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
     open(socket, :ask, opened, @ask_window)
   end
 
+  @doc "A page's answer to a share event: `handle_event/3`'s, and nothing for one it skips."
+  @spec heard(Phoenix.LiveView.Socket.t(), String.t(), map()) ::
+          {:noreply, Phoenix.LiveView.Socket.t()}
+  def heard(socket, event, params) do
+    case handle_event(event, params, socket) do
+      {:ok, new_socket} -> {:noreply, new_socket}
+      :skip -> {:noreply, socket}
+    end
+  end
+
   @doc """
   The page's events about a request, `id` its id: `knowledge_share_approve`,
   `knowledge_share_narrow`, `knowledge_share_do_narrow` (Keep narrow answered),

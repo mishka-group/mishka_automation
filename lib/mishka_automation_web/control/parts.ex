@@ -1358,6 +1358,14 @@ defmodule MishkaAutomationWeb.Control.Parts do
     """
   end
 
+  @doc "Opens the details under the line `id`, or closes them, and closes every other line's."
+  @spec toggle_more(String.t()) :: Phoenix.LiveView.JS.t()
+  def toggle_more(id) do
+    "[data-testid=control-line-more]:not(##{id}-more)"
+    |> then(&JS.hide(to: &1))
+    |> JS.toggle(to: "##{id}-more", in: "mk-in", display: "block")
+  end
+
   @doc """
   One line of the log, as `MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index` shapes it
   (`id`, `seq`, `time`, `level`, `source`, `message`, `who`, `took`, `site`, `trace`, `run_id`,
@@ -1368,10 +1376,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   attr(:line, :map, required: true)
 
   def log_line(assigns) do
-    toggle =
-      "[data-testid=control-line-more]:not(##{assigns.id}-more)"
-      |> then(&JS.hide(to: &1))
-      |> JS.toggle(to: "##{assigns.id}-more", in: "mk-in", display: "block")
+    toggle = toggle_more(assigns.id)
 
     assigns = assign(assigns, level: level_look(assigns.line.level), toggle: toggle, grid: @grid)
 

@@ -209,12 +209,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     {:noreply, new_socket}
   end
 
-  def handle_event("knowledge_share_" <> _step = event, params, socket) do
-    case ShareActions.handle_event(event, params, socket) do
-      {:ok, new_socket} -> {:noreply, new_socket}
-      :skip -> {:noreply, socket}
-    end
-  end
+  def handle_event("knowledge_share_" <> _step = event, params, socket),
+    do: ShareActions.heard(socket, event, params)
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 

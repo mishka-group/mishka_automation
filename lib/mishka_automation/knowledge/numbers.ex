@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Knowledge.{NoteForm, NoteScope, Spaces}
   alias MishkaAutomation.{KnowledgeNote, KnowledgePiece, KnowledgeRead, KnowledgeSearch}
   alias MishkaAutomation.KnowledgeShareRequest
@@ -143,7 +144,11 @@ defmodule MishkaAutomation.Knowledge.Numbers do
 
     count = counts[:count] || 0
 
-    %{count: count, found: percent(counts[:hit] || 0, count), usual_ms: usual(counts[:usual_ms])}
+    %{
+      count: count,
+      found: percent(counts[:hit] || 0, count),
+      usual_ms: Reads.whole(counts[:usual_ms])
+    }
   end
 
   @doc "The notes runs of `site_id` read today (UTC), as `actor` may see them."
@@ -213,9 +218,4 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   @spec percent(non_neg_integer(), non_neg_integer()) :: non_neg_integer() | nil
   def percent(_part, 0), do: nil
   def percent(part, whole), do: round(part * 100 / whole)
-
-  defp usual(nil), do: nil
-  defp usual(%Decimal{} = average), do: average |> Decimal.round(0) |> Decimal.to_integer()
-  defp usual(average) when is_float(average), do: round(average)
-  defp usual(average) when is_integer(average), do: average
 end

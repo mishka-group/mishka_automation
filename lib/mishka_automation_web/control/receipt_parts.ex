@@ -30,15 +30,10 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
   attr(:line, :map, required: true)
 
   def receipt_line(assigns) do
-    toggle =
-      "[data-testid=control-line-more]:not(##{assigns.id}-more)"
-      |> then(&JS.hide(to: &1))
-      |> JS.toggle(to: "##{assigns.id}-more", in: "mk-in", display: "block")
-
     assigns =
       assign(assigns,
         level: Parts.level_look(assigns.line.level),
-        toggle: toggle,
+        toggle: Parts.toggle_more(assigns.id),
         grid: Parts.grid()
       )
 

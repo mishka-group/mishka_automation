@@ -1148,11 +1148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do: Map.has_key?(changeset.attributes, name) or Keyword.has_key?(changeset.atomics, name)
 
   # The job of the export this page asked for: how far it got, then its file or why there is none.
-  defp exported(
-         %{assigns: %{writing: %{id: id} = writing}} = socket,
-         %{event: "progress", payload: %{id: id, written: written}}
-       ),
-       do: assign(socket, :writing, %{writing | written: written})
+  defp exported(socket, %{event: "progress"} = message), do: Helpers.progressed(socket, message)
 
   defp exported(socket, %{event: event, payload: %{id: id, state: :ready, count: count}})
        when event in ["build", "fail"] do
