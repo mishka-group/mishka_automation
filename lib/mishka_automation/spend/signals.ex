@@ -19,9 +19,13 @@ defmodule MishkaAutomation.Spend.Signals do
 
   signals do
     signal :spent do
-      description "A model, tool or agent call was written once; its day's line adds it."
+      description "A model, Knowledge, tool or agent call was written once; its day's line adds it."
       argument :day, :date, allow_nil?: false
-      argument :kind, :atom, allow_nil?: false, constraints: [one_of: [:model, :tool, :agent]]
+
+      argument :kind, :atom,
+        allow_nil?: false,
+        constraints: [one_of: [:model, :knowledge, :tool, :agent]]
+
       argument :workflow_id, :uuid
       argument :project_id, :uuid
       argument :person_id, :uuid

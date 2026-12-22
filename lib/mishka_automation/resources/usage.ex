@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.Usage do
   @moduledoc """
-  One call that spent (#257): a model call, a tool call or a coding agent's turn, with what it
+  One call that spent (#257): a model call, an embed or a rerank of Knowledge (`:knowledge`,
+  #294), a tool call or a coding agent's turn, with what it
   cost. A core row, not an AI one: tools and coding agents spend too (#27 splits the spend into
-  models, tools and coding agents by `kind`).
+  models, Knowledge, tools and coding agents by `kind`).
 
   It names where the call came from (the run, its step run and the turn inside the step, the
   workflow and its project), who started the run (`started_by_id`, `started_by_kind`, as
@@ -64,7 +65,7 @@ defmodule MishkaAutomation.Usage do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @kinds [:model, :tool, :agent]
+  @kinds [:model, :knowledge, :tool, :agent]
   @cost_from [:provider, :price_list, :partial, :none]
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source, :workflow]
   @readers [
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Usage do
     "admin:api:automation:run"
   ]
 
-  @doc "The kinds of call that spend: a model's, a tool's and a coding agent's."
+  @doc "The kinds of call that spend: a model's, Knowledge's (an embed or a rerank), a tool's and a coding agent's."
   @spec kinds() :: [atom()]
   def kinds, do: @kinds
 

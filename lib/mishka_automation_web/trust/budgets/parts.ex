@@ -847,17 +847,19 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
     end
   end
 
+  defp color(:knowledge, _index), do: "#b7791f"
   defp color(:tool, _index), do: "#1f9d6b"
   defp color(:agent, _index), do: "#17161a"
   defp color(_model, index), do: Enum.at(@colors, rem(index, length(@colors)))
 
-  @doc "The key a model row sends when pressed: `model:<provider>:<model>`, `tool`, `agent` or `other`."
+  @doc "The key a model row sends when pressed: `model:<provider>:<model>`, `knowledge`, `tool`, `agent` or `other`."
   @spec key(MishkaAutomation.Spend.Budgets.part_key()) :: String.t()
   def key({:model, provider, model}), do: "model:#{provider}:#{model}"
   def key(kind), do: Atom.to_string(kind)
 
   @doc "The part a pressed row's key names, or nil for one it does not know."
   @spec part_key(String.t()) :: MishkaAutomation.Spend.Budgets.part_key() | nil
+  def part_key("knowledge"), do: :knowledge
   def part_key("tool"), do: :tool
   def part_key("agent"), do: :agent
   def part_key("other"), do: :other
@@ -874,8 +876,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp blank(""), do: nil
   defp blank(value), do: value
 
-  @doc ~s(What a part of By model is called: the model's name in the price list, "Tools that cost money", "Coding agents".)
+  @doc ~s(What a part of By model is called: the model's name in the price list, "Knowledge", "Tools that cost money", "Coding agents".)
   @spec part_name(map()) :: String.t()
+  def part_name(%{kind: :knowledge}), do: gettext("Knowledge")
   def part_name(%{kind: :tool}), do: gettext("Tools that cost money")
   def part_name(%{kind: :agent}), do: gettext("Coding agents")
   def part_name(%{kind: :other}), do: gettext("Other models")
@@ -887,6 +890,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
     end
   end
 
+  defp part_note(%{kind: :knowledge}), do: gettext("Embedding its notes and ranking its hits")
   defp part_note(%{kind: :tool}), do: gettext("Search, fetch and outside services")
   defp part_note(%{kind: :agent}), do: gettext("Coding agents on the server")
   defp part_note(%{kind: :other}), do: gettext("The models with less spend")

@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   |---|---|
   | `month/3` | 2: the month's day lines (in all and for each day) and the site's two caps |
   | `today/3` | 3: today's usage rows by hour (with the runs), the site's two caps, and the workflows that spent most today |
-  | `models/3` | 2: the month's models (one row each), then their sums with the tools' and the coding agents' |
+  | `models/3` | 2: the month's models (one row each), then their sums with Knowledge's, the tools' and the coding agents' |
   | `model/4` | 3: the projects one model or kind spent on this month, their sums, and their names |
   | `site_month/3` | 1: the site's month budget with what it spent (New budget's hints); none on All sites |
   """
@@ -40,9 +40,11 @@ defmodule MishkaAutomation.Spend.Budgets do
   @top 4
   @models 8
   @projects 5
+  @others [:knowledge, :tool, :agent]
 
-  @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), the tools or the coding agents."
-  @type part_key :: {:model, String.t() | nil, String.t() | nil} | :tool | :agent | :other
+  @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds and reranks, the tools or the coding agents."
+  @type part_key ::
+          {:model, String.t() | nil, String.t() | nil} | :knowledge | :tool | :agent | :other
 
   @doc """
   This month of `site_id` (nil: every site) on its day at `now`: `:spent`, `:unpriced_calls` (its
@@ -303,7 +305,8 @@ defmodule MishkaAutomation.Spend.Budgets do
   This month of `site_id` (nil: every site) by model: `:spent` (every kind), `:parts`, each
   `%{key:, kind:, provider:, model:, name:, cost:, calls:, unpriced_calls:, share:}` (`share` in
   percent of the spend), the models that spent most first (at most eight; the rest in one part, `:other`), then
-  the tools that cost money and the coding agents. Two queries.
+  what Knowledge spent (its embeds and reranks, never mixed with the models' answers), the tools
+  that cost money and the coding agents. Two queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
           spent: Decimal.t(),
@@ -377,8 +380,7 @@ defmodule MishkaAutomation.Spend.Budgets do
       parts:
         shown ++
           other ++
-          [part(:tool, sums, Reads.key(:kind, :tool), spent)] ++
-          [part(:agent, sums, Reads.key(:kind, :agent), spent)]
+          Enum.map(@others, &part(&1, sums, Reads.key(:kind, &1), spent))
     }
   end
 
@@ -401,7 +403,7 @@ defmodule MishkaAutomation.Spend.Budgets do
           {Reads.key(key, :unpriced), :sum, field: :unpriced_calls, query: of_pair}
         ]
       end) ++
-      Enum.flat_map([:tool, :agent], fn kind ->
+      Enum.flat_map(@others, fn kind ->
         of_kind = Ash.Query.filter(UsageDay, kind == ^kind)
         key = Reads.key(:kind, kind)
 
@@ -456,8 +458,8 @@ defmodule MishkaAutomation.Spend.Budgets do
   defp kind_of(kind), do: kind
 
   @doc """
-  Where one part of `models/3` (`key`: `{:model, provider, model}`, `:tool`, `:agent` or
-  `:other`) went this month on `site_id` (nil: every site): the projects it spent most on, at
+  Where one part of `models/3` (`key`: `{:model, provider, model}`, `:knowledge`,
+  `:tool`, `:agent` or `:other`) went this month on `site_id` (nil: every site): the projects it spent most on, at
   most five (`%{id:, name:, cost:}`), `:rest` for the spend of no project or of the others, and
   `:unpriced_calls`, those no full price is known for.
   Three queries; none for `:other`.
@@ -531,7 +533,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   defp of_part(query, {:model, provider, model}),
     do: query |> Ash.Query.filter(kind == :model) |> pair(provider, model)
 
-  defp of_part(query, kind) when kind in [:tool, :agent],
+  defp of_part(query, kind) when kind in @others,
     do: Ash.Query.filter(query, kind == ^kind)
 
   defp project_names([]), do: %{}

@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Spend.Page do
   its month budget (the sum of every site's on All sites, nil when none is set), the share of the
   cap spent (0.0 to 100.0), the projection for the month's last day
   (`MishkaAutomation.Spend.projection/2`), its first day and today, and its parts by kind of call
-  (`:model`, `:tool`, `:agent`), each with its calls. Two queries.
+  (`:model`, `:knowledge`, `:tool`, `:agent`), each with its calls. Two queries.
   """
   @spec month(String.t() | nil, map() | nil, DateTime.t()) :: month()
   def month(site_id, actor, now \\ DateTime.utc_now()) do
@@ -511,7 +511,8 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @typedoc """
-  One model provider's numbers (the Provider page's tiles): what its models spent this month and
+  One model provider's numbers (the Provider page's tiles): what its models spent this month,
+  Knowledge's embeds and reranks among them (its monthly cap counts both), and
   what every model of the site spent, each with its calls no full price is known for, its calls today and every model's, its cache reads and the
   input tokens they are a share of, both this month, and its refused calls of the last 7 days.
   """
@@ -569,7 +570,7 @@ defmodule MishkaAutomation.Spend.Page do
     sums =
       UsageDay
       |> reader(site_id, actor)
-      |> Ash.Query.filter(kind == :model and day >= ^first and day <= ^last)
+      |> Ash.Query.filter(kind in [:model, :knowledge] and day >= ^first and day <= ^last)
       |> Ash.aggregate(provider_sums(of_kind, model_ids, today), opts(site_id, actor))
       |> Reads.counted()
 
@@ -601,6 +602,7 @@ defmodule MishkaAutomation.Spend.Page do
   defp provider_sums(of_kind, model_ids, today) do
     mine = of_provider(UsageDay, of_kind, model_ids)
     mine_today = Ash.Query.filter(mine, day == ^today)
+    answers = Ash.Query.filter(mine, kind == :model)
 
     [
       {:all_spent, :sum, field: :cost},
@@ -609,9 +611,9 @@ defmodule MishkaAutomation.Spend.Page do
       {:spent, :sum, field: :cost, query: mine},
       {:unpriced_calls, :sum, field: :unpriced_calls, query: mine},
       {:calls, :sum, field: :calls, query: mine_today},
-      {:tokens_in, :sum, field: :tokens_in, query: mine},
-      {:cache_read, :sum, field: :cache_read, query: mine},
-      {:cache_write, :sum, field: :cache_write, query: mine}
+      {:tokens_in, :sum, field: :tokens_in, query: answers},
+      {:cache_read, :sum, field: :cache_read, query: answers},
+      {:cache_write, :sum, field: :cache_write, query: answers}
     ]
   end
 

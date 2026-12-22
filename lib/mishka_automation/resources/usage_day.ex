@@ -130,7 +130,7 @@ defmodule MishkaAutomation.UsageDay do
     attribute :kind, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:model, :tool, :agent]]
+      constraints: [one_of: [:model, :knowledge, :tool, :agent]]
 
     attribute :workflow_id, :uuid, public?: true
     attribute :project_id, :uuid, public?: true

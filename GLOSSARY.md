@@ -595,7 +595,7 @@ with the permanent steps. A change one operation undoes stays "Change it can und
 _Avoid_: irreversible tool, one-way change
 
 **Usage row**:
-One model, tool or agent call that spent, kept once by its key (`MishkaAutomation.Usage`,
+One model, Knowledge (an embed or a rerank), tool or agent call that spent, kept once by its key (`MishkaAutomation.Usage`,
 `Spend.record/1`): its tokens, its cost in US dollars and where the cost came from. Its **day
 line** (`MishkaAutomation.UsageDay`) adds it up for the site's day, kind, workflow, project,
 person, team, provider and model.

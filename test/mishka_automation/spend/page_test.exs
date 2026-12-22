@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Spend.PageTest do
       month!(ctx.site, days: ctx.today.day, cost: "2.00")
       usage!(ctx.site, kind: :tool, tool: "web.fetch", cost: "1.50")
       usage!(ctx.site, kind: :tool, tool: "web.fetch", cost: "0.50")
+      usage!(ctx.site, kind: :knowledge, job: "knowledge.embed", cost: "0.25")
       usage!(ctx.site, day: Date.add(Date.beginning_of_month(ctx.today), -1), cost: "40")
       usage!(ctx.other, cost: "99")
       budget!(ctx.site, cap: 600)
@@ -40,16 +41,17 @@ defmodule MishkaAutomation.Spend.PageTest do
 
       {month, sources} = queries(fn -> Page.month(ctx.site.id, ctx.admin) end)
 
-      spent = ctx.today.day * 2 + 2
+      spent = Decimal.new("#{ctx.today.day * 2 + 2}.25")
       assert equal?(month.spent, spent)
       assert equal?(month.cap, 600)
-      assert month.pct == Page.pct(Decimal.new(spent), Decimal.new(600))
+      assert month.pct == Page.pct(spent, Decimal.new(600))
       assert month.start == Date.beginning_of_month(ctx.today)
       assert month.today == ctx.today
-      assert month.projected == Spend.projection(Decimal.new(spent), ctx.today)
+      assert month.projected == Spend.projection(spent, ctx.today)
 
       parts = Map.new(month.parts, &{&1.kind, &1})
       assert equal?(parts.model.cost, ctx.today.day * 2) and parts.model.calls == ctx.today.day
+      assert equal?(parts.knowledge.cost, "0.25") and parts.knowledge.calls == 1
       assert equal?(parts.tool.cost, 2) and parts.tool.calls == 2
       assert equal?(parts.agent.cost, 0) and parts.agent.calls == 0
 

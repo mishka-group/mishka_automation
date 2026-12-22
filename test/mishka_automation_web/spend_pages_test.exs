@@ -279,11 +279,12 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
     test "the band and Fuel are the month's day lines against the site budget", ctx do
       month!(ctx.site, days: ctx.today.day, cost: "2")
       usage!(ctx.site, kind: :tool, tool: "web.fetch", cost: "1.20")
+      usage!(ctx.site, kind: :knowledge, job: "knowledge.embed", cost: "0.30")
       usage!(ctx.site, day: Date.add(month_start(ctx), -1), cost: "300")
       usage!(ctx.other, cost: "77")
       budget!(ctx.site, cap: 600)
 
-      spent = Decimal.add(Decimal.new(ctx.today.day * 2), Decimal.new("1.20"))
+      spent = Decimal.add(Decimal.new(ctx.today.day * 2), Decimal.new("1.50"))
       view = open(ctx.admin, @overview)
 
       assert text(view, "[data-testid=overview-band-spend] [data-role=value]") ==
@@ -303,6 +304,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert text(view, "[data-testid=overview-fuel-model]") ==
                "Models " <> SpendPage.money(Decimal.new(ctx.today.day * 2))
 
+      assert text(view, "[data-testid=overview-fuel-knowledge]") == "Knowledge $0.30"
       assert text(view, "[data-testid=overview-fuel-tool]") == "Tools $1.20"
       assert text(view, "[data-testid=overview-fuel-agent]") == "Coding agents No calls yet"
     end
@@ -314,7 +316,7 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert text(view, "[data-testid=overview-band-spend] [data-role=note]") == "no limit set"
       assert text(view, "[data-testid=overview-fuel-cap]") == "no limit set"
 
-      for kind <- ~w(model tool agent),
+      for kind <- ~w(model knowledge tool agent),
           do: assert(text(view, "[data-testid=overview-fuel-#{kind}]") =~ "No calls yet")
     end
 

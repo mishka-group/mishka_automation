@@ -139,6 +139,14 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       usage!(ctx.site, provider: "openai", model: "gpt-5.5", cost: "1.20")
       # A model it does not list, from an older row or a sample: still a call of its kind.
       usage!(ctx.site, provider: "openai", model: "gpt-5-mini", cost: "4.83")
+      # What Knowledge embeds with it is in the provider's spend, as in its cap.
+      usage!(ctx.site,
+        kind: :knowledge,
+        provider: "openai",
+        model: "text-embedding-3-small",
+        cost: "0.50"
+      )
+
       usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "2.00")
 
       assert SpendPage.counted_models(ctx.site.id, "openai", ["gpt-5.5"]) == :every
@@ -153,8 +161,8 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert Decimal.equal?(by_model, "6.03")
 
       view = open(ctx.site_conn, openai.slug)
-      assert stat(view, "spend") =~ "$6.03"
-      assert stat(view, "calls") =~ "2"
+      assert stat(view, "spend") =~ "$6.53"
+      assert stat(view, "calls") =~ "3"
     end
 
     test "say no price for a model nobody knows the price of", ctx do

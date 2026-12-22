@@ -1243,7 +1243,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           {gettext("projected {$sum}", sum: projected(@month))}
         </span>
       </div>
-      <div class="mt-3.5 grid grid-cols-3 gap-2">
+      <div class="mt-3.5 grid grid-cols-2 gap-2">
         <div
           :for={part <- @month.parts}
           class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
@@ -1286,6 +1286,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp fuel_cap(cap), do: gettext("of {$cap}", cap: SpendPage.money(cap))
 
   defp part_label(:model), do: gettext("Models")
+  defp part_label(:knowledge), do: gettext("Knowledge")
   defp part_label(:tool), do: gettext("Tools")
   defp part_label(:agent), do: gettext("Coding agents")
 

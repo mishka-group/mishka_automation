@@ -141,11 +141,14 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
   end
 
   describe "By model" do
-    test "splits the month by model, tools and coding agents, and their sum is the month", ctx do
+    test "splits the month by model, Knowledge, tools and coding agents; their sum is the month",
+         ctx do
       usage!(ctx.site, provider: "anthropic", model: "claude-haiku-4-5", cost: "3")
       usage!(ctx.site, provider: "anthropic", model: "claude-haiku-4-5", cost: "1")
       usage!(ctx.site, provider: "openai", model: "gpt-4o-mini", cost: "2")
       usage!(ctx.site, kind: :tool, tool: "web.fetch", cost: "1")
+      # An embed on the answers' own provider is Knowledge's, never that model's.
+      usage!(ctx.site, kind: :knowledge, provider: "openai", model: "gpt-4o-mini", cost: "3")
       usage!(ctx.other, provider: "openai", model: "gpt-4o-mini", cost: "50")
 
       {models, sources} = queries(fn -> Budgets.models(ctx.site.id, ctx.admin) end)
@@ -153,10 +156,11 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       assert length(tables(sources)) == 2
       [haiku, gpt | rest] = models.parts
       assert haiku.key == {:model, "anthropic", "claude-haiku-4-5"} and haiku.calls == 2
-      assert Decimal.equal?(haiku.cost, 4) and haiku.share == 57.1
+      assert Decimal.equal?(haiku.cost, 4) and haiku.share == 40.0
       assert gpt.key == {:model, "openai", "gpt-4o-mini"} and Decimal.equal?(gpt.cost, 2)
-      tool = Enum.find(rest, &(&1.kind == :tool))
-      assert Decimal.equal?(tool.cost, 1)
+      assert [%{key: :knowledge, calls: 1} = knowledge, tool, _agent] = rest
+      assert Decimal.equal?(knowledge.cost, 3) and knowledge.share == 30.0
+      assert tool.kind == :tool and Decimal.equal?(tool.cost, 1)
 
       total = Enum.reduce(models.parts, Decimal.new(0), &Decimal.add(&1.cost, &2))
       assert Decimal.equal?(total, Spend.spent(ctx.site.id, :site, :month))
@@ -181,6 +185,16 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       assert [%{id: id, cost: cost}] = model.projects
       assert id == ctx.workflow.project_id and Decimal.equal?(cost, 3)
       assert Decimal.equal?(model.rest, 1)
+    end
+
+    test "Knowledge's drawer splits what its searches and embeds spent by project", ctx do
+      usage!(ctx.site, kind: :knowledge, project_id: ctx.workflow.project_id, cost: "3")
+      usage!(ctx.site, kind: :knowledge, cost: "1")
+      usage!(ctx.site, project_id: ctx.workflow.project_id, cost: "9")
+
+      knowledge = Budgets.model(ctx.site.id, ctx.admin, :knowledge)
+      assert [%{cost: cost}] = knowledge.projects
+      assert Decimal.equal?(cost, 3) and Decimal.equal?(knowledge.rest, 1)
     end
   end
 

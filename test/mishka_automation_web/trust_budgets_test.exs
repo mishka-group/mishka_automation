@@ -873,6 +873,33 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       end
     end
 
+    test "By model shows Knowledge as a row of its own, never in a model's", ctx do
+      usage!(ctx.site, provider: "openai", model: "gpt-4o-mini", cost: "3")
+
+      usage!(ctx.site,
+        kind: :knowledge,
+        job: "knowledge.embed",
+        provider: "openai",
+        model: "text-embedding-3-small",
+        cost: "1"
+      )
+
+      for user <- readers(ctx) do
+        view = open(user, @path <> "?view=model")
+        rows = texts(view, "[data-testid=trust-model]")
+        assert [model] = Enum.filter(rows, &(&1 =~ "$3.00"))
+        refute model =~ "Knowledge"
+        assert [knowledge] = Enum.filter(rows, &(&1 =~ "Knowledge"))
+        assert knowledge =~ "Embedding its notes and ranking its hits"
+        assert knowledge =~ "1 call" and knowledge =~ "25%" and knowledge =~ "$1.00"
+        refute Enum.any?(rows, &(&1 =~ "text-embedding"))
+
+        view |> element("[data-testid=trust-model]", "Knowledge") |> render_click()
+        drawn(view)
+        assert has_element?(view, "#trust-model-drawer [data-testid=trust-model-projects]")
+      end
+    end
+
     test "New budget from By model still says the site's own budget and what it leaves", ctx do
       usage!(ctx.site, cost: "10")
       budget!(ctx.site, cap: 600)
