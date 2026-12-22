@@ -58,6 +58,7 @@ and #257 (usage rows, budgets). What it left is #272.
   `actor_id`, `started_by_kind` and `max_tokens`; without `max_tokens` the worst case counts the
   model's own output limit in `llm_db` (1024 on the Messages wire, 4096 elsewhere, when it lists
   none), so pass the step's own.
+- `{:held, hold}`: hand it to `AI.Step.finish/2`, which waits for room (#287).
 - `{:error, "Held: …"}` is final: answer `{:error, %{message: sentence, retryable: false}}`.
 - Put `answer.fell_back.said` in the step's `log:` ("The cheaper model was used: …"):
   `ai/budget_gate_run_test.exs` shows it with a test step type.
@@ -65,7 +66,7 @@ and #257 (usage rows, budgets). What it left is #272.
 
 ## Open
 
-- #287: a run stopped midway by a held budget fails its step; it should wait and keep its place.
+- #287 is built (2026-12-22): a run held midway waits and keeps its place (ADR 0045, `docs/ai.md` "A run held midway").
 - #58: a team's budget is not held to its site (no team rows).
 
 ## Gotchas

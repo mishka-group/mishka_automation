@@ -35,7 +35,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 5. **Follow-ups:**
    - #270: Anthropic server-side fallback on a stream (text and typed output send it).
    - #271 is built: a Knowledge space names a provider ([handoff](2026-12-22-knowledge-on-providers.md)). Left: a look in Chrome, and #294 (an embed and a rerank keep a usage row and pass the budget gate).
-   - #287: a run stopped midway by a held budget waits and keeps its place (#272 is built, `2026-12-21-budget-gate.md`).
+   - #287 is built: a run held midway by a budget waits and keeps its place (ADR 0045, `docs/ai.md` "A run held midway"). Left: a look in Chrome.
    - #280: a crash of a key page logs no typed key now. Left: use `log: false` on the core's `use` once mishka_cms_core#234 is merged and released.
 6. **Open owner questions:**
    - How a site picks its default provider: the `default?` tag is data only today.

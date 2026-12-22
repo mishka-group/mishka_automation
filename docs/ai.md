@@ -248,7 +248,8 @@ kind: a site may have two providers of one kind. At the cap, `at_cap` says what 
   provider's cap and the budgets; the answer's `fell_back` is `why: :provider_cap` with the
   sentence for the step's log. With no such fallback it stops;
 - `stop`: "Held: Anthropic's cap of the month is reached.", and the step fails;
-- `ask`: the same stop, and a card asks for a higher cap (below).
+- `ask`: a step of a run waits for room (below), any other call stops, and a card asks for a higher
+  cap.
 
 The first call it stops in a month tells those who set up the providers and the owner of the
 stopped workflow (`automation:provider:capped`, `Spend.Alert.capped/2`); changed limits tell
@@ -274,7 +275,39 @@ whose workflow's, project's, site's or starter's budget is at its cap, with the 
 a manual start answers it and a trigger's signal keeps it as its note. One query (the budgets with
 what each spent, `Spend.standing/1`); none, and no refusal, for a sandbox run and for a workflow
 with no step of the kind `:ai`, which spends nothing on models. A run that is going and meets a
-held budget fails its step (#287 would make it wait).
+held budget waits (below).
+
+### A run held midway
+
+A step of a run whose call a budget has no room for waits, and its run keeps its place (#287, ADR
+0045). The call answers `{:held, %{id, amount, said}}` instead of a sentence, `AI.Step.finish/2`
+turns it into a wait, and the engine opens a `Wait` of purpose `:budget`
+(`Resources.Fragments.WaitBudget`). While it waits there is no job, the step stays at its visit and
+its attempt, and the time does not count against the run's limit. What the step paid for before the
+hold (the answers, the files its skills read, a comparison's other candidates, an agent's turns) is
+kept, so no turn is asked or billed twice.
+
+`Wait :release_held` (`Resources.Actions.ReleaseBudgetHeld`) lets the runs go: every minute, and at
+once when a budget is changed or deleted, a provider's limits change, or Budget is switched off for
+the site. The oldest run goes first, as many as fit in the cap less what is spent and in flight, at
+most 50 a site in a pass. Each call passes the gate again, so the cap is never passed; one that
+finds no room waits again. A new day or month is found by the minute's pass.
+
+These still fail at once, since waiting would not help: a run's own `per_run` and `per_loop`, a
+provider whose cap stops its steps, a plugin that failed, a sandbox run (`MishkaAutomation.ask/1`
+among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
+$10.24, more than the site's budget of the month holds in all ($1.00).").
+
+A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends
+when a person stops it, or when its group's own time limit passes. One run names what holds it and
+links it, Runs has the State "Held by a budget", and a row of Trust and budgets counts the runs that
+wait. One query a minute while nothing waits; two more for a site with held runs, two more when a
+provider holds some, and one for each budget with room. Telemetry
+`[:mishka_cms, :automation_budget, :released]`.
+
+A step type of an extension waits the same way: answer
+`{:ok, %{wait: %{budget: %{id:, amount:, said:}}}}`, and it is called again with
+`resume: %{"budget" => "room"}`.
 
 ### Deleting a budget, clearing a job
 
@@ -400,8 +433,8 @@ the step added up) and `card`.
   (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it).
 - **The budget gate** (#258) checks each call: the step hands `AI.Call` its `max_tokens` and the
   run, workflow, project and person, so the budgets can match. A held call
-  (`{:error, "Held: …"}`) fails the step at once, with no retry; when the gate moved the call to
-  the cheaper model at a warning line, its sentence (`fell_back.said`) is in the step's
+  waits for room ("A run held midway"); one stopped for good (`{:error, "Held: …"}`) fails the step
+  at once, with no retry; when the gate moved the call to the cheaper model at a warning line, its sentence (`fell_back.said`) is in the step's
   `model_call` line and its output's `fell_back`.
 
 ### Skills (#262)
@@ -563,11 +596,12 @@ the others (`kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`, `memo
   read, is asked or billed twice; one that asks to slow down again after the wait is left out.
 - **A candidate left out**: one that is refused, fails or does not answer in five minutes is
   named in `left_out`, and the rest are judged; one answer left wins without a judge
-  (`judged: false`). With none: `refused` when all refused, the gate's hold when one was held
-  (at once, no retry, no wait), else the step fails.
+  (`judged: false`). With none: `refused` when all refused, the gate's sentence when one was stopped
+  for good (at once, no retry), else the step fails. A candidate a budget holds is not left out: the
+  step waits for room and asks only it.
 - **A judge that cannot judge** (it refused after its own fallback, it failed, or it asked to slow
   down twice) takes `unknown` with why, never a guess and never a retry that would bill the
-  candidates again. A held judge fails the step at once, as every held call does.
+  candidates again. A held judge waits, as every held call does, with the candidates' answers kept.
 - **Usage**: each call is gated (the candidates' worst cases add up in flight) and keeps its own
   usage row: turn `0`, `1`, `2` for the candidates in their order, `3` (then `4`) for the judge,
   each times `AI.Skills.turns/1` when skills have files, so the keys are

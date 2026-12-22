@@ -607,6 +607,12 @@ A cap on what a site, a project, a workflow, a team or a person spends in a mont
 (`Spend.state/2`). Raised only by the owner of the level above; its own owner may lower it.
 _Avoid_: quota, limit (a limit is a run's or the site's, in Settings)
 
+**Budget wait**:
+A run's step that waits for room in a budget, or under a provider's cap that asks with a card
+(`MishkaAutomation.Wait` of purpose `:budget`, ADR 0045). Its run keeps its place and goes on when the
+cap is raised or the period ends, the oldest first; the pages say "Held by a budget".
+_Avoid_: held run (a run `:held` waits its turn for a free slot), paused run
+
 ## The MCP hub
 
 **Rules** (of a tool):
