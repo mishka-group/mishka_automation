@@ -9,7 +9,9 @@ defmodule MishkaAutomation.StepType.Log do
   level like any line of the engine (`MishkaAutomation.Run.Log`).
 
   Its `message` may hold `{{path}}` placeholders, filled from the run as a signal's data is
-  (`MishkaAutomation.StepType.Helpers.written/2`): `"Order {{input.id}} has no address"`.
+  (`MishkaAutomation.StepType.Helpers.written/2`): `"Order {{input.id}} has no address"`. A
+  secret in it is written as `[hidden]` (`MishkaAutomation.Engine.Lines.received_text/1`), as the
+  run's page draws the line, a finished run's banner too.
 
   The step writes nothing itself: it answers its line under `log:`, and the engine writes it on
   the step's run (`MishkaAutomation.Engine.Lines.step_log/4`), so a step run again after a crash
@@ -32,6 +34,7 @@ defmodule MishkaAutomation.StepType.Log do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Log.Settings
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.Helpers
 
   defmodule Settings do
@@ -84,7 +87,7 @@ defmodule MishkaAutomation.StepType.Log do
     message =
       case Helpers.written(settings.message, data) do
         "" -> gettext("(an empty line)")
-        text -> text
+        text -> Lines.received_text(text)
       end
 
     {:ok,

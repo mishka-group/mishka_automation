@@ -318,10 +318,11 @@ defmodule MishkaAutomationWeb.RunPageTest do
     end
 
     opened = fn level ->
-      input = %{"url" => "https://a.example/<b>"}
+      input = %{"url" => "https://a.example/<b>?token=t0k-ended"}
       run = start_run!(%{workflow_id: workflow.(level).id, input: input}, ctx.opts)
       drain()
-      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+      {:ok, view, html} = live(ctx.conn, @root <> run.id)
+      refute html =~ "t0k-ended"
       assert has_element?(view, "[data-testid=run-panel][data-panel=finished]")
       view
     end
