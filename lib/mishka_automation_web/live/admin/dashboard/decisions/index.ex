@@ -352,9 +352,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp people(nil), do: []
 
   defp people(card) do
-    for user <- People.may_answer(card) do
+    for user <- People.shown(card) do
       name = MishkaAutomation.People.display(user)
-      %{id: user.id, name: name}
+      %{id: user.id, name: name, page?: user.site_id == card.site_id}
     end
   end
 
@@ -2179,23 +2179,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               class="mt-[7px] flex items-center gap-1"
               data-testid="chosen-people"
             >
-              <.link
-                :for={person <- @people}
-                navigate={Routes.person_path(person.id)}
-                title={person.name}
-                class={[
-                  "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold no-underline",
-                  Parts.avatar_class(person.name)
-                ]}
-              >
-                {MishkaAutomation.People.initials(person.name)}
-              </.link>
+              <.face :for={person <- @people} person={person} />
             </div>
             <div
               class="mt-1.5 text-[12.5px] font-semibold text-[#3a382f] [overflow-wrap:anywhere]"
               data-testid="chosen-who"
             >
               {People.who(@card)}
+            </div>
+            <div
+              :if={others = People.others(@card)}
+              class="mt-[3px] text-[11.5px] font-medium text-[#6f6d68]"
+              data-testid="chosen-others"
+            >
+              {others}
             </div>
             <div :if={@d["workflow_name"]} class="mt-[3px] text-[11.5px] font-medium text-[#6f6d68]">
               {gettext("Asked by {$name}", name: @d["workflow_name"])}
@@ -2224,6 +2221,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     </section>
     """
   end
+
+  attr(:person, :map, required: true)
+
+  # A person of the card's site opens their page; a master has none there.
+  defp face(assigns) do
+    ~H"""
+    <.link
+      :if={@person.page?}
+      navigate={Routes.person_path(@person.id)}
+      title={@person.name}
+      class={face_class(@person)}
+    >
+      {MishkaAutomation.People.initials(@person.name)}
+    </.link>
+    <span :if={!@person.page?} title={@person.name} class={face_class(@person)}>
+      {MishkaAutomation.People.initials(@person.name)}
+    </span>
+    """
+  end
+
+  defp face_class(%{name: name}),
+    do: [
+      "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold no-underline",
+      Parts.avatar_class(name)
+    ]
 
   # Under a level card still open: what approving it does; once answered, what came of it. Under
   # a run's card: how many of its cards in a row were approved, and the rule its workflow earns the

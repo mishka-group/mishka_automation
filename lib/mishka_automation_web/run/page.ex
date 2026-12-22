@@ -568,7 +568,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   it (`MishkaAutomation.Decisions.Audience.may?/2`, one query, as the answer itself is checked),
   whether it is an approval (Approve and Reject are offered on this page; a question is answered
   on Decisions), and, for someone who may not answer, who can: the first two people, then "and n
-  more" (`MishkaAutomation.Decisions.People.may_answer/2`).
+  more" (`MishkaAutomation.Decisions.People.shown/1`).
   """
   @spec answer(Run.t(), map()) :: %{may?: boolean(), approval?: boolean(), who: String.t() | nil}
   def answer(run, person) do
@@ -586,7 +586,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   defp who(card) do
-    names = card |> People.may_answer() |> Enum.map(&MishkaAutomation.People.display/1)
+    names = card |> People.shown() |> Enum.map(&MishkaAutomation.People.display/1)
 
     case names do
       [] ->

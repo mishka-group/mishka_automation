@@ -31,12 +31,33 @@ defmodule MishkaAutomation.Decisions.People do
   finds who it waits for person first, and only they are asked whether they are a candidate.
   """
   @spec may_answer(map(), String.t() | nil) :: [map()]
-  def may_answer(%{id: wait_id, site_id: site_id}, except \\ nil) do
+  def may_answer(wait, except \\ nil), do: read(wait, except, [])
+
+  @doc """
+  The people the card's page shows under "Who may answer": those the card names (`user:<id>`)
+  first, a master among them too, then the others of `may_answer/2`. One query.
+  """
+  @spec shown(map()) :: [map()]
+  def shown(%{asked: asked} = wait) do
+    named = named_ids(asked)
+    wait |> read(nil, named) |> Enum.sort_by(&(&1.id not in named))
+  end
+
+  defp named_ids(asked),
+    do: for("user:" <> id <- asked || [], {:ok, id} <- [Ecto.UUID.cast(id)], do: id)
+
+  defp read(%{id: wait_id, site_id: site_id}, except, named) do
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(site_id == ^site_id and ^Audience.answering(wait_id, site_id))
+    |> Ash.Query.filter(
+      (site_id == ^site_id or id in ^named) and ^Audience.answering(wait_id, site_id)
+    )
     |> but(except)
     |> Ash.Query.select([:id, :email, :name, :site_id])
-    |> Ash.Query.calculate(:candidate, :boolean, expr(^area_holder() or ^reached(wait_id)))
+    |> Ash.Query.calculate(
+      :candidate,
+      :boolean,
+      expr(id in ^named or ^area_holder() or ^reached(wait_id))
+    )
     |> Ash.Query.sort(email: :asc, id: :asc)
     |> Ash.read!(authorize?: false, tenant: nil)
     |> Enum.filter(& &1.calculations[:candidate])
@@ -74,6 +95,17 @@ defmodule MishkaAutomation.Decisions.People do
     |> Enum.reject(&is_nil/1)
     |> Enum.join("; ")
   end
+
+  @doc """
+  Who may answer a card its `asked` leaves out, or nil: people with full Automation answer every
+  card of their site (`MishkaAutomation.Decisions.Audience.reads_all/1`), but a hub card, which
+  asks for the rights of the person it acts as, and a sandbox try's, its starter's alone.
+  """
+  @spec others(map()) :: String.t() | nil
+  def others(%{purpose: :hub}), do: nil
+  def others(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: nil
+  def others(%{asked: []}), do: nil
+  def others(_card), do: gettext("People with full Automation may answer too.")
 
   defp name("role:" <> role),
     do:

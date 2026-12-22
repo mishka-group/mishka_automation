@@ -1057,6 +1057,35 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       Map.merge(ctx, Map.put(other, :opts, actor: other.admin, tenant: other.site.id))
     end
 
+    test "the person a card names comes first under Who may answer, a master too, then the others",
+         ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+      by = ["user:" <> master.id]
+      run!(ctx, "Named", [asked("one", "For the master", by)])
+
+      for user <- [ctx.admin, master] do
+        view = build_conn_for_host() |> log_in(user) |> open()
+
+        [first | others] =
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("[data-testid=chosen-people] > *")
+          |> Enum.flat_map(&LazyHTML.attribute(&1, "title"))
+
+        assert first == MishkaAutomation.People.display(master)
+        assert MishkaAutomation.People.display(ctx.admin) in others
+        assert has_element?(view, "[data-testid=chosen-who]", "One named person")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=chosen-others]",
+                 "People with full Automation may answer too."
+               )
+      end
+    end
+
     test "a long permission name wraps under Who may answer", ctx do
       name = "admin:dashboard:automation:knowledge:share"
       run!(ctx, "Shared", [asked("one", "For the sharers", ["permission:" <> name])])
