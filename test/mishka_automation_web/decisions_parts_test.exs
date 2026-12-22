@@ -59,6 +59,30 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
     assert words.(%{card | answered_by: nil}, "omar") =~ "Someone wrote:"
   end
 
+  test "a run that stopped short names the first steps that did not run, then their number" do
+    ids = for n <- 1..15, do: "s#{n}"
+
+    card = %{
+      state: :answered,
+      decision: %{"next" => [%{"id" => "s1", "group" => "a", "text" => "s1"}]},
+      run_state: :warned,
+      run_reached: ["s1"],
+      run_stopped_short: %{
+        "from" => "s1",
+        "steps" => Enum.map(ids, &%{"id" => &1, "name" => &1}),
+        "edges" => Enum.zip_with(ids, tl(ids), &%{"from" => &1, "to" => &2})
+      }
+    }
+
+    assert [{%{"id" => "s1"}, true} | left] = Parts.next_steps(card)
+    assert Enum.all?(left, &match?({_step, false}, &1))
+
+    said = for {%{"text" => text}, false} <- left, do: unmarked(text)
+    assert said == Enum.map(2..13, &"s#{&1}") ++ ["2 more"]
+
+    assert [_one] = Parts.next_steps(%{card | run_stopped_short: nil})
+  end
+
   describe "the states of a card" do
     test "every state has its own tone, its own icon and its label" do
       entries = [

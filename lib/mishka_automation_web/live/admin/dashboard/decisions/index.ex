@@ -2022,7 +2022,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 {n}
               </span>
               <span :if={n} class="min-w-0 [overflow-wrap:anywhere]">{step["text"]}</span>
-              <Components.chip :if={n}>{Parts.effect_word(step["effect"])}</Components.chip>
+              <Components.chip :if={n && step["effect"]}>
+                {Parts.effect_word(step["effect"])}
+              </Components.chip>
               <Components.chip :if={ran == false} testid="chosen-next-not-run">
                 {gettext("did not run")}
               </Components.chip>

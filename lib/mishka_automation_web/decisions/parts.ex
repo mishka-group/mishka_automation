@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -513,7 +514,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp note(%{answer: %{"note" => note}}) when is_binary(note) and note != "", do: note
   defp note(_card), do: nil
 
-  defp done_title(card, me) do
   # What was written with the answer, said as the reader's own or by the name of who wrote it.
   defp words(%{answered_by_id: me}, note, me),
     do: gettext("Your words: \"{$note}\".", note: note)
@@ -525,6 +525,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         note: note
       )
 
+  defp done_title(card, me) do
     who = if card.answered_by_id == me, do: gettext("You"), else: person(card.answered_by)
 
     title =
@@ -601,12 +602,14 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   @doc "What the page loads of the run a card belongs to, all in the deck's own read."
   @spec run_loads() :: [atom()]
-  def run_loads, do: [:run_state, :run_ended_on, :run_ended_at, :run_reached]
+  def run_loads, do: [:run_state, :run_ended_on, :run_ended_at, :run_reached, :run_stopped_short]
 
   @doc """
   The steps the card said would follow (`decision["next"]`), each with whether its run went
   through it: `nil` while the run may still reach it (and on a card kept without its steps' groups),
-  `true` or `false` once the run ended.
+  `true` or `false` once the run ended. A run that ended on an outcome nothing follows adds the
+  other steps after that end (`run_stopped_short`), which did not run: the card names only those up to
+  the next one that asks a person.
   """
   @spec next_steps(map()) :: [{map(), boolean() | nil}]
   def next_steps(%{decision: decision} = card) do
@@ -616,8 +619,31 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       card.state != :open and is_list(reached) and
         run_state(card) in [:succeeded, :warned, :failed, :cancelled]
 
-    for step <- (decision || %{})["next"] || [], do: {step, if(ended?, do: ran?(step, reached))}
+    next = (decision || %{})["next"] || []
+
+    for(step <- next, do: {step, if(ended?, do: ran?(step, reached))}) ++
+      if(ended?, do: left_out(card, Enum.map(next, & &1["id"]) ++ reached), else: [])
   end
+
+  # The steps after the one a run ended on that are not among `known`, in the workflow's order: the
+  # first ones by name, the rest by their number.
+  @left_out 12
+  defp left_out(
+         %{run_stopped_short: %{"from" => from, "steps" => steps, "edges" => edges}},
+         known
+       ) do
+    left = RunPage.after_step(from, edges || []) -- known
+    names = for %{"id" => id} = step <- steps, id in left, do: step["name"] || id
+
+    for name <- first_names(Enum.split(names, @left_out)), do: {%{"text" => name}, false}
+  end
+
+  defp left_out(_card, _known), do: []
+
+  defp first_names({names, []}), do: names
+
+  defp first_names({names, more}),
+    do: names ++ [gettext("{$count} more", count: length(more))]
 
   # A for-each keeps its steps' answers behind its own (`<group>__each`), so its steps ran when it did.
   defp ran?(%{"id" => "" <> id, "group" => "" <> group}, reached),

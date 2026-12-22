@@ -384,6 +384,28 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
               ) do
       description "The ids of the steps its run answered so far, for the steps the card said would follow."
     end
+
+    calculate :run_stopped_short,
+              :map,
+              expr(
+                if not is_nil(run.ended_on) do
+                  fragment(
+                    """
+                    (SELECT jsonb_build_object(
+                      'from', ?,
+                      'edges', d -> 'edges',
+                      'steps', (SELECT jsonb_agg(jsonb_build_object('id', s -> 'id', 'name', s -> 'name') ORDER BY at)
+                                FROM jsonb_array_elements(d -> 'steps') WITH ORDINALITY AS t(s, at)))
+                    FROM (SELECT COALESCE(?, ?) AS d) AS definition)
+                    """,
+                    run.current_step_id,
+                    run.definition,
+                    run.version.definition
+                  )
+                end
+              ) do
+      description "For a run that ended on an outcome nothing follows: the step it ended at (`from`), and the ids and names of its definition's `steps` with their `edges`, for the steps that did not run."
+    end
   end
 
   relationships do

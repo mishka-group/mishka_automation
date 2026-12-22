@@ -246,6 +246,14 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp unreached(_run), do: nil
 
+  @doc """
+  The ids of the steps some path of `edges` leads to from the step `from`, each once: what did not
+  run when a run ended there on an outcome nothing follows.
+  """
+  @spec after_step(String.t(), [map()]) :: [String.t()]
+  def after_step(from, edges),
+    do: after_steps([from], Enum.group_by(edges, & &1["from"], & &1["to"]))
+
   defp after_steps(from, next), do: after_steps(from || [], next, [])
   defp after_steps([], _next, seen), do: seen
 

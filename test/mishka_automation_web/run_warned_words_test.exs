@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.RunWarnedWordsTest do
     end
 
     drain()
-    MishkaAutomation.get_run!(run.id, ctx.opts ++ [load: [:shown_state]])
+    MishkaAutomation.get_run!(run.id, ctx.opts ++ [load: [:shown_state, :ended_on]])
   end
 
   defp workflow!(ctx),
@@ -195,6 +195,53 @@ defmodule MishkaAutomationWeb.RunWarnedWordsTest do
     end
 
     assert run.warned
+  end
+
+  test "its answered card names every step that did not run, past the next one that asks", ctx do
+    [ask | _looks] = ctx.draft["steps"]
+
+    more =
+      for id <- ~w(sign send file) do
+        type = if id == "sign", do: "approval", else: "test.look"
+        settings = if id == "sign", do: ask["settings"], else: %{}
+        %{"id" => id, "group" => id, "type" => type, "name" => id, "settings" => settings}
+      end
+
+    pipes = [
+      %{"from" => "write", "to" => "sign"},
+      %{"from" => "sign", "to" => "send", "on" => "approved"},
+      %{"from" => "send", "to" => "file", "on" => "ok"}
+    ]
+
+    draft =
+      ctx.draft
+      |> Map.update!(
+        "groups",
+        &(&1 ++ for(key <- ~w(sign send file), do: %{"key" => key, "name" => key}))
+      )
+      |> Map.update!("steps", &(&1 ++ more))
+      |> Map.update!("pipes", &(&1 ++ pipes))
+
+    run = run!(%{ctx | draft: draft}, "capped")
+    [card] = MishkaAutomation.list_waits!(ctx.opts)
+    assert run.ended_on == "capped"
+    assert Enum.map(card.decision["next"], & &1["id"]) == ["look", "write"]
+
+    {:ok, view, _html} = live(ctx.conn, "#{@root}/decisions?tab=answered&card=#{card.id}")
+    render_async(view)
+    assert [_look, "2 Write" <> _, "3 sign did not run", "4 send did not run", last] = rows(view)
+    assert last == "5 file did not run"
+
+    # The steps come with the deck's one read of the cards, for every card on it.
+    waits = AshPostgres.DataLayer.Info.table(MishkaAutomation.Wait)
+    loads = MishkaAutomationWeb.Decisions.Parts.run_loads()
+
+    {[read], sources} =
+      queries(fn -> MishkaAutomation.deck_answered!(ctx.opts ++ [load: loads]) end)
+
+    assert read.run_stopped_short["from"] == "look"
+    assert Enum.count(sources, &(&1 == waits)) == 1
+    refute "mishka_automation_versions" in sources
   end
 
   test "a run of one step that ended with a warning in its trial says so", ctx do
