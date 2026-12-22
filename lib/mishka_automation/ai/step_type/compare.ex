@@ -196,6 +196,11 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
+  @doc "The text of its best answer, inside `winner`: what the steps after it most often read."
+  def outputs_of(_settings),
+    do: [%{name: "winner.text", kind: "text", doc: gettext("What the best answer says.")}]
+
+  @impl MishkaAutomation.StepType
   @doc "Its Prompt in the Builder."
   def setup_form, do: MishkaAutomation.AI.Builder.PromptSetup
 

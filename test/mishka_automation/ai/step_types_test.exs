@@ -44,6 +44,7 @@ defmodule MishkaAutomation.AI.StepTypesTest do
   alias MishkaAutomation.AI.Prompt
   alias MishkaAutomation.AI.StepType.{Agent, Classify, Compare, Extract, Generate}
   alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.Test.{AI, StepTypeCase}
 
   describe "the settings of an AI step" do
@@ -267,6 +268,18 @@ defmodule MishkaAutomation.AI.StepTypesTest do
       assert said =~ "No installed extension offers"
       assert Extract.schema(settings) == :error
       refute Invoice in Extract.shapes()
+      assert Output.entries(Extract, settings) == nil
+      assert Output.gives?(Extract, settings, "anything")
+    end
+
+    test "extract: the values of a shape are those a later step may read" do
+      :ok = plug_in(:step_types, OffersShapes)
+      settings = %{"prompt" => "x", "shape" => inspect(Invoice)}
+
+      kinds = Map.new(Output.entries(Extract, settings), &{&1.name, &1.kind})
+      assert %{"number" => "text", "paid" => "true | false", "model" => "text"} = kinds
+      assert Output.gives?(Extract, settings, "paid")
+      refute Output.gives?(Extract, settings, "payed")
     end
 
     test "a label list becomes the step's outcomes, stored or built" do

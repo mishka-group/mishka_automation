@@ -65,6 +65,14 @@ defmodule MishkaAutomation.AI.StepType.Generate do
       field :card, map(),
         derives: "validate(optional=[map])",
         doc: "The chips, evidence and \"Look at it\" a decision card after it shows."
+
+      field :refused, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "True when the model refused to answer."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "On `refused`: why, in the provider's words."
     end
   end
 

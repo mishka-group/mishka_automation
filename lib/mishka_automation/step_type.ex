@@ -378,8 +378,20 @@ defmodule MishkaAutomation.StepType do
       The guarded_struct module of what a step of this type hands to the next step, its
       `output`, which a later step reads by the step's output name. The One step type page shows
       it as code (`MishkaAutomation.StepType.Output`); without it the page says the type does not
-      tell.
+      tell. It names every value: the Audit warns about a step that reads one it does not name.
       """
+
+    callback :outputs_of,
+             [settings :: map()],
+             [MishkaAutomation.StepType.Output.entry()] | :unknown,
+             optional: true,
+             doc: """
+             The values one step of this type hands on besides those of `c:output/0`, from its stored
+             settings (a map with string keys, maybe half filled in), when they name them: the fields an
+             Extract step reads. "+ Value from a step" offers them and the Audit knows them
+             (`MishkaAutomation.StepType.Output.entries/2`). `:unknown` when the settings do not tell, so
+             nobody is warned.
+             """
 
     callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
       optional: true,

@@ -12,7 +12,9 @@ defmodule MishkaAutomation.StepType.Output do
       #=> ~s({\\n  "status": number,  // The status code, like 200.\\n  ...\\n})
   """
 
-  @typedoc "One value of the output."
+  alias MishkaAutomation.Shapes
+
+  @typedoc "One value of the output; the name of one inside another is its path (`winner.text`)."
   @type entry :: %{name: String.t(), kind: String.t(), doc: String.t() | nil}
 
   @doc "The output module of a step type, or nil when it does not say."
@@ -40,6 +42,48 @@ defmodule MishkaAutomation.StepType.Output do
             kind in [:field, :dynamic_field, :sub_field] do
           %{name: to_string(name), kind: value_kind(meta), doc: docs[name]}
         end
+    end
+  end
+
+  # What a step hands on whatever its type: its failure on the error path, the lines a finished run
+  # lists, a card's evidence and what the sandbox writes in a real answer's place.
+  @every ~w(error made card recorded would sample stand_in answered_by)
+
+  @doc """
+  The values one step of the type hands on, from its stored `settings`: those its settings name
+  (`c:MishkaAutomation.StepType.outputs_of/1`), then its type's (`entries/1`), each name once. nil
+  when they cannot be told: the type says nothing, or its settings do not tell.
+  """
+  @spec entries(module() | nil, struct() | map() | nil) :: [entry()] | nil
+  def entries(step_type, settings) do
+    case {of_settings(step_type, settings), entries(step_type)} do
+      {:unknown, _type} -> nil
+      {[], []} -> nil
+      {own, type} -> Enum.uniq_by(own ++ type, & &1.name)
+    end
+  end
+
+  defp of_settings(nil, _settings), do: []
+
+  defp of_settings(step_type, settings) do
+    case Code.ensure_loaded?(step_type) and function_exported?(step_type, :outputs_of, 1) do
+      true -> (settings || %{}) |> Shapes.to_data() |> step_type.outputs_of()
+      false -> []
+    end
+  end
+
+  @doc """
+  Whether a step of the type with `settings` may hand on a value `name`: one of `entries/2`, or one
+  every step may (its `error`, the lines it `made`, what the sandbox writes). True when its values
+  cannot be told.
+  """
+  @spec gives?(module() | nil, struct() | map() | nil, String.t()) :: boolean()
+  def gives?(_step_type, _settings, name) when name in @every, do: true
+
+  def gives?(step_type, settings, name) do
+    case entries(step_type, settings) do
+      nil -> true
+      entries -> Enum.any?(entries, &(hd(String.split(&1.name, ".")) == name))
     end
   end
 

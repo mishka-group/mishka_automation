@@ -65,6 +65,13 @@ defmodule MishkaAutomation.StepType.Transform do
   def labels, do: %{set: gettext("Values it makes")}
 
   @impl MishkaAutomation.StepType
+  @doc "The values it makes, by name."
+  def outputs_of(%{"set" => %{} = set}),
+    do: for({name, _rule} <- set, do: %{name: to_string(name), kind: "any", doc: nil})
+
+  def outputs_of(_settings), do: []
+
+  @impl MishkaAutomation.StepType
   @doc "A new step makes one value, a count of the run's items."
   def seed, do: %{"set" => %{"count" => %{"length" => "input.items"}}}
 

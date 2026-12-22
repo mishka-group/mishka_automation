@@ -13,8 +13,8 @@ defmodule MishkaAutomationWeb.Builder.Values do
       path and the kind of the value, which "+ Value from a step" offers;
     * `uses/2`: the paths one step reads, as the Publish check judges them
       (`MishkaAutomation.Workflow.Definition.uses/1`), its chip "Uses from earlier steps";
-    * `gives/1`: what one step hands on, read from its type's output
-      (`MishkaAutomation.StepType.Output`), its chip "Gives to later steps".
+    * `gives/1`: what one step hands on, read from its type's output and its own settings
+      (`MishkaAutomation.StepType.Output.entries/2`), its chip "Gives to later steps".
 
   A step runs after the trigger, after the steps of every group before its own along the draft's
   pipes (loops left out), and after the steps of its own group that come before it. A step inside
@@ -119,12 +119,12 @@ defmodule MishkaAutomationWeb.Builder.Values do
     end
   end
 
-  defp outputs(%Graph.Node{id: id, label: label, type: type}) do
+  defp outputs(%Graph.Node{id: id, label: label, type: type, data: data}) do
     base = "steps.#{id}.output"
 
     entries =
       case Plugins.fetch(:step_types, type) do
-        {:ok, module} -> Output.entries(module)
+        {:ok, module} -> Output.entries(module, settings(data)) || Output.entries(module)
         :error -> []
       end
 
@@ -143,6 +143,8 @@ defmodule MishkaAutomationWeb.Builder.Values do
             }
     end
   end
+
+  defp settings(data), do: Shapes.to_data(data || %{})["settings"] || %{}
 
   defp from(graph, "steps." <> rest) do
     case Graph.get(graph, hd(String.split(rest, "."))) do

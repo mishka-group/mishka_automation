@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
+  | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
@@ -405,6 +406,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Read the group's list of items through its last step, as the sentence says, or move the read into the group."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "no_value", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A path that no step gives is empty in a run: a text is written without it, and a rule on it does not hold."
+          ),
+        suggestion:
+          gettext(
+            "Pick the value with \"+ Value from a step\", which lists what the steps before this one give."
           ),
         fixes: []
       })

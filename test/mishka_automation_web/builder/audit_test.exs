@@ -666,6 +666,93 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert edge_id == MishkaAutomationWeb.Builder.Helpers.field(edge, :id)
     end
 
+    defp reading(paths, first \\ nil) do
+      note = %{
+        "id" => "note",
+        "group" => "decide",
+        "type" => "flow.log",
+        "name" => "Note",
+        "settings" => %{
+          "level" => "info",
+          "message" =>
+            Enum.map_join(["Read" | paths], " ", &if(&1 == "Read", do: &1, else: "{{#{&1}}}"))
+        }
+      }
+
+      extract = %{
+        "id" => "read",
+        "group" => "collect",
+        "type" => "ai.extract",
+        "name" => "Read it",
+        "settings" => %{
+          "prompt" => "Read {{input.text}}",
+          "fields" => [%{"name" => "price", "kind" => "number", "needed" => true, "help" => ""}]
+        }
+      }
+
+      with_steps([first || extract, note], @draft["groups"], [@plain])
+    end
+
+    defp no_value(ctx, draft),
+      do: draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("no_value")
+
+    test "of a path no step gives is a warning on the step that reads it", ctx do
+      assert [] =
+               no_value(
+                 ctx,
+                 reading(~w(steps.read.output.price steps.read.output.model steps.read.output
+                            steps.read.outcome steps.read.output.error steps.read.output.why))
+               )
+
+      for {path, said} <- [
+            {"steps.read.output.prize", "Read it gives no prize"},
+            {"steps.read.price", "under steps.read.output"},
+            {"steps.raed.output.price", "no step has that id"}
+          ] do
+        assert [%{node: "note", group: "Steps", level: :warning, message: message}] =
+                 no_value(ctx, reading([path]))
+
+        assert unmarked(message) =~ "Note reads #{path}"
+        assert unmarked(message) =~ said
+      end
+    end
+
+    test "of a path in a pipe's condition is a warning on the pipe", ctx do
+      pipe =
+        Map.put(@plain, "condition", %{
+          "value" => "steps.read.output.prize",
+          "is" => "not_empty"
+        })
+
+      draft = Map.put(reading([]), "pipes", [pipe])
+      [edge] = document(draft).edges
+      id = MishkaAutomationWeb.Builder.Helpers.field(edge, :id)
+
+      assert [%{edge: ^id, level: :warning}] = no_value(ctx, draft)
+    end
+
+    test "of a step whose values are not known in advance is no warning", ctx do
+      tool = %{
+        "id" => "read",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Use a tool",
+        "settings" => %{"tool" => "blog.posts.read"}
+      }
+
+      assert [] = no_value(ctx, reading(["steps.read.output.anything"], tool))
+
+      http = %{
+        "id" => "read",
+        "group" => "collect",
+        "type" => "http",
+        "name" => "Fetch",
+        "settings" => %{"url" => "https://example.com"}
+      }
+
+      assert [] = no_value(ctx, reading(["steps.read.output.body.items.0.name"], http))
+    end
+
     test "a together group's step is read from outside with no warning", ctx do
       found = "together" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))
       assert ruled(found, "inner_read") == []

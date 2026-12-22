@@ -865,6 +865,11 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "no_path"`: a step something follows may end with an outcome no edge takes, so the
       run ends there and the steps after it do not run (`MishkaAutomation.StepType.unfollowed/3`);
       one warning per step, naming its outcomes; shown on the step.
+    * `rule: "no_value"`: a step (or a pipe's condition) reads a path under `steps.` no step gives: a
+      step that is not there, a part of it that is not its `output`, or a value its type and its
+      settings do not name (`MishkaAutomation.StepType.Output.gives?/3`). A step whose values are
+      not known in advance (a tool's answer, a type with no `output/0`) is never warned about, nor
+      is anything inside a value.
   """
   @spec warnings(t(), String.t() | nil) :: [map()]
   def warnings(%__MODULE__{} = definition, site_id \\ nil),
@@ -872,7 +877,58 @@ defmodule MishkaAutomation.Workflow.Definition do
       inner_reads(definition) ++
         unrun_starts(definition.triggers) ++
         unheard_events(definition.triggers) ++
-        trigger_loops(definition, site_id) ++ dead_ends(definition)
+        trigger_loops(definition, site_id) ++
+        dead_ends(definition) ++ no_values(definition)
+
+  # What a step's place in the run's data holds (`MishkaAutomation.Engine.Walk.put_step/4`).
+  @kept ~w(outcome output rounds)
+
+  defp no_values(%{steps: steps}) do
+    by_id = Map.new(steps, &{&1.id, &1})
+
+    for step <- steps,
+        {"steps." <> rest = path, _at} <- step |> Shapes.to_data() |> uses(),
+        [id | parts] = String.split(rest, "."),
+        message = no_value(named(step), path, by_id[id], parts),
+        uniq: true,
+        do: step |> shown_at() |> Map.merge(%{message: message, rule: "no_value"})
+  end
+
+  # The sentence of a path no step gives, or nil for one that is given or may be.
+  defp no_value(reader, path, nil, _parts),
+    do:
+      gettext("{$step} reads {$path}, but no step has that id: it reads nothing.",
+        step: reader,
+        path: path
+      )
+
+  defp no_value(_reader, _path, _step, []), do: nil
+
+  defp no_value(reader, path, step, [kept | _parts]) when kept not in @kept,
+    do:
+      gettext(
+        "{$step} reads {$path}, but what {$from} gives is under steps.{$id}.output: it reads nothing.",
+        step: reader,
+        path: path,
+        from: named(step),
+        id: step.id
+      )
+
+  defp no_value(reader, path, %{type: type} = step, ["output", name | _parts]) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         false <- StepType.Output.gives?(module, step.settings, name) do
+      gettext("{$step} reads {$path}, but {$from} gives no {$name}: it reads nothing.",
+        step: reader,
+        path: path,
+        from: named(step),
+        name: name
+      )
+    else
+      _given_or_unknown -> nil
+    end
+  end
+
+  defp no_value(_reader, _path, _step, _parts), do: nil
 
   defp dead_ends(%{steps: steps, edges: edges}) do
     joins = for %{type: "join", id: id} <- steps, do: id

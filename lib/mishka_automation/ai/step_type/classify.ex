@@ -111,6 +111,10 @@ defmodule MishkaAutomation.AI.StepType.Classify do
       field :card, map(),
         derives: "validate(optional=[map])",
         doc: "The chips, evidence and \"Look at it\" a decision card after it shows."
+
+      field :refused, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "True when the model refused to answer."
     end
   end
 

@@ -95,12 +95,24 @@ defmodule MishkaAutomation.AI.StepType.Agent do
       field :card, map(),
         derives: "validate(optional=[map])",
         doc: "The chips, evidence and \"Look at it\" a decision card after it shows."
+
+      field :refused, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "True when the model refused to answer."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "On `refused`: why, in the provider's words."
     end
   end
 
   @impl MishkaAutomation.StepType
   @doc "What it ends with and what its turns cost."
   def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc "The fields of its answer, each by its own name."
+  def outputs_of(settings), do: Step.field_values(settings["fields"])
 
   @impl MishkaAutomation.StepType
   @doc "Which cap stopped it."

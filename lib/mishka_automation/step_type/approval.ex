@@ -41,6 +41,10 @@ defmodule MishkaAutomation.StepType.Approval do
       field :timeout, boolean(),
         derives: "validate(optional=[boolean])",
         doc: "True when nobody answered in time."
+
+      field :back_to, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "On `changes`: the step the run goes back to."
     end
   end
 

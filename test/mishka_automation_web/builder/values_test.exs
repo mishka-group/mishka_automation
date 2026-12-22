@@ -94,6 +94,57 @@ defmodule MishkaAutomationWeb.Builder.ValuesTest do
              node |> Values.gives() |> Enum.map(& &1.path)
   end
 
+  describe "what a step's own settings name" do
+    @fields [
+      %{"name" => "price", "kind" => "number", "needed" => true, "help" => "In euros"},
+      %{"name" => "in_stock", "kind" => "yes_no"},
+      %{"name" => ""}
+    ]
+
+    defp given(type, settings) do
+      draft =
+        put_in(@draft, ["steps", Access.at(0)], %{
+          "id" => "ask",
+          "group" => "collect",
+          "type" => type,
+          "name" => "Ask",
+          "settings" => settings
+        })
+
+      for %{path: "steps.ask." <> path} = value <-
+            draft |> graph() |> Values.earlier("first_note"),
+          into: %{},
+          do: {path, value}
+    end
+
+    test "is offered beside its type's: Extract's fields and an agent's, first" do
+      for type <- ["ai.extract", "ai.agent"] do
+        given = given(type, %{"prompt" => "Read it", "fields" => @fields})
+        assert %{kind: "number", doc: "In euros", from: "Ask"} = given["output.price"]
+        assert %{kind: "true | false", doc: nil} = given["output.in_stock"]
+        assert %{kind: "text", from: "Ask"} = given["output.model"]
+        refute given["output."]
+      end
+    end
+
+    test "is offered for Classify, Compare models, Generate, a question and a transform" do
+      assert %{"output.label" => _, "output.why" => _} = given("ai.classify", %{"labels" => []})
+      assert %{"output.winner.text" => %{kind: "text"}} = given("ai.compare", %{})
+      assert %{"output.text" => _} = given("ai.generate", %{"prompt" => "Write"})
+
+      form = %{"fields" => [%{"name" => "amount", "label" => "How much", "type" => "integer"}]}
+      assert %{"output.amount" => %{kind: "number"}} = given("question", %{"form" => form})
+
+      assert %{"output.count" => _} =
+               given("data.transform", %{"set" => %{"count" => %{"length" => "input.items"}}})
+    end
+
+    test "is its whole output while its settings name nothing and its type says nothing" do
+      assert %{"output" => %{kind: "any"}} = given("data.transform", %{"set" => %{}})
+      assert %{"output" => %{kind: "any"}} = given("cms.tool_call", %{"tool" => "blog.posts"})
+    end
+  end
+
   test "Uses from earlier steps names each placeholder once, with the step it reads from" do
     graph = graph(@draft)
 

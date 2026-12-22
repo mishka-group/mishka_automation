@@ -31,6 +31,16 @@ defmodule MishkaAutomation.StepType.Question do
   alias MishkaAutomation.Schema
   alias MishkaAutomation.StepType.Human
 
+  # The kind of a form field's answer; every other type of field answers a text.
+  @kinds %{
+    "integer" => "number",
+    "float" => "number",
+    "boolean" => "true | false",
+    "multi_select" => "[…]",
+    "list" => "[…]",
+    "group" => "{…}"
+  }
+
   @impl MishkaAutomation.StepType
   @doc "Its Setup picks who answers from the site's people (`MishkaAutomation.Builder.AskSetup`)."
   def setup_form, do: MishkaAutomation.Builder.AskSetup
@@ -72,6 +82,23 @@ defmodule MishkaAutomation.StepType.Question do
   @doc "Nobody answering in time follows `timed_out`, or fails when `on_timeout` is `fail`."
   def timeout_outcome(%{on_timeout: "fail"}), do: :error
   def timeout_outcome(_settings), do: "timed_out"
+
+  @impl MishkaAutomation.StepType
+  @doc "The fields of its form, by name, and what a person who rejects it wrote."
+  def outputs_of(%{"form" => %{"fields" => [_ | _] = fields}}) do
+    asked =
+      for %{"name" => name} = field <- fields, is_binary(name) and name != "" do
+        %{name: name, kind: Map.get(@kinds, field["type"], "text"), doc: field["label"]}
+      end
+
+    asked ++
+      [
+        %{name: "note", kind: "text", doc: gettext("On rejected: what they wrote.")},
+        %{name: "reason_kind", kind: "text", doc: gettext("On rejected: the reason they picked.")}
+      ]
+  end
+
+  def outputs_of(_settings), do: []
 
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: %{"answer" => answer}}) when is_map(answer) do

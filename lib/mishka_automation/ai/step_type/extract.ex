@@ -44,7 +44,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   alias MishkaAutomation.AI.{Call, Prompt, Step}
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, Shapes}
 
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
   @kinds %{
@@ -124,6 +124,14 @@ defmodule MishkaAutomation.AI.StepType.Extract do
       field :answer, map(),
         derives: "validate(optional=[map])",
         doc: "On `invalid`: the model's last answer as it wrote it."
+
+      field :refused, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "True when the model refused to answer."
+
+      field :why, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "On `refused`: why, in the provider's words."
     end
   end
 
@@ -137,6 +145,31 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @impl MishkaAutomation.StepType
   @doc "Its fields by name, and what the call cost."
   def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc "The fields it reads, or those of the shape it names; unknown for a shape nobody offers."
+  def outputs_of(%{"shape" => name}) when is_binary(name) and name != "" do
+    case shaped(%{shape: name}) do
+      {:ok, {:module, _module, json}} ->
+        json |> properties() |> Shapes.to_data() |> Enum.map(&shape_value/1)
+
+      {:error, _sentence} ->
+        :unknown
+    end
+  end
+
+  def outputs_of(settings), do: Step.field_values(settings["fields"])
+
+  defp shape_value({name, property}) do
+    kind =
+      case to_string(property["type"]) do
+        type when type in ["integer", "number"] -> "number"
+        "boolean" -> "true | false"
+        _text -> "text"
+      end
+
+    %{name: name, kind: kind, doc: property["description"]}
+  end
 
   @impl MishkaAutomation.StepType
   @doc "Its Prompt in the Builder."
