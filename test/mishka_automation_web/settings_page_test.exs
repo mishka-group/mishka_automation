@@ -548,6 +548,29 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert unmarked(settled(view)) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
     end
 
+    test "Budget is switched off for the site, and for every site by a master", ctx do
+      card = "[data-testid=settings-plugin-mishka_automation_budget]"
+      off = "Off: this site's calls are not held by its budgets."
+
+      for {conn, site_id, whose} <- [
+            {ctx.site_conn, ctx.site.id, "for this site?"},
+            {ctx.conn, nil, "for every site?"}
+          ] do
+        view = open(conn, @path <> "?section=plugins")
+        refute has_element?(view, card, off)
+        view |> element(card <> " [data-testid$=-switch]") |> render_click()
+        html = unmarked(settled(view))
+        assert html =~ "Turn off &quot;Budget&quot; " <> whose
+        assert html =~ "What each call costs is still counted."
+        refute html =~ "They show &quot;missing step type&quot;"
+
+        render_click(view, "question_confirm", %{})
+        settled(view)
+        assert has_element?(view, card, off)
+        refute MishkaAutomation.Settings.Installed.budget_on?(site_id)
+      end
+    end
+
     test "a master picks the site in a combobox of the sites, All sites first", ctx do
       view = open(ctx.conn, @limits)
       picker = "[id^=search-select-settings-site-form][id$=-site_id]"

@@ -2,7 +2,7 @@
 
 A stage of Stage 2 (plan: the "Build plan (2026-12-21)" comment on #18), after the usage rows
 (#257), the budget gate (#258) and the spend pages (#268). What #258 left (the form's At the
-limit, Per run, Per loop and Why, the Settings switch, the held alert) is #272.
+limit, Per run, Per loop and Why, the Settings switch, the held alert) was built in #272.
 
 ## What the page shows now
 
@@ -81,7 +81,7 @@ caps are read again.
 ## Still sample or missing
 
 - The By model price-list note with Try again: nothing refreshes prices (TODO.md, #73).
-- At the limit, Per run, Per loop, Why: #272. Teams: #58.
+- Teams: #58.
 
 ## Tests
 

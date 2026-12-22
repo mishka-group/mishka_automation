@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   The plugin is `MishkaAutomation.Settings.Installed.fetch/2`'s: one of Automation's own (the
   engine, and its Autonomy levels, whose runs, runs in a row and drop
-  `MishkaAutomation.Workflow.Trust.rule/1` reads), always on, or a package the installer holds
+  `MishkaAutomation.Workflow.Trust.rule/1` reads, always on, or Budget, which a site may switch off) or a package the installer holds
   hooks of on Automation's events (its switch skips its hooks on the site's runs,
   `MishkaAutomation.Settings.Installed.set/4`). A package that is no longer installed while the site's workflows still name its step types is
   `MishkaAutomation.Settings.Installed.missing/2`'s: it shows as not installed, with no switch,
@@ -288,8 +288,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     %{plugin: plugin, used_text: used_text, used_count: count} = socket.assigns
 
     body =
-      case count do
-        0 ->
+      case {plugin, count} do
+        {%{off_ask: text}, _count} ->
+          text
+
+        {_plugin, 0} ->
           gettext("Nothing uses it yet.")
 
         _some ->
@@ -1018,6 +1021,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text(%{missing?: true}), do: gettext("Not installed")
   defp kind_text(%{core?: true}), do: gettext("Core")
   defp kind_text(_plugin), do: gettext("Plugin")
+
+  defp off_text(%{off_text: text}, _count, _used), do: text
 
   defp off_text(_plugin, 0, _used),
     do: gettext("Nothing uses it. Turn it on to use what it adds.")

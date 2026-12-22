@@ -45,6 +45,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       under its own provider's cap, and says so in `fell_back.said`; else it stops;
     * `stop` and `ask`: `stop` is "Held: Anthropic's cap of the month is reached.".
 
+  A site that switched Budget off on Settings (`MishkaAutomation.Settings.Installed.budget_on?/1`,
+  from memory) has no call held and nothing read; its calls' costs are still kept.
+
   A call that goes holds its worst case until its usage row is kept
   (`MishkaAutomation.AI.Hooks.BudgetGate.Release`) or, in any case, until the call ends
   (`MishkaAutomation.AI.Call`). A killed call's hold counts for as long as the call could have
@@ -83,6 +86,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   alias MishkaAutomation.AI.{Job, Models, WorstCase}
   alias MishkaAutomation.{Budget, Events, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.{Alert, Gate, InFlight, ProviderCap}
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaInstaller.Event.Hook, as: Installer
@@ -113,8 +117,12 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   @impl true
   def call(%{stop: stop} = data) when is_binary(stop) and stop != "", do: {:reply, data}
 
-  def call(%{request: request} = data) do
+  def call(%{site_id: site_id} = data) do
     InFlight.release()
+    if Installed.budget_on?(site_id), do: gated(data), else: {:reply, data}
+  end
+
+  defp gated(%{request: request} = data) do
     worst = %{own: WorstCase.of(data), fallback: fallback_worst(data)}
 
     {:ok, %{decision: decision} = decided} =

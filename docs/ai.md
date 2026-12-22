@@ -264,6 +264,15 @@ what each spent, `Spend.standing/1`); none, and no refusal, for a sandbox run an
 with no step of the kind `:ai`, which spends nothing on models. A run that is going and meets a
 held budget fails its step (#287 would make it wait).
 
+### Off for a site
+
+Settings lists Budget among the plugins (`Settings.Installed.budget/0`, `mishka_automation_budget`),
+the one of Automation's own that a site may switch off; a master on All sites sets every site's
+default. Off, `BudgetGate` and `BudgetStart` answer at once, from memory and with no query: no
+budget and no provider's cap holds the site's calls, and what each cost is still kept. The other
+plugins of `"automation:ai:before_call"` keep running. An agent that switches it
+through the hub asks a person first, as for any plugin.
+
 ### Testing a call
 
 `MishkaAutomation.Test.AI` starts a stand-in provider on a local port that speaks both wires,

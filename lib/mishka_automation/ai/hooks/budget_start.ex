@@ -24,13 +24,15 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
   use MishkaInstaller.Event.Hook, event: "automation:run:before_start", initial: %{priority: 10}
 
   alias MishkaAutomation.{Plugins, Spend}
+  alias MishkaAutomation.Settings.Installed
 
   @impl true
   def call(%{refuse: refuse} = data) when is_binary(refuse) and refuse != "", do: {:reply, data}
   def call(%{sandbox: true} = data), do: {:reply, data}
 
   def call(%{workflow: %{live_version: %{definition: definition}} = workflow} = data) do
-    with true <- thinks?(definition),
+    with true <- Installed.budget_on?(workflow.site_id),
+         true <- thinks?(definition),
          %{} = budget <- held(workflow, data) do
       {:reply, :halt, %{data | refuse: Spend.Gate.said(budget)}}
     else

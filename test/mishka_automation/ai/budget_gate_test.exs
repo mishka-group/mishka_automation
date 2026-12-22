@@ -21,6 +21,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Events, Spend, SpendHold, Usage}
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.InFlight
   alias MishkaAutomation.Test.{AI, AIStandIn}
   alias MishkaCmsCore.Accounts.User
@@ -203,6 +204,33 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       AI.expect_call(ctx.stand_in, answer("Hello there"))
       assert {:ok, %{text: "Hello there", fell_back: nil}} = Call.text(ask(ctx))
       {_measured, %{decision: :go, share: 1}} = checked(ctx)
+    end
+  end
+
+  describe "a site that switched Budget off" do
+    test "its call goes past a held budget with nothing read, and its cost is kept", ctx do
+      budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "10.00")
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false)
+
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, %{text: "Hi"}} = Call.text(ask(ctx))
+      assert_spent(ctx.site, :site, :month, "11.00")
+      {:ok, request} = Call.Request.builder(ask(ctx))
+      data = %{request: request, site_id: ctx.site.id, stop: nil}
+      assert {{:reply, ^data}, []} = tables(fn -> BudgetGate.call(data) end)
+
+      {:ok, _on} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), true)
+      assert {:error, "Held: the site's budget of the month is spent."} = Call.text(ask(ctx))
+    end
+
+    test "another site's call is still held", ctx do
+      other = automation_site(%{})
+      {:ok, _off} = Installed.set(other.admin, other.site.id, Installed.budget(), false)
+      budget!(ctx.site, cap: 10)
+      usage!(ctx.site, cost: "10.00")
+      assert {:error, "Held: " <> _budget} = Call.text(ask(ctx))
+      refute asked?(ctx.stand_in)
     end
   end
 

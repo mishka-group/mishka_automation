@@ -9,11 +9,11 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   the site; All / On / Off. A name opens its page
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin`).
 
-  The plugins are `MishkaAutomation.Settings.Installed.list/1`'s: Automation's own (the engine and
-  its Autonomy levels), then every package the installer holds a hook of on Automation's events;
+  The plugins are `MishkaAutomation.Settings.Installed.list/1`'s: Automation's own (the engine, its
+  Autonomy levels and Budget), then every package the installer holds a hook of on Automation's events;
   a plugin that is not installed is not listed. Turning one off asks first and then keeps it off for the site
   (`MishkaAutomation.Settings.Installed.set/4`): its hooks are skipped on the site's runs from the
-  next step. Undo is in the toast; turning it on asks nothing. Automation's own are always on, and a
+  next step. Undo is in the toast; turning it on asks nothing. The engine and the levels are always on, and a
   plugin the installer stopped has no switch here. A band says which plugins are off while
   workflows use them. On All sites the switches set every site's.
   """
@@ -157,6 +157,12 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   defp on_toast(_site_id, plugin),
     do: gettext("\"{$plugin}\" is on for this site.", plugin: plugin.title)
 
+  defp off_text(nil, %{off_ask: text}),
+    do: text <> " " <> gettext("A site that set its own keeps its own.")
+
+  defp off_text(_site_id, %{off_ask: text}),
+    do: text <> " " <> gettext("The other sites are not touched.")
+
   defp off_text(nil, %{used: 0}),
     do: gettext("Nothing uses it yet. Nothing is deleted. A site that set its own keeps its own.")
 
@@ -196,7 +202,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   def render(assigns) do
     plugins = assigns.plugins
     on = Enum.count(plugins, & &1.on?)
-    off = Enum.reject(plugins, &(&1.on? or &1.used == 0))
+    off = Enum.reject(plugins, &(&1.on? or &1.used == 0 or &1[:off_text]))
 
     assigns =
       assign(assigns,
@@ -286,7 +292,9 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
               ]}>
                 {plugin.id}
               </div>
-              <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">{plugin.adds}</div>
+              <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">
+                {(!plugin.on? && plugin[:off_text]) || plugin.adds}
+              </div>
               <div class="mt-[7px] flex flex-wrap items-center gap-1">
                 <span
                   :for={event <- plugin.events}

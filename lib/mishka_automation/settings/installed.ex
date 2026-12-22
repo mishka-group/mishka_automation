@@ -5,9 +5,9 @@
 defmodule MishkaAutomation.Settings.Installed do
   @moduledoc """
   The plugins Automation is built from, as the Settings page's Plugins part (#31) and a plugin's
-  page (#74) list them: Automation's own two, always on (the engine, `mishka_automation`, and its
-  Autonomy levels, `MishkaAutomation.Workflow.Trust.plugin/0`, whose settings the engine reads),
-  then every package that registers a hook on one of Automation's mishka_installer events
+  page (#74) list them: Automation's own three, the engine (`mishka_automation`) and its Autonomy
+  levels (`MishkaAutomation.Workflow.Trust.plugin/0`, whose settings the engine reads), always on,
+  and Budget (`budget/0`), which a site may switch off; then every package that registers a hook on one of Automation's mishka_installer events
   (`automation:…`), read from the installer's own registry (`MishkaInstaller.Event.Event.get/0`),
   grouped by the package (`extension`) that holds each hook. Nothing is copied or cached: a
   package installed or removed shows at once, and a plugin that is not installed is not listed.
@@ -36,6 +36,11 @@ defmodule MishkaAutomation.Settings.Installed do
   (`:stopped`, `:held`) is off everywhere, and only the installer turns it on again
   (`installer_off?`).
 
+  Budget off, the site's model calls and starts are held by no budget and no provider's cap
+  (`budget_on?/1`, read by the budget gate itself: the other plugins of
+  `"automation:ai:before_call"` keep running, since a master may rely on one). What each call cost
+  is still kept.
+
   ## Telemetry
 
   A switch is saved through `MishkaAutomation.Settings.Store` (`Store.saved_event/0`).
@@ -52,6 +57,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   @off "automation.plugins.off"
   @core "mishka_automation"
+  @budget "mishka_automation_budget"
   @runs_on [
     "automation:step:before_run",
     "automation:step:after_run",
@@ -59,7 +65,7 @@ defmodule MishkaAutomation.Settings.Installed do
     "automation:run:before_start"
   ]
 
-  @typedoc "One plugin, as the pages draw it: its `id` (package), `title`, `adds`, `events`, `gives`, `settings`, `hooks`, `needs_family` (a line for each of its step types naming a family no plugin registers) and the rest."
+  @typedoc "One plugin, as the pages draw it: its `id` (package), `title`, `off_text` and `off_ask` (what a page says when it is off, and asks before that, when not the usual words), `adds`, `events`, `gives`, `settings`, `hooks`, `needs_family` (a line for each of its step types naming a family no plugin registers) and the rest."
   @type plugin :: map()
 
   @doc "The settings key the switches of a site are kept under."
@@ -70,13 +76,21 @@ defmodule MishkaAutomation.Settings.Installed do
   @spec core() :: String.t()
   def core, do: @core
 
+  @doc "The id of Budget, Automation's own plugin a site may switch off."
+  @spec budget() :: String.t()
+  def budget, do: @budget
+
+  @doc "Whether the budgets and the providers' caps of `site_id` hold its model calls. From memory, no query."
+  @spec budget_on?(String.t() | nil) :: boolean()
+  def budget_on?(site_id), do: Map.get(Store.map(@off, site_id), @budget) != true
+
   @doc """
-  Every plugin: Automation's own two, then the installed ones (by package name). One read of the
+  Every plugin: Automation's own three, then the installed ones (by package name). One read of the
   installer's registry; a plugin that adds step types counts the workflows that use them (one
   count each).
   """
   @spec list(String.t() | nil) :: [plugin()]
-  def list(site_id), do: [engine(), levels() | installed(site_id, nil)]
+  def list(site_id), do: [engine(), levels(), budgets() | installed(site_id, nil)]
 
   @doc """
   The plugin `id` (its package name), or nil: one of Automation's own or an installed package. It
@@ -87,6 +101,7 @@ defmodule MishkaAutomation.Settings.Installed do
     case {id, Trust.plugin()} do
       {@core, _levels} -> engine()
       {levels, levels} -> levels()
+      {@budget, _levels} -> budgets()
       _installed -> List.first(installed(site_id, id))
     end
   end
@@ -296,6 +311,31 @@ defmodule MishkaAutomation.Settings.Installed do
       ],
       settings: Trust.settings()
     )
+  end
+
+  defp budgets do
+    @budget
+    |> own(gettext("Budget"),
+      adds: gettext("Budgets, and the caps of the model providers"),
+      events: [Events.ai_before_call(), Events.run_before_start()],
+      icon: "coin",
+      tone: :a,
+      gives: [
+        {gettext("Hooks"),
+         gettext(
+           "Before a model call: is money left for it? Before a run starts: is its budget spent?"
+         )}
+      ],
+      settings: []
+    )
+    |> Map.merge(%{
+      core?: false,
+      off_text: gettext("Off: this site's calls are not held by its budgets."),
+      off_ask:
+        gettext(
+          "No budget and no provider's cap holds this site's model calls while it is off. What each call costs is still counted."
+        )
+    })
   end
 
   defp own(id, title, opts) do

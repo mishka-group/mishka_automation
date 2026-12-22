@@ -33,9 +33,9 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 3. **#266:** built: the AI steps in the Builder, "Run it for real", the Audit's lines and the Library's step (`2026-12-21-ai-builder-inspector.md`), and the costs on One run, Runs and Workflows (`2026-12-21-run-costs.md`). Left: the checks in the browser.
 4. **#269, first part done** ([handoff](2026-12-22-ai-template-and-ask.md)): the template "A URL to a draft blog post, with approval", `MishkaAutomation.ask/1`, the tests of a hostile page and one real recorded run. Left: `docs/ai-security-review.md`, the owner's guide, the check in Chrome and the stage's close.
 5. **Follow-ups:**
-   - #270: Anthropic server-side fallback on a stream (text and typed output send it), per-node minute limits.
+   - #270: Anthropic server-side fallback on a stream (text and typed output send it).
    - #271: a Knowledge space names a provider.
-   - #272: the rest of the budget gate (monthly cap read, alerts, per run/loop).
+   - #287: a run stopped midway by a held budget waits and keeps its place (#272 is built, `2026-12-21-budget-gate.md`).
    - #280: a crash of a key page logs no typed key now. Left: use `log: false` on the core's `use` once mishka_cms_core#234 is merged and released.
 6. **Open owner questions:**
    - How a site picks its default provider: the `default?` tag is data only today.

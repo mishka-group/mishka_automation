@@ -26,12 +26,20 @@ and #257 (usage rows, budgets). What it left is #272.
 - `AI.Job` has `cheaper_at_warning` (on for `default` and `fast_cheap`).
 - Events `"automation:budget:held"` and `"automation:budget:near"`, once a period, whatever the node (`Budget :told`);
   telemetry `[:mishka_cms, :automation_budget, :checked | :held | :near]`.
+- What a budget holds since #272: `at_limit` (`:cheaper`, `:hold`, `:ask`), `per_run`, `per_loop`
+  and `why`; the held and near notices in the bell (`Spend.Alert`) and Held live on Trust and
+  budgets; a run not started while its budget is spent (`AI.Hooks.BudgetStart`); a provider's own
+  monthly cap (`Spend.ProviderCap`, by the `provider_id` of usage rows and day lines); the card
+  that asks for a higher cap (`Spend.CapCard`, a `Wait` of purpose `:cap`); Budget's switch on
+  Settings (`Settings.Installed.budget/0`). `docs/ai.md` has a part for each.
+- `AI.WorstCase` is what a call may cost at most; `Spend.Gate` the pure decision.
 - Test kit: the stand-in's `{:hold, turn}` and `AIStandIn.release/1` keep calls in flight at once.
 
 ## Numbers
 
 - With budgets: four queries a call that goes (budgets, holds, day lines, its own hold) and one to
-  let the hold go; three for one that stops; one without budgets; none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
+  let the hold go; three for one that stops; one without budgets; two more for a provider with a cap;
+  one more when a budget sets `per_run`; one before a run with an AI step starts; none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
 - Six calls at once, $7 spent of $10, $1 worst case each: three go, three stop, $10 spent.
 - Five calls at once with no `max_tokens`, $70 spent of $100, 1024 tokens out at $10,000 a
   million ($10.24 each): two go, three stop, $90.48 spent (before the fix all five went).
@@ -51,8 +59,7 @@ and #257 (usage rows, budgets). What it left is #272.
 
 ## Open
 
-- #272: a held run not started, the Settings switch, the provider's own cap, the owner's alert
-  and the Held broadcast, the cap's form fields.
+- #287: a run stopped midway by a held budget fails its step; it should wait and keep its place.
 - #58: a team's budget is not held to its site (no team rows).
 
 ## Gotchas
