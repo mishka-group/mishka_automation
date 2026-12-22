@@ -186,8 +186,9 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
 - [ ] **My own agent and Server agent** under "Who does the work" are drawn and cannot be picked until coding agents exist. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `ai/inspector/work_field.ex`
-- [ ] **The labels and fields of an AI step** can be added and removed, not moved: gervaz's nested rows have no move yet. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/builder/prompt_setup.ex`
-- [ ] **The library's Tools and Skills tabs in the Builder:** a pressed entry cannot add to the chosen step, so an AI step picks them in its own chips. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `ai/inspector/picks.ex`
+- [ ] **Rows move only with mishka_gervaz 0.0.17:** the labels and fields of an AI step get "Move up" and "Move down" where the installed gervaz has them. After its release: `movable true` in the form, and this module goes. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/builder/rows_move.ex`
+- [ ] **Workarounds for gervaz's picks:** a pick that does not fit said at once, and a chip taken off that leaves its list shut, are in mishka_gervaz 0.0.17. After its release only the most of three models, and the list that follows it, stay here. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `ai/inspector/picks_handler.ex`
+- [ ] **The Library's Tools and Skills tabs** show only with mishka_cms_builder 0.0.6, which lets a tab draw its own body; until its release an AI step picks in its own chips. After it: ask for it in mix.exs and drop `draws_tabs?/0`. Issue: [#284](https://github.com/mishka-group/mishka_automation/issues/284). `builder/library.ex`
 
 ## Knowledge
 

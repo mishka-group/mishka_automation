@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
-  alias MishkaAutomation.AI.Builder.{Offers, Shelf}
+  alias MishkaAutomation.AI.Builder.{Offers, RowsMove, Shelf}
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.AI
@@ -359,6 +359,31 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       assert [%{"name" => "total", "kind" => "whole_number", "help" => "In cents"}] =
                settings(view, workflow)["fields"]
+    end
+
+    if RowsMove.moves?() do
+      test "the labels and the fields go up and down a place and are saved so, for both", ctx do
+        for_each_person(ctx, fn conn ->
+          workflow = workflow!(ctx, "ai.classify")
+          view = open(conn, workflow)
+          view |> element("[data-role=gervaz-move-down]:not([disabled])") |> render_click()
+
+          assert [%{"key" => "question"}, %{"key" => "refund", "means" => "Money back"}] =
+                   settings(view, workflow)["labels"]
+
+          type(view, %{"labels" => %{"0" => %{"key" => "other", "means" => "Something else"}}})
+          view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
+
+          assert ["refund", "other"] =
+                   Enum.map(settings(view, workflow)["labels"], & &1["key"])
+
+          fields = for name <- ~w(total date), do: %{"name" => name, "kind" => "text"}
+          workflow = workflow!(ctx, "ai.extract", %{"prompt" => "Read it", "fields" => fields})
+          view = open(conn, workflow)
+          view |> element("[data-role=gervaz-move-up]:not([disabled])") |> render_click()
+          assert ["date", "total"] = Enum.map(settings(view, workflow)["fields"], & &1["name"])
+        end)
+      end
     end
 
     test "+ Skill opens the Skills with their list, and back the prompt is what was typed", ctx do

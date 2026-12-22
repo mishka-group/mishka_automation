@@ -11,6 +11,10 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   settings hold it (`holds?/2`), so an extension's type that takes
   `MishkaAutomation.AI.StepType.CallFields` gets the shared ones.
 
+  The fields of `ai.extract` and the labels of `ai.classify` go up and down a place where the
+  installed mishka_gervaz moves rows (`MishkaAutomation.AI.Builder.RowsMove`), and are saved in the
+  order they stand.
+
   It is saved as it is typed (`MishkaAutomation.Builder.Typed`, `MishkaAutomation.Builder.SetupForm`),
   one op a setting, so the step's tools and skills, which have forms of their own, are left alone.
 
@@ -22,6 +26,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   @behaviour MishkaAutomation.Builder.SetupForm
+
+  import MishkaAutomation.AI.Builder.RowsMove, only: [movable_rows: 0]
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
   alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
@@ -183,6 +189,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           visible &PromptSetup.holds?(&1, :fields)
           readonly &AskSetup.looking?/1
 
+          movable_rows()
+
           row_label fn _field, index ->
             dgettext("mishka_gervaz", "Field {$n}", n: index + 1)
           end
@@ -253,6 +261,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           live_errors true
           visible &PromptSetup.holds?(&1, :labels)
           readonly &AskSetup.looking?/1
+
+          movable_rows()
 
           row_label fn _label, index ->
             dgettext("mishka_gervaz", "Label {$n}", n: index + 1)
