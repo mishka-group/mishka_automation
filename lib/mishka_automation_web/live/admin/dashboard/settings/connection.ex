@@ -155,6 +155,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> assign(tab: tab, params: %{"tab" => params["tab"], "site" => site_id, "from" => from})
       |> load(key, site_id)
       |> came_from(from)
+      |> read_calls()
 
     {:noreply, new_socket}
   end
@@ -205,7 +206,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     )
     |> read_use()
     |> follow_calls()
-    |> read_calls()
   end
 
   # Another connection on the same page (the switch of what the reader came from): what was
@@ -250,7 +250,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     assign(socket, :followed, id)
   end
 
-  # Calls are read again only for another connection or another filter.
+  # The calls are read when their tab opens, then only for another connection or another filter.
+  # Its lines are a stream, which another tab takes off the page, so coming back reads them again.
+  defp read_calls(%{assigns: %{connection: nil}} = socket), do: socket
+
+  defp read_calls(%{assigns: %{tab: tab}} = socket) when tab != "calls",
+    do: assign(socket, calls_for: nil, calls_loading?: true)
+
   defp read_calls(%{assigns: %{connection: %{id: id}, log_filter: f, calls_for: {id, f}}} = s),
     do: s
 

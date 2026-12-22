@@ -108,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         held_by: nil,
         last_seq: 0,
         log_of: nil,
+        log_open?: false,
         journal_of: nil,
         budget: AsyncResult.loading(),
         budget_of: nil,
@@ -197,23 +198,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     }
   end
 
-  # The log of the step run the record shows, read again only when that step run changes.
-  defp read_log(%{assigns: %{log_of: id}} = socket, %{step_run: %{id: id}}), do: socket
+  # The log of the step run the record shows, read again when that step run changes, and when the
+  # person comes back to the Log tab: its lines are a stream, and another tab takes them off the
+  # page.
+  defp read_log(%{assigns: %{log_of: id, log_open?: open?, tab: tab}} = socket, %{
+         step_run: %{id: id}
+       }) do
+    case {open?, log?(tab)} do
+      {false, true} -> log_read(socket, id)
+      {_open?, now?} -> assign(socket, :log_open?, now?)
+    end
+  end
 
-  defp read_log(socket, %{step_run: %{id: id}}) do
+  defp read_log(socket, %{step_run: %{id: id}}), do: log_read(socket, id)
+
+  defp read_log(socket, _step),
+    do: socket |> assign(:log_of, nil) |> stream(:log, [], reset: true)
+
+  defp log?(tab), do: match?(%{key: "log"}, tab)
+
+  defp log_read(socket, id) do
     lines =
       RunEvent
       |> Ash.Query.for_read(:of_step, %{step_run_id: id}, opts(socket))
       |> Ash.read!()
 
     socket
-    |> assign(:log_of, id)
+    |> assign(log_of: id, log_open?: log?(socket.assigns.tab))
     |> stream(:log, lines, reset: true)
     |> first_seen(lines)
   end
-
-  defp read_log(socket, _step),
-    do: socket |> assign(:log_of, nil) |> stream(:log, [], reset: true)
 
   # Only the first read sets where the live lines start from; later ones come from `lines_since/1`,
   # so a log read for another step never skips a journal line written before it.

@@ -107,6 +107,21 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
       assert has_element?(view, ~s([data-testid=connection-call-line][data-outcome=refused]))
     end
 
+    test "are still there after another tab, with a call kept meanwhile", ctx do
+      call!(ctx)
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "calls"))
+      render_async(view)
+      assert length(lines(view)) == 1
+
+      view |> element("[data-testid=record-tabs-used]") |> render_click()
+      assert lines(view) == []
+      call!(ctx, 401)
+
+      view |> element("[data-testid=record-tabs-calls]") |> render_click()
+      render_async(view)
+      assert length(lines(view)) == 2
+    end
+
     test "pages them twenty at a time, the refused ones on their own", ctx do
       for _call <- 1..22, do: call!(ctx)
       call!(ctx, 403)

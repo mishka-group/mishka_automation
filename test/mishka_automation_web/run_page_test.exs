@@ -451,6 +451,18 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-log-line]")
   end
 
+  test "the log is still there after another tab", ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=log")
+    assert has_element?(view, "[data-testid=run-log-line]")
+
+    view |> element("[data-testid=run-tabs-cost]") |> render_click()
+    refute has_element?(view, "[data-testid=run-log-line]")
+
+    view |> element("[data-testid=run-tabs-log]") |> render_click()
+    assert has_element?(view, "[data-testid=run-log-line]")
+  end
+
   test "the log and the journal say their times in the site's time zone, and name it", ctx do
     {:ok, _values} =
       MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
