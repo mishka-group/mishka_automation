@@ -220,9 +220,12 @@ defmodule MishkaAutomation.Builder.Publishing do
   Whether the editor's actor may publish the workflow `ctx.id` (the stage's `may`): whether
   `MishkaAutomation.Workflow`'s `:go_live` would let them, the publisher role in its project or
   more. When not, the builder dulls the publish button and draws none of its publish entries, so an
-  editor never fills a form that is refused; `locked/1` is what the dulled button says.
+  editor never fills a form that is refused; `locked/1` is what the dulled button says. Nobody
+  publishes an archived workflow.
   """
   @spec may_publish?(map()) :: boolean()
+  def may_publish?(%{stage: %{workflow: %Workflow{state: :archived}}}), do: false
+
   def may_publish?(%{stage: %{workflow: %Workflow{} = workflow}, actor: actor}),
     do: Ash.can?({workflow, :go_live}, actor, tenant: workflow.site_id)
 
@@ -239,6 +242,9 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   @doc ~s(The stage's `locked`: what the dulled publish button says to an editor `may_publish?/1` refuses.)
   @spec locked(map()) :: String.t()
+  def locked(%{stage: %{workflow: %Workflow{state: :archived}}}),
+    do: gettext("It is archived. Restore it on its page to publish it.")
+
   def locked(_ctx), do: gettext("A project publisher publishes it.")
 
   @doc ~s(The stage's button: "Publish v3" while the draft differs from the live version, else "Published".)
@@ -250,8 +256,10 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
-  @doc ~s(The version pill: "v3 draft · v2 live", "v2 live", or "Draft, never published".)
+  @doc ~s(The version pill: "v3 draft · v2 live", "v2 live", "Draft, never published", or "Archived".)
   @spec pill(map()) :: String.t()
+  def pill(%{stage: %{workflow: %Workflow{state: :archived}}}), do: gettext("Archived")
+
   def pill(ctx) do
     case stage(ctx) do
       %{live: nil} ->

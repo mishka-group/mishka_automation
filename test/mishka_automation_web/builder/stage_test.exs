@@ -218,6 +218,49 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     end
   end
 
+  describe "an archived workflow" do
+    setup %{workflow: workflow, admin: admin} do
+      {:ok, archived} =
+        MishkaAutomation.Scope.update(workflow, :archive, %{reason: "Replaced"}, admin)
+
+      %{archived: archived}
+    end
+
+    test "does not open in the builder: its page, with Restore, does, and brought back it opens",
+         %{ctx: ctx, archived: archived, admin: admin} do
+      assert {:error, {said, path}} = Document.load(ctx)
+      assert unmarked(said) =~ ~s("Wait" is archived, so it can't be changed. Restore it)
+      assert path == MishkaAutomationWeb.Routes.workflow_path(archived.id)
+
+      {:ok, _back} = MishkaAutomation.Scope.update(archived, :unarchive, admin)
+      assert {:ok, %{title: "Wait"}} = Document.load(ctx)
+    end
+
+    test "archived while its builder is open, nobody publishes it and the stage is read again once",
+         %{ctx: ctx, archived: archived, workflow: workflow} do
+      staged = Map.put(ctx, :stage, Publishing.read(ctx))
+      refute Publishing.may_publish?(staged)
+      assert Publishing.pill(staged) == "Archived"
+      assert Publishing.locked(staged) =~ "Restore it"
+
+      heard = &%Phoenix.Socket.Broadcast{event: "updated", payload: %{data: &1}}
+      ctx = Map.put(ctx, :token, nil)
+
+      assert :ignore = Document.overlay(heard.(workflow), %{run: nil}, ctx)
+      refute_received :kind_restage
+
+      assert {:ok, %{archived?: true} = overlay} =
+               Document.overlay(heard.(archived), %{run: nil}, ctx)
+
+      assert_received :kind_restage
+      assert :ignore = Document.overlay(heard.(archived), overlay, ctx)
+      refute_received :kind_restage
+
+      assert {:ok, %{archived?: false}} = Document.overlay(heard.(workflow), overlay, ctx)
+      assert_received :kind_restage
+    end
+  end
+
   describe "named drafts and versions as snapshots" do
     test "save, clash, replace and open a named draft", %{ctx: ctx} do
       document = document(@draft)

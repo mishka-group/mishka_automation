@@ -183,6 +183,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp closed,
     do: {gettext("This workflow is not one you may open here."), @base <> "/workflows"}
 
+  # AN ARCHIVED WORKFLOW HAS NO DRAFT TO EDIT (`:save_draft` and `:go_live` refuse it): its own
+  # page shows it read-only, with Restore as the one way back.
+  defp editable(%{state: :archived} = workflow, _actor) do
+    {:error,
+     {gettext("\"{$name}\" is archived, so it can't be changed. Restore it to edit it again.",
+        name: workflow.name
+      ), MishkaAutomationWeb.Routes.workflow_path(workflow.id)}}
+  end
+
   defp editable(workflow, actor) do
     case Ash.can?({workflow, :save_draft, %{draft: workflow.draft}}, actor,
            tenant: workflow.site_id
@@ -2575,13 +2584,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def overlay(
         %Phoenix.Socket.Broadcast{
-          payload: %{data: %Workflow{id: id, draft_revision: revision}}
+          payload: %{data: %Workflow{id: id, draft_revision: revision} = workflow}
         } = message,
         overlay,
         %{id: id} = ctx
       ) do
     weigh(revision, ctx)
-    Live.overlay(message, overlay, ctx)
+    _forwarded = Live.overlay(message, overlay, ctx)
+    archived(workflow.state == :archived, overlay)
   end
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
@@ -2589,6 +2599,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def overlay(message, overlay, ctx),
     do: Live.overlay(message, overlay, ctx)
+
+  # A workflow archived, or brought back, while its builder is open changes what may be published:
+  # the stage is read again, once.
+  defp archived(archived?, overlay) do
+    case Map.get(overlay, :archived?, false) do
+      ^archived? ->
+        :ignore
+
+      _changed ->
+        KindHost.refresh_stage()
+        {:ok, Map.put(overlay, :archived?, archived?)}
+    end
+  end
 
   # A DRAFT SAVED OUTSIDE THIS SESSION is one the session's stamp is behind once the save running
   # for the session, if any, is over (`MishkaCmsBuilder.EditorSession.Keeper.fetch/2`), so the
