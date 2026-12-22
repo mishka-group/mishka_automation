@@ -42,6 +42,8 @@ defmodule MishkaAutomation.Decisions.Card do
       `fail`: its error path, to `reject_to`, or the run fails). `look_name/1` names it;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
       against `loops.default`), so "Ask for changes" is offered only while it may;
+    * `rounds_used`: how many rounds of changes the run had, once it may be sent back no more;
+      `rounds_text/1` says it where the button was;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from;
@@ -133,6 +135,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :project_name, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :run_number, integer(), derives: "validate(optional=[integer])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
+    field :rounds_used, integer(), derives: "validate(optional=[integer])"
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
 
     field :review, String.t(),
@@ -230,11 +233,13 @@ defmodule MishkaAutomation.Decisions.Card do
   defp read(definition, step, step_id, after_steps, run) do
     done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{})
     project = run.workflow.project
+    may_send_back? = match?({:ok, _round}, Walk.sent_back(run, run.data || %{}))
 
     %{
       "next" => Enum.map(after_steps, &next_item/1),
       "back_to" => back_to(definition, step_id, done),
-      "may_send_back" => match?({:ok, _round}, Walk.sent_back(run, run.data || %{})),
+      "may_send_back" => may_send_back?,
+      "rounds_used" => if(may_send_back?, do: nil, else: get_in(run.data || %{}, ["sent_back"])),
       "step_name" => step && step.name,
       "step_number" => step_number(definition, step_id),
       "steps_total" => length(definition.steps),
@@ -493,6 +498,25 @@ defmodule MishkaAutomation.Decisions.Card do
       _unnamed -> id
     end
   end
+
+  @doc """
+  What an approval whose run was sent back as often as it may says in place of "Ask for changes",
+  or nil: a card that may still be sent back, has no step to go back to, or never could be (the
+  level gate's, a look's).
+  """
+  @spec rounds_text(map() | nil) :: String.t() | nil
+  def rounds_text(%{"level_gate" => true}), do: nil
+  def rounds_text(%{"review" => review}) when is_binary(review), do: nil
+
+  def rounds_text(%{"kind" => "approval", "back_to" => [_ | _], "rounds_used" => used})
+      when is_integer(used) and used > 0 do
+    gettext(
+      ".input {$count :number}\n.match $count\none {{The one round of changes is used. Approve it, or reject it with a reason.}}\n* {{All {$count} rounds of changes are used. Approve it, or reject it with a reason.}}",
+      count: used
+    )
+  end
+
+  def rounds_text(_decision), do: nil
 
   @doc """
   What a rejection of the card `decision` will do, as its Reject window and confirm say it: the

@@ -1694,6 +1694,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             else: gettext("Give it to someone else")}
         </Components.action_button>
       </div>
+      <p
+        :if={rounds = Card.rounds_text(@card.decision)}
+        class="m-0 text-center text-[12px] font-medium text-[#5c5a54]"
+        data-testid="phone-rounds"
+      >
+        {rounds}
+      </p>
       <.link
         :if={@next}
         patch={@next_to}
@@ -2068,6 +2075,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               data-testid="chosen-approve-why"
             >
               {missing_title(@missing)}
+            </p>
+            <p
+              :if={rounds = Card.rounds_text(@card.decision)}
+              class="mt-2 mb-0 text-[12px] font-medium text-[#5c5a54] max-[900px]:hidden"
+              data-testid="chosen-rounds"
+            >
+              {rounds}
             </p>
 
             <div

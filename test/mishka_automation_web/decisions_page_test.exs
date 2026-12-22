@@ -805,6 +805,37 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "##{changes}-panel [data-tone=info]")
   end
 
+  test "a card whose rounds of changes are used says so where the button was", ctx do
+    run!(ctx, "Rounds", [check("first"), ask("ask", "Approve the draft")], [
+      %{"from" => "first", "to" => "ask", "on" => "false"}
+    ])
+
+    for _round <- 1..2 do
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-changes]")
+      refute has_element?(view, "[data-testid=chosen-rounds]")
+
+      [open] = MishkaAutomation.list_waits!(ctx.opts) |> Enum.filter(&(&1.state == :open))
+      words = %{"answer" => "changes", "back_to" => "first", "note" => "Plainer."}
+      MishkaAutomation.answer_wait!(open, words, ctx.opts)
+      drain()
+    end
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    for {rounds, button} <- [
+          {"chosen-rounds", "chosen-changes"},
+          {"phone-rounds", "phone-changes"}
+        ] do
+      assert has_element?(view, "[data-testid=#{rounds}]", words("All 2 rounds of changes"))
+      refute has_element?(view, "[data-testid=#{button}]")
+    end
+
+    assert has_element?(view, "[data-testid=chosen-approve]")
+  end
+
   test "the lesson switch of Reject saves what it shows, after the other inputs changed", ctx do
     run = run!(ctx, "Lesson", [ask("ask", "Approve the post")])
     {:ok, view, _html} = live(ctx.conn, @path)

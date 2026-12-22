@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, Template, Usage, Wait}
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
 
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     assert card.title == "Blue mugs are back"
     assert card.decision["look"]["text"] == @draft
     assert card.decision["may_send_back"]
+    assert Card.rounds_text(card.decision) == nil
     assert [%{"id" => "write"} | _earlier] = card.decision["back_to"]
     assert BlogDesk.posts(ctx.site.id) == []
 
@@ -117,6 +119,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
 
     card = card!(ctx, run)
     refute card.decision["may_send_back"]
+    assert unmarked(Card.rounds_text(card.decision)) =~ "All 2 rounds of changes are used."
     assert {:error, _said} = MishkaAutomation.answer_wait(card, changes("Again."), opts(ctx))
 
     run = answer!(ctx, run, %{"answer" => "approved"})
