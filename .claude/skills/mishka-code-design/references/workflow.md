@@ -2,7 +2,7 @@
 
 ## Branches and PRs
 
-- **One open PR per repo.** Check with `gh pr list -R <repo> --state open`. New work joins that PR as its own commit. Only with no open PR, create one: `git switch -c <branch> --no-track origin/master`, then `git push -u origin <branch>`. Before a push, check that the upstream isn't `origin/master`.
+- **One open PR per repo,** unless the repo's `AGENTS.md` carries a dated decision of the owner. Check with `gh pr list -R <repo> --state open`. New work joins that PR as its own commit. Only with no open PR, create one: `git switch -c <branch> --no-track origin/master`, then `git push -u origin <branch>`. Before a push, check that the upstream isn't `origin/master`.
 - **Never force-push** over shared history.
 - **Never merge, release or deploy** without the owner's word.
 - **PR body, written for the tester:** one table row per problem.

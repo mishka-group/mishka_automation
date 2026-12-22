@@ -1,6 +1,6 @@
 ---
 name: mishka-code-design
-description: The Mishka code design guide for adding a feature, fixing a bug, refactoring or starting a new extension in any Mishka Elixir repo (mishka_cms_core, mishka_cms_builder, mishka_cms host, mishka_blog, mishka_document, mishka_file_seller, mishka_pay, mishka_cms_migration, mishka_installer, mishka_gervaz, guarded_struct, mishka_chelekom). Use it before writing or changing Elixir code there, even for a small fix: it says how Mishka uses Ash, AshOban, mishka_installer, mishka_gervaz, guarded_struct and Phoenix LiveView, how files and modules are laid out, how code is named and documented, how tests are written, and how commits and PRs go. Use it whenever someone works in these repos, even if they don't mention design or patterns.
+description: The Mishka code design guide for adding a feature, fixing a bug, refactoring or starting a new extension in any Mishka Elixir repo (mishka_cms_core, mishka_cms_builder, mishka_cms host, mishka_blog, mishka_document, mishka_pay, mishka_automation, mishka_cms_migration, mishka_installer, mishka_gervaz, guarded_struct, mishka_chelekom). Use it before writing or changing Elixir code there, even for a small fix: it says how Mishka uses Ash, AshOban, mishka_installer, mishka_gervaz, guarded_struct and Phoenix LiveView, how files and modules are laid out, how code is named and documented, how tests are written, and how commits and PRs go. Use it whenever someone works in these repos, even if they don't mention design or patterns.
 ---
 
 # Mishka code design
@@ -31,9 +31,9 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 - [mishka_gervaz](https://github.com/mishka-group/mishka_gervaz): admin forms and tables.
 - [guarded_struct](https://github.com/mishka-group/guarded_struct): input schema.
 - [mishka_chelekom](https://github.com/mishka-group/mishka_chelekom): UI components.
-- [mishka_pay](https://github.com/mishka-group/mishka_pay): the payment SDK this extension sells through; its `mix ci` and `AGENTS.md` are the model for this repo's.
+- [mishka_pay](https://github.com/mishka-group/mishka_pay): the payment SDK, and the model for a package's `mix ci`, `AGENTS.md` and test kit.
 - [igniter_css](https://github.com/ash-project/igniter_css) and [igniter_js](https://github.com/ash-project/igniter_js): the CSS and JS parsers.
-- mishka_cms_migration: the migration extension (private for now).
+- mishka_cms_migration: the migration extension (https://github.com/mishka-group/mishka_cms_migration).
 
 ## How Mishka code is built
 
@@ -89,13 +89,13 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 
   The same goes for `{:ok, ...}`, `{:reply, ...}` and any other wrapper.
 - **Docs, not comments:**
-  - Explain in `@moduledoc` and `@doc`, saying what a developer needs to know, never the history of a change. Code comments inside function or action bodies are not the style.
+  - Explain in `@moduledoc` and `@doc`, saying what a developer needs to know, never the history of a change. Code comments inside function or action bodies are not the style, and none stands above a `defp`: a clear name says what it does, or a `@doc` on the function that calls it.
   - No comments on the dependencies in `mix.exs`, and none inside a list or a map anywhere. Say why a dependency is there in the PR or the CHANGELOG. A line that will be removed soon may carry `# TODO: <what to do>`, and only that.
   - Match the repo's existing tone. In mishka_gervaz that means sentence case with no ALL-CAPS lead phrases.
   - Spark DSL docs (`documentation/dsls/DSL-*.md`) are generated with `mix spark.cheat_sheets`, never edited by hand.
 - **Dead code:**
   - Delete what nothing uses, including code your own change left behind.
-  - Keep a public function that is deliberate API for other developers: it has a real `@doc`, or it is named in the README or CHANGELOG. When unsure, keep it and ask.
+  - Keep a public function that is deliberate API for other developers: it has a real `@doc`, or it is named in the README, guides, usage-rules or CHANGELOG. When unsure, keep it and ask.
 
 ## Tests
 
@@ -117,7 +117,7 @@ Details and examples, and how to keep a suite async and fast (own records per te
 
 ## Git, commits and PRs
 
-- **One open PR per repo.** New work goes into it as its own commit. Create a branch only when no PR is open: `git switch -c <branch> --no-track origin/master`, then push with `git push -u origin <branch>`.
+- **One open PR per repo,** unless the owner decided otherwise for a repo; its `AGENTS.md` then says so with the date. New work goes into it as its own commit. Create a branch only when no PR is open: `git switch -c <branch> --no-track origin/master`, then push with `git push -u origin <branch>`.
 - **Commits are small:** related files only, staged by explicit path. The message is `type(scope): what the code now does`. Never "step 1", tool names or "findings".
 - **PR bodies are short, for the tester:** one row per problem with Before / Now / Test it, then one checks line.
 - **CHANGELOG:**
