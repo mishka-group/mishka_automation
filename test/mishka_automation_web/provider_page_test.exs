@@ -189,6 +189,28 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert stat(view, "calls") =~ "most of the AI steps"
     end
 
+    test "of a provider connected on the open page say its zeros beside every model's spend",
+         ctx do
+      usage!(ctx.site, provider: "anthropic", model: "claude-opus-5-5", cost: "1.25")
+      view = open(ctx.site_conn, "google")
+      other = open(ctx.site_conn, "google")
+      assert stat(view, "calls") =~ "it is not connected"
+      view |> element("[data-testid=provider-add]") |> render_click()
+
+      view
+      |> form("#provider-key-form-1-form")
+      |> render_submit(%{"form" => %{"key" => "gk-test-not-a-real-key-0911"}})
+
+      for page <- [view, other] do
+        settled(page)
+        render_async(page)
+        refute text(page, "[data-testid=provider-state]") == "Not connected"
+        assert stat(page, "spend") =~ "$0.00"
+        assert stat(page, "spend") =~ "of $1.25 for all models"
+        assert stat(page, "calls") =~ "no call yet today"
+      end
+    end
+
     test "say n/a for a provider not connected", ctx do
       view = open(ctx.site_conn, "google")
       assert stat(view, "calls") =~ "it is not connected"

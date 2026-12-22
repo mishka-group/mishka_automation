@@ -203,8 +203,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp fresh(%{assigns: %{provider: provider}} = socket),
-    do: socket |> load(provider.id) |> left_model() |> keys_streamed() |> models_streamed()
+  defp fresh(%{assigns: %{provider: provider}} = socket) do
+    socket
+    |> load(provider.id)
+    |> connected_now(provider)
+    |> left_model()
+    |> keys_streamed()
+    |> models_streamed()
+  end
+
+  # A provider connected since it was read, here or in another tab, has numbers of its own: until
+  # they are read its tiles would say that it is not connected.
+  defp connected_now(%{assigns: %{provider: %{on?: true}}} = socket, %{on?: false}),
+    do: numbers(socket)
+
+  defp connected_now(socket, _before), do: socket
 
   # A model removed here or in another tab leaves no drawer open on it.
   defp left_model(%{assigns: %{provider: %{} = provider, model: %{id: id}}} = socket) do
@@ -1283,7 +1296,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   # The provider read again; a kind with no row that has one now moves to the row's address.
   defp opened(%{assigns: %{provider: %{row: nil, kind: kind}, current_user: user}} = socket) do
     case Providers.list(user.site_id) |> Enum.filter(&(&1.kind == kind)) |> List.last() do
-      %{id: id} -> push_patch(socket, to: Routes.provider_path(id, socket.assigns.params["tab"]))
+      %{id: id} -> moved(socket, id)
       nil -> fresh(socket)
     end
   end

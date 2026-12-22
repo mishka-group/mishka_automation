@@ -46,6 +46,9 @@ master fix them.
 - **Long lists (2026-12-22).** A job's model and its fallback in Settings are a select up to 20
   models and a searched, paged list past that (`MishkaAutomationWeb.Settings.ModelPick`, radios of
   the form, its search box outside the form). The Knowledge forms' picks were searched already.
+- **The four tiles are always drawn**, as on the board: a connected provider with no call says
+  "$0.00 of … for all models". A provider connected on the open page, or in another tab, reads its
+  numbers at once.
 
 Tests: `secret_params_log_test.exs` (3), `ai/key_check_test.exs` (9), `provider_page_test.exs`
 (23). 179 tests pass across the touched files and #265's.
