@@ -60,11 +60,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomation.StepType
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
+  alias MishkaAutomationWeb.Design.Icons
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
   alias Phoenix.LiveView.JS
@@ -546,6 +548,78 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     end
   end
 
+  @doc """
+  What the Inspector's head shows of the chosen step (`MishkaCmsBuilderWeb.Live.KindParts.head/2`):
+  its type's icon and colours, and under its name what it is and its group, "AI agent · in group
+  "Main"". A start's says that it starts the workflow there. Nil when no step is chosen.
+  """
+  @spec head(map()) :: map() | nil
+  def head(%{session: %{selection: {:node, id}, document: document}}) do
+    case Graph.get(document, id) do
+      %Graph.Node{} = step -> head_of(step, Graph.get(document, step.container))
+      _gone -> nil
+    end
+  end
+
+  def head(_nothing_chosen), do: nil
+
+  defp head_of(step, group) do
+    {icon, {tile, ink}} = look(step)
+    assigns = %{step: step, group: group}
+
+    %{
+      svg: Icons.path(icon),
+      tile: tile,
+      ink: ink,
+      line: ~H"<.says step={@step} group={@group} />"
+    }
+  end
+
+  defp look(%{type: "trigger"} = step),
+    do: {TriggerPart.icon(TriggerPart.of_node(step)["type"]), Library.colours("trigger")}
+
+  defp look(%{type: type}), do: {Library.icon(type), Library.colours(Library.tone(type))}
+
+  attr(:step, :map, required: true)
+  attr(:group, :map, default: nil)
+
+  # What the step is and where it stands, the line under its name.
+  defp says(%{step: %{type: "trigger"}} = assigns) do
+    ~H"""
+    {gettext("Trigger · starts the workflow in \"{$group}\"", group: @group && @group.label)}
+    """
+  end
+
+  defp says(assigns) do
+    ~H"""
+    <MishkaAutomationWeb.StepType.Parts.type_link
+      key={@step.type}
+      class="font-semibold"
+      testid="step-rail-type"
+    >
+      {called(@step.type)}
+    </MishkaAutomationWeb.StepType.Parts.type_link>
+    {gettext("· in group \"{$group}\"", group: @group && @group.label)}
+    """
+  end
+
+  # An AI step that holds tools for its model is an agent; any other type goes by its name.
+  defp called(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> module.info() |> called(Plugins.values(module).settings)
+      :error -> type
+    end
+  end
+
+  defp called(%{kind: :ai}, settings) do
+    case settings && Map.has_key?(struct(settings), :tools) do
+      true -> gettext("AI agent")
+      _asks_once -> gettext("AI step")
+    end
+  end
+
+  defp called(%{label: label}, _settings), do: label
+
   @impl true
   def render(%{step: nil} = assigns) do
     ~H"""
@@ -569,8 +643,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     ~H"""
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
       <div class="border-b border-(--pb-divider) px-4 py-3">
-        <p class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)">
-          {gettext("Trigger · starts the workflow in \"{$group}\"", group: @group && @group.label)}
+        <p
+          :if={not Library.draws_heads?()}
+          class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)"
+        >
+          <.says step={@step} group={@group} />
         </p>
         <div :if={not @main?} class="mt-2 flex flex-wrap gap-1.5">
           <Parts.small id="trigger-remove-start" click="remove_start" target={@myself} danger>
@@ -668,17 +745,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     <div id={@id} data-testid="step-rail" class="flex flex-col">
       <div class="flex items-start gap-2.5 border-b border-(--pb-divider) px-4 py-3">
         <div class="min-w-0 flex-1">
-          <p class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)">
-            <MishkaAutomationWeb.StepType.Parts.type_link
-              :if={@step.type != "trigger"}
-              key={@step.type}
-              class="font-semibold"
-              testid="step-rail-type"
-            >
-              {(@info && @info.label) || @step.type}
-            </MishkaAutomationWeb.StepType.Parts.type_link>
-            <span :if={@step.type == "trigger"}>{(@info && @info.label) || @step.type}</span>
-            {gettext("· in group \"{$group}\"", group: @group && @group.label)}
+          <p
+            :if={not Library.draws_heads?()}
+            class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)"
+          >
+            <.says step={@step} group={@group} />
           </p>
           <p
             :if={@databases != []}
@@ -1110,7 +1181,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   # The type's own part of the tab (`MishkaAutomationWeb.Builder.StepInspector`), or nil.
   defp inspector(type) do
-    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
          true <- function_exported?(module, :inspector, 0) do
       module.inspector()
     else
@@ -1119,7 +1190,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp info(type) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+    case Plugins.fetch(:step_types, type) do
       {:ok, module} -> module.info()
       :error -> nil
     end

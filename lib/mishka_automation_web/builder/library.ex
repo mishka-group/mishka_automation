@@ -144,6 +144,13 @@ defmodule MishkaAutomationWeb.Builder.Library do
   @spec draws_tabs?() :: boolean()
   def draws_tabs?, do: Code.ensure_loaded?(KindParts) and function_exported?(KindParts, :drawn, 2)
 
+  @doc """
+  Whether the installed mishka_cms_builder draws a rail's own Inspector head (its 0.0.6,
+  `MishkaCmsBuilderWeb.Live.KindParts.head/2`).
+  """
+  @spec draws_heads?() :: boolean()
+  def draws_heads?, do: Code.ensure_loaded?(KindParts) and function_exported?(KindParts, :head, 2)
+
   # An entry of Other steps says why it is there.
   defp unclaimed(entry, nil, info, families),
     do: %{entry | line: entry.line <> " " <> StepFamily.unclaimed_text(info, families)}

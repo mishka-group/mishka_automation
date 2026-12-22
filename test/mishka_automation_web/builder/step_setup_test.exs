@@ -14,8 +14,11 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomationWeb.Builder.{Library, StepRail}
+  alias MishkaAutomationWeb.Design.Icons
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @draft %{
@@ -500,6 +503,29 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
            )
 
     assert has_element?(view, "#pb-graph-node-delay[class*=ring-2]")
+  end
+
+  test "the Inspector's head says what the chosen step is, in its type's icon and colours" do
+    head = fn type ->
+      group = %Graph.Container{id: "main", label: "Main"}
+      step = %Graph.Node{id: "it", type: type, label: "Mine", container: "main", data: %{}}
+      graph = %Graph{nodes: [step], containers: [group]}
+
+      %{line: line} =
+        head = StepRail.head(%{session: %{selection: {:node, "it"}, document: graph}})
+
+      text = line |> rendered_to_string() |> LazyHTML.from_fragment() |> LazyHTML.text()
+      {head, text |> unmarked() |> String.split() |> Enum.join(" ")}
+    end
+
+    {agent, said} = head.("ai.agent")
+    assert said == ~s(AI agent · in group "Main")
+    assert agent.svg == Icons.path(Library.icon("ai.agent"))
+    assert {agent.tile, agent.ink} == Library.colours("ai")
+
+    assert {_ask, ~s(AI step · in group "Main")} = head.("ai.generate")
+    assert {_wait, ~s(Wait · in group "Main")} = head.("delay")
+    assert StepRail.head(%{session: %{selection: nil}}) == nil
   end
 
   test "a Join step is set up with the group rail's choices and numbers, never the engine's maps",
