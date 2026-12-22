@@ -458,7 +458,10 @@ the step added up) and `card`.
 - **The sandbox** writes an AI step down with its sample (and what it would send) unless its
   author picked "Run it for real"; `sandbox_warnings/2` says a run for real spends.
 - **A card** after an AI step shows the step's chips, evidence and "Look at it"
-  (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it).
+  (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it). "Look at it" draws a
+  draft with HTML as it will look, cleaned (`MishkaAutomationWeb.Decisions.Draft`): no script,
+  style, loaded picture or link into the site, since a stranger's page may have written it, with
+  the text as written under it.
 - **The budget gate** (#258) checks each call: the step hands `AI.Call` its `max_tokens` and the
   run, workflow, project and person, so the budgets can match. A held call
   waits for room ("A run held midway"); one stopped for good (`{:error, "Held: …"}`) fails the step

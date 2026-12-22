@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Parts, Press}
+  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
@@ -1337,11 +1337,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-look">
-      <p
-        :if={@look["text"]}
-        class="m-0 whitespace-pre-line text-[12.5px] font-medium leading-5 text-[#3a382f]"
-        phx-no-format
-      >{@look["text"]}</p>
+      <Draft.draft :if={@look["text"]} text={@look["text"]} />
       <div
         :if={@look["code"]}
         class={[Components.dark_block_class(), "rounded-xl px-[13px] py-[11px]"]}

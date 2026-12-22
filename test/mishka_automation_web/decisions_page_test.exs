@@ -1103,6 +1103,30 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       Map.merge(ctx, Map.put(other, :opts, actor: other.admin, tenant: other.site.id))
     end
 
+    test "Look at it draws a draft as it will look, cleaned, and its HTML as written under it",
+         ctx do
+      draft =
+        ~s|<h2>Teapot</h2><p onclick="x()">Holds <strong>one</strong> litre</p><script>1</script>|
+
+      look = put_in(ask("a", "Look"), ["settings", "look_text"], draft)
+      run!(ctx, "Drafts", [look])
+
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+        view = open(conn)
+        view |> element("button[phx-click=look]") |> render_click()
+        seen = "[data-testid=drawer-look-html]"
+
+        assert has_element?(view, "#{seen} h2", "Teapot")
+        assert has_element?(view, "#{seen} p strong", "one")
+        refute has_element?(view, "#{seen} script")
+        refute has_element?(view, "#{seen} [onclick]")
+        assert has_element?(view, "[data-testid=drawer-look-source] pre", draft)
+      end
+    end
+
     test "the person a card names comes first under Who may answer, a master too, then the others",
          ctx do
       master = create_user_with_permissions!(["*"])
