@@ -185,17 +185,22 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   @doc """
   Where a note came from, for its Source and its page's sub line: its own source line, else who
-  kept it: a workflow's step, an agent over the MCP hub, or a person by hand.
+  kept it: a workflow's step, an agent in a workflow's run, an agent over the MCP hub, or a person
+  by hand.
   """
   @spec source(map()) :: String.t()
   def source(%{source: source}) when is_binary(source) and source != "", do: source
   def source(%{added_through: :workflow}), do: gettext("Kept by a workflow's step")
+
+  def source(%{added_through: :agent, added_in_run_id: run_id}) when is_binary(run_id),
+    do: gettext("Kept by an agent in a workflow's run")
+
   def source(%{added_through: :agent}), do: gettext("Kept by an agent over the MCP hub")
   def source(_note), do: gettext("Added by hand")
 
   @doc """
   Who kept a note: the workflow whose run kept it (loaded as `added_in_run.workflow`), an agent
-  as its person, or the person.
+  as its person, with the workflow when it ran in one, or the person.
   """
   @spec kept_by(map()) :: String.t()
   def kept_by(%{added_through: :workflow} = note) do
@@ -205,6 +210,18 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
       _other ->
         gettext("a workflow")
+    end
+  end
+
+  def kept_by(%{added_through: :agent, added_in_run_id: run_id} = note) when is_binary(run_id) do
+    person = person(note.added_by_text)
+
+    case note do
+      %{added_in_run: %{workflow: %{name: name}}} when is_binary(name) ->
+        gettext("an agent in a run of {$name}, as {$person}", name: name, person: person)
+
+      _other ->
+        gettext("an agent in a workflow's run, as {$person}", person: person)
     end
   end
 

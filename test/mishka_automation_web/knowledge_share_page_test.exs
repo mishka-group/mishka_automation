@@ -410,6 +410,48 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     end
   end
 
+  test "a note an Agent step kept names its workflow and opens the run", ctx do
+    opts = [actor: ctx.master, tenant: ctx.site.id]
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: @draft}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
+    shared = %{hub: %{client_id: Ash.UUID.generate()}, automation_origin: %{run_id: run.id}}
+
+    note =
+      KnowledgeNote
+      |> Ash.Changeset.for_create(
+        :add,
+        %{memory_id: ctx.memory.id, title: "From a run", text: "Learned.", scope: :site},
+        opts ++ [context: %{shared: shared}]
+      )
+      |> Ash.create!()
+
+    assert note.added_through == :agent
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    # Who may read Knowledge alone is not told the name of a workflow.
+    for {conn, who} <- [
+          {ctx.master_conn, "an agent in a run of Answers, as"},
+          {log_in(build_conn_for_host(), admin), "an agent in a run of Answers, as"},
+          {ctx.site_admin_conn, "an agent in a workflow's run, as"}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn, :note, note)
+
+      assert has_element?(
+               view,
+               "[data-testid=knowledge-note-facts]",
+               "Kept by an agent in a workflow's run"
+             )
+
+      refute render(view) =~ "over the MCP hub"
+
+      assert has_element?(
+               view,
+               "[data-testid=knowledge-note-facts] a[href$='/runs/#{run.id}']",
+               words(who)
+             )
+    end
+  end
+
   test "a run's What it read opens the notes that run read, and the chip clears it", ctx do
     first = note!(ctx, title: "Refund window", text: "Refunds take fourteen days.")
     second = note!(ctx, title: "Refund owner", text: "Refunds go to the billing team.")

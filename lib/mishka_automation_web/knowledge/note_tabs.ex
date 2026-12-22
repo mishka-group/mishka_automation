@@ -468,8 +468,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     end
   end
 
-  # A workflow's note opens the run that kept it, anyone else's the person.
-  defp added_by_path(%{added_through: :workflow, added_in_run_id: run_id}) when is_binary(run_id),
+  # A note that a run kept, by a step or by its agent, opens the run; anyone else's the person.
+  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id),
     do: Routes.run_path(run_id)
 
   defp added_by_path(%{added_by_id: id}) when is_binary(id), do: Routes.person_path(id)

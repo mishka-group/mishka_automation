@@ -179,7 +179,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
-- [ ] **Two small words of the Agent step:** a note it saved says "Kept by an agent over the MCP hub" though a run kept it, and the first line of a turn's text is pushed in. Issue: [#305](https://github.com/mishka-group/mishka_automation/issues/305). `knowledge/words.ex` `source/1`, `ai/run/turns.ex`
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
 - [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
