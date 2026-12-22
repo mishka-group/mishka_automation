@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, ProjectMember, Run}
+  alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
   alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Run.List, as: RunList
@@ -716,8 +716,11 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> Ash.Query.load(log_loads() ++ loads)
     |> Ash.read(Reads.reader(user) ++ [page: page])
     |> case do
-      {:ok, %{results: lines, more?: more?}} -> {lines, more?, keyset(List.last(lines))}
-      {:error, _error} -> {[], false, nil}
+      {:ok, %{results: lines, more?: more?}} ->
+        {People.named_lines(lines, user), more?, keyset(List.last(lines))}
+
+      {:error, _error} ->
+        {[], false, nil}
     end
   end
 
@@ -731,7 +734,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> Ash.Query.limit(@page)
     |> Ash.read(Reads.reader(user))
     |> case do
-      {:ok, lines} -> lines
+      {:ok, lines} -> People.named_lines(lines, user)
       {:error, _error} -> []
     end
   end

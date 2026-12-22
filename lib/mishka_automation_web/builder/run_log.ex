@@ -337,7 +337,12 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
            RunEvent
            |> Ash.Query.for_read(:of_step, %{step_run_id: id}, opts)
            |> Ash.read() do
-      {:ok, %{input: input(step_run), output: output(step_run), log: lines}}
+      {:ok,
+       %{
+         input: input(step_run),
+         output: output(step_run),
+         log: MishkaAutomation.People.named_lines(lines, actor)
+       }}
     end
   end
 

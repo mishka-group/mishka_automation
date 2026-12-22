@@ -76,7 +76,7 @@ defmodule MishkaAutomation.People do
 
   def name(_person, id, actor, masters) do
     case Map.fetch(masters, id) do
-      {:ok, master} -> if may_read_masters?(actor), do: display(master), else: gettext("A master")
+      {:ok, master} -> if may_read_masters?(actor), do: display(master), else: a_master()
       :error -> gettext("someone")
     end
   end
@@ -154,11 +154,57 @@ defmodule MishkaAutomation.People do
   def shown(%{site_id: nil, id: id} = master, actor) do
     case actor do
       %{id: ^id} -> display(master)
-      _other -> if may_read_masters?(actor), do: display(master), else: gettext("A master")
+      _other -> if may_read_masters?(actor), do: display(master), else: a_master()
     end
   end
 
   def shown(person, _actor), do: display(person)
+
+  @doc """
+  `lines` of a run (`MishkaAutomation.RunEvent`) as `actor` reads them. The line of an answered card
+  keeps "A master" for a master, as any reader of the run may read it: here it names them for the
+  reader themselves and for a master holding the user area, as `by_id/2` does. One read of the
+  masters at most, only when such a line is there and the reader may read who it was.
+  """
+  @spec named_lines([map()], map() | nil) :: [map()]
+  def named_lines(lines, actor) do
+    case for %{} = line <- lines, id = master_of(line, actor), uniq: true, do: id do
+      [] ->
+        lines
+
+      ids ->
+        names = names_of(ids, actor)
+        Enum.map(lines, &named(&1, names[master_of(&1, actor)]))
+    end
+  end
+
+  # The master a line leaves unnamed and `actor` may read: nil for any other line.
+  defp master_of(%{kind: "card_answered", meta: %{"answered_by" => "" <> id}} = line, actor) do
+    unnamed? = String.contains?(line.message, unnamed(line))
+    if unnamed? and (own?(actor, id) or may_read_masters?(actor)), do: id
+  end
+
+  defp master_of(_line, _actor), do: nil
+
+  # As the engine wrote it, after the step's name, in the language it wrote in
+  # (`MishkaAutomation.Engine.Lines.card_answered/5`); a line kept before that says the plain words.
+  defp unnamed(%{meta: meta}), do: ": " <> (meta["unnamed"] || a_master()) <> " "
+
+  defp own?(%{id: id, email: email}, id) when not is_nil(email), do: true
+  defp own?(_actor, _id), do: false
+
+  defp names_of([id], %{id: id} = actor), do: %{id => display(actor)}
+
+  defp names_of(ids, _actor),
+    do: ids |> masters() |> Map.new(fn {id, master} -> {id, display(master)} end)
+
+  defp named(line, nil), do: line
+
+  defp named(line, name),
+    do: %{
+      line
+      | message: String.replace(line.message, unnamed(line), ": #{name} ", global: false)
+    }
 
   @doc """
   The masters among `ids`, by id, each `%{email:, name:}` (the address as text): one query with no
@@ -174,6 +220,10 @@ defmodule MishkaAutomation.People do
     |> Ash.read!(authorize?: false)
     |> Map.new(&{&1.id, %{email: to_string(&1.email), name: &1.name}})
   end
+
+  @doc "What a master is called to a reader who may not read who it is."
+  @spec a_master() :: String.t()
+  def a_master, do: gettext("A master")
 
   @doc "Whether `actor` may read a master's address: a master holding the user area."
   @spec may_read_masters?(map() | nil) :: boolean()

@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   require Ash.Query
 
-  alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics, Usage, Workflow}
+  alias MishkaAutomation.{CardClass, People, Run, RunEvent, Scope, Topics, Usage, Workflow}
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
@@ -223,6 +223,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       RunEvent
       |> Ash.Query.for_read(:of_step_runs, %{step_run_ids: ids}, opts(socket))
       |> Ash.read!()
+      |> People.named_lines(socket.assigns.current_user)
 
     socket
     |> assign(log_of: ids, log_open?: log?(socket.assigns.tab))
@@ -302,7 +303,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> Ash.read()
 
     case read do
-      {:ok, lines} -> {:ok, Enum.reverse(lines)}
+      {:ok, lines} -> {:ok, lines |> Enum.reverse() |> People.named_lines(actor)}
       error -> error
     end
   end
@@ -442,6 +443,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       RunEvent
       |> Ash.Query.for_read(:after_seq, %{run_id: run.id, seq: seq}, opts(socket))
       |> Ash.read!()
+      |> People.named_lines(socket.assigns.current_user)
 
     told = Enum.filter(lines, &RunEvent.journal?/1)
 

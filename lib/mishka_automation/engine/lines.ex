@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.People
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1]
 
@@ -358,10 +359,17 @@ defmodule MishkaAutomation.Engine.Lines do
     message = answered_sentence(wait, step_name(step), who)
 
     meta =
-      at(step_run) |> Map.merge(%{"wait_id" => wait.id, "answered_by" => wait.answered_by_id})
+      step_run
+      |> at()
+      |> Map.merge(%{"wait_id" => wait.id, "answered_by" => wait.answered_by_id})
+      |> Map.merge(unnamed(who, People.a_master()))
 
     write(run, "card_answered", message, step_run, meta, "card_answered:#{wait.id}")
   end
+
+  # The words that stand for a master, which `MishkaAutomation.People.named_lines/2` reads.
+  defp unnamed(who, who), do: %{"unnamed" => who}
+  defp unnamed(_named, _a_master), do: %{}
 
   defp answered_sentence(%{state: :expired}, step, _who),
     do: plain("default", gettext_noop("{$step}: nobody answered the card in time"), step: step)
@@ -656,9 +664,7 @@ defmodule MishkaAutomation.Engine.Lines do
   defp started_by(%{started_by_kind: :person, started_by_id: id}) when is_binary(id) do
     case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false) do
       {:ok, %{email: _email} = person} ->
-        plain("default", gettext_noop("{$who}, by hand"),
-          who: MishkaAutomation.People.display(person)
-        )
+        plain("default", gettext_noop("{$who}, by hand"), who: People.display(person))
 
       _gone ->
         gettext("someone, by hand")
