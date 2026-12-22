@@ -489,7 +489,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   describe "what the chips read" do
     test "is five queries for the Prompt, one for the skills and at most one for the tools",
          ctx do
-      for n <- 1..3, do: skill!(ctx, "Style #{n}", true)
+      made = for n <- 1..3, do: skill!(ctx, "Style #{n}", true)
       site = ctx.site.id
 
       {offers, asked} = MishkaAutomation.Test.Case.queries(fn -> Offers.read(site) end)
@@ -498,7 +498,9 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       {skills, asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:skills, site, ctx.admin) end)
 
-      assert Enum.count(skills, &(&1.name =~ "style-")) == 3
+      # A package's skills are listed too, whatever their number: a step may load them as well.
+      packaged = Enum.map(MishkaAutomation.Skills.plugins(), & &1.slug)
+      assert Enum.map(skills, & &1.name) == Enum.sort(made ++ packaged)
       assert length(asked) == 1
 
       {[_tool | _more], asked} =
