@@ -442,6 +442,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     three = for n <- 1..3, do: Map.put(agent(tools), "id", "ask#{n}")
     read = &queries(fn -> StepAudit.findings(dumped(&1, webhook), ctx_of(ctx)) end)
     assert {:ok, []} = Kept.never(ctx.site.id)
+    assert Kept.of(ctx.site.id) == []
 
     {found, asked} = read.([agent(tools)])
     rules = ["ai_not_for_owner", "ai_outside_changes"]
