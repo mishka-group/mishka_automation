@@ -39,6 +39,10 @@ defmodule MishkaAutomation.Memory.Connections do
   (`MishkaAutomation.Connection.Skips`, ADR 0020): rows are read and written only on a refusal
   and on the first answer after one.
 
+  A model call (`MishkaAutomation.AI.Call`, and Knowledge's embeds and reranks) notes the use of
+  its key in the same table (`noted/2`), so "Last used" of a key is at most a minute late and no
+  call writes a row for it.
+
   The tables are the Keeper's (`tables/0`).
 
   ## Telemetry
@@ -142,7 +146,7 @@ defmodule MishkaAutomation.Memory.Connections do
   def used(connection, response, answer, call) do
     refused? = match?({:ok, %{status: status}} when status in [401, 403], response)
     at = DateTime.utc_now()
-    :ets.insert(@uses, {{:used, connection.site_id, connection.id}, at, refused?})
+    use_at(connection, at, refused?)
     row = Calls.row(connection, response, answer, Map.put(call, :run_id, nil))
     if kept?(connection.id, row.outcome, call[:sample_every]), do: keep(connection, row, at)
 
@@ -155,6 +159,20 @@ defmodule MishkaAutomation.Memory.Connections do
 
     :ok
   end
+
+  @doc """
+  Notes that a call just went out signed with `connection`, and whether the other side refused its
+  key, for the Keeper's minute tick (`flush/0`): one table write, no row and no query. While the
+  Keeper starts again there is no table, and the use is not noted.
+  """
+  @spec noted(map(), boolean()) :: :ok
+  def noted(connection, refused?) when is_boolean(refused?) do
+    if :ets.whereis(@uses) != :undefined, do: use_at(connection, DateTime.utc_now(), refused?)
+    :ok
+  end
+
+  defp use_at(connection, at, refused?),
+    do: :ets.insert(@uses, {{:used, connection.site_id, connection.id}, at, refused?})
 
   # A refusal counts toward the workflow skipping its runs, and an answer after one makes the
   # connection work again (ADR 0020). This node's opened connection follows at once, so only the

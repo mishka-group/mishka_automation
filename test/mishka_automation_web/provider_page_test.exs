@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{Connection, Model, ModelProvider}
+  alias MishkaAutomation.Memory.Connections
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.{AI, AIStandIn}
@@ -282,6 +283,21 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert row =~ "never"
       refute row =~ "never yet"
       assert has_element?(view, "[data-testid=provider-add-key]", "Add a second key")
+    end
+
+    test "says when a key last signed a model call, on the open page", ctx do
+      [%{connection: connection}] = Providers.find(ctx.site.id, "anthropic").keys
+      view = open(ctx.site_conn, "anthropic", "keys")
+      assert text(view, "[data-testid=provider-key-row]") =~ "never"
+
+      # What a call does, then the Keeper's minute tick.
+      :ok = Connections.noted(connection, false)
+      :ok = Connections.flush()
+      settled(view)
+
+      row = text(view, "[data-testid=provider-key-row]")
+      assert row =~ "just now"
+      refute row =~ "never"
     end
   end
 

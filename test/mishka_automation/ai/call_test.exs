@@ -15,10 +15,15 @@ defmodule MishkaAutomation.AI.CallTest do
 
   import ExUnit.CaptureLog, only: [with_log: 1]
 
+  require Ash.Query
+
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.{Connection, Usage}
+  alias MishkaAutomation.Knowledge.Embedder
+  alias MishkaAutomation.Knowledge.Embedder.ReqLlm
+  alias MishkaAutomation.Memory.Connections
   alias MishkaAutomation.Test.{AI, AIStandIn}
-  alias MishkaAutomation.Usage
 
   defmodule Verdict do
     @moduledoc false
@@ -91,6 +96,12 @@ defmodule MishkaAutomation.AI.CallTest do
         },
         attrs
       )
+
+  defp used(ctx, name) do
+    Connection
+    |> Ash.Query.filter(name == ^name)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+  end
 
   defp usages(site_id) do
     Usage
@@ -450,6 +461,59 @@ defmodule MishkaAutomation.AI.CallTest do
                        %{key: ^first, why: :refused}}
 
       refute_received {[:mishka_cms, :automation_ai, :key_refused], ^ref, _m, %{key: ^spare}}
+    end
+
+    # The Keeper's minute tick flushes; here the test does.
+    test "each key it tried says when it was last used, with no write in the call", ctx do
+      stand_in = AI.stand_in!([{:status, 401}, {:text, "Hello"}])
+
+      %{keys: [first, spare]} =
+        AI.provider!(stand_in,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          keys: ["sk-test-first", {"sk-test-spare", :spare}]
+        )
+
+      :ok = Connections.flush()
+      {result, sources} = queries(fn -> Call.text(ask(ctx)) end)
+      assert {:ok, %Answer{text: "Hello"}} = result
+      assert Enum.count(sources, &(&1 == "mishka_automation_connections")) == 2
+      assert %{last_used_at: nil} = used(ctx, first)
+
+      {:ok, sources} = queries(&Connections.flush/0)
+      assert %{last_used_at: %DateTime{} = at, refused_at: at} = used(ctx, first)
+      assert %{last_used_at: %DateTime{}, refused_at: nil} = used(ctx, spare)
+      assert sources |> Enum.reject(&is_nil/1) |> Enum.uniq() == ["mishka_automation_connections"]
+
+      # Nothing went out since: the next tick writes nothing.
+      assert {:ok, []} = queries(&Connections.flush/0)
+    end
+
+    test "a key that embeds for Knowledge says when it was last used too", ctx do
+      address = "https://203.0.113.10/v1"
+      opts = [actor: ctx.admin, kind: "openai", base_url: address, keys: ["sk-test-embeds"]]
+      provider = MishkaAutomation.Test.Knowledge.on_provider!(ctx.site, opts)
+      model = "text-embedding-3-small"
+
+      Req.Test.stub(ReqLlm, fn conn ->
+        vector = %{"object" => "embedding", "index" => 0, "embedding" => [0.1, 0.2]}
+        usage = %{"prompt_tokens" => 2, "total_tokens" => 2}
+        Req.Test.json(conn, %{"data" => [vector], "model" => model, "usage" => usage})
+      end)
+
+      space = %{
+        site_id: ctx.site.id,
+        embedder: "req_llm",
+        model: model,
+        settings: %{"provider" => provider.slug},
+        dimensions: nil
+      }
+
+      assert {:ok, _answer} = Embedder.embed(ReqLlm, ["refunds"], :document, space)
+      :ok = Connections.flush()
+
+      assert [%{last_used_at: %DateTime{}, refused_at: nil}] =
+               Ash.read!(Connection, tenant: ctx.site.id, authorize?: false)
     end
 
     test "with every key refused, the provider's sentence without the key", ctx do
