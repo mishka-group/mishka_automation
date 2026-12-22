@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
   alias MishkaAutomationWeb.Builder.{WorkflowKind, WorkflowRail}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsCore.Builder.Kind.Info
+  alias MishkaCmsCore.Runtime.States.SettingsState
 
   test "the kind reads its JSON code, its Layers tab, its zoom and its rail's icons" do
     assert Info.editor_code!(WorkflowKind) |> Enum.sort() == [language: "json", write: true]
@@ -147,7 +148,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
   test "a site's shorter limit is what the rail shows, with why, and only when it caps" do
     site = create_site!()
     key = MishkaAutomation.Settings.Defaults.setting_keys().max_seconds
-    MishkaCmsCore.Settings.put(key, 3600, site_id: site.id)
+    :ok = SettingsState.put(site.id, key, %{"value" => 3600})
+    on_exit(fn -> SettingsState.delete(site.id, key) end)
 
     rail = fn own ->
       session = %{session(own) | site_id: site.id, meta: %{site_id: site.id}}
