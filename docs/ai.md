@@ -647,15 +647,26 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   `Workflow.run_costs` sums the last 20 finished runs outside the sandbox, and "Cost" on
   Workflows, the Overview's lanes and One workflow is their average.
 - **One run** says the run's cost, "Budget for this run" (`Spend.Page.run_budget/2`: the tightest
-  budget its calls count against; while the run goes on, "stops at" is what it cost and what is
-  left of that budget) and, when a call left its job's model, why (`fell_back` in a step's output,
+  budget its calls count against; "stops at" is what it cost and what is left of that budget, or
+  the most its budgets let one run spend) and, when a call left its job's model, why (`fell_back` in a step's output,
   a `:fact` part of `AI.Hooks.RunPage`). It follows `Topics.spend/1`, so each call moves it.
 - **A step's Cost tab** (`Spend.Page.step/5`) adds up every try, round and branch of the step, and
   the AI steps list their calls under it (`MishkaAutomationWeb.AI.Run.Calls`, a `:panel` part of the
   area `cost`): a row for each candidate and the judge of `ai.compare` (told apart by the usage
   row's `job`), for each turn of `ai.agent`, and for each call of the others, twenty at a time.
-- **No known price is said, never shown as free** (`MishkaAutomationWeb.Run.Costs`): "no price"
-  when none of the calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`).
+- **No known price is said, never shown as free** (`MishkaAutomation.Spend.Words`, on every page
+  that prints a model's cost, and in a step's output, Log and card): "no price" when none of the
+  calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`). The usage of such a
+  call has `cost: nil`, a step's output counts it in `unpriced_calls`, and so does its day line
+  (`UsageDay.unpriced_calls`). A price of 0, and a server of one's own with no price, read $0.00.
+- **What a cap cannot count.** An agent's "Most cost" and every budget add up known costs only, so
+  neither stops a model with no known price. The step's setup and the Audit (`ai_no_price`) say it,
+  with the caps that still stop an agent (rounds, tool calls), and Trust and budgets says how many
+  calls a budget cannot count, with a link to set the price.
+- **Tokens in** are every token in, the cached ones too, on the Cost tab, the Turns tab and in the
+  Log, with the cached part named ("1,852 in · 40 out · cache 83%"). A step's output keeps them
+  apart (`tokens_in`, `cache_read`, `cache_write`).
+- **Attempts** count a step's tries: one that waited for a person and went on is one try.
 
 ## The template "A URL to a draft blog post, with approval" (#269)
 
