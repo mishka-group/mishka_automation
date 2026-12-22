@@ -22,10 +22,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
       names) and calls the tool only once it is approved; refused, the step ends `rejected`;
     * "Without asking" calls it at once.
 
-  A tool of an outside server (`outside:<prefix>:<tool>`, #183) runs through the MCP hub's door
+  A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
+  declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
   instead (`MishkaAutomation.Hub.Call.run/4` with `asked: true`, since this step already asked
-  when its policy says so), as the person the run acts as, behind the server's breaker and limits;
-  the door logs it like a hub call, and the answer is the step's `result`.
+  when its policy says so), as the person the run acts as: an outside server's behind its breaker
+  and limits, the hub's own with what its declaration fixes, such as the sandbox of
+  `workflows.dry_run`. The door logs it like a hub call, and the answer is the step's `result`;
+  `since` and `limit` are not for it. So every tool the Library offers is one a step may call.
 
   Any other call runs through `MishkaAutomation.Tools.Run` (the MCP hub runs the same action), as the
   run's person on the run's site (`actor`, `tenant`), so the CMS's policies
@@ -60,12 +63,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Hub.{Call, Caller, Rules, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Error, Rules, Servers}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Run
   alias MishkaAutomation.Triggers.Events
+  alias MishkaCmsCore.Agent.{Actions, Operation}
 
   defmodule Settings do
     @moduledoc "The tool it calls, by name, what it hands it, and who answers when it asks first."
@@ -75,7 +79,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       field :tool, String.t(),
         enforce: true,
         derives:
-          "sanitize(trim, downcase) validate(string, max_len=160, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)"
+          "sanitize(trim, downcase) validate(string, max_len=160, regex=^[a-z0-9_]+([:.][a-z0-9_]+)+$)"
 
       dynamic_field :args,
         doc: "Names and values the tool is handed; {{path}} takes a value of the run."
@@ -129,9 +133,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
   (the sandbox writes every call down, a read too, since a tool's risk is not its effect).
   """
   def sample(%{tool: name}, _context) do
-    case Tools.of(name) do
-      %{risk: :read} -> %{"records" => [], "count" => 0, "more" => 0}
-      _change -> %{}
+    case {by_door?(name), Tools.of(name)} do
+      {true, _tool} -> %{"result" => %{}}
+      {false, %{risk: :read}} -> %{"records" => [], "count" => 0, "more" => 0}
+      {false, _change} -> %{}
     end
   end
 
@@ -215,7 +220,21 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
   defp answerers(_none, _nobody), do: []
 
-  defp call(%{name: "outside:" <> _rest} = tool, settings, data, context) do
+  defp call(tool, settings, data, context) do
+    case by_door?(tool.name) do
+      true -> door(tool, settings, data, context)
+      false -> action(tool, settings, data, context)
+    end
+  end
+
+  # A tool of an outside server, or one only the hub's plugins declare: no action of the CMS alone
+  # says what it does (`fixed`, `get_by`), the door does.
+  defp by_door?("outside:" <> _rest), do: true
+
+  defp by_door?(name),
+    do: is_nil(Actions.lookup(name)) and not Enum.any?(Operation.all(), &(&1.name == name))
+
+  defp door(tool, settings, data, context) do
     args = Helpers.filled(settings.args, data)
 
     case Caller.builder(%{
@@ -228,14 +247,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
       {:ok, caller} ->
         caller
         |> Call.run(tool.name, args, asked: true, tool_step: true)
-        |> outside(tool)
+        |> told(tool)
 
       {:error, _errors} ->
-        refused(gettext("A tool of an outside server runs only as a person of this site."))
+        refused(gettext("This tool runs only as a person of this site."))
     end
   end
 
-  defp call(tool, settings, data, context) do
+  defp action(tool, settings, data, context) do
     args = Helpers.filled(settings.args, data)
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
 
@@ -267,18 +286,20 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answered(:ok, tool), do: ok(%{}, tool, nil)
   defp answered({:error, error}, _tool), do: refused(sentence(error))
 
-  defp outside({:ok, answer}, tool), do: ok(%{"result" => answer}, tool, nil)
-  defp outside({:failed, sentence}, _tool) when is_binary(sentence), do: refused(sentence)
+  defp told({:ok, answer}, tool), do: ok(%{"result" => answer}, tool, nil)
 
-  defp outside({:refused, {:slow_down, ms}}, _tool),
+  defp told({:failed, _why} = failed, _tool),
+    do: failed |> Error.of() |> Error.sentence_of() |> refused()
+
+  defp told({:refused, {:slow_down, ms}}, _tool),
     do: refused(Servers.sentence({:slow_down, ms}))
 
-  defp outside({:refused, {:check, sentence}}, _tool), do: refused(sentence)
-  defp outside({:refused, {:never, sentence}}, _tool), do: refused(sentence)
-  defp outside({:refused, {:blocked, sentence}}, _tool), do: refused(sentence)
-  defp outside({:refused, {:invalid, sentence, _table}}, _tool), do: refused(sentence)
+  defp told({:refused, {:check, sentence}}, _tool), do: refused(sentence)
+  defp told({:refused, {:never, sentence}}, _tool), do: refused(sentence)
+  defp told({:refused, {:blocked, sentence}}, _tool), do: refused(sentence)
+  defp told({:refused, {:invalid, sentence, _table}}, _tool), do: refused(sentence)
 
-  defp outside(_refused, _tool),
+  defp told(_refused, _tool),
     do: refused(gettext("This tool is not offered to the person this run acts as."))
 
   defp ok(output, tool, id) do

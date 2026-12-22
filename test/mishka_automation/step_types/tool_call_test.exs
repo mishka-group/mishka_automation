@@ -14,11 +14,13 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.{Plugins, Project, Run}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
 
   @create "automation_test:project:create"
@@ -185,6 +187,67 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   test "a tool no extension declares fails the step", ctx do
     run = run!(ctx, "automation_test:project:nothing", %{})
     assert run.state == :failed
+  end
+
+  describe "a tool only the MCP hub declares" do
+    setup ctx, do: Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+    test "is taken by the step, as every tool the Library offers", ctx do
+      names = ctx.site.id |> Catalog.site_library() |> Enum.map(& &1.name)
+      assert "knowledge.save" in names
+
+      refused =
+        Enum.reject(names, &match?({:ok, %{tool: ^&1}}, ToolCall.Settings.builder(%{tool: &1})))
+
+      assert refused == []
+      assert {:error, _errors} = ToolCall.Settings.builder(%{tool: "knowledge"})
+      assert {:error, _errors} = ToolCall.Settings.builder(%{tool: "knowledge..save"})
+    end
+
+    test "runs through the hub's door as the run's person, counted once", ctx do
+      policy!(ctx, "knowledge.save", :alone)
+      args = %{"title" => "{{input.name}}", "text" => "Orders ship on Monday."}
+      run = run!(ctx, "knowledge.save", args)
+      assert run.state == :succeeded, inspect(run.error)
+
+      output = run.data["steps"]["use"]["output"]
+      assert %{"id" => id, "title" => "From a run"} = output["result"]
+      assert [%{"text" => "The tool " <> _rest}] = output["made"]
+
+      note =
+        Ash.get!(MishkaAutomation.KnowledgeNote, id, tenant: ctx.site.id, authorize?: false)
+
+      assert note.owner_id == ctx.admin.id
+
+      assert [%{tool: "knowledge.save", outcome: :ok, tool_step: true, run_id: run_id}] =
+               Ash.read!(MishkaAutomation.HubCall, authorize?: false, tenant: ctx.site.id)
+
+      assert run_id == run.id
+
+      assert {:ok, %{calls: 1}} =
+               MishkaAutomation.Tools.Use.numbers("knowledge.save", ctx.site.id)
+    end
+
+    test "keeps what the tool fixes: a try of a draft never starts a real run", ctx do
+      policy!(ctx, "workflows.dry_run", :alone)
+      target = run!(ctx, @read, %{}).workflow_id
+      run = run!(ctx, "workflows.dry_run", %{"workflow_id" => target})
+      assert run.state == :succeeded, inspect(run.error)
+
+      assert [true, false] =
+               Run
+               |> Ash.Query.filter(workflow_id == ^target)
+               |> Ash.Query.sort(inserted_at: :desc)
+               |> Ash.read!(opts(ctx))
+               |> Enum.map(& &1.sandbox)
+    end
+
+    test "fails the step with the door's sentence when the action refuses", ctx do
+      policy!(ctx, "knowledge.save", :alone)
+      run = run!(ctx, "knowledge.save", %{"text" => "No title."})
+      assert run.state == :failed
+      assert run.error =~ "Title is required."
+    end
   end
 
   test "Ask first opens a card and calls the tool once it is approved", ctx do

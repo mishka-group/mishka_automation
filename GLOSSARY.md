@@ -427,7 +427,8 @@ _Avoid_: result, receipt (a receipt is the Library's proof a tool's call landed)
 
 **Tool step**:
 A "Use a CMS tool" step (`cms.tool_call`): it calls one Library tool, the Ash action an extension
-declares on `agent:operations`, as the run's person on the run's site, and obeys the site's tool
+declares on `agent:operations`, or through the MCP hub's door a tool of an outside server or of the
+hub's own (`knowledge.save`), as the run's person on the run's site, and obeys the site's tool
 policy (Without asking, Ask first, Never) and its "Turn it off" each time it runs.
 _Avoid_: action step, operation step (an operation is what the extension declares; the step calls it)
 
