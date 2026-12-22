@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   @doc "The state a trace's pill says: `:ok`, `:run`, `:wait`, `:held`, `:fail`, `:stopped` or `:skipped`."
   @spec state(map()) :: atom()
   def state(%{shown_state: :held}), do: :held
-  def state(%{shown_state: shown}) when shown in [:run, :timer], do: :run
+  def state(%{shown_state: shown}) when shown in [:run, :timer, :budget], do: :run
   def state(%{shown_state: :wait}), do: :wait
   def state(%{shown_state: :fail}), do: :fail
   def state(%{shown_state: :stopped}), do: :stopped
@@ -256,11 +256,13 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   defp wait_name(%{kind: :decision}), do: gettext("A person decides")
   defp wait_name(%{kind: :subflow}), do: gettext("The other workflow's run")
+  defp wait_name(%{purpose: :budget}), do: gettext("A budget's hold")
   defp wait_name(%{purpose: :retry}), do: gettext("The pause before the next try")
   defp wait_name(_timer), do: gettext("Waits for its time")
 
   defp wait_note(%{state: :open, kind: :decision}, _to), do: gettext("waiting for a person")
   defp wait_note(%{state: :open, kind: :subflow}, _to), do: gettext("waiting for it to end")
+  defp wait_note(%{state: :open, purpose: :budget}, _to), do: gettext("waiting for room")
   defp wait_note(%{state: :open}, _to), do: gettext("waiting")
 
   defp wait_note(
@@ -271,6 +273,9 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   defp wait_note(%{state: :expired, kind: :subflow}, _to),
     do: gettext("it did not end before the time limit")
+
+  defp wait_note(%{state: :answered, purpose: :budget} = wait, to),
+    do: gettext("went on after {$time}", time: RunPage.ms(gap(wait.inserted_at, to)))
 
   defp wait_note(%{state: :answered} = wait, to),
     do: gettext("answered after {$time}", time: RunPage.ms(gap(wait.inserted_at, to)))

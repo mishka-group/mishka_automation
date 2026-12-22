@@ -13,11 +13,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
     * `shown_state`, the state word of the pages: `held` (it waits for a free slot of its
       workflow's `max_parallel_runs`), `run` (queued or running, or waiting with no
       open wait of its own, as a group's join while its branches move), `wait` (an open decision
-      card: it waits for a person), `timer` (an open timer: a delay or a retry's pause, it waits
-      for its own time), `fail`, `stopped` (cancelled), `skipped` (a trigger's start kept while
+      card: it waits for a person), `budget` (its model call waits for room in a budget, #287),
+      `timer` (an open timer: a delay or a retry's pause, it waits for its own time), `fail`, `stopped` (cancelled), `skipped` (a trigger's start kept while
       its workflow skips its runs, ADR 0020), and for one that ended well `sandbox` (a
-      sandbox run), `asked` (it asked a person) or `ok`. Which wait is open comes from two
-      `exists` aggregates, `waits_for_person` and `waits_for_time`, read in the same query as the
+      sandbox run), `asked` (it asked a person) or `ok`. Which wait is open comes from three
+      `exists` aggregates, `waits_for_person`, `waits_for_budget` and `waits_for_time`, read in the same query as the
       run and without the waits' own read policies: they tell a reader of the run only which kind
       it waits on, so the Runs page's run area alone reads the same state as the workflow area;
     * `started_by_text`, who or what started it, as one phrase: "you, by hand", "lena@site.test,
@@ -61,6 +61,15 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       description "Whether a decision card of the run is open: it waits for a person."
     end
 
+    exists :waits_for_budget, :waits do
+      public? true
+      filter expr(purpose == :budget and state == :open)
+      multitenancy :bypass
+      authorize? false
+
+      description "Whether a model call of the run waits for room in a budget, or under a provider's cap."
+    end
+
     exists :waits_for_time, :waits do
       public? true
       filter expr(kind == :timer and state == :open)
@@ -78,6 +87,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
                   state == :held -> :held
                   state in [:queued, :running] -> :run
                   state == :waiting and waits_for_person -> :wait
+                  state == :waiting and waits_for_budget -> :budget
                   state == :waiting and waits_for_time -> :timer
                   state == :waiting -> :run
                   state == :failed -> :fail
@@ -94,6 +104,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
                     :held,
                     :run,
                     :wait,
+                    :budget,
                     :timer,
                     :fail,
                     :ok,

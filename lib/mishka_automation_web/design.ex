@@ -122,15 +122,16 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:archived),
     do: gettext("Starts nothing and is hidden from the list.")
 
-  @doc "The ten states of one run."
+  @doc "The eleven states of one run."
   @spec run_states() :: [atom()]
   def run_states,
-    do: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :skipped, :sandbox]
+    do: [:held, :run, :wait, :budget, :timer, :fail, :ok, :asked, :stopped, :skipped, :sandbox]
 
   @spec run_state(atom()) :: entry()
   def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
   def run_state(:run), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:wait), do: entry(:warn, gettext("Waits for a person"), pulse: :warn)
+  def run_state(:budget), do: entry(:warn, gettext("Held by a budget"))
   def run_state(:timer), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:fail), do: entry(:bad, gettext("Failed"))
   def run_state(:ok), do: entry(:ok, gettext("Finished well"))

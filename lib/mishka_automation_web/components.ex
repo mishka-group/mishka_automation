@@ -633,7 +633,7 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
-  The pill of a run state (`:run`, `:wait`, `:timer`, `:fail`, `:ok`, `:asked`, `:stopped`,
+  The pill of a run state (`:run`, `:wait`, `:budget`, `:timer`, `:fail`, `:ok`, `:asked`, `:stopped`,
   `:sandbox`). Given the run's `sandbox` (and `asked`), a sandbox run reads its real outcome
   ("Failed", "Finished well", "Waiting"…) followed by a blue "Sandbox" tag, so every run says both
   how it ended and whether it ran in the sandbox or for real.
@@ -1593,8 +1593,8 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   The segments of `step_bar/1` for a run, from what the run keeps: `steps_done` done, then the step
-  it is at in its state (`shown_state` `:run`, `:wait` or `:fail`; `:timer` moves as `:run`), then the rest not reached. A run
-  that ended well is all done; a stopped run leaves the rest grey.
+  it is at in its state (`shown_state` `:run`, `:wait` or `:fail`; `:timer` moves as `:run`, a hold of
+  a budget waits as `:wait`), then the rest not reached. A run that ended well is all done; a stopped run leaves the rest grey.
   """
   @spec run_segments(map()) :: [:done | :run | :wait | :fail | :todo]
   def run_segments(%{steps_total: total} = run) when is_integer(total) and total > 0 do
@@ -1612,6 +1612,7 @@ defmodule MishkaAutomationWeb.Components do
 
   defp at_step(state) when state in [:ok, :asked, :sandbox], do: :ended
   defp at_step(:timer), do: :run
+  defp at_step(:budget), do: :wait
   defp at_step(state) when state in [:run, :wait, :fail], do: state
   defp at_step(_state), do: nil
 

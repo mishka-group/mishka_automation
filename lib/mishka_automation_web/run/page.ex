@@ -31,8 +31,8 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.{Budget, ModelProvider, Run, StepRun, Wait}
   alias MishkaAutomation.Decisions.{Audience, People}
-  alias MishkaAutomation.{Run, StepRun, Wait}
   alias MishkaAutomationWeb.Builder.Library
 
   # The runs its "Run another workflow" steps started that the page names, oldest first; the rest
@@ -189,13 +189,22 @@ defmodule MishkaAutomationWeb.Run.Page do
   def meta(:wait, step_run, run) do
     case asks?(step_run, run) do
       true -> gettext("a person")
-      false -> gettext("its time")
+      false -> waits_for(step_run, run)
     end
   end
 
   def meta(:fail, _step_run, _run), do: gettext("stopped")
   def meta(:skipped, _step_run, _run), do: gettext("condition was false")
   def meta(_state, _step_run, _run), do: nil
+
+  defp waits_for(%{step_id: id}, %{waits: waits}) when is_list(waits) do
+    case Enum.any?(waits, &(&1.purpose == :budget and &1.step_id == id)) do
+      true -> gettext("a budget")
+      false -> gettext("its time")
+    end
+  end
+
+  defp waits_for(_step_run, _run), do: gettext("its time")
 
   # A person's step that woke says, under its answer's pill, how long it waited for the answer:
   # from the try that sent the card to the one that woke.
@@ -294,12 +303,13 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   ## The panel under the lane
 
-  @doc "The panel the run's state draws: `:held` (it waits its turn), `:running`, `:waiting` (a person), `:timer` (its own time), `:failed`, `:finished`, `:sandbox`, `:stopped` or `:skipped` (ADR 0020)."
+  @doc "The panel the run's state draws: `:held` (it waits its turn), `:running`, `:waiting` (a person), `:budget` (room in a budget), `:timer` (its own time), `:failed`, `:finished`, `:sandbox`, `:stopped` or `:skipped` (ADR 0020)."
   @spec panel(Run.t()) :: atom()
   def panel(%{shown_state: :held}), do: :held
   def panel(%{shown_state: :run}), do: :running
 
   def panel(%{shown_state: :wait}), do: :waiting
+  def panel(%{shown_state: :budget}), do: :budget
   def panel(%{shown_state: :timer}), do: :timer
 
   def panel(%{shown_state: :fail}), do: :failed
@@ -419,6 +429,58 @@ defmodule MishkaAutomationWeb.Run.Page do
     do: Enum.find(waits, &(&1.kind != :decision and not is_nil(&1.until)))
 
   def timer(_run), do: nil
+
+  @doc """
+  What holds a run that waits for room (`shown_state` `:budget`), as `person` may read it: its
+  `title`, `goes_on` (when the run goes on) and its `path`. nil for any other run, and for someone
+  who may not read budgets or providers: the panel then says it in general words. One query for a
+  budget, two for a provider's cap, none for any other run.
+  """
+  @spec held_by(Run.t(), map()) ::
+          %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
+  def held_by(%{shown_state: :budget, waits: waits, site_id: site_id}, person)
+      when is_list(waits) do
+    id = Enum.find_value(waits, &(&1.purpose == :budget && &1.held_by_id))
+    opts = [actor: person, tenant: site_id, error?: false]
+
+    one(Budget, id, opts) || one(ModelProvider, id, opts)
+  end
+
+  def held_by(_run, _person), do: nil
+
+  defp one(resource, id, opts) do
+    case Ash.get(resource, id, opts) do
+      {:ok, %Budget{} = budget} ->
+        %{
+          title: gettext("Held by {$budget}", budget: MishkaAutomation.Spend.Gate.named(budget)),
+          goes_on: goes_on(budget.period),
+          path: MishkaAutomationWeb.Routes.trust_path(budget: budget.id)
+        }
+
+      {:ok, %ModelProvider{} = provider} ->
+        %{
+          title:
+            gettext("Held by {$budget}",
+              budget: MishkaAutomation.Spend.ProviderCap.named(provider)
+            ),
+          goes_on:
+            gettext(
+              "The run keeps its place. It goes on when the cap is raised or the month ends."
+            ),
+          path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits")
+        }
+
+      _none ->
+        nil
+    end
+  end
+
+  defp goes_on(:day),
+    do: gettext("The run keeps its place. It goes on when the budget is raised or the day ends.")
+
+  defp goes_on(:month),
+    do:
+      gettext("The run keeps its place. It goes on when the budget is raised or the month ends.")
 
   @doc "The address of the run's page, with the step and the tab of its record."
   @spec path(String.t(), map()) :: String.t()

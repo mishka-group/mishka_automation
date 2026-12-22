@@ -46,6 +46,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:user, :map, required: true)
   attr(:may, :map, required: true)
   attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
+  attr(:held_by, :map, default: nil)
 
   def panel(assigns) do
     run = assigns.run
@@ -166,6 +167,34 @@ defmodule MishkaAutomationWeb.Run.Parts do
             data-testid="run-approve"
           >
             {approve_label(@card)}
+          </Components.action_button>
+        </:actions>
+      </.panel_box>
+
+      <.panel_box :if={@kind == :budget} tone={:warn} icon="pause">
+        <:title>
+          {gettext("Held by a budget: {$step}", step: Helpers.lower_first(@at_name))}
+        </:title>
+        <div
+          :if={@held_by}
+          class="mt-1 text-[13px] font-bold text-[#17161a]"
+          data-testid="run-held-by"
+        >
+          {@held_by.title}
+        </div>
+        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-held-budget">
+          {(@held_by && @held_by.goes_on) ||
+            gettext(
+              "The run keeps its place. It goes on when the budget is raised or the period ends."
+            )}
+        </p>
+        <:actions :if={@held_by}>
+          <Components.action_button
+            icon="arrow"
+            navigate={@held_by.path}
+            data-testid="run-open-budget"
+          >
+            {gettext("Open the budget")}
           </Components.action_button>
         </:actions>
       </.panel_box>

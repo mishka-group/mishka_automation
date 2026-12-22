@@ -54,8 +54,9 @@ defmodule MishkaAutomation.Run.List do
   alias MishkaAutomation.Settings.Features
 
   @states %{
-    "running" => [:run, :timer],
+    "running" => [:run, :timer, :budget],
     "waiting" => [:wait],
+    "budget" => [:budget],
     "failed" => [:fail],
     "finished" => [:ok, :asked],
     "stopped" => [:stopped],
@@ -67,7 +68,7 @@ defmodule MishkaAutomation.Run.List do
     "asked" => [:asked]
   }
 
-  @state_order ~w(running waiting failed finished stopped skipped sandbox)
+  @state_order ~w(running waiting budget failed finished stopped skipped sandbox)
 
   @starters [
     {"hand", :person},
@@ -467,7 +468,8 @@ defmodule MishkaAutomation.Run.List do
 
     aggregates = [
       {:running, :count,
-       query: Run |> Ash.Query.filter(shown_state in [:run, :timer]) |> workflow(workflow_id)},
+       query:
+         Run |> Ash.Query.filter(shown_state in [:run, :timer, :budget]) |> workflow(workflow_id)},
       {:waiting, :count, query: Ash.Query.filter(in_range, shown_state == :wait)},
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},

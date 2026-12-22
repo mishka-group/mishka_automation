@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   @doc """
   The line under a run's progress (#29): "ran to the end", `at "Fetch"`, `waits at "Ask"`,
-  `stopped at "Fetch"`, `failed at "Fetch"`, "waits its turn", or, held by the site's runs at
+  `held by a budget at "Draft"`, `stopped at "Fetch"`, `failed at "Fetch"`, "waits its turn", or, held by the site's runs at
   once, "waits its turn: the site runs its most at once". Takes `shown_state`, `held_for` and
   `current_step_name`.
   """
@@ -60,6 +60,7 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   defp at(:held, _step), do: gettext("waits its turn")
   defp at(:wait, step), do: gettext("waits at \"{$step}\"", step: step)
+  defp at(:budget, step), do: gettext("held by a budget at \"{$step}\"", step: step)
   defp at(:timer, step), do: gettext("waits at \"{$step}\" until its time", step: step)
   defp at(:stopped, step), do: gettext("stopped at \"{$step}\"", step: step)
   defp at(:fail, step), do: gettext("failed at \"{$step}\"", step: step)

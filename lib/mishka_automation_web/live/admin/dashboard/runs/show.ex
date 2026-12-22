@@ -105,6 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         header_parts: [],
         may: %{stop: false, run: false, edit: false},
         answer: %{may?: false, approval?: false, who: nil},
+        held_by: nil,
         last_seq: 0,
         log_of: nil,
         journal_of: nil,
@@ -177,6 +178,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       header_parts: PageParts.all(@page, :header_action, context),
       may: may(run, user),
       answer: Page.answer(run, user),
+      held_by: Page.held_by(run, user),
       read_notes: read_notes(run, user, lane)
     )
     |> read_log(step)

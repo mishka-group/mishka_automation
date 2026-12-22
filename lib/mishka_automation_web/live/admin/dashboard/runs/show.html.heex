@@ -118,7 +118,14 @@
           testid="run-lane"
         />
         <div class="mt-5">
-          <Parts.panel run={@run} lane={@lane} user={@current_user} may={@may} answer={@answer} />
+          <Parts.panel
+            run={@run}
+            lane={@lane}
+            user={@current_user}
+            may={@may}
+            answer={@answer}
+            held_by={@held_by}
+          />
         </div>
       </Components.card>
 
