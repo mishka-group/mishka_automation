@@ -175,12 +175,16 @@ defmodule MishkaAutomationWeb.Builder.Live do
   end
 
   # The newest step run of each step: the run panel's time beside the step and the step run whose
-  # details it reads when the step is chosen.
+  # details it reads when the step is chosen, with the `ids` of all its step runs, whose lines are
+  # its log (a step that waited goes on in a new one).
   defp ran(step_runs) do
+    ids = Enum.group_by(step_runs, & &1.step_id, & &1.id)
+
     Map.new(step_runs, fn step_run ->
       {step_run.step_id,
        %{
          id: step_run.id,
+         ids: ids[step_run.step_id],
          state: step_run.state,
          time: MishkaAutomationWeb.Run.Page.took(step_run)
        }}

@@ -182,7 +182,8 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
       (`MishkaCmsBuilder.DocumentSession.apply_ops/4`, the kind's checks and the undo history);
       what stops it is drawn in the box with its line. A page that watches reads them only;
     * **Input**, **Output** and **Log**, what the step's newest step run received and handed on,
-      and its lines (`MishkaAutomation.RunEvent`'s `:of_step`), read only.
+      and the lines of all its step runs, those before a wait too (`MishkaAutomation.RunEvent`'s
+      `:of_step_runs`), read only.
 
   A sandbox run ends with a line that says what the sandbox held back
   (`MishkaAutomation.Engine.Sandbox`): steps that change something were written down and not
@@ -295,17 +296,17 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   defp read_details(%{assigns: %{chosen: chosen, overlay: overlay}} = socket) do
     case Map.get(overlay[:ran] || %{}, chosen) do
-      %{id: id, state: state} -> details(socket, {id, state})
+      %{ids: ids, state: state} -> details(socket, {ids, state})
       nil -> assign(socket, details: nil, details_of: nil)
     end
   end
 
   defp details(%{assigns: %{details_of: same}} = socket, same), do: socket
 
-  defp details(socket, {id, _state} = of) do
+  defp details(socket, {ids, _state} = of) do
     actor = socket.assigns.current_user
     site = site(socket.assigns.session)
-    reset? = not match?({^id, _state}, socket.assigns.details_of)
+    reset? = not same_step?(socket.assigns.details_of, ids)
 
     loading =
       case {reset?, socket.assigns.details} do
@@ -315,8 +316,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
     socket
     |> assign(details_of: of, details: loading)
-    |> Messages.start_read(:details, fn -> step_details(id, actor, site) end)
+    |> Messages.start_read(:details, fn -> step_details(ids, actor, site) end)
   end
+
+  # A step that went on after a wait has one step run more: what it showed stays until its new lines
+  # are read.
+  defp same_step?({[first | _more], _state}, [first | _all]), do: true
+  defp same_step?(_none, _ids), do: false
 
   defp run_facts(id, actor, site) do
     with {:ok, run} <-
@@ -329,13 +335,14 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
     end
   end
 
-  defp step_details(id, actor, site) do
+  # The newest step run says what the step was given and what it answered; its log is of them all.
+  defp step_details(ids, actor, site) do
     opts = [actor: actor, tenant: site]
 
-    with {:ok, step_run} <- Ash.get(StepRun, id, opts),
+    with {:ok, step_run} <- Ash.get(StepRun, List.last(ids), opts),
          {:ok, lines} <-
            RunEvent
-           |> Ash.Query.for_read(:of_step, %{step_run_id: id}, opts)
+           |> Ash.Query.for_read(:of_step_runs, %{step_run_ids: ids}, opts)
            |> Ash.read() do
       {:ok,
        %{

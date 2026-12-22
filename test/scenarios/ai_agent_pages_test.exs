@@ -25,6 +25,9 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Builder.Live
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
@@ -370,6 +373,38 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       assert [_first, _second] = answered(view, "run-journal-line")
 
       lines = texts(view, "[data-testid=run-log-line]")
+      at = &Enum.find_index(lines, fn line -> line =~ &1 end)
+      assert at.("answered: ") < at.("approved the card")
+      assert at.("approved the card") < length(lines) - 1
+      assert lines == Enum.uniq(lines)
+    end
+  end
+
+  test "the builder's run panel keeps the lines before the wait, live and on a reload", ctx do
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    panel = fn user ->
+      view = open(user, Routes.builder_path(ctx.workflow.id, step: "agent"))
+      view |> element("[data-testid=run-log-expand]") |> render_click()
+      view |> element("#automation-run-panel-tab-log") |> render_click()
+      render_async(view)
+      view
+    end
+
+    before = panel.(ctx.admin)
+    assert [_first] = answered(before, "run-panel-log-line")
+
+    assert approve!(ctx).state == :succeeded
+    heard(before)
+
+    for view <- [before | Enum.map(ctx.people, panel)] do
+      assert [_first, _second] = answered(view, "run-panel-log-line")
+
+      lines = texts(view, "[data-testid=run-panel-log-line]")
       at = &Enum.find_index(lines, fn line -> line =~ &1 end)
       assert at.("answered: ") < at.("approved the card")
       assert at.("approved the card") < length(lines) - 1
