@@ -41,7 +41,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Draft checklist
 
-- [ ] **Budget, eval cases and checks** items of a draft with an AI step. Needs budgets, eval suites and checks. Move them into `MishkaAutomation.Workflow.ToDo` then. `workflow/sample.ex` `draft_items`
+- [ ] **Eval cases and checks** items of a draft with an AI step (each with the Sample chip, not counted). Needs eval suites and checks. Move them into `MishkaAutomation.Workflow.ToDo` then. `workflow/sample.ex` `draft_items`
 
 ## Editor
 

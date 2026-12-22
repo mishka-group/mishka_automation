@@ -26,14 +26,15 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert Sample.kind(%{"type" => "delay", "id" => "ai_wait"}) != :ai
   end
 
-  test "a draft with an AI step lists a budget and its eval cases first, and never only its own items" do
+  test "a draft with an AI step lists its eval cases and its checks as samples around its own items" do
     workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a", shown_state: :draft}
     own = [%{key: "sandbox", label: "Try it once in the sandbox", done: false, action: "try"}]
 
     assert Sample.draft_items(workflow, [%{kind: :auto}], own) == own
 
-    keys = workflow |> Sample.draft_items([%{kind: :ai}], own) |> Enum.map(& &1.key)
-    assert keys == ["budget", "evals", "sandbox", "checks"]
+    items = Sample.draft_items(workflow, [%{kind: :ai}], own)
+    assert Enum.map(items, & &1.key) == ["evals", "sandbox", "checks"]
+    assert for(%{sample?: true, key: key} <- items, do: key) == ["evals", "checks"]
   end
 
   test "the newest version's evals say what the suite's last run says" do

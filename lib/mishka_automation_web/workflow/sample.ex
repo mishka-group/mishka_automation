@@ -378,12 +378,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   ## A draft's list
 
   @doc """
-  The draft's list as the design draws it for a workflow with an AI step: "Give it a monthly
-  budget" and "Run its eval cases once" before its own items (`items`, from
-  `MishkaAutomation.Workflow.ToDo`), "Every AI step has a check" after them. A workflow with no AI
-  step keeps its own items. These never stop a publish.
+  The draft's list as the design draws it for a workflow with an AI step: "Run its eval cases
+  once" before `items` and "Every AI step has a check" after them, each marked `sample?: true`: a
+  Sample chip and no part of the count, since nothing keeps an eval case or a check yet. A
+  workflow with no AI step keeps `items` alone.
   """
-  # TODO: move these into MishkaAutomation.Workflow.ToDo once budgets, eval suites and checks are stored
+  # TODO: move these into MishkaAutomation.Workflow.ToDo once eval suites and checks are stored
   @spec draft_items(map(), [map()], [map()]) :: [map()]
   def draft_items(workflow, lane, items) do
     case suite(workflow, lane) do
@@ -393,24 +393,24 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
       %{total: total} ->
         [
           %{
-            key: "budget",
-            label: gettext("Give it a monthly budget"),
-            done: false,
-            action: "go",
-            href: Routes.workflow_path(workflow.id, "trust"),
-            verb: gettext("Set it")
-          },
-          %{
             key: "evals",
             label: gettext("Run its {$n} eval cases once", n: total),
             done: false,
             action: "go",
             href: Routes.workflow_path(workflow.id, "checks"),
-            verb: gettext("Run them")
+            verb: gettext("Open them"),
+            sample?: true
           }
         ] ++
           items ++
-          [%{key: "checks", label: gettext("Every AI step has a check"), done: true}]
+          [
+            %{
+              key: "checks",
+              label: gettext("Every AI step has a check"),
+              done: false,
+              sample?: true
+            }
+          ]
     end
   end
 end

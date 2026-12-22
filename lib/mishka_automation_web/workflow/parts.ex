@@ -540,6 +540,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           {Gettext.dgettext(MishkaCmsCore.Gettext, "default", item.label)}
         </span>
         <.to_do_action :if={!item.done} item={item} workflow={@workflow} may={@may} />
+        <Components.sample_chip :if={Map.get(item, :sample?)} title={Sample.why()} />
       </li>
     </ul>
     """

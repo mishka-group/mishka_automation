@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -132,6 +133,56 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-to-do-sandbox][data-done=false]")
     assert has_element?(view, "[data-testid=workflow-to-do-sandbox-action]", words("Try it"))
     assert has_element?(view, "[data-testid=lane-step-fetch]", words("Not tried yet"))
+  end
+
+  test "a draft with an AI step: its month budget is real, its evals and checks are samples",
+       ctx do
+    ask = %{
+      "id" => "write",
+      "group" => "main",
+      "type" => "ai.generate",
+      "name" => "Write",
+      "settings" => %{"prompt" => "Write it."}
+    }
+
+    draft = Map.update!(@draft, "steps", &[ask | &1])
+    workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    master = create_user_with_permissions!(["*"], site_id: nil)
+
+    # A day's budget is not a month's.
+    budget!(ctx, workflow, :day)
+
+    for actor <- [ctx.admin, master] do
+      {:ok, read} = Page.read(workflow.id, actor)
+      banner = Page.banner(read, actor)
+      real = Enum.reject(banner.items, &Map.get(&1, :sample?, false))
+
+      assert length(banner.items) - length(real) == 2
+      assert %{done: false} = Enum.find(real, &(&1.key == "budget"))
+
+      assert unmarked(banner.count) ==
+               "#{Enum.count(real, & &1.done)} of #{length(real)} done"
+    end
+
+    view = open(ctx.conn, workflow)
+    assert has_element?(view, "[data-testid=workflow-to-do-budget][data-done=false]")
+    assert has_element?(view, "[data-testid=workflow-to-do-budget-action]", "Set it")
+    refute has_element?(view, "[data-testid=workflow-to-do-budget] [data-role=sample]")
+
+    for key <- ["evals", "checks"],
+        do: assert(has_element?(view, "[data-testid=workflow-to-do-#{key}] [data-role=sample]"))
+
+    budget!(ctx, workflow, :month)
+    view = open(ctx.conn, workflow)
+    assert has_element?(view, "[data-testid=workflow-to-do-budget][data-done=true]")
+  end
+
+  defp budget!(ctx, workflow, period) do
+    attributes = %{scope: :workflow, scope_id: workflow.id, period: period, cap: 5}
+
+    MishkaAutomation.Budget
+    |> Ash.Changeset.for_create(:set, attributes, ctx.opts)
+    |> Ash.create!()
   end
 
   test "Publish opens the drawer, closed while an item is open, then makes version 1 live",

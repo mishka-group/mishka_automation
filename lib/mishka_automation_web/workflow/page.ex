@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{ConnectionCall, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.{Budget, ConnectionCall, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.Workflow.Trust
@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
+  alias MishkaAutomationWeb.Workflow.Sample
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -33,9 +34,30 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def read(id, actor) do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, loaded} <- Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id) do
-      {:ok, loaded |> failing_call(actor) |> skipping_connection(actor)}
+      {:ok, loaded |> failing_call(actor) |> skipping_connection(actor) |> budgeted()}
     end
   end
+
+  # Whether a draft with an AI step has a month's budget of its own, for its list: one more query,
+  # only for such a draft. A yes or no, so it is read for everyone who may open the draft.
+  defp budgeted(%{shown_state: :draft} = workflow) do
+    case workflow |> lane() |> Sample.ai?() do
+      true ->
+        budget? =
+          Budget
+          |> Ash.Query.filter(
+            scope == :workflow and scope_id == ^workflow.id and period == :month
+          )
+          |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
+
+        Ash.Resource.put_metadata(workflow, :budget?, budget?)
+
+      false ->
+        workflow
+    end
+  end
+
+  defp budgeted(workflow), do: workflow
 
   # The connection a workflow skips its runs for (ADR 0020), for the banner's link: one more
   # query, only while it skips, and only when the reader may read the connection.
@@ -384,7 +406,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         index: index,
         name: step["name"] || step["id"],
         type: step["type"],
-        kind: MishkaAutomationWeb.Workflow.Sample.kind(step),
+        kind: Sample.kind(step),
         tool: tool_of(step),
         ai: ai_of(step),
         note: step["note"],
@@ -772,29 +794,39 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :draft} = workflow, _viewer) do
-    items =
-      MishkaAutomationWeb.Workflow.Sample.draft_items(
-        workflow,
-        lane(workflow),
-        workflow.to_do || []
-      )
-
-    done = Enum.count(items, & &1.done)
+    kept = budget_item(workflow) ++ (workflow.to_do || [])
+    done = Enum.count(kept, & &1.done)
 
     %{
       kind: :draft,
       title: gettext("A draft: nothing runs yet"),
       text:
-        if(done == length(items),
+        if(done == length(kept),
           do: gettext("Everything is ready. Publish it to make it live."),
           else: gettext("Finish the list, then publish it. A draft costs nothing.")
         ),
-      count: gettext("{$done} of {$total} done", done: done, total: length(items)),
-      items: items
+      count: gettext("{$done} of {$total} done", done: done, total: length(kept)),
+      items: Sample.draft_items(workflow, lane(workflow), kept)
     }
   end
 
   def banner(_workflow, _viewer), do: %{kind: :none}
+
+  # A draft with an AI step is asked for a budget of its own. It never stops a publish: the site's
+  # and the project's budgets count its calls too.
+  defp budget_item(%{__metadata__: %{budget?: done?}} = workflow),
+    do: [
+      %{
+        key: "budget",
+        label: gettext("Give it a monthly budget"),
+        done: done?,
+        action: "go",
+        href: Routes.workflow_path(workflow.id, "trust"),
+        verb: gettext("Set it")
+      }
+    ]
+
+  defp budget_item(_workflow), do: []
 
   defp loaded(%MishkaAutomation.Connection{} = connection), do: connection
   defp loaded(_not_loaded), do: nil
