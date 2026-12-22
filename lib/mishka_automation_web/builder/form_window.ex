@@ -655,7 +655,8 @@ end
 defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   @moduledoc """
   The window the builder's stage opens before it publishes a workflow (`stage publish {:window,
-  …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what the publish changes
+  …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", the Audit's four checks that
+  sum the draft up, as the board's Publish tab lists them, what the publish changes
   since the live version, by name (`MishkaAutomation.Builder.Publishing.changes/1`; every step is
   new before the first publish), the Audit's warnings of the open draft (an error stops the
   builder before the window opens), what it still waits for (the first try in the sandbox, with
@@ -693,7 +694,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
       |> assign_new(:read, fn -> Publishing.read(ctx) end)
-      |> assign_new(:found, fn -> warnings(assigns.session, assigns.current_user) end)
+      |> assign_new(:audit, fn -> audit(assigns.session, assigns.current_user) end)
 
     read = new_socket.assigns.read
 
@@ -702,16 +703,23 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       |> assign_new(:stage, fn -> Map.take(read, [:live, :next, :changed?]) end)
       |> assign_new(:changes, fn -> Publishing.changes(read.workflow) end)
       |> assign_new(:running, fn -> in_flight(read.workflow, assigns.current_user) end)
-      |> assign(waiting(new_socket.assigns.found, assigns[:params]))
+      |> assign(waiting(new_socket.assigns.audit, assigns[:params]))
 
     {:ok, final_socket}
   end
 
-  # What holds the publish, apart from what is only worth knowing, and the builder's answer to the
-  # last press.
-  defp waiting(found, params) do
-    {waits, warnings} = Enum.split_with(found, &Publishing.holds?/1)
-    [waits: waits, warnings: warnings, refused: (params || %{})[:refused]]
+  # The four checks that sum the draft up, then what holds the publish, apart from what is only
+  # worth knowing, and the builder's answer to the last press.
+  defp waiting(audit, params) do
+    {waits, warnings} =
+      audit |> Enum.filter(&(&1.level == :warning)) |> Enum.split_with(&Publishing.holds?/1)
+
+    [
+      checks: Enum.filter(audit, &String.starts_with?(&1.rule, "ready_")),
+      waits: waits,
+      warnings: warnings,
+      refused: (params || %{})[:refused]
+    ]
   end
 
   defp in_flight(%MishkaAutomation.Workflow{id: id, site_id: site_id}, actor) do
@@ -728,20 +736,18 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   defp in_flight(_workflow, _actor), do: 0
 
-  # The Audit's warnings of the draft the builder has open: the Audit's own list, with what
+  # The Audit of the draft the builder has open: the Audit tab's own list, with what
   # `builder:audit:checks` plugins add (the AI steps' findings), so the two never say another
   # number; none without an open document.
-  defp warnings(%{document: %{} = document, document_module: module} = session, actor) do
+  defp audit(%{document: %{} = document, document_module: module} = session, actor) do
     ctx = KindHost.ctx(actor, %{"id" => session.resource_id}, Map.get(session, :token))
 
     dumped = module.dump(document)
 
-    WorkflowKind
-    |> KindAudit.findings(Document.problems(dumped, ctx), dumped, ctx)
-    |> Enum.filter(&(&1.level == :warning))
+    KindAudit.findings(WorkflowKind, Document.problems(dumped, ctx), dumped, ctx)
   end
 
-  defp warnings(_session, _actor), do: []
+  defp audit(_session, _actor), do: []
 
   @doc """
   Whether a run is in flight when `stage` (`MishkaAutomation.Builder.Publishing.stage/1`) is
@@ -805,6 +811,34 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             >
               {fix.label}
             </button>
+          </div>
+        </section>
+        <section
+          :if={@checks != []}
+          class="mb-3 flex flex-col gap-2"
+          data-testid="publish-checks"
+        >
+          <div
+            :for={check <- @checks}
+            class={[
+              "flex items-start gap-2.5 rounded-[12px] border px-3 py-2.5",
+              (check.level == :ok && "border-(--pb-border) bg-(--pb-float)") ||
+                "border-(--pb-warning-line) bg-(--pb-warning-soft)"
+            ]}
+            data-testid="publish-check"
+            data-level={check.level}
+          >
+            <span
+              aria-hidden="true"
+              class={[
+                "mt-1 size-2 flex-none rounded-full",
+                (check.level == :ok && "bg-(--pb-success)") || "bg-(--pb-warning)"
+              ]}
+            ></span>
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-bold text-(--pb-ink)">{check.message}</div>
+              <div class="text-[11.5px] font-medium text-(--pb-text-3)">{check.detail}</div>
+            </div>
           </div>
         </section>
         <section class="mb-3" data-testid="publish-changes">

@@ -371,5 +371,14 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     assert unmarked(window) =~ "Adds 1 step: Wait"
     assert unmarked(window) =~ "Never tried in the sandbox"
     assert unmarked(window) =~ "What changed"
+
+    checks =
+      window
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=publish-check]")
+
+    assert LazyHTML.attribute(checks, "data-level") == ~w(ok ok ok ok)
+    assert LazyHTML.text(checks) =~ "Every step has what it needs"
+    assert LazyHTML.text(checks) =~ "No outside action without a person"
   end
 end
