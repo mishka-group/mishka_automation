@@ -87,7 +87,11 @@ SPDX-License-Identifier: Apache-2.0
         </div>
       </Panel.panel>
       <div
-        class="flex flex-wrap items-end gap-3"
+        class={[
+          "flex flex-wrap items-end gap-3",
+          @parts.filter == [] &&
+            "min-[1180px]:flex-nowrap min-[1180px]:[&_form>div>div]:min-w-0 min-[1180px]:[&_[data-testid=runs-filter-q]>div]:flex-[1.5]"
+        ]}
         data-testid="runs-filters"
       >
         <PageFilters.form id="runs-filters-form">
@@ -107,7 +111,7 @@ SPDX-License-Identifier: Apache-2.0
             />
           </div>
         </form>
-        <div>
+        <div class="ms-auto flex-none" data-testid="runs-time">
           <span class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">{gettext("Time")}</span>
           <Components.segmented
             options={range_options(@params["range"])}

@@ -261,7 +261,9 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
     assert text(view, "runs-tile-failed-value") == "1"
     assert text(view, "runs-tile-finished-value") == "1"
-    assert has_element?(view, "[data-testid=runs-tile-running]", "Runs going now")
+    assert has_element?(view, "[data-testid=runs-tile-running]", "Running now")
+    assert has_element?(view, "[data-testid=runs-tile-waiting]", "Waiting for a person")
+    assert has_element?(view, "[data-testid=runs-filters] > [data-testid=runs-time]:last-child")
 
     view |> element("[data-testid=runs-tile-failed]") |> render_click()
     assert_patch(view, @path <> "?state=failed")
