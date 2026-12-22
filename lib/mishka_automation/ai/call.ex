@@ -1018,7 +1018,8 @@ defmodule MishkaAutomation.AI.Call do
         model: sent.chosen.model.model_id,
         provider: sent.chosen.provider.slug,
         fell_back: fell_back(sent.chosen),
-        cache: %{read: usage.cache_read, write: usage.cache_write}
+        cache: %{read: usage.cache_read, write: usage.cache_write},
+        at: DateTime.utc_now()
       })
 
     answer

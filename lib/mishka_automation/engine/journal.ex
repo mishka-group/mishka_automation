@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Engine.Journal do
     * `:message` - the sentence the page shows (required)
     * `:step_run` - the step run whose log the line belongs to; without one it is a journal line
     * `:meta` - what else the line keeps, a map with string keys; never a secret
+    * `:at` - when it happened, for a line written after the fact (a model's answer); now without it
     * `:key` - makes the line one of its kind in its run: writing it again (a job run again after
       a crash) adds nothing, sends nothing and answers `{:ok, :kept}`
 
@@ -84,8 +85,8 @@ defmodule MishkaAutomation.Engine.Journal do
     |> written()
   end
 
-  defp attributes(run_id, {kind, opts}) when is_binary(kind),
-    do: %{
+  defp attributes(run_id, {kind, opts}) when is_binary(kind) do
+    line = %{
       run_id: run_id,
       step_run_id: opts |> Keyword.get(:step_run) |> step_run_id(),
       kind: kind,
@@ -93,6 +94,12 @@ defmodule MishkaAutomation.Engine.Journal do
       meta: Keyword.get(opts, :meta, %{}),
       key: Keyword.get(opts, :key)
     }
+
+    case opts[:at] do
+      nil -> line
+      at -> Map.put(line, :at, at)
+    end
+  end
 
   defp step_run_id(%{id: id}), do: id
   defp step_run_id(_none), do: nil

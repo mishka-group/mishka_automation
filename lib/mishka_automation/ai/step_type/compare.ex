@@ -513,6 +513,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
       "text" => answer.text,
       "model" => answer.model,
       "provider" => answer.provider,
+      "at" => answer.at && DateTime.to_iso8601(answer.at),
       "usage" => Map.new(usage, fn {key, value} -> {to_string(key), plain(value)} end),
       "fell_back" =>
         fell_back && Map.new(fell_back, fn {key, value} -> {to_string(key), plain(value)} end)
@@ -867,6 +868,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
         model: answer["model"],
         provider: answer["provider"],
         fell_back: fell_back(answer["fell_back"]),
+        at: answered_at(answer["at"]),
         usage: %{
           tokens_in: usage["tokens_in"] || 0,
           tokens_out: usage["tokens_out"] || 0,
@@ -881,6 +883,15 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   end
 
   defp answer_of(_entry), do: []
+
+  defp answered_at("" <> text) do
+    case DateTime.from_iso8601(text) do
+      {:ok, at, _offset} -> at
+      _not_a_time -> nil
+    end
+  end
+
+  defp answered_at(_none), do: nil
 
   defp cost_from("none"), do: :none
   defp cost_from("partial"), do: :partial

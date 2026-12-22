@@ -136,11 +136,19 @@ defmodule MishkaAutomation.Engine.Lines do
         )
 
       meta = line |> line_meta() |> Map.merge(at(step_run)) |> Map.put("level", level)
-      line(line_kind(line, level), message, step_run, meta, line_key(line, index, step_run))
+
+      line
+      |> line_kind(level)
+      |> line(message, step_run, meta, line_key(line, index, step_run))
+      |> happened(line)
     end)
   end
 
   defp log_lines(_step, _step_run, _lines), do: []
+
+  # A model's answer keeps its own time; any other line is told as it is written.
+  defp happened({kind, opts}, %{at: %DateTime{} = at}), do: {kind, Keyword.put(opts, :at, at)}
+  defp happened(line, _now), do: line
 
   defp line_key(line, index, step_run) do
     case line_value(line, :key) do

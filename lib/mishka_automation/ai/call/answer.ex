@@ -22,7 +22,8 @@ defmodule MishkaAutomation.AI.Call.Answer do
     * `cache`: `%{read:, write:}`, the prompt tokens read from and written to the provider's cache;
     * `replay`: for a turn (`MishkaAutomation.AI.Call.turn/2`), what the provider streamed,
       `%{chunks:, metadata:, message:}`, so a tool loop reads the chunks and keeps the
-      assistant's `message` as the answering model's wire builds it; nil otherwise.
+      assistant's `message` as the answering model's wire builds it; nil otherwise;
+    * `at`: when the model answered, the time of its line in the step's log.
   """
 
   use GuardedStruct
@@ -38,5 +39,6 @@ defmodule MishkaAutomation.AI.Call.Answer do
     field :fell_back, map()
     field :cache, map(), default: %{read: 0, write: 0}
     field :replay, map()
+    field :at, struct()
   end
 end

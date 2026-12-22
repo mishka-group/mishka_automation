@@ -25,7 +25,7 @@ defmodule MishkaAutomation.RunEvent do
 
   A step's line that the journal also tells (`journal_kinds/0`: started, done, failed, tried
   again, a card sent, waiting for its time, another run or room in a budget, a group opened or
-  joined, a line a step asked to write) is written once, with its step run: the step's log and the
+  joined, a line a step asked to write) or a model's answer (`model_*`) is written once, with its step run: the step's log and the
   run's journal both read it.
 
   A run's start and end (`MishkaAutomation.Activity.kinds/0`) are entries of the core's activity log
@@ -66,9 +66,18 @@ defmodule MishkaAutomation.RunEvent do
     "log_error"
   ]
 
-  @doc "The kinds of a step's line that the run's journal lists too."
+  @doc """
+  The kinds of a step's line that the run's journal lists too, beside every model call's
+  (`model_*`, see `journal?/1`).
+  """
   @spec journal_kinds() :: [String.t()]
   def journal_kinds, do: @journal_kinds
+
+  @doc "Whether the run's journal lists `line`, as `:journal` reads them."
+  @spec journal?(map()) :: boolean()
+  def journal?(%{step_run_id: nil}), do: true
+  def journal?(%{kind: "model_" <> _call}), do: true
+  def journal?(%{kind: kind}), do: kind in @journal_kinds
 
   postgres do
     table "mishka_automation_run_events"
@@ -104,14 +113,19 @@ defmodule MishkaAutomation.RunEvent do
 
     create :write do
       description "The engine writes one line of a run's journal or of a step's log."
-      accept [:run_id, :step_run_id, :kind, :message, :meta, :key]
+      accept [:run_id, :step_run_id, :kind, :message, :meta, :key, :at]
     end
 
     read :journal do
       description "A run's journal: its lines that belong to no step and the step lines it tells (`journal_kinds/0`), oldest first."
       argument :run_id, :uuid, allow_nil?: false
 
-      filter expr(run_id == ^arg(:run_id) and (is_nil(step_run_id) or kind in ^@journal_kinds))
+      filter expr(
+               run_id == ^arg(:run_id) and
+                 (is_nil(step_run_id) or kind in ^@journal_kinds or
+                    string_starts_with(kind, "model_"))
+             )
+
       prepare build(sort: [seq: :asc])
       pagination keyset?: true, required?: false
     end
@@ -120,6 +134,14 @@ defmodule MishkaAutomation.RunEvent do
       description "One step run's log, oldest first."
       argument :step_run_id, :uuid, allow_nil?: false
       filter expr(step_run_id == ^arg(:step_run_id))
+      prepare build(sort: [seq: :asc])
+      pagination keyset?: true, required?: false
+    end
+
+    read :of_step_runs do
+      description "The log of a step over all its step runs (its tries, and what it did before and after a wait), in the order written."
+      argument :step_run_ids, {:array, :uuid}, allow_nil?: false
+      filter expr(step_run_id in ^arg(:step_run_ids))
       prepare build(sort: [seq: :asc])
       pagination keyset?: true, required?: false
     end
@@ -176,7 +198,11 @@ defmodule MishkaAutomation.RunEvent do
       description "What makes the line one of its kind in its run; nil for a line that may repeat."
     end
 
-    create_timestamp :at, public?: true
+    create_timestamp :at do
+      public? true
+      writable? true
+      description "When it happened: a model call's line keeps when the model answered."
+    end
   end
 
   relationships do

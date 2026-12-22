@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   (`MishkaAutomationWeb.Run.Page.read/2`), worked out into the lane, the record and the panel
   without another query; it draws with `MishkaAutomationWeb.Run.Parts` on the core's record frame
   (`MishkaCmsCoreWeb.Live.Admin.RecordPage`). The record's log is a stream of
-  `MishkaAutomation.RunEvent` rows of its step run; the journal reads its last nine lines in a
+  `MishkaAutomation.RunEvent` rows of all its step's runs, in order; the journal reads its last nine lines in a
   block of its own (`MishkaCmsCoreWeb.Live.Admin.Panel`, with its skeleton and "Try again").
 
   What the run and its steps cost (#266) comes with that one read. Two more blocks read on their
@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         answer: %{may?: false, approval?: false, who: nil},
         held_by: nil,
         last_seq: 0,
-        log_of: nil,
+        log_of: [],
         log_open?: false,
         journal_of: nil,
         budget: AsyncResult.loading(),
@@ -200,33 +200,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     }
   end
 
-  # The log of the step run the record shows, read again when that step run changes, and when the
-  # person comes back to the Log tab: its lines are a stream, and another tab takes them off the
-  # page.
-  defp read_log(%{assigns: %{log_of: id, log_open?: open?, tab: tab}} = socket, %{
-         step_run: %{id: id}
-       }) do
-    case {open?, log?(tab)} do
-      {false, true} -> log_read(socket, id)
-      {_open?, now?} -> assign(socket, :log_open?, now?)
+  # The log of the step the record shows, over all its step runs (its tries, and what it did before
+  # and after a wait), read again when it has another step run, and when the person comes back to
+  # the Log tab: its lines are a stream, and another tab takes them off the page.
+  defp read_log(%{assigns: %{log_of: held, log_open?: open?, tab: tab}} = socket, step) do
+    case {step_run_ids(step), open?, log?(tab)} do
+      {[], _open?, _now?} -> socket |> assign(:log_of, []) |> stream(:log, [], reset: true)
+      {^held, false, true} -> log_read(socket, held)
+      {^held, _open?, now?} -> assign(socket, :log_open?, now?)
+      {ids, _open?, _now?} -> log_read(socket, ids)
     end
   end
 
-  defp read_log(socket, %{step_run: %{id: id}}), do: log_read(socket, id)
-
-  defp read_log(socket, _step),
-    do: socket |> assign(:log_of, nil) |> stream(:log, [], reset: true)
+  defp step_run_ids(%{attempts: [_one | _more] = attempts}), do: Enum.map(attempts, & &1.id)
+  defp step_run_ids(%{step_run: %{id: id}}), do: [id]
+  defp step_run_ids(_step), do: []
 
   defp log?(tab), do: match?(%{key: "log"}, tab)
 
-  defp log_read(socket, id) do
+  defp log_read(socket, ids) do
     lines =
       RunEvent
-      |> Ash.Query.for_read(:of_step, %{step_run_id: id}, opts(socket))
+      |> Ash.Query.for_read(:of_step_runs, %{step_run_ids: ids}, opts(socket))
       |> Ash.read!()
 
     socket
-    |> assign(log_of: id, log_open?: log?(socket.assigns.tab))
+    |> assign(log_of: ids, log_open?: log?(socket.assigns.tab))
     |> stream(:log, lines, reset: true)
     |> first_seen(lines)
   end
@@ -444,8 +443,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> Ash.Query.for_read(:after_seq, %{run_id: run.id, seq: seq}, opts(socket))
       |> Ash.read!()
 
-    journal_kinds = RunEvent.journal_kinds()
-    told = Enum.filter(lines, &(is_nil(&1.step_run_id) or &1.kind in journal_kinds))
+    told = Enum.filter(lines, &RunEvent.journal?/1)
 
     socket
     |> seen(lines)
@@ -455,11 +453,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp lines_since(socket), do: socket
 
-  defp grow_log(%{assigns: %{log_of: nil}} = socket, _lines), do: socket
-
-  defp grow_log(%{assigns: %{log_of: id}} = socket, lines) do
+  defp grow_log(%{assigns: %{log_of: ids}} = socket, lines) do
     lines
-    |> Enum.filter(&(&1.step_run_id == id))
+    |> Enum.filter(&(&1.step_run_id in ids))
     |> Enum.reduce(socket, &stream_insert(&2, :log, &1))
   end
 

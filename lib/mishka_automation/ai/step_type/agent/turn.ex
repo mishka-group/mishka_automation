@@ -599,7 +599,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         cost: Spend.known(turn.cost, turn.cost_from),
         cost_from: turn.cost_from
       },
-      fell_back: fell_back(turn.fell_back)
+      fell_back: fell_back(turn.fell_back),
+      at: turn.inserted_at
     }
   end
 

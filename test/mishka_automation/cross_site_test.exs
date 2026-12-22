@@ -644,6 +644,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       gate_id: branch.gate_id,
       branch_id: branch.id,
       step_run_id: hd(rows[MishkaAutomation.StepRun]).id,
+      step_run_ids: Enum.map(rows[MishkaAutomation.StepRun], & &1.id),
       connection_id: hd(rows[MishkaAutomation.Connection]).id,
       slug: hd(rows[MishkaAutomation.Connection]).slug,
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,

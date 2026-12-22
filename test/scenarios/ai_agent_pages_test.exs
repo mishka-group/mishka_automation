@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, Run, RunEvent, Wait}
+  alias MishkaAutomation.{AgentTurn, Run, RunEvent, Usage, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
@@ -355,6 +355,80 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
     assert Enum.take(kinds, 3) == ["model_call", "wait_opened", "card_answered"]
     assert Enum.take(kinds, -2) == ["model_call", "step_done"]
+  end
+
+  test "the Log and the journal keep the lines before the wait, live and on a reload", ctx do
+    path = "#{@runs}/#{ctx.run.id}?step=agent&tab=log"
+    before = open(ctx.admin, path)
+    assert [_first] = answered(before, "run-log-line")
+
+    assert approve!(ctx).state == :succeeded
+    heard(before)
+
+    for view <- [before | Enum.map(ctx.people, &open(&1, path))] do
+      assert [_first, _second] = answered(view, "run-log-line")
+      assert [_first, _second] = answered(view, "run-journal-line")
+
+      lines = texts(view, "[data-testid=run-log-line]")
+      at = &Enum.find_index(lines, fn line -> line =~ &1 end)
+      assert at.("answered: ") < at.("approved the card")
+      assert at.("approved the card") < length(lines) - 1
+      assert lines == Enum.uniq(lines)
+    end
+  end
+
+  defp answered(view, part),
+    do: view |> texts("[data-testid=#{part}]") |> Enum.filter(&(&1 =~ "agent-model answered: "))
+
+  # The first render ends once the page heard every change, the second once it read them.
+  defp heard(view) do
+    _heard = render(view)
+    render_async(view)
+  end
+
+  test "each answer of a read that asked twice keeps its own time", ctx do
+    assert approve!(ctx).state == :succeeded
+    fields = [%{"name" => "city", "kind" => "text", "needed" => true}]
+    for city <- ["", "Dubai"], do: AI.expect_call(ctx.stand_in, {:object, %{"city" => city}})
+
+    draft = %{
+      "meta" => %{"name" => "Read a mail"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "read", "name" => "Read"}],
+      "steps" => [
+        %{
+          "id" => "read",
+          "group" => "read",
+          "type" => "ai.extract",
+          "name" => "Read the order",
+          "settings" => %{"prompt" => "{{input.mail}}", "fields" => fields}
+        }
+      ],
+      "pipes" => []
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+      |> at_level!(4)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{"mail" => "Hello."}}, opts(ctx))
+    drain()
+    assert reload(ctx, run).state == :succeeded
+
+    all = fn resource, sort ->
+      resource
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.Query.sort(sort)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    assert [first, second] = Enum.filter(all.(RunEvent, :seq), &(&1.kind == "model_call"))
+    assert [_first, asked_again] = all.(Usage, :inserted_at)
+
+    # The first answer came before the second call was even counted.
+    assert DateTime.before?(first.at, asked_again.inserted_at)
+    assert DateTime.before?(first.at, second.at)
   end
 
   test "a turn says the same tokens on the Turns tab, the Cost tab and the Log", ctx do

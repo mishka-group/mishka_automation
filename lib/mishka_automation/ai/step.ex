@@ -408,7 +408,7 @@ defmodule MishkaAutomation.AI.Step do
   defp cost(sum, nil), do: sum
   defp cost(sum, cost), do: sum + cost
 
-  @doc "The line a step's log says of one model call: its model, its tokens and its cost."
+  @doc "The line a step's log says of one model call: its model, its tokens, its cost and when it answered."
   @spec call_line(Answer.t()) :: map()
   def call_line(%Answer{usage: usage, model: model} = answer) do
     said =
@@ -421,6 +421,7 @@ defmodule MishkaAutomation.AI.Step do
       )
 
     %{
+      at: answer.at,
       kind: "model_call",
       level: "info",
       message: said <> fell_back_said(answer.fell_back),
