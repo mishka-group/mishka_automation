@@ -117,6 +117,61 @@ defmodule MishkaAutomation.RunPageTest do
     end
   end
 
+  describe "the order of the lane" do
+    defp gone(steps, edges, ran) do
+      step_runs =
+        for {{id, state}, at} <- Enum.with_index(ran), id = to_string(id) do
+          %{
+            id: "run-" <> id,
+            step_id: id,
+            key: id,
+            type: "test.work",
+            state: state,
+            branch_id: nil,
+            branches_total: 0,
+            output: nil,
+            outcome: nil,
+            inserted_at: DateTime.add(~U[2026-12-22 10:00:00.000000Z], at),
+            finished_at: nil
+          }
+        end
+
+      %{
+        state: :failed,
+        current_step_id: nil,
+        definition: %{
+          "steps" => Enum.map(steps, &%{"id" => &1, "type" => "test.work"}),
+          "edges" => for({from, to, on} <- edges, do: %{"from" => from, "to" => to, "on" => on})
+        },
+        step_runs: step_runs,
+        waits: []
+      }
+      |> Page.lane()
+      |> Enum.map(&{&1.number, &1.id})
+    end
+
+    test "a step a pipe led to stands where it ran, before the steps never reached" do
+      edges = [{"a", "b", "ok"}, {"b", "c", "ok"}, {"b", "tell", "error"}]
+
+      assert gone(~w(a b c tell), edges, a: :succeeded, b: :failed, tell: :succeeded) ==
+               [{1, "a"}, {2, "b"}, {3, "tell"}, {4, "c"}]
+    end
+
+    test "a step the run passed by keeps its place before the step it leads to" do
+      edges = [{"a", "b", "true"}, {"a", "c", "false"}, {"b", "c", "ok"}]
+
+      assert gone(~w(a b c), edges, a: :succeeded, c: :succeeded) ==
+               [{1, "a"}, {2, "b"}, {3, "c"}]
+    end
+
+    test "a pipe that goes back moves no step, and a run not started keeps the workflow's order" do
+      edges = [{"a", "b", "ok"}, {"b", "c", "ok"}, {"c", "a", "changes"}]
+      order = [{1, "a"}, {2, "b"}, {3, "c"}]
+      assert gone(~w(a b c), edges, a: :succeeded) == order
+      assert gone(~w(a b c), edges, []) == order
+    end
+  end
+
   describe "starting a failed run again from its failed step" do
     @tag :capture_log
     test "the steps before it are kept, not run again, and the run finishes from there", ctx do

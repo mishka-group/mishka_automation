@@ -110,7 +110,10 @@
     <LivePage.live_band held={@live_held} testid="page-live-band" />
 
     <div class="mt-4 flex min-w-0 flex-col gap-4">
-      <Components.card testid="run-lane-card">
+      <Components.card
+        testid="run-lane-card"
+        class="[&_[data-testid^=run-lane-name]]:line-clamp-none"
+      >
         <MishkaCmsCoreWeb.Live.Admin.Stepper.lane
           steps={@lane}
           selected={@step && @step.id}

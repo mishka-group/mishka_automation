@@ -108,19 +108,25 @@ defmodule MishkaAutomationWeb.Run.Page do
   def steps(%{version: %{definition: %{"steps" => steps}}}) when is_list(steps), do: steps
   def steps(_run), do: []
 
+  # The pipes of the definition the run follows: which step leads to which.
+  defp edges(%{definition: %{"edges" => edges}}) when is_list(edges), do: edges
+  defp edges(%{version: %{definition: %{"edges" => edges}}}) when is_list(edges), do: edges
+  defp edges(_run), do: []
+
   @doc """
-  The lane: each step of `steps/1` with its number, its kind and the kind's icon (the core
-  `Stepper` draws it in the stop), its state in the run, the step run it shows (its newest
-  attempt), its attempts and whether it waits for a person (`asks?`) or for room in a budget
-  (`held?`).
+  The lane, in the order the run went (`in_order/2`): each step of `steps/1` with its number, its
+  kind and the kind's icon (the core `Stepper` draws it in the stop), its state in the run, the
+  step run it shows (its newest attempt), its attempts and whether it waits for a person
+  (`asks?`) or for room in a budget (`held?`).
   """
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
     attempts = Enum.group_by(step_runs(run), & &1.step_id)
     gates = gates(run)
     unreached = unreached(run)
+    ordered = in_order(run, &reached_at(&1, attempts, gates))
 
-    for {step, index} <- Enum.with_index(steps(run), 1) do
+    for {step, index} <- Enum.with_index(ordered, 1) do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
       state = state(run, step, last)
@@ -174,16 +180,66 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp unreached(_run), do: nil
 
-  defp edges(%{definition: %{"edges" => edges}}) when is_list(edges), do: edges
-  defp edges(%{version: %{definition: %{"edges" => edges}}}) when is_list(edges), do: edges
-  defp edges(_run), do: []
-
   defp after_steps(from, next), do: after_steps(from || [], next, MapSet.new())
   defp after_steps([], _next, seen), do: seen
 
   defp after_steps([id | rest], next, seen) do
     new = next |> Map.get(id, []) |> Enum.reject(&(&1 in seen))
     after_steps(new ++ rest, next, MapSet.union(seen, MapSet.new(new)))
+  end
+
+  # When the run first reached `step`, nil when it never did. The steps of a group that runs in
+  # branches keep the time of their gate, so they stand together in the definition's order.
+  defp reached_at(step, attempts, gates) do
+    case {gates[step["group"]], attempts[step["id"]]} do
+      {%{inserted_at: at}, _tries} -> at
+      {nil, [%{inserted_at: at} | _more]} -> at
+      _never -> nil
+    end
+  end
+
+  # The steps as the run went through them: those it reached by the time it first did, each after
+  # the steps it passed by on the way (a condition's other side), then those it never reached. So a
+  # step a pipe led to, such as the one after an error, stands where it ran and not at the end.
+  defp in_order(run, reached_at) do
+    steps = Enum.with_index(steps(run))
+    index = Map.new(steps, fn {step, at} -> {step["id"], at} end)
+    timed = Enum.map(steps, fn {step, at} -> {step, at, reached_at.(step)} end)
+    {reached, never} = Enum.split_with(timed, fn {_step, _at, time} -> time end)
+    led = run |> edges() |> led_from(index)
+    never = Map.new(never, fn {step, at, _none} -> {step["id"], {at, step}} end)
+
+    {ordered, left} =
+      reached
+      |> Enum.sort_by(fn {_step, at, time} -> {DateTime.to_unix(time, :microsecond), at} end)
+      |> Enum.reduce({[], never}, fn {step, _at, _time}, {ordered, left} ->
+        passed = passed([step["id"]], led, left, %{})
+        {[step | in_place(passed) ++ ordered], Map.drop(left, Map.keys(passed))}
+      end)
+
+    Enum.reverse(in_place(left) ++ ordered)
+  end
+
+  # Newest first, as the list they go in front of.
+  defp in_place(steps),
+    do: steps |> Map.values() |> Enum.sort_by(&elem(&1, 0), :desc) |> Enum.map(&elem(&1, 1))
+
+  # Which steps lead to each step, a pipe that goes back in the definition left out.
+  defp led_from(edges, index) do
+    for %{"from" => from, "to" => to} <- edges,
+        is_map_key(index, from) and is_map_key(index, to),
+        index[from] < index[to],
+        reduce: %{} do
+      led -> Map.update(led, to, [from], &[from | &1])
+    end
+  end
+
+  # The steps of `left` that lead to a step by way of steps never reached.
+  defp passed([], _led, _left, found), do: found
+
+  defp passed([id | queue], led, left, found) do
+    more = for from <- Map.get(led, id, []), left[from], not is_map_key(found, from), do: from
+    passed(more ++ queue, led, left, Map.merge(found, Map.take(left, more)))
   end
 
   defp step_runs(%{step_runs: rows}) when is_list(rows), do: rows
