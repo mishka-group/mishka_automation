@@ -65,6 +65,23 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view
   end
 
+  defp conn_of(ctx, :site_admin), do: ctx.site_conn
+
+  defp conn_of(ctx, :master) do
+    master = create_admin("master265@example.com")
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+    log_in(build_conn_for_host(), master)
+  end
+
+  # The labels an open list of `ModelPick` shows; `pick` is its test id, not closed.
+  defp choices(view, pick) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(pick <> "-choice]")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
   defp limits_form(view), do: element(view, "#site-limits-0-form")
 
   # What the page hears for its part reaches it in a later message (`send_update/3`), and a toast
@@ -318,6 +335,88 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert unmarked(settled(view)) =~ "The jobs are saved."
     assert has_element?(view, default <> " option[value=''][selected]", "Pick a model")
     assert MishkaAutomation.list_model_jobs!(opts) == []
+  end
+
+  for person <- [:site_admin, :master] do
+    test "as a #{person}: with more than 20 models a job's model and fallback are searched and paged",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      %{provider: gateway} = model_provider!("anthropic", [], opts)
+
+      models =
+        for n <- 1..45, into: %{} do
+          model =
+            opts
+            |> Keyword.merge(
+              provider_id: gateway.id,
+              model_id: "gateway-model-#{n}",
+              added_by_hand?: true
+            )
+            |> MishkaAutomation.Dev.Generator.model()
+            |> MishkaAutomation.Dev.Generator.generate()
+            |> MishkaAutomation.Dev.Generator.conformed()
+
+          {model.model_id, model}
+        end
+
+      view = ctx |> conn_of(unquote(person)) |> open(@path <> "?section=models")
+      pick = "[data-testid=settings-job-default-model"
+      refute has_element?(view, "#site-jobs-0-form-wrapper select")
+      assert has_element?(view, pick <> "]", "Pick a model")
+
+      view |> element(pick <> "]") |> render_click()
+      # "Pick a model" and the first page.
+      assert length(choices(view, pick)) == 21
+      refute "gateway-model-44" in choices(view, pick)
+      view |> element(pick <> "-more]") |> render_click()
+      assert length(choices(view, pick)) == 41
+
+      search = element(view, pick <> "-search] input")
+
+      {_html, sources} =
+        MishkaAutomation.Test.Memory.queries_anywhere(fn ->
+          render_keyup(search, %{"value" => "MODEL-44"})
+        end)
+
+      assert sources == []
+      assert choices(view, pick) == ["gateway-model-44"]
+      # Searching is no change to save, and the box is outside the form, so Enter saves nothing.
+      refute has_element?(view, "[data-testid=settings-jobs-dirty]")
+      assert has_element?(view, pick <> "-search] input[form='']:not([name])")
+
+      picked = models["gateway-model-44"].id
+      spare = models["gateway-model-45"].id
+
+      view
+      |> form("#site-jobs-0-form", %{"form" => %{"jobs" => %{"default" => %{"model" => picked}}}})
+      |> render_change(%{"_target" => ["form", "jobs", "default", "model"]})
+
+      settled(view)
+      assert has_element?(view, "[data-testid=settings-jobs-dirty]")
+      assert has_element?(view, pick <> "][data-value='#{picked}']", "gateway-model-44")
+
+      render_keyup(search, %{"value" => "gpt"})
+      assert has_element?(view, pick <> "-none]", "No model matches")
+      assert has_element?(view, pick <> "][data-value='#{picked}']")
+      view |> element(pick <> "]") |> render_click()
+      refute has_element?(view, pick <> "-search]")
+
+      fallback = "[data-testid=settings-job-default-fallback"
+      view |> element(fallback <> "]") |> render_click()
+      view |> element(fallback <> "-search] input") |> render_keyup(%{"value" => "model-45"})
+
+      # The model chosen is posted by its closed list.
+      view
+      |> form("#site-jobs-0-form", %{
+        "form" => %{"jobs" => %{"default" => %{"fallback" => spare}}}
+      })
+      |> render_submit()
+
+      assert unmarked(settled(view)) =~ "The jobs are saved."
+
+      assert [%{job: "default", model_id: ^picked, fallback_id: ^spare}] =
+               MishkaAutomation.list_model_jobs!(opts)
+    end
   end
 
   test "on a phone each job is one column, every choice with its label, in no wider box", ctx do

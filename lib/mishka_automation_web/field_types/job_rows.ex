@@ -22,8 +22,11 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   tested)", so the row says what it uses and a save of another job posts it unchanged. The effort
   bars are radios, so a press is a change of the form like any other; a row that differs from
   what is saved has the amber edge. A refused job (`key_errors?/0`) has the rose edge and
-  `data-refused`, and its sentence is said above the table with the job's name. The stock label above the field is not drawn
-  (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
+  `data-refused`, and its sentence is said above the table with the job's name. The stock label
+  above the field is not drawn (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
+
+  With more than 20 models to pick from, the model and the fallback are each a list to search
+  instead of a select (`MishkaAutomationWeb.Settings.ModelPick`).
   """
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
@@ -33,7 +36,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
 
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Settings.{Frame, ModelPick}
 
   # Five columns while the field is 780px wide or more, the two selects 190px at least so a model's
   # name is not cut; below that a job is a card of two columns: its name across, then the two
@@ -72,6 +75,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
         rows: rows,
         models: models,
         grid: @grid,
+        form_id: assigns.static.id,
         calls: assigns.state.defaults[:calls],
         test_it: assigns.state.defaults[:test_it]
       )
@@ -118,30 +122,17 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           </div>
           <div class="min-w-0">
             <.label>{gettext("Model")}</.label>
-            <select
+            <.pick
+              id={"#{@form_id}-#{row.job.id}-model"}
               name={"#{@name}[#{row.job.id}][model]"}
-              aria-label={gettext("Model of the job {$job}", job: row.job.name)}
+              label={gettext("Model of the job {$job}", job: row.job.name)}
+              value={row.model || ""}
+              fixed={[{none(row.job), ""}]}
+              models={row.models}
               disabled={@disabled}
-              class={[
-                "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] font-semibold text-[#17161a] outline-none",
-                Components.mono_font()
-              ]}
-              data-testid={"settings-job-" <> row.job.id <> "-model"}
-            >
-              <option :if={is_nil(row.job.model)} value="" selected={is_nil(row.model)}>
-                {gettext("Pick a model")}
-              </option>
-              <option :if={row.job.model} value="" selected={row.cleared?}>
-                {gettext("No model")}
-              </option>
-              <option
-                :for={{label, id} <- row.models}
-                value={id}
-                selected={id == row.model}
-              >
-                {label}
-              </option>
-            </select>
+              class="font-semibold text-[#17161a]"
+              testid={"settings-job-#{row.job.id}-model"}
+            />
           </div>
           <span class="flex flex-wrap items-center gap-1.5">
             <.label>{gettext("Effort")}</.label>
@@ -170,27 +161,18 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           </span>
           <div class="min-w-0">
             <.label>{gettext("If it refuses or fails")}</.label>
-            <select
+            <.pick
+              id={"#{@form_id}-#{row.job.id}-fallback"}
               name={"#{@name}[#{row.job.id}][fallback]"}
-              aria-label={gettext("Fallback of the job {$job}", job: row.job.name)}
+              label={gettext("Fallback of the job {$job}", job: row.job.name)}
+              value={row.fallback}
+              fixed={[{gettext(~s(stop as "unknown")), "stop"}]}
+              fixed_last?
+              models={row.fallbacks}
               disabled={@disabled}
-              class={[
-                "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] text-[#3a382f] outline-none",
-                Components.mono_font()
-              ]}
-              data-testid={"settings-job-" <> row.job.id <> "-fallback"}
-            >
-              <option
-                :for={{label, id} <- row.fallbacks}
-                value={id}
-                selected={id == row.fallback}
-              >
-                {label}
-              </option>
-              <option value="stop" selected={row.fallback == "stop"}>
-                {gettext(~s(stop as "unknown"))}
-              </option>
-            </select>
+              class="text-[#3a382f]"
+              testid={"settings-job-#{row.job.id}-fallback"}
+            />
           </div>
           <span
             class={[
@@ -235,6 +217,60 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     </div>
     """
   end
+
+  attr(:id, :string, required: true)
+  attr(:name, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:value, :string, required: true)
+  attr(:fixed, :list, required: true, doc: "the choices that are no model, `{label, value}`")
+  attr(:fixed_last?, :boolean, default: false, doc: "a select lists them after the models")
+  attr(:models, :list, required: true)
+  attr(:disabled, :boolean, required: true)
+  attr(:class, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  # A select while the models fit in one, a list to search once they do not.
+  defp pick(assigns) do
+    assigns = assign(assigns, :long?, length(assigns.models) > ModelPick.page())
+
+    ~H"""
+    <.live_component
+      :if={@long?}
+      module={ModelPick}
+      id={@id}
+      name={@name}
+      label={@label}
+      value={@value}
+      fixed={@fixed}
+      models={@models}
+      disabled={@disabled}
+      testid={@testid}
+    />
+    <select
+      :if={!@long?}
+      name={@name}
+      aria-label={@label}
+      disabled={@disabled}
+      class={[
+        "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] outline-none",
+        @class,
+        Components.mono_font()
+      ]}
+      data-testid={@testid}
+    >
+      <option
+        :for={{label, id} <- (@fixed_last? && @models ++ @fixed) || @fixed ++ @models}
+        value={id}
+        selected={id == @value}
+      >
+        {label}
+      </option>
+    </select>
+    """
+  end
+
+  defp none(%{model: nil}), do: gettext("Pick a model")
+  defp none(_job), do: gettext("No model")
 
   # A cell's head, shown where the head row is not.
   slot(:inner_block, required: true)

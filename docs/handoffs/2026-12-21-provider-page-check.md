@@ -43,6 +43,10 @@ master fix them.
   - A turned-off provider's Jobs card says "It is turned off" and has "Turn it on".
   - "More" stays: the board does not draw it, but #264 asks for it.
 
+- **Long lists (2026-12-22).** A job's model and its fallback in Settings are a select up to 20
+  models and a searched, paged list past that (`MishkaAutomationWeb.Settings.ModelPick`, radios of
+  the form, its search box outside the form). The Knowledge forms' picks were searched already.
+
 Tests: `secret_params_log_test.exs` (3), `ai/key_check_test.exs` (9), `provider_page_test.exs`
 (23). 179 tests pass across the touched files and #265's.
 
