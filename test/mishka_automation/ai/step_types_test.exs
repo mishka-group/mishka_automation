@@ -53,8 +53,8 @@ defmodule MishkaAutomation.AI.StepTypesTest do
       {Agent, :max_minutes, 1, 120, [0, -1, 121], "Most minutes must be from 1 to 120."},
       {Agent, :timeout_hours, 1, 720, [0, -1, 721], nil},
       {Agent, :max_tokens, 1, 64_000, [0, -1, 64_001], nil},
-      {Agent, :max_cost, 0.01, 1000, [0, 0.0, -5, -0.01],
-       "Most cost must be more than 0. Leave it empty for no cap."},
+      {Agent, :max_cost, 0.01, 1000, [0, 0.0, 0.009, -5],
+       "Most cost must be 0.01 or more. Leave it empty for no cap."},
       {Compare, :judge_max_tokens, 1, 64_000, [0, -1, 64_001], nil}
     ]
 

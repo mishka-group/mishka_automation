@@ -362,11 +362,22 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         assert [%{level: :error, field: "max_cost", node: "ask", message: said}] =
                  wrong(ctx, workflow)
 
-        assert unmarked(said) == "Most cost must be more than 0. Leave it empty for no cap."
+        assert unmarked(said) == "Most cost must be 0.01 or more. Leave it empty for no cap."
         assert Live.stage_state(%{id: workflow.id, actor: ctx.admin}) == :blocked
+
+        said = "must be 0.01 or more"
+        assert text(view, "#" <> form_id(view, "step-setup")) =~ said
+
+        # Opened again, it says so with nothing typed, and the draft is as it was.
+        kept = settings(view, workflow)
+        view = open(conn, workflow)
+        assert text(view, "#" <> form_id(view, "step-setup")) =~ said
+        assert text(view, "#" <> form_id(view, "step-setup")) =~ @settings["ai.agent"]["prompt"]
+        assert settings(view, workflow) == kept
 
         type(view, %{"max_cost" => "0.5"})
         assert settings(view, workflow)["max_cost"] == 0.5
+        refute text(view, "#" <> form_id(view, "step-setup")) =~ said
         assert wrong(ctx, workflow) == []
       end)
     end

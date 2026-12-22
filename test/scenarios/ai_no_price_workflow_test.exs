@@ -120,16 +120,16 @@ defmodule MishkaAutomation.Scenarios.AINoPriceWorkflowTest do
   test "Most cost never stops an agent on a model with no price; its rounds do", ctx do
     provider!(ctx)
     for turn <- looks(3), do: AI.expect_call(ctx.stand_in, turn)
-    {_workflow, run} = run!(ctx, %{"max_cost" => 0.000001, "rounds" => 3})
+    {_workflow, run} = run!(ctx, %{"max_cost" => 0.01, "rounds" => 3})
 
     assert %{"capped" => "rounds", "turns" => 3} = run.data["steps"]["agent"]["output"]
     assert Enum.all?(of_run(ctx, Usage, run), &(&1.cost_from == :none))
   end
 
   test "Most cost stops the same agent once its model has a price", ctx do
-    provider!(ctx, %{"nobodys-model" => {3, 15}})
+    provider!(ctx, %{"nobodys-model" => {3_000, 15_000}})
     AI.expect_call(ctx.stand_in, hd(looks(1)))
-    {_workflow, run} = run!(ctx, %{"max_cost" => 0.000001, "rounds" => 3})
+    {_workflow, run} = run!(ctx, %{"max_cost" => 0.01, "rounds" => 3})
 
     assert %{"capped" => "cost", "turns" => 1} = run.data["steps"]["agent"]["output"]
   end

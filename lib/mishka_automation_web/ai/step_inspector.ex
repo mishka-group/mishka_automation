@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Builder.StepRail
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
 
   @impl MishkaAutomationWeb.Builder.StepInspector
@@ -53,7 +54,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   def agent?(module), do: module |> struct() |> Map.has_key?(:tools)
 
   @impl Phoenix.LiveComponent
-  def mount(socket), do: {:ok, assign(socket, offers: nil, adding?: false)}
+  def mount(socket), do: {:ok, assign(socket, offers: nil, adding?: false, opened: nil)}
 
   @impl Phoenix.LiveComponent
   def update(assigns, socket) do
@@ -61,6 +62,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       socket
       |> assign(assigns)
       |> offers()
+      |> saved_said()
 
     {:ok, new_socket}
   end
@@ -85,9 +87,27 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
   defp offers(socket), do: socket
 
+  # A number the draft holds and the step refuses is said under its box as the Prompt form opens, as
+  # it was when it was typed (`PromptSetup.changed/2`); the draft is left as it is.
+  defp saved_said(%{assigns: %{chip: "setup", offers: %{}} = assigns} = socket) do
+    id = form_id("step-setup", assigns)
+    %{settings: settings, settings_module: module} = assigns.kept.setup
+
+    with true <- assigns.opened != id,
+         {:error, _refused} <- settings |> Shapes.to_data() |> module.builder(),
+         do: settings |> PromptSetup.saved_numbers() |> put_numbers(id)
+
+    assign(socket, :opened, id)
+  end
+
+  defp saved_said(socket), do: assign(socket, :opened, nil)
+
+  defp put_numbers(numbers, _id) when numbers == %{}, do: :ok
+  defp put_numbers(numbers, id), do: Live.put_values(id, numbers)
+
   @impl Phoenix.LiveComponent
   def handle_async(:offers, {:ok, offers}, socket),
-    do: {:noreply, assign(socket, :offers, offers)}
+    do: {:noreply, socket |> assign(:offers, offers) |> saved_said()}
 
   def handle_async(:offers, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :offers, :failed)}

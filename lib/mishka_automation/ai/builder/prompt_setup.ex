@@ -42,12 +42,14 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   }
 
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaGervaz.Form.Web.Events.RelationHandler
+  alias MishkaGervaz.Errors
+  alias MishkaGervaz.Form.Web.Events.{Helpers, RelationHandler}
 
   @most_candidates 3
   @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens)
   @texts ~w(prompt instructions rubric effort shape)
   @switches ~w(unsure judge_sees_models)
+  @caps @numbers ++ ["max_cost"]
 
   mishka_gervaz do
     form do
@@ -477,7 +479,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
       end
 
       hooks do
-        on_validate &Typed.changed/2
+        on_validate &PromptSetup.changed/2
       end
 
       events do
@@ -604,7 +606,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     settings = Shapes.to_data(settings)
 
     settings
-    |> Map.take(@numbers ++ @texts ++ @switches ++ ["max_cost"])
+    |> Map.take(@caps ++ @texts ++ @switches)
     |> Map.new(fn {key, value} -> {String.to_existing_atom(key), value} end)
     |> Map.put_new(:unsure, true)
     |> Map.put_new(:judge_sees_models, false)
@@ -616,6 +618,39 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
       labels: List.wrap(settings["labels"]),
       answered_by: for("user:" <> id <- List.wrap(settings["answered_by"]), do: id)
     })
+  end
+
+  @doc """
+  The form's `on_validate`: what is typed goes into the draft (`Typed.changed/2`). A cap put in the
+  form as it opens (`saved_numbers/1`) is a number, where one typed is a text: it changes nothing,
+  and each one its field refuses has its sentence under it again, as when it was typed.
+  """
+  @spec changed(map(), map()) :: map() | {map(), map()}
+  def changed(%{"_target" => ["form", cap], "form" => form} = params, state) when cap in @caps do
+    case is_number(form[cap]) do
+      true -> {params, refused(form, state)}
+      false -> Typed.changed(params, state)
+    end
+  end
+
+  def changed(params, state), do: Typed.changed(params, state)
+
+  defp refused(form, state) do
+    state.static.fields
+    |> Enum.filter(&is_number(form[to_string(&1.name)]))
+    |> Helpers.validate_typed_params(form, state)
+    |> Map.new(fn {field, {message, vars}} ->
+      {field, [Errors.translate_error(message, vars)]}
+    end)
+  end
+
+  @doc "The caps a step's `settings` hold, by field."
+  @spec saved_numbers(map() | nil) :: %{atom() => number()}
+  def saved_numbers(settings) do
+    for {key, value} <- settings |> Shapes.to_data() |> Map.take(@caps),
+        is_number(value),
+        into: %{},
+        do: {String.to_existing_atom(key), value}
   end
 
   @impl SetupForm
