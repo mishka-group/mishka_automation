@@ -431,6 +431,18 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   def answer(_step_run), do: nil
 
+  @doc """
+  The words of a step run that ended but did not go well (`answer/1`'s `:warn`: "Ended: no tools"),
+  nil for any other.
+  """
+  @spec fell_short(map() | nil) :: String.t() | nil
+  def fell_short(step_run) do
+    case answer(step_run) do
+      %{tone: :warn, label: label} -> label
+      _went_well -> nil
+    end
+  end
+
   defp answer_of(%{output: %{"timeout" => true}}), do: ended()
   defp answer_of(%{outcome: "timed_out"}), do: ended()
   defp answer_of(%{outcome: "approved"}), do: %{label: gettext("Approved"), tone: :ok}

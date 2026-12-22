@@ -293,6 +293,23 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
       end
     end
 
+    test "a step that ended with no tools is a warning in the Control room's trace", ctx do
+      input = %{"outcomes" => %{"look" => "no_tools"}}
+      steps = [{"look", "test.look"}, {"save", "test.work"}]
+      run = looked!(ctx, %{"name" => "One"}, steps, input)
+
+      for user <- ctx.people do
+        path = MishkaAutomationWeb.Routes.control_path(trace: run.id)
+        {:ok, view, _html} = build_conn_for_host() |> log_in(user) |> live(path)
+        render_async(view)
+
+        look = "[data-testid=control-trace] [data-testid=control-span]"
+        assert has_element?(view, look <> "[data-state=warned]", words("1. Look"))
+        assert has_element?(view, look <> "[data-state=skip]", words("2. Save"))
+        assert words_of(view, "[data-testid=control-trace]") =~ "Ended: no tools"
+      end
+    end
+
     test "a together group names each branch, on its own step too", ctx do
       group = %{"name" => "Checks", "mode" => "together"}
       steps = for id <- ~w(one two three), do: {id, "test.look"}

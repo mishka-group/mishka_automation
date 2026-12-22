@@ -2050,7 +2050,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   defp note_ink(:fail), do: "#a23a52"
-  defp note_ink(:wait), do: "#8a5a00"
+  defp note_ink(state) when state in [:wait, :warned], do: "#8a5a00"
   defp note_ink(_state), do: "#5c5a54"
 
   defp trace_pill(:run),

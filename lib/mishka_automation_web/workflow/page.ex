@@ -444,7 +444,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp reach(newest, rows, run) do
     round = rows |> Enum.map(& &1.visit) |> Enum.max()
-    ended = fell_short(newest)
+    ended = RunPage.fell_short(newest)
 
     %{
       state:
@@ -454,13 +454,6 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
     }
-  end
-
-  defp fell_short(step_run) do
-    case RunPage.answer(step_run) do
-      %{tone: :warn, label: label} -> label
-      _went_well -> nil
-    end
   end
 
   defp step_state(:succeeded, _run), do: :done
