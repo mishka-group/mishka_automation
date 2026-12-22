@@ -113,7 +113,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         answered_or_asking(turn, resume, {settings, data, context, turns, plan})
 
       {%{state: :asking} = turn, _none} ->
-        asking(turn, settings, context, plan, [turn])
+        asking(turn, turns, settings, context, plan, [turn])
 
       {%{state: :answered}, _resume} ->
         ended(settings, turns, context, %{capped: nil, answer: nil})
@@ -128,7 +128,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp answered_or_asking(turn, resume, {settings, data, context, turns, plan}) do
     case turn.asked_with do
       %{"piece" => piece} when piece == :erlang.map_get(:piece_id, context) ->
-        asking(turn, settings, context, plan, [turn])
+        asking(turn, turns, settings, context, plan, [turn])
 
       _woken ->
         approvals = Review.approvals(turn.pending, resume)
@@ -519,7 +519,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         ended(settings, turns, context, %{capped: Atom.to_string(capped), answer: nil})
 
       walked.pending != [] ->
-        asking(turn, settings, context, plan, heard.new)
+        asking(turn, turns, settings, context, plan, heard.new)
 
       turn.state == :answered ->
         ended(settings, turns, context, %{capped: nil, answer: nil})
@@ -530,8 +530,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   # `new`: the turns whose model answered in this piece, told in the log before the card is.
-  defp asking(turn, settings, context, plan, new) do
-    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan))
+  # `turns` hold this one, so a cap they reach already ends the step once its calls ran.
+  defp asking(turn, turns, settings, context, plan, new) do
+    cap = cap(settings, turns)
+    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan), cap)
     {:ok, %{wait: %{decision: decision}, log: turn_lines(new)}}
   end
 

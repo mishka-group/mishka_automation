@@ -110,7 +110,16 @@ defmodule MishkaAutomation.Decisions.Card do
 
       field :effect, String.t(),
         derives: "validate(enum=String[public::outside::own::change::risky])"
+
+      field :later, boolean(),
+        default: false,
+        derives: "validate(boolean)",
+        doc: "On a card with `then`: a step after the card's own, which runs only as `then` says."
     end
+
+    field :then, String.t(),
+      derives: "validate(optional=[string, max_len=160])",
+      doc: "What stands over the `later` items of `next`: when they run, or why none does."
 
     sub_field :proof, list(struct()), structs: true do
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=120)"
@@ -165,22 +174,26 @@ defmodule MishkaAutomation.Decisions.Card do
   @doc """
   The card of the decision `decision` (as the step returned it) at step `step_id` of `definition`,
   for `run` (its workflow and project loaded). Its `first` (items of `next`) is what the yes runs
-  itself, listed before the steps after the card. Answers the card map and its class.
+  itself, listed before the steps after the card, and its `then` (`"on"` and `"text"`) says how its
+  step ends after that: only the steps the outcome `on` leads to are listed, under `text`. Answers
+  the card map and its class.
   """
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
     step = Enum.find(definition.steps, &(&1.id == step_id))
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
     {first, given} = Map.pop(given, "first", [])
+    {finish, given} = Map.pop(given, "then")
     gate? = given["level_gate"] == true or given["review"] == "error"
-    after_steps = covers(gate?, step, definition, step_id)
+    after_steps = covers(gate?, step, ending_on(definition, step_id, finish), step_id)
     input = run |> from_input() |> Map.merge(from_steps(definition, step_id, run))
     class = class_of(step, after_steps, given["card_class"])
 
     card =
       definition
       |> read(step, step_id, after_steps, run)
-      |> Map.update!("next", &Enum.take(first ++ &1, @max_next))
+      |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
+      |> Map.put("then", then_words(finish, after_steps))
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
       |> Map.merge(ends(definition, step, step_id, {gate?, given["review"]}))
@@ -196,6 +209,22 @@ defmodule MishkaAutomation.Decisions.Card do
       {:ok, built} -> {:ok, MishkaAutomation.Shapes.to_data(built), class}
       {:error, errors} -> {:error, errors}
     end
+  end
+
+  defp later(items, nil), do: items
+  defp later(items, _finish), do: Enum.map(items, &Map.put(&1, "later", true))
+
+  # An `ok` end with no step after it has nothing to say.
+  defp then_words(nil, _after_steps), do: nil
+  defp then_words(%{"on" => "ok"}, []), do: nil
+  defp then_words(%{"text" => text}, _after_steps), do: text
+
+  # The definition with only the edges of `step_id` its step may still end on.
+  defp ending_on(definition, _step_id, nil), do: definition
+
+  defp ending_on(definition, step_id, %{"on" => outcome}) do
+    edges = Enum.reject(definition.edges, &(&1.from == step_id and &1.on != outcome))
+    %{definition | edges: edges}
   end
 
   @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]

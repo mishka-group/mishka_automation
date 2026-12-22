@@ -202,7 +202,13 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
         )
     }
 
-  defp workflow!(ctx, settings \\ %{}, level \\ 4) do
+  @pipes [
+    %{"from" => "agent", "to" => "done"},
+    %{"from" => "agent", "to" => "done", "on" => "stopped"},
+    %{"from" => "agent", "to" => "done", "on" => "capped"}
+  ]
+
+  defp workflow!(ctx, settings \\ %{}, level \\ 4, pipes \\ @pipes) do
     draft = %{
       "meta" => %{"name" => "Agent desk"},
       "triggers" => [%{"type" => "manual"}],
@@ -217,11 +223,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
           "settings" => %{"message" => "Agent: {{steps.agent.output.text}}"}
         }
       ],
-      "pipes" => [
-        %{"from" => "agent", "to" => "done"},
-        %{"from" => "agent", "to" => "done", "on" => "stopped"},
-        %{"from" => "agent", "to" => "done", "on" => "capped"}
-      ]
+      "pipes" => pipes
     }
 
     %{project_id: ctx.project.id, draft: draft}
@@ -583,6 +585,40 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert run.data["steps"]["agent"]["outcome"] == "capped"
       assert run.data["steps"]["agent"]["output"]["capped"] == "tool_calls"
       assert [%{calls: [%{"state" => "ran"}, %{"state" => "capped"}]}] = turns(ctx, run)
+    end
+  end
+
+  describe "what a card says comes next" do
+    test "the calls surely run; the steps after the agent only if it finishes", ctx do
+      read_and_create(ctx)
+      run = run!(ctx, workflow!(ctx))
+      _asked = AI.assert_asked(ctx.stand_in)
+      assert [%{decision: decision}] = cards(ctx, run)
+
+      assert decision["then"] == "Then, if the agent finishes"
+
+      assert [%{"text" => "Create a project"} = sure, %{"text" => "done", "later" => true}] =
+               decision["next"]
+
+      refute sure["later"]
+    end
+
+    test "on the last round the agent has, it stops there: only what its cap leads to follows",
+         ctx do
+      for pipes <- [
+            [%{"from" => "agent", "to" => "done"}],
+            [%{"from" => "agent", "to" => "done", "on" => "capped"}]
+          ] do
+        read_and_create(ctx)
+        run = run!(ctx, workflow!(ctx, %{"rounds" => 1}, 4, pipes))
+        _asked = AI.assert_asked(ctx.stand_in)
+        assert [%{decision: decision}] = cards(ctx, run)
+
+        assert decision["then"] == "Then the agent stops: this was the last round it has."
+        assert [%{"text" => "Create a project"} | later] = decision["next"]
+        reached = for %{"on" => "capped"} <- pipes, do: "done"
+        assert Enum.map(later, & &1["text"]) == reached
+      end
     end
   end
 

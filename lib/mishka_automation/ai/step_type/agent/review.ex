@@ -11,7 +11,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   value under a name that reads like a secret hidden. What does not fit is never dropped in
   silence: a value cut short, an argument or a call left out says so and points to "The calls",
   which holds every call as the model sent it, with the tool's id. What a yes runs comes first in
-  "If you approve, this happens next" (`first`, `MishkaAutomation.Decisions.Card`).
+  "If you approve, this happens next" (`first`, `MishkaAutomation.Decisions.Card`); the steps after
+  the agent stand apart from them, as what follows only if the agent finishes, and when the turn was
+  the last one a cap of the step allows the card says that the agent then stops (`then`).
 
   Who answers it is the step's `answered_by`, else the person who started the run. A rejection does
   not stop the run: the agent is told no, with the reason, and goes on without the tool
@@ -40,10 +42,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   @doc """
   The decision of the `pending` calls (`%{"id", "tool", "arguments"}`) of turn `turn`, for a step
   with `settings` and the engine's `context`. `facts` is each tool's name and effect
-  (`MishkaAutomation.AI.StepType.Agent.Tools.facts/1`).
+  (`MishkaAutomation.AI.StepType.Agent.Tools.facts/1`), and `cap` the cap the step reaches with
+  this turn (`MishkaAutomation.AI.StepType.Agent.Turn.cap/2`), nil while it may go on.
   """
-  @spec decision([map()], pos_integer(), struct(), map(), map()) :: map()
-  def decision(pending, turn, settings, context, facts \\ %{}) do
+  @spec decision([map()], pos_integer(), struct(), map(), map(), String.t() | nil) :: map()
+  def decision(pending, turn, settings, context, facts \\ %{}, cap \\ nil) do
     tools = tools(pending, facts)
 
     %{
@@ -54,6 +57,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       chips: chips(tools),
       look: look(pending),
       first: first(tools),
+      then: then_ends(cap),
       proof: [
         %{"text" => gettext("Turn"), "value" => Integer.to_string(turn), "tone" => "ok"},
         %{
@@ -118,6 +122,25 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
     Enum.map(shown, &%{"text" => times(&1), "effect" => Map.get(@effects, &1.effect, "own")}) ++
       rest_of(rest)
   end
+
+  # How the step may end after a yes, and what the card says of it.
+  defp then_ends(nil),
+    do: %{
+      "on" => "ok",
+      "text" => plain("default", gettext_noop("Then, if the agent finishes"), [])
+    }
+
+  defp then_ends(cap), do: %{"on" => "capped", "text" => last_round(cap)}
+
+  defp last_round("rounds"),
+    do:
+      plain("default", gettext_noop("Then the agent stops: this was the last round it has."), [])
+
+  defp last_round("time"),
+    do: plain("default", gettext_noop("Then the agent stops: its time is used up."), [])
+
+  defp last_round(_cost),
+    do: plain("default", gettext_noop("Then the agent stops: its cost limit is reached."), [])
 
   defp rest_of([]), do: []
 

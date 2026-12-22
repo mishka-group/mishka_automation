@@ -575,13 +575,16 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @doc """
   What answering yes leads to: the card's own sentence (`decision["risk"]`), else one sentence
   from its next steps (`decision["next"]`), the first that makes something public, cannot be taken
-  back or reaches outside the site, else nil.
+  back or reaches outside the site, else nil. A step the yes does not surely lead to (`"later"`) is
+  left out: its word stands beside it in the list.
   """
   @spec risk(map() | nil) :: String.t() | nil
   def risk(%{"risk" => "" <> _ = risk}), do: risk
 
   def risk(%{"next" => [_ | _] = next}) do
-    Enum.find_value(next, fn
+    next
+    |> Enum.reject(&(&1["later"] == true))
+    |> Enum.find_value(fn
       %{"effect" => "public", "text" => step} ->
         gettext("If you approve, \"{$step}\" makes it public.", step: step)
 
@@ -680,6 +683,20 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       {@rest}
     >{@left}</LivePage.countdown>{@rest_text}
     """
+  end
+
+  @doc """
+  The rows of "If you approve, this happens next": each step of `decision["next"]` with its number,
+  and the card's `then` (with nil), over the steps that run only after the card's own step ends.
+  """
+  @spec next_rows(map()) :: [{map(), pos_integer()} | {String.t(), nil}]
+  def next_rows(%{"next" => next} = decision) do
+    {now, later} = next |> Enum.with_index(1) |> Enum.split_while(&(elem(&1, 0)["later"] != true))
+
+    case decision["then"] do
+      text when is_binary(text) -> now ++ [{text, nil} | later]
+      _none -> now ++ later
+    end
   end
 
   @doc "The word of a step's effect in \"If you approve, this happens next\"."

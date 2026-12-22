@@ -244,7 +244,7 @@ defmodule MishkaAutomation.AI.AgentTest do
     test "the biggest card fits the card's limits" do
       arguments = Map.new(1..20, &{"field_#{&1}", String.duplicate("a", 5_000)})
       calls = for n <- 1..40, do: %{"id" => "#{n}", "tool" => "a.t#{n}", "arguments" => arguments}
-      decision = calls |> card_of() |> Map.delete(:first)
+      decision = calls |> card_of() |> Map.drop([:first, :then])
       assert {:ok, _card} = decision |> MishkaAutomation.Shapes.to_data() |> Card.builder()
     end
   end

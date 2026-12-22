@@ -881,6 +881,44 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=chosen-approve]")
   end
 
+  test "what the yes runs itself stands apart from what follows only if the agent finishes",
+       ctx do
+    run = run!(ctx, "Agent", [ask("ask", "Let the agent use it?")])
+    words = "Then, if the agent finishes"
+
+    next = [
+      %{"text" => "Create a project", "effect" => "change"},
+      %{"text" => "Publish it", "effect" => "public", "later" => true}
+    ]
+
+    for {later, then_rows} <- [{next, [words]}, {Enum.take(next, 1), []}] do
+      wait =
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+
+      decision =
+        Map.merge(wait.decision, %{"next" => later, "then" => List.first(then_rows)})
+
+      Ash.Seed.update!(wait, %{decision: decision})
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      rows =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=chosen-next] > li")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
+
+      assert [first | rest] = rows
+      assert first =~ "1 Create a project"
+      assert Enum.take(rest, 1) == then_rows
+      assert has_element?(view, "[data-testid=chosen-then]") == (then_rows != [])
+      refute render(view) =~ "makes it public"
+    end
+  end
+
   test "the lesson switch of Reject saves what it shows, after the other inputs changed", ctx do
     run = run!(ctx, "Lesson", [ask("ask", "Approve the post")])
     {:ok, view, _html} = live(ctx.conn, @path)

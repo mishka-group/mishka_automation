@@ -2001,17 +2001,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             data-testid="chosen-next"
           >
             <li
-              :for={{step, n} <- Enum.with_index(@d["next"], 1)}
+              :for={{step, n} <- Parts.next_rows(@d)}
               class="flex items-center gap-2.5 text-[12.5px] font-semibold text-[#3a382f]"
+              data-testid={is_nil(n) && "chosen-then"}
             >
-              <span class={[
-                "flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-[#f2f1fc] text-[11px] font-bold text-[#4f4bcc]",
-                Components.mono_font()
-              ]}>
+              <span :if={is_nil(n)} class="mt-1 text-[10.5px] font-bold text-[#6f6d68]">{step}</span>
+              <span
+                :if={n}
+                class={[
+                  "flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-[#f2f1fc] text-[11px] font-bold text-[#4f4bcc]",
+                  Components.mono_font()
+                ]}
+              >
                 {n}
               </span>
-              <span class="min-w-0 [overflow-wrap:anywhere]">{step["text"]}</span>
-              <Components.chip>{Parts.effect_word(step["effect"])}</Components.chip>
+              <span :if={n} class="min-w-0 [overflow-wrap:anywhere]">{step["text"]}</span>
+              <Components.chip :if={n}>{Parts.effect_word(step["effect"])}</Components.chip>
             </li>
           </ol>
 
