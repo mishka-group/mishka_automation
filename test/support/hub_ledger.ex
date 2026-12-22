@@ -178,6 +178,10 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
     belongs_to :book, MishkaAutomation.Test.HubLedger.Book,
       public?: true,
       attribute_public?: false
+
+    belongs_to :parent, MishkaAutomation.Test.HubLedger.Entry,
+      public?: true,
+      attribute_public?: false
   end
 
   calculations do

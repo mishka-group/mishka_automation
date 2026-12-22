@@ -662,17 +662,15 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @doc """
   The fields of the related records among `fields`, a call's checked `fields` map, by resource,
-  as atoms (`%{Tag => [:name]}`); empty for a list, which names only the tool's own. No query.
+  as atoms (`%{Tag => [:name]}`), a related record of the tool's own type among them; empty for a
+  list, which names only the tool's own. No query.
   """
   @spec related_fields(t(), [String.t()] | map() | nil, map() | nil) ::
           %{module() => [atom() | {atom(), map()}]}
   def related_fields(tool, fields, inputs \\ nil)
 
   def related_fields(%__MODULE__{} = tool, %{} = fields, inputs) do
-    own = type_of(tool.resource)
-
     for {type, resource} <- field_types(tool),
-        type != own,
         names = fields[type],
         is_list(names),
         into: %{} do
