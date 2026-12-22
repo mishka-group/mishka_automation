@@ -605,7 +605,7 @@ defmodule MishkaAutomation.AI.Call do
   ## The keys, one by one
 
   defp keyed(sent, [name | others]) do
-    case secret(sent.request.site_id, name) do
+    case secret(sent.request.site_id, name, sent.base[:base_url]) do
       {:ok, secret} ->
         secret
         |> Auth.unlogged(fn -> sent(sent, secret) end)
@@ -617,10 +617,10 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
-  defp secret(_site_id, nil), do: {:ok, ""}
+  defp secret(_site_id, nil, _url), do: {:ok, ""}
 
-  defp secret(site_id, name) do
-    with {:ok, secret, _connection} <- Auth.key(site_id, name), do: {:ok, secret}
+  defp secret(site_id, name, url) do
+    with {:ok, secret, _connection} <- Auth.key(site_id, name, url), do: {:ok, secret}
   end
 
   defp next({:key_refused, sentence}, sent, name, others) do

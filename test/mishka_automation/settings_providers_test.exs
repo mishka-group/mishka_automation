@@ -217,6 +217,31 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     end
   end
 
+  test "a provider's address on another host asks for its key again, which moves with it", ctx do
+    MishkaAutomation.Test.AI.key_check()
+    save = &ProviderKeys.save(ctx.admin, ctx.site.id, &1)
+    [first, second] = for n <- 1..2, do: "lk-test-not-a-real-key-0#{n}"
+    typed = %{provider: "local", face: "address", model: "our-model-1", unattended: true}
+
+    assert {:ok, %{slug: slug}} =
+             save.(Map.merge(typed, %{address: "http://localhost:4998/v1", address_key: first}))
+
+    replace = %{provider: slug, face: "replace", why: "Moved", unattended: true}
+    moved = Map.put(replace, :address, "http://localhost:4997/v1")
+
+    assert {:error, [address_key: sentence]} = save.(moved)
+    assert unmarked(sentence) == "The address is another one now. Paste its key again."
+    assert %{row: %{base_url: "http://localhost:4998/v1"}} = Providers.find(ctx.site.id, slug)
+
+    # The same host at another path keeps its key.
+    assert {:ok, _saved} = save.(Map.put(replace, :address, "http://localhost:4998/v2"))
+
+    assert {:ok, _saved} = save.(Map.put(moved, :address_key, second))
+    assert %{row: row, keys: [%{connection: connection}]} = Providers.find(ctx.site.id, slug)
+    assert {row.base_url, connection.base_url} == {moved.address, moved.address}
+    assert sealed(ctx.site, connection) == second
+  end
+
   defp person(:site_admin, ctx), do: ctx.admin
   defp person(:master, _ctx), do: MishkaCmsCore.Test.Admin.create_admin("master281@example.com")
 

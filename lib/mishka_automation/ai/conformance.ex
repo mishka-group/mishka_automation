@@ -171,20 +171,20 @@ defmodule MishkaAutomation.AI.Conformance do
   defp keys_open(provider, plugin) do
     %{needs: needs, base_url: base_url} = Plugins.values(plugin)
 
-    with {:ok, _base} <- Auth.address(provider.base_url || base_url) do
+    with {:ok, base} <- Auth.address(provider.base_url || base_url) do
       provider
       |> Ash.load!([keys: [:connection_name]], authorize?: false, tenant: provider.site_id)
       |> Map.fetch!(:keys)
-      |> opened(provider.site_id, needs)
+      |> opened(provider.site_id, needs, base[:base_url])
     end
   end
 
-  defp opened([], _site_id, needs) when needs in [:key, :both],
+  defp opened([], _site_id, needs, _url) when needs in [:key, :both],
     do: {:error, plain("default", gettext_noop("It has no key to test."), [])}
 
-  defp opened(keys, site_id, _needs) do
+  defp opened(keys, site_id, _needs, url) do
     Enum.reduce_while(keys, :ok, fn key, :ok ->
-      case Auth.key(site_id, to_string(key.connection_name)) do
+      case Auth.key(site_id, to_string(key.connection_name), url) do
         {:ok, _secret, _connection} -> {:cont, :ok}
         {:error, sentence} -> {:halt, {:error, sentence}}
       end

@@ -150,13 +150,18 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   no row, no line, no telemetry, no answer. It tells
   `[:mishka_cms, :automation_connection, :opened]` with `:site_id`, `:connection` and
   `run_id: nil`.
+
+  `url` is the address the call goes to, when it is not the connection's own: a secret is opened
+  only for its connection's host, so one that goes elsewhere is refused (`:other_host`,
+  `address_of/2`) before the secret is opened.
   """
-  @spec for_model(String.t(), String.t()) ::
+  @spec for_model(String.t(), String.t(), String.t() | nil) ::
           {:ok, %{connection: Connection.t(), secret: String.t()}}
           | {:error, atom(), String.t()}
-  def for_model(site_id, name) do
+  def for_model(site_id, name, url \\ nil) do
     with {:ok, connection} <- found(site_id, name),
          {:ok, _kind} <- usable(connection),
+         {:ok, _address} <- address(connection, url),
          {:ok, secret} <- opened(connection) do
       meta = %{site_id: site_id, run_id: nil, connection: name}
       :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)

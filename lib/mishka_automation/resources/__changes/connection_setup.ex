@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
       `/`); one that is never sent keeps none;
     * the `secret` argument, 8 to 4096 bytes, is sealed into `sealed_secret`
       (`MishkaAutomation.Resources.Actions.Sign.seal/1`); a create needs one, an update without one keeps the
-      saved secret;
+      saved secret, unless its address moves to another host: then the secret is typed again;
     * `ends_in` sets `ends_at` ("never", or 30, 90 or 365 days from now; "keep" changes nothing);
     * `paused` switches it off or on.
 
@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
         refuse(changeset, :secret, said(noun, :missing), :argument)
 
       {nil, :update} ->
-        changeset
+        same_host(changeset, noun)
 
       {typed, _type} when byte_size(typed) < 8 ->
         refuse(changeset, :secret, said(noun, :short), :argument)
@@ -109,14 +109,30 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionSetup do
     end
   end
 
+  # A saved secret stays with the host it was typed for: another host asks for it again.
+  defp same_host(%{data: %{base_url: from} = saved} = changeset, noun) when is_binary(from) do
+    with to when is_binary(to) <- Changeset.get_attribute(changeset, :base_url),
+         {:error, :other_host, _sentence} <- Sign.address_of(saved, to) do
+      refuse(changeset, :secret, said(noun, :moved), :argument)
+    else
+      _same -> changeset
+    end
+  end
+
+  defp same_host(changeset, _noun), do: changeset
+
   # A form that asks for a key (the Provider page's) says "key" where every other kind says
   # "secret": `context: %{secret_noun: :key}`.
   defp said(:key, :missing), do: gettext("Paste the key.")
   defp said(:key, :short), do: gettext("This looks too short for a key.")
   defp said(:key, :long), do: gettext("This is too long for a key.")
+  defp said(:key, :moved), do: gettext("The address is another one now. Paste its key again.")
   defp said(_secret, :missing), do: gettext("Paste the secret.")
   defp said(_secret, :short), do: gettext("This looks too short for a secret.")
   defp said(_secret, :long), do: gettext("This is too long for a secret.")
+
+  defp said(_secret, :moved),
+    do: gettext("The address is another one now. Paste its secret again.")
 
   defp ends(changeset) do
     case Changeset.get_argument(changeset, :ends_in) do

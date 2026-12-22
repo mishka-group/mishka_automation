@@ -8,8 +8,10 @@ defmodule MishkaAutomation.AI.Auth do
   (`MishkaAutomation.AI.Call`), Knowledge's embedder and its reranker open a site's key and check
   where it goes.
 
-    * `key/2` opens the secret of the site's connection `name` for this one call
-      (`MishkaAutomation.Resources.Actions.Sign.for_model/2`, one read). The caller hands it to
+    * `key/3` opens the secret of the site's connection `name` for this one call
+      (`MishkaAutomation.Resources.Actions.Sign.for_model/3`, one read), and only when the call
+      goes to the connection's own host: a provider whose address was changed since its key was
+      typed gets no key until it is typed again. The caller hands it to
       ReqLLM as `api_key:` and keeps it nowhere: no row, no line, no telemetry, no answer. A key
       is only ever looked up on the site it is asked for, so a key of one site never signs a call
       of another.
@@ -70,11 +72,13 @@ defmodule MishkaAutomation.AI.Auth do
 
   @doc """
   The secret of the connection `name` of `site_id`: `{:ok, secret, connection}`, or
-  `{:error, sentence}` when it is missing, paused, ended or unreadable.
+  `{:error, sentence}` when it is missing, paused, ended or unreadable, or when `url`, the address
+  the call goes to, is not on the connection's own host.
   """
-  @spec key(String.t(), String.t()) :: {:ok, String.t(), map()} | {:error, String.t()}
-  def key(site_id, name) when is_binary(site_id) and is_binary(name) do
-    case Sign.for_model(site_id, name) do
+  @spec key(String.t(), String.t(), String.t() | nil) ::
+          {:ok, String.t(), map()} | {:error, String.t()}
+  def key(site_id, name, url \\ nil) when is_binary(site_id) and is_binary(name) do
+    case Sign.for_model(site_id, name, url) do
       {:ok, %{connection: connection, secret: secret}} -> {:ok, secret, connection}
       {:error, _why, sentence} -> {:error, sentence}
     end

@@ -102,6 +102,24 @@ defmodule MishkaAutomation.ConnectionTest do
     assert is_nil(hook.base_url)
   end
 
+  test "a saved secret stays with its host: another one asks for it again", ctx do
+    {:ok, connection} = create(ctx, %{})
+    update = &MishkaAutomation.update_connection(connection, &1, ctx.opts)
+
+    for moved <- ["https://elsewhere.example", @base <> ":8443"] do
+      assert {:error, error} = update.(%{base_url: moved})
+
+      assert unmarked(message(error, :secret)) ==
+               "The address is another one now. Paste its secret again."
+    end
+
+    assert {:ok, %{sealed_secret: sealed}} = update.(%{base_url: @base <> "/v2"})
+    assert sealed == connection.sealed_secret
+
+    assert {:ok, %{base_url: "https://elsewhere.example"}} =
+             update.(%{base_url: "https://elsewhere.example", secret: "a-new-secret-3"})
+  end
+
   test "a secret is replaced, never read; ends, pauses and comes back", ctx do
     {:ok, connection} = create(ctx, %{})
     sealed = connection.sealed_secret

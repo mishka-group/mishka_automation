@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
       address, list the models its plugin offers when it has none yet, and start its conformance
       test (`MishkaAutomation.Settings.Providers.test/2`).
     * **Replace the key** seals the new key into the provider's first key, with why in the
-      connection's history, and tests it again. A provider whose first key was refused at its
+      connection's history, and tests it again. A key is only sent to the host it was typed for
+      (`MishkaAutomation.AI.Auth.key/3`), so an address on another host asks for the key again. A provider whose first key was refused at its
       test is given a new key the same way, never a second connection.
     * **Add a second key** seals a key of its own name and links it after the others, with what
       it is used for (`spare`, `unattended`, `attended`).
@@ -44,6 +45,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     Scope
   }
 
+  alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.Settings.Providers
   alias MishkaInstaller.Event.Hook
 
@@ -93,15 +95,40 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   defp key_refusal(%{face: face} = typed, provider) do
     field = key_field(provider, face)
 
-    case blank(typed[field]) do
-      nil when field == :key and face == "replace" -> {field, gettext("Paste the new key.")}
-      nil when field == :key -> {field, gettext("Paste the key.")}
+    case key_said(blank(typed[field]) || moved(typed, provider), field, face) do
       nil -> nil
-      key when byte_size(key) < @shortest -> {field, gettext("This looks too short for a key.")}
-      key when byte_size(key) > @longest -> {field, gettext("This is too long for a key.")}
-      _key -> nil
+      sentence -> {field, sentence}
     end
   end
+
+  defp key_said(:moved, _field, _face),
+    do: gettext("The address is another one now. Paste its key again.")
+
+  defp key_said(nil, :key, "replace"), do: gettext("Paste the new key.")
+  defp key_said(nil, :key, _face), do: gettext("Paste the key.")
+  defp key_said(nil, _address_key, _face), do: nil
+
+  defp key_said(key, _field, _face) when byte_size(key) < @shortest,
+    do: gettext("This looks too short for a key.")
+
+  defp key_said(key, _field, _face) when byte_size(key) > @longest,
+    do: gettext("This is too long for a key.")
+
+  defp key_said(_key, _field, _face), do: nil
+
+  # An address on another host than the one the kept key was typed for: the key is typed again.
+  defp moved(%{face: face} = typed, %{keys: [%{connection: %Connection{} = connection} | _rest]})
+       when face in ["address", "replace"] do
+    with address when is_binary(address) <- blank(typed[:address]),
+         true <- address?(address),
+         {:error, :other_host, _sentence} <- Sign.address_of(connection, address) do
+      :moved
+    else
+      _same -> nil
+    end
+  end
+
+  defp moved(_typed, _provider), do: nil
 
   # The window asks for an API key (`key`), or for a key only if the address needs one
   # (`address_key`) for a model you host; a second key is always an API key.
@@ -309,10 +336,14 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   defp sealed(actor, site_id, provider, row, key, typed) do
     case provider.keys do
       [%{connection: %Connection{} = connection} | _rest] ->
-        reason = blank(typed[:why]) || gettext("A new key, given in its place.")
+        params = %{
+          secret: key,
+          base_url: row.base_url || provider.base_url,
+          reason: blank(typed[:why]) || gettext("A new key, given in its place.")
+        }
 
         connection
-        |> Scope.update(:update, %{secret: key, reason: reason}, actor, context: @context)
+        |> Scope.update(:update, params, actor, context: @context)
         |> key_refused(:key)
         |> case do
           {:ok, connection} -> {:ok, to_string(connection.name)}
