@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @page 6
@@ -87,7 +88,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           <.card
             :for={{version, index} <- Enum.with_index(found.versions)}
             version={version}
-            evals={MishkaAutomationWeb.Workflow.Sample.version_evals(@workflow, @lane, index)}
+            evals={Sample.version_evals(@workflow, @lane, index)}
             workflow={@workflow}
             publisher?={MishkaAutomation.Hooks.WorkflowPage.publisher?(@context)}
           />
@@ -189,6 +190,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           >
             {gettext("evals: {$result}", result: @evals)}
           </span>
+          <Components.sample_chip
+            :if={@evals}
+            title={Sample.why()}
+            testid="version-evals-sample"
+          />
         </div>
         <div class="flex gap-1.5">
           <Components.action_button

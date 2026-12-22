@@ -1073,6 +1073,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
+               "[data-testid=version-2] [data-testid=version-evals-sample]",
+               words("Sample")
+             )
+
+      assert has_element?(
+               view,
                "[data-testid=versions-foot]",
                words("Showing the newest 6 of 7 versions.")
              )
