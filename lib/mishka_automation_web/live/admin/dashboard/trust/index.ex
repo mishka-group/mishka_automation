@@ -128,6 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
+  alias MishkaAutomation.Settings.{Installed, Store}
   alias MishkaAutomation.Trust.{BudgetForm, ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -182,6 +183,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(drawer: nil, rule_read: AsyncResult.loading(), form_round: 0, blocking?: false)
       |> assign(writing: nil, download: nil, drawn?: false, land: nil)
       |> assign(budgets?: Spend.Page.reads?(user), budget_view: nil, budget_show: "all")
+      |> assign(budget_on?: Installed.budget_on?(user.site_id))
       |> assign(blocks: PageParts.all(@trust_page, :panel, %{actor: user, site_id: user.site_id}))
       |> assign(budget_state: nil, budget_block: AsyncResult.loading(), budget_form: nil)
       |> assign(budget_round: 0, spend_at: nil, spend_timer: nil, spent_in: [])
@@ -203,7 +205,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       Topics.workflows(site_id) ++
         Topics.level_cards(site_id) ++
         Topics.level_changes(site_id) ++
-        Topics.runs(site_id) ++ Topics.step_runs(site_id) ++ Topics.spend(site_id)
+        Topics.runs(site_id) ++
+        Topics.step_runs(site_id) ++ Topics.spend(site_id) ++ Store.topics(site_id)
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -684,9 +687,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_event("budget_site", _params, socket), do: {:noreply, budget_site(socket)}
 
-  def handle_event("budget_model", %{"key" => key}, socket) do
-    new_socket =
-      case Budgets.Parts.part_key(key) do
   def handle_event("budget_delete", %{"id" => id}, socket) when is_binary(id) do
     user = socket.assigns.current_user
 
@@ -721,6 +721,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("budget_model", %{"key" => key}, socket) do
+    new_socket =
+      case Budgets.Parts.part_key(key) do
         nil -> socket
         part -> model_drawer(socket, part)
       end
@@ -971,6 +974,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> LivePage.heard_row(message, %{}, &spend_soon/1)
 
     {:noreply, new_socket}
+  end
+
+  # Budget was switched on or off, here or on Settings.
+  def handle_info({:automation_settings, _site_id, _key}, socket) do
+    on? = Installed.budget_on?(socket.assigns.current_user.site_id)
+    {:noreply, assign(socket, :budget_on?, on?)}
   end
 
   def handle_info(
@@ -1257,6 +1266,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
       <Budgets.Parts.card
         :if={@budgets?}
+        on?={@budget_on?}
         view={@budget_view}
         scope={@budget_show}
         block={@budget_block}

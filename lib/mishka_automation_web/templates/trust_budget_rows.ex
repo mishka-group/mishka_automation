@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
   @moduledoc """
   The budget rows of Trust and budgets (#267), the template of `MishkaAutomation.Budget`'s
   `:trust_budgets` table: one row a budget, the newest first, as the board draws them (an icon,
-  the name, "$38.20 / $60", the state pill, and a bar with a mark where the owner is warned,
+  the name, "a month" or "a day", "$38.20 / $60", the state pill, and a bar with a mark where the owner is warned,
   `MishkaAutomationWeb.Trust.Budgets.Cells.row/1`), its site for a master on All sites, and the
   small arrow that opens what the budget is for. Pressing a row sends `budget_open`, which opens
   the form "Budget of <name>". A new row is washed with a soft colour once.
@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
 
   `trust-budget-row` (with `data-state` and `data-kind`), `trust-budget-skeleton`,
   `trust-budget-empty`, `trust-budget-new-empty`, and in each row `trust-budget-name`,
+  `trust-budget-period`,
   `trust-budget-amount`, `trust-budget-state`, `trust-budget-bar`, `trust-budget-site` and
   `trust-budget-go`.
   """
@@ -138,7 +139,7 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
         data-role="gervaz-row-button"
         class="mk-row grid min-w-0 flex-auto cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-[10px] border-0 bg-transparent px-2 py-1.5 text-left text-[#1b1a18] hover:bg-[#faf9f6]"
       >
-        <span class="flex min-w-0 items-center gap-[9px]">
+        <span class="flex min-w-0 items-center gap-[9px] max-[640px]:col-span-full">
           <span class={[
             "flex h-[26px] w-[26px] flex-none items-center justify-center rounded-lg",
             @row.tile
@@ -146,10 +147,17 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
             <Components.glyph name={@row.icon} size={13} />
           </span>
           <span
-            class="min-w-0 truncate text-[12.5px] font-bold text-[#17161a]"
+            class="min-w-0 truncate text-[12.5px] font-bold text-[#17161a] max-[640px]:whitespace-normal max-[640px]:[overflow-wrap:anywhere]"
+            title={@row.name}
             data-testid="trust-budget-name"
           >
             {@row.name}
+          </span>
+          <span
+            class="flex-none rounded-[6px] bg-[#f2f1ec] px-1.5 py-0.5 text-[10.5px] font-bold text-[#5c5a54]"
+            data-testid="trust-budget-period"
+          >
+            {@row.period}
           </span>
           <span
             :if={@site}
@@ -183,7 +191,10 @@ defmodule MishkaAutomationWeb.Templates.TrustBudgetRows do
           {@row.uncounted}
         </span>
         <span
-          class={[Components.mono_font(), "text-right text-[11.5px] font-semibold text-[#3a382f]"]}
+          class={[
+            Components.mono_font(),
+            "text-right text-[11.5px] font-semibold text-[#3a382f] max-[640px]:ps-[35px] max-[640px]:text-left"
+          ]}
           data-testid="trust-budget-amount"
         >
           {@row.text}

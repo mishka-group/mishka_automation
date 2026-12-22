@@ -21,12 +21,14 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
       cost money and for the coding agents; a row opens its drawer (where it went by project).
 
   A master on All sites reads every site together, with a line that says budgets are set for each
-  site. While a view reads for the first time it shows one wide block and five grey rows.
+  site. While a view reads for the first time it shows one wide block and five grey rows. With
+  Budget switched off (Settings, Plugins) a line under the head says so and opens its page.
 
   ## Test ids
 
   `trust-tab-budgets-panel` (the part), `trust-budget-view` (the segmented control, each
-  `trust-budget-view-<month|today|model>`), `trust-budget-skeleton-view`, `trust-budget-error`;
+  `trust-budget-view-<month|today|model>`), `trust-budget-skeleton-view`, `trust-budget-error`,
+  `trust-budget-off` (its link `trust-budget-off-open`);
   This month: `trust-budget-site`, `trust-budget-spent`, `trust-budget-cap`,
   `trust-budget-projection`, `trust-budget-site-change`, `trust-budget-every-site`,
   `trust-budget-uncounted` (with `trust-budget-prices`; Today has it too), `trust-budget-days` (each `trust-budget-day` with `data-tone`), `trust-budget-limit`,
@@ -40,6 +42,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
@@ -80,6 +83,11 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   attr(:site_name, :string, default: nil)
   attr(:every_site?, :boolean, default: false)
 
+  attr(:on?, :boolean,
+    default: true,
+    doc: "whether Budget is on for the site (Settings, Plugins)"
+  )
+
   def card(assigns) do
     ~H"""
     <section
@@ -115,6 +123,26 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
           label={gettext("The budget view")}
           testid="trust-budget-view"
         />
+      </div>
+
+      <div
+        :if={!@on?}
+        role="status"
+        class="mt-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-[#f0e1b8] bg-[#fdf9ee] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#8a5a00]"
+        data-testid="trust-budget-off"
+      >
+        <span class="min-w-0 flex-[1_1_240px]">
+          {(@every_site? &&
+              gettext("Budget is switched off for every site, so no budget holds a model call.")) ||
+            gettext("Budget is switched off for this site, so no budget here holds a model call.")}
+        </span>
+        <.link
+          navigate={Routes.plugin_path(Installed.budget())}
+          class="font-bold text-[#4f4bcc] no-underline"
+          data-testid="trust-budget-off-open"
+        >
+          {gettext("Open Budget in Settings")}
+        </.link>
       </div>
 
       <.skeleton :if={@block.loading && !@block.ok?} />
@@ -311,7 +339,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
       <p class={["m-0 mt-3.5 text-[11.5px] leading-[1.6]", sub()]}>
         <span class="mr-[7px] inline-block h-[11px] w-0.5 bg-[#a8a5a0] align-[-1px]"></span>
         {gettext(
-          "The mark is where the owner is warned. Budgets overlap: a run counts against its workflow, its project, its person and the site. A budget is raised by the owner of the level above it: the project owner for a workflow, the site owner for a project and the site."
+          "The mark is where the owner is warned. Every loop has a cap. Budgets overlap: a run counts against its workflow, its project, its person and the site. A budget is raised by the owner of the level above it: the project owner for a workflow, the site owner for a project and the site."
         )}
       </p>
     </div>

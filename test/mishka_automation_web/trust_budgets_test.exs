@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   alias MishkaAutomation.AI.Call.Request
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Budget, ModelProvider, Spend}
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Trust.Budgets.Form
   alias MishkaCmsCore.Accounts.AdminSite
@@ -564,6 +565,49 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
                Ash.get!(Budget, budget.id, tenant: ctx.site.id, authorize?: false).cap,
                20
              )
+    end
+
+    test "a workflow's day and month budgets say which is which, each name whole on a phone",
+         ctx do
+      workflow_budget!(ctx, 25, "2")
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, period: :day, cap: 5)
+      view = open(ctx.admin)
+
+      assert Enum.sort(texts(view, "[data-testid=trust-budget-period]")) == ["a day", "a month"]
+
+      for class <- attrs(view, "[data-testid=trust-budget-name]", "class"),
+          do: assert(class =~ "max-[640px]:whitespace-normal")
+    end
+
+    test "the page says that Budget is switched off, while it is open too, and opens its page",
+         ctx do
+      off = "[data-testid=trust-budget-off]"
+      on_exit(fn -> MishkaCmsCore.Settings.put(Installed.off_key(), %{}) end)
+      view = open(ctx.admin)
+      refute has_element?(view, off)
+
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false)
+      assert text(view, off) =~ "Budget is switched off for this site"
+
+      assert attrs(view, off <> " a", "href") == [
+               MishkaAutomationWeb.Routes.plugin_path(Installed.budget())
+             ]
+
+      refute has_element?(open(ctx.master), off)
+      {:ok, _off} = Installed.set(ctx.master, nil, Installed.budget(), false)
+      assert text(open(ctx.master), off) =~ "Budget is switched off for every site"
+
+      {:ok, _on} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), true)
+      refute has_element?(view, off)
+    end
+
+    test "a team of bots is drawn and cannot be picked", ctx do
+      view = open(ctx.admin, Form.path(:new))
+      team = "[id^=trust-budget-form] [data-value=team]"
+      assert has_element?(view, team, "A team of bots")
+      assert has_element?(view, team, "Automation has no bots yet.")
+      assert has_element?(view, team <> " input[disabled]")
+      assert has_element?(view, "[role=radiogroup].grid-cols-1", "A person")
     end
 
     test "Delete this budget asks first, says what still limits its calls, and closes its card",

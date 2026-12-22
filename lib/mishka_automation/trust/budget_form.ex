@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Trust.BudgetForm do
   @moduledoc """
   **New budget** and **Budget of <name>** on Trust and budgets (#267, #37), as mishka_gervaz
-  declares them: what it is for (the site, a project, a workflow or a person; a team of bots once
-  teams have rows, #58), the project, the workflows or the person (searchable pickers that read a
+  declares them: what it is for (the site, a project, a workflow or a person; a team of bots is
+  drawn and cannot be picked until teams have rows, #58), the project, the workflows or the person (searchable pickers that read a
   page at a time), the amount, the period (a day or a month), what happens when it is reached,
   where the owner is warned, the most one run may spend, how often a loop may go around, and why. A master on All sites picks the
   site first; a master with one site picked and a site admin work on their own site.
@@ -152,6 +152,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "What is it for?") end
+            class "grid grid-cols-1 gap-[9px] sm:grid-cols-5"
           end
         end
 
@@ -308,7 +309,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "For every loop with an AI step under this budget. Empty: only the workflow's own cap."
+                "Every loop has a cap. Under this budget one with an AI step goes around no more than this. Empty: only its own cap."
               )
             end
           end
@@ -498,13 +499,20 @@ defmodule MishkaAutomation.Trust.BudgetForm do
     end
   end
 
-  @doc "The choice cards of What is it for?"
+  @doc "The choice cards of What is it for?; a team of bots cannot be picked until teams exist (#58)."
   @spec scope_options() :: [map()]
   def scope_options do
     [
       %{value: "site", label: dgettext("mishka_gervaz", "The site"), icon: "coin"},
       %{value: "project", label: dgettext("mishka_gervaz", "A project"), icon: "folder"},
       %{value: "workflow", label: dgettext("mishka_gervaz", "A workflow"), icon: "flow"},
+      %{
+        value: "team",
+        label: dgettext("mishka_gervaz", "A team of bots"),
+        icon: "bot",
+        disabled: true,
+        description: dgettext("mishka_gervaz", "Automation has no bots yet.")
+      },
       %{value: "person", label: dgettext("mishka_gervaz", "A person"), icon: "user"}
     ]
   end
@@ -558,14 +566,6 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   defp left_help(_defaults),
     do: dgettext("mishka_gervaz", "Model and tool spend, from 1 to 5,000 US dollars.")
 
-  defmodule Picked do
-    @moduledoc "Holds a new budget to the thing it is for: a project, one or more workflows, or a person."
-    use Ash.Resource.Validation
-    use Gettext, backend: MishkaCmsCore.Gettext
-
-    @impl true
-    def validate(changeset, _opts, _context) do
-      get = &Ash.Changeset.get_attribute(changeset, &1)
   @doc """
   The budgets that would still hold the calls of `budget` once it is deleted: its other period's,
   and its project's and the site's. One query, two for a workflow's (its project).
@@ -599,6 +599,14 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   @spec remove(String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
   defdelegate remove(id, actor), to: MishkaAutomation.Trust.BudgetForm.Save
 
+  defmodule Picked do
+    @moduledoc "Holds a new budget to the thing it is for: a project, one or more workflows, or a person."
+    use Ash.Resource.Validation
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    @impl true
+    def validate(changeset, _opts, _context) do
+      get = &Ash.Changeset.get_attribute(changeset, &1)
       most = MishkaAutomation.Trust.BudgetForm.most()
 
       case {get.(:budget_id), get.(:scope), get.(:workflow_ids) || []} do
@@ -682,14 +690,6 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       end
     end
 
-    defp one(id, actor) do
-      today = actor |> Map.get(:site_id) |> Spend.today()
-
-      Budget
-      |> Ash.Query.for_read((Scope.master?(actor) && :every_site) || :read, %{}, reader(actor))
-      |> Ash.Query.filter(id == ^id)
-      |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
-      |> Ash.Query.load(:name)
     @doc "See `MishkaAutomation.Trust.BudgetForm.remove/2`."
     @spec remove(String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
     def remove(id, actor) do
@@ -702,6 +702,14 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       end
     end
 
+    defp one(id, actor) do
+      today = actor |> Map.get(:site_id) |> Spend.today()
+
+      Budget
+      |> Ash.Query.for_read((Scope.master?(actor) && :every_site) || :read, %{}, reader(actor))
+      |> Ash.Query.filter(id == ^id)
+      |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
+      |> Ash.Query.load(:name)
       |> Ash.read_one(reader(actor))
       |> case do
         {:ok, %Budget{} = budget} -> {:ok, budget}

@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   end
 
   @doc """
-  What a budget row shows: `:name`, `:kind` (its scope), `:icon` and `:tile`, `:spent` and `:cap`
+  What a budget row shows: `:name`, `:kind` (its scope), `:period` ("a month", "a day"), `:icon` and `:tile`, `:spent` and `:cap`
   (dollars), `:text` ("$38.20 / $60", "no price / $60" when no price is known for what it called),
   `:uncounted` (`uncounted/1`), `:pct` (0 to 100), `:warn_at`, `:state` with its `:word`,
   `:pill` and `:bar` classes, and `:link` (`%{href:, tip:}`, nil for a team: teams of bots have no
@@ -78,6 +78,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
     %{
       name: name_of(budget),
       kind: budget.scope,
+      period: period_word(budget.period),
       icon: icon,
       tile: tile,
       spent: spent,
@@ -93,6 +94,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
       link: goes_to(budget)
     }
   end
+
+  defp period_word(:day), do: gettext("a day")
+  defp period_word(_month), do: gettext("a month")
 
   @doc "What a budget spent in its period, as the row read it: 0 when it was not loaded."
   @spec spent(map()) :: Decimal.t()
