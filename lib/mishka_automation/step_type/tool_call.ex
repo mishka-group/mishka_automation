@@ -19,7 +19,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
     * "Never", or a rule that caps it, fails it the same way; a rule that keeps it for a person
       fails it with the rule's line;
     * "Ask first" opens a card for the person the run acts as (or the people `answered_by`
-      names) and calls the tool only once it is approved; refused, the step ends `rejected`;
+      names) and calls the tool only once it is approved; refused, the step ends `rejected`, also
+      when the tool was set to run without asking while the card waited;
     * "Without asking" calls it at once.
 
   Its card says what a yes lets through (#308): the tool's readable name, the values the step will
@@ -186,11 +187,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
             )
           )
 
-        {%{cap: :ask}, resume} ->
-          asked(tool, settings, data, context, resume)
-
-        {%{cap: :alone}, _resume} ->
+        {%{cap: :alone}, nil} ->
           call(tool, settings, data, context)
+
+        {_asks_or_answered, resume} ->
+          asked(tool, settings, data, context, resume)
       end
     end
   end

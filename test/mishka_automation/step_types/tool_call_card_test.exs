@@ -340,6 +340,16 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       assert notes(ctx) == [{"Old", "b"}]
     end
 
+    test "a no stays a no when the tool is set to run alone while its card waits", ctx do
+      run = run!(ctx, @save, %{"args" => %{"title" => "No", "text" => "b"}})
+      card = open_card(ctx, run)
+      policy!(ctx, @save, :alone)
+      answer!(ctx, card, "rejected")
+
+      assert read!(ctx, run).data["steps"]["use"]["outcome"] == "rejected"
+      assert notes(ctx) == []
+    end
+
     test "the step's row keeps the person's answer, not the card's mark", ctx do
       run = run!(ctx, @save, %{"args" => %{"title" => "a", "text" => "b"}})
       answer!(ctx, open_card(ctx, run), "approved")
