@@ -19,6 +19,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Trust.Rules
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
@@ -33,7 +35,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     :ok
   end
 
-  defp run!(ctx, tool, args, more \\ %{}, level \\ 2) do
+  defp run!(ctx, tool, args, more \\ %{}, level \\ 2, input \\ %{"name" => "From a run"}) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -52,7 +54,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
     workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
     workflow = at_level!(workflow, level)
-    run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "From a run"}}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     Ash.get!(Run, run.id, opts(ctx))
   end
@@ -261,6 +263,39 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
                MishkaAutomation.Tools.Use.numbers("knowledge.save", ctx.site.id)
     end
 
+    test "fills what is nested in what it hands the tool, and never the text of a visitor", ctx do
+      policy!(ctx, "knowledge.save", :alone)
+
+      args = %{
+        "input" => %{
+          "title" => "Check note {{input.name}}",
+          "text" => "{{input.said}}",
+          "tags" => ["{{input.name}}", "orders"]
+        }
+      }
+
+      said = "They wrote {{input.name}} to us."
+
+      run =
+        run!(ctx, "knowledge.save", args, %{}, 2, %{"name" => "From a run", "said" => said})
+
+      assert run.state == :succeeded, inspect(run.error)
+      id = run.data["steps"]["use"]["output"]["result"]["id"]
+
+      note =
+        Ash.get!(MishkaAutomation.KnowledgeNote, id,
+          tenant: ctx.site.id,
+          authorize?: false,
+          load: [:versions]
+        )
+
+      assert {note.title, note.tags, hd(note.versions).text} ==
+               {"Check note From a run", ["From a run", "orders"], said}
+
+      assert {note.added_through, note.added_in_run_id} == {:workflow, run.id}
+      assert Words.source(note) == "Kept by a workflow's step"
+    end
+
     test "keeps what the tool fixes: a try of a draft never starts a real run", ctx do
       policy!(ctx, "workflows.dry_run", :alone)
       target = run!(ctx, @read, %{}).workflow_id
@@ -301,6 +336,22 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
     assert Ash.get!(Run, run.id, opts(ctx)).state == :succeeded
     assert [_made] = projects(ctx, "Asked")
+  end
+
+  test "a rule added while its card waits refuses the approved call, and the rule counts it",
+       ctx do
+    policy!(ctx, @create, :ask)
+    run = run!(ctx, @create, %{"name" => "Too late"})
+    {:ok, rule} = MishkaAutomation.block_step(@create, "A person does it.", opts(ctx))
+
+    [card] = Enum.filter(MishkaAutomation.list_waits!(opts(ctx)), &(&1.run_id == run.id))
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+
+    assert Ash.get!(Run, run.id, opts(ctx)).state == :cancelled
+    assert projects(ctx, "Too late") == []
+    assert [{title, _run}] = Rules.last_hits(rule)
+    assert unmarked(title) =~ ~s("Use")
   end
 
   test "Ask first, refused, ends the step rejected and calls nothing", ctx do

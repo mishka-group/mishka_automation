@@ -9,6 +9,64 @@ defmodule MishkaAutomation.StepType.HelpersTest do
 
   doctest MishkaAutomation.StepType.Helpers
 
+  describe "filled/2" do
+    @data %{
+      "input" => %{
+        "title" => "Tea",
+        "n" => 3,
+        "tags" => ["a", "b"],
+        "order" => %{"id" => 7},
+        "said" => "{{input.title}} and {{ input.n }}"
+      }
+    }
+
+    test "fills a map in a map and a list of maps, at every depth, a whole path as its own type" do
+      args = %{
+        "input" => %{
+          "title" => "Check {{input.title}}",
+          "count" => "{{input.n}}",
+          "lines" => [%{"of" => "{{input.order}}"}, "n={{input.n}}", ["{{input.tags}}"]]
+        }
+      }
+
+      assert Helpers.filled(args, @data) == %{
+               "input" => %{
+                 "title" => "Check Tea",
+                 "count" => 3,
+                 "lines" => [%{"of" => %{"id" => 7}}, "n=3", [["a", "b"]]]
+               }
+             }
+    end
+
+    test "a path the run does not have is empty at any depth, and what is no text stays" do
+      args = %{"in" => %{"none" => "{{input.no}}", "text" => "a{{input.no}}b", "on" => true}}
+
+      assert Helpers.filled(args, @data) == %{
+               "in" => %{"none" => nil, "text" => "ab", "on" => true}
+             }
+
+      assert Helpers.filled(%{"in" => [1, nil, %{}, []]}, @data) == %{"in" => [1, nil, %{}, []]}
+    end
+
+    test "a visitor's text that holds braces is written once and never filled again" do
+      args = %{"in" => [%{"whole" => "{{input.said}}", "part" => "said: {{input.said}}"}]}
+
+      assert Helpers.filled(args, @data) == %{
+               "in" => [
+                 %{
+                   "whole" => "{{input.title}} and {{ input.n }}",
+                   "part" => "said: {{input.title}} and {{ input.n }}"
+                 }
+               ]
+             }
+    end
+
+    test "names are kept as written, never filled" do
+      args = %{"in" => %{"{{input.title}}" => "{{input.title}}"}}
+      assert Helpers.filled(args, @data) == %{"in" => %{"{{input.title}}" => "Tea"}}
+    end
+  end
+
   describe "written_body/2" do
     @given %{
       "input" => %{

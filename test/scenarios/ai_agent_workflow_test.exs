@@ -1415,7 +1415,9 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
                "None of the step's tools may be used in this run, so its model was not asked."
 
       assert line =~ "The person this run acts as may not use #{@read}, #{@create}."
-      assert RunPage.ended_on(Ash.load!(run, [:step_runs], authorize?: false)) =~ "may not use"
+
+      assert RunPage.ended_on(Ash.load!(run, [:step_runs, :current_step_name], authorize?: false)) =~
+               "may not use"
     end
 
     test "with none left, follow the workflow's path for it", ctx do

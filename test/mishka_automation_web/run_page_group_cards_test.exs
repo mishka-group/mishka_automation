@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
     finished = text(view, "[data-testid=run-finished-text]")
-    assert finished =~ "2 steps were approved."
+    assert finished =~ "There were 2 approvals."
     assert finished =~ "One card ended with no answer."
     refute finished =~ "approved one step"
 
@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     assert result_tone(view, "Approved") == "ok"
 
     finished = text(view, "[data-testid=run-finished-text]")
-    assert finished =~ "2 steps were approved."
+    assert finished =~ "There were 2 approvals."
     assert finished =~ "One step was rejected."
   end
 
@@ -247,6 +247,22 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
                 words_of(view, "[data-testid=run-lane-meta-#{id}]") =~
                   "20 of 200 items with a warning"
               )
+      end
+    end
+
+    test "a step that ended with no tools never reads as done, nor by its outcome's code", ctx do
+      input = %{"outcomes" => %{"look" => "no_tools"}}
+      run = looked!(ctx, %{"name" => "One"}, [{"look", "test.look"}], input)
+
+      for view <- seen(ctx, run) do
+        assert view |> words_of("[data-testid=run-ended-on]") |> String.trim() ==
+                 ~s("Look" ended with "no tools".)
+
+        assert {word, "warn"} = lane_pill(view, "look")
+        assert unmarked(word) == "Ended: no tools"
+        assert result_tone(view, word) == "warn"
+        refute render(view) =~ "Handed on its result"
+        refute words_of(view, "[data-testid=run-steps]") =~ "no_tools"
       end
     end
 

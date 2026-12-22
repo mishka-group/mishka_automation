@@ -375,13 +375,13 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           <span
             class={[
               chip(),
-              count > 0 && "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"
+              count not in [nil, 0] && "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"
             ]}
             data-testid={"knowledge-looked-#{scope}"}
             data-count={count}
           >
             {Words.scope_name(scope)}
-            <span class={["text-[10.5px]", Components.mono_font()]}>{count}</span>
+            <span :if={count} class={["text-[10.5px]", Components.mono_font()]}>{count}</span>
           </span>
           <span :if={!last?} class="text-[11px] text-[#a8a5a0]">›</span>
         </span>
@@ -523,9 +523,11 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   end
 
   # "Looked in": the ladder from the step out to the site, each with the hits found there, and
-  # the reader's own notes after it when one was found.
+  # the reader's own notes after it when one was found. No number before a question is answered.
+  defp looked(nil), do: Enum.map(@ladder, &{&1, nil, &1 == List.last(@ladder)})
+
   defp looked(result) do
-    counts = ((result && result.hits) || []) |> Enum.frequencies_by(& &1.scope)
+    counts = Enum.frequencies_by(result.hits, & &1.scope)
     personal = Map.get(counts, :personal, 0)
     shown = @ladder ++ if(personal > 0, do: [:personal], else: [])
     last = List.last(shown)
@@ -537,7 +539,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   @doc "Scopes, narrow to wide: the five rings and Yours alone, each with its notes; a press filters."
   def scopes(assigns) do
     numbers = ok(assigns.context.numbers)
-    by_scope = (numbers && numbers.notes && numbers.notes.by_scope) || %{}
+    by_scope = numbers && ((numbers.notes && numbers.notes.by_scope) || %{})
     assigns = assign(assigns, by_scope: by_scope, picked: assigns.context.filters["scope"])
 
     ~H"""
@@ -562,7 +564,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             "border-[#dcdbf5] text-[#3a382f]"
         ]}
         data-testid="knowledge-ring-personal"
-        data-count={Map.get(@by_scope, :personal, 0)}
+        data-count={@by_scope && Map.get(@by_scope, :personal, 0)}
       >
         <Components.glyph name="user" size={14} />
         <span class="flex-auto">
@@ -571,15 +573,25 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
             · {gettext("showing")}
           </span>
         </span>
-        <span class={["text-[11px]", Components.mono_font()]}>
-          {number(Map.get(@by_scope, :personal, 0))}
-        </span>
+        <.scope_count by_scope={@by_scope} scope={:personal} />
       </button>
     </section>
     """
   end
 
   defp rings, do: @rings
+
+  attr(:by_scope, :map, required: true)
+  attr(:scope, :atom, required: true)
+
+  defp scope_count(assigns) do
+    ~H"""
+    <Components.count_loading :if={is_nil(@by_scope)} />
+    <span :if={@by_scope} class={["text-[11px]", Components.mono_font()]}>
+      {number(Map.get(@by_scope, @scope, 0))}
+    </span>
+    """
+  end
 
   attr(:rings, :list, required: true)
   attr(:by_scope, :map, required: true)
@@ -605,15 +617,13 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           (@on? && "text-[#4f4bcc]") || "text-[#3a382f]"
         ]}
         data-testid={"knowledge-ring-#{@scope}"}
-        data-count={Map.get(@by_scope, @scope, 0)}
+        data-count={@by_scope && Map.get(@by_scope, @scope, 0)}
       >
         <span>
           {Words.scope_name(@scope)}
           <span :if={@on?} class="font-semibold text-[#6f6d68]">· {gettext("showing")}</span>
         </span>
-        <span class={["text-[11px]", Components.mono_font()]}>
-          {number(Map.get(@by_scope, @scope, 0))}
-        </span>
+        <.scope_count by_scope={@by_scope} scope={@scope} />
       </button>
       <.ring :if={@rest != []} rings={@rest} by_scope={@by_scope} picked={@picked} />
     </div>

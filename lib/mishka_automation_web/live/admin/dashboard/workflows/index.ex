@@ -75,6 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @path "/admin/dashboard/automation/workflows"
   @table "workflows-table"
+  @unpick "workflows-unpick"
   @new_window "new-workflow-window"
   @run_window "run-window"
   @bulk_window "bulk-window"
@@ -616,8 +617,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           count: count
         )
 
+  # Sent from an element that holds no rows: the browser keeps the element an event is sent from
+  # as it was until the answer comes, and rows that left meanwhile would be put back.
   defp unpick(socket),
-    do: Helpers.exec_js(socket, @table, JS.push("clear_selection", target: "##{@table}"))
+    do: Helpers.exec_js(socket, @unpick, JS.push("clear_selection", target: "##{@table}"))
 
   ## What the filters and forms offer
 
@@ -798,4 +801,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   @doc false
   def table_id, do: @table
+
+  @doc false
+  def unpick_id, do: @unpick
 end

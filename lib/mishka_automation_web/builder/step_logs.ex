@@ -197,7 +197,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   defp dot(_row), do: "bg-(--pb-danger-solid-2)"
 
   defp what(%{state: :succeeded, outcome: outcome}),
-    do: gettext("Finished: {$outcome}", outcome: outcome || "ok")
+    do: gettext("Finished: {$outcome}", outcome: MishkaAutomation.PipeKind.name(outcome || "ok"))
 
   defp what(%{state: :failed, error: error}) when is_binary(error),
     do: gettext("Stopped: {$error}", error: error)

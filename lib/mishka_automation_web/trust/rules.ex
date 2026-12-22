@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
     |> Ash.Query.filter(level_gate == :blocked and blocked_by == ^pattern)
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.select([:id, :site_id, :step_id, :type, :inserted_at, :run_id])
-    |> Ash.Query.load(run: [:number, workflow: [:name]])
+    |> Ash.Query.load([:step_name, run: [:number, workflow: [:name]]])
     |> Ash.Query.limit(3)
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
     {gettext("{$workflow} tried \"{$step}\" ({$type})",
        workflow: workflow,
-       step: step.step_id,
+       step: step.step_name || step.step_id,
        type: step.type
      ),
      gettext("run \#{$number} · {$day}",

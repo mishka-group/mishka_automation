@@ -418,7 +418,8 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
       |> Ash.update()
 
     run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
-    assert [%{state: :needs_approval, added_through: :workflow}] = notes(ctx)
+    assert [%{state: :needs_approval, added_through: :workflow} = note] = notes(ctx)
+    assert note.held_reason == "A note from a workflow waits for a person."
   end
 
   test "a run's job makes its reader once, and Read by runs today hears each search", ctx do

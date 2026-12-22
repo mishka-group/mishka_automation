@@ -222,7 +222,7 @@ defmodule MishkaAutomation.Engine.Chunks do
             key: key,
             sandbox: state.run.sandbox || nil,
             stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, step),
-            stop: blocked || stop
+            stop: if(blocked, do: blocked.reason, else: stop)
           }
         }
       end)
@@ -235,7 +235,8 @@ defmodule MishkaAutomation.Engine.Chunks do
       end)
 
     failed = Enum.count(results, &match?(%{status: :error}, &1))
-    Walk.settle!(state, step_run, %{state: settled(failed), ran_ms: 0})
+    ended = Map.merge(gate(blocked), %{state: settled(failed), ran_ms: 0})
+    Walk.settle!(state, step_run, ended)
     :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
 
     :telemetry.execute(
@@ -315,6 +316,10 @@ defmodule MishkaAutomation.Engine.Chunks do
   defp error_message(%{message: message}) when is_binary(message), do: message
   defp error_message(%{"message" => message}) when is_binary(message), do: message
   defp error_message(error), do: inspect(error)
+
+  # The rule that refused the step for every item, for the rule's count and drawer.
+  defp gate(%{pattern: pattern}), do: %{level_gate: :blocked, blocked_by: pattern}
+  defp gate(nil), do: %{}
 
   defp settled(0), do: :succeeded
   defp settled(_failed), do: :failed

@@ -96,4 +96,16 @@ defmodule MishkaAutomationWeb.WorkflowStoppedTest do
     {:ok, read} = RunPage.read(run.id, ctx.admin)
     assert [%{id: "send", state: :stopped}] = RunPage.lane(read)
   end
+
+  test "its row says so too after more runs of the same day", ctx do
+    refused!(ctx)
+    refused!(ctx)
+
+    for conn <- ctx.conns do
+      {:ok, list, _html} = live(conn, "#{@root}/workflows")
+      row = list |> render_async() |> unmarked()
+      assert row =~ "Stopped just now"
+      refute row =~ "2 runs today"
+    end
+  end
 end

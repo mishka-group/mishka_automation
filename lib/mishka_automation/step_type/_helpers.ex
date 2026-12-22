@@ -22,12 +22,15 @@ defmodule MishkaAutomation.StepType.Helpers do
   @type part :: {:text, String.t()} | {:path, String.t(), String.t()}
 
   @doc """
-  `data` with each `{{path}}` filled from the run's `given` data: a value that is only a
-  placeholder takes the value as it is, one inside a text is written in, and a path the run does
-  not have is empty.
+  `data` with each `{{path}}` filled from the run's `given` data, in the maps and lists inside it
+  too, at any depth: a value that is only a placeholder takes the value as it is, one inside a text
+  is written in, and a path the run does not have is empty. Names are never filled, and neither is
+  a value that was filled in: a visitor's text that holds `{{…}}` stays that text.
 
       iex> MishkaAutomation.StepType.Helpers.filled(%{"n" => "{{input.n}}", "t" => "n={{input.n}}"}, %{"input" => %{"n" => 3}})
       %{"n" => 3, "t" => "n=3"}
+      iex> MishkaAutomation.StepType.Helpers.filled(%{"lines" => [%{"id" => "{{input.n}}"}]}, %{"input" => %{"n" => 3}})
+      %{"lines" => [%{"id" => 3}]}
   """
   @spec filled(map() | nil, map()) :: map()
   def filled(nil, _given), do: %{}
@@ -211,6 +214,11 @@ defmodule MishkaAutomation.StepType.Helpers do
       _text -> written(value, given)
     end
   end
+
+  defp fill(value, given) when is_list(value), do: Enum.map(value, &fill(&1, given))
+
+  defp fill(value, given) when is_non_struct_map(value),
+    do: Map.new(value, fn {name, inner} -> {name, fill(inner, given)} end)
 
   defp fill(value, _given), do: value
 

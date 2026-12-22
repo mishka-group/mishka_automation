@@ -917,7 +917,12 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp ran(caller, tool, args, site_id, started, opts) do
-    how = %{approved: opts[:asked] == true, key: keyed(tool, opts[:key])}
+    how = %{
+      approved: opts[:asked] == true,
+      key: keyed(tool, opts[:key]),
+      tool_step: opts[:tool_step] == true
+    }
+
     {{outcome, answer, kept}, said} = once(caller, tool, args, site_id, how)
     {reason, failed} = failure(answer)
 
@@ -1234,8 +1239,8 @@ defmodule MishkaAutomation.Hub.Call do
       "when" => verdict.when
     }
 
-  # `how`: whether a person approved this very call (`approved`) and its key (`key`), handed to
-  # the action (`shared/2`).
+  # `how`: whether a person approved this very call (`approved`), its key (`key`) and whether a
+  # workflow's "Use a CMS tool" step made it (`tool_step`), handed to the action (`shared/2`).
   defp executed(caller, %Tool{server_id: server_id} = tool, args, _site_id, how)
        when is_binary(server_id) do
     HubServer
@@ -1443,7 +1448,8 @@ defmodule MishkaAutomation.Hub.Call do
       group: caller.group,
       read_only: caller.read_only,
       approved: how[:approved] == true,
-      key: how[:key]
+      key: how[:key],
+      tool_step: how[:tool_step] == true
     }
 
     case caller.origin do

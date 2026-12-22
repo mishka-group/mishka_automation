@@ -585,7 +585,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
          gettext(
            ~s(The run went on and finished with a warning: "{$step}" ended with "{$outcome}". See why from "Open the run".),
            step: step,
-           outcome: outcome
+           outcome: MishkaAutomation.PipeKind.name(outcome)
          )
 
   defp run_ended(:warned, _card),

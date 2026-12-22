@@ -733,7 +733,8 @@ As built (#240): `knowledge.search` and `knowledge.ask` are the two generic acti
 counts them as reads), which make the reader from the call's person and site with
 `caller: :hub` and call the one door; `knowledge.save` is `KnowledgeNote :add` itself (a
 master's `:master_add`), so its risk scoring asks first until a site sets it to run alone, and a
-note through the hub is `added_through: :agent` and waits while `bot_notes_wait`. With no
+note through the hub is `added_through: :agent` (`:workflow` from a "Use a CMS tool" step) and waits
+while `bot_notes_wait`. With no
 `memory_id` an agent's note goes to its person's notebook and the answer names the memory
 (`memory_name`, the tool's `loads`); `MishkaAutomation.Hooks.KnowledgePrechecks` refuses an
 input the add would refuse before an Ask first card opens, and the derived

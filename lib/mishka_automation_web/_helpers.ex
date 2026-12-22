@@ -79,6 +79,9 @@ defmodule MishkaAutomationWeb.Helpers do
   Runs `js` in the browser on the element with the id `target`, once this update is drawn, over the
   `gervaz:exec-js` bridge of the admin script: for a move the server decides, such as the focus on
   the reason a save was refused, which also scrolls to it.
+
+  A `JS.push/2` is sent from `target`, and the browser keeps that element as it was until the
+  answer comes: name one that holds no stream, or its rows that left meanwhile are drawn again.
   """
   @spec exec_js(Phoenix.LiveView.Socket.t(), String.t(), JS.t()) :: Phoenix.LiveView.Socket.t()
   def exec_js(socket, target, %JS{ops: ops}),

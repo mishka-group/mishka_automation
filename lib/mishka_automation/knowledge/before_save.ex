@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
   `MishkaAutomation.KnowledgeNote` (`MishkaAutomation.Resources.Changes.KnowledgeNoteSave`), in
   the action's transaction, once the memory is read:
 
-    1. **The memory**: a note an agent writes waits for a person while the memory says so
-       (`bot_notes_wait`).
+    1. **The memory**: a note an agent or a workflow writes waits for a person while the memory
+       says so (`bot_notes_wait`).
     2. **Plugins**, on the mishka_installer event `"knowledge:note:before_save"`, in priority
        order, with `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil,
        reason: nil}`. `note` is the note's fields as they will be kept (title, kind, scope, its
@@ -69,8 +69,11 @@ defmodule MishkaAutomation.Knowledge.BeforeSave do
     data = Map.merge(data, %{site_id: memory.site_id, hold: false, refuse: nil, reason: nil})
 
     case {through, memory.bot_notes_wait} do
-      {through, true} when through in [:agent, :workflow] ->
+      {:agent, true} ->
         held(memory, :bot_notes_wait, gettext("A note from an agent waits for a person."))
+
+      {:workflow, true} ->
+        held(memory, :bot_notes_wait, gettext("A note from a workflow waits for a person."))
 
       _person ->
         @event |> Hook.call(data, cannot_run: :cannot_run, raised: :raised) |> answer(memory)

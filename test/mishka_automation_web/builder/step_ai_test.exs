@@ -890,6 +890,30 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
     end
 
+    test "keep their places in the open list while they are picked and taken off", ctx do
+      ids = Enum.map(ctx.models, fn {_name, model} -> "model:" <> model.id end)
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.compare", %{"prompt" => "", "candidates" => []})
+        view = open(conn, workflow)
+        focus(view)
+        listed = in_order(view)
+        assert [_, _, _, _ | _] = listed
+
+        view |> option(List.last(listed)) |> render_click()
+        focus(view)
+        opened = in_order(view)
+        assert hd(opened) == List.last(listed), "the pick leads the list opened again"
+
+        view |> option(hd(opened)) |> render_click()
+        assert in_order(view) == opened, "a pick taken off moved the rows"
+
+        view |> option(hd(opened)) |> render_click()
+        assert in_order(view) == opened, "a pick moved the rows"
+        assert Enum.all?(ids, &(&1 in opened))
+      end)
+    end
+
     defp chip_off(view, value) do
       view
       |> element("[data-role=gervaz-multi-selected] [phx-value-id='#{value}']")
@@ -907,13 +931,14 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     defp option(view, value),
       do: element(view, "[data-role=gervaz-relation-list] [phx-value-id='#{value}']")
 
-    defp options(view) do
+    defp options(view), do: view |> in_order() |> Enum.sort()
+
+    defp in_order(view) do
       view
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("[data-role=gervaz-relation-list] [role=option]")
       |> LazyHTML.attribute("phx-value-id")
-      |> Enum.sort()
     end
 
     defp inspector_text(view), do: text(view, "[data-testid=ai-step-inspector]")

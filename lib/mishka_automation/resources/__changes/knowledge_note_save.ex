@@ -24,9 +24,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       `held_reason`; a kept edit of an old note makes it fresh again.
 
   A write through the MCP hub (the shared context's `hub`) is an agent's, one from a run (its
-  `automation_origin`, `MishkaAutomation.Engine.Origin`, as Keep a note and a script step's
-  `knowledge.save` write) a workflow's, with the run kept (`added_in_run_id`); any other is a
-  person's (`added_through`).
+  `automation_origin`, `MishkaAutomation.Engine.Origin`, as Keep a note, a script step's
+  `knowledge.save` and "Use a CMS tool" through the hub's door write) a workflow's, with the run
+  kept (`added_in_run_id`); any other is a person's (`added_through`).
 
   Nothing reaches wider until a person says so (#235, `MishkaAutomation.Knowledge.Share`): a new
   note that asks for the whole site of a shared memory, from someone who may not share notes, is
@@ -185,19 +185,18 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     tenant = tenant(changeset)
 
     case {Changeset.get_attribute(changeset, :memory_id),
-          Changeset.get_attribute(changeset, :scope),
-          Changeset.get_attribute(changeset, :added_through)} do
-      {nil, scope, through} when scope == :personal or through == :agent ->
+          Changeset.get_attribute(changeset, :scope), by_hub?(changeset)} do
+      {nil, scope, by_hub?} when scope == :personal or by_hub? ->
         KnowledgeMemory
         |> Ash.Changeset.for_create(:notebook, %{}, actor: actor, tenant: tenant)
         |> Ash.create()
         |> picked(changeset)
 
-      {nil, _scope, _through} ->
+      {nil, _scope, _by_hub?} ->
         {:error,
          Changeset.add_error(changeset, field: :memory_id, message: gettext("Pick a memory."))}
 
-      {memory_id, _scope, _through} ->
+      {memory_id, _scope, _by_hub?} ->
         KnowledgeMemory
         |> Ash.Query.filter(id == ^memory_id)
         |> Ash.read_one(tenant: tenant, authorize?: false)
@@ -537,6 +536,13 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
   defp origin(%{context: %{shared: %{automation_origin: %{} = origin}}}), do: origin
   defp origin(_changeset), do: %{}
+
+  # The hub's tool names no memory, so its note goes to the writer's own.
+  defp by_hub?(%{context: %{shared: %{hub: %{}}}}), do: true
+  defp by_hub?(_changeset), do: false
+
+  defp through(%{context: %{shared: %{hub: %{tool_step: true}, automation_origin: %{}}}}),
+    do: :workflow
 
   defp through(%{context: %{shared: %{hub: %{}}}}), do: :agent
   defp through(%{context: %{shared: %{automation_origin: %{}}}}), do: :workflow
