@@ -246,12 +246,12 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp unreached(_run), do: nil
 
-  defp after_steps(from, next), do: after_steps(from || [], next, MapSet.new())
+  defp after_steps(from, next), do: after_steps(from || [], next, [])
   defp after_steps([], _next, seen), do: seen
 
   defp after_steps([id | rest], next, seen) do
-    new = next |> Map.get(id, []) |> Enum.reject(&(&1 in seen))
-    after_steps(new ++ rest, next, MapSet.union(seen, MapSet.new(new)))
+    new = next |> Map.get(id, []) |> Enum.uniq() |> Kernel.--(seen)
+    after_steps(new ++ rest, next, new ++ seen)
   end
 
   # When the run first reached `step`, nil when it never did. The steps of a group that runs in
@@ -612,13 +612,9 @@ defmodule MishkaAutomationWeb.Run.Page do
       )
 
   defp not_run(run) do
-    ran = MapSet.new(step_runs(run), & &1.step_id)
+    ran = Enum.map(step_runs(run), & &1.step_id)
 
-    case run
-         |> unreached()
-         |> Map.fetch!(:after_end)
-         |> MapSet.difference(ran)
-         |> MapSet.size() do
+    case length(unreached(run).after_end -- ran) do
       0 ->
         nil
 
