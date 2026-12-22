@@ -666,12 +666,15 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   defp started(rows) when is_list(rows), do: Enum.map(rows, &started_row/1)
   defp started(rows), do: rows
 
-  defp started_row(row) when row == %{}, do: %{"kind" => "text", "needed" => "true"}
   defp started_row(row), do: kinded(row)
 
-  # A field saved with no kind is a text, and its select says so.
-  defp kinded(%{} = row),
-    do: Map.update(row, "kind", "text", &((&1 in [nil, ""] && "text") || &1))
+  # A field saved with no kind is a text and one that does not say it is needed is, and its select
+  # and its box say so.
+  defp kinded(%{} = row) do
+    row
+    |> Map.update("kind", "text", &((&1 in [nil, ""] && "text") || &1))
+    |> Map.put("needed", RowsFit.needed?(row))
+  end
 
   defp kinded(row), do: row
 

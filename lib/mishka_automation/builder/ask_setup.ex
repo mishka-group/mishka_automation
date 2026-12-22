@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The answer is the run's output under each field's name: small letters, digits and _."
+                "The answer is the run's output under each field's name: small letters, digits and _. Choices and the fields of a group or a list are set in the Code view."
               )
             end
           end
@@ -114,7 +114,11 @@ defmodule MishkaAutomation.Builder.AskSetup do
               {dgettext_noop("mishka_gervaz", "Number"), "float"},
               {dgettext_noop("mishka_gervaz", "Yes or no"), "boolean"},
               {dgettext_noop("mishka_gervaz", "Date"), "date"},
-              {dgettext_noop("mishka_gervaz", "Date and time"), "datetime"}
+              {dgettext_noop("mishka_gervaz", "Date and time"), "datetime"},
+              {dgettext_noop("mishka_gervaz", "One of some choices"), "select"},
+              {dgettext_noop("mishka_gervaz", "Some of some choices"), "multi_select"},
+              {dgettext_noop("mishka_gervaz", "A group of fields"), "group"},
+              {dgettext_noop("mishka_gervaz", "A list"), "list"}
             ]
 
             ui do
