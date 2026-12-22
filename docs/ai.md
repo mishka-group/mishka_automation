@@ -667,6 +667,10 @@ the design; the parts:
   with a warning", the banner why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
   its cap on rounds.", "The model's answer did not fit: city is needed.") and how many steps did not run. The Audit warns of it before (`no_path`, on
   any step type but one that chooses a path or asks a person); a last step needs no path.
+- **A prompt with nothing from the run in it** (`ai_not_given`): the Audit warns on a step that reads
+  fields, sorts or compares when its prompt holds no `{{path}}` of the run. The instructions do not
+  count, as they are sent as written. A step that writes and an agent are left out: their prompt may
+  well need nothing.
 
 ## The steps in the Builder (#266)
 

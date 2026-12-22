@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.AI.StepAuditTest do
   @moduledoc """
   What the workflow editor's Audit says about AI steps (`MishkaAutomationWeb.AI.StepAudit`, #266), on
-  `builder:audit:checks`: a model with no key, a judge that grades its own work, an agent with no
-  most cost, a tool card nobody may answer, an agent a start from outside reaches whose tools change
+  `builder:audit:checks`: a model with no key, a judge that grades its own work, a prompt
+  with nothing from the run in it, an agent with no most cost, a tool card nobody may answer, an agent a start from outside reaches whose tools change
   something with nobody asked (#293), a start from outside no budget holds (#290), and the reads
   they take.
   """
@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
 
   test "a comparison that goes on without a candidate or its judge says which has no model",
        ctx do
-    compare = &[step("ai.compare", %{"prompt" => "x", "candidates" => &1})]
+    compare = &[step("ai.compare", %{"prompt" => "{{input.x}}", "candidates" => &1})]
     both = compare.([%{"job" => "default"}, %{"job" => "writing"}])
 
     assert [%{rule: "ai_no_key", level: :warning, node: "ask", field: "model"} = finding] =
@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
   test "a judge on a compared model is said, and one apart is not", ctx do
     provider!(ctx, ctx.stand_in, job: "judge", models: ["judge-model"], fallback: false)
     provider!(ctx, ctx.stand_in, job: "writing", models: ["writing-model"], fallback: false)
-    compare = &[step("ai.compare", %{"prompt" => "x", "candidates" => &1})]
+    compare = &[step("ai.compare", %{"prompt" => "{{input.x}}", "candidates" => &1})]
 
     assert rules(compare.([%{"job" => "writing"}, %{"job" => "default"}]), ctx) == []
 
@@ -93,6 +93,42 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
 
     assert [%{rule: "ai_judge", node: "ask", field: "candidates"}] =
              found(compare.([%{"job" => "writing"}, %{"model_id" => judge.model_id}]), ctx)
+  end
+
+  test "a step that reads, sorts or compares says when its prompt holds nothing from the run",
+       ctx do
+    provider!(ctx, ctx.stand_in, job: "writing", models: ["writing-model"], fallback: false)
+    provider!(ctx, ctx.stand_in, job: "judge", models: ["judge-model"], fallback: false)
+
+    settings = %{
+      "ai.extract" => %{"fields" => [%{"name" => "city", "kind" => "text"}]},
+      "ai.classify" => %{
+        "labels" => [%{"key" => "a", "means" => "A"}, %{"key" => "b", "means" => "B"}]
+      },
+      "ai.compare" => %{"candidates" => [%{"job" => "writing"}, %{"job" => "default"}]}
+    }
+
+    for {type, own} <- settings do
+      asked = &rules([step(type, Map.merge(own, &1))], ctx)
+      bare = %{"prompt" => "Read the name and the city from the text."}
+
+      assert [%{rule: "ai_not_given", level: :warning, node: "ask", field: "prompt"} = finding] =
+               found([step(type, Map.merge(own, bare))], ctx)
+
+      assert finding.message =~ "nothing from the run is in this prompt"
+      assert finding.suggestion =~ "+ Value from a step"
+
+      assert asked.(Map.put(bare, "instructions", "{{input.text}}")) == ["ai_not_given"]
+      assert asked.(%{"prompt" => "Read {{text}}"}) == ["ai_not_given"]
+      assert asked.(%{"prompt" => ""}) == []
+
+      for path <- ~w(input.text steps.page.output.words trigger.body item.message) do
+        assert asked.(%{"prompt" => "Read this: {{#{path}}}"}) == []
+      end
+    end
+
+    assert rules([step("ai.generate", %{"prompt" => "Write a greeting."})], ctx) == []
+    assert rules([agent(%{"prompt" => "Tidy the drafts"})], ctx) == []
   end
 
   test "an agent with no most cost says so", ctx do

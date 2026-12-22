@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   |---|---|
   | `ai_no_key` | one of a comparison's candidates, or its judge, has no model that answers (`MishkaAutomation.AI.Unanswered`), and the step goes on without it. A step that would stop the run is the to-do item of the same rule, which holds the publish (`MishkaAutomation.AI.Hooks.ToDo`) |
   | `ai_judge` | a comparison whose judge would grade its own work (`MishkaAutomation.AI.Judge.apart/2`): a candidate on the judge's model or fallback, or on the judge's own job |
+  | `ai_not_given` | a step that works on something given (it reads fields, sorts or compares) whose prompt holds no `{{path}}` of the run (`{{text}}` is none), so the model gets the same words in every run. The instructions are sent as written, so a path there gives it nothing either. A step that writes, or an agent with its tools, may well need nothing, so neither is judged |
   | `ai_no_cap` | an agent step with no most cost, held only by the site's budgets |
   | `ai_no_price` | an agent step whose model has no known price: neither its most cost nor a budget can count it, only its rounds and tool calls stop it (said instead of `ai_no_cap`, which a price would not help) |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
@@ -46,12 +47,19 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.AI.StepInspector
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Accounts.User
+
+  # The step types that work on something given.
+  @on_given ["ai.extract", "ai.classify", "ai.compare"]
+
+  # What a path of the run starts with; the last two inside a for-each.
+  @roots ["input", "steps", "trigger", "run", "item", "index"]
 
   @kinds %{read: "read", change: "undo", outside: "outside", permanent: "permanent"}
 
@@ -81,7 +89,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   defp found([_step | _more] = steps, site_id, ctx) when is_binary(site_id) do
     agents = Enum.filter(steps, & &1.agent?)
 
-    no_key(steps, site_id) ++
+    Enum.flat_map(steps, &not_given/1) ++
+      no_key(steps, site_id) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
       tools(agents, site_id, ctx) ++
@@ -118,6 +127,42 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       :error -> false
     end
   end
+
+  ## A prompt that gives the model nothing to work on
+
+  defp not_given(%{id: id, step: %{"type" => type}, settings: %{"prompt" => prompt}})
+       when type in @on_given and is_binary(prompt) do
+    case String.trim(prompt) == "" or Enum.any?(Helpers.placeholders(prompt), &from_run?/1) do
+      true ->
+        []
+
+      false ->
+        [
+          %{
+            key: "ai-not-given-#{id}",
+            rule: "ai_not_given",
+            group: gettext("Steps"),
+            node: id,
+            field: "prompt",
+            message:
+              gettext("The model is not given the text: nothing from the run is in this prompt"),
+            detail:
+              gettext(
+                "It gets only the words typed here, the same in every run. A value written in the instructions is not read either: they are sent as written."
+              ),
+            suggestion:
+              gettext(
+                "Press \"+ Value from a step\" under its Prompt and pick what the model should read."
+              ),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp not_given(_step), do: []
+
+  defp from_run?(path), do: path |> String.split(".") |> hd() |> Kernel.in(@roots)
 
   ## A comparison that goes on without one of its models
 
