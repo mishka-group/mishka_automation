@@ -342,6 +342,23 @@ defmodule MishkaAutomationWeb.Run.Page do
         }
   end
 
+  @doc """
+  The line a finished run ended on, when its last step wrote one at `warn` or `error`
+  (`MishkaAutomation.StepType.Log`): the run did what it was built to do, and says here what it
+  could not. Nil for any other end.
+  """
+  @spec ended_on(Run.t()) :: String.t() | nil
+  def ended_on(run) do
+    case run |> own_step_runs() |> List.last() do
+      %{type: "flow.log", output: %{"level" => level, "message" => message}}
+      when level in ["warn", "error"] and is_binary(message) ->
+        message
+
+      _other ->
+        nil
+    end
+  end
+
   @doc "The sum of the steps' run times: how long the run took (#57: \"It took\")."
   @spec took_all(Run.t()) :: String.t()
   def took_all(run) do

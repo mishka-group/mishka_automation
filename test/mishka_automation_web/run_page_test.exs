@@ -286,6 +286,52 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert started.stand_ins == %{}
   end
 
+  test "a run whose last step wrote a warning says it in its banner, not Finished well", ctx do
+    workflow = fn level ->
+      log = %{
+        "id" => "say",
+        "group" => "say",
+        "type" => "flow.log",
+        "name" => "Say why",
+        "settings" => %{"level" => level, "message" => "Nothing was made of {{input.url}}"}
+      }
+
+      draft = %{
+        "meta" => %{"name" => "Says why"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "say", "name" => "Say"}],
+        "steps" => [log]
+      }
+
+      published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    end
+
+    opened = fn level ->
+      input = %{"url" => "https://a.example/<b>"}
+      run = start_run!(%{workflow_id: workflow.(level).id, input: input}, ctx.opts)
+      drain()
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+      assert has_element?(view, "[data-testid=run-panel][data-panel=finished]")
+      view
+    end
+
+    warned = opened.("warn")
+    assert has_element?(warned, "[data-testid=run-panel-title]", "Finished with a warning")
+
+    assert has_element?(
+             warned,
+             "[data-testid=run-ended-on]",
+             "Nothing was made of https://a.example/<b>"
+           )
+
+    refute has_element?(warned, "[data-testid=run-made]")
+    assert has_element?(warned, "[data-testid=run-finished-text]")
+
+    well = opened.("info")
+    assert has_element?(well, "[data-testid=run-panel-title]", "Finished well")
+    refute has_element?(well, "[data-testid=run-ended-on]")
+  end
+
   test "a finished run draws each step done, its panel, its facts and its journal", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

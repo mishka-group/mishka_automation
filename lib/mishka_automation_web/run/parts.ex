@@ -59,7 +59,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
         at_name: (at && at.name) || run.current_step_name || "",
         card: Page.card(run),
         timer: Page.timer(run),
-        made: Page.made(run)
+        made: Page.made(run),
+        ended_on: Page.ended_on(run)
       )
 
     ~H"""
@@ -260,8 +261,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </:actions>
       </.panel_box>
 
-      <.panel_box :if={@kind == :finished} tone={:ok} icon="check">
-        <:title>{finished_title(@run)}</:title>
+      <.panel_box
+        :if={@kind == :finished}
+        tone={if @ended_on, do: :warn, else: :ok}
+        icon={if @ended_on, do: "warn", else: "check"}
+      >
+        <:title>{finished_title(@run, @ended_on)}</:title>
+        <.ended_on line={@ended_on} />
         <p
           class="m-0 mt-1 text-[12.5px] font-medium"
           title={Costs.title(@run)}
@@ -269,11 +275,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
         >
           {finished_text(@run)}
         </p>
-        <.made_list made={@made} />
+        <.made_list :if={@made != [] or @ended_on == nil} made={@made} />
       </.panel_box>
 
       <.panel_box :if={@kind == :sandbox} tone={:blue} icon="shield">
         <:title>{gettext("Sandbox run finished. Nothing left the site.")}</:title>
+        <.ended_on line={@ended_on} />
         <p class="m-0 mt-1 text-[12.5px] font-medium">
           {gettext(
             "Every read was real. Every outside action was only written down, so you can see what it would have done."
@@ -371,6 +378,20 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
+  attr(:line, :string, default: nil)
+
+  defp ended_on(assigns) do
+    ~H"""
+    <p
+      :if={@line}
+      class="m-0 mt-1 text-[12.5px] font-semibold break-words text-[#17161a]"
+      data-testid="run-ended-on"
+    >
+      {@line}
+    </p>
+    """
+  end
+
   attr(:made, :list, required: true)
 
   defp made_list(assigns) do
@@ -391,14 +412,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp finished_title(%{newer_count: count}) when is_integer(count) and count > 0,
+  defp finished_title(%{finished_at: at}, line) when is_binary(line),
+    do: gettext("Finished with a warning {$ago}", ago: Page.ago(at))
+
+  defp finished_title(%{newer_count: count}, _line) when is_integer(count) and count > 0,
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{Finished well. {$count} newer run started since.}}\n* {{Finished well. {$count} newer runs started since.}}",
         count: count
       )
 
-  defp finished_title(%{finished_at: at}),
+  defp finished_title(%{finished_at: at}, _line),
     do: gettext("Finished well {$ago}", ago: Page.ago(at))
 
   defp finished_text(run) do

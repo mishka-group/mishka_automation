@@ -246,7 +246,11 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
         "group" => "empty",
         "type" => "flow.log",
         "name" => gettext("Say there is nothing to read"),
-        "settings" => %{"message" => gettext("The page has no text to read:") <> " {{input.url}}"}
+        "settings" => %{
+          "level" => "warn",
+          "message" =>
+            gettext("No draft was made. The page has no text to read:") <> " {{input.url}}"
+        }
       },
       %{
         "id" => "no_draft",
@@ -256,7 +260,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
         "settings" => %{
           "level" => "warn",
           "message" =>
-            gettext("No draft was written:") <>
+            gettext("No draft was made:") <>
               " {{steps.facts.output.why}}{{steps.facts.output.errors}}{{steps.write.output.why}}"
         }
       }

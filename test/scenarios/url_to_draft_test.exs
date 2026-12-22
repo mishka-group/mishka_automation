@@ -335,9 +335,6 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     assert BlogDesk.posts(ctx.site.id) == []
   end
 
-  @tag :capture_log
-  test "an address inside this network is refused and never asked", ctx do
-    test = self()
   # How many times the run asked for its page.
   defp tries(ctx, run) do
     MishkaAutomation.StepRun
@@ -345,6 +342,9 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     |> Ash.count!(tenant: ctx.site.id, authorize?: false)
   end
 
+  @tag :capture_log
+  test "an address inside this network is refused and never asked", ctx do
+    test = self()
 
     stub_net(fn conn ->
       send(test, :reached)
@@ -367,9 +367,6 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     refute_received {:ai_stand_in, _port, _seen}
   end
 
-  test "a page with no words ends with a line that says so, before any model", ctx do
-    page!("<html><body><script>draw()</script></body></html>")
-    run = run!(ctx, made!(ctx))
   describe "a page that cannot be read:" do
     @describetag :capture_log
 
@@ -397,9 +394,15 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     end
   end
 
+  test "a page with no words ends with a line that says so, before any model", ctx do
+    page!("<html><body><script>draw()</script></body></html>")
+    run = run!(ctx, made!(ctx))
 
     assert run.state == :succeeded
-    assert Map.has_key?(run.data["steps"], "no_words")
+
+    assert unmarked(run.data["steps"]["no_words"]["output"]["message"]) ==
+             "No draft was made. The page has no text to read: #{@url}"
+
     refute Map.has_key?(run.data["steps"], "facts")
     refute_received {:ai_stand_in, _port, _seen}
   end
@@ -419,7 +422,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     test "no facts", ctx do
       page!()
       refuses!(ctx)
-      assert no_draft!(ctx) == "No draft was written: The model stand-in-small refused to answer."
+      assert no_draft!(ctx) == "No draft was made: The model stand-in-small refused to answer."
     end
 
     test "facts that do not fit, twice", ctx do
@@ -453,7 +456,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       page!()
       facts!(ctx)
       refuses!(ctx)
-      assert no_draft!(ctx) == "No draft was written: The model stand-in-small refused to answer."
+      assert no_draft!(ctx) == "No draft was made: The model stand-in-small refused to answer."
     end
   end
 
