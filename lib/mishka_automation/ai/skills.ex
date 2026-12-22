@@ -361,7 +361,7 @@ defmodule MishkaAutomation.AI.Skills do
 
     total =
       Enum.reduce(@summed, usage, fn key, sum ->
-        Map.put(sum, key, all |> Enum.map(&(Map.get(&1, key) || 0)) |> Enum.sum())
+        Map.put(sum, key, Enum.sum_by(all, &(Map.get(&1, key) || 0)))
       end)
 
     %{answer | usage: Map.merge(total, %{cost: cost(all), cost_from: cost_from(all, usage)})}
@@ -378,7 +378,7 @@ defmodule MishkaAutomation.AI.Skills do
   defp cost(usages) do
     case Enum.reject(usages, &is_nil(Map.get(&1, :cost))) do
       [] -> nil
-      priced -> priced |> Enum.map(& &1.cost) |> Enum.sum()
+      priced -> Enum.sum_by(priced, & &1.cost)
     end
   end
 

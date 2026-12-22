@@ -576,7 +576,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   defp sums(days) do
     for key <- [:raised, :dropped, :refused],
         into: %{},
-        do: {key, days |> Enum.map(&Map.fetch!(&1, key)) |> Enum.sum()}
+        do: {key, Enum.sum_by(days, &Map.fetch!(&1, key))}
   end
 
   defp kind_chip(true),

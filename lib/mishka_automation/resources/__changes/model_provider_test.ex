@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Resources.Changes.ModelProviderTest do
     Model
     |> Ash.Query.filter(id in ^ids and provider_id == ^provider.id)
     |> Ash.count!(authorize?: false, tenant: provider.site_id)
-    |> Kernel.==(length(ids))
+    |> then(&(&1 == length(ids)))
   end
 
   defp actor_id(%{actor: %{id: id}}), do: id

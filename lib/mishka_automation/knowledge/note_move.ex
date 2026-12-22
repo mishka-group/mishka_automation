@@ -178,11 +178,11 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
 
   # The memory the note is in, read as the system (the note's own policy let the person see
   # it), and the one it goes to, only when the person may add to it.
-  defp memories(changeset, actor, [from_id, to_id]) do
+  defp memories(changeset, actor, [from_id, to_id] = ids) do
     tenant = changeset.tenant || changeset.data.site_id
 
     KnowledgeMemory
-    |> Ash.Query.filter(id in ^[from_id, to_id])
+    |> Ash.Query.filter(id in ^ids)
     |> Ash.Query.select([:id, :kind, :project_id, :owner_id, :system])
     |> Ash.read(tenant: tenant, authorize?: false)
     |> case do

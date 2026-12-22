@@ -281,8 +281,8 @@ defmodule MishkaAutomation.Tools.Use do
         nil
 
       weighed ->
-        total = weighed |> Enum.map(&elem(&1, 1)) |> Enum.sum()
-        Reads.whole(Enum.sum(Enum.map(weighed, fn {ms, count} -> ms * count end)) / total)
+        total = Enum.sum_by(weighed, &elem(&1, 1))
+        Reads.whole(Enum.sum_by(weighed, fn {ms, count} -> ms * count end) / total)
     end
   end
 

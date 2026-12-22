@@ -263,8 +263,10 @@ defmodule MishkaAutomation.AI.Provider do
     [path, at]
     |> Enum.map(&String.split(&1 || "", "/", trim: true))
     |> Enum.zip()
-    |> Enum.take_while(fn {one, other} -> one == other end)
-    |> length()
+    |> Enum.reduce_while(0, fn
+      {same, same}, count -> {:cont, count + 1}
+      _differ, count -> {:halt, count}
+    end)
   end
 
   defp thinks?({:ok, %{capabilities: %{reasoning: %{effort: %{supported: true}}}}}), do: true

@@ -378,7 +378,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         {why, _open} -> {offer, [{tool, why} | held]}
       end
     end)
-    |> then(fn {offer, held} -> {Enum.reverse(offer), Enum.reverse(held) ++ locks(set)} end)
+    |> then(fn {offer, held} -> {Enum.reverse(offer), Enum.reverse(held, locks(set))} end)
   end
 
   # The rules that keep tools from every agent, by their own pattern, for a search that names one:

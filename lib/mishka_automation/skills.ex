@@ -256,7 +256,7 @@ defmodule MishkaAutomation.Skills do
   defp most_files(_files), do: {:error, error(too_many())}
 
   defp most_bytes(files) do
-    case files |> Enum.map(&byte_size(&1.text)) |> Enum.sum() do
+    case Enum.sum_by(files, &byte_size(&1.text)) do
       bytes when bytes <= @most_bytes -> :ok
       _too_big -> {:error, error(too_big())}
     end
@@ -479,7 +479,7 @@ defmodule MishkaAutomation.Skills do
       )
 
   defp on_disk(found) do
-    case found |> Enum.map(&elem(&1, 1)) |> Enum.sum() do
+    case Enum.sum_by(found, &elem(&1, 1)) do
       bytes when bytes <= @most_bytes -> :ok
       _too_big -> {:error, [too_big()]}
     end
@@ -675,7 +675,7 @@ defmodule MishkaAutomation.Skills do
       title: folder.title,
       cat: folder.category,
       files: length(folder.files),
-      tokens: folder.files |> Enum.map(& &1.tokens) |> Enum.sum(),
+      tokens: Enum.sum_by(folder.files, & &1.tokens),
       when: folder.summary,
       pct: pct(counts.loaded, counts.runs),
       where: gettext("the runs that reached it"),

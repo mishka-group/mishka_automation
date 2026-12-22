@@ -159,7 +159,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
       )
 
   defp days_label(days) do
-    sum = fn key -> days |> Enum.map(&Map.fetch!(&1, key)) |> Enum.sum() end
+    sum = fn key -> Enum.sum_by(days, &Map.fetch!(&1, key)) end
 
     gettext("The last {$count} days: {$raised} raised, {$dropped} lowered, {$refused} refused",
       count: length(days),

@@ -271,7 +271,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
     }
   end
 
-  defp count(%{} = branch), do: branch |> Map.values() |> Enum.map(&count/1) |> Enum.sum()
+  defp count(%{} = branch), do: branch |> Map.values() |> Enum.sum_by(&count/1)
   defp count(_tool), do: 1
 
   defp entry(tool, surface),

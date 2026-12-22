@@ -159,8 +159,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     do: error(conn, id, -32_601, "This method is not served here.")
 
   defp answer(conn, _notification, _caller, _group) do
-    new_conn = Plug.Conn.send_resp(conn, 202, "")
-    new_conn
+    Plug.Conn.send_resp(conn, 202, "")
   end
 
   # Anything the door did not run is a tool error whose text is the error table's JSON, as the
@@ -253,22 +252,15 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
       "required" => ["name"]
     }
 
-  defp result(conn, id, result) do
-    new_conn =
-      Phoenix.Controller.json(conn, %{"jsonrpc" => "2.0", "id" => id, "result" => result})
-
-    new_conn
-  end
+  defp result(conn, id, result),
+    do: Phoenix.Controller.json(conn, %{"jsonrpc" => "2.0", "id" => id, "result" => result})
 
   defp error(conn, id, code, message) do
-    new_conn =
-      Phoenix.Controller.json(conn, %{
-        "jsonrpc" => "2.0",
-        "id" => id,
-        "error" => %{"code" => code, "message" => message}
-      })
-
-    new_conn
+    Phoenix.Controller.json(conn, %{
+      "jsonrpc" => "2.0",
+      "id" => id,
+      "error" => %{"code" => code, "message" => message}
+    })
   end
 
   defp refused(conn, status, text) do

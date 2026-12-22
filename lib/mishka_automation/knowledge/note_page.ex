@@ -245,9 +245,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   """
   @spec text_unchanged([KnowledgeNoteVersion.t()]) :: [KnowledgeNoteVersion.t()]
   def text_unchanged(versions) do
-    versions
-    |> Enum.zip(Enum.drop(versions, 1) ++ [nil])
-    |> Enum.map(fn {version, before} ->
+    Enum.zip_with(versions, Enum.drop(versions, 1) ++ [nil], fn version, before ->
       Ash.Resource.put_metadata(version, :text_unchanged, unchanged?(version, before))
     end)
   end
