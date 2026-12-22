@@ -164,12 +164,14 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   The card of the decision `decision` (as the step returned it) at step `step_id` of `definition`,
-  for `run` (its workflow and project loaded). Answers the card map and its class.
+  for `run` (its workflow and project loaded). Its `first` (items of `next`) is what the yes runs
+  itself, listed before the steps after the card. Answers the card map and its class.
   """
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
     step = Enum.find(definition.steps, &(&1.id == step_id))
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
+    {first, given} = Map.pop(given, "first", [])
     gate? = given["level_gate"] == true or given["review"] == "error"
     after_steps = covers(gate?, step, definition, step_id)
     input = run |> from_input() |> Map.merge(from_steps(definition, step_id, run))
@@ -178,6 +180,7 @@ defmodule MishkaAutomation.Decisions.Card do
     card =
       definition
       |> read(step, step_id, after_steps, run)
+      |> Map.update!("next", &Enum.take(first ++ &1, @max_next))
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
       |> Map.merge(ends(definition, step, step_id, {gate?, given["review"]}))

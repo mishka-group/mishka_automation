@@ -285,7 +285,13 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert [card] = cards(ctx, run)
       assert card.card_class == "tool_review"
       assert card.decision["on_reject"] == "told"
-      assert card.decision["chips"] == [@create]
+      assert card.decision["title"] == ~s(Let the agent use "Create a project"?)
+      assert card.decision["body"] =~ "Name: Launch"
+      assert card.decision["look"]["code"] =~ @create
+
+      assert [%{"text" => "Create a project", "effect" => "change"} | _next] =
+               card.decision["next"]
+
       assert projects(ctx, "Launch") == []
 
       assert [%{state: :asking, turn: 1, calls: calls}] = turns(ctx, run)
@@ -488,7 +494,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
       assert run.state == :waiting
       assert [card] = cards(ctx, run)
-      assert card.decision["chips"] == [@mail]
+      assert card.decision["look"]["code"] =~ ~s("tool": "#{@mail}")
+      refute card.decision["look"]["code"] =~ @read
       assert [%{calls: calls}] = turns(ctx, run)
       assert %{@read => "ran", @mail => "asked"} == Map.new(calls, &{&1["tool"], &1["state"]})
     end

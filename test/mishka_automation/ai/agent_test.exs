@@ -161,18 +161,91 @@ defmodule MishkaAutomation.AI.AgentTest do
       assert Card.then_text(decision, :rejected) =~ "The agent was told no."
     end
 
+    defp card_of(calls, facts \\ %{}),
+      do:
+        Review.decision(
+          calls,
+          3,
+          settings(),
+          %{actor: %{id: "u1"}, now: ~U[2026-12-21 10:00:00Z]},
+          facts
+        )
+
     test "names its tools, its turn and who answers it" do
-      decision =
-        Review.decision(@pending, 3, settings(), %{
-          actor: %{id: "u1"},
-          now: ~U[2026-12-21 10:00:00Z]
-        })
+      decision = card_of(@pending)
 
       assert decision.card_class == "tool_review"
-      assert decision.chips == ["a.b", "a.c"]
+      assert decision.chips == ["A: b", "A: c"]
       assert decision.answered_by == ["user:u1"]
       assert decision.on_reject == "told"
       assert [%{"value" => "3"}, %{"value" => "2"}] = decision.proof
+    end
+
+    test "says a call in words, its id only with the calls, and lists it first after a yes" do
+      call = %{
+        "id" => "c1",
+        "tool" => "blog:blog_post:publish",
+        "arguments" => %{
+          "input" => %{
+            "body" => "Line one\n2. Something else",
+            "title" => "Autumn news",
+            "tags" => ["a", "b"],
+            "api_key" => "s3cr3t",
+            "featured" => true
+          }
+        }
+      }
+
+      decision =
+        card_of([call], %{
+          "blog:blog_post:publish" => %{name: "Publish a blog post", effect: :outside}
+        })
+
+      assert decision.title == ~s(Let the agent use "Publish a blog post"?)
+      assert decision.prompt == "Publish a blog post, as the person who started the run."
+      assert decision.chips == []
+      assert decision.first == [%{"text" => "Publish a blog post", "effect" => "outside"}]
+
+      assert String.split(decision.body, "\n") == [
+               "Title: Autumn news",
+               "Body: Line one 2. Something else",
+               "Api key: [hidden]",
+               "Featured: yes",
+               "Tags: a, b"
+             ]
+
+      refute decision.body =~ "blog:blog_post"
+      assert decision.look["code"] =~ ~s("tool": "blog:blog_post:publish")
+      refute inspect(decision) =~ "s3cr3t"
+    end
+
+    test "what does not fit says it is left out, never silently" do
+      long = String.duplicate("a", 1_000)
+      many = Map.new(1..11, &{"field_#{&1}", &1})
+
+      cut = card_of([%{"id" => "1", "tool" => "a.b", "arguments" => %{"text" => long}}])
+      assert cut.body =~ ~s(cut here, 700 more letters in "The calls")
+
+      left = card_of([%{"id" => "1", "tool" => "a.b", "arguments" => many}])
+      assert left.body =~ ~s(And 3 more values, in "The calls".)
+
+      calls = for n <- 1..11, do: %{"id" => "#{n}", "tool" => "a.t#{n}", "arguments" => %{}}
+      more = card_of(calls)
+      assert more.body =~ ~s(And 3 more calls. Read them in "The calls".)
+      assert List.last(more.first)["text"] == ~s(3 more tools, in "The calls")
+      refute more.look["text"]
+
+      huge = %{"text" => String.duplicate("b", 30_000)}
+
+      assert card_of([%{"id" => "1", "tool" => "a.b", "arguments" => huge}]).look["text"] =~
+               "are cut"
+    end
+
+    test "the biggest card fits the card's limits" do
+      arguments = Map.new(1..20, &{"field_#{&1}", String.duplicate("a", 5_000)})
+      calls = for n <- 1..40, do: %{"id" => "#{n}", "tool" => "a.t#{n}", "arguments" => arguments}
+      decision = calls |> card_of() |> Map.delete(:first)
+      assert {:ok, _card} = decision |> MishkaAutomation.Shapes.to_data() |> Card.builder()
     end
   end
 end

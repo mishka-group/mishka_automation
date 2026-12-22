@@ -1877,11 +1877,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </div>
             <div
               :if={@d["body"]}
-              class="mt-2 text-[13px] font-medium leading-[1.6] text-[#3a382f]"
+              class="mt-2 whitespace-pre-line text-[13px] font-medium leading-[1.6] text-[#3a382f]"
               data-testid="chosen-body"
-            >
-              {@d["body"]}
-            </div>
+              phx-no-format
+            >{@d["body"]}</div>
             <div
               :if={(@d["chips"] || []) != [] || @d["look"]}
               class="mt-2.5 flex flex-wrap items-center gap-1.5"

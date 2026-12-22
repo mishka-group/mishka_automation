@@ -299,6 +299,46 @@ defmodule MishkaAutomation.Tools do
     end
   end
 
+  @doc """
+  The name a person reads for the tool `name`, on a card: what its action does to its `resource`
+  for a tool of an Ash action, else its own words. Never the id.
+
+      iex> MishkaAutomation.Tools.readable("blog:blog_post:publish", nil)
+      "Publish a blog post"
+
+      iex> MishkaAutomation.Tools.readable("automation:usage:read_mine", nil)
+      "Read mine: usage"
+
+      iex> MishkaAutomation.Tools.readable("knowledge.save", nil)
+      "Knowledge: save"
+  """
+  @spec readable(String.t(), module() | nil) :: String.t()
+  def readable(name, resource) do
+    case String.split(name, ":") do
+      [_app, thing, action] ->
+        of_action(spaced(action), (resource && thing(resource)) || spaced(thing))
+
+      _own ->
+        name |> String.split([":", "."]) |> Enum.map(&spaced/1) |> own_words()
+    end
+  end
+
+  defp of_action(action, thing) do
+    case String.contains?(action, " ") do
+      true -> String.capitalize(action) <> ": " <> thing
+      false -> String.capitalize(action) <> " " <> article(thing)
+    end
+  end
+
+  defp own_words([one]), do: String.capitalize(one)
+
+  defp own_words(words) do
+    {group, [last]} = Enum.split(words, -1)
+    String.capitalize(Enum.join(group, " ")) <> ": " <> last
+  end
+
+  defp spaced(word), do: word |> String.replace(["_", "-"], " ") |> String.trim()
+
   defp thing(resource) do
     resource
     |> Module.split()
@@ -306,6 +346,9 @@ defmodule MishkaAutomation.Tools do
     |> Macro.underscore()
     |> String.replace("_", " ")
   end
+
+  defp article(<<first::binary-size(1), _rest::binary>> = thing) when first in ~w(a e i o),
+    do: plain("default", gettext_noop("an {$thing}"), thing: thing)
 
   defp article(thing), do: plain("default", gettext_noop("a {$thing}"), thing: thing)
 

@@ -113,7 +113,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         answered_or_asking(turn, resume, {settings, data, context, turns, plan})
 
       {%{state: :asking} = turn, _none} ->
-        asking(turn, settings, context)
+        asking(turn, settings, context, plan)
 
       {%{state: :answered}, _resume} ->
         ended(settings, turns, context, %{capped: nil, answer: nil})
@@ -128,7 +128,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp answered_or_asking(turn, resume, {settings, data, context, turns, plan}) do
     case turn.asked_with do
       %{"piece" => piece} when piece == :erlang.map_get(:piece_id, context) ->
-        asking(turn, settings, context)
+        asking(turn, settings, context, plan)
 
       _woken ->
         approvals = Review.approvals(turn.pending, resume)
@@ -235,7 +235,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     case after_loop(walked, answered, context) do
       :saved ->
         turn = save(current, number, kept, context)
-        went_on(settings, turns, turn, Map.put(kept, :answer, answer), context)
+        went_on(settings, turns, turn, Map.put(kept, :answer, answer), context, plan)
 
       other ->
         other
@@ -505,7 +505,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
          turns,
          turn,
          %{walked: walked, taken: {_states, capped}} = heard,
-         context
+         context,
+         plan
        ) do
     turns = Enum.reject(turns, &(&1.turn == turn.turn)) ++ [turn]
 
@@ -517,7 +518,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         ended(settings, turns, context, %{capped: Atom.to_string(capped), answer: nil})
 
       walked.pending != [] ->
-        asking(turn, settings, context)
+        asking(turn, settings, context, plan)
 
       turn.state == :answered ->
         ended(settings, turns, context, %{capped: nil, answer: nil})
@@ -527,8 +528,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     end
   end
 
-  defp asking(turn, settings, context),
-    do: {:ok, %{wait: %{decision: Review.decision(turn.pending, turn.turn, settings, context)}}}
+  defp asking(turn, settings, context, plan) do
+    decision = Review.decision(turn.pending, turn.turn, settings, context, Tools.facts(plan))
+    {:ok, %{wait: %{decision: decision}}}
+  end
 
   defp ended(%{fields: [_one | _more]}, _turns, _context, %{capped: nil, answer: nil}),
     do:

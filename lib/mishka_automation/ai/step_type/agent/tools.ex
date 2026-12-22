@@ -142,6 +142,20 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     end
   end
 
+  @doc "What a card says of each tool of `plan`, by its id: its readable `:name` and its `:effect`."
+  @spec facts(plan()) :: %{String.t() => %{name: String.t(), effect: atom()}}
+  def facts(%{tools: tools}),
+    do:
+      Map.new(tools, fn {_wire, %{tool: tool, name: name, effect: effect}} ->
+        {name, %{name: readable(tool), effect: effect}}
+      end)
+
+  # An outside server's tool goes by its own name there.
+  defp readable(%{remote: remote}) when is_binary(remote) and remote != "",
+    do: MishkaAutomation.Tools.readable(remote, nil)
+
+  defp readable(tool), do: MishkaAutomation.Tools.readable(tool.name, tool.resource)
+
   @doc "`plan` for the turn `number` of the step, whose calls go to the door under its `key`."
   @spec of_turn(plan(), pos_integer(), String.t()) :: plan()
   def of_turn(plan, number, key), do: %{plan | key: key, about: %{plan.about | turn: number}}
