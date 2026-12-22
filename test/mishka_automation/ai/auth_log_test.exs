@@ -303,6 +303,43 @@ defmodule MishkaAutomation.AI.AuthLogTest do
       assert rows(self()) == []
     end
 
+    test "and what it raised, threw or exited with goes on without the key, so its job may log it" do
+      secret = secret()
+
+      raised =
+        try do
+          Auth.unlogged(secret, fn ->
+            [api_key: secret, model: "m"] |> Map.new() |> Map.fetch!(:nothing)
+          end)
+        rescue
+          error -> {error, __STACKTRACE__}
+        end
+
+      assert {%KeyError{key: :nothing, term: %{model: "m"}}, [_ | _]} = raised
+      refute inspect(raised, limit: :infinity) =~ secret
+
+      # A stacktrace holds the arguments of a call that was refused them.
+      badarg =
+        try do
+          Auth.unlogged(secret, fn -> :binary.copy(secret, -1) end)
+        rescue
+          error -> {error, __STACKTRACE__}
+        end
+
+      assert {%ArgumentError{}, [{:binary, :copy, [_cut, -1], _at} | _]} = badarg
+      refute inspect(badarg, limit: :infinity) =~ secret
+
+      assert {:key, _cut} =
+               thrown = catch_throw(Auth.unlogged(secret, fn -> throw({:key, secret}) end))
+
+      refute inspect(thrown) =~ secret
+
+      exited =
+        catch_exit(Auth.unlogged(secret, fn -> exit({:key, URI.encode_www_form(secret)}) end))
+
+      refute inspect(exited) =~ URI.encode_www_form(secret)
+    end
+
     test "when its process is killed" do
       pid = holding(secret())
       assert [_held] = rows(pid)

@@ -197,7 +197,8 @@ defmodule MishkaAutomation.AI.Auth do
   Runs `fun` (one call to a provider, signed with `secret`) and answers what it answers, with
   `secret` cut out of every log line of ReqLLM, Finch, Req and Mint, and every crash report,
   written while it runs, by any process (see the moduledoc). An empty secret has nothing to cut.
-  The key leaves the table when `fun` answers, raises or throws, and when its process dies.
+  The key leaves the table when `fun` answers, raises or throws, and when its process dies. What
+  `fun` raises, throws or exits with goes on with the key cut from it and from its stacktrace.
   """
   @spec unlogged(String.t() | nil, (-> result)) :: result when result: term()
   def unlogged(secret, fun) when secret in [nil, ""] and is_function(fun, 0), do: fun.()
@@ -212,10 +213,17 @@ defmodule MishkaAutomation.AI.Auth do
 
     try do
       fun.()
+    catch
+      kind, reason -> cut_raise(kind, reason, __STACKTRACE__, [elem(held, 2)])
     after
       forget(held)
     end
   end
+
+  # What the call raised is logged by its job once the key has left the table, so the key is cut
+  # from the exception and from its stacktrace's arguments before they go on.
+  defp cut_raise(kind, reason, stacktrace, patterns),
+    do: :erlang.raise(kind, cut_term(reason, patterns), cut_term(stacktrace, patterns))
 
   defp forget(held) do
     if :ets.whereis(@held) != :undefined, do: :ets.delete_object(@held, held)
