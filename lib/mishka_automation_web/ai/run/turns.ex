@@ -215,9 +215,8 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
             :if={turn.text not in [nil, ""]}
             class="m-0 mt-1.5 whitespace-pre-wrap text-[12.5px] font-medium text-[#17161a]"
             data-testid="run-turn-text"
-          >
-            {turn.text}
-          </p>
+            phx-no-format
+          >{turn.text}</p>
           <ul :if={turn.calls != []} class="m-0 mt-2 flex list-none flex-col gap-1 p-0">
             <li
               :for={call <- turn.calls}
@@ -255,9 +254,10 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
           <div class="text-[11px] font-bold text-[#4f4bcc]">
             {gettext("Turn {$number}, writing…", number: @live.turn)}
           </div>
-          <p class="m-0 mt-1.5 whitespace-pre-wrap text-[12.5px] font-medium text-[#17161a]">
-            {@live.text}
-          </p>
+          <p
+            class="m-0 mt-1.5 whitespace-pre-wrap text-[12.5px] font-medium text-[#17161a]"
+            phx-no-format
+          >{@live.text}</p>
         </li>
       </ol>
     </div>

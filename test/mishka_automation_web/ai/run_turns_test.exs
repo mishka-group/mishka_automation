@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.HubOperations
   alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.AI.Run.Turns
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
 
@@ -226,6 +227,30 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
     :ok = Ash.destroy!(rule, opts(ctx))
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?tab=ai.turns&step=done")
     refute has_element?(view, "[data-testid=run-turns-left-out]")
+  end
+
+  test "a turn's text starts at its left edge, live and once it is kept", ctx do
+    AI.expect_call(ctx.stand_in, {:text, "Nothing to do."})
+    run = run!(ctx)
+
+    for user <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+      {:ok, view, _html} =
+        build_conn_for_host()
+        |> log_in(user)
+        |> live(@root <> run.id <> "?tab=ai.turns&step=agent")
+
+      assert view |> element("[data-testid=run-turn-text]") |> render() =~ ">Nothing to do.</p>"
+    end
+
+    live =
+      render_component(&Turns.render/1,
+        record: %{step: %{type: "ai.agent"}},
+        turns: [],
+        left_out: nil,
+        live: %{turn: 2, text: "Still\n  writing"}
+      )
+
+    assert live =~ ">Still\n  writing</p>"
   end
 
   test "a step that is not an agent says its turns show on an agent step", ctx do
