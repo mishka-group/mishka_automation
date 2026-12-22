@@ -7,9 +7,9 @@ defmodule MishkaAutomation.Knowledge.Enricher do
   What adds facts to an item before its pieces are kept (`docs/knowledge.md`, "Enriching"): its
   summary, its language, and whether it looks private. The core's need no model: `lead_summary`
   keeps the first sentences, `language` reads the text's script and the site's language,
-  `private_shapes` finds a key, a phone number or an email address. With the AI step a model's
-  enricher writes the summary and the tags on the same event, `"knowledge:enrichers"`
-  (`MishkaAutomation.Plugins`):
+  `private_shapes` finds a key, a phone number or an email address. The AI part adds one that asks
+  the site's model for the summary and the tags of a captured note, on the same event an extension
+  adds its own, `"knowledge:enrichers"` (`MishkaAutomation.Plugins`):
 
       defmodule MyExtension.Knowledge.Glossary do
         use MishkaAutomation.Knowledge.Enricher,
@@ -25,9 +25,24 @@ defmodule MishkaAutomation.Knowledge.Enricher do
       end
 
   Each is handed the facts so far (`%{title:, summary:, language:, tags:, private: []}`), the
-  pieces and `%{site_id:}`, and answers the facts, in the kind's order; an answer
+  pieces and a context, and answers the facts, in the kind's order; an answer
   that is not a map of facts is dropped and told. A fact a person wrote (a note's summary, its
   tags) is theirs: the core's fill only what is empty.
+
+  The context always holds `site_id`. While a note is captured
+  (`MishkaAutomation.Knowledge.Capture`) it also holds `via: :capture`, the `actor` who captures,
+  `by_itself` (a source captured it on its schedule) and `again` (the capture's job stopped once
+  and runs again). An enricher that costs something runs only then: a linked record, a note
+  written by hand and everything indexed again come with no `via`.
+
+  Three more facts say how the others came to be, for the sentences of a capture's steps; each may
+  be left out:
+
+    * `summary_by`: `:first_lines` or `:model`; nothing when a person or a plugin wrote it;
+    * `tags_by`: `:model` when a model was asked for them;
+    * `why`: why the model's were not used: `:private` (the text looks private, so it was not
+      sent), `:late` (no answer in time), `:again` (it was asked before the job stopped) or a
+      sentence.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -37,11 +52,14 @@ defmodule MishkaAutomation.Knowledge.Enricher do
 
   @typedoc "What an item's enrichers know about it."
   @type facts :: %{
-          title: String.t() | nil,
-          summary: String.t() | nil,
-          language: String.t() | nil,
-          tags: [String.t()],
-          private: [atom()]
+          required(:title) => String.t() | nil,
+          required(:summary) => String.t() | nil,
+          required(:language) => String.t() | nil,
+          required(:tags) => [String.t()],
+          required(:private) => [atom()],
+          optional(:summary_by) => :first_lines | :model,
+          optional(:tags_by) => :model,
+          optional(:why) => :private | :late | :again | String.t()
         }
 
   guardedstruct do
@@ -64,4 +82,29 @@ defmodule MishkaAutomation.Knowledge.Enricher do
       end
     end)
   end
+
+  @doc """
+  The words of `pieces` in order, each piece's own: what two neighbours share is said once, and the
+  headings above a run of pieces once, before it.
+
+      iex> MishkaAutomation.Knowledge.Enricher.text([
+      ...>   %{text: "They take 14 days.", overlap: 0, heading_path: ["Refunds"]},
+      ...>   %{text: "14 days. Ask the desk.", overlap: 9, heading_path: ["Refunds"]}
+      ...> ])
+      "Refunds\\n\\nThey take 14 days.\\n\\nAsk the desk."
+  """
+  @spec text([map()]) :: String.t()
+  def text(pieces) do
+    pieces
+    |> Enum.chunk_by(& &1[:heading_path])
+    |> Enum.flat_map(fn [first | _rest] = section ->
+      List.wrap(first[:heading_path]) ++ Enum.map(section, &own/1)
+    end)
+    |> Enum.join("\n\n")
+  end
+
+  @doc "The words of one piece that are not the end of the piece before it."
+  @spec own(map()) :: String.t()
+  def own(%{text: text, overlap: overlap}), do: String.slice(text, overlap..-1//1)
+  def own(%{text: text}), do: text
 end

@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
       split by spaces, dots or dashes (`(555) 010-2030`, `050 123 4567`). A date, a time or an
       order number of one run of digits is not one.
 
-  It answers the shapes, never the values.
+  It reads everything a search shows of the text: its title, its headings and its pieces. It
+  answers the shapes, never the values.
   """
   use MishkaAutomation.Knowledge.Enricher,
     key: "private_shapes",
@@ -30,9 +31,11 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
 
   @impl true
   def enrich(facts, pieces, _context) do
-    text = Enum.map_join(pieces, "\n", & &1.text)
+    text = Enum.join([facts.title | Enum.flat_map(pieces, &read/1)], "\n")
     %{facts | private: Enum.uniq(facts.private ++ shapes(text))}
   end
+
+  defp read(piece), do: List.wrap(piece[:heading_path]) ++ [piece.text]
 
   @doc """
   The private shapes `text` holds, in the order `:key`, `:email`, `:phone`.
