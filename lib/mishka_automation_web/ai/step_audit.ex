@@ -420,13 +420,21 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
           group: gettext("Steps"),
           node: step.id,
           field: "tools",
-          message: gettext("The workflow's owner may not use one of its tools"),
+          message:
+            gettext(
+              ".input {$count :number}\n.match $count\none {{The workflow's owner may not use one of its tools}}\n* {{The workflow's owner may not use {$count} of its tools}}",
+              count: length(tools)
+            ),
           detail:
             gettext(
               "A schedule, an event or a webhook runs it as the owner, who has no right to: {$tools}. Then it goes on without them, or ends when none is left. A run another person starts has that person's rights, so it may differ.",
               tools: Enum.join(tools, ", ")
             ),
-          suggestion: gettext("Give the owner the right to use them, or take them off the step."),
+          suggestion:
+            gettext(
+              ".input {$count :number}\n.match $count\none {{Give the owner the right to use it, or take it off the step.}}\n* {{Give the owner the right to use them, or take them off the step.}}",
+              count: length(tools)
+            ),
           fixes: []
         }
   end

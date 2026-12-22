@@ -31,7 +31,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, ModelProvider, Run, StepRun, Wait}
+  alias MishkaAutomation.{Budget, ModelProvider, PipeKind, Plugins, Run, StepRun, StepType, Wait}
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomationWeb.Builder.Library
@@ -150,7 +150,8 @@ defmodule MishkaAutomationWeb.Run.Page do
         asks?: state == :wait and asks?(last, run),
         held?: state == :wait and held?(last, run),
         meta:
-          waited(answer, last, tries) || skipped(state, last, step["id"], unreached) ||
+          waited(kind, answer, last, tries) ||
+            skipped(state, last, step["id"], unreached) ||
             ended_there(state, step, ends) || meta(state, last, run)
       }
     end
@@ -169,7 +170,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       %{each?: false, first: first} ->
         Enum.find_value(first, fn
           %{step_id: ^id, outcome: outcome} ->
-            gettext("ended with \"{$outcome}\"", outcome: outcome)
+            gettext("ended with \"{$outcome}\"", outcome: PipeKind.name(outcome))
 
           _other ->
             nil
@@ -226,9 +227,14 @@ defmodule MishkaAutomationWeb.Run.Page do
   # it passed was false, or it went another way (a failure path of a step that went well).
   defp skipped(:skipped, nil, id, %{after_end: after_end, after_condition: after_condition} = why) do
     cond do
-      id in after_end -> gettext("\"{$outcome}\" led nowhere", outcome: why.outcome)
-      id in after_condition -> nil
-      true -> gettext("not on this run's path")
+      id in after_end ->
+        gettext("\"{$outcome}\" led nowhere", outcome: PipeKind.name(why.outcome))
+
+      id in after_condition ->
+        nil
+
+      true ->
+        gettext("not on this run's path")
     end
   end
 
@@ -400,24 +406,25 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   # A person's step that woke says, under its answer's pill, how long it waited for the answer:
   # from the try that sent the card to the one that woke.
-  defp waited(nil, _last, _tries), do: nil
-
-  defp waited(_answer, last, tries) do
+  defp waited(:human, %{}, last, tries) do
     sent = Enum.find(tries, last, &(&1.key == last.key))
     took(%{inserted_at: sent.inserted_at, finished_at: last.finished_at})
   end
 
+  defp waited(_kind, _answer, _last, _tries), do: nil
+
   @doc """
-  How the step run of a person's step ended, as the lane's pill, the record's pill and "What each
+  How the step run of a person's step ended, or of a step that did not go well, as the lane's pill, the record's pill and "What each
   step did" say it: its words and tone (`%{label, tone}`), the tones of a card's answer on the
   Decisions page. "Approved" and "Answered" `:ok`, "Changes asked" `:info`, "Rejected" `:bad`,
-  "Ended, no answer" `:mute`; nil for any other step run.
+  "Ended, no answer" `:mute`. Any other step that ended on an outcome of its own that did not go
+  well (`failures` of its type) says so, `:warn`: "Ended: no tools"; nil for any other step run.
   """
   @spec answer(map() | nil) :: %{label: String.t(), tone: atom()} | nil
   def answer(%{state: :succeeded, type: type} = step_run) do
     case Library.kind(type) do
       :human -> answer_of(step_run)
-      _other -> nil
+      _other -> short_of(step_run)
     end
   end
 
@@ -432,6 +439,17 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp answer_of(_step_run), do: nil
 
   defp ended, do: %{label: gettext("Ended, no answer"), tone: :mute}
+
+  defp short_of(%{type: type, outcome: outcome}) when is_binary(outcome) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- outcome in StepType.failures(Plugins.values(module)) do
+      %{label: gettext("Ended: {$outcome}", outcome: PipeKind.name(outcome)), tone: :warn}
+    else
+      _went_well -> nil
+    end
+  end
+
+  defp short_of(_step_run), do: nil
 
   # A person's step always waits for its answer; any other step does while its own card is open (an
   # agent that asks before it uses a tool).
@@ -609,7 +627,10 @@ defmodule MishkaAutomationWeb.Run.Page do
       Enum.map_join(
         first,
         ", ",
-        &gettext(~s("{$step}" ended with "{$outcome}"), step: &1.step, outcome: &1.outcome)
+        &gettext(~s("{$step}" ended with "{$outcome}"),
+          step: &1.step,
+          outcome: PipeKind.name(&1.outcome)
+        )
       )
 
     gettext(~s(In "{$group}", {$ends}.), group: name, ends: ends)
@@ -621,14 +642,14 @@ defmodule MishkaAutomationWeb.Run.Page do
       gettext(~s(item {$place} at "{$step}" with "{$outcome}"),
         place: String.to_integer(key) + 1,
         step: step,
-        outcome: outcome
+        outcome: PipeKind.name(outcome)
       )
 
   defp why_ended(%{output: %{"refused" => true, "why" => why}}, _outcome) when is_binary(why),
     do: why
 
   defp why_ended(%{type: type, output: output}, outcome) do
-    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
          true <- function_exported?(module, :ended_text, 2) do
       module.ended_text(outcome, output || %{})
     else
@@ -642,7 +663,7 @@ defmodule MishkaAutomationWeb.Run.Page do
     do:
       gettext(~s("{$step}" ended with "{$outcome}".),
         step: run.current_step_name || run.current_step_id,
-        outcome: outcome
+        outcome: PipeKind.name(outcome)
       )
 
   defp not_run(run) do

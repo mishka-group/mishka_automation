@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Test.Look do
   @moduledoc """
   A step type for engine tests that ends as it is told: `"ok"`, `"empty"` (nothing found, which is
-  no failure) or `"capped"` (a failure of its own), read from its item's `"outcome"`, else from the
+  no failure), `"capped"` or `"no_tools"` (failures of its own), read from its item's `"outcome"`, else from the
   run's `input.outcomes` under its step id.
   """
   use MishkaAutomation.StepType,
@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Test.Look do
     kind: :tool,
     effect: :none,
     repeat: :harmless,
-    outcomes: ["ok", "empty", "capped"],
-    failures: ["capped"]
+    outcomes: ["ok", "empty", "capped", "no_tools"],
+    failures: ["capped", "no_tools"]
 
   @impl Jido.Action
   def run(%{input: input}, context) do

@@ -250,6 +250,22 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
       end
     end
 
+    test "a step that ended with no tools never reads as done, nor by its outcome's code", ctx do
+      input = %{"outcomes" => %{"look" => "no_tools"}}
+      run = looked!(ctx, %{"name" => "One"}, [{"look", "test.look"}], input)
+
+      for view <- seen(ctx, run) do
+        assert view |> words_of("[data-testid=run-ended-on]") |> String.trim() ==
+                 ~s("Look" ended with "no tools".)
+
+        assert {word, "warn"} = lane_pill(view, "look")
+        assert unmarked(word) == "Ended: no tools"
+        assert result_tone(view, word) == "warn"
+        refute render(view) =~ "Handed on its result"
+        refute words_of(view, "[data-testid=run-steps]") =~ "no_tools"
+      end
+    end
+
     test "a together group names each branch, on its own step too", ctx do
       group = %{"name" => "Checks", "mode" => "together"}
       steps = for id <- ~w(one two three), do: {id, "test.look"}

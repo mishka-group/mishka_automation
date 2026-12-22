@@ -312,7 +312,11 @@ defmodule MishkaAutomation.PipeKind do
   def words(nil, _labels), do: gettext("If it works")
 
   def words(outcome, _labels),
-    do: gettext("If {$outcome}", outcome: String.replace(outcome, "_", " "))
+    do: gettext("If {$outcome}", outcome: name(outcome))
+
+  @doc "An outcome as a sentence names it, never by its code: \"no tools\" for `no_tools`."
+  @spec name(String.t()) :: String.t()
+  def name(outcome) when is_binary(outcome), do: String.replace(outcome, "_", " ")
 
   @doc """
   What a step did when it ended on `outcome`, as part of a sentence: "it stops at its cap" for
@@ -335,7 +339,7 @@ defmodule MishkaAutomation.PipeKind do
   def ending("unhealthy"), do: gettext("it is unhealthy")
 
   def ending(outcome),
-    do: gettext("it ends with \"{$outcome}\"", outcome: String.replace(outcome, "_", " "))
+    do: gettext("it ends with \"{$outcome}\"", outcome: name(outcome))
 
   @doc "`ending/1` of each of `outcomes`, as one list: \"it is refused, it stops at its cap or a person says no\"."
   @spec endings([String.t()]) :: String.t()

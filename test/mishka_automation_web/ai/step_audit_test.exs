@@ -250,7 +250,9 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     master = create_user_with_permissions!(["*"], [])
 
     for viewer <- [ctx.admin, owner, master] do
-      assert [%{node: "ask", field: "tools", detail: detail}] = named.(theirs, viewer)
+      assert [%{node: "ask", field: "tools", detail: detail} = found] = named.(theirs, viewer)
+      assert unmarked(found.message) == "The workflow's owner may not use one of its tools"
+      assert unmarked(found.suggestion) =~ "Give the owner the right to use it, or take it off"
       assert detail =~ "knowledge.search"
       refute detail =~ "workflows.list"
       refute detail =~ "no_such:tool:read"
@@ -259,6 +261,17 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
 
     assert named.(ctx.workflow, owner) == []
     assert named.(nil, ctx.admin) == []
+
+    two = [agent(%{"tools" => ["knowledge.search", "knowledge.save"]})]
+
+    assert [%{message: message, suggestion: suggestion}] =
+             two
+             |> dumped()
+             |> StepAudit.findings(%{actor: ctx.admin, site_id: ctx.site.id, id: theirs.id})
+             |> Enum.filter(&(&1.rule == "ai_not_for_owner"))
+
+    assert unmarked(message) == "The workflow's owner may not use 2 of its tools"
+    assert unmarked(suggestion) =~ "Give the owner the right to use them, or take them off"
     assert [_not_saved] = named.(nil, owner)
   end
 
