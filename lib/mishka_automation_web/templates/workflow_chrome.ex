@@ -375,6 +375,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           @bar,
           result == :ok && "bg-[#1f9d6b]",
           result == :asked && "bg-[#e0a23a]",
+          result == :warned && "bg-[#b9770e]",
           result == :fail && "bg-[#c8546d]",
           result == :run && "bg-[#6d69e6]",
           result == :none && "bg-[#e4e2dc]"

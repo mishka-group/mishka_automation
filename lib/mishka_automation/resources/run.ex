@@ -690,6 +690,15 @@ defmodule MishkaAutomation.Run do
     end
 
     attribute :asked, :boolean, allow_nil?: false, default: false, public?: true
+
+    attribute :warned, :boolean do
+      allow_nil? false
+      default false
+      public? true
+
+      description "Whether it ended well with a warning: its last step wrote one, or it or a branch of it ended on an outcome nothing follows. The engine writes it as the run ends."
+    end
+
     attribute :error, :string, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true
 

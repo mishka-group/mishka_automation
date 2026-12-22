@@ -295,9 +295,10 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   defp failure(_step), do: nil
 
-  @doc "Whether `run` has ended, and how: `:none` (not started), `:running`, `:ok` or `:failed`."
-  @spec outcome(Run.t() | nil) :: :none | :running | :ok | :failed
+  @doc "Whether `run` has ended, and how: `:none` (not started), `:running`, `:ok`, `:warned` (with a warning) or `:failed`."
+  @spec outcome(Run.t() | nil) :: :none | :running | :ok | :warned | :failed
   def outcome(nil), do: :none
+  def outcome(%{state: :succeeded, warned: true}), do: :warned
   def outcome(%{state: :succeeded}), do: :ok
   def outcome(%{state: state}) when state in [:failed, :cancelled], do: :failed
   def outcome(_run), do: :running

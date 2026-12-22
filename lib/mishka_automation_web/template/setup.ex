@@ -597,7 +597,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           {gettext("Try the not-well path")}
         </button>
         <div
-          :if={@outcome == :ok and not @created and not not_well?(@run)}
+          :if={@outcome in [:ok, :warned] and not @created and not not_well?(@run)}
           class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
           data-testid="template-try-worked"
         >

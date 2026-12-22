@@ -61,7 +61,6 @@ defmodule MishkaAutomationWeb.Run.Page do
     [
       :shown_state,
       :ended_on,
-      :ended_on_warning,
       :started_by_text,
       :current_step_name,
       :newer_count,
@@ -487,7 +486,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   def panel(%{shown_state: :fail}), do: :failed
   def panel(%{shown_state: :stopped}), do: :stopped
   def panel(%{shown_state: :skipped}), do: :skipped
-  def panel(%{shown_state: :sandbox}), do: :sandbox
+  def panel(%{sandbox: true}), do: :sandbox
   def panel(_run), do: :finished
 
   @doc "The share of the run's steps done, from 0 to 100."

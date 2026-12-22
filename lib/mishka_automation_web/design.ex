@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:archived),
     do: gettext("Starts nothing and is hidden from the list.")
 
-  @doc "The twelve states of one run; `:warned` is how one that ended well on a warning is drawn (`MishkaAutomationWeb.Run.Words.shown/1`)."
+  @doc "The twelve states of one run; `:warned` is one that ended well with a warning."
   @spec run_states() :: [atom()]
   def run_states,
     do: [

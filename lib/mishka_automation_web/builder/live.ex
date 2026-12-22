@@ -153,6 +153,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
       sandbox: run.sandbox,
       started_by_id: run.started_by_id,
       state: run.state,
+      warned: run.warned,
       step: run.current_step_id,
       step_name: step_name(run, actor),
       waits_for: waits_for(run, step_runs),
@@ -254,6 +255,11 @@ defmodule MishkaAutomationWeb.Builder.Live do
   """
   @spec line(map() | nil) :: String.t() | nil
   def line(nil), do: nil
+
+  def line(%{state: :succeeded, warned: true, seconds: seconds}) when is_integer(seconds),
+    do: gettext("It finished with a warning in {$n} s", n: seconds)
+
+  def line(%{state: :succeeded, warned: true}), do: gettext("It finished with a warning")
 
   def line(%{state: :succeeded, seconds: seconds}) when is_integer(seconds),
     do: gettext("It finished well in {$n} s", n: seconds)

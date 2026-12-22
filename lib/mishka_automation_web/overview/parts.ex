@@ -560,7 +560,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   @doc """
   The pulse: the runs of each hour of the last 24 hours (or each six hours of the last 7 days),
-  finished well, asked a person or failed, the bar of now blinking, and the three numbers under
+  finished well, asked a person, finished with a warning or failed, the bar of now blinking, and the three numbers under
   it, each a link to the Runs list in the same span.
   """
   attr(:pulse, :string, required: true)
@@ -670,6 +670,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             data-role="bar"
             data-ok={bar.ok}
             data-asked={bar.asked}
+            data-warned={bar.warned}
             data-failed={bar.failed}
           >
             <span
@@ -682,6 +683,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               style={"height: #{height(bar.ok, @top)}px"}
             ></span>
             <span class="bg-[#e0a23a]" style={"height: #{height(bar.asked, @top)}px"}></span>
+            <span class="bg-[#b9770e]" style={"height: #{height(bar.warned, @top)}px"}></span>
             <span
               class="rounded-t-[2px] bg-[#c8546d]"
               style={"height: #{height(bar.failed, @top)}px"}
@@ -766,7 +768,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp pulse_sub(_day), do: gettext("Runs each hour, last 24 hours")
 
   defp bars_top(bars),
-    do: bars |> Enum.map(&(&1.ok + &1.asked + &1.failed)) |> Enum.max(fn -> 0 end)
+    do: bars |> Enum.map(&(&1.ok + &1.asked + &1.warned + &1.failed)) |> Enum.max(fn -> 0 end)
 
   # A bar's part in px, the tallest bar 100px high; a part that holds a run is at least 2px.
   defp height(0, _top), do: 0
@@ -794,10 +796,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         {false, _day} -> clock(bar.at)
       end
 
-    gettext("{$at}: {$ok} finished well, {$asked} asked a person, {$failed} failed",
+    gettext(
+      "{$at}: {$ok} finished well, {$asked} asked a person, {$warned} finished with a warning, {$failed} failed",
       at: at,
       ok: bar.ok,
       asked: bar.asked,
+      warned: bar.warned,
       failed: bar.failed
     )
   end
@@ -1041,7 +1045,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         </span>
         <span>
           {gettext(
-            "Squares: green finished well · amber asked a person · rose failed · grey did not run"
+            "Squares: green finished well · amber asked a person · brown finished with a warning · rose failed · grey did not run"
           )}
         </span>
       </div>

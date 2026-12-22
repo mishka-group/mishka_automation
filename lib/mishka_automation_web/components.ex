@@ -1625,7 +1625,7 @@ defmodule MishkaAutomationWeb.Components do
 
   def run_segments(_run), do: []
 
-  defp at_step(state) when state in [:ok, :asked, :sandbox], do: :ended
+  defp at_step(state) when state in [:ok, :asked, :warned, :sandbox], do: :ended
   defp at_step(:timer), do: :run
   defp at_step(:budget), do: :wait
   defp at_step(state) when state in [:run, :wait, :fail], do: state

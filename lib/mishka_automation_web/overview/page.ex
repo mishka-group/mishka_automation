@@ -397,6 +397,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
         at: local(from, zone),
         ok: Map.get(counts, Reads.key(:ok, index)) || 0,
         asked: Map.get(counts, Reads.key(:asked, index)) || 0,
+        warned: Map.get(counts, Reads.key(:warned, index)) || 0,
         failed: Map.get(counts, Reads.key(:failed, index)) || 0,
         total: Map.get(counts, Reads.key(:total, index)) || 0,
         now?: index == last
@@ -406,19 +407,20 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   defp bar_counts(from, to, index) do
     span = Ash.Query.filter(Run, inserted_at >= ^from and inserted_at < ^to)
+    done = Ash.Query.filter(span, state == :succeeded and not sandbox)
+    calm = Ash.Query.filter(done, not warned)
 
     [
-      {Reads.key(:ok, index), :count,
-       query: Ash.Query.filter(span, state == :succeeded and not asked and not sandbox)},
-      {Reads.key(:asked, index), :count,
-       query: Ash.Query.filter(span, state == :succeeded and asked and not sandbox)},
+      {Reads.key(:ok, index), :count, query: Ash.Query.filter(calm, not asked)},
+      {Reads.key(:asked, index), :count, query: Ash.Query.filter(calm, asked)},
+      {Reads.key(:warned, index), :count, query: Ash.Query.filter(done, warned)},
       {Reads.key(:failed, index), :count, query: Ash.Query.filter(span, state == :failed)},
       {Reads.key(:total, index), :count, query: span}
     ]
   end
 
   # The numbers under the bars, as `MishkaAutomation.Run.List.run_counts/3` names them: finished
-  # well (a person asked or not, sandbox runs aside), asked a person, failed, and all.
+  # well (a person asked or not, sandbox runs and warned ones aside), asked a person, failed, and all.
   defp bar_runs(bars) do
     sum = fn key -> Enum.sum_by(bars, &Map.fetch!(&1, key)) end
     well = sum.(:ok) + sum.(:asked)
@@ -535,7 +537,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
       :runs_today,
       project: [:name],
       latest_run: [:current_step_name],
-      recent_runs: [:state, :asked]
+      recent_runs: [:state, :asked, :warned]
     ] ++ lane_people(user)
   end
 

@@ -360,8 +360,29 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       argument :person_site_id, :uuid
     end
 
-    calculate :run_state, :atom, expr(run.state) do
-      description "The state of the run the card belongs to, read with the card; nil for a card of no run."
+    calculate :run_state,
+              :atom,
+              expr(if run.state == :succeeded and run.warned, do: :warned, else: run.state) do
+      description "The state of the run the card belongs to, `warned` for one that finished with a warning, read with the card; nil for a card of no run."
+    end
+
+    calculate :run_ended_on, :string, expr(run.ended_on) do
+      description "The outcome nothing follows that its run ended on, else nil."
+    end
+
+    calculate :run_ended_at, :string, expr(run.current_step_name) do
+      description "The name of the step its run ended at."
+    end
+
+    calculate :run_reached,
+              {:array, :string},
+              expr(
+                fragment(
+                  "(SELECT array_agg(k) FROM jsonb_object_keys(COALESCE(? -> 'steps', '{}'::jsonb)) AS k)",
+                  run.data
+                )
+              ) do
+      description "The ids of the steps its run answered so far, for the steps the card said would follow."
     end
   end
 

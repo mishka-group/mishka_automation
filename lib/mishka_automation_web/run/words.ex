@@ -32,17 +32,6 @@ defmodule MishkaAutomationWeb.Run.Words do
   @spec state(atom()) :: String.t()
   def state(shown_state), do: Design.run_state(shown_state).label
 
-  @doc """
-  The state a run's pill draws: its `shown_state`, or `:warned` for one that finished on a warning
-  (its loaded `ended_on_warning`), as its page's banner says.
-  """
-  @spec shown(map()) :: atom()
-  def shown(%{shown_state: state, ended_on_warning: true})
-      when state in [:ok, :asked, :sandbox],
-      do: :warned
-
-  def shown(%{shown_state: state}), do: state
-
   @doc "Who or what started the run, from its loaded `started_by_text`."
   @spec started_by(map()) :: String.t()
   def started_by(%{started_by_text: text}) when is_binary(text), do: text
@@ -57,10 +46,10 @@ defmodule MishkaAutomationWeb.Run.Words do
   """
   @spec progress(map()) :: String.t()
   def progress(%{shown_state: state, ended_on: outcome, current_step_name: step})
-      when state in [:ok, :asked, :sandbox] and is_binary(outcome) and is_binary(step),
+      when state in [:ok, :asked, :warned, :sandbox] and is_binary(outcome) and is_binary(step),
       do: gettext("ended at \"{$step}\"", step: step)
 
-  def progress(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
+  def progress(%{shown_state: state}) when state in [:ok, :asked, :warned, :sandbox],
     do: gettext("ran to the end")
 
   def progress(%{shown_state: :skipped}),

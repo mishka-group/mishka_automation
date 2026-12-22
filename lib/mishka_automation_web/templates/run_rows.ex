@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       id={@id}
       role="row"
       data-testid="run-row"
-      data-state={Words.shown(@record)}
+      data-state={@record.shown_state}
       class={[
         "mk-row relative grid items-center gap-3 border-b border-[#f0efea] ps-5 py-[11px]",
         @parts.row_action == [] && "pe-5",
@@ -292,7 +292,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       when is_binary(outcome) and is_binary(step),
       do: "\"#{step}\""
 
-  def stands_at(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
+  def stands_at(%{shown_state: state}) when state in [:ok, :asked, :warned, :sandbox],
     do: gettext("ran to the end")
 
   def stands_at(%{current_step_name: step}) when is_binary(step), do: "\"#{step}\""
@@ -544,7 +544,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("State")}</Components.card_label>
         <Components.run_pill
-          state={Words.shown(@record)}
+          state={@record.shown_state}
           sandbox={@record.sandbox}
           asked={@record.asked}
         />

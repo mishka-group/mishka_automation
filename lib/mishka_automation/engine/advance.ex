@@ -236,9 +236,25 @@ defmodule MishkaAutomation.Engine.Advance do
   end
 
   defp finished(final, error, state) do
-    :ok = Lines.run_ended(state.run, error, EndedOn.any?(state.data))
-    attributes(state, %{state: final, error: error, finished_at: DateTime.utc_now()})
+    warned? = final == :succeeded and warned?(state)
+    :ok = Lines.run_ended(state.run, error, warned?)
+
+    attributes(state, %{
+      state: final,
+      error: error,
+      warned: warned?,
+      finished_at: DateTime.utc_now()
+    })
   end
+
+  # It ended on an outcome nothing follows, or its last step wrote its line as a warning or an error.
+  defp warned?(%{data: data, steps: steps, current: current}),
+    do: EndedOn.any?(data) or wrote_warning?(steps[current], data["steps"][current])
+
+  defp wrote_warning?(%{"type" => "flow.log"}, %{"output" => %{"level" => level}}),
+    do: level in ["warn", "error"]
+
+  defp wrote_warning?(_step, _answer), do: false
 
   defp failed(run, message) do
     :ok = Lines.run_ended(run, message)

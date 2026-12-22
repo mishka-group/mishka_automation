@@ -15,18 +15,16 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       open wait of its own, as a group's join while its branches move), `wait` (an open decision
       card: it waits for a person), `budget` (its model call waits for room in a budget, #287),
       `timer` (an open timer: a delay or a retry's pause, it waits for its own time), `fail`, `stopped` (cancelled), `skipped` (a trigger's start kept while
-      its workflow skips its runs, ADR 0020), and for one that ended well `sandbox` (a
+      its workflow skips its runs, ADR 0020), and for one that ended well `warned` (the run's own
+      `warned`, which the engine writes as it ends: its last step wrote a line at `warn` or `error`,
+      or it or a branch of one of its groups ended on an outcome nothing follows,
+      `MishkaAutomation.Engine.EndedOn`), `sandbox` (a
       sandbox run), `asked` (it asked a person) or `ok`. Which wait is open comes from three
       `exists` aggregates, `waits_for_person`, `waits_for_budget` and `waits_for_time`, read in the same query as the
       run and without the waits' own read policies: they tell a reader of the run only which kind
       it waits on, so the Runs page's run area alone reads the same state as the workflow area;
     * `ended_on`, the outcome it ended on when that did not go well or left steps after it not run
       (`MishkaAutomation.Engine.Walk`), such as an agent's `capped`, else nil;
-    * `ended_on_warning`, whether its last step wrote a line at `warn` or `error`
-      (`MishkaAutomation.StepType.Log`) or it, or a branch of one of its groups
-      (`MishkaAutomation.Engine.EndedOn`), has an `ended_on`, read in the same query: a run that
-      ended well there reads "Finished with a warning" (`MishkaAutomationWeb.Run.Words.shown/1`), while its
-      `shown_state`, what the filters and the tiles count, stays how it ended;
     * `started_by_text`, who or what started it, as one phrase: "you, by hand", "lena@site.test,
       by hand", "lena@site.test in Telegram", "the schedule", "a CMS event", "GitHub"
       (`MishkaAutomation.Resources.Calculations.StartedByText`).
@@ -84,33 +82,12 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       authorize? false
       description "Whether a timer of the run is open: a delay or a retry's pause."
     end
-
-    first :last_step_warned, :step_runs, :warns? do
-      public? true
-      include_nil? true
-      filter expr(is_nil(branch_id))
-      sort inserted_at: :desc
-      multitenancy :bypass
-      authorize? false
-
-      description "Whether the newest of its own steps, outside any branch, wrote a warning or an error."
-    end
   end
 
   calculations do
     calculate :ended_on, :string, expr(data["ended_on"]) do
       public? true
       description "The outcome it ended on that did not go well or left steps after it not run."
-    end
-
-    calculate :ended_on_warning,
-              :boolean,
-              expr(
-                last_step_warned == true or not is_nil(ended_on) or
-                  not is_nil(data["branches_ended_on"])
-              ) do
-      public? true
-      description "Whether a run that ended well finished with a warning."
     end
 
     calculate :shown_state,
@@ -126,6 +103,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
                   state == :failed -> :fail
                   state == :cancelled -> :stopped
                   state == :skipped -> :skipped
+                  warned -> :warned
                   sandbox -> :sandbox
                   asked -> :asked
                   true -> :ok
@@ -142,6 +120,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
                     :fail,
                     :ok,
                     :asked,
+                    :warned,
                     :stopped,
                     :skipped,
                     :sandbox

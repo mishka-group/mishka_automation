@@ -596,7 +596,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           <span class={["text-[11px] text-[#9a978e]", Components.mono_font()]}>
             {Trace.clock(line.at, @record.zone)}
           </span>
-          <span class={["mt-1.5 size-2 flex-none rounded-full", dot(line.kind)]} />
+          <span class={["mt-1.5 size-2 flex-none rounded-full", dot(kind(line))]} />
           <span class={["min-w-0 flex-1 font-medium", line_fg(line.kind, "text-[#17161a]")]}>
             {Errors.readable(line.message)}
           </span>
@@ -626,12 +626,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp line_fg(kind, _plain) when kind in ["wait_opened", "step_waiting"], do: "text-[#8a5a00]"
   defp line_fg(_kind, plain), do: plain
 
+  # A run that ended with a warning ends its journal amber, not green.
+  defp kind(%{kind: "run_finished", meta: %{"warned" => true}}), do: "run_warned"
+  defp kind(%{kind: kind}), do: kind
+
   @doc "The colour of a line of a log or the journal, by its kind."
   @spec dot(String.t()) :: String.t()
   def dot(kind) when kind in ["step_done", "run_finished", "gate_closed"], do: "bg-[#1f9d6b]"
   def dot(kind) when kind in ["step_failed", "run_failed"], do: "bg-[#c8546d]"
 
-  def dot(kind) when kind in ["step_retried", "run_resumed", "run_cancelled"],
+  def dot(kind) when kind in ["step_retried", "run_resumed", "run_cancelled", "run_warned"],
     do: "bg-[#e0a23a]"
 
   def dot(kind) when kind in ["wait_opened", "card_answered", "step_waiting"],
@@ -1249,7 +1253,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <ol class={["m-0 flex list-none flex-col gap-1.5 p-0 text-[11.5px]", Components.mono_font()]}>
         <li :for={line <- @lines} class="mk-in leading-[1.5]" data-testid="run-journal-line">
           <span class="text-[#7d7a95]">{Trace.clock(line.at, @zone)}</span>
-          <span class={journal_tone(line.kind)}>{Errors.readable(line.message)}</span>
+          <span class={journal_tone(kind(line))}>{Errors.readable(line.message)}</span>
         </li>
       </ol>
       <span :if={@moving} class="mk-caret mt-1 inline-block text-[#a9a6c9]">▍</span>
@@ -1263,6 +1267,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               "run_failed",
               "step_retried",
               "run_resumed",
+              "run_warned",
               "log_warn",
               "log_error"
             ],

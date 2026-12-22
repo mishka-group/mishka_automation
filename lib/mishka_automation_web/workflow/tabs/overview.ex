@@ -397,7 +397,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 {Words.number(run)}
               </span>
               <span><Components.run_pill
-                state={Words.shown(run)}
+                state={run.shown_state}
                 sandbox={run.sandbox}
                 asked={run.asked}
               /></span>

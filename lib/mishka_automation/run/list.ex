@@ -65,10 +65,11 @@ defmodule MishkaAutomation.Run.List do
     "sandbox" => [:sandbox],
     # Track C: One workflow's Runs tab keeps the two ways of finishing apart (#56).
     "well" => [:ok],
-    "asked" => [:asked]
+    "asked" => [:asked],
+    "warned" => [:warned]
   }
 
-  @state_order ~w(running waiting budget failed finished stopped skipped sandbox)
+  @state_order ~w(running waiting budget failed finished warned stopped skipped sandbox)
 
   @starters [
     {"hand", :person},
@@ -203,7 +204,6 @@ defmodule MishkaAutomation.Run.List do
       [
         :shown_state,
         :ended_on,
-        :ended_on_warning,
         :current_step_name,
         :cost,
         :unpriced_calls,
@@ -388,7 +388,8 @@ defmodule MishkaAutomation.Run.List do
     stopped: "stopped",
     sandbox: "sandbox",
     well: "well",
-    asked: "asked"
+    asked: "asked",
+    warned: "warned"
   ]
 
   @doc """
@@ -396,7 +397,7 @@ defmodule MishkaAutomation.Run.List do
   read from the table's own read `query`: its other filters, search, project, range and workflow,
   never the State itself, so each tile says how many rows pressing it shows. Each word of the
   filter by itself (`"running"`, `"waiting"`, `"failed"`, `"finished"`, `"stopped"`, `"sandbox"`,
-  `"well"`, `"asked"`) and every run (`""`), with `"failed_workflows"` (the workflows the failed
+  `"well"`, `"asked"`, `"warned"`) and every run (`""`), with `"failed_workflows"` (the workflows the failed
   ones are of) and `"soonest_until"` (when the soonest open decision card of the runs waiting for
   a person ends, `Run.card_until`) in one aggregate read, `"well_share"` (finished of all, nil
   with none), and the `"workflows"` in view in a read of its own. `context` is the one the table's `apply` functions get:
@@ -455,7 +456,7 @@ defmodule MishkaAutomation.Run.List do
   @doc """
   The run counts of the tiles, for the runs `user` reads (every site's for a master on All sites)
   in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
-  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
+  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed`, `:failed_workflows`, `:well` (finished with no warning, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
   `:asked`), `:sandbox` (every sandbox run, however it ended, as the Sandbox filter keeps them), and `:well_share` (`:well` of `:total`, nil with none). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
@@ -476,9 +477,11 @@ defmodule MishkaAutomation.Run.List do
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
-      {:well, :count, query: Ash.Query.filter(in_range, state == :succeeded and not sandbox)},
+      {:well, :count,
+       query: Ash.Query.filter(in_range, state == :succeeded and not warned and not sandbox)},
       {:asked, :count,
-       query: Ash.Query.filter(in_range, state == :succeeded and asked and not sandbox)},
+       query:
+         Ash.Query.filter(in_range, state == :succeeded and asked and not warned and not sandbox)},
       {:sandbox, :count, query: Ash.Query.filter(in_range, sandbox)}
     ]
 

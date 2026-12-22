@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
   | `run_restarted` | "Run again from this step" begins a new run there | "Started again from {step}" |
-  | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "Run finished with a warning" (it ended on an outcome nothing follows), "{error}. The run stopped." |
+  | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "Run finished with a warning" (the run's `warned`), "{error}. The run stopped." |
   | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
   | `card_passed` | a card nobody answered in time went to the next person or the owner | "Nobody answered "{card}" in time: it went to {who}, until {time}" |
 
@@ -458,12 +458,12 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "run_restarted", message, nil, %{"step_id" => step["id"]}, "run_restarted")
   end
 
-  @doc "The run ended: well (`nil`; `warned?`, on an outcome nothing follows), or with a sentence."
+  @doc "The run ended: well (`nil`; `warned?`, with a warning), or with a sentence."
   @spec run_ended(map(), String.t() | nil, boolean()) :: :ok
   def run_ended(run, error, warned? \\ false)
 
   def run_ended(run, nil, warned?),
-    do: write(run, "run_finished", finished(warned?), nil, %{}, "run_ended")
+    do: write(run, "run_finished", finished(warned?), nil, %{"warned" => warned?}, "run_ended")
 
   def run_ended(run, error, _warned?),
     do:

@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
     "run" => "running",
     "ok" => "finished",
     "asked" => "asked",
+    "warned" => "warned",
     "fail" => "failed",
     "sandbox" => "sandbox"
   }
@@ -161,6 +162,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
       {"run", gettext("Running")},
       {"ok", gettext("Finished well")},
       {"asked", gettext("Asked a person")},
+      {"warned", gettext("With a warning")},
       {"fail", gettext("Failed")},
       {"sandbox", gettext("Sandbox")}
     ]

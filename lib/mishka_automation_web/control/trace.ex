@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp name(%{workflow: %{name: name}}) when is_binary(name), do: name
   defp name(_run), do: gettext("A workflow")
 
-  @doc "The state a trace's pill says: `:ok`, `:run`, `:wait`, `:held`, `:fail`, `:stopped` or `:skipped`."
+  @doc "The state a trace's pill says: `:ok`, `:run`, `:wait`, `:held`, `:warned`, `:fail`, `:stopped` or `:skipped`."
   @spec state(map()) :: atom()
   def state(%{shown_state: :held}), do: :held
   def state(%{shown_state: shown}) when shown in [:run, :timer, :budget], do: :run
@@ -79,6 +79,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   def state(%{shown_state: :fail}), do: :fail
   def state(%{shown_state: :stopped}), do: :stopped
   def state(%{shown_state: :skipped}), do: :skipped
+  def state(%{shown_state: :warned}), do: :warned
   def state(_run), do: :ok
 
   defp first_start(lane) do

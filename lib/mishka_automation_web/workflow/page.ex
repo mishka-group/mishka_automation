@@ -154,7 +154,6 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :number,
       :shown_state,
       :ended_on,
-      :ended_on_warning,
       :current_step_name,
       :started_by_text,
       step_runs: step_runs,
@@ -208,7 +207,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         %{
           id: run.id,
           number: Words.number(run),
-          state: Words.shown(run),
+          state: run.shown_state,
           newest?: newest && run.id == newest.id,
           shown?: shown && run.id == shown.id
         }
@@ -220,7 +219,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           %{
             id: shown.id,
             number: Words.number(shown),
-            state: Words.shown(shown),
+            state: shown.shown_state,
             newest?: false,
             shown?: true
           }
@@ -256,7 +255,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     |> Ash.Query.filter(workflow_id == ^id)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(limit)
-    |> Ash.Query.load([:number, :shown_state, :ended_on_warning, :started_by_text])
+    |> Ash.Query.load([:number, :shown_state, :started_by_text])
     |> Ash.read(actor: actor, tenant: site_id)
   end
 

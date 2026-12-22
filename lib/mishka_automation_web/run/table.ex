@@ -140,6 +140,7 @@ defmodule MishkaAutomationWeb.Run.Table do
       {gettext("Failed"), "failed"},
       {gettext("Finished well"), "finished"},
       {gettext("Finished after asking a person"), "asked"},
+      {gettext("Finished with a warning"), "warned"},
       {gettext("Stopped by a person"), "stopped"},
       {gettext("Skipped while a connection is refused"), "skipped"},
       {gettext("Sandbox"), "sandbox"}

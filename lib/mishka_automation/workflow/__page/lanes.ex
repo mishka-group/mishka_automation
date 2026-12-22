@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
       paused_by: [:email, :name],
       archived_by: [:email, :name],
       latest_run: [:current_step_name],
-      recent_runs: [:state, :asked]
+      recent_runs: [:state, :asked, :warned]
     ]
   end
 

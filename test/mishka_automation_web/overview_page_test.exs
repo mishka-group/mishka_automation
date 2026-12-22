@@ -521,7 +521,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert has_element?(
                runs,
                "[data-testid=runs-tile-waiting]",
-               words("Runs waiting for a person")
+               words("Waiting for a person")
              )
 
       assert has_element?(

@@ -537,8 +537,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   defp done_text(%{answer_kind: :approved, decision: decision} = card) do
     case {Card.on_reject(decision), run_state(card)} do
-      {_on_reject, ended} when ended in [:succeeded, :failed, :cancelled] ->
-        run_ended(ended)
+      {_on_reject, ended} when ended in [:succeeded, :warned, :failed, :cancelled] ->
+        run_ended(ended, card)
 
       {{"group", _to, _rule}, _state} ->
         gettext("The group counted this approval. Follow the run from \"Open the run\".")
@@ -563,14 +563,52 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp run_state(%{run_state: state}) when is_atom(state), do: state
   defp run_state(_card), do: nil
 
-  defp run_ended(:succeeded),
+  defp run_ended(:warned, %{run_ended_on: outcome, run_ended_at: step})
+       when is_binary(outcome) and is_binary(step),
+       do:
+         gettext(
+           ~s(The run went on and finished with a warning: "{$step}" ended with "{$outcome}". See why from "Open the run".),
+           step: step,
+           outcome: outcome
+         )
+
+  defp run_ended(:warned, _card),
+    do: gettext("The run went on and finished with a warning. See why from \"Open the run\".")
+
+  defp run_ended(:succeeded, _card),
     do: gettext("The run went on and finished. Read it from \"Open the run\".")
 
-  defp run_ended(:failed),
+  defp run_ended(:failed, _card),
     do: gettext("The run went on and failed later. See why from \"Open the run\".")
 
-  defp run_ended(:cancelled),
+  defp run_ended(:cancelled, _card),
     do: gettext("The run went on and was stopped later. Read it from \"Open the run\".")
+
+  @doc "What the page loads of the run a card belongs to, all in the deck's own read."
+  @spec run_loads() :: [atom()]
+  def run_loads, do: [:run_state, :run_ended_on, :run_ended_at, :run_reached]
+
+  @doc """
+  The steps the card said would follow (`decision["next"]`), each with whether its run went
+  through it: `nil` while the run may still reach it (and on a card kept without its steps' groups),
+  `true` or `false` once the run ended.
+  """
+  @spec next_steps(map()) :: [{map(), boolean() | nil}]
+  def next_steps(%{decision: decision} = card) do
+    reached = Map.get(card, :run_reached)
+
+    ended? =
+      card.state != :open and is_list(reached) and
+        run_state(card) in [:succeeded, :warned, :failed, :cancelled]
+
+    for step <- (decision || %{})["next"] || [], do: {step, if(ended?, do: ran?(step, reached))}
+  end
+
+  # A for-each keeps its steps' answers behind its own (`<group>__each`), so its steps ran when it did.
+  defp ran?(%{"id" => "" <> id, "group" => "" <> group}, reached),
+    do: id in reached or (group <> "__each") in reached
+
+  defp ran?(_older_card, _reached), do: nil
 
   @doc """
   What answering yes leads to: the card's own sentence (`decision["risk"]`), else one sentence
@@ -686,15 +724,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   end
 
   @doc """
-  The rows of "If you approve, this happens next": each step of `decision["next"]` with its number,
-  and the card's `then` (with nil), over the steps that run only after the card's own step ends.
+  The rows of "If you approve, this happens next": each of `next_steps/1` as `{step, ran, number}`,
+  and the card's `then` as `{text, nil, nil}`, over the steps that run only after the card's own step
+  ends.
   """
-  @spec next_rows(map()) :: [{map(), pos_integer()} | {String.t(), nil}]
-  def next_rows(%{"next" => next} = decision) do
-    {now, later} = next |> Enum.with_index(1) |> Enum.split_while(&(elem(&1, 0)["later"] != true))
+  @spec next_rows(map()) :: [{map() | String.t(), boolean() | nil, pos_integer() | nil}]
+  def next_rows(%{decision: decision} = card) do
+    rows = for {{step, ran}, n} <- card |> next_steps() |> Enum.with_index(1), do: {step, ran, n}
+    {now, later} = Enum.split_while(rows, fn {step, _ran, _n} -> step["later"] != true end)
 
     case decision["then"] do
-      text when is_binary(text) -> now ++ [{text, nil} | later]
+      text when is_binary(text) -> now ++ [{text, nil, nil} | later]
       _none -> now ++ later
     end
   end

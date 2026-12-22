@@ -570,13 +570,6 @@ defmodule MishkaAutomation.StepRun do
       description "The number of its run, in its site."
     end
 
-    calculate :warns?,
-              :boolean,
-              expr(type == "flow.log" and output["level"] in ["warn", "error"]) do
-      public? true
-      description "Whether it is a log step that wrote its line as a warning or an error."
-    end
-
     calculate :acts_as_email, :string, expr(run.started_by.email) do
       public? true
       description "The address of the person its run acts as, nil for a run nobody started."

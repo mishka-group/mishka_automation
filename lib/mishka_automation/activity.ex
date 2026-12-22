@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Activity do
   def sentences,
     do: [
       {"run_started", gettext("Run started")},
-      {"run_finished", gettext("Run finished well")},
+      {"run_finished", gettext("Run finished")},
       {"run_failed", gettext("The run stopped")},
       {"run_cancelled", gettext("The run was stopped")}
     ]

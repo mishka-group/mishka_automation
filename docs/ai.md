@@ -681,8 +681,9 @@ the design; the parts:
   `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
 - **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that
   outcome is one of its type's `failures`, or steps after it did not run for it
-  (`StepType.unfollowed/3`), the run's `ended_on` keeps it: its pill and its banner say "Finished
-  with a warning", the banner why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
+  (`StepType.unfollowed/3`), the run's `ended_on` keeps it, and the
+  engine writes the run's `warned`: every page, filter, file and share calls it "Finished with a
+  warning" (`shown_state` `:warned`), never finished well, and its banner says why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
   its cap on rounds.", "The model's answer did not fit: city is needed.") and how many steps did not run. The Audit warns of it before (`no_path`, on
   any step type but one that chooses a path or asks a person); a last step, of a run or of a
   branch, needs no path. A branch of a group that ends so warns the run too (`Engine.EndedOn`): the

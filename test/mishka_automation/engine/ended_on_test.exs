@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Engine.EndedOnTest do
   end
 
   defp read(ctx, run),
-    do: MishkaAutomation.get_run!(run.id, opts(ctx) ++ [load: [:ended_on, :ended_on_warning]])
+    do: MishkaAutomation.get_run!(run.id, opts(ctx) ++ [load: [:ended_on]])
 
   defp items(count, ends),
     do: for(n <- 0..(count - 1), do: %{"n" => n, "outcome" => Map.get(ends, n, "ok")})
@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Engine.EndedOnTest do
       steps = [step("look", "test.look", "each"), step("save", "test.work", "each")]
       run = run!(ctx, [each(%{"lane" => unquote(lane)})], steps, %{"items" => items(120, ends)})
 
-      assert %{state: :succeeded, ended_on: nil, ended_on_warning: true} = run
+      assert %{state: :succeeded, ended_on: nil, warned: true} = run
 
       assert run.data["branches_ended_on"] == %{
                "each__join" => %{
@@ -93,7 +93,7 @@ defmodule MishkaAutomation.Engine.EndedOnTest do
       run! = &run!(ctx, [group], [step("look", "test.look", "each")], %{"items" => items(3, &1)})
 
       well = run!.(%{1 => "empty"})
-      assert %{state: :succeeded, ended_on_warning: false} = well
+      assert %{state: :succeeded, warned: false} = well
       refute is_map_key(well.data, "branches_ended_on")
       assert "Run finished well" in log(ctx, well)
 
@@ -142,7 +142,7 @@ defmodule MishkaAutomation.Engine.EndedOnTest do
         "outcomes" => %{"two" => "capped"}
       })
 
-    assert %{state: :succeeded, ended_on_warning: true} = run
+    assert %{state: :succeeded, warned: true} = run
 
     assert %{"all__join" => %{"count" => 2, "total" => 3, "first" => first}} =
              run.data["branches_ended_on"]
@@ -195,7 +195,7 @@ defmodule MishkaAutomation.Engine.EndedOnTest do
     again = MishkaAutomation.start_run_from!(failed.id, %{}, opts(ctx))
     drain()
 
-    assert %{state: :succeeded, ended_on_warning: true} = again = read(ctx, again)
+    assert %{state: :succeeded, warned: true} = again = read(ctx, again)
     assert again.data["branches_ended_on"] == failed.data["branches_ended_on"]
   end
 end

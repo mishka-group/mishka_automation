@@ -952,7 +952,7 @@ defmodule MishkaAutomationWeb.People.Page do
   defp source(:run, id, site_id, take, {since, now}) do
     Run
     |> Ash.Query.filter(started_by_id == ^id and inserted_at >= ^since)
-    |> Ash.Query.select([:id, :number, :workflow_id, :inserted_at, :state, :sandbox])
+    |> Ash.Query.select([:id, :number, :workflow_id, :inserted_at, :state, :warned, :sandbox])
     |> Ash.Query.load(workflow: workflow_name(site_id))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.limit(take)
@@ -961,7 +961,7 @@ defmodule MishkaAutomationWeb.People.Page do
       %{
         id: "run-" <> run.id,
         kind: "run",
-        tone: run_tone(run.state),
+        tone: run_tone(run),
         text:
           gettext("Started run \#{$n} of \"{$name}\"",
             n: run.number,
@@ -1011,10 +1011,11 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp level_text(_undone, name), do: gettext("Took back an answer on \"{$name}\"", name: name)
 
-  defp run_tone(:failed), do: :bad
-  defp run_tone(state) when state in [:running, :queued, :held], do: :info
-  defp run_tone(:waiting), do: :warn
-  defp run_tone(:succeeded), do: :ok
+  defp run_tone(%{state: :failed}), do: :bad
+  defp run_tone(%{state: state}) when state in [:running, :queued, :held], do: :info
+  defp run_tone(%{state: :waiting}), do: :warn
+  defp run_tone(%{state: :succeeded, warned: true}), do: :warn
+  defp run_tone(%{state: :succeeded}), do: :ok
   defp run_tone(_other), do: :mute
 
   defp when_text(at, now) do

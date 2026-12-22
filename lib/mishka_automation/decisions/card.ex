@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Decisions.Card do
       prompt;
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
       `tone` (`ok`, `warn` or `bad`);
-    * `next`: what happens after an approval, each step (its `id` and name) with the word of its
+    * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
       effect, up to the next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
     * `why`: why a person is asked: a step the workflow put there asks at every level, so its
@@ -108,6 +108,7 @@ defmodule MishkaAutomation.Decisions.Card do
 
     sub_field :next, list(struct()), structs: true do
       field :id, String.t(), derives: "validate(optional=[string, max_len=40])"
+      field :group, String.t(), derives: "validate(optional=[string, max_len=40])"
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=160)"
 
       field :effect, String.t(),
@@ -356,7 +357,13 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp next_item({step, type}, site_id) do
     effect = Gate.widest(type.effect, StepType.reach(step, site_id))
-    %{"id" => step.id, "text" => step.name, "effect" => effect_word(%{type | effect: effect})}
+
+    %{
+      "id" => step.id,
+      "group" => step.group,
+      "text" => step.name,
+      "effect" => effect_word(%{type | effect: effect})
+    }
   end
 
   defp effect_word(%{risk_class: class}) when is_binary(class), do: "risky"

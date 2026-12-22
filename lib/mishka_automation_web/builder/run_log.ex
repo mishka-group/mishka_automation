@@ -575,10 +575,10 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
       data-state={@run.state}
       class={[
         "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-bold",
-        chip_class(@run.state)
+        chip_class(@run)
       ]}
     >
-      <span class={["size-1.5 rounded-full", Nodes.dot_of(run_dot(@run.state)).class]} />
+      <span class={["size-1.5 rounded-full", Nodes.dot_of(run_dot(@run)).class]} />
       {chip(@run)}
     </span>
     <.async_result :let={facts} assign={@facts}>
@@ -625,6 +625,11 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp started_at(%{started_at: %DateTime{} = at}), do: Calendar.strftime(at, "%-d %b %H:%M")
   defp started_at(_run), do: ""
 
+  defp chip(%{state: :succeeded, warned: true, seconds: s}) when is_integer(s),
+    do: gettext("Finished with a warning · {$n} s", n: s)
+
+  defp chip(%{state: :succeeded, warned: true}), do: gettext("Finished with a warning")
+
   defp chip(%{state: :succeeded, seconds: s}) when is_integer(s),
     do: gettext("Finished well · {$n} s", n: s)
 
@@ -642,17 +647,26 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp chip(%{state: state}) when state in [:held, :queued], do: gettext("Waits its turn")
   defp chip(_run), do: gettext("Running")
 
-  defp run_dot(:succeeded), do: :done
-  defp run_dot(:failed), do: :failed
-  defp run_dot(:waiting), do: :waiting
-  defp run_dot(state) when state in [:cancelled, :skipped], do: :not_reached
+  defp run_dot(%{state: :succeeded, warned: true}), do: :waiting
+  defp run_dot(%{state: :succeeded}), do: :done
+  defp run_dot(%{state: :failed}), do: :failed
+  defp run_dot(%{state: :waiting}), do: :waiting
+  defp run_dot(%{state: state}) when state in [:cancelled, :skipped], do: :not_reached
   defp run_dot(_running), do: :running
 
-  defp chip_class(:succeeded), do: "bg-(--pb-code-success-chip) text-(--pb-code-success)"
-  defp chip_class(:failed), do: "bg-(--pb-code-danger-chip) text-(--pb-code-danger-text)"
-  defp chip_class(:waiting), do: "bg-(--pb-code-warning-chip) text-(--pb-code-warning-text)"
+  defp chip_class(%{state: :succeeded, warned: true}),
+    do: "bg-(--pb-code-warning-chip) text-(--pb-code-warning-text)"
 
-  defp chip_class(state) when state in [:cancelled, :skipped],
+  defp chip_class(%{state: :succeeded}),
+    do: "bg-(--pb-code-success-chip) text-(--pb-code-success)"
+
+  defp chip_class(%{state: :failed}),
+    do: "bg-(--pb-code-danger-chip) text-(--pb-code-danger-text)"
+
+  defp chip_class(%{state: :waiting}),
+    do: "bg-(--pb-code-warning-chip) text-(--pb-code-warning-text)"
+
+  defp chip_class(%{state: state}) when state in [:cancelled, :skipped],
     do: "bg-(--pb-code-hover-2) text-(--pb-code-text)"
 
   defp chip_class(_running), do: "bg-(--pb-code-focus-chip) text-(--pb-code-violet)"

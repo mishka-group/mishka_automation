@@ -389,7 +389,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp read!(action, opts, limit) do
     action
     |> query(opts)
-    |> Ash.Query.load(:run_state)
+    |> Ash.Query.load(Parts.run_loads())
     |> Ash.Query.limit(limit)
     |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
   end
@@ -410,7 +410,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       Enum.find_value([:deck_waiting, :deck_answered, :deck_expired], fn action ->
         action
         |> query(opts)
-        |> Ash.Query.load(:run_state)
+        |> Ash.Query.load(Parts.run_loads())
         |> Ash.Query.filter(id == ^card_id)
         |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
         |> with_people(opts[:actor])
@@ -698,7 +698,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     answers =
       :deck_answered
       |> query(actor: user, tenant: user.site_id)
-      |> Ash.Query.load(:run_state)
+      |> Ash.Query.load(Parts.run_loads())
       |> Ash.Query.filter(id in ^ids)
       |> Ash.read!(actor: user, tenant: user.site_id, page: false)
       |> with_people(user)
@@ -1799,6 +1799,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         open: card.state == :open,
         state: Parts.state_entry(card),
         question: d["kind"] == "question",
+        next_rows: Parts.next_rows(card),
         options: options,
         fields: if(options, do: [], else: Parts.fields(card)),
         ok_text: ok_text(card.card_class, d["kind"]),
@@ -1993,18 +1994,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </div>
           </div>
 
-          <div :if={(@d["next"] || []) != []} class="mt-4 text-[10.5px] font-bold text-[#6f6d68]">
-            {if @question,
-              do: gettext("After your answer, this happens next"),
-              else: gettext("If you approve, this happens next")}
+          <div
+            :if={@next_rows != []}
+            class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
+            data-testid="chosen-next-title"
+          >
+            {next_title(@open, @question)}
           </div>
           <ol
-            :if={(@d["next"] || []) != []}
+            :if={@next_rows != []}
             class="m-0 mt-2 flex list-none flex-col gap-[7px] p-0"
             data-testid="chosen-next"
           >
             <li
-              :for={{step, n} <- Parts.next_rows(@d)}
+              :for={{step, ran, n} <- @next_rows}
               class="flex items-center gap-2.5 text-[12.5px] font-semibold text-[#3a382f]"
               data-testid={is_nil(n) && "chosen-then"}
             >
@@ -2020,6 +2023,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               </span>
               <span :if={n} class="min-w-0 [overflow-wrap:anywhere]">{step["text"]}</span>
               <Components.chip :if={n}>{Parts.effect_word(step["effect"])}</Components.chip>
+              <Components.chip :if={ran == false} testid="chosen-next-not-run">
+                {gettext("did not run")}
+              </Components.chip>
             </li>
           </ol>
 
@@ -2419,4 +2425,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @doc false
   def window_ids,
     do: %{drawer: @drawer, reject: @reject, give: @give, rules: @rules, changes: @changes}
+
+  defp next_title(true, true), do: gettext("After your answer, this happens next")
+  defp next_title(true, _approval), do: gettext("If you approve, this happens next")
+  defp next_title(_answered, _question), do: gettext("The steps after this card")
 end

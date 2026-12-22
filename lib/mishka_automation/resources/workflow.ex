@@ -1051,11 +1051,12 @@ defmodule MishkaAutomation.Workflow do
                 if finished_run_count == 0 do
                   nil
                 else
-                  type(succeeded_run_count, :float) / finished_run_count
+                  type(well_run_count, :float) / finished_run_count
                 end
               ) do
       public? true
-      description "The share of its finished runs that finished well, `nil` before the first."
+
+      description "The share of its finished runs that finished well, with no warning; `nil` before the first."
     end
   end
 
@@ -1107,9 +1108,9 @@ defmodule MishkaAutomation.Workflow do
       authorize? false
     end
 
-    count :succeeded_run_count, :runs do
+    count :well_run_count, :runs do
       public? true
-      filter expr(state == :succeeded)
+      filter expr(state == :succeeded and not warned)
       multitenancy :bypass
       authorize? false
     end

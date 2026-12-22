@@ -672,11 +672,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   end
 
   defp run_state(:running), do: :run
-  defp run_state(:ok), do: :ok
+  defp run_state(done) when done in [:ok, :warned], do: done
   defp run_state(_failed), do: :fail
 
   defp result_text(:running), do: gettext("Running once in the sandbox…")
-  defp result_text(:ok), do: gettext("The sandbox run is done.")
+  defp result_text(done) when done in [:ok, :warned], do: gettext("The sandbox run is done.")
   defp result_text(_failed), do: gettext("The sandbox run failed.")
 
   attr(:hook, :map, default: nil)

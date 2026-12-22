@@ -218,7 +218,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   @doc """
   The last 20 results, oldest first, and grey squares after them up to 20: `:ok`, `:asked` (it
-  finished after asking a person), `:fail`, `:run` and `:none`.
+  finished after asking a person), `:warned` (with a warning), `:fail`, `:run` and `:none`.
   """
   @spec history(map()) :: [atom()]
   def history(%{recent_runs: runs}) when is_list(runs) do
@@ -228,6 +228,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   def history(_workflow), do: List.duplicate(:none, 20)
 
+  defp result(%{state: :succeeded, warned: true}), do: :warned
   defp result(%{state: :succeeded, asked: true}), do: :asked
   defp result(%{state: :succeeded}), do: :ok
   defp result(%{state: :failed}), do: :fail

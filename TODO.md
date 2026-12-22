@@ -63,6 +63,8 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
+- [ ] **A run that finished with a warning still counts for "in a row finished well"** when a workflow asks for the next autonomy level (`resources/__calculations/evidence.ex`, `clean`); every page now calls such a run "Finished with a warning". The gate's rule waits for the owner's word: it breaks the row, or it stays as it is (#266)
+
 ## Templates
 
 - [ ] **Usual cost** of a template. Real once it is read from the runs of the workflows made from it, which record what they cost now (#266). `workflow/sample.ex` `usual_cost` (#34)

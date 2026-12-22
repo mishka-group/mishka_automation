@@ -248,11 +248,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
                   """
                   (SELECT jsonb_build_object(
                      'finished', count(*) FILTER (WHERE r.state IN ('succeeded', 'failed')),
-                     'well', count(*) FILTER (WHERE r.state = 'succeeded'),
+                     'well', count(*) FILTER (WHERE r.state = 'succeeded' AND NOT r.warned),
                      'asked', count(*) FILTER (WHERE r.asked),
                      'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM r.finished_at - r.inserted_at) * 1000)),
                      'slowest_ms', round(max(extract(epoch FROM r.finished_at - r.inserted_at) * 1000)))
-                   FROM (SELECT state, asked, inserted_at, finished_at FROM mishka_automation_runs
+                   FROM (SELECT state, asked, warned, inserted_at, finished_at FROM mishka_automation_runs
                          WHERE workflow_id = ? AND NOT sandbox ORDER BY inserted_at DESC LIMIT 20) AS r)
                   """,
                   id
@@ -260,7 +260,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
               ) do
       public? true
 
-      description "Its last 20 runs outside the sandbox in numbers: `finished`, `well`, `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
+      description "Its last 20 runs outside the sandbox in numbers: `finished`, `well` (with no warning), `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
     end
 
     calculate :run_costs,
