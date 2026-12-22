@@ -397,22 +397,19 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  def banner(%{banner: %{kind: kind}} = assigns) when kind in [:healthy, :warned] do
+  def banner(%{banner: %{kind: kind}} = assigns) when kind in [:healthy, :warned, :stopped] do
     assigns = styled(assigns)
 
     ~H"""
     <section
       class={[
         "flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-3",
-        if(@banner.kind == :warned,
-          do: "border-[#f0e1b8] bg-[#fffdf6]",
-          else: "border-[#cfe9dc] bg-[#f3f8f4]"
-        )
+        calm_class(@banner.kind)
       ]}
       data-testid="workflow-banner"
       data-kind={@banner.kind}
     >
-      <Components.dot tone={if @banner.kind == :warned, do: :warn, else: :ok} live />
+      <Components.dot tone={calm_tone(@banner.kind)} live />
       <span class="flex-auto text-[13px] font-semibold text-[#17161a]">{@banner.title}</span>
       <span class="text-xs font-medium text-[#6f6d68]">{@banner.text}</span>
     </section>
@@ -511,6 +508,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   def banner(assigns), do: ~H""
+
+  defp calm_class(:warned), do: "border-[#f0e1b8] bg-[#fffdf6]"
+  defp calm_class(:stopped), do: "border-[#e4e2dc] bg-[#f7f6f3]"
+  defp calm_class(:healthy), do: "border-[#cfe9dc] bg-[#f3f8f4]"
+
+  defp calm_tone(:warned), do: :warn
+  defp calm_tone(:stopped), do: :mute
+  defp calm_tone(:healthy), do: :ok
 
   defp styled(assigns), do: assign(assigns, b2: @b2, rose: @rose, title_class: @title)
 
@@ -878,8 +883,13 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             </div>
           </dl>
         </section>
-        <section :if={@it.state == :fail}>
-          <h3 class="m-0 text-[12px] font-bold text-[#a23a52]">{gettext("Why it failed")}</h3>
+        <section :if={@it.state in [:fail, :stopped] and (@it.state == :fail or @it.error)}>
+          <h3 class={[
+            "m-0 text-[12px] font-bold",
+            if(@it.state == :fail, do: "text-[#a23a52]", else: "text-[#5c5a54]")
+          ]}>
+            {if @it.state == :fail, do: gettext("Why it failed"), else: gettext("Why it stopped")}
+          </h3>
           <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]" data-testid="step-drawer-error">
             {@it.error || gettext("The step reported an error")}
           </p>

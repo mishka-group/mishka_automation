@@ -443,7 +443,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     round = rows |> Enum.map(& &1.visit) |> Enum.max()
 
     %{
-      state: step_state(newest.state, run),
+      state: RunPage.stopped_at(run, newest) || step_state(newest.state, run),
       round: if(round > 1, do: round),
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
@@ -769,13 +769,19 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   def banner(%{shown_state: :healthy, latest_run: run} = workflow, _viewer) do
     %{
-      kind: if(match?(%{shown_state: :warned}, run), do: :warned, else: :healthy),
+      kind: healthy_kind(run),
       title: healthy_title(run),
       text:
-        gettext(
-          ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of the last 20 finished well}}\n* {{{$count} runs today · {$share} of the last 20 finished well}}",
-          share: WorkflowParts.well(workflow),
-          count: workflow.runs_today || 0
+        Enum.join(
+          stopped_why(run) ++
+            [
+              gettext(
+                ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of the last 20 finished well}}\n* {{{$count} runs today · {$share} of the last 20 finished well}}",
+                share: WorkflowParts.well(workflow),
+                count: workflow.runs_today || 0
+              )
+            ],
+          " "
         )
     }
   end
@@ -922,6 +928,20 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     text = String.trim(text)
     if String.ends_with?(text, [".", "?", "!"]), do: text, else: text <> "."
   end
+
+  # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
+  defp healthy_kind(%{shown_state: state}) when state in [:warned, :stopped], do: state
+  defp healthy_kind(_run), do: :healthy
+
+  defp stopped_why(%{shown_state: :stopped, error: why}) when is_binary(why), do: [sentence(why)]
+  defp stopped_why(_run), do: []
+
+  defp healthy_title(%{shown_state: :stopped} = run),
+    do:
+      gettext("Run {$number} was stopped {$when}.",
+        number: Words.number(run),
+        when: WorkflowParts.ago(run.finished_at || run.updated_at)
+      )
 
   defp healthy_title(nil), do: gettext("Healthy. Published, it waits for its first run.")
 

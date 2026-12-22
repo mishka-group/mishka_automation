@@ -340,11 +340,22 @@ defmodule MishkaAutomationWeb.Run.Page do
        when run.state in [:failed, :cancelled] and state in [:running, :waiting],
        do: :stopped
 
-  defp state(_run, _step, %{state: state}), do: step_state(state)
+  defp state(run, _step, %{state: state} = step_run),
+    do: stopped_at(run, step_run) || step_state(state)
 
   defp state(%{state: :cancelled, current_step_id: id}, %{"id" => id}, nil), do: :stopped
   defp state(%{state: :succeeded}, _step, nil), do: :skipped
   defp state(_run, _step, nil), do: :todo
+
+  @doc """
+  `:stopped` for the step a stopped run stopped at though its record says failed, as when a person
+  said no to its level's card: it is named as its run is. Nil for any other step run.
+  """
+  @spec stopped_at(map(), map()) :: :stopped | nil
+  def stopped_at(%{state: :cancelled, current_step_id: id}, %{state: :failed, step_id: id}),
+    do: :stopped
+
+  def stopped_at(_run, _step_run), do: nil
 
   defp step_state(:succeeded), do: :done
   defp step_state(:kept), do: :kept

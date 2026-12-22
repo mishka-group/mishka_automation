@@ -199,6 +199,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   def latest_line(%{latest_run: run}, _viewer, _now), do: finished(run)
 
+  defp finished(%{state: :cancelled} = run),
+    do: gettext("Stopped {$when}", when: ago(run.finished_at || run.updated_at))
+
   defp finished(run),
     do: gettext("Finished {$when}", when: ago(run.finished_at || run.updated_at))
 
@@ -213,6 +216,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def line_class(%{shown_state: :failing}), do: "text-[#a23a52]"
   def line_class(%{shown_state: :waiting}), do: "text-[#8a5a00]"
   def line_class(%{shown_state: :running}), do: "text-[#4f4bcc]"
+
+  def line_class(%{shown_state: :healthy, latest_run: %{state: :cancelled}}),
+    do: "text-[#6f6d68]"
+
   def line_class(%{shown_state: :healthy}), do: "text-[#177a53]"
   def line_class(_quiet), do: "text-[#6f6d68]"
 
