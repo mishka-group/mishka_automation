@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.{Budget, ConnectionCall, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
+  alias MishkaAutomation.StepType
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
@@ -329,15 +330,26 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
-  @doc "One step over its last 20 records (the step drawer), or nil when they cannot be read."
+  @doc """
+  One step over its last 20 records (the step drawer), or nil when they cannot be read. `"well"` are
+  the finished ones whose outcome did not fall short (`MishkaAutomation.StepType.fell_short?/2`), as
+  the runs with no warning are in the workflow's own share.
+  """
   @spec step_numbers(Workflow.t(), String.t(), map()) :: map() | nil
   def step_numbers(workflow, step_id, actor) do
     case Ash.load(workflow, [step_numbers: %{step_id: step_id}],
            actor: actor,
            tenant: workflow.site_id
          ) do
-      {:ok, loaded} -> loaded.step_numbers
-      {:error, _error} -> nil
+      {:ok, %{step_numbers: %{"ended" => ended} = numbers}} ->
+        Map.put(
+          numbers,
+          "well",
+          Enum.count(ended, &(not StepType.fell_short?(&1["type"], &1["outcome"])))
+        )
+
+      {:error, _error} ->
+        nil
     end
   end
 

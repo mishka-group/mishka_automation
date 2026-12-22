@@ -290,6 +290,8 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
 
         view |> element("[data-testid=lane-step-look]") |> render_click()
         assert words_of(view, "[data-testid=step-drawer-state]") =~ "Ended: no tools"
+        assert view |> words_of("[data-testid=step-drawer-well]") |> String.trim() == "0%"
+        assert words_of(view, "[data-testid=activity-well]") =~ "0%"
       end
     end
 

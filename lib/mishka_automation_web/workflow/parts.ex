@@ -864,8 +864,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             </div>
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Finished well")}</dt>
-              <dd class="m-0 mt-0.5 text-[14px] font-semibold">
-                {Page.share(@numbers && %{"finished" => @numbers["runs"], "well" => @numbers["well"]})}
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold" data-testid="step-drawer-well">
+                {Page.share(@numbers)}
               </dd>
             </div>
             <div

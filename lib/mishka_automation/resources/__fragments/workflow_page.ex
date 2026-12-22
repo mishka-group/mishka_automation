@@ -313,14 +313,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
               expr(
                 fragment(
                   """
-                  (WITH s AS (SELECT sr.id, sr.run_id, sr.state, sr.attempt, sr.run_ms
+                  (WITH s AS (SELECT sr.id, sr.run_id, sr.state, sr.type, sr.outcome, sr.attempt, sr.run_ms
                               FROM mishka_automation_step_runs AS sr
                               JOIN mishka_automation_runs AS run ON run.id = sr.run_id
                               WHERE run.workflow_id = ? AND NOT run.sandbox AND sr.step_id = ?
                               ORDER BY sr.inserted_at DESC LIMIT 20)
                    SELECT jsonb_build_object(
                      'runs', count(*),
-                     'well', count(*) FILTER (WHERE s.state = 'succeeded'),
+                     'finished', count(*) FILTER (WHERE s.state IN ('succeeded', 'failed')),
+                     'ended', COALESCE(jsonb_agg(jsonb_build_object('type', s.type, 'outcome', s.outcome))
+                                       FILTER (WHERE s.state = 'succeeded'), '[]'),
                      'again', count(*) FILTER (WHERE s.attempt > 1),
                      'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY s.run_ms)),
                      'cost_share', (SELECT round(100 * COALESCE(sum(u.cost) FILTER (WHERE u.step_run_id IN (SELECT id FROM s)), 0)
@@ -338,7 +340,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       argument :step_id, :string, allow_nil?: false
 
-      description "One of its steps over its last 20 records outside the sandbox: `runs`, `well`, `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
+      description "One of its steps over its last 20 records outside the sandbox: `runs`, `finished`, `ended` (the type and outcome of each that ended by itself, which `MishkaAutomation.StepType.fell_short?/2` reads), `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
     end
   end
 
