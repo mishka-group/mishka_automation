@@ -190,6 +190,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
+  # A run a person stopped, or a refused card, is said also after more runs of the day.
+  def latest_line(%{latest_run: %{state: :cancelled} = run}, _viewer, _now), do: finished(run)
+
   def latest_line(%{runs_today: today}, _viewer, _now) when is_integer(today) and today > 1,
     do:
       gettext(
