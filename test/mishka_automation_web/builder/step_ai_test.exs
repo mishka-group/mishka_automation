@@ -898,7 +898,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         view = open(conn, workflow)
         focus(view)
         listed = in_order(view)
-        assert length(listed) > 3
+        assert [_, _, _, _ | _] = listed
 
         view |> option(List.last(listed)) |> render_click()
         focus(view)
