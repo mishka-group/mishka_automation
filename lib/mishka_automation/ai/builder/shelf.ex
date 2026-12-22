@@ -4,9 +4,14 @@
 
 defmodule MishkaAutomation.AI.Builder.Shelf do
   @moduledoc """
-  What the pickers of an AI step list (`MishkaAutomationWeb.AI.Inspector.Picks`): the hub's tools a
+  What the pickers of an AI step (`MishkaAutomationWeb.AI.Inspector.Picks`) and the Tools and
+  Skills tabs of the Builder's Library (`MishkaAutomationWeb.AI.Library`) list: the hub's tools a
   site offers and the skills an AI step of it may load. Each entry is
-  `%{name:, title:, sub:, source:, risk:, held:}`.
+  `%{name:, title:, sub:, source:, group:, risk:, held:}`.
+
+  `group` is where the Library lists it (`place/1`): a tool of the CMS (`:cms`), of Knowledge or the
+  web (`:web`), of another package or an outside server (`:outside`); a skill of the site (`:site`),
+  of every site (`:every`) or from a package (`:package`).
 
   `held` says that the site's rules decide for a tool whatever its step asks
   (`MishkaAutomation.Hub.Rules.cap/2`): `:never` and `:person` keep it from every agent, `:ask` asks
@@ -23,6 +28,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
           title: String.t() | nil,
           sub: String.t() | nil,
           source: String.t() | nil,
+          group: :cms | :web | :outside | :site | :every | :package,
           risk: atom() | nil,
           held: :never | :person | :ask | nil
         }
@@ -44,6 +50,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
         title: nil,
         sub: tool.summary,
         source: tool.source,
+        group: group(tool),
         risk: tool.risk,
         held: rules |> Rules.cap(tool) |> held()
       }
@@ -61,14 +68,14 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
       )
       |> listed()
       |> Enum.filter(& &1.live_version)
-      |> Enum.map(&skill(&1, (&1.site_id && gettext("This site")) || gettext("Every site")))
+      |> Enum.map(&skill(&1, (&1.site_id && :site) || :every))
 
     taken = MapSet.new(rows, & &1.name)
 
     plugins =
       for folder <- Skills.plugins(),
           not MapSet.member?(taken, folder.slug),
-          do: skill(folder, gettext("From a package"))
+          do: skill(folder, :package)
 
     Enum.sort_by(rows ++ plugins, & &1.name)
   end
@@ -76,8 +83,36 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   defp listed(%{results: rows}), do: rows
   defp listed(rows), do: rows
 
-  defp skill(%{slug: slug, title: title, summary: summary}, source),
-    do: %{name: slug, title: title, sub: summary, source: source, risk: nil, held: nil}
+  defp skill(%{slug: slug, title: title, summary: summary}, group),
+    do: %{
+      name: slug,
+      title: title,
+      sub: summary,
+      source: skill_source(group),
+      group: group,
+      risk: nil,
+      held: nil
+    }
+
+  defp skill_source(:site), do: gettext("This site")
+  defp skill_source(:every), do: gettext("Every site")
+  defp skill_source(:package), do: gettext("From a package")
+
+  defp group(%{server_id: server_id}) when not is_nil(server_id), do: :outside
+  defp group(%{name: "automation:knowledge_" <> _rest}), do: :web
+  defp group(%{name: "web:" <> _rest}), do: :web
+
+  defp group(%{app: app}) do
+    case to_string(app) do
+      "mishka_" <> _rest -> :cms
+      _another_package -> :outside
+    end
+  end
+
+  @doc "Where an entry's group stands among those of its list."
+  @spec place(entry()) :: non_neg_integer()
+  def place(%{group: group}),
+    do: Enum.find_index([:cms, :web, :outside, :site, :every, :package], &(&1 == group))
 
   defp held(%{cap: cap}) when cap in [:never, :person, :ask], do: cap
   defp held(_open), do: nil

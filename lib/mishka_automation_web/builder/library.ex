@@ -18,6 +18,9 @@ defmodule MishkaAutomationWeb.Builder.Library do
   there sets the workflow's trigger, it adds no step. A step type turned off on the workflow's site
   (`MishkaAutomation.StepTypeSwitch`) is not offered (`MishkaAutomation.StepType.usable/1`).
 
+  The Tools and Skills tabs are drawn by whoever adds them on `builder:components`
+  (`tools?/1`, `skills?/1`), so the library names no AI module.
+
   Run a Lua script is shown to a person without the script permission
   (`MishkaAutomation.Resources.Validations.ScriptWriter`) in muted colours, pressed rather than
   dragged, with the reason as its hint: a press says that sentence and adds nothing
@@ -36,6 +39,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsCore.Builder.Events
 
   @icons %{
     "http" => "globe",
@@ -101,6 +106,33 @@ defmodule MishkaAutomationWeb.Builder.Library do
       |> muted()
     end
   end
+
+  @doc "The Tools and Skills tabs' own entries: none, a `builder:components` plugin adds theirs."
+  @spec added(map()) :: []
+  def added(_ctx), do: []
+
+  @doc "Whether the Library shows its Tools tab (`drawn?/1`)."
+  @spec tools?(map()) :: boolean()
+  def tools?(_ctx), do: drawn?("tools")
+
+  @doc "Whether the Library shows its Skills tab (`drawn?/1`)."
+  @spec skills?(map()) :: boolean()
+  def skills?(_ctx), do: drawn?("skills")
+
+  @doc """
+  Whether a plugin on `builder:components` draws the body of the library tab `tab` and the
+  installed builder can show it (`draws_tabs?/0`).
+  """
+  @spec drawn?(String.t()) :: boolean()
+  def drawn?(tab),
+    do: draws_tabs?() and Enum.any?(Events.collect(:components, []), &(&1.group == tab))
+
+  @doc """
+  Whether the installed mishka_cms_builder lets a library tab draw its own body (its 0.0.6,
+  `MishkaCmsBuilderWeb.Live.KindParts.drawn/2`).
+  """
+  @spec draws_tabs?() :: boolean()
+  def draws_tabs?, do: Code.ensure_loaded?(KindParts) and function_exported?(KindParts, :drawn, 2)
 
   # An entry of Other steps says why it is there.
   defp unclaimed(entry, nil, info, families),

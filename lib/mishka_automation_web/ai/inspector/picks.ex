@@ -72,6 +72,10 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
     """
   end
 
+  @doc "The most tools or skills a step takes."
+  @spec most(:tools | :skills) :: pos_integer()
+  def most(kind), do: Map.fetch!(@most, kind)
+
   defp value(%{} = value, _default), do: value
   defp value(_none, default), do: default || %{}
 
@@ -478,7 +482,8 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   attr(:testid, :string, required: true)
   slot(:inner_block, required: true)
 
-  defp turn(assigns) do
+  @doc "A button that turns to another page of a list (`page`, `%{\"to\" => page}`)."
+  def turn(assigns) do
     ~H"""
     <button
       type="button"
@@ -595,9 +600,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   defp gone_words(:skills),
     do: gettext("This site has no live skill of this name, so the step fails.")
 
-  defp held_words(:never), do: gettext("A rule of this site keeps it from every agent.")
-  defp held_words(:person), do: gettext("A rule of this site keeps it for a person.")
-  defp held_words(:ask), do: gettext("A rule of this site asks a person at every call.")
+  @doc "What a rule of the site decides for a tool whatever its step asks, in words."
+  @spec held_words(:never | :person | :ask) :: String.t()
+  def held_words(:never), do: gettext("A rule of this site keeps it from every agent.")
+  def held_words(:person), do: gettext("A rule of this site keeps it for a person.")
+  def held_words(:ask), do: gettext("A rule of this site asks a person at every call.")
 
   defp level_words(4),
     do: gettext("At level 4 a tool does what is set here. A rule of the site always holds.")

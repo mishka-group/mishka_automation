@@ -1,0 +1,324 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.LibraryTabsTest.Shelf do
+  @moduledoc "One tab's body on the session `token`, with the toasts it asks the page for."
+  use Phoenix.LiveView
+
+  alias MishkaAutomationWeb.AI.Library
+  alias MishkaCmsBuilder.DocumentSession
+
+  @impl true
+  def mount(_params, %{"token" => token, "viewer" => viewer, "kind" => kind}, socket) do
+    {:ok,
+     socket
+     |> assign(token: token, current_user: viewer, kind: kind)
+     |> assign(selection: nil, editable?: true, overlay: %{}, said: nil)
+     |> assign(:session, elem(DocumentSession.fetch(token), 1))}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <p id="said">{@said}</p>
+    <Library.tools :if={@kind == :tools} {body(assigns)} />
+    <Library.skills :if={@kind == :skills} {body(assigns)} />
+    """
+  end
+
+  defp body(assigns),
+    do: %{
+      session: %{assigns.session | selection: assigns.selection},
+      current_user: assigns.current_user,
+      overlay: assigns.overlay,
+      editable?: assigns.editable?
+    }
+
+  @impl true
+  def handle_info({:kind_flash, _kind, said, _undo}, socket), do: heard(socket, said)
+  def handle_info({:kind_flash, _kind, said}, socket), do: heard(socket, said)
+  def handle_info({:put, assigns}, socket), do: {:noreply, assign(socket, assigns)}
+
+  defp heard(socket, said) do
+    new_socket =
+      socket |> assign(:said, said) |> update(:session, &elem(DocumentSession.fetch(&1.token), 1))
+
+    {:noreply, new_socket}
+  end
+end
+
+defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
+  @moduledoc """
+  The Tools and Skills tabs of the builder's Library (#284, `MishkaAutomationWeb.AI.Library`).
+
+  Their body is tested on an open session in a small page of its own (`Shelf`), so with any
+  builder: what a press gives, what is marked, and why a press gives nothing. The tabs themselves
+  are tested in the editor when the installed builder draws them
+  (`MishkaAutomationWeb.Builder.Library.draws_tabs?/0`); without that the Library has its Steps
+  alone, and an AI step picks in its own chips (`MishkaAutomationWeb.Builder.StepAITest`).
+  """
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.EditorSession
+  import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
+
+  alias MishkaAutomation.AI.Builder.Shelf, as: Entries
+  alias MishkaAutomationWeb.Builder.Library
+  alias MishkaAutomationWeb.Builder.LibraryTabsTest.Shelf
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
+
+  @moduletag :capture_log
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    master = create_admin("library-tabs-master@example.com")
+    AdminSite.keep(master, site.id)
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+    project = create_project!(%{name: "Desk"}, opts)
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{people: [master, admin], project: project, opts: opts}
+  end
+
+  defp workflow!(ctx, agent \\ %{}) do
+    step = fn id, type, settings ->
+      %{"id" => id, "group" => "main", "type" => type, "name" => id, "settings" => settings}
+    end
+
+    draft = %{
+      "meta" => %{"name" => "Desk"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        step.("Desk", "ai.agent", Map.merge(%{"prompt" => "Tidy the drafts"}, agent)),
+        step.("Write", "ai.generate", %{"prompt" => "Write about it"}),
+        step.("Wait", "delay", %{"seconds" => 5})
+      ]
+    }
+
+    create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+  end
+
+  defp editor(person, workflow) do
+    {:ok, view, _html} =
+      build_conn_for_host() |> log_in(person) |> live(Routes.builder_path(workflow.id))
+
+    render_async(view)
+    view
+  end
+
+  # The tab's body on the session a person's editor of `workflow` holds open.
+  defp shelf(person, workflow, kind) do
+    editor(person, workflow)
+
+    {:ok, view, _html} =
+      live_isolated(build_conn(), Shelf,
+        session: %{"token" => session(workflow).token, "viewer" => person, "kind" => kind}
+      )
+
+    render_async(view)
+    view
+  end
+
+  defp choose(view, step), do: change(view, selection: step && {:node, step})
+
+  defp change(view, assigns) do
+    send(view.pid, {:put, assigns})
+    render(view)
+    view
+  end
+
+  defp press(view, name) do
+    view |> element("[data-testid=ai-library-entry][data-name='#{name}']") |> render_click()
+    view
+  end
+
+  defp search(view, words) do
+    view |> element("#pb-kind-library-search") |> render_change(%{"search" => words})
+    view
+  end
+
+  defp names(view, selector \\ "[data-testid=ai-library-entry]") do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute("data-name")
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  defp settings(workflow, step) do
+    {:ok, session} = DocumentSession.fetch(session(workflow).token)
+    MishkaCmsBuilder.Graph.get(session.document, step).data["settings"]
+  end
+
+  # A tool that asks first when it is added and one that does not, both free to give, of those a
+  # site admin is offered (a master is offered more).
+  defp two_tools(ctx) do
+    tools = Entries.read(:tools, ctx.site.id, List.last(ctx.people))
+    free = Enum.reject(tools, &(&1.held in [:never, :person]))
+    {asks, alone} = Enum.split_with(free, &Entries.asks_first?/1)
+    {hd(asks).name, hd(alone).name}
+  end
+
+  describe "the body" do
+    test "gives a tool to the chosen agent, marks it, and undo takes it back, for both", ctx do
+      {asks, alone} = two_tools(ctx)
+
+      for person <- ctx.people do
+        workflow = workflow!(ctx)
+        view = person |> shelf(workflow, :tools) |> choose("Desk")
+        assert text(view, "[data-testid=ai-library-hint]") == ~s(Press one to give it to "Desk".)
+
+        view |> search(alone) |> press(alone)
+        assert text(view, "#said") == ~s("#{alone}" was given to "Desk".)
+        assert alone in names(view, "[data-given=true]")
+
+        view |> search(asks) |> press(asks)
+
+        assert %{"tools" => [^alone, ^asks], "ask_before" => [^asks], "prompt" => "Tidy" <> _} =
+                 settings(workflow, "Desk")
+
+        press(view, asks)
+        assert text(view, "#said") == ~s("Desk" already has "#{asks}".)
+        assert settings(workflow, "Desk")["tools"] == [alone, asks]
+
+        {:ok, _session} = DocumentSession.undo(session(workflow).token)
+        assert settings(workflow, "Desk")["tools"] == [alone]
+      end
+    end
+
+    test "gives a skill to any AI step, a package's under its own heading, for both", ctx do
+      [%{slug: slug} | _more] = MishkaAutomation.Skills.plugins()
+
+      for person <- ctx.people do
+        workflow = workflow!(ctx)
+        view = person |> shelf(workflow, :skills) |> choose("Write")
+        assert text(view, "[data-testid=ai-library-group] h3") == "From packages"
+
+        press(view, slug)
+        assert %{"skills" => [^slug], "prompt" => "Write about it"} = settings(workflow, "Write")
+      end
+    end
+
+    test "searches and turns its pages, ten at a time, and reads nothing for it", ctx do
+      view = ctx.people |> List.last() |> shelf(workflow!(ctx), :tools) |> choose("Desk")
+      first = names(view)
+      assert length(first) == 10
+
+      {_done, asked} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          view |> element("[data-testid=ai-library-next]") |> render_click()
+          second = names(view)
+          assert length(second) == 10 and first -- second == first
+          assert text(view, "[data-testid=ai-library-page]") =~ "Page 2 of"
+
+          search(view, "nothing is named so")
+          assert text(view, "[data-testid=ai-library-empty]") =~ "Nothing in the library matches."
+          view |> element("[data-testid=ai-library-clear]") |> render_click()
+          assert names(view) == first
+        end)
+
+      assert asked == []
+    end
+
+    test "says why nothing can be given, and a press gives nothing", ctx do
+      {_asks, alone} = two_tools(ctx)
+      full = for n <- 1..40, do: "gone.tool_#{n}"
+      workflow = workflow!(ctx, %{"tools" => full})
+      view = ctx.people |> hd() |> shelf(workflow, :tools) |> search(alone)
+
+      for {assigns, why} <- [
+            {[selection: nil], "Select an AI step first, then give it tools or skills."},
+            {[selection: {:node, "Wait"}], "Plain automation steps take no tools or skills."},
+            {[selection: {:node, "Write"}], ~s("Write" asks a model once and calls no tools.)},
+            {[selection: {:node, "Desk"}], ~s("Desk" has 40, the most a step takes.)},
+            {[editable?: false], "This page only shows the workflow now"}
+          ] do
+        change(view, assigns)
+        assert text(view, "[data-testid=ai-library-hint][data-refused=true]") =~ why
+        press(view, alone)
+        assert text(view, "#said") =~ why
+      end
+
+      assert settings(workflow, "Desk")["tools"] == full
+      refute settings(workflow, "Write")["tools"]
+    end
+
+    test "a name the site does not offer gives nothing", ctx do
+      workflow = workflow!(ctx)
+      view = ctx.people |> hd() |> shelf(workflow, :tools) |> choose("Desk")
+
+      view
+      |> element("[data-testid=ai-library-entry]:first-of-type", hd(names(view)))
+      |> render_click(%{"name" => "made.up"})
+
+      assert text(view, "#said") == ""
+      refute settings(workflow, "Desk")["tools"]
+    end
+  end
+
+  if Library.draws_tabs?() do
+    describe "the editor's Library" do
+      test "has Steps, Tools and Skills, and gives to the step chosen on the canvas, for both",
+           ctx do
+        {_asks, alone} = two_tools(ctx)
+
+        for person <- ctx.people do
+          workflow = workflow!(ctx)
+          view = editor(person, workflow)
+          view |> element("#pb-kind-library-tab-tools") |> render_click()
+          render_async(view)
+          assert text(view, "[data-testid=ai-library-hint]") =~ "Select an AI step first"
+
+          render_hook(view, "select", %{"type" => "node", "id" => "Desk"})
+          view |> element("#pb-lefttab-library") |> render_click()
+          render_async(view)
+          view |> search(alone) |> press(alone)
+
+          assert settings(workflow, "Desk")["tools"] == [alone]
+          assert has_element?(view, "[data-testid=ai-library-given]")
+          assert render(view) |> unmarked() =~ "was given to"
+
+          render_hook(view, "undo", %{})
+          refute settings(workflow, "Desk")["tools"]
+          refute has_element?(view, "[data-testid=ai-library-given]")
+
+          view |> element("#pb-kind-library-tab-skills") |> render_click()
+          render_async(view)
+          assert has_element?(view, "[data-testid=ai-library-skills]")
+        end
+      end
+    end
+  else
+    test "a builder that draws no tab of its own shows the Steps alone", ctx do
+      view = ctx.people |> hd() |> editor(workflow!(ctx))
+      assert has_element?(view, "#pb-kind-library-search")
+      refute has_element?(view, "[id^=pb-kind-library-tab-]")
+    end
+  end
+end

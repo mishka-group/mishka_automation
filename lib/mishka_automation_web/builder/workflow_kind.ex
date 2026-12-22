@@ -123,6 +123,18 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKind do
   palette do
     tree(true)
     tab(:steps, label: "Steps", entries: {MishkaAutomationWeb.Builder.Library, :steps})
+
+    tab(:tools,
+      label: "Tools",
+      entries: {MishkaAutomationWeb.Builder.Library, :added},
+      shown: {MishkaAutomationWeb.Builder.Library, :tools?}
+    )
+
+    tab(:skills,
+      label: "Skills",
+      entries: {MishkaAutomationWeb.Builder.Library, :added},
+      shown: {MishkaAutomationWeb.Builder.Library, :skills?}
+    )
   end
 
   rail do
