@@ -1083,6 +1083,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp broken(_numbers), do: gettext("More runs need to finish well.")
 
   defp ended("failed"), do: gettext("failed")
+  defp ended("warned"), do: gettext("finished with a warning")
   defp ended(_cancelled), do: gettext("was stopped")
 
   defp ago(at) when is_binary(at) do

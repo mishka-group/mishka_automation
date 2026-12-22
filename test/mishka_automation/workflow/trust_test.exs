@@ -45,7 +45,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   end
 
   # Runs of `workflow` from now on, oldest first, each a microsecond after the one before, ended as
-  # `line` says (`?g` succeeded, `?r` failed, `?x` cancelled, `?s` a sandbox run that succeeded).
+  # `line` says (`?g` succeeded, `?w` succeeded with a warning, `?r` failed, `?x` cancelled, `?s` a
+  # sandbox run that succeeded).
   defp ran!(workflow, line) do
     repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
     letters = String.to_charlist(line)
@@ -58,8 +59,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       repo.query!(
         """
-        INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $6),
+        INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, warned, inserted_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $7, (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $6),
                 (clock_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => $6))
         """,
         [
@@ -68,7 +69,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
           state,
           sandbox,
           first + index,
-          index / 1_000_000
+          index / 1_000_000,
+          letter == ?w
         ]
       )
     end)
@@ -87,6 +89,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   end
 
   defp run_state(?g), do: {"succeeded", false}
+  defp run_state(?w), do: {"succeeded", false}
   defp run_state(?r), do: {"failed", false}
   defp run_state(?x), do: {"cancelled", false}
   defp run_state(?s), do: {"succeeded", true}
@@ -202,6 +205,31 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert numbers.bad_state == "failed"
     end
 
+    test "a run that finished with a warning counts as a run, and breaks the row", ctx do
+      ran!(ctx.workflow, "gggwgg")
+
+      numbers = Trust.numbers(loaded(ctx.workflow, ctx).evidence)
+
+      assert numbers.runs == 6
+      assert numbers.clean == 2
+      assert numbers.failed_week == 0
+      assert numbers.bad_number == 4
+      assert numbers.bad_state == "warned"
+
+      ran!(ctx.workflow, "w")
+      assert Trust.numbers(loaded(ctx.workflow, ctx).evidence).clean == 0
+    end
+
+    test "the row counts from the newest of a failed run and a warned one", ctx do
+      ran!(ctx.workflow, "gwggrg")
+
+      numbers = Trust.numbers(loaded(ctx.workflow, ctx).evidence)
+      assert %{clean: 1, bad_number: 5, bad_state: "failed"} = numbers
+
+      ran!(ctx.workflow, "sx")
+      assert Trust.numbers(loaded(ctx.workflow, ctx).evidence).clean == 1
+    end
+
     test "starts again after a level change", ctx do
       ran!(ctx.workflow, "gggg")
 
@@ -254,6 +282,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
                )
 
       assert unmarked(Exception.message(error)) =~ "#{Trust.rule(nil).runs} runs at this level"
+      assert Exception.message(error) =~ "A run that finished with a warning breaks the row."
       refute request(ctx)
     end
 

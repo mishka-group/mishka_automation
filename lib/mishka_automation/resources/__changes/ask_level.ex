@@ -239,7 +239,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
     plain(
       "default",
       gettext_noop(
-        "To ask for the next level it needs {$runs} runs at this level over at least {$spread} days, the last {$in_a_row} in a row finished well, and no failed run in the last {$days} days."
+        "To ask for the next level it needs {$runs} runs at this level over at least {$spread} days, the last {$in_a_row} in a row finished well, and no failed run in the last {$days} days. A run that finished with a warning breaks the row."
       ),
       runs: rule.runs,
       spread: rule.spread_days,

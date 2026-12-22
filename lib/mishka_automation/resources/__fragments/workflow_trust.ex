@@ -16,10 +16,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
   count from it, by when each run started (`inserted_at`).
 
   `evidence` reads, in one grouped query, what the gate measures since then: `runs` at this
-  level (the runs that finished well or failed; a cancelled run and a sandbox run never count),
-  `clean` (the succeeded runs newer than its newest failed one: the runs in a row that finished
-  well, which a cancelled run never breaks), that newest failed run itself (`bad_number`,
-  `bad_state`, `bad_at`, none when it has none), `days` (the calendar days, in UTC, the runs
+  level (the runs that finished or failed; a cancelled run and a sandbox run never count),
+  `clean` (the runs in a row that finished well: those newer than its newest run that failed or
+  finished with a warning, which a cancelled run never breaks), the run that broke that row
+  (`bad_number`, `bad_state`, `bad_at`, none when it has none), `days` (the calendar days, in UTC, the runs
   started on), `people` and `sources` (the kinds of start) they came from, `failed_week` (failed
   runs of the last 7 days), and the cards of its runs of the last 30 days: `approved`,
   `changes`, `rejected`, and `streak`, the approvals in a row since the last card sent back or

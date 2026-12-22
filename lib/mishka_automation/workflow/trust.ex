@@ -10,8 +10,10 @@ defmodule MishkaAutomation.Workflow.Trust do
   ## The rule for the next level, and the drop
 
   30 runs at this level, spread over at least 3 days, the last 20 in a row finished well, and no
-  run failed in the last 7 days (`rule/1`; the days are `window_days`). A run counts when it finished well or failed; a
-  cancelled run or a sandbox run counts for neither side and never breaks the row. `may_ask/1`
+  run failed in the last 7 days (`rule/1`; the days are `window_days`). A run counts when it finished or
+  failed; a cancelled run or a sandbox run counts for neither side and never breaks the row. The row
+  is what earns a workflow more freedom, so only runs that really went well are in it: a failed run
+  breaks it, and so does a run that finished with a warning. `may_ask/1`
   says whether a workflow may ask to go up: below level 4, live (not a draft, paused, archived or
   failing), with no request open, and the rule held. A level drops one by itself after 3 runs in
   a row ended failed at it (`drop_after`; `MishkaAutomation.Resources.Actions.DropAfterFailures`).
@@ -113,7 +115,10 @@ defmodule MishkaAutomation.Workflow.Trust do
         name: "clean",
         type: :number,
         label: gettext("Of them, the last ones that must finish well in a row"),
-        note: gettext("Never more than the runs above."),
+        note:
+          gettext(
+            "Never more than the runs above. A run that finished with a warning breaks the row."
+          ),
         unit: gettext("runs in a row"),
         default: defaults.in_a_row,
         min: 1,
@@ -408,8 +413,9 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   @doc """
   The numbers of `evidence` with every key there, `0` for none: `runs`, `clean`, `days`, `people`,
-  `sources`, `failed_week`, `approved`, `changes`, `rejected`, `streak`; and the newest failed
-  run at this level, `nil` for none: `bad_number`, `bad_state`, `bad_at`.
+  `sources`, `failed_week`, `approved`, `changes`, `rejected`, `streak`; and the newest run
+  at this level that broke the row, `nil` for none: `bad_number`, `bad_state` (`"failed"` or
+  `"warned"`), `bad_at`.
   """
   @spec numbers(map() | nil) :: %{atom() => non_neg_integer() | String.t() | nil}
   def numbers(evidence) do

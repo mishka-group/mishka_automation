@@ -753,7 +753,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "#trust-requests [data-testid=trust-request-expires]", "Expires")
       assert has_element?(view, "[data-testid=trust-request-panel-expires]", "Expires")
       assert has_element?(view, "[data-testid=trust-measured-runs][data-ok=true]")
-      assert has_element?(view, "[data-testid=trust-measured-in_a_row]")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-measured-in_a_row][title*='finished with a warning, starts the count again']"
+             )
+
       assert has_element?(view, "[data-testid=trust-measured-failed][data-ok=true]")
 
       assert has_element?(
@@ -765,6 +770,13 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-check-undo]", "Undo was tested")
       assert has_element?(view, "[data-testid=trust-details-toggle]")
       assert has_element?(view, "[data-testid=trust-details]", "The site's rule")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-details]",
+               "a run that failed or finished with a warning breaks the row"
+             )
+
       assert has_element?(view, "[data-testid=trust-request-raise][data-ready=false]")
 
       view |> element("[data-testid=trust-check-scope-record]") |> render_click()

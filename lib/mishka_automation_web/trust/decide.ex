@@ -1004,7 +1004,10 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       %{
         key: "in_a_row",
         name: gettext("Good runs in a row"),
-        text: gettext("The last runs that finished well, one after another."),
+        text:
+          gettext(
+            "The last runs that finished well, one after another. A failed run, or one that finished with a warning, starts the count again."
+          ),
         value: Request.of_text(request.in_a_row, :in_a_row),
         have: request.in_a_row.have,
         need: request.in_a_row.need,

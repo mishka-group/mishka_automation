@@ -334,7 +334,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     numbers = Trust.numbers(evidence)
 
     gettext(
-      "The last {$clean} runs in a row finished well (needs {$need}). {$approved} cards approved as they were, {$changes} sent back and {$rejected} rejected in 30 days.",
+      "The last {$clean} runs in a row finished well (needs {$need}); a run that failed or finished with a warning breaks the row. {$approved} cards approved as they were, {$changes} sent back and {$rejected} rejected in 30 days.",
       clean: numbers.clean,
       need: rule.in_a_row,
       approved: numbers.approved,

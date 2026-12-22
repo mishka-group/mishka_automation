@@ -1880,6 +1880,43 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
     end
 
+    test "a run that finished with a warning breaks the runs in a row and is named, to the site's admin and to a master",
+         ctx do
+      workflow = live!(ctx)
+      rule = MishkaAutomation.Workflow.Trust.rule(nil)
+
+      Repo.query!(
+        "UPDATE mishka_automation_level_changes SET inserted_at = inserted_at - interval '1 day' WHERE workflow_id = $1",
+        [Ecto.UUID.dump!(workflow.id)]
+      )
+
+      for {number, warned, ago} <- [{1, false, 4}, {2, true, 3}, {3, false, 1}] do
+        Repo.query!(
+          """
+          INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, warned, inserted_at, updated_at)
+          VALUES ($1, $2, 'succeeded', false, $3, $4, (now() AT TIME ZONE 'UTC') - make_interval(hours => $5), now() AT TIME ZONE 'UTC')
+          """,
+          [Ecto.UUID.dump!(workflow.site_id), Ecto.UUID.dump!(workflow.id), number, warned, ago]
+        )
+      end
+
+      master = create_user_with_permissions!(["*"], site_id: nil)
+
+      for actor <- [ctx.admin, master] do
+        view = build_conn_for_host() |> log_in(actor) |> open(workflow, "?tab=trust")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=trust-check][data-met=false]",
+                 words(
+                   "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 finished with a warning 3 h ago, so the count starts again after it."
+                 )
+               )
+
+        assert has_element?(view, "[data-testid=trust-check]", words("3 runs at this level"))
+      end
+    end
+
     test "Ask to go up sends the request with its evidence to the person chosen, once", ctx do
       workflow = live!(ctx)
       rule = MishkaAutomation.Workflow.Trust.rule(nil)

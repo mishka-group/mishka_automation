@@ -61,10 +61,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
-
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
-
-- [ ] **A run that finished with a warning still counts for "in a row finished well"** when a workflow asks for the next autonomy level (`resources/__calculations/evidence.ex`, `clean`); every page now calls such a run "Finished with a warning". The gate's rule waits for the owner's word: it breaks the row, or it stays as it is (#266)
 
 ## Templates
 
