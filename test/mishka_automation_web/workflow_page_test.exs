@@ -369,6 +369,25 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-banner]", words("Asked by Lena Fischer."))
   end
 
+  test "a stopped run's step that waited reads stopped in the lane, not running", ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "cancelled", current_step_id: "ask"})
+
+    Ash.Seed.seed!(MishkaAutomation.StepRun, %{
+      run_id: run.id,
+      site_id: ctx.site.id,
+      step_id: "ask",
+      type: "approval",
+      state: :waiting,
+      key: "ask",
+      execution_id: "ask"
+    })
+
+    view = open(ctx.conn, workflow)
+    assert has_element?(view, "[data-testid=lane-step-ask][data-state=stopped]")
+    refute has_element?(view, "[data-testid=lane-step-ask]", "Running now")
+  end
+
   test "the lane marks a step's loop round, its retry and a kept step", ctx do
     workflow = live!(ctx)
     run = run!(ctx, workflow, %{state: "failed", current_step_id: "ask"})

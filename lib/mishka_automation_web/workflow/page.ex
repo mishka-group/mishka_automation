@@ -469,6 +469,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     }
   end
 
+  # A stopped run leaves the step it stood at as it was: it goes on no more.
+  defp step_state(open, %{shown_state: :stopped}) when open in [:running, :waiting], do: :stopped
   defp step_state(:succeeded, _run), do: :done
   defp step_state(:kept, _run), do: :kept
   defp step_state(:running, _run), do: :run
