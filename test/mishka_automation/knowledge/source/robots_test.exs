@@ -45,6 +45,17 @@ defmodule MishkaAutomation.Knowledge.Source.RobotsTest do
       assert Robots.allowed?(none, "/anything")
     end
 
+    test "each * takes anything, and $ holds the last part at the end of the path" do
+      {rules, nil} = Robots.parse("User-agent: *\nDisallow: /a*b*b$\nDisallow: /x**y\n")
+
+      refute Robots.allowed?(rules, "/abb")
+      refute Robots.allowed?(rules, "/a-b-b-b")
+      assert Robots.allowed?(rules, "/ab")
+      assert Robots.allowed?(rules, "/abbc")
+      refute Robots.allowed?(rules, "/x/1/y/2")
+      assert Robots.allowed?(rules, "/x/1")
+    end
+
     test "an empty Disallow allows everything" do
       {rules, nil} = Robots.parse("User-agent: *\nDisallow:\n")
       assert Robots.allowed?(rules, "/")

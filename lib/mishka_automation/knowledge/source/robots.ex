@@ -127,6 +127,8 @@ defmodule MishkaAutomation.Knowledge.Source.Robots do
     end
   end
 
+  # Matched by hand, never by a regex built from the site's text: many `*` in one rule would have
+  # the regex engine backtrack over every way to split the path.
   defp matches?(pattern, path) do
     {pattern, anchored?} =
       case String.ends_with?(pattern, "$") do
@@ -134,12 +136,27 @@ defmodule MishkaAutomation.Knowledge.Source.Robots do
         false -> {pattern, false}
       end
 
-    source =
-      pattern
-      |> String.split("*")
-      |> Enum.map_join(".*", &Regex.escape/1)
+    [head | parts] = String.split(pattern, "*")
 
-    Regex.match?(Regex.compile!("^" <> source <> if(anchored?, do: "$", else: "")), path)
+    String.starts_with?(path, head) and
+      found?(parts, String.replace_prefix(path, head, ""), anchored?)
+  end
+
+  # Each part is taken at its first place after the one before: a `*` takes anything, so a later
+  # place never matches what the first cannot.
+  defp found?([], rest, anchored?), do: not anchored? or rest == ""
+  defp found?([last], rest, true), do: String.ends_with?(rest, last)
+  defp found?(["" | parts], rest, anchored?), do: found?(parts, rest, anchored?)
+
+  defp found?([part | parts], rest, anchored?) do
+    case :binary.match(rest, part) do
+      {at, size} ->
+        after_part = binary_part(rest, at + size, byte_size(rest) - at - size)
+        found?(parts, after_part, anchored?)
+
+      :nomatch ->
+        false
+    end
   end
 
   @doc """
