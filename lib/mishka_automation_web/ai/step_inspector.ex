@@ -62,12 +62,20 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   def update(assigns, socket) do
     new_socket =
       socket
+      |> left_skills(assigns)
       |> assign(assigns)
       |> offers()
       |> saved_said()
 
     {:ok, new_socket}
   end
+
+  # The list "+ Skill" opened stays asked for until the Skills are left: a save that ends before the
+  # rail turned to them sends this one more update of the Prompt.
+  defp left_skills(%{assigns: %{chip: "skills"}} = socket, %{chip: chip}) when chip != "skills",
+    do: assign(socket, :adding?, false)
+
+  defp left_skills(socket, _assigns), do: socket
 
   defp offers(
          %{assigns: %{chip: "setup", offers: nil, kept: %{setup: %{site_id: site}}}} = socket
@@ -83,9 +91,6 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       |> Map.put(:usual, SpendPage.usual(workflow_id, step_id, site, actor))
     end)
   end
-
-  defp offers(%{assigns: %{chip: chip}} = socket) when chip != "skills",
-    do: assign(socket, :adding?, false)
 
   defp offers(socket), do: socket
 

@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomationWeb.AI.StepInspector
   alias MishkaAutomationWeb.Builder.{Document, Live, WorkflowKind}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{DocumentSession, Graph}
@@ -551,6 +552,28 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert text(view, "[data-testid=ai-prompt]") == "Typed and kept"
       type(view, %{"max_tokens" => "200"})
       assert %{"prompt" => "Typed and kept", "max_tokens" => 200} = settings(view, workflow)
+    end
+
+    test "+ Skill opens the list though a save ends before the Skills are shown", ctx do
+      view = open(ctx.conns.admin, workflow!(ctx, "ai.generate"))
+
+      [id] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=ai-step-inspector]")
+        |> LazyHTML.attribute("id")
+
+      # The press, then the update of the Prompt a save sends, then the chip the press turned to.
+      for assigns <- [[adding?: true], [chip: "setup"]],
+          do: Phoenix.LiveView.send_update(view.pid, StepInspector, [id: id] ++ assigns)
+
+      chip(view, "skills")
+      assert has_element?(view, "[data-testid=ai-picks-skills] [data-testid=ai-pick-panel]")
+
+      chip(view, "setup")
+      chip(view, "skills")
+      refute has_element?(view, "[data-testid=ai-picks-skills] [data-testid=ai-pick-panel]")
     end
   end
 
