@@ -390,7 +390,7 @@ defmodule MishkaAutomation.Spend.Page do
         {:ok,
          turns
          |> Enum.flat_map(& &1.calls)
-         |> Enum.count(&(&1["state"] in ["ran", "approved", "failed"]))}
+         |> Enum.count(&(&1["state"] in ["ran", "approved", "failed", "approved_failed"]))}
 
       {:error, error} ->
         {:error, error}

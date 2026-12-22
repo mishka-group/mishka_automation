@@ -13,18 +13,20 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
   # serve_localhost!/1 caches the master site for the node.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog, only: [with_log: 1]
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, RunEvent, Wait}
+  alias MishkaAutomation.{AgentTurn, Run, RunEvent, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
-  alias MishkaAutomation.Test.Hooks.HubOperations
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
+  alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Builder.Live
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
 
   @runs "/admin/dashboard/automation/runs"
@@ -205,6 +207,58 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       assert banner =~ "A person let an agent use its tools 2 times."
       assert "Waited, went on below" in texts(view, "[data-testid=run-step-result]")
     end
+  end
+
+  test "a call a person approved that then failed says so on Turns, and why", ctx do
+    assert approve!(ctx).state == :succeeded
+    ledger = "hub_ledger:entry:read"
+    :ok = plug_in(Actions.event(), HubLedgerActions)
+    {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(ledger), :ask)
+
+    Entry
+    |> Ash.Changeset.for_create(:create, %{title: "Kept"}, tenant: ctx.site.id)
+    |> Ash.create!(authorize?: false)
+
+    wire = MishkaAutomation.AI.StepType.Agent.Tools.wire_name(ledger, %{})
+    AI.expect_call(ctx.stand_in, {:tool_calls, [{wire, %{"fields" => ["title", "broken"]}}]})
+    AI.expect_call(ctx.stand_in, {:text, "It did not work."})
+
+    workflow = workflow!(ctx, %{"tools" => [ledger]})
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+
+    {done, _log} = with_log(fn -> approve!(%{ctx | run: run}) end)
+    assert done.state == :succeeded
+
+    why = "The tool failed with an error in its own code"
+
+    for user <- ctx.people do
+      view = open(user, "#{@runs}/#{run.id}?step=agent&tab=ai.turns")
+      call = text(view, "[data-testid=run-turn-call]")
+      assert call =~ "approved, but it failed"
+      refute call =~ "ran, approved"
+      assert text(view, "[data-testid=run-turn-call-why]") =~ why
+
+      cost = open(user, "#{@runs}/#{run.id}?step=agent&tab=cost")
+      assert text(cost, "[data-testid=run-cost-tools]") =~ "Tool calls 1 "
+    end
+
+    # A turn kept before its calls said so keeps the state "approved" beside the error.
+    [turn | _later] =
+      AgentTurn
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.Query.sort(turn: :asc)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    before = for call <- turn.calls, do: %{call | "state" => "approved"}
+    Ash.Seed.update!(turn, %{calls: before}, tenant: ctx.site.id)
+
+    call =
+      ctx.admin
+      |> open("#{@runs}/#{run.id}?step=agent&tab=ai.turns")
+      |> text("[data-testid=run-turn-call]")
+
+    assert call =~ "approved, but it failed"
   end
 
   test "one that stopped at its cap never reads as a success, and the steps after it say why",

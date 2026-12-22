@@ -168,14 +168,21 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
               data-testid="run-turn-call"
             >
               <span class="font-semibold text-[#17161a]">{call["tool"]}</span>
-              <span class={["ml-1.5 text-[11px] font-bold", tone(call["state"])]}>
-                {state_text(call["state"])}
+              <span class={["ml-1.5 text-[11px] font-bold", tone(call_state(call))]}>
+                {state_text(call_state(call))}
               </span>
               <code class={["mt-1 block truncate text-[11px] text-[#6f6d68]", Components.mono_font()]}>
                 {JSON.encode!(Lines.received(call["arguments"] || %{}))}
               </code>
+              <span
+                :if={why = failed_why(call)}
+                class="mt-0.5 block text-[11.5px] font-semibold text-[#a23a52]"
+                data-testid="run-turn-call-why"
+              >
+                {why}
+              </span>
               <code
-                :if={call["result"]}
+                :if={call["result"] && is_nil(failed_why(call))}
                 class={["mt-0.5 block truncate text-[11px] text-[#9a978e]", Components.mono_font()]}
               >
                 {Lines.received_text(call["result"])}
@@ -219,12 +226,44 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   defp state_text("started"), do: gettext("started")
   defp state_text("ran"), do: gettext("ran")
   defp state_text("approved"), do: gettext("ran, approved")
+  defp state_text("approved_failed"), do: gettext("approved, but it failed")
   defp state_text("asked"), do: gettext("waits for a person")
   defp state_text("denied"), do: gettext("a person said no")
   defp state_text("refused"), do: gettext("refused")
   defp state_text("capped"), do: gettext("past the cap")
   defp state_text("uncertain"), do: gettext("the run stopped here: it may have run")
   defp state_text(_failed), do: gettext("failed")
+
+  # A call's state as the tab says it: one a person approved that answered only an error failed,
+  # also on a turn kept before its state said so.
+  defp call_state(%{"state" => "approved"} = call) do
+    case error_of(call) do
+      nil -> "approved"
+      _error -> "approved_failed"
+    end
+  end
+
+  defp call_state(%{"state" => state}), do: state
+
+  # Why a call did not go well: the sentence the model was told.
+  defp failed_why(call) do
+    case call_state(call) in ["ran", "approved", "started", "asked"] do
+      true -> nil
+      false -> error_of(call)
+    end
+  end
+
+  defp error_of(%{"result" => "" <> result}) do
+    case JSON.decode(result) do
+      {:ok, %{"error" => "" <> sentence} = only} when map_size(only) == 1 ->
+        Lines.received_text(sentence)
+
+      _an_answer ->
+        nil
+    end
+  end
+
+  defp error_of(_call), do: nil
 
   defp tone(state) when state in ["ran", "approved"], do: "text-[#2f7d4f]"
   defp tone(state) when state in ["started", "asked"], do: "text-[#4f4bcc]"

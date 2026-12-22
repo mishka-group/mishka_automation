@@ -14,7 +14,8 @@ defmodule MishkaAutomation.AgentTurn do
   `AshAi.Transcript.to_parts/2` keeps them (the assistant's text, reasoning and tool calls, and
   each tool's result), replayed exactly with `from_parts/1`, so the prompt prefix of the next
   turn is the same bytes and the provider's prompt cache reads it. `calls` says what became of
-  each tool call (`started`, then `ran`, `approved`, `failed`, `refused`, `denied`, `asked`,
+  each tool call (`started`, then `ran`, `approved`, `failed`, `approved_failed` (a person
+  approved it and it failed), `refused`, `denied`, `asked`,
   `capped`, or `uncertain` when the node stopped in it), `pending` the calls that wait for a
   person while the turn is `asking`, and `asked_with` the Durable id of the piece that asked
   (`%{"piece" => id}`): a job of that piece run again keeps the id and opens the card again,

@@ -476,10 +476,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     do: %{"state" => ran_state(states[id]), "result" => short(content)}
 
   defp said(id, {:error, content}, states),
-    do: %{"state" => Map.get(states, id, "failed"), "result" => short(content)}
+    do: %{"state" => failed_state(states[id]), "result" => short(content)}
 
   defp ran_state("approved"), do: "approved"
   defp ran_state(_alone), do: "ran"
+
+  defp failed_state(nil), do: "failed"
+  defp failed_state("approved"), do: "approved_failed"
+  defp failed_state(kept), do: kept
 
   # Hidden before it is cut, while its JSON is whole.
   defp short(content) when is_binary(content),
